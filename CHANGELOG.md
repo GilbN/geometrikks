@@ -102,6 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A link to the Security page's DROP section opens on DROP instead of showing Decisions first.
 - Searching AbuseIPDB reports for a whole IP finds only that address, not longer ones that start with it.
 - The Analytics API's top lists (`top-urls`, `top-user-agents`, `top-asns`, `top-ips`, `top-countries` and `top-cities`) count the right requests when `startDate` or `endDate` carries a non-UTC offset. Before, they could skip requests near the start of the range, count requests near the end twice, and count requests made shortly after the end. It happened on ranges longer than 30 days with any non-UTC offset, for example `+02:00`, and on ranges over 24 hours and up to 30 days with an offset that isn't a whole number of hours, for example `+05:30`. The web app sends UTC times, so its counts were right.
+- The container no longer restarts in a loop when `/app/data/geoip` or `/app/logs` is a read-only mount, as it is when another container keeps the GeoLite2 files current. The entrypoint now changes ownership only of files `PUID`:`PGID` doesn't already own, and warns instead of exiting when the mount is read-only.
 
 ## [0.25.0] - 2026-11-14
 
