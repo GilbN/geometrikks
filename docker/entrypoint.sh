@@ -33,12 +33,14 @@ chown "$PUID:$PGID" /app
 # is a warning, not a crash loop: the app starts and reports what it can't
 # write (file logging off, GeoLite2 downloads failing).
 fix_ownership() {
-    local path
+    local path err
     for path in "$@"; do
-        if ! find "$path" \( ! -user "$PUID" -o ! -group "$PGID" \) \
-            -exec chown -h "$PUID:$PGID" {} + 2>/dev/null; then
+        # Keep the first error line: read-only, NFS root_squash and SMB
+        # shares all fail here, and only the errno tells them apart.
+        if ! err=$(find "$path" \( ! -user "$PUID" -o ! -group "$PGID" \) \
+            -exec chown -h "$PUID:$PGID" {} + 2>&1 >/dev/null); then
             echo "geometrikks: warning: could not chown everything in $path to $PUID:$PGID" \
-                "(read-only mount?); starting anyway" >&2
+                "(${err%%$'\n'*}); starting anyway" >&2
         fi
     done
 }

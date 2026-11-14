@@ -44,7 +44,7 @@ If another tool already keeps the `.mmdb` files current, such as `geoipupdate` i
       - /path/to/geoip:/app/data/geoip:ro
 ```
 
-The files need to be readable by `PUID`:`PGID`. At startup the entrypoint changes the owner of any file in the folder that `PUID`:`PGID` doesn't already own. On a read-only mount it can't, so it logs a warning and starts anyway. The app picks up new files on the refresh job's next run, every `GEOIP_REFRESH_DAYS` days, or straight away from Run now on Settings > Scheduler. `geoipupdate` replaces each file in one rename, so the app never reads a half-written database.
+The app looks for `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb`, the names `geoipupdate` uses. Add `GeoLite2-ASN` to its `EditionIDs`, or set `GEOIP_ASN_ENABLED=false`. The files need to be readable by `PUID`:`PGID`. At startup the entrypoint changes the owner of any file in the folder that `PUID`:`PGID` doesn't already own. On a read-only mount it can't, so it prints a warning to the container log and starts anyway. The app picks up new files on the refresh job's next run, every `GEOIP_REFRESH_DAYS` days, or straight away from Run now on Settings > Scheduler. `geoipupdate` replaces each file in one rename, so the app never reads a half-written database.
 
 ### Place-name language
 
