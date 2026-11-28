@@ -117,7 +117,12 @@ export function createOverlayHistory(history: RouterHistory) {
       history.flush()
       const overlayState = { ...state, overlay: step.overlay }
       if (step.type === "replace") history.replace(href, overlayState, { ignoreBlocker: true })
-      else history.push(href, overlayState, { ignoreBlocker: true })
+      else {
+        // The inspector's link back names the entry below its own, which a
+        // pushed entry no longer sits on.
+        const { fromRecord: _below, ...pushed } = overlayState
+        history.push(href, pushed, { ignoreBlocker: true })
+      }
       history.flush()
     }
   }

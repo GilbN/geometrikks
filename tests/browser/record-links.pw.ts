@@ -239,6 +239,8 @@ test.describe("Access Logs, docked", () => {
     await expect(sheet(page)).toContainText("Request #3")
     await expect(recordDock(page)).toHaveCount(0)
     await expect(sheet(page).getByRole("button", { name: /^Dock the record/ })).toHaveCount(0)
+    // The modal record hides the dock from the accessibility tree, so count it.
+    await expect(dock(page)).toHaveCount(1)
   })
 
   test("a record takes the dock from the inspector, and Back returns to the inspector", async ({

@@ -35,24 +35,40 @@ export function createRecordReturns(history: RouterHistory) {
   const replaced = new Map<string, string | null>()
   let last = history.location
 
+  /** The link back, or undefined once the entry below no longer shows that
+   *  record. Forward onto an inspector entry can find it changed. */
+  function resolve(from: RecordReturn | undefined): RecordReturn | undefined {
+    let key: string | null | undefined = from?.key
+    const seen = new Set<string>()
+    while (key && replaced.has(key) && !seen.has(key)) {
+      seen.add(key)
+      key = replaced.get(key)
+    }
+    return key ? from : undefined
+  }
+
   return {
-    /** The link back, or undefined once the entry below no longer shows that
-     *  record. Forward onto an inspector entry can find it changed. */
-    resolve(from: RecordReturn | undefined): RecordReturn | undefined {
-      let key: string | null | undefined = from?.key
-      const seen = new Set<string>()
-      while (key && replaced.has(key) && !seen.has(key)) {
-        seen.add(key)
-        key = replaced.get(key)
-      }
-      return key ? from : undefined
-    },
+    resolve,
     start() {
       last = history.location
       return history.subscribe(({ location, action }) => {
         const previous = last
         last = history.location
-        if (action.type !== "REPLACE") return
+        if (action.type !== "REPLACE") {
+          // The map is lost on a reload, so a link that went stale leaves
+          // the entry for good when Back or Forward lands on it.
+          const from = location.state.fromRecord
+          if (action.type === "PUSH" || !from || resolve(from)) return
+          queueMicrotask(() => {
+            if (history.location.state.__TSR_key !== location.state.__TSR_key) return
+            history.replace(
+              location.href,
+              { ...location.state, fromRecord: undefined },
+              { ignoreBlocker: true },
+            )
+          })
+          return
+        }
         // Another subscriber replaced the entry again before this one heard
         // of it; that later replace arrives with the right previous entry.
         if (location.state.__TSR_key !== history.location.state.__TSR_key) return
@@ -66,7 +82,7 @@ export function createRecordReturns(history: RouterHistory) {
         // state, while the record entry below it stays.
         const from = previous.state.fromRecord
         if (
-          from &&
+          resolve(from) &&
           !location.state.fromRecord &&
           previous.pathname === location.pathname &&
           opensInspector(location)

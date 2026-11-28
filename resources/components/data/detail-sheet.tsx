@@ -81,8 +81,12 @@ export function DetailSheet({
   })
   const [focusDockToggle, setFocusDockToggle] = useState(false)
   useEffect(() => {
-    if (!open) setFocusDockToggle(false)
-  }, [open])
+    if (open) return
+    setFocusDockToggle(false)
+    // The overlay hands these to the dock; a closed dock must not keep an
+    // earlier overlay's row.
+    if (wantsDock) openerRef.current = []
+  }, [open, wantsDock])
   useShownRecord(open ? dock?.label : undefined)
 
   // The shell sets the slot in its first commit. A record opened by a link

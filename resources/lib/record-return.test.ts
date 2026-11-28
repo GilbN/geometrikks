@@ -56,4 +56,15 @@ describe("the inspector's link back to a record", () => {
     await new Promise((resolve) => setTimeout(resolve))
     expect(fromRecord()?.label).toBe("Request #3")
   })
+
+  it("drops a stale link from its entry, so a reload does not bring it back", async () => {
+    const { history } = setUp()
+    history.back()
+    await new Promise((resolve) => setTimeout(resolve))
+    history.replace("/access-logs?record=4&at=t4")
+    history.forward()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(history.location.search).toContain("inspect=")
+    expect(history.location.state.fromRecord).toBeUndefined()
+  })
 })
