@@ -120,6 +120,7 @@ function LoginPage() {
               <Input
                 id="username"
                 autoComplete="username"
+                autoFocus
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required
