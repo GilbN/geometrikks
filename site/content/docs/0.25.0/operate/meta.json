@@ -1,5 +1,0 @@
-{
-  "title": "Operate",
-  "defaultOpen": true,
-  "pages": ["reverse-proxy", "deployment", "cli", "faq"]
-}
