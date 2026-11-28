@@ -174,6 +174,7 @@ test("production image serves the authenticated dashboard without browser errors
   // The wordmark is letters plus an inline SVG ligature, so there is no
   // "GeoMetrikks" text node; its role="img" carries the name instead.
   await expect(page.getByRole("img", { name: "GeoMetrikks" })).toBeVisible()
+  await expect(page.getByLabel("Username")).toBeFocused()
 
   const screenshotDir = path.resolve("smoke-artifacts/screenshots")
   await mkdir(screenshotDir, { recursive: true })
