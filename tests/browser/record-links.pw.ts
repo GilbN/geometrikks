@@ -25,6 +25,7 @@ async function login(page: Page) {
 const path = (route: Route) => new URL(route.request().url()).pathname.replace(/\/$/, "")
 const sheet = (page: Page) => page.locator('[data-slot="sheet-content"][data-state="open"]')
 const dock = (page: Page) => page.locator('[data-slot="inspector-dock"]')
+const recordDock = (page: Page) => page.locator('[data-slot="record-dock"]')
 
 // Microseconds on purpose: the link carries the time exactly as the list gave it.
 const accessLog = (id: number): AccessLog => ({
@@ -124,42 +125,171 @@ test.describe("Access Logs", () => {
 test.describe("Access Logs, docked", () => {
   test.use({ viewport: { width: 1920, height: 1080 } })
 
-  test("Inspect IP in a record hands over to the inspector, and Back returns to the record", async ({
+  async function openDocked(page: Page, index: number) {
+    await page
+      .locator(`table tr[data-index='${index}']`)
+      .getByText(`/request/${index + 1}`)
+      .click()
+    await expect(recordDock(page)).toHaveAccessibleName(`Request #${index + 1}`)
+  }
+
+  test("a record docks beside the page, another row replaces it, and one Back closes the dock", async ({
     page,
   }) => {
     await login(page)
     await routeAccessLogs(page)
-    await openAccessLogRecord(page, 2)
-    await sheet(page).getByRole("button", { name: "Inspect IP" }).click()
-    await expect(dock(page)).toHaveAccessibleName(/^198\.51\.100\.3/)
+    await page.goto("/access-logs")
+    await openDocked(page, 0)
     await expect(sheet(page)).toHaveCount(0)
-    await expect(page).not.toHaveURL(/record=/)
+    await openDocked(page, 1)
+    await expect(recordDock(page)).toContainText("/request/2")
+    await expect(page).toHaveURL(/record=2/)
 
     await page.goBack()
-    await expect(dock(page)).toHaveCount(0)
-    await expect(sheet(page)).toContainText("Request #3")
-    await expect(page).toHaveURL(/record=3/)
+    await expect(recordDock(page)).toHaveCount(0)
+    await expect(page).toHaveURL(/\/access-logs$/)
   })
 
-  test("with the inspector already docked, Back from Inspect IP still returns to the record", async ({
+  test("Inspect IP swaps the dock to the inspector, and its link back and Back return to the record", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeAccessLogs(page)
+    await page.goto("/access-logs")
+    await openDocked(page, 2)
+    await recordDock(page).getByRole("button", { name: "Inspect IP" }).click()
+    await expect(dock(page)).toHaveAccessibleName(/^198\.51\.100\.3/)
+    await expect(recordDock(page)).toHaveCount(0)
+    await expect(page).not.toHaveURL(/record=/)
+
+    await dock(page).getByRole("button", { name: "Back to Request #3" }).click()
+    await expect(recordDock(page)).toHaveAccessibleName("Request #3")
+    await expect(dock(page)).toHaveCount(0)
+    await expect(page).toHaveURL(/record=3/)
+
+    // The link back comes with the inspector's entry.
+    await page.goForward()
+    await expect(dock(page).getByRole("button", { name: "Back to Request #3" })).toBeVisible()
+    await dock(page).getByRole("button", { name: "Back to Request #3" }).click()
+    await expect(recordDock(page)).toHaveAccessibleName("Request #3")
+
+    // Focus that the link back left on the page returns to the row when the record closes.
+    await recordDock(page).getByRole("button", { name: "Undock the record" }).focus()
+    await page.keyboard.press("Escape")
+    await expect(recordDock(page)).toHaveCount(0)
+    await expect(page.locator("table tr[data-index='2']")).toBeFocused()
+  })
+
+  test("the link back stays through a sort, and goes once another row takes the record's entry", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeAccessLogs(page)
+    await page.goto("/access-logs")
+    await openDocked(page, 2)
+    await recordDock(page).getByRole("button", { name: "Inspect IP" }).click()
+    const backLink = dock(page).getByRole("button", { name: "Back to Request #3" })
+    await expect(backLink).toBeVisible()
+    const before = page.url()
+    await page.locator("table th button").first().click()
+    await expect(page).not.toHaveURL(before)
+    await expect(backLink).toBeVisible()
+
+    await page.goBack()
+    await expect(recordDock(page)).toHaveAccessibleName("Request #3")
+    await openDocked(page, 0)
+    // A reload before Forward still knows the record entry changed.
+    await page.reload()
+    await expect(recordDock(page)).toHaveAccessibleName("Request #1")
+    await page.goForward()
+    await expect(dock(page)).toHaveAccessibleName(/^198\.51\.100\.3/)
+    await expect(dock(page).getByRole("button", { name: /^Back to / })).toHaveCount(0)
+    await page.goBack()
+    await expect(recordDock(page)).toHaveAccessibleName("Request #1")
+  })
+
+  test("a link opens the record in the dock, and Live tail closes it", async ({ page }) => {
+    await login(page)
+    await routeAccessLogs(page)
+    await page.goto(`/access-logs?record=2&at=${encodeURIComponent(ACCESS_LOGS[1].timestamp)}`)
+    await expect(recordDock(page)).toHaveAccessibleName("Request #2")
+    await expect(sheet(page)).toHaveCount(0)
+    await page.getByRole("tab", { name: "Live tail" }).click()
+    await expect(recordDock(page)).toHaveCount(0)
+    await expect(page).not.toHaveURL(/record=/)
+  })
+
+  test("the link back from Live tail returns to History and the record", async ({ page }) => {
+    await login(page)
+    await routeAccessLogs(page)
+    await page.goto("/access-logs")
+    await openDocked(page, 1)
+    await recordDock(page).getByRole("button", { name: "Inspect IP" }).click()
+    await page.getByRole("tab", { name: "Live tail" }).click()
+    await dock(page).getByRole("button", { name: "Back to Request #2" }).click()
+    await expect(recordDock(page)).toHaveAccessibleName("Request #2")
+    await expect(page.getByRole("tab", { name: "History" })).toHaveAttribute("data-state", "active")
+    // Closing the record leaves the page on History.
+    await recordDock(page).getByRole("button", { name: "Close" }).click()
+    await expect(recordDock(page)).toHaveCount(0)
+    await expect(page.getByRole("tab", { name: "History" })).toHaveAttribute("data-state", "active")
+  })
+
+  test("a link with an IP and a record keeps the inspector docked and the record over it", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeAccessLogs(page)
+    await page.goto(
+      `/access-logs?inspect=198.51.100.1&record=3&at=${encodeURIComponent(ACCESS_LOGS[2].timestamp)}`,
+    )
+    await expect(sheet(page)).toContainText("Request #3")
+    await expect(recordDock(page)).toHaveCount(0)
+    await expect(sheet(page).getByRole("button", { name: /^Dock the record/ })).toHaveCount(0)
+    // The modal record hides the dock from the accessibility tree, so count it.
+    await expect(dock(page)).toHaveCount(1)
+  })
+
+  test("a record takes the dock from the inspector, and Back returns to the inspector", async ({
     page,
   }) => {
     await login(page)
     await routeAccessLogs(page)
     await page.goto("/access-logs?inspect=198.51.100.1")
     await expect(dock(page)).toHaveAccessibleName(/^198\.51\.100\.1/)
-    await page.locator("table tr[data-index='2']").getByText("/request/3").click()
-    await expect(sheet(page)).toContainText("Request #3")
-    await sheet(page).getByRole("button", { name: "Inspect IP" }).click()
-    await expect(dock(page)).toHaveAccessibleName(/^198\.51\.100\.3/)
-    await expect(sheet(page)).toHaveCount(0)
+    // An IP opened without a record has no link back.
+    await expect(dock(page).getByRole("button", { name: /^Back to / })).toHaveCount(0)
+    await openDocked(page, 2)
+    await expect(dock(page)).toHaveCount(0)
+    await expect(page).not.toHaveURL(/inspect=/)
 
     await page.goBack()
-    await expect(sheet(page)).toContainText("Request #3")
-    // The modal record hides the dock from the accessibility tree, so check the URL.
-    await expect(page).toHaveURL(
-      /inspect=198\.51\.100\.1&.*record=3|record=3&.*inspect=198\.51\.100\.1/,
-    )
+    await expect(dock(page)).toHaveAccessibleName(/^198\.51\.100\.1/)
+    await expect(recordDock(page)).toHaveCount(0)
+  })
+
+  test("Undock moves the record over the page, and Dock brings it back", async ({ page }) => {
+    await login(page)
+    await routeAccessLogs(page)
+    await page.goto("/access-logs")
+    await openDocked(page, 0)
+    await recordDock(page).getByRole("button", { name: "Undock the record" }).click()
+    await expect(sheet(page)).toContainText("Request #1")
+    await expect(recordDock(page)).toHaveCount(0)
+    // One choice for the dock, so the inspector opens over the page too.
+    await sheet(page).getByRole("button", { name: "Inspect IP" }).click()
+    await expect(sheet(page)).toContainText("198.51.100.1")
+    await expect(sheet(page).getByRole("button", { name: "Back to Request #1" })).toBeVisible()
+    await expect(dock(page)).toHaveCount(0)
+
+    await page.goBack()
+    await sheet(page).getByRole("button", { name: "Dock the record beside the page" }).click()
+    await expect(recordDock(page)).toHaveAccessibleName("Request #1")
+    await expect(recordDock(page).getByRole("button", { name: "Undock the record" })).toBeFocused()
+    // Focus goes back to the row the record came from.
+    await page.keyboard.press("Escape")
+    await expect(recordDock(page)).toHaveCount(0)
+    await expect(page.locator("table tr[data-index='0']")).toBeFocused()
   })
 })
 
@@ -168,6 +298,18 @@ test.describe("on a phone", () => {
     viewport: { width: 393, height: 852 },
     hasTouch: true,
     isMobile: true,
+  })
+
+  test("the inspector opened from a record links back to it", async ({ page }) => {
+    await login(page)
+    await routeAccessLogs(page)
+    await openAccessLogRecord(page, 1)
+    await sheet(page).getByRole("button", { name: "Inspect IP" }).click()
+    await expect(sheet(page)).toContainText("198.51.100.2")
+    await page.getByRole("button", { name: "Back to Request #2" }).click()
+    await expect(sheet(page)).toContainText("Request #2")
+    await expect(page).toHaveURL(/record=2/)
+    await expect(page).not.toHaveURL(/inspect=/)
   })
 
   test("Back from the map returns to the record", async ({ page }) => {
@@ -329,11 +471,17 @@ test("a Debug Logs record opens from its link", async ({ page }) => {
   await page.reload()
   await expect(sheet(page)).toContainText("Debug line #4000")
   await expect(sheet(page)).toContainText("bad line")
+  const link = page.url()
 
   await sheet(page).getByRole("button", { name: "Actions for 198.51.100.40" }).click()
   await page.getByRole("menuitem", { name: /^Filter by IP/ }).click()
   await expect(sheet(page)).toHaveCount(0)
   await expect(page).not.toHaveURL(/record=/)
+
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.goto(link)
+  await expect(recordDock(page)).toHaveAccessibleName("Debug line #4000")
+  await expect(recordDock(page)).toContainText("bad line")
 })
 
 test("an alert opens from its link, with or without its row", async ({ page }) => {
@@ -406,6 +554,18 @@ test("an alert opens from its link, with or without its row", async ({ page }) =
   // A link to an alert the LAPI no longer holds says so.
   await page.goto("/security?tab=alerts&record=99")
   await expect(sheet(page)).toContainText("No CrowdSec alert with id 99")
+
+  // From 1600 px the alert docks, and the inspector links back to it.
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.goto("/security?tab=alerts&record=14")
+  await expect(recordDock(page)).toContainText("Alert #14")
+  await recordDock(page).getByRole("button", { name: "Inspect IP" }).click()
+  await expect(dock(page)).toHaveAccessibleName(/^198\.51\.100\.77/)
+  await dock(page).getByRole("button", { name: "Back to Alert #14" }).click()
+  await expect(recordDock(page)).toContainText("Alert #14")
+  await expect(dock(page)).toHaveCount(0)
+  await expect(page).toHaveURL(/record=14/)
+  await expect(page).not.toHaveURL(/inspect=/)
 })
 
 test("a Geo Logs link opens its own location and IP, or says it is gone", async ({ page }) => {

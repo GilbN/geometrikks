@@ -89,6 +89,19 @@ describe("createOverlayHistory", () => {
     expect(history.location.state.overlay).toBeUndefined()
   })
 
+  it("leaves the inspector's link back off an overlay pushed above it", async () => {
+    const { history, overlays, entry } = setup(["/access-logs?record=3"])
+    history.push("/access-logs?inspect=1.2.3.4", {
+      overlay: "inspector",
+      fromRecord: { label: "Request #3", key: "below" },
+    })
+    entry("range")
+    overlays.opened("range")
+    await settle()
+    expect(history.location.state.overlay).toBe("range")
+    expect(history.location.state.fromRecord).toBeUndefined()
+  })
+
   it("closes the top overlay on Back, one per entry", async () => {
     const { history, overlays, entry } = setup()
     const closeLayers = entry("layers")

@@ -20,6 +20,7 @@ import { ACCESS_LOGS_TABLE_ID, AccessLogsTable } from "@/components/access-logs/
 import { AccessLogsFilterBar } from "@/components/access-logs/access-logs-filter-bar"
 import { LiveTail } from "@/components/access-logs/live-tail"
 import { useAccessLogsTabRequest } from "@/lib/live-tail-request"
+import { NO_RECORD } from "@/lib/record-search"
 import { AccessLogFiltersProvider } from "@/lib/access-log-filters-context"
 import {
   ACCESS_LOGS_RESET_ON_CHANGE,
@@ -56,7 +57,20 @@ function AccessLogsPage() {
   })
   const navigate = Route.useNavigate()
   const phone = usePhoneLayout()
-  const [mode, setMode] = useState<Mode>("history")
+  const [mode, setModeState] = useState<Mode>("history")
+  // Live tail has no records, so switching to it closes the open one.
+  const setMode = useCallback(
+    (next: Mode) => {
+      setModeState(next)
+      if (next === "live")
+        void navigate({
+          to: ".",
+          search: (prev: Record<string, unknown>) => ({ ...prev, ...NO_RECORD }),
+          replace: true,
+        })
+    },
+    [navigate],
+  )
   useAccessLogsTabRequest(setMode)
 
   const { filters, setFilters, patchSearch } = useUrlFilters({
@@ -111,6 +125,19 @@ function AccessLogsPage() {
     refocusTab.current = false
     tabsRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')?.focus()
   }, [mode])
+  // Back, Forward or the inspector's link back can land on a record from Live
+  // tail. Focus left on the Live tail tab moves to History with it, or a later
+  // focus return to that tab would switch back.
+  const recordOpen = Route.useSearch({ select: (search) => search.record !== undefined })
+  const modeRef = useRef(mode)
+  useLayoutEffect(() => {
+    modeRef.current = mode
+  })
+  useEffect(() => {
+    if (!recordOpen || modeRef.current !== "live") return
+    refocusTab.current = tabsRef.current?.contains(document.activeElement) ?? false
+    setModeState("history")
+  }, [recordOpen])
   const tabs = (
     <Tabs
       value={mode}
