@@ -556,7 +556,7 @@ function landRecord(body: Element, list: RowList, index: number, focus: boolean)
   landingTimer = window.setTimeout(() => {
     if (!landing) return
     landing = null
-    if (reported) applyRecordRow(reported.body, reported.key)
+    if (reported?.body.isConnected) applyRecordRow(reported.body, reported.key)
   }, 1000)
   emit()
   pendingFocusBody = focus ? body : null

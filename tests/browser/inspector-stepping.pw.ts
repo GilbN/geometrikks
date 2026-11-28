@@ -356,3 +356,20 @@ test("Inspect IP after record steps marks the row the record reached", async ({ 
   await expect(dock(page)).toHaveAccessibleName(startsWith(ipFor(4)))
   await expect(marked(page)).toHaveAttribute("data-index", "4")
 })
+
+test("Inspect IP in a docked record marks its row even when it scrolled out of view", async ({
+  page,
+}) => {
+  // Enough rows that the top ones leave the DOM at the bottom.
+  await openAccessLogs(page, "?pageSize=100")
+  await openRecordAt(page, 2)
+  const scroller = page.locator("table[data-density]")
+  await scroller.evaluate((table) => table.parentElement?.scrollTo({ top: table.scrollHeight }))
+  // The table keeps the focused row rendered, so focus moves to one near the bottom.
+  await page.locator('table[data-density] tr[data-index="90"]').focus()
+  await expect(page.locator('table[data-density] tr[data-index="2"]')).toHaveCount(0)
+  await recordDock(page).getByRole("button", { name: "Inspect IP" }).click()
+  await expect(dock(page)).toHaveAccessibleName(startsWith(ipFor(2)))
+  await scroller.evaluate((table) => table.parentElement?.scrollTo({ top: 0 }))
+  await expect(marked(page)).toHaveAttribute("data-index", "2")
+})

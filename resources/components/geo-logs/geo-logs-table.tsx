@@ -530,7 +530,14 @@ export function GeoLogsTable({
               layout={layout}
               narrow={narrow}
               timeFormat={timeFormat}
-              openedKey={recordKey ? `${recordKey.locationId}-${recordKey.ip}` : null}
+              openedKey={
+                // A row counted over another range is not the record's row.
+                recordKey &&
+                countedWindow?.from === recordKey.from &&
+                countedWindow.to === recordKey.to
+                  ? `${recordKey.locationId}-${recordKey.ip}`
+                  : null
+              }
               onSelect={openRecord}
             />
           </VirtualTable>

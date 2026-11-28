@@ -336,7 +336,8 @@ export function VirtualTableBody<T>({
       },
       open: (index) => {
         const row = latestRows.current[index]
-        return row !== undefined && onOpenRef.current?.(row) !== false
+        const onOpenRow = onOpenRef.current
+        return row !== undefined && !!onOpenRow && onOpenRow(row) !== false
       },
     }
     notifyRowsChanged(bodyRef.current ?? undefined)

@@ -149,6 +149,12 @@ export function AlertsTable() {
   const cardRef = useRef<HTMLDivElement | null>(null)
   const markedRow = () =>
     cardRef.current?.querySelector<HTMLElement>('tbody tr[aria-current="true"]') ?? null
+  const rowFocused = () =>
+    !!document.activeElement?.closest("tr") &&
+    !!cardRef.current?.querySelector("tbody")?.contains(document.activeElement)
+  // The dock hands focus back after the mark has left the row, so keep the
+  // last marked row.
+  const lastMarkedRow = useRef<HTMLElement | null>(null)
   // Read when older alerts arrive, which can be after a close or another pick.
   const shownId = useRef(markedId)
   // The alert a step opened, before the URL names it, so a quick second step
@@ -158,10 +164,24 @@ export function AlertsTable() {
   // page scrolls to a marked alert once, not on every run toggle after.
   const focusLanding = useRef<number | null>(null)
   const scrolledTo = useRef<number | null>(null)
+  // The filters that loaded the alerts a pending step reads.
+  const paramsKey = JSON.stringify(alertParams)
+  const shownParams = useRef(paramsKey)
+  const lastSelectedId = useRef(selectedId)
   useLayoutEffect(() => {
     shownId.current = markedId
-    if (steppedTo.current === selectedId) steppedTo.current = null
+    shownParams.current = paramsKey
+    // Any alert opening, the stepped one or another, ends the pending step.
+    if (selectedId !== lastSelectedId.current || markedId === null) steppedTo.current = null
+    lastSelectedId.current = selectedId
   })
+  // Older alerts that arrive after the page is gone open nothing.
+  useEffect(
+    () => () => {
+      shownId.current = null
+    },
+    [],
+  )
   const stepTo = useCallback(
     (alert: AlertView, all: AlertView[]) => {
       const alertRun = groupConsecutiveAlerts(all).find((run) => run.alerts.includes(alert))
@@ -187,23 +207,23 @@ export function AlertsTable() {
       const from = indexOf(steppedTo.current ?? selectedId)
       if (from === -1 || !alerts) return false
       const next = steppable[from + step]
-      const focus =
-        !!cardRef.current?.querySelector("tbody")?.contains(document.activeElement) &&
-        document.activeElement?.tagName === "TR"
-      focusLanding.current = focus && next ? next.id : null
+      focusLanding.current = rowFocused() && next ? next.id : null
       if (next) stepTo(next, alerts)
       else if (step === 1 && canLoadOlder && !loadingOlder.current) {
         loadingOlder.current = true
         const fromId = steppable[from].id
+        const fromParams = paramsKey
         void fetchNextPage()
           .then((result) => {
             const all = result.data?.pages.flatMap((page) => page.alerts) ?? []
             const older = all.filter((alert) => alert.id !== null)
             const at = older.findIndex((alert) => alert.id === fromId)
             const target = older[at + 1]
-            // Closed, or another alert opened, while the older ones loaded.
+            // Closed, another alert opened or the filters changed while the older ones loaded.
             if (at === -1 || !target || shownId.current !== fromId) return
-            if (focus) focusLanding.current = target.id
+            if (shownParams.current !== fromParams) return
+            // Focus moves along only if it is still on a row.
+            if (rowFocused()) focusLanding.current = target.id
             stepTo(target, all)
           })
           .finally(() => {
@@ -212,15 +232,18 @@ export function AlertsTable() {
       }
       return true
     },
-    rowElement: markedRow,
+    rowElement: () =>
+      markedRow() ?? (lastMarkedRow.current?.isConnected ? lastMarkedRow.current : null),
   }
   useEffect(() => {
     if (markedId === null) {
       scrolledTo.current = null
+      lastMarkedRow.current = null
       return
     }
     const row = markedRow()
     if (!row) return
+    lastMarkedRow.current = row
     if (scrolledTo.current !== markedId) row.scrollIntoView({ block: "nearest" })
     scrolledTo.current = markedId
     if (focusLanding.current === markedId) {

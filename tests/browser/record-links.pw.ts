@@ -606,7 +606,9 @@ test("a Geo Logs link opens its own location and IP, or says it is gone", async 
   )
 })
 
-test("a docked alert steps through every alert, opening a run it lands in", async ({ page }) => {
+/** Alert history at dock width: 21, a run of 22 and 23, 24, and 25 behind
+ *  the first page. `olderDelayMs` holds back the older page. */
+async function routeAlerts(page: Page, olderDelayMs = 0) {
   await login(page)
   await page.setViewportSize({ width: 1920, height: 1080 })
   const alert = (id: number, value: string) => ({
@@ -640,11 +642,12 @@ test("a docked alert steps through every alert, opening a run it lands in", asyn
   )
   // One older alert waits behind the first page.
   const older = [alert(25, "198.51.100.25")]
-  await page.route("**/api/v1/crowdsec/alerts?*", (route) =>
-    new URL(route.request().url()).searchParams.get("before")
-      ? route.fulfill({ json: { alerts: older, nextCursor: null } })
-      : route.fulfill({ json: { alerts: rows, nextCursor: "older" } }),
-  )
+  await page.route("**/api/v1/crowdsec/alerts?*", async (route) => {
+    if (!new URL(route.request().url()).searchParams.get("before"))
+      return route.fulfill({ json: { alerts: rows, nextCursor: "older" } })
+    await new Promise((resolve) => setTimeout(resolve, olderDelayMs))
+    return route.fulfill({ json: { alerts: older, nextCursor: null } }).catch(() => {})
+  })
   await page.route(/\/api\/v1\/crowdsec\/alerts\/\d+$/, (route) => {
     const id = Number(new URL(route.request().url()).pathname.split("/").pop())
     const found = [...rows, ...older].find((row) => row.id === id)
@@ -664,6 +667,10 @@ test("a docked alert steps through every alert, opening a run it lands in", asyn
         })
       : route.fulfill({ status: 404, json: { detail: "No CrowdSec alert" } })
   })
+}
+
+test("a docked alert steps through every alert, opening a run it lands in", async ({ page }) => {
+  await routeAlerts(page)
   const markedAlert = page.locator('table tbody tr[aria-current="true"]')
   const nextAlert = recordDock(page).getByRole("button", { name: "Next record" })
 
@@ -717,14 +724,41 @@ test("a docked alert steps through every alert, opening a run it lands in", asyn
   await expect(recordDock(page)).toHaveCount(0)
   await expect(page).not.toHaveURL(/record=/)
 
-  // Closing a docked alert puts focus on its row.
+  // Closing a docked alert after a step puts focus on the row it reached.
   await page
-    .getByRole("button", { name: /^Alert 24,/ })
+    .getByRole("button", { name: /^Alert 21,/ })
     .getByRole("cell")
     .first()
     .click()
-  await recordDock(page).getByRole("button", { name: "Undock the record" }).focus()
+  await nextAlert.click()
+  await expect(recordDock(page)).toContainText("Alert #22")
+  await expect(nextAlert).toBeFocused()
   await page.keyboard.press("Escape")
   await expect(recordDock(page)).toHaveCount(0)
-  await expect(page.getByRole("button", { name: /^Alert 24,/ })).toBeFocused()
+  await expect(page.getByRole("button", { name: /^Alert 22,/ })).toBeFocused()
+})
+
+test("older alerts that arrive after the dock closed or the page changed open nothing", async ({
+  page,
+}) => {
+  await routeAlerts(page, 1500)
+  const alert24 = page.getByRole("button", { name: /^Alert 24,/ })
+  await page.goto("/security?tab=alerts")
+  await alert24.getByRole("cell").first().click()
+  await expect(recordDock(page)).toContainText("Alert #24")
+  await page.keyboard.press("j")
+  await recordDock(page).getByRole("button", { name: "Close" }).click()
+  await expect(recordDock(page)).toHaveCount(0)
+  await page.waitForTimeout(2500)
+  await expect(recordDock(page)).toHaveCount(0)
+  await expect(page).not.toHaveURL(/record=/)
+
+  await page.reload()
+  await alert24.getByRole("cell").first().click()
+  await expect(recordDock(page)).toContainText("Alert #24")
+  await page.keyboard.press("j")
+  await page.getByRole("link", { name: "Access Logs" }).first().click()
+  await expect(page).toHaveURL(/\/access-logs/)
+  await page.waitForTimeout(2500)
+  await expect(page).not.toHaveURL(/record=|tab=alerts/)
 })
