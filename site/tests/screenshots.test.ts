@@ -22,6 +22,7 @@ const PLAN_SCENES = [
   "analytics",
   "ip-inspector",
   "abuse-report",
+  "docked-inspector",
   "security",
   "drop-networks",
   "abuseipdb-report",
@@ -29,6 +30,8 @@ const PLAN_SCENES = [
   "banned-map",
   "status",
   "settings",
+  "palette",
+  "cheat-sheet",
   "live",
   "live-tail",
 ];

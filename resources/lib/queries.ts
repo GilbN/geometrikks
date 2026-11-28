@@ -34,8 +34,10 @@ import {
   fetchTopUserAgents,
   fetchCumulativeTimeSeries,
   fetchAccessLogs,
+  fetchAccessLogLine,
   fetchAccessLogFacets,
   fetchGeoLogs,
+  fetchGeoLogRecord,
   fetchGeoLogSummary,
   fetchGeoLogTimeSeries,
   fetchGeoLogTopIps,
@@ -72,6 +74,7 @@ import {
   fetchCrowdsecStats,
   fetchCrowdsecDecisions,
   fetchCrowdsecAlerts,
+  fetchCrowdsecAlertsPerDay,
   fetchCrowdsecAlertScenarios,
   fetchCrowdsecAlert,
   fetchCrowdsecDecisionAlert,
@@ -109,6 +112,7 @@ import {
   type BannedIp,
   type BannedRangeView,
   fetchAccessLogDebug,
+  fetchAccessLogDebugLine,
   fetchAccessLogDebugStats,
   type AccessLogDebugPage,
   type AccessLogDebugSortField,
@@ -117,12 +121,12 @@ import {
   fetchReleaseCheck,
   fetchClientIp,
   fetchDropLists,
+  type GeoLogFilterParams,
 } from "./api"
 import {
   buildOverviewSparklines,
   geoLogSparklinesFromSeries,
   hasSparklines,
-  sparklineGranularity,
   type CardSparklines,
   type GeoLogSparklines,
   type OverviewSparklines,
@@ -153,7 +157,9 @@ import { useAnalyticsFilters } from "./analytics-filters-context"
 import { useGeoLogFilters } from "./geo-log-filters-context"
 import { CLOSE_TRY_AGAIN_LATER } from "./websocket"
 import { ALERT_PAGE_SIZE } from "./crowdsec-alerts"
+import { refreshCrowdsecAfterWrite } from "./crowdsec-refresh"
 import { isClientError } from "./crowdsec-errors"
+import type { GeoRecordKey } from "./record-search"
 import {
   DEFAULT_MUTED_SCOPE,
   currentWriteSequence,
@@ -172,6 +178,12 @@ import type { CreateMutedIpPayload } from "@/generated/api/types.gen"
 // ============================================================================
 
 export const queryKeys = {
+  records: {
+    accessLog: (id: number, at: string) => ["records", "access-log", id, at] as const,
+    debugLine: (id: number, at: string) => ["records", "debug-line", id, at] as const,
+    geoLog: (key: GeoRecordKey, filters: GeoLogFilterParams) =>
+      ["records", "geo-log", key.locationId, key.ip, key.from, key.to, filters] as const,
+  },
   settings: ["settings"] as const,
   mutedIps: ["muted-ips"] as const,
   auth: {
@@ -207,6 +219,7 @@ export const queryKeys = {
       ["crowdsec", "banned-locations", params, refreshKey] as const,
     decisions: (params: Record<string, unknown>) => ["crowdsec", "decisions", params] as const,
     alerts: (params: Record<string, unknown>) => ["crowdsec", "alerts", params] as const,
+    alertsPerDay: (days: number) => ["crowdsec", "alerts-per-day", days] as const,
     alertScenarios: (params: Record<string, unknown>) =>
       ["crowdsec", "alert-scenarios", params] as const,
     alert: (id: number) => ["crowdsec", "alert", id] as const,
@@ -404,6 +417,28 @@ export function useDropLists(): { data?: DropIndex; loaded: boolean } {
   )
   if (!active || !dropIndex) return { loaded: false }
   return { data: dropIndex, loaded: true }
+}
+
+// Each DROP mark is an observer, so the Set is cached per response like selectDropIndex.
+const dropAsnSets = new WeakMap<DropListsResponse, ReadonlySet<number>>()
+function selectDropAsns(lists: DropListsResponse): ReadonlySet<number> {
+  let asns = dropAsnSets.get(lists)
+  if (!asns) {
+    asns = new Set(lists.asns.map((entry) => entry.asn))
+    dropAsnSets.set(lists, asns)
+  }
+  return asns
+}
+
+/** The ASNs on Spamhaus ASN-DROP, from the same download as the networks. */
+export function useDropAsns(): ReadonlySet<number> | undefined {
+  const { data: about } = useAbout()
+  const active = about?.dropLists?.enabled === true && about.dropLists.loaded
+  const { data } = useQuery({
+    ...dropListsQueryOptions(about?.dropLists?.updatedAt ?? null, active),
+    select: selectDropAsns,
+  })
+  return active ? data : undefined
 }
 
 /** The DROP network holding `ip`, or null while the lists are off, loading, or miss it. */
@@ -674,6 +709,17 @@ export function useCrowdsecStatus() {
 /** IP to decision type for every IP under a current decision (all origins,
  *  CAPI included), for badge rendering; empty until the integration is
  *  enabled and loaded. */
+// The palette's rows and every IP menu observe this list, so the Map is cached per response.
+const bannedIpMaps = new WeakMap<BannedIp[], Map<string, string>>()
+function selectBannedIps(ips: BannedIp[]): Map<string, string> {
+  let bannedIpMap = bannedIpMaps.get(ips)
+  if (bannedIpMap === undefined) {
+    bannedIpMap = new Map(ips.map((entry) => [entry.ip, entry.type]))
+    bannedIpMaps.set(ips, bannedIpMap)
+  }
+  return bannedIpMap
+}
+
 export function useBannedIps() {
   const { data: status } = useCrowdsecStatus()
   return useQuery({
@@ -684,7 +730,7 @@ export function useBannedIps() {
     // staleTime, each IP sheet or popup that mounts refetches it.
     staleTime: 60_000,
     refetchInterval: 60_000,
-    select: (ips) => new Map(ips.map((entry) => [entry.ip, entry.type])),
+    select: selectBannedIps,
   })
 }
 
@@ -776,7 +822,7 @@ export function useBannedLocations(
   })
 }
 
-/** Decision counts by origin + top scenarios for the Security stat cards. */
+/** Decision counts, their split and the top scenarios for the Security summary. */
 export function useCrowdsecStats() {
   const { data: status } = useCrowdsecStatus()
   return useQuery({
@@ -864,6 +910,20 @@ export function useCrowdsecAlertScenarios(
   })
 }
 
+/** Alerts per day for the Security summary. Each fetch reads up to 2000
+ *  alerts from the LAPI, so it refreshes less often than the stats. */
+export function useCrowdsecAlertsPerDay(days: number) {
+  const { data: status } = useCrowdsecStatus()
+  return useQuery({
+    queryKey: queryKeys.crowdsec.alertsPerDay(days),
+    queryFn: ({ signal }) => fetchCrowdsecAlertsPerDay(days, signal),
+    enabled: status?.writeEnabled === true,
+    staleTime: 5 * 60_000,
+    refetchInterval: 5 * 60_000,
+    retry: (failureCount, error) => !isClientError(error) && failureCount < 1,
+  })
+}
+
 /** Detail for the alert sheet. Fetches once a row opens it. */
 export function useCrowdsecAlert(id: number | null) {
   return useQuery({
@@ -871,6 +931,48 @@ export function useCrowdsecAlert(id: number | null) {
     queryFn: () => fetchCrowdsecAlert(id!),
     enabled: id !== null,
     staleTime: 30 * 1000,
+    // A link can name an alert the LAPI no longer holds.
+    retry: (failureCount, error) => !isClientError(error) && failureCount < 1,
+  })
+}
+
+// A record from a link does not change, and a 4xx means the link is wrong
+// or retention removed the row, which a retry would only repeat.
+const RECORD_QUERY = {
+  staleTime: Infinity,
+  retry: (failureCount: number, error: unknown) => !isClientError(error) && failureCount < 1,
+} as const
+
+/** The access log line a record link names. */
+export function useAccessLogLine(key: { id: number; at: string } | null) {
+  return useQuery({
+    queryKey: queryKeys.records.accessLog(key?.id ?? 0, key?.at ?? ""),
+    queryFn: () => fetchAccessLogLine(key!.id, key!.at),
+    enabled: key !== null,
+    ...RECORD_QUERY,
+  })
+}
+
+/** The stored raw line a record link names. */
+export function useAccessLogDebugLine(key: { id: number; at: string } | null) {
+  return useQuery({
+    queryKey: queryKeys.records.debugLine(key?.id ?? 0, key?.at ?? ""),
+    queryFn: () => fetchAccessLogDebugLine(key!.id, key!.at),
+    enabled: key !== null,
+    ...RECORD_QUERY,
+  })
+}
+
+/** The Geo Logs row a record link names, over the link's own range and the
+ *  page's filters, which can change the row's count. */
+export function useGeoLogRecord(key: GeoRecordKey | null, filters: GeoLogFilterParams) {
+  return useQuery({
+    queryKey: queryKeys.records.geoLog(key ?? { locationId: 0, ip: "", from: "", to: "" }, filters),
+    queryFn: () => fetchGeoLogRecord(key!, filters),
+    enabled: key !== null,
+    ...RECORD_QUERY,
+    // A late import can still add events to the window, as on the list.
+    staleTime: 15 * 1000,
   })
 }
 
@@ -890,7 +992,7 @@ export function useBanIp() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: banIp,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["crowdsec"] }),
+    onSuccess: () => refreshCrowdsecAfterWrite(queryClient),
   })
 }
 
@@ -899,7 +1001,7 @@ export function useUnbanIp() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: unbanIp,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["crowdsec"] }),
+    onSuccess: () => refreshCrowdsecAfterWrite(queryClient),
   })
 }
 
@@ -1371,9 +1473,7 @@ export function useOverviewSparklines({
 /** Chart buckets for the card charts, and for Geo Logs' Over-time chart so that page sends one request. */
 export function useCardChartGranularity(): "hourly" | "daily" {
   const { range, customRange, granularity } = useTimeRange()
-  if (granularity !== "auto") return granularity
-  const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
-  return sparklineGranularity(Date.parse(startDate), Date.parse(endDate))
+  return resolveChartGranularity(granularity, range, customRange)
 }
 
 /** The Geo Logs cards' charts, under the page's filters like the cards. */
@@ -1843,9 +1943,9 @@ export function useGeoLogs(options: UseGeoLogsOptions = {}) {
       },
       lastRefresh,
     ),
-    queryFn: () => {
+    queryFn: async () => {
       const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
-      return fetchGeoLogs({
+      const page = await fetchGeoLogs({
         fromTimestamp: startDate,
         toTimestamp: endDate,
         currentPage,
@@ -1855,6 +1955,8 @@ export function useGeoLogs(options: UseGeoLogsOptions = {}) {
         ...filters,
         excludeMutedIps: muted.flag || undefined,
       })
+      // A record link keeps the window its row was counted in.
+      return { ...page, window: { from: startDate, to: endDate } }
     },
     enabled,
     // Built inline per render so TanStack v5 doesn't reuse an earlier placeholder callback.

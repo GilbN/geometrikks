@@ -405,6 +405,19 @@ export type AlertContextView = {
 };
 
 /**
+ * AlertDayCount
+ *
+ * How many alerts started on one day.
+ */
+export type AlertDayCount = {
+  count: number;
+  /**
+   * The day in the requested timezone, as `YYYY-MM-DD`.
+   */
+  date: string;
+};
+
+/**
  * AlertDecisionView
  *
  * A decision an alert made, still in force or expired.
@@ -612,6 +625,23 @@ export type AlertView = {
 };
 
 /**
+ * AlertsPerDayView
+ *
+ * Alerts per day over the last days, oldest day first.
+ */
+export type AlertsPerDayView = {
+  /**
+   * True when the LAPI returned more than 2000 alerts. The counts then cover the 2000 it stored last, and any day can count short, the oldest days most.
+   */
+  capped: boolean;
+  days: Array<AlertDayCount>;
+  /**
+   * The sum of `days`.
+   */
+  total: number;
+};
+
+/**
  * AnalyticsSettingsView
  *
  * How many days the database keeps each kind of data, and when it compresses it.
@@ -761,6 +791,26 @@ export type AsnFacet = {
    * The autonomous system number, the value `asnIn` takes.
    */
   asn: number;
+  /**
+   * The network's name from the GeoLite2 ASN database. Null when it has none.
+   */
+  organization: string | null;
+};
+
+/**
+ * AsnMatch
+ *
+ * An autonomous system whose organization or number matches the search.
+ */
+export type AsnMatch = {
+  /**
+   * The autonomous system number, the value `asnIn` takes.
+   */
+  asn: number;
+  /**
+   * Requests kept for it, muted IPs included.
+   */
+  hits: number;
   /**
    * The network's name from the GeoLite2 ASN database. Null when it has none.
    */
@@ -1097,6 +1147,30 @@ export type CheckResponse = {
 };
 
 /**
+ * CityMatch
+ *
+ * A city whose name matches the search. The same name in two countries is two matches.
+ */
+export type CityMatch = {
+  /**
+   * The city name, the value `city` takes.
+   */
+  city: string;
+  /**
+   * The city's country code. Null when GeoIP gave none.
+   */
+  countryCode: string | null;
+  /**
+   * The city's country name. Null when GeoIP gave none.
+   */
+  countryName: string | null;
+  /**
+   * Requests kept for it, muted IPs included.
+   */
+  hits: number;
+};
+
+/**
  * ClientIpResponse
  *
  * The address this server sees for the caller.
@@ -1122,6 +1196,26 @@ export type CountryFacet = {
    * The two-letter ISO 3166-1 code, such as `NO`.
    */
   code: string;
+  /**
+   * The country name, or the code when GeoIP gave no name.
+   */
+  name: string;
+};
+
+/**
+ * CountryMatch
+ *
+ * A country whose name or code matches the search.
+ */
+export type CountryMatch = {
+  /**
+   * The two-letter ISO 3166-1 code, the value `countryCode` takes.
+   */
+  code: string;
+  /**
+   * Requests kept for it, muted IPs included.
+   */
+  hits: number;
   /**
    * The country name, or the code when GeoIP gave no name.
    */
@@ -1203,6 +1297,12 @@ export type CrowdSecStatsResponse = {
    * Every origin, the most decisions first.
    */
   byOrigin: Array<OriginCount>;
+  /**
+   * Decisions with `expiringSoonHours` hours or less left.
+   */
+  expiringSoon: number;
+  expiringSoonHours: number;
+  split: DecisionSplit;
   /**
    * The ten scenarios with the most decisions, the most first.
    */
@@ -1411,6 +1511,30 @@ export type DecisionGroupView = {
    * The strongest remediation among the decisions. `ban` beats `captcha`, which beats the rest.
    */
   type: string;
+};
+
+/**
+ * DecisionSplit
+ *
+ * The active decisions by what they do. Each decision counts once.
+ */
+export type DecisionSplit = {
+  /**
+   * Bans on anything but a range.
+   */
+  bans: number;
+  /**
+   * Captchas on anything but a range.
+   */
+  captchas: number;
+  /**
+   * Every other type, such as `throttle`, on anything but a range.
+   */
+  other: number;
+  /**
+   * Decisions on a range, of any type.
+   */
+  ranges: number;
 };
 
 /**
@@ -1733,6 +1857,19 @@ export type ErrorEnvelope = {
   code: string;
   detail: string;
   status_code: number;
+};
+
+/**
+ * FilterValueMatches
+ *
+ * Filter values that match a search, busiest first in each list.
+ */
+export type FilterValueMatches = {
+  asns: Array<AsnMatch>;
+  cities: Array<CityMatch>;
+  countries: Array<CountryMatch>;
+  hosts: Array<HostMatch>;
+  servers: Array<ServerMatch>;
 };
 
 /**
@@ -2094,6 +2231,33 @@ export type GeoLogTimeSeriesResponse = {
 };
 
 /**
+ * GetAccessLogAccessLogResponseBody
+ */
+export type GetAccessLogAccessLogResponseBody = {
+  autonomousSystemNumber?: number | null;
+  autonomousSystemOrganization?: string | null;
+  bytesSent?: number;
+  city?: string | null;
+  countryCode?: string | null;
+  countryName?: string | null;
+  host?: string | null;
+  httpVersion?: string | null;
+  id: number;
+  ipAddress: string;
+  logFormat?: string | null;
+  method?: string | null;
+  referrer?: string | null;
+  remoteUser?: string;
+  requestTime?: number | null;
+  server?: string | null;
+  statusCode: number;
+  timestamp: string;
+  upstreamResponseTime?: number | null;
+  url?: string | null;
+  userAgent?: string | null;
+};
+
+/**
  * GlobalTopIPsResponse
  *
  * The client IPs with the most events, each at the location where it had the most.
@@ -2230,6 +2394,19 @@ export type HeartbeatPayload = {
    * Records written in the last 5 minutes.
    */
   written5M?: number | null;
+};
+
+/**
+ * HostMatch
+ *
+ * A Host header value that matches the search.
+ */
+export type HostMatch = {
+  /**
+   * Requests kept for it, muted IPs included.
+   */
+  hits: number;
+  host: string;
 };
 
 /**
@@ -3714,6 +3891,19 @@ export type ServerLocationsResponse = {
 };
 
 /**
+ * ServerMatch
+ *
+ * A server name that matches the search.
+ */
+export type ServerMatch = {
+  /**
+   * Requests kept for it, muted IPs included.
+   */
+  hits: number;
+  server: string;
+};
+
+/**
  * SessionConnection
  *
  * The request used an authenticated browser session.
@@ -4917,6 +5107,60 @@ export type ApiV1AccessLogDebugStatsGetAccessLogDebugStatsResponses = {
 export type ApiV1AccessLogDebugStatsGetAccessLogDebugStatsResponse =
   ApiV1AccessLogDebugStatsGetAccessLogDebugStatsResponses[keyof ApiV1AccessLogDebugStatsGetAccessLogDebugStatsResponses];
 
+export type ApiV1AccessLogDebugLineIdGetAccessLogDebugData = {
+  body?: never;
+  path: {
+    /**
+     * The line's `id`.
+     */
+    line_id: number;
+  };
+  query: {
+    /**
+     * The line's `createdAt`, as ISO 8601. A time without a timezone is UTC.
+     */
+    at: string;
+  };
+  url: "/api/v1/access-log-debug/{line_id}";
+};
+
+export type ApiV1AccessLogDebugLineIdGetAccessLogDebugErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+  /**
+   * No line has this id at this time, or retention removed it.
+   */
+  404: ErrorEnvelope;
+};
+
+export type ApiV1AccessLogDebugLineIdGetAccessLogDebugError =
+  ApiV1AccessLogDebugLineIdGetAccessLogDebugErrors[keyof ApiV1AccessLogDebugLineIdGetAccessLogDebugErrors];
+
+export type ApiV1AccessLogDebugLineIdGetAccessLogDebugResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: AccessLogDebugEntry;
+};
+
+export type ApiV1AccessLogDebugLineIdGetAccessLogDebugResponse =
+  ApiV1AccessLogDebugLineIdGetAccessLogDebugResponses[keyof ApiV1AccessLogDebugLineIdGetAccessLogDebugResponses];
+
 export type ApiV1AccessLogsListAccessLogsData = {
   body?: never;
   path?: never;
@@ -5080,6 +5324,109 @@ export type ApiV1AccessLogsFacetsGetAccessLogFacetsResponses = {
 
 export type ApiV1AccessLogsFacetsGetAccessLogFacetsResponse =
   ApiV1AccessLogsFacetsGetAccessLogFacetsResponses[keyof ApiV1AccessLogsFacetsGetAccessLogFacetsResponses];
+
+export type ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * The text to look for, 2 to 100 characters.
+     */
+    q: string;
+    /**
+     * How many values of each kind to return, from 1 to 20. Defaults to 4.
+     */
+    limit?: number;
+  };
+  url: "/api/v1/access-logs/facets/search";
+};
+
+export type ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsError =
+  ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsErrors[keyof ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsErrors];
+
+export type ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: FilterValueMatches;
+};
+
+export type ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponse =
+  ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponses[keyof ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponses];
+
+export type ApiV1AccessLogsLogIdGetAccessLogData = {
+  body?: never;
+  path: {
+    /**
+     * The line's `id`.
+     */
+    log_id: number;
+  };
+  query: {
+    /**
+     * The line's `timestamp`, as ISO 8601. A time without a timezone is UTC.
+     */
+    at: string;
+  };
+  url: "/api/v1/access-logs/{log_id}";
+};
+
+export type ApiV1AccessLogsLogIdGetAccessLogErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+  /**
+   * No line has this id at this time, or retention removed it.
+   */
+  404: ErrorEnvelope;
+};
+
+export type ApiV1AccessLogsLogIdGetAccessLogError =
+  ApiV1AccessLogsLogIdGetAccessLogErrors[keyof ApiV1AccessLogsLogIdGetAccessLogErrors];
+
+export type ApiV1AccessLogsLogIdGetAccessLogResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: GetAccessLogAccessLogResponseBody;
+};
+
+export type ApiV1AccessLogsLogIdGetAccessLogResponse =
+  ApiV1AccessLogsLogIdGetAccessLogResponses[keyof ApiV1AccessLogsLogIdGetAccessLogResponses];
 
 export type ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesData = {
   body?: never;
@@ -6426,6 +6773,55 @@ export type ApiV1CrowdsecAlertsListAlertsResponses = {
 
 export type ApiV1CrowdsecAlertsListAlertsResponse =
   ApiV1CrowdsecAlertsListAlertsResponses[keyof ApiV1CrowdsecAlertsListAlertsResponses];
+
+export type ApiV1CrowdsecAlertsDailyCountAlertsPerDayData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Days to count, from 1 to 31. Defaults to 7.
+     */
+    days?: number;
+    /**
+     * An IANA timezone such as `Europe/Oslo`. Days start at midnight in it. An unknown zone gets a 400. Defaults to UTC.
+     */
+    tz?: string;
+  };
+  url: "/api/v1/crowdsec/alerts/daily";
+};
+
+export type ApiV1CrowdsecAlertsDailyCountAlertsPerDayErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1CrowdsecAlertsDailyCountAlertsPerDayError =
+  ApiV1CrowdsecAlertsDailyCountAlertsPerDayErrors[keyof ApiV1CrowdsecAlertsDailyCountAlertsPerDayErrors];
+
+export type ApiV1CrowdsecAlertsDailyCountAlertsPerDayResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: AlertsPerDayView;
+};
+
+export type ApiV1CrowdsecAlertsDailyCountAlertsPerDayResponse =
+  ApiV1CrowdsecAlertsDailyCountAlertsPerDayResponses[keyof ApiV1CrowdsecAlertsDailyCountAlertsPerDayResponses];
 
 export type ApiV1CrowdsecAlertsScenariosListAlertScenariosData = {
   body?: never;

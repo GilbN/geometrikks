@@ -19,13 +19,16 @@ from advanced_alchemy.service import OffsetPagination
 from litestar import Controller, Request, get
 from litestar.datastructures import ResponseHeader
 from litestar.di import NamedDependency, Provide
-from litestar.params import QueryParameter, SkipValidation
+from litestar.exceptions import NotFoundException
+from litestar.openapi.datastructures import ResponseSpec
+from litestar.params import PathParameter, QueryParameter, SkipValidation
+from litestar.status_codes import HTTP_404_NOT_FOUND
 from sqlalchemy import or_
 
 from geometrikks.domain.exceptions import DomainValidationError
 from geometrikks.domain.logs.dtos import AccessLogDTO
 from geometrikks.domain.logs.models import AccessLog
-from geometrikks.domain.logs.schemas import AccessLogFacets
+from geometrikks.domain.logs.schemas import AccessLogFacets, FilterValueMatches
 from geometrikks.domain.logs.services import AccessLogService
 from geometrikks.domain.logs.sorting import nulls_last_for_timings
 from geometrikks.domain.logs.window_headers import (
@@ -47,6 +50,7 @@ from geometrikks.lib.pagination import (
     order_by_provider,
 )
 from geometrikks.lib.parameters import (
+    BIGINT_MAX,
     CITY_FILTER_DESCRIPTION,
     COUNTRY_FILTER_DESCRIPTION,
     REPEAT_NOTE,
@@ -59,7 +63,9 @@ from geometrikks.lib.parameters import (
     range_end_examples,
     range_start_examples,
 )
+from geometrikks.lib.time import ensure_utc
 from geometrikks.lib.time_ranges import Window, relative_range
+from geometrikks.server.exceptions import ErrorEnvelope
 
 ACCESS_LOG_SORT_FIELDS = (
     "timestamp",
@@ -369,6 +375,35 @@ class AccessLogController(Controller):
         return access_log_service.to_schema(results, total, filters=all_filters)
 
     @get(
+        "/{log_id:int}",
+        summary="Get one access log line",
+        description=(
+            "Returns one parsed access log line by its `id` and its `timestamp`, as the list returns them. "
+            "Lines are stored by time, so the timestamp is part of the line's key. Muted IPs are not hidden here."
+        ),
+        responses={
+            HTTP_404_NOT_FOUND: ResponseSpec(
+                data_container=ErrorEnvelope,
+                description="No line has this id at this time, or retention removed it.",
+            ),
+        },
+    )
+    async def get_access_log(
+        self,
+        access_log_service: NamedDependency[AccessLogService],
+        log_id: Annotated[int, PathParameter(description="The line's `id`.", ge=1, le=BIGINT_MAX)],
+        at: Annotated[
+            datetime,
+            QueryParameter(description="The line's `timestamp`, as ISO 8601. A time without a timezone is UTC."),
+        ],
+    ) -> AccessLog:
+        """One line by id and time, for a link to its record."""
+        line = await access_log_service.get_line(log_id, ensure_utc(at))
+        if line is None:
+            raise NotFoundException(detail=f"No access log line {log_id} at {at.isoformat()}")
+        return line
+
+    @get(
         "/facets",
         return_dto=None,
         summary="List the filter values in the access logs",
@@ -389,3 +424,29 @@ class AccessLogController(Controller):
         (``log_formats`` goes out as ``logFormats``).
         """
         return await access_log_service.get_facets()
+
+    @get(
+        "/facets/search",
+        return_dto=None,
+        summary="Search the filter values by name",
+        description=(
+            "Returns the countries, cities, hosts, server names and ASNs whose name holds `q`, ignoring case "
+            "and accents, busiest first, up to `limit` of each. A country also matches its two-letter code, and "
+            "an ASN matches its number with or without `AS`, from the first digits. Totals cover everything the "
+            "daily aggregates keep, muted IPs included, and can trail new requests by up to five minutes."
+        ),
+    )
+    async def search_access_log_facets(
+        self,
+        access_log_service: NamedDependency[AccessLogService],
+        q: Annotated[
+            str,
+            QueryParameter(description="The text to look for, 2 to 100 characters.", min_length=2, max_length=100),
+        ],
+        limit: Annotated[
+            int,
+            QueryParameter(description="How many values of each kind to return, from 1 to 20. Defaults to 4.", ge=1, le=20),
+        ] = 4,
+    ) -> FilterValueMatches:
+        """Name search over the filter values, for the command palette."""
+        return await access_log_service.search_filter_values(q, limit)

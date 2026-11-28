@@ -876,6 +876,22 @@ export const AlertContextViewSchema = {
   type: "object",
 } as const;
 
+export const AlertDayCountSchema = {
+  description: "How many alerts started on one day.",
+  properties: {
+    count: {
+      type: "integer",
+    },
+    date: {
+      description: "The day in the requested timezone, as `YYYY-MM-DD`.",
+      type: "string",
+    },
+  },
+  required: ["count", "date"],
+  title: "AlertDayCount",
+  type: "object",
+} as const;
+
 export const AlertDecisionViewSchema = {
   description: "A decision an alert made, still in force or expired.",
   properties: {
@@ -1323,6 +1339,30 @@ export const AlertViewSchema = {
   type: "object",
 } as const;
 
+export const AlertsPerDayViewSchema = {
+  description: "Alerts per day over the last days, oldest day first.",
+  properties: {
+    capped: {
+      description:
+        "True when the LAPI returned more than 2000 alerts. The counts then cover the 2000 it stored last, and any day can count short, the oldest days most.",
+      type: "boolean",
+    },
+    days: {
+      items: {
+        $ref: "#/components/schemas/AlertDayCount",
+      },
+      type: "array",
+    },
+    total: {
+      description: "The sum of `days`.",
+      type: "integer",
+    },
+  },
+  required: ["capped", "days", "total"],
+  title: "AlertsPerDayView",
+  type: "object",
+} as const;
+
 export const AnalyticsSettingsViewSchema = {
   description:
     "How many days the database keeps each kind of data, and when it compresses it.",
@@ -1615,6 +1655,36 @@ export const AsnFacetSchema = {
   },
   required: ["asn", "organization"],
   title: "AsnFacet",
+  type: "object",
+} as const;
+
+export const AsnMatchSchema = {
+  description:
+    "An autonomous system whose organization or number matches the search.",
+  properties: {
+    asn: {
+      description: "The autonomous system number, the value `asnIn` takes.",
+      type: "integer",
+    },
+    hits: {
+      description: "Requests kept for it, muted IPs included.",
+      type: "integer",
+    },
+    organization: {
+      description:
+        "The network's name from the GeoLite2 ASN database. Null when it has none.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+  },
+  required: ["asn", "hits", "organization"],
+  title: "AsnMatch",
   type: "object",
 } as const;
 
@@ -2185,6 +2255,46 @@ export const CheckResponseSchema = {
   type: "object",
 } as const;
 
+export const CityMatchSchema = {
+  description:
+    "A city whose name matches the search. The same name in two countries is two matches.",
+  properties: {
+    city: {
+      description: "The city name, the value `city` takes.",
+      type: "string",
+    },
+    countryCode: {
+      description: "The city's country code. Null when GeoIP gave none.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    countryName: {
+      description: "The city's country name. Null when GeoIP gave none.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    hits: {
+      description: "Requests kept for it, muted IPs included.",
+      type: "integer",
+    },
+  },
+  required: ["city", "countryCode", "countryName", "hits"],
+  title: "CityMatch",
+  type: "object",
+} as const;
+
 export const ClientIpResponseSchema = {
   description: "The address this server sees for the caller.",
   properties: {
@@ -2225,6 +2335,28 @@ export const CountryFacetSchema = {
   },
   required: ["code", "name"],
   title: "CountryFacet",
+  type: "object",
+} as const;
+
+export const CountryMatchSchema = {
+  description: "A country whose name or code matches the search.",
+  properties: {
+    code: {
+      description:
+        "The two-letter ISO 3166-1 code, the value `countryCode` takes.",
+      type: "string",
+    },
+    hits: {
+      description: "Requests kept for it, muted IPs included.",
+      type: "integer",
+    },
+    name: {
+      description: "The country name, or the code when GeoIP gave no name.",
+      type: "string",
+    },
+  },
+  required: ["code", "hits", "name"],
+  title: "CountryMatch",
   type: "object",
 } as const;
 
@@ -2342,6 +2474,16 @@ export const CrowdSecStatsResponseSchema = {
       },
       type: "array",
     },
+    expiringSoon: {
+      description: "Decisions with `expiringSoonHours` hours or less left.",
+      type: "integer",
+    },
+    expiringSoonHours: {
+      type: "integer",
+    },
+    split: {
+      $ref: "#/components/schemas/DecisionSplit",
+    },
     topScenarios: {
       description: "The ten scenarios with the most decisions, the most first.",
       items: {
@@ -2353,7 +2495,14 @@ export const CrowdSecStatsResponseSchema = {
       type: "integer",
     },
   },
-  required: ["byOrigin", "topScenarios", "total"],
+  required: [
+    "byOrigin",
+    "expiringSoon",
+    "expiringSoonHours",
+    "split",
+    "topScenarios",
+    "total",
+  ],
   title: "CrowdSecStatsResponse",
   type: "object",
 } as const;
@@ -2745,6 +2894,33 @@ export const DecisionGroupViewSchema = {
     "type",
   ],
   title: "DecisionGroupView",
+  type: "object",
+} as const;
+
+export const DecisionSplitSchema = {
+  description:
+    "The active decisions by what they do. Each decision counts once.",
+  properties: {
+    bans: {
+      description: "Bans on anything but a range.",
+      type: "integer",
+    },
+    captchas: {
+      description: "Captchas on anything but a range.",
+      type: "integer",
+    },
+    other: {
+      description:
+        "Every other type, such as `throttle`, on anything but a range.",
+      type: "integer",
+    },
+    ranges: {
+      description: "Decisions on a range, of any type.",
+      type: "integer",
+    },
+  },
+  required: ["bans", "captchas", "other", "ranges"],
+  title: "DecisionSplit",
   type: "object",
 } as const;
 
@@ -3394,6 +3570,45 @@ export const ErrorEnvelopeSchema = {
   },
   required: ["code", "detail", "status_code"],
   title: "ErrorEnvelope",
+  type: "object",
+} as const;
+
+export const FilterValueMatchesSchema = {
+  description: "Filter values that match a search, busiest first in each list.",
+  properties: {
+    asns: {
+      items: {
+        $ref: "#/components/schemas/AsnMatch",
+      },
+      type: "array",
+    },
+    cities: {
+      items: {
+        $ref: "#/components/schemas/CityMatch",
+      },
+      type: "array",
+    },
+    countries: {
+      items: {
+        $ref: "#/components/schemas/CountryMatch",
+      },
+      type: "array",
+    },
+    hosts: {
+      items: {
+        $ref: "#/components/schemas/HostMatch",
+      },
+      type: "array",
+    },
+    servers: {
+      items: {
+        $ref: "#/components/schemas/ServerMatch",
+      },
+      type: "array",
+    },
+  },
+  required: ["asns", "cities", "countries", "hosts", "servers"],
+  title: "FilterValueMatches",
   type: "object",
 } as const;
 
@@ -4135,6 +4350,184 @@ export const GeoLogTimeSeriesResponseSchema = {
   type: "object",
 } as const;
 
+export const GetAccessLogAccessLogResponseBodySchema = {
+  properties: {
+    autonomousSystemNumber: {
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    autonomousSystemOrganization: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    bytesSent: {
+      default: 0,
+      type: "integer",
+    },
+    city: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    countryCode: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    countryName: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    host: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    httpVersion: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    id: {
+      type: "integer",
+    },
+    ipAddress: {
+      type: "string",
+    },
+    logFormat: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    method: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    referrer: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    remoteUser: {
+      type: "string",
+    },
+    requestTime: {
+      oneOf: [
+        {
+          type: "number",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    server: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    statusCode: {
+      type: "integer",
+    },
+    timestamp: {
+      format: "date-time",
+      type: "string",
+    },
+    upstreamResponseTime: {
+      oneOf: [
+        {
+          type: "number",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    url: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    userAgent: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+  },
+  required: ["id", "ipAddress", "statusCode", "timestamp"],
+  title: "GetAccessLogAccessLogResponseBody",
+  type: "object",
+} as const;
+
 export const GlobalTopIPsResponseSchema = {
   description:
     "The client IPs with the most events, each at the location where it had the most.",
@@ -4410,6 +4803,22 @@ export const HeartbeatPayloadSchema = {
   },
   required: [],
   title: "HeartbeatPayload",
+  type: "object",
+} as const;
+
+export const HostMatchSchema = {
+  description: "A Host header value that matches the search.",
+  properties: {
+    hits: {
+      description: "Requests kept for it, muted IPs included.",
+      type: "integer",
+    },
+    host: {
+      type: "string",
+    },
+  },
+  required: ["hits", "host"],
+  title: "HostMatch",
   type: "object",
 } as const;
 
@@ -7612,6 +8021,22 @@ export const ServerLocationsResponseSchema = {
   },
   required: ["default", "locations"],
   title: "ServerLocationsResponse",
+  type: "object",
+} as const;
+
+export const ServerMatchSchema = {
+  description: "A server name that matches the search.",
+  properties: {
+    hits: {
+      description: "Requests kept for it, muted IPs included.",
+      type: "integer",
+    },
+    server: {
+      type: "string",
+    },
+  },
+  required: ["hits", "server"],
+  title: "ServerMatch",
   type: "object",
 } as const;
 

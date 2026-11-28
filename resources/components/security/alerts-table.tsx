@@ -4,9 +4,18 @@
  * AlertHistoryUnavailable takes its place otherwise.
  * Selecting a row opens the alert's context, events and decisions.
  */
-import { useCallback, useMemo, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { FiltersDrawer } from "@/components/ui/filters-drawer"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -51,6 +60,13 @@ import { useNarrowLayout } from "@/components/data/narrow-layout"
 import { IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { singleFilterTarget, type IpRowValues } from "@/lib/ip-filter-targets"
 import { AlertDetailSheet } from "@/components/security/alert-detail-sheet"
+import { useRecordLink } from "@/hooks/use-record-link"
+import { alertRecord, parseAlertRecord } from "@/lib/record-search"
+import {
+  recordMarkIsShown,
+  subscribeInspectedRow,
+  type RecordStepper,
+} from "@/components/ip-inspector/inspected-row"
 
 // The short labels fit the tabs and Filters on one row of a 320px phone.
 const SINCE_OPTIONS = [
@@ -114,9 +130,140 @@ export function AlertsTable() {
     isPlaceholderData,
     kind,
   })
-  const [selected, setSelected] = useState<AlertView | null>(null)
+  const recordLink = useRecordLink()
+  const selectedId = parseAlertRecord(recordLink.search)
+  const selected = alerts?.find((alert) => alert.id === selectedId) ?? null
+  const openAlert = useCallback(
+    (alert: AlertView) => {
+      if (alert.id !== null) recordLink.open(alertRecord(alert.id), { tab: "alerts" })
+    },
+    [recordLink],
+  )
   const [layoutRef, narrow] = useNarrowLayout<HTMLDivElement>()
   const [expandedAlertKeys, setExpandedAlertKeys] = useState<ReadonlySet<string>>(() => new Set())
+
+  // A docked alert marks its row and steps through every alert, opening a
+  // closed run it lands in. Past the last alert it loads older ones.
+  const docked = useSyncExternalStore(subscribeInspectedRow, recordMarkIsShown)
+  const markedId = docked ? selectedId : null
+  const cardRef = useRef<HTMLDivElement | null>(null)
+  const markedRow = () =>
+    cardRef.current?.querySelector<HTMLElement>('tbody tr[aria-current="true"]') ?? null
+  const rowFocused = () =>
+    !!document.activeElement?.closest("tr") &&
+    !!cardRef.current?.querySelector("tbody")?.contains(document.activeElement)
+  // The dock hands focus back after the mark has left the row, so keep the
+  // last marked row.
+  const lastMarkedRow = useRef<HTMLElement | null>(null)
+  // Read when older alerts arrive, which can be after a close or another pick.
+  const shownId = useRef(markedId)
+  // The alert a step opened, before the URL names it, so a quick second step
+  // goes on from there.
+  const steppedTo = useRef<number | null>(null)
+  // A step from a focused row moves focus to the row it lands on, and the
+  // page scrolls to a marked alert once, not on every run toggle after.
+  const focusLanding = useRef<number | null>(null)
+  const scrolledTo = useRef<number | null>(null)
+  // A close, another alert or other filters start a new generation, and a
+  // step that loads older alerts acts only if its generation still holds.
+  const paramsKey = JSON.stringify(alertParams)
+  const generation = useRef(0)
+  const seen = useRef({ selectedId, markedId, paramsKey })
+  useLayoutEffect(() => {
+    shownId.current = markedId
+    const last = seen.current
+    // A step's own alert arriving is not a change of mind.
+    const stepArrived = selectedId !== null && selectedId === steppedTo.current
+    if (
+      (selectedId !== last.selectedId && !stepArrived) ||
+      (markedId !== last.markedId && !stepArrived) ||
+      paramsKey !== last.paramsKey
+    )
+      generation.current++
+    // Any alert opening, the stepped one or another, ends the pending step.
+    if (selectedId !== last.selectedId || markedId === null) steppedTo.current = null
+    seen.current = { selectedId, markedId, paramsKey }
+  })
+  // Older alerts that arrive after the page is gone open nothing. In the
+  // commit that unmounts it, before a late result can read it.
+  useLayoutEffect(
+    () => () => {
+      shownId.current = null
+    },
+    [],
+  )
+  const stepTo = useCallback(
+    (alert: AlertView, all: AlertView[]) => {
+      const alertRun = groupConsecutiveAlerts(all).find((run) => run.alerts.includes(alert))
+      if (alertRun && alertRun.alerts.length > 1)
+        setExpandedAlertKeys((current) =>
+          isRunOpen(alertRun, current) ? current : toggleRun(current, alertRun),
+        )
+      steppedTo.current = alert.id
+      openAlert(alert)
+    },
+    [openAlert],
+  )
+  const loadingOlder = useRef(false)
+  const steppable = alerts && !isPlaceholderData ? alerts.filter((alert) => alert.id !== null) : []
+  const indexOf = (id: number | null) => steppable.findIndex((alert) => alert.id === id)
+  const index = indexOf(selectedId)
+  const canLoadOlder = footer.showLoadOlder && !isFetchingNextPage
+  const stepper: RecordStepper = {
+    available: () => index !== -1,
+    can: (step) =>
+      index !== -1 && (steppable[index + step] !== undefined || (step === 1 && canLoadOlder)),
+    step: (step) => {
+      const from = indexOf(steppedTo.current ?? selectedId)
+      if (from === -1 || !alerts) return false
+      const next = steppable[from + step]
+      focusLanding.current = rowFocused() && next ? next.id : null
+      if (next) {
+        // Stepping on ends a load of older alerts still pending.
+        generation.current++
+        stepTo(next, alerts)
+      } else if (step === 1 && canLoadOlder && !loadingOlder.current) {
+        loadingOlder.current = true
+        const fromId = steppable[from].id
+        const fromGeneration = generation.current
+        void fetchNextPage()
+          .then((result) => {
+            const all = result.data?.pages.flatMap((page) => page.alerts) ?? []
+            const older = all.filter((alert) => alert.id !== null)
+            const at = older.findIndex((alert) => alert.id === fromId)
+            const target = older[at + 1]
+            // Closed, another alert opened or the filters changed while the older ones loaded.
+            if (at === -1 || !target || shownId.current !== fromId) return
+            if (generation.current !== fromGeneration) return
+            // Focus moves along only if it is still on a row.
+            if (rowFocused()) focusLanding.current = target.id
+            stepTo(target, all)
+          })
+          .finally(() => {
+            loadingOlder.current = false
+          })
+      }
+      return true
+    },
+    rowElement: () =>
+      markedRow() ?? (lastMarkedRow.current?.isConnected ? lastMarkedRow.current : null),
+  }
+  useEffect(() => {
+    if (markedId === null) {
+      scrolledTo.current = null
+      lastMarkedRow.current = null
+      return
+    }
+    const row = markedRow()
+    lastMarkedRow.current = row
+    if (!row) return
+    if (scrolledTo.current !== markedId) row.scrollIntoView({ block: "nearest" })
+    scrolledTo.current = markedId
+    if (focusLanding.current === markedId) {
+      row.focus({ preventScroll: true })
+      focusLanding.current = null
+    }
+  }, [markedId, expandedAlertKeys, alerts])
 
   const scenarioPickerEnabled = scenarioFilterAllowed(kind)
   const {
@@ -217,7 +364,13 @@ export function AlertsTable() {
   )
 
   return (
-    <Card ref={layoutRef} className="py-4 phone:gap-0 phone:pt-3">
+    <Card
+      ref={(element) => {
+        cardRef.current = element
+        layoutRef(element)
+      }}
+      className="py-4 phone:gap-0 phone:pt-3"
+    >
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2 phone:pb-2.5">
         <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
           Alert history
@@ -260,7 +413,13 @@ export function AlertsTable() {
       )}
       <CardContent className="px-0 pb-0">
         <div className="overflow-x-auto">
-          <Table className={narrow ? "table-fixed" : undefined}>
+          <Table
+            className={cn(
+              // The row the docked alert shows.
+              "[&_tbody_tr[data-inspected]]:bg-primary/10 [&_tbody_tr[data-inspected]>td:first-child]:shadow-[inset_2px_0_0_var(--color-primary)]",
+              narrow && "table-fixed",
+            )}
+          >
             {!narrow && (
               <TableHeader>
                 <TableRow>
@@ -304,7 +463,8 @@ export function AlertsTable() {
                           onToggle={() =>
                             setExpandedAlertKeys((current) => toggleRun(current, alertRun))
                           }
-                          onOpenAlert={setSelected}
+                          onOpenAlert={openAlert}
+                          markedId={markedId}
                         />
                       ))}
                     </IpFilterTargetsProvider>
@@ -368,8 +528,10 @@ export function AlertsTable() {
       </CardContent>
       <IpFilterTargetsProvider targetsFor={filterTargetsFor}>
         <AlertDetailSheet
+          alertId={selectedId}
           alert={selected}
-          onOpenChange={(open) => !open && setSelected(null)}
+          stepper={stepper}
+          onOpenChange={(open) => !open && recordLink.close()}
           onFilterScenario={showOnlyScenario}
         />
       </IpFilterTargetsProvider>

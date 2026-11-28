@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 import type { AccessLog } from "../../resources/lib/api"
 import type { AccessLogDebugEntry, GeoLogEntry } from "../../resources/generated/api/types.gen"
 
@@ -52,6 +52,20 @@ const debugRows: AccessLogDebugEntry[] = accessRows.map((row) => ({
   parseError: null,
 }))
 
+/** Opens a table's View menu at its field list. */
+async function openFields(page: Page) {
+  await page.getByRole("button", { name: "View", exact: true }).click()
+  const trigger = page.getByRole("menuitem", { name: "Visible fields" })
+  await trigger.click()
+  const first = page.getByRole("menuitemcheckbox").first()
+  await expect(first).toBeVisible()
+  // Move sideways into the list first. A diagonal jump up the tall list
+  // crosses the parent menu's items, and Radix closes the submenu.
+  const from = (await trigger.boundingBox())!
+  const to = (await first.boundingBox())!
+  await page.mouse.move(to.x + to.width / 2, from.y + from.height / 2, { steps: 5 })
+}
+
 const longText =
   "a detailed value that should use the available column space without an arbitrary text limit"
 const truncationCases = [
@@ -101,13 +115,18 @@ for (const fixture of truncationCases) {
       (url) => url.pathname.replace(/\/$/, "") === fixture.endpoint,
       (route) => route.fulfill({ json: { items: [item], total: 1, limit: 20, offset: 0 } }),
     )
+    // One field per column. The combined layout shares cells by design.
+    await page.addInitScript(
+      (path) => localStorage.setItem(`geometrikks-table-view-${path}`, '{"layout":"separate"}'),
+      fixture.path,
+    )
     await page.goto(`/${fixture.path}`)
     const table = page.locator("table[aria-rowcount]")
     await expect(table).toHaveAttribute("aria-rowcount", "2")
     await page.evaluate(() => document.fonts.ready)
 
     for (const field of fixture.fields) {
-      await page.getByRole("button", { name: "Columns", exact: true }).click()
+      await openFields(page)
       const target = page.getByRole("menuitemcheckbox", { name: field.label, exact: true })
       if ((await target.getAttribute("aria-checked")) !== "true") await target.click()
       const choices = page.getByRole("menuitemcheckbox")
@@ -143,7 +162,7 @@ for (const fixture of truncationCases) {
     }
 
     // With every column enabled, text still truncates at the cell boundary.
-    await page.getByRole("button", { name: "Columns", exact: true }).click()
+    await openFields(page)
     for (const choice of await page.getByRole("menuitemcheckbox").all()) {
       if ((await choice.getAttribute("aria-checked")) !== "true") await choice.click()
     }
@@ -267,7 +286,20 @@ for (const fixture of [
       .locator("th")
       .evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width))
 
-    if (!("mobile" in fixture)) {
+    if (!("mobile" in fixture) && fixture.path !== "geo-logs") {
+      // Under the filter bar the rows scroll inside the card, and the page keeps the pager in view.
+      const main = table.locator("xpath=ancestor::main[1]")
+      await expect
+        .poll(() => main.evaluate((element) => element.scrollHeight - element.clientHeight))
+        .toBe(0)
+      const pager = page.locator('[data-slot="data-table-frame"] footer')
+      await expect
+        .poll(async () => {
+          const box = await pager.boundingBox()
+          return box ? box.y + box.height : Infinity
+        })
+        .toBeLessThanOrEqual(page.viewportSize()!.height)
+    } else if (!("mobile" in fixture)) {
       const container = table.locator("..")
       const main = table.locator("xpath=ancestor::main[1]")
       await main.evaluate((element) => {
@@ -430,7 +462,7 @@ for (const fixture of [
     await expect(dialog).toHaveAttribute("aria-modal", "true")
     const behindDialog = mobile
       ? page.getByRole("button", { name: /^Sort by/, includeHidden: true })
-      : page.getByRole("button", { name: "Columns", exact: true, includeHidden: true })
+      : page.getByRole("button", { name: "View", exact: true, includeHidden: true })
     await behindDialog.evaluate((button: HTMLElement) => button.focus())
     await expect
       .poll(() => dialog.evaluate((element) => element.contains(document.activeElement)))
@@ -452,13 +484,19 @@ for (const fixture of [
     await expect(dialog).toHaveCount(0)
     await expect(actions).toBeFocused()
 
-    // Replacing a record sheet with the inspector still returns to its row.
+    // The inspector takes over from a record sheet. On a phone, closing it is
+    // Back, which returns to the record. Either way focus ends on the row.
     await lastRow.focus()
     await page.keyboard.press("Enter")
     await dialog.getByRole("button", { name: "Inspect IP", exact: true }).click()
     await expect(dialog).toHaveCount(1)
     await expect(dialog.getByRole("heading", { level: 2 })).toContainText("192.0.2.1")
     await page.keyboard.press("Escape")
+    if ("mobile" in fixture) {
+      await expect(dialog).toHaveCount(1)
+      await expect(dialog.getByRole("button", { name: "Inspect IP", exact: true })).toBeVisible()
+      await page.keyboard.press("Escape")
+    }
     await expect(dialog).toHaveCount(0)
     await expect(lastRow).toBeFocused()
 
@@ -500,15 +538,337 @@ for (const fixture of [
     await expect.poll(() => table.evaluate((element) => element.parentElement!.scrollTop)).toBe(0)
 
     const columnCount = await table.locator("th").count()
-    await page.getByRole("button", { name: "Columns", exact: true }).click()
-    await page.getByRole("menuitemcheckbox").first().click()
+    // Pick a standalone column: hiding City alone keeps Geo Logs' Location column visible.
+    const toggleField = fixture.path === "geo-logs" ? "Count" : null
+    const fieldChoice = () =>
+      toggleField
+        ? page.getByRole("menuitemcheckbox", { name: toggleField, exact: true })
+        : page.getByRole("menuitemcheckbox").first()
+    await openFields(page)
+    await fieldChoice().click()
     await page.keyboard.press("Escape")
     await expect(table.locator("th")).toHaveCount(columnCount - 1)
-    await page.getByRole("button", { name: "Columns", exact: true }).click()
-    await page.getByRole("menuitemcheckbox").first().click()
+    await openFields(page)
+    await fieldChoice().click()
     await page.keyboard.press("Escape")
     await expect(table.locator("th")).toHaveCount(columnCount)
     expect(errors).toEqual([])
+  })
+}
+
+test.describe("access-logs view choices", () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+  let requests: URLSearchParams[] = []
+  test.beforeEach(async ({ page }) => {
+    requests = []
+    await page.route(
+      (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-logs",
+      async (route) => {
+        const params = new URL(route.request().url()).searchParams
+        requests.push(params)
+        const limit = Number(params.get("pageSize") ?? 20)
+        await route.fulfill({
+          json: { items: accessRows.slice(0, limit), total: accessRows.length, limit, offset: 0 },
+        })
+      },
+    )
+  })
+  const lastRequest = () => requests.at(-1)!
+  const pickView = async (page: Page, choice: RegExp) => {
+    await page.getByRole("button", { name: "View", exact: true }).click()
+    await page.getByRole("menuitemradio", { name: choice }).click()
+    await page.keyboard.press("Escape")
+  }
+
+  test("density sets the row height and the default page size until one is picked", async ({
+    page,
+  }) => {
+    await page.goto("/access-logs")
+    const firstRow = page.locator('table[aria-rowcount] tr[data-index="0"]')
+    const rowHeight = async () => Math.round((await firstRow.boundingBox())?.height ?? 0)
+    await expect.poll(rowHeight).toBe(31)
+    expect(lastRequest().get("pageSize")).toBe("50")
+
+    await pickView(page, /^Comfortable/)
+    await expect.poll(rowHeight).toBe(41)
+    await expect.poll(() => lastRequest().get("pageSize")).toBe("20")
+
+    // A picked size stays, even one that equals a density's default.
+    await page.getByRole("combobox", { name: "Rows per page" }).click()
+    await page.getByRole("option", { name: "50", exact: true }).click()
+    await expect(page).toHaveURL(/pageSize=50/)
+    await pickView(page, /^Compact/)
+    await pickView(page, /^Comfortable/)
+    await expect.poll(rowHeight).toBe(41)
+    await expect(page).toHaveURL(/pageSize=50/)
+    await expect(page.getByRole("combobox", { name: "Rows per page" })).toHaveText("50")
+  })
+
+  test("the Request header sorts by path, and its menu picks host", async ({ page }) => {
+    await page.goto("/access-logs")
+    const header = page.getByRole("columnheader", { name: /Request/ })
+    await header.getByRole("button", { name: /^Request/ }).click()
+    await expect.poll(() => lastRequest().get("orderBy")).toBe("url")
+    expect(lastRequest().get("sortOrder")).toBe("desc")
+    await header.getByRole("button", { name: /^Request/ }).click()
+    await expect.poll(() => lastRequest().get("sortOrder")).toBe("asc")
+
+    await page.getByRole("button", { name: "Sort request by" }).click()
+    await page.getByRole("menuitemradio", { name: "Host", exact: true }).click()
+    await expect.poll(() => lastRequest().get("orderBy")).toBe("host")
+    expect(lastRequest().get("sortOrder")).toBe("asc")
+    await expect(header).toContainText("by host")
+  })
+})
+
+const realisticGeoRows: GeoLogEntry[] = geoRows.slice(0, 20).map((row, index) => ({
+  ...row,
+  ipAddress: index % 2 ? "2c0e:2dca:a355:19f0:0000:0000:003b:efc0" : "144.6.12.90",
+  city: index === 0 ? null : "Vila Nova de Gaia",
+  state: index === 0 ? null : "Porto",
+  postalCode: index === 0 ? null : "4400-001",
+  countryCode: index === 0 ? "ZA" : "PT",
+  countryName: index === 0 ? "South Africa" : "Portugal",
+  latitude: -33.8252,
+  longitude: 151.0849,
+  eventCount: 2_750 - index * 100,
+}))
+
+test.describe("geo-logs view choices", () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+  let requests: URLSearchParams[] = []
+  test.beforeEach(async ({ page }) => {
+    requests = []
+    await page.route(
+      (url) => url.pathname.replace(/\/$/, "") === "/api/v1/geo-events/logs",
+      async (route) => {
+        const params = new URL(route.request().url()).searchParams
+        requests.push(params)
+        await route.fulfill({
+          json: {
+            items: realisticGeoRows,
+            total: realisticGeoRows.length,
+            limit: 50,
+            offset: 0,
+          },
+        })
+      },
+    )
+  })
+  const lastRequest = () => requests.at(-1)!
+  const pickView = async (page: Page, choice: RegExp) => {
+    await page.getByRole("button", { name: "View", exact: true }).click()
+    await page.getByRole("menuitemradio", { name: choice }).click()
+    await page.keyboard.press("Escape")
+  }
+
+  test("defaults to combined columns, switches to separate, and sorts via combined headers", async ({
+    page,
+  }) => {
+    await page.goto("/geo-logs")
+    const table = page.locator("table[aria-rowcount]")
+    await expect(table).toHaveAttribute("aria-rowcount", "21")
+    await expect(table.locator("th")).toHaveCount(5)
+
+    // Combined Location and Coordinates headers sort by city / latitude on click and open field menus.
+    const location = table.getByRole("columnheader", { name: /Location/ })
+    await location.getByRole("button", { name: /^Location/ }).click()
+    await expect.poll(() => lastRequest().get("orderBy")).toBe("city")
+    expect(lastRequest().get("sortOrder")).toBe("desc")
+
+    await page.getByRole("button", { name: "Sort location by" }).click()
+    await page.getByRole("menuitemradio", { name: "State", exact: true }).click()
+    await expect.poll(() => lastRequest().get("orderBy")).toBe("state")
+    await expect(location).toContainText("by state")
+
+    const coordinates = table.getByRole("columnheader", { name: /Coordinates/ })
+    await coordinates.getByRole("button", { name: /^Coordinates/ }).click()
+    await expect.poll(() => lastRequest().get("orderBy")).toBe("latitude")
+    await page.getByRole("button", { name: "Sort coordinates by" }).click()
+    await page.getByRole("menuitemradio", { name: "Longitude", exact: true }).click()
+    await expect.poll(() => lastRequest().get("orderBy")).toBe("longitude")
+    await expect(coordinates).toContainText("by longitude")
+
+    // Turning off Country Code hides the flag while keeping Country visible.
+    const firstLocation = table.locator('tr[data-index="0"] td').first()
+    await expect(firstLocation.locator("img")).toHaveCount(1)
+    await openFields(page)
+    await page.getByRole("menuitemcheckbox", { name: "Country Code", exact: true }).click()
+    await page.keyboard.press("Escape")
+    await expect(firstLocation.locator("img")).toHaveCount(0)
+    await expect(firstLocation).toContainText("South Africa")
+    await openFields(page)
+    await page.getByRole("menuitemcheckbox", { name: "Country Code", exact: true }).click()
+    await page.keyboard.press("Escape")
+
+    // Fits a 1280 px laptop with no horizontal scroll.
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await expect
+      .poll(() =>
+        table.evaluate(
+          (element) => element.parentElement!.scrollWidth - element.parentElement!.clientWidth,
+        ),
+      )
+      .toBeLessThanOrEqual(1)
+
+    await pickView(page, /^Separate/)
+    await expect(table.locator("th")).toHaveCount(10)
+    await pickView(page, /^Combined/)
+    await expect(table.locator("th")).toHaveCount(5)
+  })
+})
+
+const realisticDebugRows: AccessLogDebugEntry[] = debugRows.slice(0, 20).map((row, index) => ({
+  ...row,
+  isMalformed: index === 1,
+  parseError: index === 1 ? "Line did not match expected nginx combined log format." : null,
+  statusCode: index === 1 ? null : index === 0 ? 207 : index % 3 === 0 ? 200 : 304,
+  method: index === 1 ? null : index === 0 ? "PROPPATCH" : index % 2 === 0 ? "GET" : "POST",
+  ipAddress:
+    index === 1 ? null : index % 2 ? "2601:d53:4c22:1f54:f98e:5faa:7129:28d" : "92.153.77.251",
+  host: index === 1 ? null : "nextcloud.very-long-internal-subdomain.example.com",
+  url: index === 1 ? null : "/remote.php/dav/files/alice/Documents/report.pdf",
+  rawLine:
+    index === 1
+      ? "<html><head><title>400 Bad Request</title></head>"
+      : `92.153.77.251 - - [23/Nov/2026:22:48:08 +0000] "GET /api/v1/health/${index} HTTP/2.0" 200`,
+}))
+
+test.describe("debug-logs view choices", () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+  let requests: URLSearchParams[] = []
+  test.beforeEach(async ({ page }) => {
+    requests = []
+    await page.route(
+      (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-log-debug",
+      async (route) => {
+        const params = new URL(route.request().url()).searchParams
+        requests.push(params)
+        await route.fulfill({
+          json: {
+            items: realisticDebugRows,
+            total: realisticDebugRows.length,
+            limit: 50,
+            offset: 0,
+          },
+        })
+      },
+    )
+  })
+  const lastRequest = () => requests.at(-1)!
+  const pickView = async (page: Page, choice: RegExp) => {
+    await page.getByRole("button", { name: "View", exact: true }).click()
+    await page.getByRole("menuitemradio", { name: choice }).click()
+    await page.keyboard.press("Escape")
+  }
+
+  test("defaults to combined columns, merges Result and Request, and sorts via combined headers", async ({
+    page,
+  }) => {
+    await page.goto("/debug-logs")
+    const table = page.locator("table[aria-rowcount]")
+    await expect(table).toHaveAttribute("aria-rowcount", "21")
+    await expect(table.locator("th")).toHaveCount(5)
+    await expect(table.locator('tr[data-index="0"]')).toContainText("Parsed")
+    await expect(table.locator('tr[data-index="1"]')).toContainText("Malformed")
+
+    const result = table.getByRole("columnheader", { name: /Result/ })
+    await result.getByRole("button", { name: /^Result/ }).click()
+    await expect.poll(() => lastRequest().get("orderBy")).toBe("is_malformed")
+    await page.getByRole("button", { name: "Sort result by" }).click()
+    await page.getByRole("menuitemradio", { name: "Parse error", exact: true }).click()
+    await expect.poll(() => lastRequest().get("orderBy")).toBe("parse_error")
+    await expect(result).toContainText("by parse error")
+
+    const request = table.getByRole("columnheader", { name: /Request/ })
+    await request.getByRole("button", { name: /^Request/ }).click()
+    await expect.poll(() => lastRequest().get("orderBy")).toBe("status_code")
+
+    // Enabling Host and URL folds both into Request without starving the URL, and opens its sort picker.
+    await openFields(page)
+    await page.getByRole("menuitemcheckbox", { name: "Host", exact: true }).click()
+    await page.getByRole("menuitemcheckbox", { name: "URL", exact: true }).click()
+    await page.keyboard.press("Escape")
+    const firstRow = table.locator('tr[data-index="0"]')
+    await expect(firstRow).toContainText("nextcloud.very-long-internal-subdomain.example.com")
+    const urlSpan = firstRow.getByText("/remote.php/dav/files/alice/Documents/report.pdf", {
+      exact: true,
+    })
+    expect((await urlSpan.boundingBox())!.width).toBeGreaterThan(20)
+    await page.getByRole("button", { name: "Sort request by" }).click()
+    await page.getByRole("menuitemradio", { name: "Host", exact: true }).click()
+    await expect.poll(() => lastRequest().get("orderBy")).toBe("host")
+    await expect(request).toContainText("by host")
+
+    // Fits a 1280 px laptop with default columns and no horizontal scroll.
+    await openFields(page)
+    await page.getByRole("menuitemcheckbox", { name: "Host", exact: true }).click()
+    await page.getByRole("menuitemcheckbox", { name: "URL", exact: true }).click()
+    await page.keyboard.press("Escape")
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await expect
+      .poll(() =>
+        table.evaluate(
+          (element) => element.parentElement!.scrollWidth - element.parentElement!.clientWidth,
+        ),
+      )
+      .toBeLessThanOrEqual(1)
+
+    await pickView(page, /^Separate/)
+    await expect(table.locator("th")).toHaveCount(7)
+    await pickView(page, /^Combined/)
+    await expect(table.locator("th")).toHaveCount(5)
+  })
+})
+
+// Real rows are wider than the fixture: long IPv6 clients, referrers, long city names.
+const realisticRows: AccessLog[] = accessRows.slice(0, 20).map((row, index) => ({
+  ...row,
+  ipAddress: index % 2 ? "2804:24c8:51e5:25aa:676b:32d5:8f1f:c7aa" : "203.0.113.254",
+  host: "status.example.com",
+  referrer: "https://www.example.com/a/long/referring/page",
+  city: "Vila Nova de Gaia",
+  countryCode: "PT",
+  countryName: "Portugal",
+}))
+
+// A laptop, and a phone held sideways, which also gets the wide table.
+for (const device of [
+  { name: "a laptop", use: { viewport: { width: 1280, height: 720 }, isMobile: false } },
+  {
+    name: "a phone held sideways",
+    use: { viewport: { width: 932, height: 430 }, hasTouch: true, isMobile: true },
+  },
+]) {
+  test.describe(`on ${device.name}`, () => {
+    test.use(device.use)
+
+    test("the combined Request column keeps room for the path", async ({ page }) => {
+      await page.route(
+        (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-logs",
+        (route) =>
+          route.fulfill({
+            json: { items: realisticRows, total: 20, limit: 50, offset: 0 },
+          }),
+      )
+      await page.goto("/access-logs")
+      const table = page.locator("table[aria-rowcount]")
+      await expect(table).toHaveAttribute("aria-rowcount", "21")
+      const request = table.getByRole("columnheader", { name: /Request/ })
+      expect((await request.boundingBox())!.width).toBeGreaterThanOrEqual(235)
+      const path = table
+        .locator('tr[data-index="0"]')
+        .getByText(accessRows[0].url!, { exact: true })
+      expect((await path.boundingBox())!.width).toBeGreaterThan(20)
+      // A laptop fits the whole table; a phone held sideways may scroll it.
+      if (!device.use.isMobile) {
+        expect(
+          await table.evaluate(
+            (element) => element.parentElement!.scrollWidth - element.parentElement!.clientWidth,
+          ),
+        ).toBeLessThanOrEqual(1)
+      }
+    })
   })
 }
 

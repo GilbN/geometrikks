@@ -211,7 +211,7 @@
     },
     "analytics": {
       "title": "Analytics",
-      "alt": "The Analytics page with charts of requests and status classes over time.",
+      "alt": "The Analytics page with hourly requests stacked by status class, and bandwidth and request latency charts below.",
       "variants": {
         "desktop-dark": {
           "file": "analytics-desktop-dark.webp",
@@ -284,6 +284,22 @@
           "file": "abuse-report-phone-light.webp",
           "width": 786,
           "height": 1704
+        }
+      }
+    },
+    "docked-inspector": {
+      "title": "Docked IP inspector",
+      "alt": "Access Logs in a 1680 px wide window with the IP inspector docked beside the table, open on a banned documentation address under AS64496.",
+      "variants": {
+        "desktop-dark": {
+          "file": "docked-inspector-desktop-dark.webp",
+          "width": 2520,
+          "height": 1575
+        },
+        "desktop-light": {
+          "file": "docked-inspector-desktop-light.webp",
+          "width": 2520,
+          "height": 1575
         }
       }
     },
@@ -419,7 +435,7 @@
     },
     "status": {
       "title": "Status",
-      "alt": "The Status settings page with ingestion parsing incoming requests, and the database, GeoIP and CrowdSec cards.",
+      "alt": "The Status settings page with a Healthy verdict over the state of each component, ingestion first.",
       "variants": {
         "desktop-dark": {
           "file": "status-desktop-dark.webp",
@@ -492,6 +508,48 @@
           "file": "muted-ips-phone-light.webp",
           "width": 786,
           "height": 1704
+        }
+      }
+    },
+    "palette": {
+      "title": "Search and commands",
+      "alt": "The search and commands palette with 198.51.100 typed, listing the two documentation addresses seen with that start, their DROP and ban badges, page filters and actions.",
+      "variants": {
+        "desktop-dark": {
+          "file": "palette-desktop-dark.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "desktop-light": {
+          "file": "palette-desktop-light.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "phone-dark": {
+          "file": "palette-phone-dark.webp",
+          "width": 786,
+          "height": 1704
+        },
+        "phone-light": {
+          "file": "palette-phone-light.webp",
+          "width": 786,
+          "height": 1704
+        }
+      }
+    },
+    "cheat-sheet": {
+      "title": "Keyboard shortcuts",
+      "alt": "The keyboard shortcuts cheat sheet with its Anywhere, Go to and Tables columns.",
+      "variants": {
+        "desktop-dark": {
+          "file": "cheat-sheet-desktop-dark.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "desktop-light": {
+          "file": "cheat-sheet-desktop-light.webp",
+          "width": 2160,
+          "height": 1350
         }
       }
     },

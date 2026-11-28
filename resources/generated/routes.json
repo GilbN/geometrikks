@@ -32,6 +32,17 @@
       ],
       "uri": "/api/v1/auth/connection"
     },
+    "count_alerts_per_day": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "days": "number | undefined",
+        "tz": "string | undefined"
+      },
+      "uri": "/api/v1/crowdsec/alerts/daily"
+    },
     "create_api_key": {
       "method": "post",
       "methods": [
@@ -146,6 +157,38 @@
         "GET"
       ],
       "uri": "/api/v1/abuseipdb/status"
+    },
+    "get_access_log": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "parameterTypes": {
+        "log_id": "number"
+      },
+      "parameters": [
+        "log_id"
+      ],
+      "queryParameters": {
+        "at": "DateTime"
+      },
+      "uri": "/api/v1/access-logs/{log_id}"
+    },
+    "get_access_log_debug": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "parameterTypes": {
+        "line_id": "number"
+      },
+      "parameters": [
+        "line_id"
+      ],
+      "queryParameters": {
+        "at": "DateTime"
+      },
+      "uri": "/api/v1/access-log-debug/{line_id}"
     },
     "get_access_log_debug_stats": {
       "method": "get",
@@ -1049,6 +1092,17 @@
         "job_id"
       ],
       "uri": "/api/v1/system/scheduler/jobs/{job_id}/run"
+    },
+    "search_access_log_facets": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "limit": "number | undefined",
+        "q": "string"
+      },
+      "uri": "/api/v1/access-logs/facets/search"
     },
     "server_locations": {
       "method": "get",

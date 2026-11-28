@@ -40,6 +40,7 @@ EXPECTED_SCENES = [
     ("analytics", "Analytics", "/analytics", ("desktop", "phone"), False),
     ("ip-inspector", "IP inspector", "/map?inspect={inspect_ip}", ("desktop", "phone"), False),
     ("abuse-report", "Abuse report", "/map?inspect={inspect_ip}", ("desktop", "phone"), False),
+    ("docked-inspector", "Docked IP inspector", "/access-logs?inspect={inspect_ip}", ("desktop",), False),
     ("security", "Security", "/security", ("desktop", "phone"), False),
     ("drop-networks", "DROP networks", "/security?tab=drop", ("desktop", "phone"), False),
     ("abuseipdb-report", "Report to AbuseIPDB", "/security?tab=reports", ("desktop", "phone"), False),
@@ -48,6 +49,8 @@ EXPECTED_SCENES = [
     ("status", "Status", "/settings/status", ("desktop", "phone"), True),
     ("settings", "Appearance", "/settings/appearance", ("desktop", "phone"), False),
     ("muted-ips", "Muted IPs", "/settings/muted-ips", ("desktop", "phone"), False),
+    ("palette", "Search and commands", "/", ("desktop", "phone"), False),
+    ("cheat-sheet", "Keyboard shortcuts", "/", ("desktop",), False),
     ("live", "Live map", "/map", ("desktop", "phone", "landscape"), True),
     ("live-tail", "Live tail", "/access-logs", ("desktop", "phone"), True),
 ]
@@ -81,7 +84,7 @@ def test_every_scene_has_alt_text_and_a_known_viewport() -> None:
 
 def test_build_shots_counts_and_order() -> None:
     shots = build_shots()
-    assert len(shots) == 86
+    assert len(shots) == 94
     assert sum(shot.scene.live for shot in shots) == 14
     assert [shot.name for shot in shots[:2]] == ["login-desktop-dark", "login-desktop-light"]
     first_live = next(index for index, shot in enumerate(shots) if shot.scene.live)
@@ -132,3 +135,22 @@ def test_capture_plan_shape(tmp_path: Path) -> None:
         "theme": "dark",
     }
     assert desktop["viewport"]["safeArea"] is None
+
+
+def test_capture_plan_uses_a_scene_desktop_size(tmp_path: Path) -> None:
+    answers = {"status": {"enabled": True}, "blacklist": {"ips": []}, "checks": {}}
+    plan = capture_plan(
+        build_shots(only={"docked-inspector", "dashboard"}),
+        {"inspect_ip": "198.51.100.14"},
+        base_url="http://127.0.0.1:9",
+        png_dir=tmp_path,
+        abuseipdb=answers,
+    )
+    shots = plan["shots"]
+    assert isinstance(shots, list)
+    sizes = {(shot["scene"], shot["viewport"]["name"]): (shot["viewport"]["width"], shot["viewport"]["height"]) for shot in shots}
+    assert sizes == {
+        ("dashboard", "desktop"): (1440, 900),
+        ("dashboard", "phone"): (393, 852),
+        ("docked-inspector", "desktop"): (1680, 1050),
+    }

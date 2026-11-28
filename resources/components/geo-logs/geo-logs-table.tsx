@@ -6,29 +6,22 @@
  * GeoLogFiltersContext like everything else on the page. Selecting a row
  * opens GeoLogDetailSheet.
  */
-import { memo, useEffect, useMemo, useState } from "react"
-import { Columns3 } from "lucide-react"
+import { memo, useCallback, useEffect, useMemo, useRef } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { CountryFlag, CountryLabel } from "@/components/country-flag"
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useNarrowLayout } from "@/components/data/narrow-layout"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { sortOptions } from "@/components/data/sort-options"
 import { SortableHead } from "@/components/data/sortable-head"
+import { CombinedSortHead } from "@/components/data/combined-sort-head"
 import { TableSortDrawer } from "@/components/data/table-sort-drawer"
 import { formatRowTime } from "@/lib/row-time"
 import { VirtualTable, VirtualTableBody } from "@/components/data/virtual-table"
 import { useTimeRange } from "@/lib/time-range-context"
 import { useGeoLogFilters } from "@/lib/geo-log-filters-context"
-import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuItem,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { TableTime } from "@/components/data/table-time"
+import { TableViewMenu } from "@/components/data/table-view-menu"
 import { PaginationFooter } from "@/components/ui/pagination-footer"
 import { DataTableFrame } from "@/components/data/data-table-frame"
 import { rowActivation } from "@/components/data/row-activation"
@@ -36,22 +29,29 @@ import { dataState } from "@/components/data/types"
 import {
   GEO_LOG_COLUMNS,
   GEO_LOG_RENAMED_COLUMN_KEYS,
+  combinedGeoLogColumns,
   type GeoLogColumn,
+  type GeoLogCombinedColumn,
 } from "@/components/geo-logs/columns"
 import { GeoLogDetailSheet } from "@/components/geo-logs/geo-log-detail-sheet"
+import { recordStatus } from "@/components/data/detail-sheet"
+import { useRecordLink } from "@/hooks/use-record-link"
+import { geoRecord, geoRowCountedForRecord, parseGeoRecord } from "@/lib/record-search"
 import type { GeoLogEntry } from "@/generated/api/types.gen"
 import { formatNumber, type GeoLogSortField, type GeoLogSortOrder } from "@/lib/api"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel } from "@/components/ip-actions/ip-label"
-import { geoLogFilterTargets } from "@/lib/ip-filter-targets"
-import { useGeoLogs } from "@/lib/queries"
+import { geoLogFilterTargets, type IpRowValues } from "@/lib/ip-filter-targets"
+import { queryKeys, useGeoLogRecord, useGeoLogs } from "@/lib/queries"
 import { pageToClamp } from "@/lib/use-muted-page"
 import { cn } from "@/lib/utils"
 import { useColumnVisibility } from "@/lib/column-visibility"
+import { useTableView, useTimeFormat, type ColumnLayout, type TimeFormat } from "@/lib/table-view"
 
 export const GEO_LOGS_PAGE_SIZES = [10, 20, 50, 100, 200, 500] as const
+export const GEO_LOGS_TABLE_ID = "geo-logs"
 
-function renderCell(column: GeoLogColumn, r: GeoLogEntry): React.ReactNode {
+function renderCell(column: GeoLogColumn, r: GeoLogEntry, timeFormat: TimeFormat): React.ReactNode {
   switch (column.key) {
     case "city":
       return <span className="whitespace-nowrap">{r.city ?? "-"}</span>
@@ -77,10 +77,10 @@ function renderCell(column: GeoLogColumn, r: GeoLogEntry): React.ReactNode {
       return <span className="font-medium tabular-nums">{formatNumber(r.eventCount)}</span>
     case "lastSeen":
       // Day-floored on ranges over 24h (daily CAGG buckets), exact otherwise.
-      return (
-        <span className="whitespace-nowrap text-muted-foreground">
-          {r.lastSeen ? new Date(r.lastSeen).toLocaleString() : "-"}
-        </span>
+      return r.lastSeen ? (
+        <TableTime value={r.lastSeen} format={timeFormat} />
+      ) : (
+        <span className="text-muted-foreground">-</span>
       )
     case "servers":
       return (
@@ -99,7 +99,103 @@ function renderCell(column: GeoLogColumn, r: GeoLogEntry): React.ReactNode {
   }
 }
 
+function renderCombinedCell(
+  column: GeoLogCombinedColumn,
+  r: GeoLogEntry,
+  timeFormat: TimeFormat,
+): React.ReactNode {
+  const has = (key: string) => column.fields.some((field) => field.key === key)
+  switch (column.key) {
+    case "location": {
+      const city = has("city") ? r.city : null
+      const state = has("state") ? r.state : null
+      const place = [city, state].filter(Boolean).join(", ")
+      // The flag follows Country Code, as in Separate; Country owns the full name.
+      const showFlag = has("countryCode")
+      const country = has("countryName")
+        ? r.countryName || (showFlag ? r.countryCode : null)
+        : showFlag
+          ? r.countryCode
+          : null
+      const postal = has("postalCode") ? r.postalCode : null
+      if (!place && !country && !postal) return <span className="text-muted-foreground">-</span>
+      const title = [[place, country].filter(Boolean).join(" · "), postal].filter(Boolean).join(" ")
+      return (
+        <span className="flex min-w-0 items-center gap-2" title={title || undefined}>
+          {showFlag && <CountryFlag code={r.countryCode} name={r.countryName} />}
+          {(place || country) && (
+            <span className="min-w-0 truncate">
+              {place ? (
+                <>
+                  {place}
+                  {country && <span className="text-muted-foreground"> · {country}</span>}
+                </>
+              ) : (
+                country
+              )}
+            </span>
+          )}
+          {postal && (
+            <span className="shrink-0 font-mono text-xs text-muted-foreground">{postal}</span>
+          )}
+        </span>
+      )
+    }
+    case "client":
+      return (
+        <span className="flex items-center gap-1.5">
+          <IpLabel ip={r.ipAddress} short />
+          <GeoLogIpActions row={r} />
+        </span>
+      )
+    case "coordinates": {
+      const parts = [
+        has("latitude") ? r.latitude.toFixed(4) : null,
+        has("longitude") ? r.longitude.toFixed(4) : null,
+      ].filter(Boolean)
+      return (
+        <span className="whitespace-nowrap tabular-nums text-muted-foreground">
+          {parts.join(", ")}
+        </span>
+      )
+    }
+    default:
+      return renderCell(column.fields[0], r, timeFormat)
+  }
+}
+
+const COMBINED_SORT_LABELS: Partial<Record<GeoLogSortField, string>> = {
+  postalCode: "Postal code",
+  countryCode: "Country code",
+  latitude: "Latitude",
+  longitude: "Longitude",
+}
+
 const getRowKey = (row: GeoLogEntry) => `${row.locationId}-${row.ipAddress}`
+
+const shortcutValues = (row: GeoLogEntry): IpRowValues => ({
+  ip: row.ipAddress,
+  countryCode: row.countryCode,
+  countryName: row.countryName,
+  city: row.city,
+  asn: row.asn,
+  asOrganization: row.asOrganization,
+})
+
+/** The filter F applies on a column, when the page filters on its field. */
+const FILTER_NOUNS: Partial<Record<GeoLogColumn["key"], string>> = {
+  ipAddress: "IP",
+  countryCode: "country",
+  countryName: "country",
+  asn: "ASN",
+  asOrganization: "ASN",
+}
+
+/** A combined column filters on the field its header sorts by. */
+function combinedFilterNoun(column: GeoLogCombinedColumn): string | undefined {
+  const main = column.fields.find((field) => field.sortField) ?? column.fields[0]
+  return main ? FILTER_NOUNS[main.key] : undefined
+}
 
 const SORT_OPTIONS = sortOptions(GEO_LOG_COLUMNS)
 
@@ -119,7 +215,7 @@ function GeoLogIpActions({ row }: { row: GeoLogEntry }) {
 }
 
 /** A narrow row: where and how much on top, who and when below. */
-function GeoLogNarrowCell({ row }: { row: GeoLogEntry }) {
+function GeoLogNarrowCell({ row, timeFormat }: { row: GeoLogEntry; timeFormat: TimeFormat }) {
   return (
     <TableCell className="py-2.5">
       <div className="flex min-w-0 items-center gap-2">
@@ -138,7 +234,7 @@ function GeoLogNarrowCell({ row }: { row: GeoLogEntry }) {
           <GeoLogIpActions row={row} />
         </span>
         <span className="ml-auto shrink-0 whitespace-nowrap text-muted-foreground">
-          {row.lastSeen ? formatRowTime(row.lastSeen) : "-"}
+          {row.lastSeen ? formatRowTime(row.lastSeen, { format: timeFormat }) : "-"}
         </span>
       </div>
     </TableCell>
@@ -148,19 +244,32 @@ function GeoLogNarrowCell({ row }: { row: GeoLogEntry }) {
 const GeoLogTableBody = memo(function GeoLogTableBody({
   rows,
   shownColumns,
+  combinedColumns,
+  layout,
   narrow,
+  timeFormat,
+  openedKey,
   onSelect,
 }: {
   rows: GeoLogEntry[]
   shownColumns: GeoLogColumn[]
+  combinedColumns: GeoLogCombinedColumn[]
+  layout: ColumnLayout
   narrow: boolean
-  onSelect: (row: GeoLogEntry) => void
+  timeFormat: TimeFormat
+  openedKey: string | number | null
+  onSelect: (row: GeoLogEntry) => boolean
 }) {
   return (
     <VirtualTableBody
       rows={rows}
-      columnCount={narrow ? 1 : shownColumns.length}
+      columnCount={
+        narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length
+      }
       getRowKey={getRowKey}
+      shortcutValues={shortcutValues}
+      openedKey={openedKey}
+      onOpen={onSelect}
     >
       {(row) => (
         <TableRow
@@ -169,14 +278,26 @@ const GeoLogTableBody = memo(function GeoLogTableBody({
           {...rowActivation<HTMLTableRowElement>(() => onSelect(row))}
         >
           {narrow ? (
-            <GeoLogNarrowCell row={row} />
+            <GeoLogNarrowCell row={row} timeFormat={timeFormat} />
+          ) : layout === "combined" ? (
+            combinedColumns.map((c) => (
+              <TableCell
+                key={c.key}
+                data-filter-noun={combinedFilterNoun(c)}
+                className={cn(c.grow && "max-w-0 truncate", c.align === "right" && "text-right")}
+                style={c.minWidth ? { minWidth: c.minWidth } : undefined}
+              >
+                {renderCombinedCell(c, row, timeFormat)}
+              </TableCell>
+            ))
           ) : (
             shownColumns.map((c) => (
               <TableCell
                 key={c.key}
+                data-filter-noun={FILTER_NOUNS[c.key]}
                 className={cn(c.grow && "max-w-0 truncate", c.align === "right" && "text-right")}
               >
-                {renderCell(c, row)}
+                {renderCell(c, row, timeFormat)}
                 {c.key === "ipAddress" && <GeoLogIpActions row={row} />}
               </TableCell>
             ))
@@ -204,7 +325,6 @@ export function GeoLogsTable({
   onPageSizeChange: (pageSize: number) => void
   onSortChange: (sortField: GeoLogSortField, sortOrder: GeoLogSortOrder) => void
 }) {
-  const [selected, setSelected] = useState<GeoLogEntry | null>(null)
   const [layoutRef, narrow] = useNarrowLayout<HTMLDivElement>()
   const isMobile = useIsMobile()
   const { range, customRange } = useTimeRange()
@@ -218,6 +338,10 @@ export function GeoLogsTable({
     GEO_LOG_COLUMNS,
     GEO_LOG_RENAMED_COLUMN_KEYS,
   )
+  const { density, layout, setDensity, setLayout, resetView, hasViewOverrides } =
+    useTableView(GEO_LOGS_TABLE_ID)
+  const [timeFormat] = useTimeFormat()
+  const combinedColumns = useMemo(() => combinedGeoLogColumns(shownColumns), [shownColumns])
 
   const { data, isLoading, isError, isPlaceholderData } = useGeoLogs({
     currentPage: page,
@@ -230,15 +354,47 @@ export function GeoLogsTable({
   const total = data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
 
+  const queryClient = useQueryClient()
+  const recordLink = useRecordLink()
+  const recordKey = useMemo(() => parseGeoRecord(recordLink.search), [recordLink.search])
+  const recordQuery = useGeoLogRecord(recordKey, filters)
+  const countedWindow = data?.window
+  // The range picked when a row's record opened. A poll counts a rolling
+  // range up to a later now, and geoRowCountedForRecord says when the row is
+  // still the record's.
+  const rangeKey = range === "custom" ? JSON.stringify(customRange) : range
+  const openedUnder = useRef<{ from: string; to: string; rangeKey: string } | null>(null)
+  const openRecord = useCallback(
+    (entry: GeoLogEntry) => {
+      // After a filter, page, sort or refresh change the old rows stay on
+      // screen until the new ones load, and a click waits for them.
+      if (!countedWindow || isPlaceholderData) return false
+      const key = { locationId: entry.locationId, ip: entry.ipAddress, ...countedWindow }
+      queryClient.setQueryData(queryKeys.records.geoLog(key, filters), entry)
+      openedUnder.current = { ...countedWindow, rangeKey }
+      recordLink.open(geoRecord(key))
+      return true
+    },
+    [queryClient, recordLink, countedWindow, isPlaceholderData, filters, rangeKey],
+  )
+  const recordRowKey =
+    recordKey &&
+    countedWindow &&
+    geoRowCountedForRecord(
+      recordKey,
+      countedWindow,
+      openedUnder.current,
+      rangeKey,
+      range === "custom",
+    )
+      ? `${recordKey.locationId}-${recordKey.ip}`
+      : null
+
   useEffect(() => {
     const target = pageToClamp({ loaded: !!data, placeholder: isPlaceholderData, page, pageCount })
     if (target !== null) onPageChange(target)
   }, [data, isPlaceholderData, page, pageCount, onPageChange])
 
-  // A changed hidden set can leave the open row off the list.
-  useEffect(() => {
-    setSelected(null)
-  }, [muted.flag, muted.version])
   const state = dataState(isLoading, isError, rows.length)
 
   function toggleSort(field: GeoLogSortField) {
@@ -249,34 +405,81 @@ export function GeoLogsTable({
     }
   }
 
-  const columnsMenu = (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="h-8">
-          <Columns3 className="mr-1 h-3.5 w-3.5" /> Columns
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" collisionPadding={8} className="w-auto min-w-44">
-        <DropdownMenuLabel>Visible columns</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        {GEO_LOG_COLUMNS.map((c) => (
-          <DropdownMenuCheckboxItem
-            key={c.key}
-            checked={visible.has(c.key)}
-            onCheckedChange={() => toggleColumn(c.key)}
-            onSelect={(e) => e.preventDefault()}
-            disabled={visible.has(c.key) && visible.size === 1}
-          >
-            {c.label}
-          </DropdownMenuCheckboxItem>
-        ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={!hasOverrides} onSelect={resetColumns}>
-          Reset to defaults
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+  const viewMenu = (
+    <TableViewMenu
+      density={density}
+      onDensityChange={setDensity}
+      layout={layout}
+      onLayoutChange={setLayout}
+      layoutHint="Location, Client, Coordinates"
+      fields={GEO_LOG_COLUMNS}
+      visible={visible}
+      onToggleField={toggleColumn}
+      canReset={hasOverrides || hasViewOverrides}
+      onReset={() => {
+        resetColumns()
+        resetView()
+      }}
+    />
   )
+
+  const separateHeader = shownColumns.map((c) => {
+    if (!c.sortField) {
+      return (
+        <TableHead key={c.key} className={cn(c.align === "right" && "text-right")}>
+          {c.label}
+        </TableHead>
+      )
+    }
+    const columnSortField = c.sortField
+    return (
+      <SortableHead
+        key={c.key}
+        label={c.label}
+        active={sortField === columnSortField}
+        sortOrder={sortOrder}
+        alignRight={c.align === "right"}
+        onToggle={() => toggleSort(columnSortField)}
+      />
+    )
+  })
+
+  const combinedHeader = combinedColumns.map((c) => {
+    const options = sortOptions(c.fields).map((option) => ({
+      ...option,
+      label: COMBINED_SORT_LABELS[option.field] ?? option.label,
+    }))
+    if (options.length > 1) {
+      return (
+        <CombinedSortHead
+          key={c.key}
+          label={c.label}
+          options={options}
+          sortField={sortField}
+          sortOrder={sortOrder}
+          onSortChange={onSortChange}
+        />
+      )
+    }
+    if (options.length === 1) {
+      const columnSortField = options[0].field
+      return (
+        <SortableHead
+          key={c.key}
+          label={c.label}
+          active={sortField === columnSortField}
+          sortOrder={sortOrder}
+          alignRight={c.align === "right"}
+          onToggle={() => toggleSort(columnSortField)}
+        />
+      )
+    }
+    return (
+      <TableHead key={c.key} className={cn(c.align === "right" && "text-right")}>
+        {c.label}
+      </TableHead>
+    )
+  })
 
   return (
     <IpFilterTargetsProvider targetsFor={filterTargetsFor}>
@@ -296,7 +499,7 @@ export function GeoLogsTable({
                 onSortChange={onSortChange}
               />
             ) : (
-              columnsMenu
+              viewMenu
             )
           }
           state={state}
@@ -317,7 +520,8 @@ export function GeoLogsTable({
         >
           <VirtualTable
             narrow={narrow}
-            columns={shownColumns}
+            density={density}
+            columns={layout === "combined" ? combinedColumns : shownColumns}
             rowCount={rows.length}
             resetKey={JSON.stringify([
               page,
@@ -333,42 +537,30 @@ export function GeoLogsTable({
           >
             {!narrow && (
               <TableHeader>
-                <TableRow>
-                  {shownColumns.map((c) => {
-                    if (!c.sortField) {
-                      return (
-                        <TableHead key={c.key} className={cn(c.align === "right" && "text-right")}>
-                          {c.label}
-                        </TableHead>
-                      )
-                    }
-                    const columnSortField = c.sortField
-                    return (
-                      <SortableHead
-                        key={c.key}
-                        label={c.label}
-                        active={sortField === columnSortField}
-                        sortOrder={sortOrder}
-                        alignRight={c.align === "right"}
-                        onToggle={() => toggleSort(columnSortField)}
-                      />
-                    )
-                  })}
-                </TableRow>
+                <TableRow>{layout === "combined" ? combinedHeader : separateHeader}</TableRow>
               </TableHeader>
             )}
             <GeoLogTableBody
               key={narrow ? "narrow" : "wide"}
               rows={rows}
               shownColumns={shownColumns}
+              combinedColumns={combinedColumns}
+              layout={layout}
               narrow={narrow}
-              onSelect={setSelected}
+              timeFormat={timeFormat}
+              openedKey={recordRowKey}
+              onSelect={openRecord}
             />
           </VirtualTable>
         </DataTableFrame>
       </div>
 
-      <GeoLogDetailSheet entry={selected} onOpenChange={(open) => !open && setSelected(null)} />
+      <GeoLogDetailSheet
+        open={recordKey !== null}
+        entry={recordQuery.data ?? null}
+        status={recordStatus(recordQuery)}
+        onOpenChange={(open) => !open && recordLink.close()}
+      />
     </IpFilterTargetsProvider>
   )
 }

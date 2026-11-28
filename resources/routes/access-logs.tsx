@@ -10,14 +10,17 @@
  * geo-logs. The tab and the visible-column set stay local: a mode and a
  * per-device preference, not part of the shared view.
  */
-import { useCallback, useState } from "react"
+import { defaultPageSize, useTableView } from "@/lib/table-view"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { History, Radio } from "lucide-react"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PageHeader } from "@/components/page-header"
-import { AccessLogsTable } from "@/components/access-logs/access-logs-table"
+import { ACCESS_LOGS_TABLE_ID, AccessLogsTable } from "@/components/access-logs/access-logs-table"
 import { AccessLogsFilterBar } from "@/components/access-logs/access-logs-filter-bar"
 import { LiveTail } from "@/components/access-logs/live-tail"
+import { useAccessLogsTabRequest } from "@/lib/live-tail-request"
+import { NO_RECORD } from "@/lib/record-search"
 import { AccessLogFiltersProvider } from "@/lib/access-log-filters-context"
 import {
   ACCESS_LOGS_RESET_ON_CHANGE,
@@ -29,9 +32,10 @@ import {
 import { useUrlFilters } from "@/hooks/use-url-filters"
 import { dropDefault } from "@/lib/url-filters"
 import { useMutedPage } from "@/lib/use-muted-page"
+import { usePhoneLayout } from "@/hooks/use-phone-map"
+import { FilterBarToolsProvider } from "@/components/data/filter-bar-slot"
 import type { AccessLogSortField, SortOrder } from "@/lib/api"
 
-const DEFAULT_PAGE_SIZE = 20
 const DEFAULT_SORT: AccessLogSortField = "timestamp"
 const DEFAULT_ORDER: SortOrder = "desc"
 
@@ -46,11 +50,28 @@ type Mode = "history" | "live"
 
 function AccessLogsPage() {
   const search = Route.useSearch({
-    select: ({ inspect: _inspect, ...routeSearch }) => routeSearch,
+    // The inspector and the record live in the URL too; leaving them out keeps
+    // the page from re-rendering when either opens.
+    select: ({ inspect: _inspect, record: _record, at: _at, ...routeSearch }) => routeSearch,
     structuralSharing: true,
   })
   const navigate = Route.useNavigate()
-  const [mode, setMode] = useState<Mode>("history")
+  const phone = usePhoneLayout()
+  const [mode, setModeState] = useState<Mode>("history")
+  // Live tail has no records, so switching to it closes the open one.
+  const setMode = useCallback(
+    (next: Mode) => {
+      setModeState(next)
+      if (next === "live")
+        void navigate({
+          to: ".",
+          search: (prev: Record<string, unknown>) => ({ ...prev, ...NO_RECORD }),
+          replace: true,
+        })
+    },
+    [navigate],
+  )
+  useAccessLogsTabRequest(setMode)
 
   const { filters, setFilters, patchSearch } = useUrlFilters({
     search,
@@ -62,8 +83,17 @@ function AccessLogsPage() {
 
   const { muted, toggleMuted } = useMutedPage(filters.ips.length > 0, patchSearch)
 
+  const { density } = useTableView(ACCESS_LOGS_TABLE_ID)
+  const defaultSize = defaultPageSize(density)
   const page = search.page ?? 1
-  const pageSize = search.pageSize ?? DEFAULT_PAGE_SIZE
+  const pageSize = search.pageSize ?? defaultSize
+  // A page number means other rows once the default size changes with density.
+  const followedSize = useRef(defaultSize)
+  useEffect(() => {
+    if (followedSize.current === defaultSize) return
+    followedSize.current = defaultSize
+    if (search.pageSize === undefined && search.page !== undefined) patchSearch({ page: undefined })
+  }, [defaultSize, search.pageSize, search.page, patchSearch])
   const sortField = search.sort ?? DEFAULT_SORT
   const sortOrder = search.order ?? DEFAULT_ORDER
 
@@ -72,8 +102,8 @@ function AccessLogsPage() {
     [patchSearch],
   )
   const onPageSizeChange = useCallback(
-    (next: number) =>
-      patchSearch({ pageSize: dropDefault(next, DEFAULT_PAGE_SIZE), page: undefined }),
+    // Kept in the URL even when it matches the default, which follows density.
+    (next: number) => patchSearch({ pageSize: next, page: undefined }),
     [patchSearch],
   )
   const onSortChange = useCallback(
@@ -86,6 +116,58 @@ function AccessLogsPage() {
     [patchSearch],
   )
 
+  // The tabs move between the filter bar and a row of their own, so a
+  // keyboard switch has to put the focus back on the tab it landed on.
+  const tabsRef = useRef<HTMLDivElement>(null)
+  const refocusTab = useRef(false)
+  useLayoutEffect(() => {
+    if (!refocusTab.current) return
+    refocusTab.current = false
+    tabsRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')?.focus()
+  }, [mode])
+  // Back, Forward or the inspector's link back can land on a record from Live
+  // tail. Focus left on the Live tail tab moves to History with it, or a later
+  // focus return to that tab would switch back.
+  const recordOpen = Route.useSearch({ select: (search) => search.record !== undefined })
+  const modeRef = useRef(mode)
+  useLayoutEffect(() => {
+    modeRef.current = mode
+  })
+  useEffect(() => {
+    if (!recordOpen || modeRef.current !== "live") return
+    refocusTab.current = tabsRef.current?.contains(document.activeElement) ?? false
+    setModeState("history")
+  }, [recordOpen])
+  const tabs = (
+    <Tabs
+      value={mode}
+      onValueChange={(value) => {
+        refocusTab.current = tabsRef.current?.contains(document.activeElement) ?? false
+        setMode(value as Mode)
+      }}
+    >
+      <TabsList ref={tabsRef}>
+        <TabsTrigger value="history">
+          <History className="h-4 w-4" /> History
+        </TabsTrigger>
+        <TabsTrigger value="live">
+          <Radio className="h-4 w-4" /> Live tail
+        </TabsTrigger>
+      </TabsList>
+    </Tabs>
+  )
+  const table = (
+    <AccessLogsTable
+      page={page}
+      pageSize={pageSize}
+      sortField={sortField}
+      sortOrder={sortOrder}
+      onPageChange={onPageChange}
+      onPageSizeChange={onPageSizeChange}
+      onSortChange={onSortChange}
+    />
+  )
+
   return (
     <AccessLogFiltersProvider
       filters={filters}
@@ -93,42 +175,27 @@ function AccessLogsPage() {
       muted={muted}
       toggleMuted={toggleMuted}
     >
-      <div className="p-4 space-y-4">
-        <PageHeader
-          title="Access Logs"
-          subtitle="Explore request history or follow new traffic as it arrives."
-        />
-        {/* On a phone the filter bar is a single Filters button, so it shares
-            the row with the tabs. */}
-        <div className="space-y-4 phone:flex phone:flex-wrap phone:items-center phone:justify-between phone:gap-3 phone:space-y-0">
-          <Tabs value={mode} onValueChange={(value) => setMode(value as Mode)}>
-            <TabsList>
-              <TabsTrigger value="history">
-                <History className="h-4 w-4" /> History
-              </TabsTrigger>
-              <TabsTrigger value="live">
-                <Radio className="h-4 w-4" /> Live tail
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-          {mode === "history" && <AccessLogsFilterBar />}
+      {phone || mode === "live" ? (
+        <div className="p-4 space-y-4">
+          <PageHeader subtitle="Explore request history or follow new traffic as it arrives." />
+          {/* On a phone the filter bar is a single Filters button, so it shares
+              the row with the tabs. */}
+          <div className="space-y-4 phone:flex phone:flex-wrap phone:items-center phone:justify-between phone:gap-3 phone:space-y-0">
+            {tabs}
+            {mode === "history" && <AccessLogsFilterBar />}
+          </div>
+          {mode === "history" ? table : <LiveTail enabled={mode === "live"} />}
         </div>
-        {mode === "history" ? (
-          <>
-            <AccessLogsTable
-              page={page}
-              pageSize={pageSize}
-              sortField={sortField}
-              sortOrder={sortOrder}
-              onPageChange={onPageChange}
-              onPageSizeChange={onPageSizeChange}
-              onSortChange={onSortChange}
-            />
-          </>
-        ) : (
-          <LiveTail enabled={mode === "live"} />
-        )}
-      </div>
+      ) : (
+        <FilterBarToolsProvider>
+          {/* Held to the window only while the rows fill it; narrow rows scroll the page. */}
+          <div className="flex min-h-full flex-col gap-4 p-4 has-[[data-table-fill]]:h-full has-[[data-table-fill]]:min-h-[22rem]">
+            <PageHeader subtitle="Explore request history or follow new traffic as it arrives." />
+            <AccessLogsFilterBar leading={tabs} />
+            {table}
+          </div>
+        </FilterBarToolsProvider>
+      )}
     </AccessLogFiltersProvider>
   )
 }

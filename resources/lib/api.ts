@@ -3,7 +3,7 @@
  */
 
 import axios from "axios"
-import type { ReportItemInput } from "@/generated/api/types.gen"
+import type { GeoLogEntry, ReportItemInput } from "@/generated/api/types.gen"
 import {
   apiV1GeoEventsFacetsGetGeoLogFacets,
   apiV1GeoEventsLogsGetGeoLogs,
@@ -43,9 +43,11 @@ import {
   apiV1MutedIpsEntryIdDeleteMutedIp,
 } from "@/generated/api/sdk.gen"
 import { BROWSER_TZ } from "@/lib/datetime"
+import { autoChartGranularity } from "@/lib/sparklines"
 import type { BanDecisionType } from "@/lib/crowdsec"
 import type {
   AsnFacet,
+  FilterValueMatches,
   CreateMutedIpPayload,
   MutedIpView,
   GeoJsonFeatureCollection as GeoJSONFeatureCollection,
@@ -62,6 +64,7 @@ import type {
   CrowdSecStatsResponse,
   AlertView,
   AlertPageView,
+  AlertsPerDayView,
   AlertDetailView,
   ScenarioCount,
   DecisionView,
@@ -89,10 +92,12 @@ import type {
 } from "@/generated/api/types.gen"
 
 export type {
+  FilterValueMatches,
   CrowdSecStatusResponse,
   CrowdSecStatsResponse,
   AlertView,
   AlertPageView,
+  AlertsPerDayView,
   AlertDetailView,
   ScenarioCount,
   DecisionView,
@@ -524,6 +529,19 @@ export async function fetchCrowdsecStats(): Promise<CrowdSecStatsResponse> {
   return data
 }
 
+/** Alerts per day in the browser's timezone, by first event, oldest day
+ *  first; requires writeEnabled. */
+export async function fetchCrowdsecAlertsPerDay(
+  days: number,
+  signal?: AbortSignal,
+): Promise<AlertsPerDayView> {
+  const { data } = await api.get<AlertsPerDayView>("/crowdsec/alerts/daily", {
+    params: { days, tz: BROWSER_TZ },
+    signal,
+  })
+  return data
+}
+
 /** One page of LAPI alert history, newest first; requires writeEnabled
  *  (machine credentials). Pass a page's nextCursor as `before` for the next. */
 export async function fetchCrowdsecAlerts(params?: {
@@ -895,8 +913,10 @@ export async function fetchTopAsns(
 
 export async function fetchTopIpStats(
   params: TimeSeriesParams & { limit?: number } & AnalyticsFilterParams,
+  signal?: AbortSignal,
 ) {
   const { data } = await apiV1AnalyticsTopIpsGetTopIps({
+    signal,
     query: {
       startDate: params.startDate,
       endDate: params.endDate,
@@ -1140,6 +1160,31 @@ export async function fetchGeoLogs(
   return data
 }
 
+/** One Geo Logs row, the location and IP pair over a record link's range.
+ *  Naming the IP keeps a muted one. Null when the range holds no such row. */
+export async function fetchGeoLogRecord(
+  key: { locationId: number; ip: string; from: string; to: string },
+  filters: GeoLogFilterParams,
+): Promise<GeoLogEntry | null> {
+  // Through axios, unlike fetchGeoLogs, so a 4xx reads as a client error.
+  const { data } = await api.get<{ items: GeoLogEntry[] }>("/geo-events/logs", {
+    params: {
+      fromTimestamp: key.from,
+      toTimestamp: key.to,
+      // Server and ASN filters count only some of an IP's events, so the row
+      // keeps the page's filters with the IP in place of its own.
+      ...geoLogFilterQuery({ ...filters, ips: [key.ip], ipsExclude: [], excludeMutedIps: false }),
+      // One IP has few locations; the endpoint's largest page covers them all.
+      pageSize: 500,
+    },
+  })
+  // An IPv4 filter also matches its ::ffff: twin, which can hold a row of its own.
+  return (
+    data.items.find((entry) => entry.locationId === key.locationId && entry.ipAddress === key.ip) ??
+    null
+  )
+}
+
 export async function fetchGeoLogSummary(
   params: GeoLogsWindowParams & GeoLogFilterParams & { comparePrevious?: boolean },
 ) {
@@ -1360,6 +1405,12 @@ export interface AccessLogsParams {
   excludeMutedIps?: boolean
 }
 
+/** One access log line by id and time, for a link to its record. */
+export async function fetchAccessLogLine(id: number, at: string): Promise<AccessLog> {
+  const { data } = await api.get<AccessLog>(`/access-logs/${id}`, { params: { at } })
+  return data
+}
+
 export async function fetchAccessLogs(params: AccessLogsParams): Promise<AccessLogsPage> {
   const { data } = await api.get<AccessLogsPage>("/access-logs/", {
     params: {
@@ -1414,6 +1465,19 @@ export interface AccessLogFacets {
 /** Distinct country/city/host/server/log-format/ASN values present in the data, for the filter dropdowns. */
 export async function fetchAccessLogFacets(): Promise<AccessLogFacets> {
   const { data } = await api.get<AccessLogFacets>("/access-logs/facets")
+  return data
+}
+
+/** Countries, cities, hosts, servers and networks whose name holds `query`, busiest first. */
+export async function fetchFilterValueMatches(
+  query: string,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<FilterValueMatches> {
+  const { data } = await api.get<FilterValueMatches>("/access-logs/facets/search", {
+    params: { q: query, limit },
+    signal,
+  })
   return data
 }
 
@@ -1500,6 +1564,15 @@ export interface AccessLogDebugParams {
   sortOrder?: SortOrder
 }
 
+/** One stored raw line by id and storage time, for a link to its record. */
+export async function fetchAccessLogDebugLine(
+  id: number,
+  at: string,
+): Promise<AccessLogDebugEntry> {
+  const { data } = await api.get<AccessLogDebugEntry>(`/access-log-debug/${id}`, { params: { at } })
+  return data
+}
+
 export async function fetchAccessLogDebug(
   params: AccessLogDebugParams,
 ): Promise<AccessLogDebugPage> {
@@ -1559,6 +1632,7 @@ export function formatBytes(bytes: number): string {
   const k = 1024
   const sizes = ["B", "KB", "MB", "GB", "TB", "PB", "EB"]
   const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1)
+  if (i <= 0) return `${Math.round(bytes)} B`
   return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`
 }
 
@@ -1777,12 +1851,7 @@ export function parseTimeRange(
   }
 }
 
-/**
- * Auto = hourly below 7 days, daily from 7 days (168 hourly buckets are noise).
- * A week counts from 167 whole hours: a week across the spring daylight-saving
- * change has 167, and Last week ends at 23:59:59.999, a millisecond short, so
- * the span is rounded to the nearest hour first.
- */
+/** The chart buckets a page draws: the user's pick, or the Auto rule for the range. */
 export function resolveChartGranularity(
   granularity: ChartGranularity,
   range: TimeRangeValue,
@@ -1790,10 +1859,7 @@ export function resolveChartGranularity(
 ): "hourly" | "daily" {
   if (granularity !== "auto") return granularity
   const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
-  const hours = Math.round(
-    (new Date(endDate).getTime() - new Date(startDate).getTime()) / 3_600_000,
-  )
-  return hours >= 7 * 24 - 1 ? "daily" : "hourly"
+  return autoChartGranularity(Date.parse(startDate), Date.parse(endDate))
 }
 
 /**

@@ -73,14 +73,24 @@ test("production theme menu marks the saved mode and keeps Settings selection co
   expect(login.ok()).toBe(true)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto("/settings/appearance")
+  // The color scheme lives in the sidebar's user menu, under Appearance.
+  const openSchemes = async () => {
+    await page
+      .locator('[data-slot="sidebar"]')
+      .first()
+      .getByRole("button", { name: new RegExp(`^${process.env.SMOKE_ADMIN_USER ?? "admin"}\\b`) })
+      .click()
+    await page.getByRole("menuitem", { name: /^Appearance/ }).click()
+  }
   for (const mode of ["Light", "System", "Dark"]) {
-    await page.getByRole("button", { name: "Toggle theme", exact: true }).click()
+    await openSchemes()
     await page.getByRole("menuitemradio", { name: mode, exact: true }).click()
-    await page.getByRole("button", { name: "Toggle theme", exact: true }).click()
+    await openSchemes()
     await expect(page.getByRole("menuitemradio", { name: mode, exact: true })).toHaveAttribute(
       "aria-checked",
       "true",
     )
+    await page.keyboard.press("Escape")
     await page.keyboard.press("Escape")
   }
   const layouts: Array<{ padding: string; height: string; radius: string; background: string }> = []
@@ -164,6 +174,7 @@ test("production image serves the authenticated dashboard without browser errors
   // The wordmark is letters plus an inline SVG ligature, so there is no
   // "GeoMetrikks" text node; its role="img" carries the name instead.
   await expect(page.getByRole("img", { name: "GeoMetrikks" })).toBeVisible()
+  await expect(page.getByLabel("Username")).toBeFocused()
 
   const screenshotDir = path.resolve("smoke-artifacts/screenshots")
   await mkdir(screenshotDir, { recursive: true })
@@ -284,17 +295,15 @@ test("production image serves the authenticated dashboard without browser errors
   expect(breakpointWidths.body[1]).toBe(breakpointWidths.body[0])
   expect(breakpointWidths.content[1]).toBe(breakpointWidths.content[0])
 
-  // The Authentication card reports the mode the deployment is actually in.
-  // Scoped to that card (not page-wide) so a future card printing a
-  // username elsewhere cannot make this assertion pass for the wrong reason.
+  // The Authentication row reports the mode the deployment is actually in.
+  // Scoped to that row, not the whole page, so another row printing a
+  // username cannot make this assertion pass for the wrong reason.
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto("/settings/status")
-  const authenticationCard = page
-    .locator('[data-slot="card"]')
-    .filter({ has: page.getByText("Authentication", { exact: true }) })
-  await expect(authenticationCard).toBeVisible()
-  await expect(authenticationCard.getByText("Session login active", { exact: true })).toBeVisible()
-  await expect(authenticationCard.getByText(adminUser, { exact: true })).toBeVisible()
+  const authenticationRow = page.locator('[data-row="auth"]')
+  await expect(authenticationRow).toBeVisible()
+  await expect(authenticationRow.getByText("Session login active", { exact: true })).toBeVisible()
+  await expect(authenticationRow.getByText(`Signed in as ${adminUser}`)).toBeVisible()
 
   // /logout is a real route, not just a sidebar button. This must come last:
   // it ends the session, and the 401s that follow are expected again, so the

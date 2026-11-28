@@ -2,13 +2,21 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from advanced_alchemy.filters import FilterTypes, LimitOffset
 from advanced_alchemy.repository import SQLAlchemyAsyncRepository
 from advanced_alchemy.service import SQLAlchemyAsyncRepositoryService
-from sqlalchemy import func, select, text
+from sqlalchemy import Row, Select, func, select, text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from geometrikks.domain.exceptions import DomainValidationError
+from geometrikks.domain.logs.filter_value_search import (
+    FilterValueTotals,
+    filter_value_totals,
+    load_filter_value_totals,
+    match_filter_values,
+)
 from geometrikks.domain.logs.models import AccessLog, AccessLogDebug
 from geometrikks.domain.logs.raw_line_fields import raw_line_fields
 from geometrikks.domain.logs.schemas import (
@@ -17,6 +25,7 @@ from geometrikks.domain.logs.schemas import (
     AccessLogFacets,
     AsnFacet,
     CountryFacet,
+    FilterValueMatches,
     ParseErrorCount,
 )
 from geometrikks.lib.ip_filters import ip_match_clause
@@ -41,6 +50,10 @@ class AccessLogService(SQLAlchemyAsyncRepositoryService[AccessLog]):
     # service, not the Repo: the service ClassVar is passed to the repository
     # constructor and overrides any repository-level attribute.
     count_with_window_function = False
+
+    async def get_line(self, log_id: int, timestamp: datetime) -> AccessLog | None:
+        """One line by its primary key. The timestamp keeps the read to one chunk."""
+        return await self.get_one_or_none(AccessLog.id == log_id, AccessLog.timestamp == timestamp)
 
     async def get_facets(self) -> AccessLogFacets:
         """Distinct country/city/host/server/log-format/ASN values, for filter dropdowns.
@@ -106,6 +119,20 @@ class AccessLogService(SQLAlchemyAsyncRepositoryService[AccessLog]):
             asns=[AsnFacet(asn=int(row.asn), organization=row.organization) for row in asn_rows],
         )
 
+    async def search_filter_values(self, query: str, limit: int) -> FilterValueMatches:
+        """The busiest countries, cities, hosts, servers and ASNs whose name holds ``query``."""
+        bind = self.repository.session.bind
+        # A reload outlives the request, so it needs the engine, not the request's own connection.
+        engine = bind.engine if isinstance(bind, AsyncConnection) else bind
+
+        async def load() -> FilterValueTotals:
+            # Its own session: a reload can outlive the request that started it.
+            async with AsyncSession(engine) as session:
+                return await load_filter_value_totals(session)
+
+        totals = await filter_value_totals.get(load)
+        return match_filter_values(totals, query, limit)
+
 
 # Sortable columns for the debug list. All of them live on AccessLogDebug:
 # sorting happens before pagination, so a sort key on another table would drag
@@ -126,6 +153,57 @@ DEBUG_SORT_COLUMNS = {
 }
 
 
+def _debug_entry_select() -> Select[Any]:
+    """The access_log_debug columns an entry carries, all denormalized at ingestion."""
+    return select(
+        AccessLogDebug.id,
+        AccessLogDebug.access_log_id,
+        AccessLogDebug.created_at,
+        AccessLogDebug.raw_line,
+        AccessLogDebug.is_malformed,
+        AccessLogDebug.parse_error,
+        AccessLogDebug.log_format,
+        AccessLogDebug.log_timestamp,
+        AccessLogDebug.ip_address,
+        AccessLogDebug.method,
+        AccessLogDebug.url,
+        AccessLogDebug.host,
+        AccessLogDebug.status_code,
+        AccessLogDebug.country_code,
+        AccessLogDebug.country_name,
+        AccessLogDebug.city,
+        AccessLogDebug.user_agent,
+    )
+
+
+def _debug_entry(row: Row[Any]) -> AccessLogDebugEntry:
+    return AccessLogDebugEntry(
+        id=row.id,
+        access_log_id=row.access_log_id,
+        created_at=row.created_at,
+        raw_line=row.raw_line,
+        is_malformed=row.is_malformed,
+        parse_error=row.parse_error,
+        log_format=row.log_format,
+        timestamp=row.log_timestamp,
+        # INET comes back as an ipaddress object, not str
+        ip_address=str(row.ip_address) if row.ip_address is not None else None,
+        method=row.method,
+        url=row.url,
+        host=row.host,
+        status_code=row.status_code,
+        country_code=row.country_code,
+        country_name=row.country_name,
+        city=row.city,
+        user_agent=row.user_agent,
+        raw_fields=raw_line_fields(
+            row.raw_line,
+            linked=row.access_log_id is not None,
+            log_format=row.log_format,
+        ),
+    )
+
+
 class AccessLogDebugService(SQLAlchemyAsyncRepositoryService[AccessLogDebug]):
     """Repository service for AccessLogDebug with denormalized log context."""
 
@@ -133,6 +211,14 @@ class AccessLogDebugService(SQLAlchemyAsyncRepositoryService[AccessLogDebug]):
         model_type = AccessLogDebug
 
     repository_type = Repo
+
+    async def get_entry(self, line_id: int, created_at: datetime) -> AccessLogDebugEntry | None:
+        """One stored line by its primary key. ``created_at`` keeps the read to one chunk."""
+        stmt = _debug_entry_select().where(
+            AccessLogDebug.id == line_id, AccessLogDebug.created_at == created_at
+        )
+        row = (await self.repository.session.execute(stmt)).first()
+        return _debug_entry(row) if row is not None else None
 
     async def list_entries(
         self,
@@ -165,25 +251,7 @@ class AccessLogDebugService(SQLAlchemyAsyncRepositoryService[AccessLogDebug]):
         if sort_order not in ("asc", "desc"):
             raise DomainValidationError(f"Invalid sort order {sort_order!r}")
 
-        stmt = select(
-            AccessLogDebug.id,
-            AccessLogDebug.access_log_id,
-            AccessLogDebug.created_at,
-            AccessLogDebug.raw_line,
-            AccessLogDebug.is_malformed,
-            AccessLogDebug.parse_error,
-            AccessLogDebug.log_format,
-            AccessLogDebug.log_timestamp,
-            AccessLogDebug.ip_address,
-            AccessLogDebug.method,
-            AccessLogDebug.url,
-            AccessLogDebug.host,
-            AccessLogDebug.status_code,
-            AccessLogDebug.country_code,
-            AccessLogDebug.country_name,
-            AccessLogDebug.city,
-            AccessLogDebug.user_agent,
-        )
+        stmt = _debug_entry_select()
 
         if ip_addresses:
             stmt = stmt.where(ip_match_clause(AccessLogDebug.ip_address, ip_addresses))
@@ -215,34 +283,7 @@ class AccessLogDebugService(SQLAlchemyAsyncRepositoryService[AccessLogDebug]):
 
         rows = (await session.execute(stmt)).all()
         logger.debug("access_log_debug_page_fetched", rows=len(rows), total=total)
-        return [
-            AccessLogDebugEntry(
-                id=row.id,
-                access_log_id=row.access_log_id,
-                created_at=row.created_at,
-                raw_line=row.raw_line,
-                is_malformed=row.is_malformed,
-                parse_error=row.parse_error,
-                log_format=row.log_format,
-                timestamp=row.log_timestamp,
-                # INET comes back as an ipaddress object, not str
-                ip_address=str(row.ip_address) if row.ip_address is not None else None,
-                method=row.method,
-                url=row.url,
-                host=row.host,
-                status_code=row.status_code,
-                country_code=row.country_code,
-                country_name=row.country_name,
-                city=row.city,
-                user_agent=row.user_agent,
-                raw_fields=raw_line_fields(
-                    row.raw_line,
-                    linked=row.access_log_id is not None,
-                    log_format=row.log_format,
-                ),
-            )
-            for row in rows
-        ], total
+        return [_debug_entry(row) for row in rows], total
 
     async def get_stats(
         self,

@@ -212,8 +212,12 @@ async function clickVisibleLink(page: Page, href: string) {
   }, href)
 }
 
+// A wide Access Logs table scrolls inside its card under the filter bar, so
+// the desktop cases use a window narrow enough for rows that scroll the page.
+const DESKTOP = { width: 1024, height: 768 }
+
 const viewports = [
-  { name: "desktop", use: { viewport: { width: 1360, height: 900 } } },
+  { name: "desktop", use: { viewport: DESKTOP } },
   {
     name: "portrait phone",
     use: { viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true },
@@ -287,7 +291,7 @@ for (const viewport of viewports) {
 }
 
 test.describe("desktop", () => {
-  test.use({ viewport: { width: 1360, height: 900 } })
+  test.use({ viewport: DESKTOP })
 
   test("Back restores the scroll after the next page replaces its URL on mount", async ({
     page,
@@ -327,7 +331,7 @@ test.describe("desktop", () => {
 test.describe("portrait phone", () => {
   test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true })
 
-  test("Back past a sheet's entry left by Show on map restores the scroll once the rows load", async ({
+  test("Back from Show on map reopens the record and restores the scroll once the rows load", async ({
     page,
   }) => {
     test.slow()
@@ -375,10 +379,9 @@ test.describe("portrait phone", () => {
     await page.getByRole("button", { name: "Refresh data" }).filter({ visible: true }).click()
 
     await page.goBack()
-    await expect(page).toHaveURL(/\/access-logs$/)
-    await expect(sheet).toHaveCount(0)
-    // Back lands on the sheet's entry, and the history manager skips it.
-    await expect.poll(() => page.evaluate(() => history.state?.overlay)).toBeUndefined()
+    // The record lives in the URL, so Back returns to it.
+    await expect(page).toHaveURL(/\/access-logs\?.*record=/)
+    await expect(sheet).toBeVisible()
     releaseRows()
     await expect(firstRow(page)).toBeVisible()
     await expect

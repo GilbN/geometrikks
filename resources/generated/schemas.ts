@@ -25,6 +25,9 @@ import type {
   ApiV1AbuseipdbReportsListReportsResponses,
   ApiV1AbuseipdbStatusGetAbuseipdbStatusData,
   ApiV1AbuseipdbStatusGetAbuseipdbStatusResponses,
+  ApiV1AccessLogDebugLineIdGetAccessLogDebugData,
+  ApiV1AccessLogDebugLineIdGetAccessLogDebugErrors,
+  ApiV1AccessLogDebugLineIdGetAccessLogDebugResponses,
   ApiV1AccessLogDebugListAccessLogDebugData,
   ApiV1AccessLogDebugListAccessLogDebugErrors,
   ApiV1AccessLogDebugListAccessLogDebugResponses,
@@ -33,9 +36,15 @@ import type {
   ApiV1AccessLogDebugStatsGetAccessLogDebugStatsResponses,
   ApiV1AccessLogsFacetsGetAccessLogFacetsData,
   ApiV1AccessLogsFacetsGetAccessLogFacetsResponses,
+  ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsData,
+  ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsErrors,
+  ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponses,
   ApiV1AccessLogsListAccessLogsData,
   ApiV1AccessLogsListAccessLogsErrors,
   ApiV1AccessLogsListAccessLogsResponses,
+  ApiV1AccessLogsLogIdGetAccessLogData,
+  ApiV1AccessLogsLogIdGetAccessLogErrors,
+  ApiV1AccessLogsLogIdGetAccessLogResponses,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesData,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesErrors,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesResponses,
@@ -101,6 +110,9 @@ import type {
   ApiV1CrowdsecAlertsAlertIdGetAlertData,
   ApiV1CrowdsecAlertsAlertIdGetAlertErrors,
   ApiV1CrowdsecAlertsAlertIdGetAlertResponses,
+  ApiV1CrowdsecAlertsDailyCountAlertsPerDayData,
+  ApiV1CrowdsecAlertsDailyCountAlertsPerDayErrors,
+  ApiV1CrowdsecAlertsDailyCountAlertsPerDayResponses,
   ApiV1CrowdsecAlertsListAlertsData,
   ApiV1CrowdsecAlertsListAlertsErrors,
   ApiV1CrowdsecAlertsListAlertsResponses,
@@ -267,6 +279,7 @@ export type OperationName =
   | 'ban_networks'
   | 'check_ip'
   | 'connection'
+  | 'count_alerts_per_day'
   | 'create_api_key'
   | 'create_muted_ip'
   | 'create_reports'
@@ -278,6 +291,8 @@ export type OperationName =
   | 'get_abuse_contact'
   | 'get_abuse_report'
   | 'get_abuseipdb_status'
+  | 'get_access_log'
+  | 'get_access_log_debug'
   | 'get_access_log_debug_stats'
   | 'get_access_log_facets'
   | 'get_alert'
@@ -347,6 +362,7 @@ export type OperationName =
   | 'revoke_api_key'
   | 'rotate'
   | 'run_scheduler_job'
+  | 'search_access_log_facets'
   | 'server_locations'
   | 'stats'
   | 'summary'
@@ -362,6 +378,7 @@ export interface OperationDataTypes {
   'ban_networks': ApiV1CrowdsecBanNetworksBanNetworksData
   'check_ip': ApiV1AbuseipdbCheckCheckIpData
   'connection': ApiV1AuthConnectionConnectionData
+  'count_alerts_per_day': ApiV1CrowdsecAlertsDailyCountAlertsPerDayData
   'create_api_key': ApiV1AuthApiKeysCreateApiKeyData
   'create_muted_ip': ApiV1MutedIpsCreateMutedIpData
   'create_reports': ApiV1AbuseipdbReportsCreateReportsData
@@ -373,6 +390,8 @@ export interface OperationDataTypes {
   'get_abuse_contact': ApiV1ReportsAbuseContactGetAbuseContactData
   'get_abuse_report': ApiV1ReportsAbuseGetAbuseReportData
   'get_abuseipdb_status': ApiV1AbuseipdbStatusGetAbuseipdbStatusData
+  'get_access_log': ApiV1AccessLogsLogIdGetAccessLogData
+  'get_access_log_debug': ApiV1AccessLogDebugLineIdGetAccessLogDebugData
   'get_access_log_debug_stats': ApiV1AccessLogDebugStatsGetAccessLogDebugStatsData
   'get_access_log_facets': ApiV1AccessLogsFacetsGetAccessLogFacetsData
   'get_alert': ApiV1CrowdsecAlertsAlertIdGetAlertData
@@ -442,6 +461,7 @@ export interface OperationDataTypes {
   'revoke_api_key': ApiV1AuthApiKeysKeyIdRevokeApiKeyData
   'rotate': ApiV1LogsRotateRotateData
   'run_scheduler_job': ApiV1SystemSchedulerJobsJobIdRunRunSchedulerJobData
+  'search_access_log_facets': ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsData
   'server_locations': ApiV1GeoLocationsServerLocationsServerLocationsData
   'stats': ApiV1StatsStatsData
   'summary': ApiV1IntegrationSummarySummaryData
@@ -458,6 +478,7 @@ export interface OperationResponseTypes {
   'ban_networks': ApiV1CrowdsecBanNetworksBanNetworksResponses
   'check_ip': ApiV1AbuseipdbCheckCheckIpResponses
   'connection': ApiV1AuthConnectionConnectionResponses
+  'count_alerts_per_day': ApiV1CrowdsecAlertsDailyCountAlertsPerDayResponses
   'create_api_key': ApiV1AuthApiKeysCreateApiKeyResponses
   'create_muted_ip': ApiV1MutedIpsCreateMutedIpResponses
   'create_reports': ApiV1AbuseipdbReportsCreateReportsResponses
@@ -469,6 +490,8 @@ export interface OperationResponseTypes {
   'get_abuse_contact': ApiV1ReportsAbuseContactGetAbuseContactResponses
   'get_abuse_report': ApiV1ReportsAbuseGetAbuseReportResponses
   'get_abuseipdb_status': ApiV1AbuseipdbStatusGetAbuseipdbStatusResponses
+  'get_access_log': ApiV1AccessLogsLogIdGetAccessLogResponses
+  'get_access_log_debug': ApiV1AccessLogDebugLineIdGetAccessLogDebugResponses
   'get_access_log_debug_stats': ApiV1AccessLogDebugStatsGetAccessLogDebugStatsResponses
   'get_access_log_facets': ApiV1AccessLogsFacetsGetAccessLogFacetsResponses
   'get_alert': ApiV1CrowdsecAlertsAlertIdGetAlertResponses
@@ -538,6 +561,7 @@ export interface OperationResponseTypes {
   'revoke_api_key': ApiV1AuthApiKeysKeyIdRevokeApiKeyResponses
   'rotate': ApiV1LogsRotateRotateResponses
   'run_scheduler_job': ApiV1SystemSchedulerJobsJobIdRunRunSchedulerJobResponses
+  'search_access_log_facets': ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponses
   'server_locations': ApiV1GeoLocationsServerLocationsServerLocationsResponses
   'stats': ApiV1StatsStatsResponses
   'summary': ApiV1IntegrationSummarySummaryResponses
@@ -554,6 +578,7 @@ export interface OperationErrorTypes {
   'ban_networks': ApiV1CrowdsecBanNetworksBanNetworksErrors
   'check_ip': ApiV1AbuseipdbCheckCheckIpErrors
   'connection': ApiV1AuthConnectionConnectionErrors
+  'count_alerts_per_day': ApiV1CrowdsecAlertsDailyCountAlertsPerDayErrors
   'create_api_key': ApiV1AuthApiKeysCreateApiKeyErrors
   'create_muted_ip': ApiV1MutedIpsCreateMutedIpErrors
   'create_reports': ApiV1AbuseipdbReportsCreateReportsErrors
@@ -565,6 +590,8 @@ export interface OperationErrorTypes {
   'get_abuse_contact': ApiV1ReportsAbuseContactGetAbuseContactErrors
   'get_abuse_report': ApiV1ReportsAbuseGetAbuseReportErrors
   'get_abuseipdb_status': never
+  'get_access_log': ApiV1AccessLogsLogIdGetAccessLogErrors
+  'get_access_log_debug': ApiV1AccessLogDebugLineIdGetAccessLogDebugErrors
   'get_access_log_debug_stats': ApiV1AccessLogDebugStatsGetAccessLogDebugStatsErrors
   'get_access_log_facets': never
   'get_alert': ApiV1CrowdsecAlertsAlertIdGetAlertErrors
@@ -634,6 +661,7 @@ export interface OperationErrorTypes {
   'revoke_api_key': ApiV1AuthApiKeysKeyIdRevokeApiKeyErrors
   'rotate': never
   'run_scheduler_job': ApiV1SystemSchedulerJobsJobIdRunRunSchedulerJobErrors
+  'search_access_log_facets': ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsErrors
   'server_locations': never
   'stats': never
   'summary': ApiV1IntegrationSummarySummaryErrors

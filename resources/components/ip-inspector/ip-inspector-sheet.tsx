@@ -1,9 +1,21 @@
-import { cloneElement, useEffect, useState, type ReactElement, type ReactNode } from "react"
-import { Link } from "@tanstack/react-router"
 import {
+  cloneElement,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useState,
+  useSyncExternalStore,
+  type ReactElement,
+  type ReactNode,
+} from "react"
+import { Link, useRouter } from "@tanstack/react-router"
+import {
+  ArrowLeft,
   BarChart3,
   Bug,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   FileText,
   RotateCcw,
   RotateCw,
@@ -25,7 +37,16 @@ import type { CustomTimeRange, TimeRangeValue } from "@/lib/api"
 import { bgpAsUrl, crowdsecCtiUrl, decisionLabel, isValidIp, winningDecision } from "@/lib/crowdsec"
 import { cn } from "@/lib/utils"
 import { formatTs } from "@/lib/datetime"
-import { useInspectOnNavigate, useIpInspector } from "@/lib/ip-inspector"
+import {
+  useInspectOnNavigate,
+  useIpInspector,
+  onIpInspectorOpen,
+  useIpInspectorActions,
+  useIpInspectorDock,
+  useRecordReturn,
+} from "@/lib/ip-inspector"
+import { useShortcutAction } from "@/components/shortcuts/keyboard-shortcuts"
+import { moveRow } from "@/components/data/table-shortcuts"
 import { abuseipdbCheckUrl, isPublicIp } from "@/lib/abuseipdb"
 import { useCoverBar } from "@/lib/phone-chrome"
 import { usePhoneMapSide } from "@/hooks/use-phone-map"
@@ -41,6 +62,21 @@ import {
 } from "@/lib/queries"
 import { useTimeRange } from "@/lib/time-range-context"
 import { rangeSubtitle } from "@/lib/time-range-labels"
+import { DockToggle, InspectorDock, useLastPageFocus } from "./inspector-dock"
+import {
+  canStepInspectedRow,
+  claimInspectedRow,
+  inspectedRowElement,
+  inspectedRowFrame,
+  keepInspectedRowFor,
+  inspectedRowInTable,
+  inspectedRowVersion,
+  setInspectedRow,
+  setInspectedRowMarkShown,
+  stepInspectedRow,
+  subscribeInspectedRow,
+  trackRowInteraction,
+} from "./inspected-row"
 import { IpLatestRequests } from "./ip-latest-requests"
 import { IpLocationsBlock } from "./ip-locations-block"
 import { IpSignalsStrip } from "./ip-signals-strip"
@@ -52,17 +88,45 @@ import { scenarioText } from "@/lib/scenario-name"
 
 export function IpInspectorSheet() {
   const { ip, close } = useIpInspector()
+  const { canDock, docked, setDocked } = useIpInspectorDock()
   const { range, customRange, setRange, setCustomRange } = useTimeRange()
   const side = usePhoneMapSide()
   const open = ip !== undefined
   const valid = open && isValidIp(ip)
   useCoverBar(open && side)
 
+  const lastPageFocus = useLastPageFocus()
+  const [focusDockToggle, setFocusDockToggle] = useState(false)
+  const dock = () => {
+    setFocusDockToggle(true)
+    setDocked(true)
+  }
+  const undock = () => {
+    setFocusDockToggle(false)
+    setDocked(false)
+  }
+
   // What was selected before the first bar zoom, so "Back" restores it exactly.
-  const [beforeZoom, setBeforeZoom] = useState<RangeSelection | null>(null)
-  useEffect(() => setBeforeZoom(null), [ip])
+  // Kept while the docked inspector switches IPs, since the zoom set the page's range too.
+  const [beforeZoom, setBeforeZoom] = useState<ZoomOrigin | null>(null)
+  useEffect(() => {
+    if (open) return
+    setBeforeZoom(null)
+    setFocusDockToggle(false)
+  }, [open])
+  // A range picked anywhere else replaces the zoom, and Back would undo that pick.
+  useEffect(() => {
+    setBeforeZoom((prev) =>
+      prev &&
+      range === "custom" &&
+      customRange?.from === prev.zoomed.from &&
+      customRange?.to === prev.zoomed.to
+        ? prev
+        : null,
+    )
+  }, [range, customRange])
   const zoomTo = (from: string, to: string) => {
-    setBeforeZoom((prev) => prev ?? { range, customRange })
+    setBeforeZoom((prev) => ({ ...(prev ?? { range, customRange }), zoomed: { from, to } }))
     setCustomRange({ from, to })
   }
   const restore = () => {
@@ -73,31 +137,168 @@ export function IpInspectorSheet() {
     setBeforeZoom(null)
   }
 
+  // The table row this IP came from, for the row mark and the step arrows.
+  useEffect(() => trackRowInteraction(), [])
+  useEffect(() => {
+    const stop = onIpInspectorOpen(claimInspectedRow)
+    return () => {
+      stop()
+      setInspectedRow(null)
+    }
+  }, [])
+  // Focus leaving with the dock goes back to the marked row, or to the control
+  // in it that opened the inspector. After a few steps that row can be far
+  // from the opener.
+  const returnFocus = () => {
+    const row = inspectedRowElement()
+    const last = lastPageFocus()
+    return row && !(last && row.contains(last)) ? row : last
+  }
+  // Back, Forward and closing change the IP without an open.
+  useLayoutEffect(() => keepInspectedRowFor(ip), [ip])
+  useLayoutEffect(() => {
+    setInspectedRowMarkShown(open && docked)
+    return () => setInspectedRowMarkShown(false)
+  }, [open, docked])
+  const { open: inspect } = useIpInspectorActions()
+  const stepping = open && docked
+  // Without a row to step from, J and K move row focus as usual.
+  useShortcutAction("row-next", stepping ? () => stepInspectedRow(1, inspect) || moveRow(1) : null)
+  useShortcutAction(
+    "row-previous",
+    stepping ? () => stepInspectedRow(-1, inspect) || moveRow(-1) : null,
+  )
+
+  const title = (
+    // One row: IP, ban action, then the range picker; wraps only when a custom range needs the room.
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="inline-flex items-center gap-2">
+        {ip ?? ""}
+        {valid && <HeaderBanAction ip={ip} />}
+      </span>
+      {valid && <SheetRangeControls beforeZoom={beforeZoom} onRestore={restore} />}
+    </span>
+  )
+  const router = useRouter()
+  const fromRecord = useRecordReturn()
+  const backToRecord = () => {
+    // The link leaves the header a render before the dock closes, which would
+    // drop focus to the body before the dock could hand it back.
+    if (docked) returnFocus()?.focus({ preventScroll: true })
+    router.history.back()
+  }
+  const topLine = fromRecord ? (
+    <BackToRecord label={fromRecord.label} onBack={backToRecord} />
+  ) : undefined
+  const description = valid ? undefined : "Not a valid IP address"
+  const footer = valid ? <IpInspectorFooter ip={ip} /> : undefined
+  const body = valid ? (
+    <IpInspectorBody ip={ip} onZoom={zoomTo} />
+  ) : (
+    <p className="text-sm text-muted-foreground">Not a valid IP address.</p>
+  )
+
   return (
-    <DetailSheet
-      historyEntry={false}
-      open={open}
-      onOpenChange={(next) => !next && close()}
-      title={
-        // One row: IP, ban action, then the range picker; wraps only when a custom range needs the room.
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="inline-flex items-center gap-2">
-            {ip ?? ""}
-            {valid && <HeaderBanAction ip={ip} />}
-          </span>
-          {valid && <SheetRangeControls beforeZoom={beforeZoom} onRestore={restore} />}
-        </span>
-      }
-      description={valid ? undefined : "Not a valid IP address"}
-      footer={valid ? <IpInspectorFooter ip={ip} /> : undefined}
-      className="sm:w-[min(36rem,100vw)] sm:max-w-xl"
-    >
-      {valid ? (
-        <IpInspectorBody ip={ip} onZoom={zoomTo} />
-      ) : (
-        <p className="text-sm text-muted-foreground">Not a valid IP address.</p>
+    <>
+      <DetailSheet
+        historyEntry={false}
+        open={open && !docked}
+        onOpenChange={(next) => !next && close()}
+        topLine={topLine}
+        title={title}
+        description={description}
+        footer={footer}
+        actions={canDock && <DockToggle docked={false} onDockedChange={dock} />}
+        returnFocus={lastPageFocus}
+        className="sm:w-[min(36rem,100vw)] sm:max-w-xl"
+      >
+        {body}
+      </DetailSheet>
+      {open && docked && (
+        <InspectorDock
+          topLine={topLine}
+          title={title}
+          description={description}
+          footer={footer}
+          actions={
+            <>
+              <RowStepButtons onStep={(step) => stepInspectedRow(step, inspect)} />
+              <DockToggle docked onDockedChange={undock} />
+            </>
+          }
+          onClose={close}
+          returnFocus={returnFocus}
+          focusToggle={focusDockToggle}
+          contentKey={ip}
+        >
+          {body}
+        </InspectorDock>
       )}
-    </DetailSheet>
+    </>
+  )
+}
+
+/** Back to the record the inspector took over from, the entry below this one. */
+function BackToRecord({ label, onBack }: { label: string; onBack: () => void }) {
+  return (
+    <div className="-mt-1 -ml-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-6 max-w-full gap-1 bg-muted/60 px-1.5 text-xs font-normal text-foreground pointer-coarse:h-9"
+        aria-label={`Back to ${label}`}
+        onClick={onBack}
+      >
+        <ArrowLeft className="size-3.5" />
+        <span className="truncate">{label}</span>
+      </Button>
+      <span aria-hidden="true">Back returns here</span>
+    </div>
+  )
+}
+
+/** Previous and next row's IP, shown when the IP came from a log table row. */
+function RowStepButtons({ onStep }: { onStep: (step: 1 | -1) => void }) {
+  useSyncExternalStore(subscribeInspectedRow, inspectedRowVersion)
+  // A refresh can turn the footer's Next on while the rows stay the same.
+  const frame = inspectedRowFrame()
+  const [, footerChanged] = useReducer((count: number) => count + 1, 0)
+  useEffect(() => {
+    if (!frame) return
+    const observer = new MutationObserver(footerChanged)
+    observer.observe(frame, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["disabled", "data-page", "data-pending"],
+    })
+    return () => observer.disconnect()
+  }, [frame])
+  if (!inspectedRowInTable()) return null
+  // aria-disabled rather than disabled, so a button that reaches the end keeps focus.
+  const button = (step: 1 | -1) => {
+    const can = canStepInspectedRow(step)
+    const label = step === 1 ? "Next IP in the table" : "Previous IP in the table"
+    const Icon = step === 1 ? ChevronRight : ChevronLeft
+    return (
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="-my-1.5 aria-disabled:cursor-default aria-disabled:opacity-50 pointer-coarse:-my-3 pointer-coarse:size-11"
+        title={label}
+        aria-label={label}
+        aria-disabled={!can}
+        data-row-step=""
+        onClick={() => can && onStep(step)}
+      >
+        <Icon />
+      </Button>
+    )
+  }
+  return (
+    <>
+      {button(-1)}
+      {button(1)}
+    </>
   )
 }
 
@@ -109,6 +310,7 @@ function sheetSubtitle(range: TimeRangeValue, customRange: CustomTimeRange | nul
 }
 
 type RangeSelection = { range: TimeRangeValue; customRange: CustomTimeRange | null }
+type ZoomOrigin = RangeSelection & { zoomed: { from: string; to: string } }
 
 /** The sheet subtitle doubles as the range picker; "Back" appears only after a bar zoom. */
 function SheetRangeControls({

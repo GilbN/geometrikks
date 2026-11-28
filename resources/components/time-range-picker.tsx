@@ -41,6 +41,7 @@ import {
 import { useTimeRange } from "@/lib/time-range-context"
 import { cn } from "@/lib/utils"
 import { useOverlayEntry } from "@/lib/overlay-history"
+import { isPaletteKey } from "@/lib/shortcuts"
 
 /** Trigger text for the current selection: the preset, or the custom span's dates. */
 export function timeRangeLabel(range: TimeRangeValue, customRange: CustomTimeRange | null): string {
@@ -111,10 +112,22 @@ export function TimeRangePicker({
   trigger,
   align = "start",
   refreshControls,
+  open,
+  onOpenChange,
+  drawerOpen,
+  onDrawerOpenChange,
+  onCloseAutoFocus,
 }: {
   trigger: React.ReactNode
   align?: "start" | "end"
   refreshControls?: { chartBuckets: boolean; cardCharts?: CardChartsPage }
+  /** Controls the desktop menu, for the T shortcut. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** Controls the phone drawer, for the palette's range action. */
+  drawerOpen?: boolean
+  onDrawerOpenChange?: (open: boolean) => void
+  onCloseAutoFocus?: (event: Event) => void
 }) {
   const {
     range,
@@ -126,12 +139,20 @@ export function TimeRangePicker({
     setGranularity,
   } = useTimeRange()
   const asDrawer = usePhoneLayout()
-  const [rangeDrawerOpen, setRangeDrawerOpen] = useState(false)
+  const [ownDrawerOpen, setOwnDrawerOpen] = useState(false)
+  const rangeDrawerOpen = drawerOpen ?? ownDrawerOpen
+  const setRangeDrawerOpen = onDrawerOpenChange ?? setOwnDrawerOpen
   const overlayId = useId()
   useOverlayEntry(`time-range-${overlayId}`, asDrawer && rangeDrawerOpen, () =>
     setRangeDrawerOpen(false),
   )
   const [tab, setTab] = useState<RangeTab>(() => rangeTab(range))
+  // Each opening starts on the current range's tab, however the drawer was opened.
+  const [drawerWasOpen, setDrawerWasOpen] = useState(rangeDrawerOpen)
+  if (rangeDrawerOpen !== drawerWasOpen) {
+    setDrawerWasOpen(rangeDrawerOpen)
+    if (rangeDrawerOpen) setTab(rangeTab(range))
+  }
   // See ResponsiveRadioMenu: don't reopen after a rotation to wide and back.
   useEffect(() => {
     if (!asDrawer) setRangeDrawerOpen(false)
@@ -157,13 +178,7 @@ export function TimeRangePicker({
         </Button>
       ))
     return (
-      <Drawer
-        open={rangeDrawerOpen}
-        onOpenChange={(open) => {
-          if (open) setTab(rangeTab(range))
-          setRangeDrawerOpen(open)
-        }}
-      >
+      <Drawer open={rangeDrawerOpen} onOpenChange={setRangeDrawerOpen}>
         <DrawerTrigger asChild>{trigger}</DrawerTrigger>
         <DrawerContent>
           <DrawerHeader>
@@ -255,9 +270,9 @@ export function TimeRangePicker({
   }
 
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent align={align} className="w-auto!">
+      <DropdownMenuContent align={align} className="w-auto!" onCloseAutoFocus={onCloseAutoFocus}>
         {TIME_RANGE_PRESETS.map((preset) => (
           <DropdownMenuItem
             key={preset.value}
@@ -269,7 +284,8 @@ export function TimeRangePicker({
         ))}
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs">Custom range</DropdownMenuLabel>
-        <div onKeyDown={(e) => e.stopPropagation()}>
+        {/* Ctrl+K still reaches the palette's handler from the date fields. */}
+        <div onKeyDown={(e) => !isPaletteKey(e.nativeEvent) && e.stopPropagation()}>
           <CustomRangeFields onApply={setCustomRange} />
         </div>
       </DropdownMenuContent>

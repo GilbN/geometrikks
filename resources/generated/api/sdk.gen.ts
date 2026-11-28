@@ -28,6 +28,9 @@ import type {
   ApiV1AbuseipdbReportsListReportsResponses,
   ApiV1AbuseipdbStatusGetAbuseipdbStatusData,
   ApiV1AbuseipdbStatusGetAbuseipdbStatusResponses,
+  ApiV1AccessLogDebugLineIdGetAccessLogDebugData,
+  ApiV1AccessLogDebugLineIdGetAccessLogDebugErrors,
+  ApiV1AccessLogDebugLineIdGetAccessLogDebugResponses,
   ApiV1AccessLogDebugListAccessLogDebugData,
   ApiV1AccessLogDebugListAccessLogDebugErrors,
   ApiV1AccessLogDebugListAccessLogDebugResponses,
@@ -36,9 +39,15 @@ import type {
   ApiV1AccessLogDebugStatsGetAccessLogDebugStatsResponses,
   ApiV1AccessLogsFacetsGetAccessLogFacetsData,
   ApiV1AccessLogsFacetsGetAccessLogFacetsResponses,
+  ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsData,
+  ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsErrors,
+  ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponses,
   ApiV1AccessLogsListAccessLogsData,
   ApiV1AccessLogsListAccessLogsErrors,
   ApiV1AccessLogsListAccessLogsResponses,
+  ApiV1AccessLogsLogIdGetAccessLogData,
+  ApiV1AccessLogsLogIdGetAccessLogErrors,
+  ApiV1AccessLogsLogIdGetAccessLogResponses,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesData,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesErrors,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesResponses,
@@ -104,6 +113,9 @@ import type {
   ApiV1CrowdsecAlertsAlertIdGetAlertData,
   ApiV1CrowdsecAlertsAlertIdGetAlertErrors,
   ApiV1CrowdsecAlertsAlertIdGetAlertResponses,
+  ApiV1CrowdsecAlertsDailyCountAlertsPerDayData,
+  ApiV1CrowdsecAlertsDailyCountAlertsPerDayErrors,
+  ApiV1CrowdsecAlertsDailyCountAlertsPerDayResponses,
   ApiV1CrowdsecAlertsListAlertsData,
   ApiV1CrowdsecAlertsListAlertsErrors,
   ApiV1CrowdsecAlertsListAlertsResponses,
@@ -561,6 +573,40 @@ export const apiV1AccessLogDebugStatsGetAccessLogDebugStats = <
   });
 
 /**
+ * Get one stored raw log line
+ *
+ * Returns one stored raw line by its `id` and `createdAt`, as the list returns them, with the request fields copied from the access log line it produced. Lines are stored by the time GeoMetrikks stored them, so that time is part of the line's key.
+ */
+export const apiV1AccessLogDebugLineIdGetAccessLogDebug = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<
+    ApiV1AccessLogDebugLineIdGetAccessLogDebugData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1AccessLogDebugLineIdGetAccessLogDebugResponses,
+  ApiV1AccessLogDebugLineIdGetAccessLogDebugErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1AccessLogDebugLineIdGetAccessLogDebugResponses,
+    ApiV1AccessLogDebugLineIdGetAccessLogDebugErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/access-log-debug/{line_id}",
+    ...options,
+  });
+
+/**
  * List access log lines
  *
  * Returns parsed access log lines, newest first, paged with `currentPage` and `pageSize` and sorted with `orderBy` and `sortOrder`. `searchString` matches part of the URL, referrer or user agent, ignoring case unless `searchIgnoreCase` is false. Timings are in seconds, and lines go back ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. For recent polling, use window=10m and deduplicate by id. X-Range-Start and X-Range-End echo inclusive bounds; reuse them as fromTimestamp and toTimestamp on later pages. Do not send window with explicit bounds. Pagination is not a snapshot; overlapping polls can repeat records and do not guarantee late imports or backfills.
@@ -619,6 +665,71 @@ export const apiV1AccessLogsFacetsGetAccessLogFacets = <
       { scheme: "bearer", type: "http" },
     ],
     url: "/api/v1/access-logs/facets",
+    ...options,
+  });
+
+/**
+ * Search the filter values by name
+ *
+ * Returns the countries, cities, hosts, server names and ASNs whose name holds `q`, ignoring case and accents, busiest first, up to `limit` of each. A country also matches its two-letter code, and an ASN matches its number with or without `AS`, from the first digits. Totals cover everything the daily aggregates keep, muted IPs included, and can trail new requests by up to five minutes.
+ */
+export const apiV1AccessLogsFacetsSearchSearchAccessLogFacets = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<
+    ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponses,
+  ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponses,
+    ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/access-logs/facets/search",
+    ...options,
+  });
+
+/**
+ * Get one access log line
+ *
+ * Returns one parsed access log line by its `id` and its `timestamp`, as the list returns them. Lines are stored by time, so the timestamp is part of the line's key. Muted IPs are not hidden here.
+ */
+export const apiV1AccessLogsLogIdGetAccessLog = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<ApiV1AccessLogsLogIdGetAccessLogData, ThrowOnError>,
+): RequestResult<
+  ApiV1AccessLogsLogIdGetAccessLogResponses,
+  ApiV1AccessLogsLogIdGetAccessLogErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1AccessLogsLogIdGetAccessLogResponses,
+    ApiV1AccessLogsLogIdGetAccessLogErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/access-logs/{log_id}",
     ...options,
   });
 
@@ -1284,6 +1395,40 @@ export const apiV1CrowdsecAlertsListAlerts = <
   });
 
 /**
+ * Count CrowdSec alerts per day
+ *
+ * Returns how many alerts started on each of the last `days` days, today included, without the community blocklist pulls. An alert counts on the day of its first event, or of when the LAPI stored it when it has no first event. One LAPI request reads at most 2000 alerts. Answers 403 when the server has no CrowdSec machine credentials, CROWDSEC_MACHINE_ID and CROWDSEC_MACHINE_PASSWORD.
+ */
+export const apiV1CrowdsecAlertsDailyCountAlertsPerDay = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<
+    ApiV1CrowdsecAlertsDailyCountAlertsPerDayData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1CrowdsecAlertsDailyCountAlertsPerDayResponses,
+  ApiV1CrowdsecAlertsDailyCountAlertsPerDayErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1CrowdsecAlertsDailyCountAlertsPerDayResponses,
+    ApiV1CrowdsecAlertsDailyCountAlertsPerDayErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/crowdsec/alerts/daily",
+    ...options,
+  });
+
+/**
  * Count the scenarios among recent CrowdSec alerts
  *
  * Returns the scenarios among the newest 500 alerts that match `since` and `kind`, with how many of those alerts each one has, the most first. Scenarios with the same count sort by name. Answers 403 when the server has no CrowdSec machine credentials, CROWDSEC_MACHINE_ID and CROWDSEC_MACHINE_PASSWORD.
@@ -1651,7 +1796,7 @@ export const apiV1CrowdsecDropNetworksListDropNetworks = <
 /**
  * Count the active CrowdSec decisions by origin and scenario
  *
- * Returns how many decisions are active across every origin, blocklists included, with the count per origin and the ten scenarios with the most decisions. The counts come from the decision stream the server polls, so a change can take up to `CROWDSEC_STREAM_POLL_INTERVAL` seconds to show.
+ * Returns how many decisions are active across every origin, blocklists included, with the count per origin, the split into bans, ranges, captchas and other types, how many expire within `expiringSoonHours` hours and the ten scenarios with the most decisions. The counts come from the decision stream the server polls, so a change can take up to `CROWDSEC_STREAM_POLL_INTERVAL` seconds to show.
  */
 export const apiV1CrowdsecStatsGetStats = <
   ThrowOnError extends boolean = false,

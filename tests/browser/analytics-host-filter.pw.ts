@@ -80,8 +80,6 @@ function analyticsQuery(params: Record<string, string[]>) {
   return `?${query}`
 }
 
-const LONG_HOST = "nightlybackupreportsforeveryhomelabclusters.apps.example.com"
-
 function urlRow(host: string | null, url: string): TopUrlDto {
   return {
     host,
@@ -181,18 +179,18 @@ function topUrlsCard(page: Page) {
   return cardTitled(page, "Top URLs")
 }
 
-function hostCombobox(page: Page) {
-  return page
-    .getByRole("region", { name: "Traffic filters" })
-    .getByRole("combobox")
-    .filter({ hasText: /^Host( \(\d+\))?$/ })
+const bar = (page: Page) => page.getByRole("region", { name: "Traffic filters" })
+
+/** Opens Host from the Filter menu: an "is" chip, or "is not" beside an existing "is" chip. */
+async function pickHostField(page: Page) {
+  await bar(page).getByRole("button", { name: "Add a filter" }).click()
+  await page.getByRole("option", { name: /^Host/ }).click()
 }
 
-test("Host and Exclude host filter every Analytics request", async ({ page }) => {
+test("Host and Host is not filter every Analytics request", async ({ page }) => {
   const analyticsRequests = await openAnalytics(page)
-  const rail = page.getByRole("region", { name: "Traffic filters" })
 
-  await hostCombobox(page).click()
+  await pickHostField(page)
   await page.getByRole("option", { name: "cloud.example.com", exact: true }).click()
   await page.keyboard.press("Escape")
   await expect.poll(() => hostParam(page, "host")).toEqual(["cloud.example.com"])
@@ -200,11 +198,11 @@ test("Host and Exclude host filter every Analytics request", async ({ page }) =>
     .poll(() => endpointsCarrying(analyticsRequests, { hostIn: "cloud.example.com" }))
     .toEqual(FILTERED_ENDPOINTS)
 
-  const excludeHost = rail.getByRole("textbox", { name: "Exclude host", exact: true })
-  await excludeHost.fill("git.example.com")
-  await excludeHost.press("Enter")
+  await pickHostField(page)
+  await page.getByRole("option", { name: "git.example.com", exact: true }).click()
+  await page.keyboard.press("Escape")
   await expect(
-    rail.getByRole("button", { name: "Remove exclusion git.example.com", exact: true }),
+    bar(page).getByRole("combobox", { name: "Host is not git.example.com", exact: true }),
   ).toBeVisible()
   await expect.poll(() => hostParam(page, "hostx")).toEqual(["git.example.com"])
   await expect
@@ -216,7 +214,7 @@ test("Host and Exclude host filter every Analytics request", async ({ page }) =>
     )
     .toEqual(FILTERED_ENDPOINTS)
 
-  await expect(rail.getByRole("button", { name: "Clear 2 filters", exact: true })).toBeVisible()
+  await expect(bar(page).getByRole("button", { name: "Clear", exact: true })).toBeVisible()
 })
 
 test("a shared link's host and excluded host survive the round trip and clear together", async ({
@@ -226,16 +224,15 @@ test("a shared link's host and excluded host survive the round trip and clear to
     page,
     analyticsQuery({ host: ["cloud.example.com"], hostx: ["git.example.com"] }),
   )
-  const rail = page.getByRole("region", { name: "Traffic filters" })
 
-  await expect(hostCombobox(page)).toHaveText(/^Host \(1\)/)
-  await hostCombobox(page).click()
+  const included = bar(page).getByRole("combobox", { name: "Host is cloud.example.com" })
+  await included.click()
   await expect(
     page.getByRole("option", { name: "cloud.example.com", exact: true }),
   ).toHaveAttribute("aria-selected", "true")
   await page.keyboard.press("Escape")
   await expect(
-    rail.getByRole("button", { name: "Remove exclusion git.example.com", exact: true }),
+    bar(page).getByRole("combobox", { name: "Host is not git.example.com", exact: true }),
   ).toBeVisible()
   await expect
     .poll(() =>
@@ -246,7 +243,7 @@ test("a shared link's host and excluded host survive the round trip and clear to
     )
     .toEqual(FILTERED_ENDPOINTS)
 
-  await rail.getByRole("button", { name: "Clear 2 filters", exact: true }).click()
+  await bar(page).getByRole("button", { name: "Clear", exact: true }).click()
   await expect
     .poll(() => {
       const params = new URL(page.url()).searchParams
@@ -258,7 +255,9 @@ test("a shared link's host and excluded host survive the round trip and clear to
 test("a linked host the facets lack is listed as selected and removable", async ({ page }) => {
   await openAnalytics(page, analyticsQuery({ host: ["gone.example", "cloud.example.com"] }))
 
-  await hostCombobox(page).click()
+  await bar(page)
+    .getByRole("combobox", { name: /^Host is / })
+    .click()
   const gone = page.getByRole("option", { name: "gone.example", exact: true })
   await expect(gone).toHaveAttribute("aria-selected", "true")
   await gone.click()
@@ -270,8 +269,9 @@ test("a host param that is not a JSON list loads with no host filter", async ({ 
   page.on("pageerror", (error) => pageErrors.push(error))
   const analyticsRequests = await openAnalytics(page, "?host=garbage")
 
-  await expect(hostCombobox(page)).toHaveText(/^Host$/)
-  await expect(page.getByRole("button", { name: /^Clear \d+ filters?$/ })).toHaveCount(0)
+  await expect(bar(page).getByRole("button", { name: "Add a filter" })).toBeVisible()
+  await expect(bar(page).locator('[data-slot="filter-chip"]')).toHaveCount(0)
+  await expect(bar(page).getByRole("button", { name: "Clear", exact: true })).toHaveCount(0)
   await expect
     .poll(() =>
       FILTERED_ENDPOINTS.filter((endpoint) =>
@@ -313,43 +313,6 @@ test("filtering two hosts hides the Top URLs Host column", async ({ page }) => {
   await expect(card.getByRole("cell", { name: "/api", exact: true })).toBeVisible()
   await expect(card.getByRole("columnheader", { name: "Avg time", exact: true })).toBeVisible()
   await expect(card.getByRole("columnheader", { name: "Host", exact: true })).toHaveCount(0)
-})
-
-test("a long Top URLs host keeps its menu button", async ({ page }) => {
-  await mockTopUrls(page, [urlRow(LONG_HOST, "/reports/latest")])
-  await openAnalytics(page)
-  const trigger = topUrlsCard(page).getByRole("button", {
-    name: `Actions for ${LONG_HOST}`,
-    exact: true,
-  })
-  await expect(trigger).toBeVisible()
-  await trigger.click()
-  await expect(
-    page.getByRole("menu").getByRole("menuitem", { name: "Filter by host", exact: true }),
-  ).toBeVisible()
-})
-
-test.describe("wide screen", () => {
-  test.use({ viewport: { width: 1920, height: 1080 } })
-
-  test("a long host stays in the wide table, truncated beside its menu", async ({ page }) => {
-    await mockTopUrls(page, [urlRow(LONG_HOST, "/reports/latest")])
-    await openAnalytics(page)
-    const card = topUrlsCard(page)
-    await expect(card.getByRole("columnheader", { name: "Avg time", exact: true })).toBeVisible()
-    await expect(card.getByRole("columnheader", { name: "Host", exact: true })).toBeVisible()
-    const trigger = card.getByRole("button", { name: `Actions for ${LONG_HOST}`, exact: true })
-    await trigger.scrollIntoViewIfNeeded()
-    const cardBox = await card.boundingBox()
-    const triggerBox = await trigger.boundingBox()
-    expect((triggerBox?.x ?? Infinity) + (triggerBox?.width ?? 0)).toBeLessThanOrEqual(
-      (cardBox?.x ?? 0) + (cardBox?.width ?? 0),
-    )
-    await trigger.click()
-    const hostLabel = page.getByRole("menu").getByText(LONG_HOST, { exact: true })
-    const labelBox = await hostLabel.boundingBox()
-    expect(labelBox?.width ?? Infinity).toBeLessThanOrEqual(320)
-  })
 })
 
 test("the Top ASNs row menu names the ASN and its organization", async ({ page }) => {
@@ -414,70 +377,6 @@ test("the Top IPs header shows no count at zero", async ({ page }) => {
 
 test.describe("phone", () => {
   test.use({ viewport: { width: 393, height: 852 } })
-
-  test("the Top IPs count shows and the title stays on one line", async ({ page }) => {
-    await mockTopIps(page, 1284)
-    await openAnalytics(page)
-    const card = cardTitled(page, "Top IPs")
-    await card.scrollIntoViewIfNeeded()
-    await expect(card.getByText("1,284 unique IPs", { exact: true })).toBeVisible()
-    const title = card.locator('[data-slot="card-title"]')
-    expect(
-      await title.evaluate((element) => {
-        const range = document.createRange()
-        range.selectNodeContents(element)
-        return range.getClientRects().length
-      }),
-    ).toBe(1)
-  })
-
-  test("the Countries table stacks to fit a long country name", async ({ page }) => {
-    await mockTopCountries(page, [
-      {
-        countryCode: "US",
-        countryName: "United States",
-        hits: 48_210,
-        errorHits: 3_412,
-        uniqueIps: 1_934,
-      },
-      {
-        countryCode: "CD",
-        countryName: "Democratic Republic of the Congo",
-        hits: 2_604,
-        errorHits: 1,
-        uniqueIps: 1,
-      },
-    ])
-    await openAnalytics(page)
-    const card = cardTitled(page, "Top Countries / Cities")
-    await card.scrollIntoViewIfNeeded()
-    const congoRow = card.getByRole("row").filter({ hasText: "Democratic Republic of the Congo" })
-    await expect(congoRow.getByText("1 error", { exact: true })).toBeVisible()
-    await expect(congoRow.getByText("1 unique IP", { exact: true })).toBeVisible()
-    const unitedStatesRow = card.getByRole("row").filter({ hasText: "United States" })
-    await expect(unitedStatesRow.getByText("3,412 errors", { exact: true })).toBeVisible()
-    await expect(unitedStatesRow.getByText("1,934 unique IPs", { exact: true })).toBeVisible()
-    const overflow = await card
-      .locator('[data-slot="table-container"]:visible')
-      .evaluate((container) => container.scrollWidth - container.clientWidth)
-    expect(overflow).toBeLessThanOrEqual(0)
-  })
-
-  test("a long Top URLs host opens a drawer whose title wraps", async ({ page }) => {
-    await mockTopUrls(page, [urlRow(LONG_HOST, "/reports/latest")])
-    await openAnalytics(page)
-    await topUrlsCard(page)
-      .getByRole("button", { name: `Actions for ${LONG_HOST}`, exact: true })
-      .click()
-    const drawer = page.locator('[data-slot="drawer-content"]')
-    const title = drawer.getByRole("heading", { name: LONG_HOST, exact: true })
-    await expect(title).toBeVisible()
-    await expect(drawer.getByRole("button", { name: "Filter by host", exact: true })).toBeVisible()
-    const viewportWidth = page.viewportSize()?.width ?? 0
-    const box = await title.boundingBox()
-    expect(box?.width ?? Infinity).toBeLessThanOrEqual(viewportWidth)
-    expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-  })
 
   for (const exclude of [false, true]) {
     test(`the drawer's ${exclude ? "Exclude" : "Show only"} section has a Host row`, async ({

@@ -13,10 +13,6 @@ import { z } from "zod"
 import { PageHeader } from "@/components/page-header"
 import { SectionHeader } from "@/components/section-header"
 import { JumpBar, JumpTarget, type JumpSection } from "@/components/jump-bar"
-import { RequestsChart } from "@/components/analytics/requests-chart"
-import { StatusChart } from "@/components/analytics/status-chart"
-import { BytesChart } from "@/components/analytics/bytes-chart"
-import { LatencyChart } from "@/components/analytics/latency-chart"
 import { TopUrlsTable } from "@/components/analytics/top-urls-table"
 import { TopUserAgentsTable } from "@/components/analytics/top-user-agents-table"
 import { TopAsnsTable } from "@/components/analytics/top-asns-table"
@@ -25,6 +21,7 @@ import { TopIpsTable } from "@/components/analytics/top-ips-table"
 import { TopCountriesCities } from "@/components/analytics/top-countries-cities"
 import { AnalyticsMutedNote } from "@/components/analytics/analytics-muted-note"
 import { AnalyticsFilterBar } from "@/components/analytics/analytics-filter-bar"
+import { TrafficSection } from "@/components/analytics/traffic-section"
 import {
   AnalyticsFiltersProvider,
   type AnalyticsFilterState,
@@ -85,7 +82,6 @@ function encode(filters: AnalyticsFilterState): Partial<AnalyticsSearch> {
 
 const SECTIONS: readonly JumpSection[] = [
   { id: "requests", label: "Requests" },
-  { id: "status", label: "Status" },
   { id: "bandwidth", label: "Bandwidth" },
   { id: "latency", label: "Latency" },
   { id: "top-ips", label: "Top IPs" },
@@ -112,28 +108,11 @@ function AnalyticsPage() {
       toggleMuted={toggleMuted}
     >
       <div className="p-4 space-y-4">
-        <PageHeader
-          title="Analytics"
-          subtitle="Inspect request volume, delivery health, and the clients driving traffic."
-        />
+        <PageHeader subtitle="Inspect request volume, delivery health, and the clients driving traffic." />
         <JumpBar sections={SECTIONS} />
         <AnalyticsFilterBar />
         <AnalyticsMutedNote scope={muted} />
-        <SectionHeader>Traffic</SectionHeader>
-        <div className="grid gap-4 md:grid-cols-2">
-          <JumpTarget id="requests">
-            <RequestsChart />
-          </JumpTarget>
-          <JumpTarget id="status">
-            <StatusChart />
-          </JumpTarget>
-          <JumpTarget id="bandwidth">
-            <BytesChart />
-          </JumpTarget>
-          <JumpTarget id="latency">
-            <LatencyChart />
-          </JumpTarget>
-        </div>
+        <TrafficSection />
         <SectionHeader>Top Lists</SectionHeader>
         <div className="grid gap-4 lg:grid-cols-2">
           <JumpTarget id="top-ips">

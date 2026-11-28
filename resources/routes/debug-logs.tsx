@@ -8,11 +8,13 @@ import { z } from "zod"
 import { DebugLogsStats } from "@/components/debug-logs/debug-logs-stats"
 import { DebugLogsTable } from "@/components/debug-logs/debug-logs-table"
 import { PageHeader } from "@/components/page-header"
+import { recordSearchShape } from "@/lib/record-search"
 
 /** Deep-link filters: the IP inspector's "Debug logs" link seeds both. */
 const debugLogsSearchSchema = z.object({
   ip: z.string().optional().catch(undefined),
   malformed: z.enum(["all", "malformed", "wellformed"]).optional().catch(undefined),
+  ...recordSearchShape,
 })
 
 export const Route = createFileRoute("/debug-logs")({
@@ -23,11 +25,9 @@ export const Route = createFileRoute("/debug-logs")({
 
 function DebugLogsPage() {
   return (
-    <div className="p-4 space-y-4">
-      <PageHeader
-        title="Debug Logs"
-        subtitle="Inspect captured source lines, parse failures, and their linked request context."
-      />
+    // Held to the window while the table fills it, so the pager stays on screen.
+    <div className="flex min-h-full flex-col gap-4 p-4 has-[[data-table-fill]]:h-full has-[[data-table-fill]]:min-h-[30rem]">
+      <PageHeader subtitle="Inspect captured source lines, parse failures, and their linked request context." />
       <DebugLogsStats />
       <DebugLogsTable />
     </div>

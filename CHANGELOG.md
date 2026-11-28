@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-11-29
+
+### Added
+
+- `GET /api/v1/crowdsec/alerts/daily` returns daily CrowdSec alert counts for scripts, and `GET /api/v1/crowdsec/stats` adds the active decision split and the count of decisions expiring soon.
+- A View menu replaces the Columns button on Access Logs, Geo Logs and Debug Logs, and Settings > Logs has one with Rows and Time. Rows can be Compact, the default with a mouse, or Comfortable. The log tables share 24-hour time by default, and Combined columns are the default on Access Logs (Request, Client, Location), Geo Logs (Location, Client, Coordinates) and Debug Logs (Result, Request, Client).
+- Desktop keyboard shortcuts move between pages (`G` then a letter), focus the page filter (`/`), open the time range (`T`) and step through log table rows (`J` and `K`). Press `?`, or pick Keyboard shortcuts in the user menu, for the full list. Settings > Appearance turns single-key shortcuts off if they clash with a browser extension. [Keyboard shortcuts](https://geometrikks.dev/docs/features/keyboard-shortcuts) lists every key.
+- `Ctrl+K` (`Cmd+K` on a Mac) or the desktop top-bar search field opens a search-and-commands palette from any page, even in a field or with single-key shortcuts off. Type to jump to a sidebar page, change the time range, ban an IP or range with CrowdSec write access, or start the live tail. See [Keyboard shortcuts](https://geometrikks.dev/docs/features/keyboard-shortcuts#search-and-commands).
+- The search and commands palette also finds IP addresses across all kept traffic, with partial octets such as `203.0.11`, and lists the last 5 inspected addresses when opened empty. Enter opens an address in the IP inspector and Ctrl+Enter opens it in Access Logs. See [Keyboard shortcuts](https://geometrikks.dev/docs/features/keyboard-shortcuts#ip-search).
+- The search and commands palette finds countries, cities, hosts, server names and networks by name, country code or AS number, ranked by request count across all kept data. Pick a match to turn it into a chip, then choose a page to open with that filter set. See [Keyboard shortcuts](https://geometrikks.dev/docs/features/keyboard-shortcuts#name-search).
+- On a phone, a search button in the header opens search and commands as a full-screen sheet to find IPs, run actions, change the time range or jump to a page. See [Keyboard shortcuts](https://geometrikks.dev/docs/features/keyboard-shortcuts#on-a-phone).
+- On windows 1600 px wide or wider, the IP inspector docks beside the page by default, and the page stays usable next to it. A button next to Close switches between the dock and the side sheet, and your browser remembers the choice. While docked, it marks the log table row its IP came from, and its arrows or `J` and `K` step to the next row with another IP, loading the next page at the end.
+- The three Analytics traffic charts share one cursor. Hovering on desktop, or holding or dragging sideways on a phone, marks that bucket on all three and updates all three headers. On desktop, dragging across a chart zooms the page and its top lists to those hours, and the Zoom out button steps back one zoom at a time. See [App tour](https://geometrikks.dev/docs/features/app-tour#analytics).
+- Record sheets on Access Logs, Geo Logs, Debug Logs and the Security page's Alerts tab keep the open record in the page URL, so a reload or shared link opens it and Back closes it. Geo Logs links keep the time range in effect when the record opened, and Security alert links open the alert even when it is not in the loaded list. Inspect IP in a record sheet switches to the IP inspector, and Back returns to that record.
+- From 1600 px wide, record sheets on Access Logs, Geo Logs, Debug Logs and the Security page's Alerts tab dock beside the page by default, sharing the dock and its Dock / Undock choice with the IP inspector. The page stays usable next to a docked record, and clicking another row shows that row's record. Inspect IP in a docked record puts the inspector in the dock, with a link in its header back to the record.
+- While a record is docked on Access Logs History, Geo Logs, Debug Logs or the Security page's Alert history, its table row is marked and the header's Previous record and Next record arrows, or `J` and `K`, step through every row. Stepping past either end of a log table loads the next or previous page, and on Alert history it opens closed runs and loads older alerts past the end. Inspect IP in a docked record also marks that row for the inspector.
+
+### Changed
+
+- The Security page replaces its four top tiles with one summary of active decisions, alerts per day for the last 7 days and the top scenarios. Manual bans now show their reason in Top scenarios instead of "manual-ban". Alerts per day needs `CROWDSEC_MACHINE_ID` and `CROWDSEC_MACHINE_PASSWORD`, like the Alerts tab.
+- The desktop sidebar groups its links with thin lines and shows active decisions on Security. Ingestion status moves to the footer with requests per minute.
+- A user row at the bottom of the sidebar opens a menu with the color scheme, what's new, the docs and Log out.
+- Byte counts under 1 KB show as whole bytes, `455 B` instead of `455.0 B`, everywhere the app shows sizes. Table headers are all upper case.
+- The sidebar status row keeps showing requests per minute when it moves above the links (degraded, needs attention or offline).
+- On desktop, the app bar and page title merge into one top bar with the page name, a time range button showing its span, and a split refresh and auto-refresh button. Hovering the page name, or tapping it on a phone, shows the page description, and Security and Settings hide the range and refresh controls. Chart buckets move from the bar to a Buckets menu beside the Charts switch on Overview, and to each chart's Hourly or Daily label on Analytics and Geo Logs.
+- On desktop, Access Logs History replaces its filter panel and table header with one filter bar for the tabs, search field, filter chips, Filter menu and View menu. The Filter menu searches fields and values by name, pins fields to the bar, switches IP address, host, server and ASN between is and is not, and holds the Hide my IP and Hide muted IPs switches. See [App tour](https://geometrikks.dev/docs/features/app-tour#access-logs).
+- On desktop, Geo Logs gets the same filter bar as Access Logs, with the Charts switch at its right end. Pressing `/` opens its Filter menu.
+- On desktop, Debug Logs gets the filter bar too, with its View menu at the right end, and the rows fill the height under the stat cards so the pager stays on screen.
+- On desktop, Analytics gets the filter bar too, and excluding a host now picks from the logged hosts instead of typed text.
+- Analytics merges Requests and Status classes into one Requests chart stacked by status class, above Bandwidth and Request latency. Each chart's header shows its legend and hovered numbers instead of a tooltip, with range totals at rest on Requests and Bandwidth. The charts default to "Linear, clip spikes", and Auto buckets now pick hourly up to 7 days on Analytics too, so Last 7 days draws hourly charts. See [App tour](https://geometrikks.dev/docs/features/app-tour#analytics).
+- On desktop, Settings > Status replaces its component cards with one list headed by a verdict line, uptime, last check time and a Check now button. Click a row, or press Enter or Space on it, to open its counters and tables. A component with a problem turns its row amber or red, and the row moves to the top and opens by itself. If you close it, it stays closed while the problem lasts. See [App tour](https://geometrikks.dev/docs/features/app-tour#status).
+
 ## [0.26.0] - 2026-11-23
 
 ### Added
@@ -27,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Security page's decision counts, decision list and search, and its banned DROP networks now read the decisions GeoMetrikks keeps from the decision stream. So does the decision count in `GET /api/v1/integration/summary`. Before, each of them asked the LAPI for every decision. With 40,000 blocklist decisions, the counts and the summary come back in 0.12 seconds instead of 1.5, and an IP search in 1.2 seconds instead of 2.6. A change can take up to `CROWDSEC_STREAM_POLL_INTERVAL` seconds to show, as on the badges. The stream carries decisions in the Ip, Range, Country and AS scopes only, so a decision in a custom scope such as `username` no longer shows in the list or counts.
 - Pages that mark AbuseIPDB blacklist IPs get the list faster. A reload within 5 minutes reuses the browser's copy instead of asking the server. After that, the browser asks whether the list changed, and the server answers in about 10 milliseconds when it hasn't. With 100,000 listed IPs, every fetch of the whole list took 0.8 seconds. Now the first fetch after the list changes or GeoMetrikks restarts takes about 0.45 seconds, and later fetches about 30 milliseconds. GeoMetrikks keeps the list in memory for this, about 1.3 MB per 100,000 IPs. When the list changes or expires, a page reloaded within those 5 minutes still shows the old marks until it fetches the list again, which it does no more than once an hour, as an open page already did.
 - When the scheduled GeoLite2 refresh can't reach MaxMind, for example during a short DNS outage, it tries again after 30 seconds and again after 2 minutes before it reports the job as failed. The download at startup still makes one attempt.
+- The login page opens with the cursor in the Username field.
 
 ### Fixed
 
@@ -1365,7 +1398,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings endpoint no longer exposes the full settings tree (database credentials leaked via `model_dump()`); response is now an explicit whitelist.
 - Timestamps in `CALL refresh_continuous_aggregate` are bound as asyncpg parameters instead of interpolated into SQL.
 
-[Unreleased]: https://github.com/GilbN/geometrikks/compare/v0.26.0...develop
+[Unreleased]: https://github.com/GilbN/geometrikks/compare/v0.27.0...develop
+[0.27.0]: https://github.com/GilbN/geometrikks/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/GilbN/geometrikks/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/GilbN/geometrikks/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/GilbN/geometrikks/compare/v0.23.0...v0.24.0

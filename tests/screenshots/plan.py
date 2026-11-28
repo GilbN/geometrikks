@@ -42,6 +42,8 @@ class Scene:
     path: str
     viewports: tuple[Viewport, ...]
     live: bool = False
+    desktop_size: tuple[int, int] | None = None
+    """(width, height) in place of the desktop viewport's, for a scene that needs a wider window."""
 
 
 SCENES: tuple[Scene, ...] = (
@@ -104,7 +106,7 @@ SCENES: tuple[Scene, ...] = (
     Scene(
         id="analytics",
         title="Analytics",
-        alt="The Analytics page with charts of requests and status classes over time.",
+        alt="The Analytics page with hourly requests stacked by status class, and bandwidth and request latency charts below.",
         path="/analytics",
         viewports=("desktop", "phone"),
     ),
@@ -121,6 +123,14 @@ SCENES: tuple[Scene, ...] = (
         alt="The abuse report dialog for a documentation address, with a notice that it and its AS are on DROP lists and a fictional abuse contact.",
         path="/map?inspect={inspect_ip}",
         viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="docked-inspector",
+        title="Docked IP inspector",
+        alt="Access Logs in a 1680 px wide window with the IP inspector docked beside the table, open on a banned documentation address under AS64496.",
+        path="/access-logs?inspect={inspect_ip}",
+        viewports=("desktop",),
+        desktop_size=(1680, 1050),
     ),
     Scene(
         id="security",
@@ -160,7 +170,7 @@ SCENES: tuple[Scene, ...] = (
     Scene(
         id="status",
         title="Status",
-        alt="The Status settings page with ingestion parsing incoming requests, and the database, GeoIP and CrowdSec cards.",
+        alt="The Status settings page with a Healthy verdict over the state of each component, ingestion first.",
         path="/settings/status",
         viewports=("desktop", "phone"),
         live=True,
@@ -178,6 +188,20 @@ SCENES: tuple[Scene, ...] = (
         alt="The Muted IPs settings page with the form for adding an IP or CIDR range, above a table of three saved entries with their notes.",
         path="/settings/muted-ips",
         viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="palette",
+        title="Search and commands",
+        alt="The search and commands palette with 198.51.100 typed, listing the two documentation addresses seen with that start, their DROP and ban badges, page filters and actions.",
+        path="/",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="cheat-sheet",
+        title="Keyboard shortcuts",
+        alt="The keyboard shortcuts cheat sheet with its Anywhere, Go to and Tables columns.",
+        path="/",
+        viewports=("desktop",),
     ),
     Scene(
         id="live",
@@ -285,23 +309,26 @@ def capture_plan(
                 "path": resolve_path(shot.scene, params),
                 "live": shot.scene.live,
                 "theme": shot.theme,
-                "viewport": _viewport_json(shot.viewport),
+                "viewport": _viewport_json(shot.viewport, shot.scene),
             }
             for shot in shots
         ],
     }
 
 
-def _viewport_json(viewport: Viewport) -> dict[str, object]:
+def _viewport_json(viewport: Viewport, scene: Scene) -> dict[str, object]:
     spec = VIEWPORTS[viewport]
+    width, height = spec.width, spec.height
+    if viewport == "desktop" and scene.desktop_size is not None:
+        width, height = scene.desktop_size
     safe_area = None
     if spec.safe_area is not None:
         top, right, bottom, left = spec.safe_area
         safe_area = {"top": top, "right": right, "bottom": bottom, "left": left}
     return {
         "name": viewport,
-        "width": spec.width,
-        "height": spec.height,
+        "width": width,
+        "height": height,
         "deviceScaleFactor": spec.device_scale_factor,
         "isMobile": spec.mobile,
         "safeArea": safe_area,

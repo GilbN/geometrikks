@@ -83,26 +83,33 @@ const badge = (scope: Locator, text: RegExp) =>
     .locator('[data-slot="badge"], [data-slot="tooltip-trigger"], [data-badge-hint]')
     .filter({ hasText: text })
 
+/** Typed into the palette: the start of a documentation range the fixture traffic comes from. */
+const PALETTE_QUERY = "198.51.100"
+
 /** The Muted IPs fixture's notes, in MUTED_ENTRIES order in muted.py. */
 export const MUTED_NOTES = ["This laptop", "Uptime monitor", "Home network"]
 const MUTED_ENTRIES = MUTED_NOTES.length
 
 /**
  * The muted list loads after the page, and the page then reloads its rows without the muted
- * addresses. The switch shows once the list is in: on the filter bar on a desktop, as a count on
- * the phone's Filters button.
+ * addresses. The switch shows once the list is in: as a button with the count on the desktop
+ * filter bar, as a count on the phone's Filters button.
  */
 async function mutedSwitch(page: Page, shot: PlannedShot): Promise<void> {
   const control =
     shot.viewport.name === "desktop"
-      ? page.getByRole("button", { name: `Muted IPs hidden · ${MUTED_ENTRIES}`, exact: true })
+      ? page
+          .getByRole("button", { name: "Hide muted IPs", pressed: true })
+          .filter({ hasText: String(MUTED_ENTRIES) })
       : page.getByRole("button", { name: /^Filters\b.*\(\d+\)$/ })
   await expect(control).toBeVisible({ timeout: LOAD_TIMEOUT })
 }
 
+/** The inspector beside the page, from 1600 px wide. */
+const inspectorDock = (page: Page) => page.locator('[data-slot="inspector-dock"]')
+
 /** The inspector for the documentation visitor, with its ban, DROP, AbuseIPDB blacklist and score badges, its ASN and every block loaded. */
-async function inspector(page: Page): Promise<Locator> {
-  const sheet = inspectorSheet(page)
+async function inspector(page: Page, sheet: Locator = inspectorSheet(page)): Promise<Locator> {
   await expect(sheet).toBeVisible({ timeout: LOAD_TIMEOUT })
   await expect(sheet.getByText("AS64496 Fictional Example Hosting", { exact: true })).toBeVisible({
     timeout: LOAD_TIMEOUT,
@@ -311,6 +318,11 @@ export const STAGES: Record<string, Stage> = {
     await expect(dialog.getByLabel("Updating")).toHaveCount(0, { timeout: LOAD_TIMEOUT })
     await animationsDone(dialog)
   },
+  "docked-inspector": async (page, shot) => {
+    await mutedSwitch(page, shot)
+    await tableRows(page)
+    await inspector(page, inspectorDock(page))
+  },
   security: async (page) => {
     await expect(page.getByRole("heading", { name: "Security" })).toBeVisible({
       timeout: LOAD_TIMEOUT,
@@ -414,28 +426,35 @@ export const STAGES: Record<string, Stage> = {
       })
       return
     }
-    await expect(page.getByText("Parsed lines", { exact: true }).locator("..")).toHaveText(
+    // The desktop shot shows the board with Ingestion open, as in the docs.
+    const ingestion = page.locator('[data-row="ingestion"]')
+    const toggle = ingestion.locator("button[aria-expanded]").first()
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click()
+    await expect(ingestion.getByText("Parsed lines", { exact: true }).locator("..")).toHaveText(
       /^Parsed lines[1-9]/,
       {
         timeout: LOAD_TIMEOUT,
       },
     )
-    await expect(page.getByText("Last event", { exact: true }).locator("..")).toHaveText(
+    await expect(ingestion.getByText("Last event", { exact: true }).locator("..")).toHaveText(
       /^Last event\d+s ago$/,
       {
         timeout: LOAD_TIMEOUT,
       },
     )
-    const sources = page.getByText("Access log sources", { exact: true }).locator("..")
+    // Column 3 of the first table, the log files, is the file size.
+    const sizes = ingestion.locator("table").first().locator("tbody tr td:nth-child(3)")
     await expect
       .poll(
         async () => {
-          const sizes = await sources.locator(":scope > div > span.tabular-nums").allTextContents()
-          return sizes.length > 0 && sizes.every((size) => !/^0 B\b/.test(size))
+          const values = await sizes.allTextContents()
+          return values.length > 0 && values.every((size) => !/^(0 B|-)$/.test(size))
         },
         { timeout: LOAD_TIMEOUT },
       )
       .toBe(true)
+    // Park the pointer off the board so no row shows its hover color.
+    await page.mouse.move(0, 0)
   },
   settings: async (page) => {
     await expect(page.getByRole("heading", { name: "Appearance" }).first()).toBeVisible({
@@ -451,6 +470,36 @@ export const STAGES: Record<string, Stage> = {
       await expect(list.getByText(note, { exact: true })).toBeVisible({ timeout: LOAD_TIMEOUT })
     }
     await noSkeletons(page)
+  },
+  palette: async (page, shot) => {
+    await charts(page)
+    if (shot.viewport.isMobile) {
+      await page
+        .getByRole("button", { name: "Search and commands", exact: true })
+        .filter({ visible: true })
+        .click()
+    } else {
+      await page.keyboard.press("Control+k")
+    }
+    const palette = page.getByRole("dialog", { name: "Search and commands" })
+    await expect(palette).toBeVisible({ timeout: LOAD_TIMEOUT })
+    await palette.getByRole("combobox").fill(PALETTE_QUERY)
+    await expect(
+      palette.getByRole("status").filter({ hasText: /address(es)? found\.$/ }),
+    ).toHaveCount(1, { timeout: LOAD_TIMEOUT })
+    await expect(palette.getByText(/^Searching/)).toHaveCount(0, { timeout: LOAD_TIMEOUT })
+    await animationsDone(palette)
+  },
+  "cheat-sheet": async (page) => {
+    await charts(page)
+    await page.keyboard.press("?")
+    const sheet = page.getByRole("dialog", { name: "Keyboard shortcuts" })
+    await expect(sheet).toBeVisible({ timeout: LOAD_TIMEOUT })
+    // Ban shows once the CrowdSec status says the app has write access.
+    await expect(sheet.getByText("Ban an IP or range", { exact: true })).toBeVisible({
+      timeout: LOAD_TIMEOUT,
+    })
+    await animationsDone(sheet)
   },
   live: liveRequests,
   "live-tail": async (page) => {

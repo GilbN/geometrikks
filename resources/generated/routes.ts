@@ -25,6 +25,7 @@ export type RouteName =
   | 'ban_networks'
   | 'check_ip'
   | 'connection'
+  | 'count_alerts_per_day'
   | 'create_api_key'
   | 'create_muted_ip'
   | 'create_reports'
@@ -36,6 +37,8 @@ export type RouteName =
   | 'get_abuse_contact'
   | 'get_abuse_report'
   | 'get_abuseipdb_status'
+  | 'get_access_log'
+  | 'get_access_log_debug'
   | 'get_access_log_debug_stats'
   | 'get_access_log_facets'
   | 'get_alert'
@@ -108,6 +111,7 @@ export type RouteName =
   | 'revoke_api_key'
   | 'rotate'
   | 'run_scheduler_job'
+  | 'search_access_log_facets'
   | 'server_locations'
   | 'service_worker'
   | 'stats'
@@ -121,6 +125,7 @@ export interface RoutePathParams {
   'ban_networks': Record<string, never>;
   'check_ip': Record<string, never>;
   'connection': Record<string, never>;
+  'count_alerts_per_day': Record<string, never>;
   'create_api_key': Record<string, never>;
   'create_muted_ip': Record<string, never>;
   'create_reports': Record<string, never>;
@@ -141,6 +146,12 @@ export interface RoutePathParams {
   'get_abuse_contact': Record<string, never>;
   'get_abuse_report': Record<string, never>;
   'get_abuseipdb_status': Record<string, never>;
+  'get_access_log': {
+    log_id: number;
+  };
+  'get_access_log_debug': {
+    line_id: number;
+  };
   'get_access_log_debug_stats': Record<string, never>;
   'get_access_log_facets': Record<string, never>;
   'get_alert': {
@@ -223,6 +234,7 @@ export interface RoutePathParams {
   'run_scheduler_job': {
     job_id: string;
   };
+  'search_access_log_facets': Record<string, never>;
   'server_locations': Record<string, never>;
   'service_worker': Record<string, never>;
   'stats': Record<string, never>;
@@ -239,6 +251,10 @@ export interface RouteQueryParams {
     ipAddress: string;
   };
   'connection': Record<string, never>;
+  'count_alerts_per_day': {
+    days?: number;
+    tz?: string;
+  };
   'create_api_key': Record<string, never>;
   'create_muted_ip': Record<string, never>;
   'create_reports': Record<string, never>;
@@ -260,6 +276,12 @@ export interface RouteQueryParams {
     startDate: DateTime;
   };
   'get_abuseipdb_status': Record<string, never>;
+  'get_access_log': {
+    at: DateTime;
+  };
+  'get_access_log_debug': {
+    at: DateTime;
+  };
   'get_access_log_debug_stats': {
     fromTimestamp?: DateTime;
     toTimestamp?: DateTime;
@@ -663,6 +685,10 @@ export interface RouteQueryParams {
   'revoke_api_key': Record<string, never>;
   'rotate': Record<string, never>;
   'run_scheduler_job': Record<string, never>;
+  'search_access_log_facets': {
+    limit?: number;
+    q: string;
+  };
   'server_locations': Record<string, never>;
   'service_worker': Record<string, never>;
   'stats': Record<string, never>;
@@ -712,6 +738,13 @@ export const routeDefinitions = {
     method: 'get',
     pathParams: [] as const,
     queryParams: [] as const,
+  },
+  'count_alerts_per_day': {
+    path: '/api/v1/crowdsec/alerts/daily',
+    methods: ['GET'] as const,
+    method: 'get',
+    pathParams: [] as const,
+    queryParams: ['days', 'tz'] as const,
   },
   'create_api_key': {
     path: '/api/v1/auth/api-keys',
@@ -789,6 +822,20 @@ export const routeDefinitions = {
     method: 'get',
     pathParams: [] as const,
     queryParams: [] as const,
+  },
+  'get_access_log': {
+    path: '/api/v1/access-logs/{log_id}',
+    methods: ['GET'] as const,
+    method: 'get',
+    pathParams: ['log_id'] as const,
+    queryParams: ['at'] as const,
+  },
+  'get_access_log_debug': {
+    path: '/api/v1/access-log-debug/{line_id}',
+    methods: ['GET'] as const,
+    method: 'get',
+    pathParams: ['line_id'] as const,
+    queryParams: ['at'] as const,
   },
   'get_access_log_debug_stats': {
     path: '/api/v1/access-log-debug/stats',
@@ -1293,6 +1340,13 @@ export const routeDefinitions = {
     method: 'post',
     pathParams: ['job_id'] as const,
     queryParams: [] as const,
+  },
+  'search_access_log_facets': {
+    path: '/api/v1/access-logs/facets/search',
+    methods: ['GET'] as const,
+    method: 'get',
+    pathParams: [] as const,
+    queryParams: ['limit', 'q'] as const,
   },
   'server_locations': {
     path: '/api/v1/geo-locations/server-locations',
