@@ -218,8 +218,11 @@ export function AlertsTable() {
       if (from === -1 || !alerts) return false
       const next = steppable[from + step]
       focusLanding.current = rowFocused() && next ? next.id : null
-      if (next) stepTo(next, alerts)
-      else if (step === 1 && canLoadOlder && !loadingOlder.current) {
+      if (next) {
+        // Stepping on ends a load of older alerts still pending.
+        generation.current++
+        stepTo(next, alerts)
+      } else if (step === 1 && canLoadOlder && !loadingOlder.current) {
         loadingOlder.current = true
         const fromId = steppable[from].id
         const fromGeneration = generation.current

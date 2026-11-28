@@ -71,17 +71,22 @@ describe("a Geo Logs row counted for a record", () => {
     to: `2026-11-28T${to}:00.000Z`,
   })
   const record = window("10:00", "12:00")
-  const counted = (other: ReturnType<typeof window>, custom = false) =>
-    geoRowCountedForRecord(record, other, null, "pick", custom)
+  const counted = (other: ReturnType<typeof window>, rangeKey = "7d", custom = false) =>
+    geoRowCountedForRecord(record, other, null, rangeKey, custom)
 
-  it("follows a rolling range as it moves on, and a calendar range as it grows", () => {
+  it("follows a rolling range as it moves on, and Today as it grows", () => {
     expect(counted(window("10:30", "12:30"))).toBe(true)
-    expect(counted(window("10:00", "13:00"))).toBe(true)
+    expect(counted(window("10:00", "13:00"), "today")).toBe(true)
+  })
+
+  it("does not take a longer fixed range for the record's growing one", () => {
+    // Opened under Today at noon, and later shown under Yesterday from the same midnight.
+    expect(counted(window("10:00", "13:00"), "yesterday")).toBe(false)
   })
 
   it("needs a custom range to match exactly, and any range to overlap", () => {
-    expect(counted(window("10:00", "12:00"), true)).toBe(true)
-    expect(counted(window("11:00", "13:00"), true)).toBe(false)
+    expect(counted(window("10:00", "12:00"), "{}", true)).toBe(true)
+    expect(counted(window("11:00", "13:00"), "{}", true)).toBe(false)
     expect(counted(window("13:00", "15:00"))).toBe(false)
     expect(counted(window("08:00", "09:00"))).toBe(false)
   })
