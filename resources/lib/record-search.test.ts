@@ -3,6 +3,7 @@ import { accessLogsSearchSchema } from "@/lib/access-logs-search"
 import {
   alertRecord,
   geoRecord,
+  geoRowCountedForRecord,
   lineRecord,
   parseAlertRecord,
   parseGeoRecord,
@@ -61,5 +62,39 @@ describe("page search", () => {
       record: "41@1.2.3.4",
     })
     expect(accessLogsSearchSchema.parse({ record: [5] })).toMatchObject({ record: undefined })
+  })
+})
+
+describe("a Geo Logs row counted for a record", () => {
+  const window = (from: string, to: string) => ({
+    from: `2026-11-28T${from}:00.000Z`,
+    to: `2026-11-28T${to}:00.000Z`,
+  })
+  const record = window("10:00", "12:00")
+  const counted = (other: ReturnType<typeof window>, custom = false) =>
+    geoRowCountedForRecord(record, other, null, "pick", custom)
+
+  it("follows a rolling range as it moves on, and a calendar range as it grows", () => {
+    expect(counted(window("10:30", "12:30"))).toBe(true)
+    expect(counted(window("10:00", "13:00"))).toBe(true)
+  })
+
+  it("needs a custom range to match exactly, and any range to overlap", () => {
+    expect(counted(window("10:00", "12:00"), true)).toBe(true)
+    expect(counted(window("11:00", "13:00"), true)).toBe(false)
+    expect(counted(window("13:00", "15:00"))).toBe(false)
+    expect(counted(window("08:00", "09:00"))).toBe(false)
+  })
+
+  it("keeps a record opened here while the range pick stays", () => {
+    const opened = { ...record, rangeKey: "7d" }
+    expect(geoRowCountedForRecord(record, window("11:00", "13:30"), opened, "7d", false)).toBe(true)
+    expect(geoRowCountedForRecord(record, window("11:00", "13:30"), opened, "24h", false)).toBe(
+      false,
+    )
+    // Today rolled past midnight, so the pick is the same and the windows are apart.
+    expect(geoRowCountedForRecord(record, window("13:00", "14:00"), opened, "7d", false)).toBe(
+      false,
+    )
   })
 })

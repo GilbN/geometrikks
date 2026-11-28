@@ -36,7 +36,7 @@ import {
 import { GeoLogDetailSheet } from "@/components/geo-logs/geo-log-detail-sheet"
 import { recordStatus } from "@/components/data/detail-sheet"
 import { useRecordLink } from "@/hooks/use-record-link"
-import { geoRecord, parseGeoRecord } from "@/lib/record-search"
+import { geoRecord, geoRowCountedForRecord, parseGeoRecord } from "@/lib/record-search"
 import type { GeoLogEntry } from "@/generated/api/types.gen"
 import { formatNumber, type GeoLogSortField, type GeoLogSortOrder } from "@/lib/api"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
@@ -169,26 +169,6 @@ const COMBINED_SORT_LABELS: Partial<Record<GeoLogSortField, string>> = {
   countryCode: "Country code",
   latitude: "Latitude",
   longitude: "Longitude",
-}
-
-type Window = { from: string; to: string }
-
-/** A row counted over another range than the record's is not its row. A
- *  record opened here keeps its row while the range pick stays the same.
- *  One opened from a link has its row when the range has the same length and
- *  overlaps it, as a rolling range does after a refresh. */
-function countedUnder(
-  record: Window,
-  counted: Window,
-  opened: (Window & { rangeKey: string }) | null,
-  rangeKey: string,
-): boolean {
-  if (opened && opened.from === record.from && opened.to === record.to)
-    return opened.rangeKey === rangeKey
-  const [aFrom, aTo, bFrom, bTo] = [record.from, record.to, counted.from, counted.to].map((time) =>
-    Date.parse(time),
-  )
-  return Math.abs(aTo - aFrom - (bTo - bFrom)) < 1000 && aFrom < bTo && bFrom < aTo
 }
 
 const getRowKey = (row: GeoLogEntry) => `${row.locationId}-${row.ipAddress}`
@@ -382,7 +362,7 @@ export function GeoLogsTable({
   // The range picked when a row's record opened. A poll counts a rolling
   // range up to a later now, and the row is still the record's while the
   // pick stays the same.
-  const rangeKey = JSON.stringify([range, customRange])
+  const rangeKey = range === "custom" ? JSON.stringify(customRange) : range
   const openedUnder = useRef<{ from: string; to: string; rangeKey: string } | null>(null)
   const openRecord = useCallback(
     (entry: GeoLogEntry) => {
@@ -400,7 +380,13 @@ export function GeoLogsTable({
   const recordRowKey =
     recordKey &&
     countedWindow &&
-    countedUnder(recordKey, countedWindow, openedUnder.current, rangeKey)
+    geoRowCountedForRecord(
+      recordKey,
+      countedWindow,
+      openedUnder.current,
+      rangeKey,
+      range === "custom",
+    )
       ? `${recordKey.locationId}-${recordKey.ip}`
       : null
 

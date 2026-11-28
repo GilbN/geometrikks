@@ -804,8 +804,17 @@ test("a docked Geo Logs record keeps its mark and steps through a refresh", asyn
   const before = fetches
   await page.getByRole("button", { name: "Refresh data" }).filter({ visible: true }).click()
   await expect.poll(() => fetches).toBeGreaterThan(before)
+  // The old rows stand in until the refreshed ones load, and a step waits for those.
+  await expect(page.locator("[data-pagination]")).not.toHaveAttribute("data-pending")
   await expect(marked).toHaveAttribute("data-index", "0")
   await page.keyboard.press("j")
   await expect(recordDock(page)).toHaveAccessibleName("Bergen")
   await expect(marked).toHaveAttribute("data-index", "1")
+
+  // After a reload the record comes from its link, and the rolling range still matches.
+  await page.reload()
+  await expect(recordDock(page)).toHaveAccessibleName("Bergen")
+  await expect(marked).toHaveAttribute("data-index", "1")
+  await page.keyboard.press("k")
+  await expect(recordDock(page)).toHaveAccessibleName("Oslo")
 })

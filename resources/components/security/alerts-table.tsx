@@ -172,9 +172,11 @@ export function AlertsTable() {
   useLayoutEffect(() => {
     shownId.current = markedId
     const last = seen.current
+    // A step's own alert arriving is not a change of mind.
+    const stepArrived = selectedId !== null && selectedId === steppedTo.current
     if (
-      selectedId !== last.selectedId ||
-      markedId !== last.markedId ||
+      (selectedId !== last.selectedId && !stepArrived) ||
+      (markedId !== last.markedId && !stepArrived) ||
       paramsKey !== last.paramsKey
     )
       generation.current++
