@@ -170,8 +170,14 @@ test.describe("Access Logs, docked", () => {
     // The link back comes with the inspector's entry.
     await page.goForward()
     await expect(dock(page).getByRole("button", { name: "Back to Request #3" })).toBeVisible()
-    await page.goBack()
+    await dock(page).getByRole("button", { name: "Back to Request #3" }).click()
     await expect(recordDock(page)).toHaveAccessibleName("Request #3")
+
+    // Focus that the link back left on the page returns to the row when the record closes.
+    await recordDock(page).getByRole("button", { name: "Undock the record" }).focus()
+    await page.keyboard.press("Escape")
+    await expect(recordDock(page)).toHaveCount(0)
+    await expect(page.locator("table tr[data-index='2']")).toBeFocused()
   })
 
   test("the link back stays through a sort, and goes once another row takes the record's entry", async ({
@@ -208,6 +214,18 @@ test.describe("Access Logs, docked", () => {
     await page.getByRole("tab", { name: "Live tail" }).click()
     await expect(recordDock(page)).toHaveCount(0)
     await expect(page).not.toHaveURL(/record=/)
+  })
+
+  test("the link back from Live tail returns to History and the record", async ({ page }) => {
+    await login(page)
+    await routeAccessLogs(page)
+    await page.goto("/access-logs")
+    await openDocked(page, 1)
+    await recordDock(page).getByRole("button", { name: "Inspect IP" }).click()
+    await page.getByRole("tab", { name: "Live tail" }).click()
+    await dock(page).getByRole("button", { name: "Back to Request #2" }).click()
+    await expect(recordDock(page)).toHaveAccessibleName("Request #2")
+    await expect(page.getByRole("tab", { name: "History" })).toHaveAttribute("data-state", "active")
   })
 
   test("a link with an IP and a record keeps the inspector docked and the record over it", async ({

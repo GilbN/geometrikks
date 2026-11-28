@@ -25,7 +25,7 @@ function shownRecord(location: HistoryLocation): string | null {
 }
 
 function opensInspector(location: HistoryLocation): boolean {
-  return new URLSearchParams(location.search).has("inspect")
+  return !!new URLSearchParams(location.search).get("inspect")
 }
 
 export function createRecordReturns(history: RouterHistory) {

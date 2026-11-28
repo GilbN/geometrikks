@@ -72,6 +72,11 @@ function AccessLogsPage() {
     [navigate],
   )
   useAccessLogsTabRequest(setMode)
+  // Back, Forward or the inspector's link back can land on a record from Live tail.
+  const recordOpen = Route.useSearch({ select: (search) => search.record !== undefined })
+  useEffect(() => {
+    if (recordOpen) setModeState("history")
+  }, [recordOpen])
 
   const { filters, setFilters, patchSearch } = useUrlFilters({
     search,

@@ -179,8 +179,17 @@ export function IpInspectorSheet() {
       {valid && <SheetRangeControls beforeZoom={beforeZoom} onRestore={restore} />}
     </span>
   )
+  const router = useRouter()
   const fromRecord = useRecordReturn()
-  const topLine = fromRecord ? <BackToRecord label={fromRecord.label} /> : undefined
+  const backToRecord = () => {
+    // The link leaves the header a render before the dock closes, which would
+    // drop focus to the body before the dock could hand it back.
+    if (docked) returnFocus()?.focus({ preventScroll: true })
+    router.history.back()
+  }
+  const topLine = fromRecord ? (
+    <BackToRecord label={fromRecord.label} onBack={backToRecord} />
+  ) : undefined
   const description = valid ? undefined : "Not a valid IP address"
   const footer = valid ? <IpInspectorFooter ip={ip} /> : undefined
   const body = valid ? (
@@ -230,8 +239,7 @@ export function IpInspectorSheet() {
 }
 
 /** Back to the record the inspector took over from, the entry below this one. */
-function BackToRecord({ label }: { label: string }) {
-  const router = useRouter()
+function BackToRecord({ label, onBack }: { label: string; onBack: () => void }) {
   return (
     <div className="-mt-1 -ml-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
       <Button
@@ -239,7 +247,7 @@ function BackToRecord({ label }: { label: string }) {
         size="sm"
         className="h-6 max-w-full gap-1 bg-muted/60 px-1.5 text-xs font-normal text-foreground pointer-coarse:h-9"
         aria-label={`Back to ${label}`}
-        onClick={() => router.history.back()}
+        onClick={onBack}
       >
         <ArrowLeft className="size-3.5" />
         <span className="truncate">{label}</span>
