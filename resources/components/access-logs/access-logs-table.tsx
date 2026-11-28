@@ -328,6 +328,7 @@ const AccessLogTableBody = memo(function AccessLogTableBody({
   layout,
   narrow,
   timeFormat,
+  openedKey,
   onSelect,
 }: {
   rows: AccessLog[]
@@ -336,6 +337,7 @@ const AccessLogTableBody = memo(function AccessLogTableBody({
   layout: ColumnLayout
   narrow: boolean
   timeFormat: TimeFormat
+  openedKey: string | number | null
   onSelect: (row: AccessLog) => void
 }) {
   const showFlag = shownColumns.some((column) => column.key === "country")
@@ -347,6 +349,8 @@ const AccessLogTableBody = memo(function AccessLogTableBody({
       }
       getRowKey={getRowKey}
       shortcutValues={shortcutValues}
+      openedKey={openedKey}
+      onOpen={onSelect}
     >
       {(row) => (
         <TableRow
@@ -628,6 +632,7 @@ export function AccessLogsTable({
               layout={layout}
               narrow={narrow}
               timeFormat={timeFormat}
+              openedKey={recordKey?.id ?? null}
               onSelect={openRecord}
             />
           </VirtualTable>

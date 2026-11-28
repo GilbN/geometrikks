@@ -248,6 +248,7 @@ const GeoLogTableBody = memo(function GeoLogTableBody({
   layout,
   narrow,
   timeFormat,
+  openedKey,
   onSelect,
 }: {
   rows: GeoLogEntry[]
@@ -256,6 +257,7 @@ const GeoLogTableBody = memo(function GeoLogTableBody({
   layout: ColumnLayout
   narrow: boolean
   timeFormat: TimeFormat
+  openedKey: string | number | null
   onSelect: (row: GeoLogEntry) => void
 }) {
   return (
@@ -266,6 +268,8 @@ const GeoLogTableBody = memo(function GeoLogTableBody({
       }
       getRowKey={getRowKey}
       shortcutValues={shortcutValues}
+      openedKey={openedKey}
+      onOpen={onSelect}
     >
       {(row) => (
         <TableRow
@@ -525,6 +529,7 @@ export function GeoLogsTable({
               layout={layout}
               narrow={narrow}
               timeFormat={timeFormat}
+              openedKey={recordKey ? `${recordKey.locationId}-${recordKey.ip}` : null}
               onSelect={openRecord}
             />
           </VirtualTable>

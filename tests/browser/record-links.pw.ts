@@ -605,3 +605,84 @@ test("a Geo Logs link opens its own location and IP, or says it is gone", async 
     "This location is no longer stored, or the link is wrong.",
   )
 })
+
+test("a docked alert steps through every alert, opening a run it lands in", async ({ page }) => {
+  await login(page)
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const alert = (id: number, value: string) => ({
+    id,
+    activeDecisionCount: 0,
+    asName: "Example Hosting",
+    countryCode: "DE",
+    countryName: "Germany",
+    createdAt: `2026-11-27T21:${String(60 - id).padStart(2, "0")}:00Z`,
+    decisionCount: 0,
+    decisionTypes: [],
+    eventsCount: 1,
+    kind: "detection",
+    machineId: "geometrikks-shots",
+    message: "",
+    scenario: "crowdsecurity/http-probing",
+    scope: "Ip",
+    value,
+  })
+  // 22 and 23 come from one IP back to back, so they share a closed run.
+  const rows = [
+    alert(21, "198.51.100.21"),
+    alert(22, "198.51.100.22"),
+    alert(23, "198.51.100.22"),
+    alert(24, "198.51.100.24"),
+  ]
+  await page.route("**/api/v1/crowdsec/status", (route) =>
+    route.fulfill({
+      json: { enabled: true, writeEnabled: true, lapiReachable: true, liveUpdates: false },
+    }),
+  )
+  await page.route("**/api/v1/crowdsec/alerts?*", (route) =>
+    route.fulfill({ json: { alerts: rows, nextCursor: null } }),
+  )
+  await page.route(/\/api\/v1\/crowdsec\/alerts\/\d+$/, (route) => {
+    const id = Number(new URL(route.request().url()).pathname.split("/").pop())
+    const found = rows.find((row) => row.id === id)
+    return found
+      ? route.fulfill({
+          json: {
+            ...found,
+            asNumber: "64496",
+            context: [],
+            decisions: [],
+            events: [],
+            range: null,
+            simulated: false,
+            startAt: found.createdAt,
+            stopAt: found.createdAt,
+          },
+        })
+      : route.fulfill({ status: 404, json: { detail: "No CrowdSec alert" } })
+  })
+  const markedAlert = page.locator('table tbody tr[aria-current="true"]')
+  const nextAlert = recordDock(page).getByRole("button", { name: "Next record" })
+
+  await page.goto("/security?tab=alerts&record=21")
+  await expect(recordDock(page)).toContainText("Alert #21")
+  await expect(markedAlert).toHaveAccessibleName(/^Alert 21,/)
+
+  await page.keyboard.press("j")
+  await expect(recordDock(page)).toContainText("Alert #22")
+  await expect(page.getByRole("button", { name: "2 alerts from 198.51.100.22" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  )
+  await expect(markedAlert).toHaveAccessibleName(/^Alert 22,/)
+
+  await nextAlert.click()
+  await expect(recordDock(page)).toContainText("Alert #23")
+  await expect(markedAlert).toHaveAccessibleName(/^Alert 23,/)
+  await nextAlert.click()
+  await expect(recordDock(page)).toContainText("Alert #24")
+  await expect(nextAlert).toHaveAttribute("aria-disabled", "true")
+
+  await page.keyboard.press("k")
+  await expect(recordDock(page)).toContainText("Alert #23")
+  await expect(page).toHaveURL(/record=23/)
+})

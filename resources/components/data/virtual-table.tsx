@@ -25,6 +25,7 @@ import {
   markedKeyFor,
   notifyRowsChanged,
   registerRowList,
+  setRecordRow,
   subscribeInspectedRow,
   type RowList,
 } from "@/components/ip-inspector/inspected-row"
@@ -146,11 +147,17 @@ export function VirtualTableBody<T>({
   getRowKey,
   onAwayFromTopChange,
   shortcutValues,
+  openedKey,
+  onOpen,
   children,
 }: {
   rows: readonly T[]
   columnCount: number
   getRowKey: (row: T) => string | number
+  /** The key of the row whose record is open, for the docked record's mark. */
+  openedKey?: string | number | null
+  /** Opens a row's record, for the docked record's steps. */
+  onOpen?: (row: T) => void
   /** Called when the scroll moves more than a row past the top of the list,
    *  and back. A list that grows at the top can hold new rows meanwhile. */
   onAwayFromTopChange?: (away: boolean) => void
@@ -295,6 +302,8 @@ export function VirtualTableBody<T>({
   const revealFrame = useRef(0)
   const latestRows = useRef(rows)
   latestRows.current = rows
+  const onOpenRef = useRef(onOpen)
+  onOpenRef.current = onOpen
   useEffect(() => () => cancelAnimationFrame(revealFrame.current), [])
   useLayoutEffect(() => {
     if (!shortcutValues) return
@@ -324,6 +333,10 @@ export function VirtualTableBody<T>({
         // A row already rendered takes focus now, so a held J cannot cancel it.
         settle()
       },
+      open: (index) => {
+        const row = latestRows.current[index]
+        if (row !== undefined) onOpenRef.current?.(row)
+      },
     }
     notifyRowsChanged(bodyRef.current ?? undefined)
   }, [shortcutValues, rows, getRowKey, virtualizer])
@@ -331,6 +344,11 @@ export function VirtualTableBody<T>({
   // arrows with it. After the commit, so the store can see it is gone.
   useLayoutEffect(() => () => queueMicrotask(() => notifyRowsChanged()), [])
   const markedKey = useSyncExternalStore(subscribeInspectedRow, () => markedKeyFor(body))
+  useLayoutEffect(() => {
+    if (!body || openedKey === undefined) return
+    const inTable = openedKey !== null && rows.some((row) => getRowKey(row) === openedKey)
+    setRecordRow(body, inTable ? openedKey : null)
+  }, [body, openedKey, rows, getRowKey])
 
   const registerBody = useCallback((element: HTMLTableSectionElement | null) => {
     bodyRef.current = element
@@ -343,6 +361,7 @@ export function VirtualTableBody<T>({
       keyAt: (index) => rowList.current?.keyAt(index),
       indexOfKey: (key) => rowList.current?.indexOfKey(key) ?? -1,
       reveal: (key, focus) => rowList.current?.reveal(key, focus),
+      open: (index) => rowList.current?.open?.(index),
     })
   }, [])
 
