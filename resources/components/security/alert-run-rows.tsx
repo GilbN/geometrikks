@@ -32,6 +32,8 @@ type Props = {
   narrow?: boolean
   onToggle: () => void
   onOpenAlert: (alert: AlertView) => void
+  /** The alert the docked record shows, whose row is marked. */
+  markedId?: number | null
 }
 
 type AlertRowProps = {
@@ -47,6 +49,7 @@ type AlertRowProps = {
   narrow?: boolean
   /** A sub-row of an expanded run, which shares the run's source. */
   inRun?: boolean
+  marked?: boolean
 }
 
 function AlertRow({
@@ -60,8 +63,10 @@ function AlertRow({
   timeClassName,
   narrow = false,
   inRun = false,
+  marked = false,
 }: AlertRowProps) {
   const outcome = alertOutcome(alert)
+  const mark = marked ? { "data-inspected": "", "aria-current": "true" as const } : {}
   const activation = summary
     ? {
         "aria-expanded": summary.open,
@@ -124,7 +129,7 @@ function AlertRow({
       </>
     )
     return (
-      <TableRow {...activation} className={cn(activation?.className, className)}>
+      <TableRow {...activation} {...mark} className={cn(activation?.className, className)}>
         {inRun ? (
           // A run shares one source, so its sub-rows leave it to the summary row.
           <TwoLineCell
@@ -160,7 +165,7 @@ function AlertRow({
   }
 
   return (
-    <TableRow {...activation} className={cn(activation?.className, className)}>
+    <TableRow {...activation} {...mark} className={cn(activation?.className, className)}>
       <TableCell className={cn("whitespace-nowrap text-muted-foreground", timeClassName)}>
         {timeLead}
         {new Date(alert.createdAt).toLocaleString()}
@@ -199,11 +204,20 @@ export function AlertRunRows({
   narrow = false,
   onToggle,
   onOpenAlert,
+  markedId = null,
 }: Props) {
   const [newest] = alertRun.alerts
   const runSize = alertRun.alerts.length
+  const isMarked = (alert: AlertView) => markedId !== null && alert.id === markedId
   if (runSize === 1) {
-    return <AlertRow alert={newest} onOpenAlert={onOpenAlert} narrow={narrow} />
+    return (
+      <AlertRow
+        alert={newest}
+        onOpenAlert={onOpenAlert}
+        narrow={narrow}
+        marked={isMarked(newest)}
+      />
+    )
   }
 
   return (
@@ -213,6 +227,8 @@ export function AlertRunRows({
         onOpenAlert={onOpenAlert}
         narrow={narrow}
         summary={{ open, label: `${runSize} alerts from ${newest.value}`, onToggle }}
+        // A closed run shows its alerts on this row.
+        marked={!open && alertRun.alerts.some(isMarked)}
         scenarioLabel={runScenarioLabel(alertRun)}
         timeLead={<ExpandChevron open={open} />}
         scenarioTrail={
@@ -231,6 +247,7 @@ export function AlertRunRows({
             timeClassName="pl-9"
             narrow={narrow}
             inRun
+            marked={isMarked(alert)}
           />
         ))}
     </>

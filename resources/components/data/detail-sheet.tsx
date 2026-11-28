@@ -1,7 +1,15 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { createPortal } from "react-dom"
 import { useSearch } from "@tanstack/react-router"
-import { XIcon } from "lucide-react"
+import { ChevronLeft, ChevronRight, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Sheet,
@@ -18,6 +26,15 @@ import {
   OUTSIDE_PAGE,
   useLastPageFocus,
 } from "@/components/ip-inspector/inspector-dock"
+import {
+  inspectedRowVersion,
+  setRecordMarkShown,
+  subscribeInspectedRow,
+  tableRecordStepper,
+  type RecordStepper,
+} from "@/components/ip-inspector/inspected-row"
+import { moveRow } from "@/components/data/table-shortcuts"
+import { useShortcutAction } from "@/components/shortcuts/keyboard-shortcuts"
 import { isClientError } from "@/lib/crowdsec-errors"
 import { useIpInspectorDock, useShownRecord } from "@/lib/ip-inspector"
 import { useOverlayEntry } from "@/lib/overlay-history"
@@ -60,8 +77,9 @@ export function DetailSheet({
   /** Where focus goes on close when every element that opened the sheet is gone. */
   returnFocus?: () => HTMLElement | null
   /** A page's record from the URL, which shares the dock with the inspector.
-   *  `label` names it in the inspector's link back. */
-  dock?: { label: string }
+   *  `label` names it in the inspector's link back. `stepper` moves it to
+   *  the next or previous record, by default through the log table's rows. */
+  dock?: { label: string; stepper?: RecordStepper }
 }) {
   const openerRef = useRef<HTMLElement[]>([])
   const contentRef = useRef<HTMLDivElement>(null)
@@ -100,6 +118,7 @@ export function DetailSheet({
     return open && shared.slot
       ? createPortal(
           <DockedRecord
+            stepper={dock?.stepper ?? tableRecordStepper}
             contentKey={recordKey}
             topLine={topLine}
             title={title}
@@ -108,6 +127,7 @@ export function DetailSheet({
             actions={
               <>
                 {actions}
+                <RecordStepButtons stepper={dock?.stepper ?? tableRecordStepper} />
                 <DockToggle
                   noun="record"
                   docked
@@ -212,15 +232,24 @@ export function DetailSheet({
   )
 }
 
-/** A record in the dock. Focus leaving with it goes back to whatever on the
- *  page had focus last, such as the row it came from. */
+/** A record in the dock. Focus leaving with it goes back to its marked row,
+ *  or to whatever on the page had focus last. J and K step it. */
 function DockedRecord({
   returnFocus,
+  stepper,
   ...props
 }: Omit<React.ComponentProps<typeof InspectorDock>, "kind" | "returnFocus"> & {
   returnFocus: () => HTMLElement | null
+  stepper: RecordStepper
 }) {
   const lastPageFocus = useLastPageFocus()
+  useLayoutEffect(() => {
+    setRecordMarkShown(true)
+    return () => setRecordMarkShown(false)
+  }, [])
+  // Without a row to step from, J and K move row focus as usual.
+  useShortcutAction("row-next", () => stepper.step(1) || moveRow(1))
+  useShortcutAction("row-previous", () => stepper.step(-1) || moveRow(-1))
   // Read after the commit: the inspector or the overlay this replaced has
   // handed focus back to the page by then.
   const opener = useRef<HTMLElement | null>(null)
@@ -233,10 +262,59 @@ function DockedRecord({
     <InspectorDock
       {...props}
       kind="record"
-      returnFocus={() =>
-        lastPageFocus() ?? (opener.current?.isConnected ? opener.current : null) ?? returnFocus()
-      }
+      returnFocus={() => {
+        // After a few steps the row can be far from the control that opened the record.
+        const row = stepper.rowElement()
+        const last = lastPageFocus()
+        if (row && !(last && row.contains(last))) return row
+        return last ?? (opener.current?.isConnected ? opener.current : null) ?? returnFocus()
+      }}
     />
+  )
+}
+
+/** Previous and next record, shown when the record came from a table row. */
+function RecordStepButtons({ stepper }: { stepper: RecordStepper }) {
+  useSyncExternalStore(subscribeInspectedRow, inspectedRowVersion)
+  // A refresh can turn the footer's Next on while the rows stay the same.
+  const frame = stepper.frame?.() ?? null
+  const [, footerChanged] = useReducer((count: number) => count + 1, 0)
+  useEffect(() => {
+    if (!frame) return
+    const observer = new MutationObserver(footerChanged)
+    observer.observe(frame, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["disabled", "data-page", "data-pending"],
+    })
+    return () => observer.disconnect()
+  }, [frame])
+  if (!stepper.available()) return null
+  // aria-disabled rather than disabled, so a button that reaches the end keeps focus.
+  const button = (step: 1 | -1) => {
+    const can = stepper.can(step)
+    const label = step === 1 ? "Next record" : "Previous record"
+    const Icon = step === 1 ? ChevronRight : ChevronLeft
+    return (
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="-my-1.5 aria-disabled:cursor-default aria-disabled:opacity-50 pointer-coarse:-my-3 pointer-coarse:size-11"
+        title={label}
+        aria-label={label}
+        aria-disabled={!can}
+        data-row-step=""
+        onClick={() => can && stepper.step(step)}
+      >
+        <Icon />
+      </Button>
+    )
+  }
+  return (
+    <>
+      {button(-1)}
+      {button(1)}
+    </>
   )
 }
 

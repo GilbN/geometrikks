@@ -6,7 +6,7 @@
  * GeoLogFiltersContext like everything else on the page. Selecting a row
  * opens GeoLogDetailSheet.
  */
-import { memo, useCallback, useEffect, useMemo } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { CountryFlag, CountryLabel } from "@/components/country-flag"
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -36,7 +36,7 @@ import {
 import { GeoLogDetailSheet } from "@/components/geo-logs/geo-log-detail-sheet"
 import { recordStatus } from "@/components/data/detail-sheet"
 import { useRecordLink } from "@/hooks/use-record-link"
-import { geoRecord, parseGeoRecord } from "@/lib/record-search"
+import { geoRecord, geoRowCountedForRecord, parseGeoRecord } from "@/lib/record-search"
 import type { GeoLogEntry } from "@/generated/api/types.gen"
 import { formatNumber, type GeoLogSortField, type GeoLogSortOrder } from "@/lib/api"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
@@ -248,6 +248,7 @@ const GeoLogTableBody = memo(function GeoLogTableBody({
   layout,
   narrow,
   timeFormat,
+  openedKey,
   onSelect,
 }: {
   rows: GeoLogEntry[]
@@ -256,7 +257,8 @@ const GeoLogTableBody = memo(function GeoLogTableBody({
   layout: ColumnLayout
   narrow: boolean
   timeFormat: TimeFormat
-  onSelect: (row: GeoLogEntry) => void
+  openedKey: string | number | null
+  onSelect: (row: GeoLogEntry) => boolean
 }) {
   return (
     <VirtualTableBody
@@ -266,6 +268,8 @@ const GeoLogTableBody = memo(function GeoLogTableBody({
       }
       getRowKey={getRowKey}
       shortcutValues={shortcutValues}
+      openedKey={openedKey}
+      onOpen={onSelect}
     >
       {(row) => (
         <TableRow
@@ -355,17 +359,36 @@ export function GeoLogsTable({
   const recordKey = useMemo(() => parseGeoRecord(recordLink.search), [recordLink.search])
   const recordQuery = useGeoLogRecord(recordKey, filters)
   const countedWindow = data?.window
+  // The range picked when a row's record opened. A poll counts a rolling
+  // range up to a later now, and geoRowCountedForRecord says when the row is
+  // still the record's.
+  const rangeKey = range === "custom" ? JSON.stringify(customRange) : range
+  const openedUnder = useRef<{ from: string; to: string; rangeKey: string } | null>(null)
   const openRecord = useCallback(
     (entry: GeoLogEntry) => {
       // After a filter, page, sort or refresh change the old rows stay on
       // screen until the new ones load, and a click waits for them.
-      if (!countedWindow || isPlaceholderData) return
+      if (!countedWindow || isPlaceholderData) return false
       const key = { locationId: entry.locationId, ip: entry.ipAddress, ...countedWindow }
       queryClient.setQueryData(queryKeys.records.geoLog(key, filters), entry)
+      openedUnder.current = { ...countedWindow, rangeKey }
       recordLink.open(geoRecord(key))
+      return true
     },
-    [queryClient, recordLink, countedWindow, isPlaceholderData, filters],
+    [queryClient, recordLink, countedWindow, isPlaceholderData, filters, rangeKey],
   )
+  const recordRowKey =
+    recordKey &&
+    countedWindow &&
+    geoRowCountedForRecord(
+      recordKey,
+      countedWindow,
+      openedUnder.current,
+      rangeKey,
+      range === "custom",
+    )
+      ? `${recordKey.locationId}-${recordKey.ip}`
+      : null
 
   useEffect(() => {
     const target = pageToClamp({ loaded: !!data, placeholder: isPlaceholderData, page, pageCount })
@@ -525,6 +548,7 @@ export function GeoLogsTable({
               layout={layout}
               narrow={narrow}
               timeFormat={timeFormat}
+              openedKey={recordRowKey}
               onSelect={openRecord}
             />
           </VirtualTable>

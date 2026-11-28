@@ -9,6 +9,7 @@ import { Link } from "@tanstack/react-router"
 import { Check, ChevronRight, Copy, Filter } from "lucide-react"
 import { CountryLabel } from "@/components/country-flag"
 import { DetailField, DetailSheet } from "@/components/data/detail-sheet"
+import type { RecordStepper } from "@/components/ip-inspector/inspected-row"
 import { DecisionBadge } from "@/components/crowdsec/decision-badge"
 import { AlertKindBadge } from "@/components/security/alert-kind-badge"
 import { ExternalLink, ExternalLinkButton } from "@/components/crowdsec/external-link"
@@ -411,7 +412,7 @@ function AlertSheet({
   /** The alert lives in the URL, so a link out of the sheet leaves it in
    *  history rather than closing it, Back returns to it, and it can dock.
    *  `label` names it in the inspector's link back. */
-  recordInUrl?: { label: string }
+  recordInUrl?: { label: string; stepper?: RecordStepper }
 }) {
   const ip = alertIpValues(detail.data)
   const onNavigate = recordInUrl ? undefined : () => onOpenChange(false)
@@ -482,8 +483,11 @@ export function AlertDetailSheet({
   alert,
   onOpenChange,
   onFilterScenario,
+  stepper,
 }: {
   alertId: number | null
+  /** Steps the docked alert through Alert history. */
+  stepper?: RecordStepper
   /** The row it opened from. A link has none, so the sheet reads the alert itself. */
   alert: AlertView | null
   onOpenChange: (open: boolean) => void
@@ -500,7 +504,7 @@ export function AlertDetailSheet({
       detail={detail}
       errorFallback="Could not load this alert."
       onFilterScenario={onFilterScenario}
-      recordInUrl={{ label: alertId === null ? "Alert" : `Alert #${alertId}` }}
+      recordInUrl={{ label: alertId === null ? "Alert" : `Alert #${alertId}`, stepper }}
     />
   )
 }

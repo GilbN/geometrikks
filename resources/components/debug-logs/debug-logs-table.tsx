@@ -349,6 +349,7 @@ const DebugLogTableBody = memo(function DebugLogTableBody({
   layout,
   narrow,
   timeFormat,
+  openedKey,
   onSelect,
 }: {
   rows: AccessLogDebugEntry[]
@@ -357,6 +358,7 @@ const DebugLogTableBody = memo(function DebugLogTableBody({
   layout: ColumnLayout
   narrow: boolean
   timeFormat: TimeFormat
+  openedKey: string | number | null
   onSelect: (row: AccessLogDebugEntry) => void
 }) {
   return (
@@ -367,6 +369,8 @@ const DebugLogTableBody = memo(function DebugLogTableBody({
       }
       getRowKey={getRowKey}
       shortcutValues={shortcutValues}
+      openedKey={openedKey}
+      onOpen={onSelect}
     >
       {(row) => (
         <TableRow
@@ -867,6 +871,7 @@ export function DebugLogsTable() {
                   layout={layout}
                   narrow={narrow}
                   timeFormat={timeFormat}
+                  openedKey={recordKey?.id ?? null}
                   onSelect={openRecord}
                 />
               </VirtualTable>

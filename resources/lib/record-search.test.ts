@@ -3,6 +3,7 @@ import { accessLogsSearchSchema } from "@/lib/access-logs-search"
 import {
   alertRecord,
   geoRecord,
+  geoRowCountedForRecord,
   lineRecord,
   parseAlertRecord,
   parseGeoRecord,
@@ -61,5 +62,47 @@ describe("page search", () => {
       record: "41@1.2.3.4",
     })
     expect(accessLogsSearchSchema.parse({ record: [5] })).toMatchObject({ record: undefined })
+  })
+})
+
+describe("a Geo Logs row counted for a record", () => {
+  const window = (from: string, to: string) => ({
+    from: `2026-11-28T${from}:00.000Z`,
+    to: `2026-11-28T${to}:00.000Z`,
+  })
+  const record = window("10:00", "12:00")
+  const counted = (other: ReturnType<typeof window>, rangeKey = "7d", custom = false) =>
+    geoRowCountedForRecord(record, other, null, rangeKey, custom)
+
+  it("follows a rolling range as it moves on, and Today as it grows", () => {
+    expect(counted(window("10:30", "12:30"))).toBe(true)
+    expect(counted(window("10:00", "13:00"), "today")).toBe(true)
+  })
+
+  it("does not take a longer fixed range for the record's growing one", () => {
+    // Opened under Today at noon, and later shown under Yesterday from the same midnight.
+    expect(counted(window("10:00", "13:00"), "yesterday")).toBe(false)
+  })
+
+  it("needs a custom range to match exactly, and any range to overlap", () => {
+    expect(counted(window("10:00", "12:00"), "{}", true)).toBe(true)
+    expect(counted(window("11:00", "13:00"), "{}", true)).toBe(false)
+    expect(counted(window("13:00", "15:00"))).toBe(false)
+    expect(counted(window("08:00", "09:00"))).toBe(false)
+  })
+
+  it("keeps a record opened here while the range pick stays", () => {
+    const opened = { ...record, rangeKey: "7d" }
+    expect(geoRowCountedForRecord(record, window("11:00", "13:30"), opened, "7d", false)).toBe(true)
+    expect(geoRowCountedForRecord(record, window("11:00", "13:30"), opened, "24h", false)).toBe(
+      false,
+    )
+    // A short rolling range moves past the record's window and keeps its row.
+    expect(geoRowCountedForRecord(record, window("13:00", "14:00"), opened, "7d", false)).toBe(true)
+    // Today rolled past midnight, so the pick is the same and the windows are apart.
+    const today = { ...record, rangeKey: "today" }
+    expect(geoRowCountedForRecord(record, window("13:00", "14:00"), today, "today", false)).toBe(
+      false,
+    )
   })
 })

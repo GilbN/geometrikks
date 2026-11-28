@@ -605,3 +605,216 @@ test("a Geo Logs link opens its own location and IP, or says it is gone", async 
     "This location is no longer stored, or the link is wrong.",
   )
 })
+
+/** Alert history at dock width: 21, a run of 22 and 23, 24, and 25 behind
+ *  the first page. `olderDelayMs` holds back the older page. */
+async function routeAlerts(page: Page, olderDelayMs = 0) {
+  await login(page)
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const alert = (id: number, value: string) => ({
+    id,
+    activeDecisionCount: 0,
+    asName: "Example Hosting",
+    countryCode: "DE",
+    countryName: "Germany",
+    createdAt: `2026-11-27T21:${String(60 - id).padStart(2, "0")}:00Z`,
+    decisionCount: 0,
+    decisionTypes: [],
+    eventsCount: 1,
+    kind: "detection",
+    machineId: "geometrikks-shots",
+    message: "",
+    scenario: "crowdsecurity/http-probing",
+    scope: "Ip",
+    value,
+  })
+  // 22 and 23 come from one IP back to back, so they share a closed run.
+  const rows = [
+    alert(21, "198.51.100.21"),
+    alert(22, "198.51.100.22"),
+    alert(23, "198.51.100.22"),
+    alert(24, "198.51.100.24"),
+  ]
+  await page.route("**/api/v1/crowdsec/status", (route) =>
+    route.fulfill({
+      json: { enabled: true, writeEnabled: true, lapiReachable: true, liveUpdates: false },
+    }),
+  )
+  // One older alert waits behind the first page.
+  const older = [alert(25, "198.51.100.25")]
+  await page.route("**/api/v1/crowdsec/alerts?*", async (route) => {
+    if (!new URL(route.request().url()).searchParams.get("before"))
+      return route.fulfill({ json: { alerts: rows, nextCursor: "older" } })
+    await new Promise((resolve) => setTimeout(resolve, olderDelayMs))
+    return route.fulfill({ json: { alerts: older, nextCursor: null } }).catch(() => {})
+  })
+  await page.route(/\/api\/v1\/crowdsec\/alerts\/\d+$/, (route) => {
+    const id = Number(new URL(route.request().url()).pathname.split("/").pop())
+    const found = [...rows, ...older].find((row) => row.id === id)
+    return found
+      ? route.fulfill({
+          json: {
+            ...found,
+            asNumber: "64496",
+            context: [],
+            decisions: [],
+            events: [],
+            range: null,
+            simulated: false,
+            startAt: found.createdAt,
+            stopAt: found.createdAt,
+          },
+        })
+      : route.fulfill({ status: 404, json: { detail: "No CrowdSec alert" } })
+  })
+}
+
+test("a docked alert steps through every alert, opening a run it lands in", async ({ page }) => {
+  await routeAlerts(page)
+  const markedAlert = page.locator('table tbody tr[aria-current="true"]')
+  const nextAlert = recordDock(page).getByRole("button", { name: "Next record" })
+
+  await page.goto("/security?tab=alerts")
+  await page
+    .getByRole("button", { name: /^Alert 21,/ })
+    .getByRole("cell")
+    .first()
+    .click()
+  await expect(recordDock(page)).toContainText("Alert #21")
+  await expect(markedAlert).toHaveAccessibleName(/^Alert 21,/)
+
+  // Focus on the row follows the step.
+  await page.getByRole("button", { name: /^Alert 21,/ }).focus()
+  await page.keyboard.press("j")
+  await expect(recordDock(page)).toContainText("Alert #22")
+  await expect(markedAlert).toBeFocused()
+  await expect(page.getByRole("button", { name: "2 alerts from 198.51.100.22" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  )
+  await expect(markedAlert).toHaveAccessibleName(/^Alert 22,/)
+
+  await nextAlert.click()
+  await expect(recordDock(page)).toContainText("Alert #23")
+  await expect(markedAlert).toHaveAccessibleName(/^Alert 23,/)
+  await nextAlert.click()
+  await expect(recordDock(page)).toContainText("Alert #24")
+
+  // Past the last loaded alert, the step loads older ones and opens the next.
+  await nextAlert.click()
+  await expect(recordDock(page)).toContainText("Alert #25")
+  await expect(markedAlert).toHaveAccessibleName(/^Alert 25,/)
+  await expect(nextAlert).toHaveAttribute("aria-disabled", "true")
+
+  await page.keyboard.press("k")
+  await expect(recordDock(page)).toContainText("Alert #24")
+  await expect(page).toHaveURL(/record=24/)
+
+  // Going up into a closed run opens it on its oldest alert, so none is skipped.
+  const run = page.getByRole("button", { name: "2 alerts from 198.51.100.22" })
+  await run.getByRole("cell").first().click()
+  await expect(run).toHaveAttribute("aria-expanded", "false")
+  await page.keyboard.press("k")
+  await expect(recordDock(page)).toContainText("Alert #23")
+  await expect(run).toHaveAttribute("aria-expanded", "true")
+  await expect(markedAlert).toHaveAccessibleName(/^Alert 23,/)
+
+  // Every step replaced the alert's entry, so one Back closes the dock.
+  await page.goBack()
+  await expect(recordDock(page)).toHaveCount(0)
+  await expect(page).not.toHaveURL(/record=/)
+
+  // Closing a docked alert after a step puts focus on the row it reached.
+  await page
+    .getByRole("button", { name: /^Alert 21,/ })
+    .getByRole("cell")
+    .first()
+    .click()
+  await nextAlert.click()
+  await expect(recordDock(page)).toContainText("Alert #22")
+  await expect(nextAlert).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(recordDock(page)).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /^Alert 22,/ })).toBeFocused()
+})
+
+test("older alerts that arrive after the dock closed or the page changed open nothing", async ({
+  page,
+}) => {
+  await routeAlerts(page, 1500)
+  const alert24 = page.getByRole("button", { name: /^Alert 24,/ })
+  await page.goto("/security?tab=alerts")
+  await alert24.getByRole("cell").first().click()
+  await expect(recordDock(page)).toContainText("Alert #24")
+  const olderLoaded = () => page.waitForResponse((response) => response.url().includes("before="))
+  let loaded = olderLoaded()
+  await page.keyboard.press("j")
+  await recordDock(page).getByRole("button", { name: "Close" }).click()
+  await expect(recordDock(page)).toHaveCount(0)
+  await loaded
+  await page.waitForTimeout(300)
+  await expect(recordDock(page)).toHaveCount(0)
+  await expect(page).not.toHaveURL(/record=/)
+
+  await page.reload()
+  await alert24.getByRole("cell").first().click()
+  await expect(recordDock(page)).toContainText("Alert #24")
+  loaded = olderLoaded()
+  await page.keyboard.press("j")
+  await page.getByRole("link", { name: "Access Logs" }).first().click()
+  await expect(page).toHaveURL(/\/access-logs/)
+  await loaded
+  await page.waitForTimeout(300)
+  await expect(page).not.toHaveURL(/record=|tab=alerts/)
+})
+
+test("a docked Geo Logs record keeps its mark and steps through a refresh", async ({ page }) => {
+  await login(page)
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const geoRow = (locationId: number, ip: string, city: string) => ({
+    locationId,
+    ipAddress: ip,
+    eventCount: 10,
+    lastSeen: "2026-11-27T19:00:00Z",
+    city,
+    postalCode: null,
+    state: null,
+    stateCode: null,
+    countryCode: "NO",
+    countryName: "Norway",
+    latitude: 59.9,
+    longitude: 10.7,
+    asn: 64496,
+    asOrganization: "Example Hosting",
+    servers: ["edge"],
+  })
+  const rows = [geoRow(41, "198.51.100.41", "Oslo"), geoRow(42, "198.51.100.42", "Bergen")]
+  let fetches = 0
+  await page.route("**/api/v1/geo-events/logs?*", (route) => {
+    fetches++
+    return route.fulfill({ json: { items: rows, total: 2, limit: 50, offset: 0 } })
+  })
+  const marked = page.locator('table[data-density] tr[aria-current="true"]')
+  await page.goto("/geo-logs")
+  await page.locator("table[data-density] tr[data-index='0'] td").first().click()
+  await expect(recordDock(page)).toHaveAccessibleName("Oslo")
+  await expect(marked).toHaveAttribute("data-index", "0")
+
+  // A refresh counts the rolling range up to a later now.
+  const before = fetches
+  await page.getByRole("button", { name: "Refresh data" }).filter({ visible: true }).click()
+  await expect.poll(() => fetches).toBeGreaterThan(before)
+  // The old rows stand in until the refreshed ones load, and a step waits for those.
+  await expect(page.locator("[data-pagination]")).not.toHaveAttribute("data-pending")
+  await expect(marked).toHaveAttribute("data-index", "0")
+  await page.keyboard.press("j")
+  await expect(recordDock(page)).toHaveAccessibleName("Bergen")
+  await expect(marked).toHaveAttribute("data-index", "1")
+
+  // After a reload the record comes from its link, and the rolling range still matches.
+  await page.reload()
+  await expect(recordDock(page)).toHaveAccessibleName("Bergen")
+  await expect(marked).toHaveAttribute("data-index", "1")
+  await page.keyboard.press("k")
+  await expect(recordDock(page)).toHaveAccessibleName("Oslo")
+})
