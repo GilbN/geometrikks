@@ -81,12 +81,17 @@ interface CountWindow {
 
 /** Range picks that run from a fixed start up to now, so they grow. */
 const GROWING_RANGES = new Set(["today", "this_week", "this_month"])
+/** Range picks tied to the calendar, which move to new days rather than roll. */
+const CALENDAR_RANGES = new Set([...GROWING_RANGES, "yesterday", "last_week", "last_month"])
 
-/** A row counted over another range than the record's is not its row. The
- *  windows must overlap. A record opened here keeps its row while the range
- *  pick stays the same. For one opened from a link, a custom range must match
- *  exactly, a rolling range keeps its length as it moves on, and a range such
- *  as Today keeps its start as it grows. */
+/** A row counted over another range than the record's is not its row.
+ *
+ *  A record opened here keeps its row while the range pick stays the same. A
+ *  rolling pick may move past the record's window as polls go on. A calendar
+ *  pick that moved to another day must still overlap it.
+ *
+ *  A record from a link needs the windows to overlap. A custom range must
+ *  match exactly, a rolling range keeps its length, and Today keeps its start. */
 export function geoRowCountedForRecord(
   record: CountWindow,
   counted: CountWindow,
@@ -97,9 +102,12 @@ export function geoRowCountedForRecord(
   const [aFrom, aTo, bFrom, bTo] = [record.from, record.to, counted.from, counted.to].map((time) =>
     Date.parse(time),
   )
-  if (!(aFrom < bTo && bFrom < aTo)) return false
-  if (opened && opened.from === record.from && opened.to === record.to)
-    return opened.rangeKey === rangeKey
+  const overlap = aFrom < bTo && bFrom < aTo
+  if (opened && opened.from === record.from && opened.to === record.to) {
+    const rolling = !custom && !CALENDAR_RANGES.has(rangeKey)
+    return opened.rangeKey === rangeKey && (rolling || overlap)
+  }
+  if (!overlap) return false
   if (custom) return aFrom === bFrom && aTo === bTo
   if (Math.abs(aTo - aFrom - (bTo - bFrom)) < 1000) return true
   return GROWING_RANGES.has(rangeKey) && Math.abs(aFrom - bFrom) < 1000

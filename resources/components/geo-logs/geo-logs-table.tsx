@@ -360,8 +360,8 @@ export function GeoLogsTable({
   const recordQuery = useGeoLogRecord(recordKey, filters)
   const countedWindow = data?.window
   // The range picked when a row's record opened. A poll counts a rolling
-  // range up to a later now, and the row is still the record's while the
-  // pick stays the same.
+  // range up to a later now, and geoRowCountedForRecord says when the row is
+  // still the record's.
   const rangeKey = range === "custom" ? JSON.stringify(customRange) : range
   const openedUnder = useRef<{ from: string; to: string; rangeKey: string } | null>(null)
   const openRecord = useCallback(

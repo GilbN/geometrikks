@@ -97,8 +97,11 @@ describe("a Geo Logs row counted for a record", () => {
     expect(geoRowCountedForRecord(record, window("11:00", "13:30"), opened, "24h", false)).toBe(
       false,
     )
+    // A short rolling range moves past the record's window and keeps its row.
+    expect(geoRowCountedForRecord(record, window("13:00", "14:00"), opened, "7d", false)).toBe(true)
     // Today rolled past midnight, so the pick is the same and the windows are apart.
-    expect(geoRowCountedForRecord(record, window("13:00", "14:00"), opened, "7d", false)).toBe(
+    const today = { ...record, rangeKey: "today" }
+    expect(geoRowCountedForRecord(record, window("13:00", "14:00"), today, "today", false)).toBe(
       false,
     )
   })
