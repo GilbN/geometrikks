@@ -28,11 +28,33 @@ function opensInspector(location: HistoryLocation): boolean {
   return !!new URLSearchParams(location.search).get("inspect")
 }
 
+// Session storage lasts as long as the tab's history, so a reload still
+// knows which record entries changed.
+const REPLACED_STORAGE_KEY = "geometrikks-replaced-record-entries"
+const REPLACED_LIMIT = 200
+
+function loadReplaced(): Map<string, string | null> {
+  try {
+    const raw = sessionStorage.getItem(REPLACED_STORAGE_KEY)
+    return new Map(raw ? (JSON.parse(raw) as [string, string | null][]) : [])
+  } catch {
+    return new Map()
+  }
+}
+
+function saveReplaced(replaced: Map<string, string | null>): void {
+  try {
+    sessionStorage.setItem(REPLACED_STORAGE_KEY, JSON.stringify([...replaced]))
+  } catch {
+    // Storage may be blocked; the map still works until a reload.
+  }
+}
+
 export function createRecordReturns(history: RouterHistory) {
   // A replace gives an entry a new key. Each replaced record entry maps to
   // its new key, or to null once it shows another record or none, as when
   // another row takes a docked record's entry.
-  const replaced = new Map<string, string | null>()
+  const replaced = loadReplaced()
   let last = history.location
 
   /** The link back, or undefined once the entry below no longer shows that
@@ -77,6 +99,8 @@ export function createRecordReturns(history: RouterHistory) {
         if (previousKey && record !== null) {
           const same = shownRecord(location) === record
           replaced.set(previousKey, same ? (location.state.__TSR_key ?? null) : null)
+          while (replaced.size > REPLACED_LIMIT) replaced.delete(replaced.keys().next().value!)
+          saveReplaced(replaced)
         }
         // Sorting, paging or a filter replaces the inspector's entry without
         // state, while the record entry below it stays.

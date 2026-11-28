@@ -198,6 +198,9 @@ test.describe("Access Logs, docked", () => {
     await page.goBack()
     await expect(recordDock(page)).toHaveAccessibleName("Request #3")
     await openDocked(page, 0)
+    // A reload before Forward still knows the record entry changed.
+    await page.reload()
+    await expect(recordDock(page)).toHaveAccessibleName("Request #1")
     await page.goForward()
     await expect(dock(page)).toHaveAccessibleName(/^198\.51\.100\.3/)
     await expect(dock(page).getByRole("button", { name: /^Back to / })).toHaveCount(0)
@@ -225,6 +228,10 @@ test.describe("Access Logs, docked", () => {
     await page.getByRole("tab", { name: "Live tail" }).click()
     await dock(page).getByRole("button", { name: "Back to Request #2" }).click()
     await expect(recordDock(page)).toHaveAccessibleName("Request #2")
+    await expect(page.getByRole("tab", { name: "History" })).toHaveAttribute("data-state", "active")
+    // Closing the record leaves the page on History.
+    await recordDock(page).getByRole("button", { name: "Close" }).click()
+    await expect(recordDock(page)).toHaveCount(0)
     await expect(page.getByRole("tab", { name: "History" })).toHaveAttribute("data-state", "active")
   })
 

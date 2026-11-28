@@ -67,6 +67,11 @@ export function DetailSheet({
   const contentRef = useRef<HTMLDivElement>(null)
   const overlayId = useId()
   useOverlayEntry(`detail-sheet-${overlayId}`, historyEntry && open, () => onOpenChange(false))
+  // The backdrop fades out faster than the panel slides. Reopened in between,
+  // as by Back right after Inspect IP, the new backdrop would mount after the
+  // leaving panel and cover it, so each open gets a fresh sheet.
+  const [openings, setOpenings] = useState({ open, count: 0 })
+  if (open !== openings.open) setOpenings({ open, count: openings.count + (open ? 1 : 0) })
   const shared = useIpInspectorDock()
   // A hand-made link can name an IP and a record; the inspector keeps the dock.
   const inspecting = useSearch({
@@ -126,7 +131,7 @@ export function DetailSheet({
       : null
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet key={openings.count} open={open} onOpenChange={onOpenChange}>
       <SheetContent
         ref={contentRef}
         side="right"

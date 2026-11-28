@@ -72,11 +72,6 @@ function AccessLogsPage() {
     [navigate],
   )
   useAccessLogsTabRequest(setMode)
-  // Back, Forward or the inspector's link back can land on a record from Live tail.
-  const recordOpen = Route.useSearch({ select: (search) => search.record !== undefined })
-  useEffect(() => {
-    if (recordOpen) setModeState("history")
-  }, [recordOpen])
 
   const { filters, setFilters, patchSearch } = useUrlFilters({
     search,
@@ -130,6 +125,19 @@ function AccessLogsPage() {
     refocusTab.current = false
     tabsRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')?.focus()
   }, [mode])
+  // Back, Forward or the inspector's link back can land on a record from Live
+  // tail. Focus left on the Live tail tab moves to History with it, or a later
+  // focus return to that tab would switch back.
+  const recordOpen = Route.useSearch({ select: (search) => search.record !== undefined })
+  const modeRef = useRef(mode)
+  useLayoutEffect(() => {
+    modeRef.current = mode
+  })
+  useEffect(() => {
+    if (!recordOpen || modeRef.current !== "live") return
+    refocusTab.current = tabsRef.current?.contains(document.activeElement) ?? false
+    setModeState("history")
+  }, [recordOpen])
   const tabs = (
     <Tabs
       value={mode}

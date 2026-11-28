@@ -1,11 +1,11 @@
-import { describe, expect, it } from "vite-plus/test"
+import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { createMemoryHistory } from "@tanstack/react-router"
 import { createRecordReturns } from "./record-return"
 
 function setUp() {
   const history = createMemoryHistory({ initialEntries: ["/access-logs"] })
   const returns = createRecordReturns(history)
-  returns.start()
+  const stop = returns.start()
   const key = () => history.location.state.__TSR_key as string
   const fromRecord = () => returns.resolve(history.location.state.fromRecord)
   // A record, then the inspector opened from it.
@@ -14,10 +14,14 @@ function setUp() {
   history.push("/access-logs?inspect=1.2.3.4", {
     fromRecord: { label: "Request #3", key: recordKey },
   })
-  return { history, returns, fromRecord }
+  return { history, returns, fromRecord, stop }
 }
 
 describe("the inspector's link back to a record", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   it("names the record below the inspector", () => {
     const { fromRecord } = setUp()
     expect(fromRecord()?.label).toBe("Request #3")
@@ -66,5 +70,23 @@ describe("the inspector's link back to a record", () => {
     await new Promise((resolve) => setTimeout(resolve))
     expect(history.location.search).toContain("inspect=")
     expect(history.location.state.fromRecord).toBeUndefined()
+  })
+
+  it("remembers a changed record entry across a reload", async () => {
+    const stored = new Map<string, string>()
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+    })
+    const { history, stop } = setUp()
+    history.back()
+    await new Promise((resolve) => setTimeout(resolve))
+    history.replace("/access-logs?record=4&at=t4")
+    // A reload starts a new provider on the same history.
+    stop()
+    const reloaded = createRecordReturns(history)
+    history.forward()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(reloaded.resolve(history.location.state.fromRecord)).toBeUndefined()
   })
 })
