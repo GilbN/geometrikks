@@ -7,7 +7,7 @@
  */
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react"
 import { useNavigate, useSearch } from "@tanstack/react-router"
-import { useIpInspectorDock } from "@/lib/ip-inspector"
+import { useIpInspectorDock, useShownRecordRef } from "@/lib/ip-inspector"
 import { useOverlayEntry, useOverlayHistory } from "@/lib/overlay-history"
 import { NO_RECORD, type RecordSearch } from "@/lib/record-search"
 
@@ -36,10 +36,11 @@ export function useRecordLink() {
     structuralSharing: true,
   })
   const { docked } = useIpInspectorDock()
+  const shownRecord = useShownRecordRef()
   // A ref, so `open` keeps its identity while records change.
-  const replaceOnOpen = useRef(false)
+  const dockedRef = useRef(false)
   useLayoutEffect(() => {
-    replaceOnOpen.current = docked && current.record !== undefined
+    dockedRef.current = docked
   })
 
   const open = useCallback(
@@ -54,10 +55,12 @@ export function useRecordLink() {
           ...next,
         }),
         state: overlays.stateFor(RECORD_OVERLAY),
-        replace: replaceOnOpen.current,
+        // A record param that opens nothing, such as a mistyped link, has no
+        // dock for this record to take over.
+        replace: dockedRef.current && shownRecord.current !== undefined,
       })
     },
-    [navigate, overlays],
+    [navigate, overlays, shownRecord],
   )
 
   return useMemo(() => ({ search: current, open, close }), [current, open, close])

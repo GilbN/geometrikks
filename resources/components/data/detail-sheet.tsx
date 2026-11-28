@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useSearch } from "@tanstack/react-router"
 import { XIcon } from "lucide-react"
@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import {
   DockToggle,
   InspectorDock,
+  OUTSIDE_PAGE,
   useLastPageFocus,
 } from "@/components/ip-inspector/inspector-dock"
 import { isClientError } from "@/lib/crowdsec-errors"
@@ -68,20 +69,29 @@ export function DetailSheet({
   useOverlayEntry(`detail-sheet-${overlayId}`, historyEntry && open, () => onOpenChange(false))
   const shared = useIpInspectorDock()
   // A hand-made link can name an IP and a record; the inspector keeps the dock.
-  const inspecting = useSearch({ strict: false, select: (search) => search.inspect !== undefined })
+  const inspecting = useSearch({
+    strict: false,
+    select: (search) => typeof search.inspect === "string" && search.inspect !== "",
+  })
   const dockable = dock !== undefined && shared.canDock
-  const docked = dockable && shared.docked && !inspecting ? shared.slot : null
+  const wantsDock = dockable && shared.docked && !inspecting
+  const recordKey = useSearch({
+    strict: false,
+    select: (search) => `${String(search.record)} ${String(search.at)}`,
+  })
   const [focusDockToggle, setFocusDockToggle] = useState(false)
   useEffect(() => {
     if (!open) setFocusDockToggle(false)
   }, [open])
   useShownRecord(open ? dock?.label : undefined)
 
-  if (docked)
-    return open
+  // The shell sets the slot in its first commit. A record opened by a link
+  // waits for it rather than flash the overlay.
+  if (wantsDock)
+    return open && shared.slot
       ? createPortal(
           <DockedRecord
-            label={dock?.label}
+            contentKey={recordKey}
             topLine={topLine}
             title={title}
             description={description}
@@ -100,12 +110,14 @@ export function DetailSheet({
               </>
             }
             onClose={() => onOpenChange(false)}
-            returnFocus={returnFocus}
+            returnFocus={() =>
+              openerRef.current.find((element) => element.isConnected) ?? returnFocus?.() ?? null
+            }
             focusToggle={focusDockToggle}
           >
             {children}
           </DockedRecord>,
-          docked,
+          shared.slot,
         )
       : null
 
@@ -141,7 +153,7 @@ export function DetailSheet({
         }}
       >
         <SheetHeader className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border/50">
-          {topLine && <div className="col-span-2 mb-1.5">{topLine}</div>}
+          {topLine && <div className="col-span-2">{topLine}</div>}
           <SheetTitle>{title}</SheetTitle>
           {/* Spans the description row too, so it centres on the whole header. The negative margins
               stop it from making a title-only header taller. */}
@@ -191,29 +203,29 @@ export function DetailSheet({
   )
 }
 
-/** A record in the dock. Focus leaving with it goes back to the row it came
- *  from, or to whatever on the page had focus last. */
+/** A record in the dock. Focus leaving with it goes back to whatever on the
+ *  page had focus last, such as the row it came from. */
 function DockedRecord({
-  label,
   returnFocus,
   ...props
-}: Omit<React.ComponentProps<typeof InspectorDock>, "kind" | "contentKey" | "returnFocus"> & {
-  label: string | undefined
-  returnFocus?: () => HTMLElement | null
+}: Omit<React.ComponentProps<typeof InspectorDock>, "kind" | "returnFocus"> & {
+  returnFocus: () => HTMLElement | null
 }) {
   const lastPageFocus = useLastPageFocus()
-  const [opener] = useState(() =>
-    document.activeElement instanceof HTMLElement && document.activeElement !== document.body
-      ? document.activeElement
-      : null,
-  )
+  // Read after the commit: the inspector or the overlay this replaced has
+  // handed focus back to the page by then.
+  const opener = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active !== document.body && !active.closest(OUTSIDE_PAGE))
+      opener.current = active
+  }, [])
   return (
     <InspectorDock
       {...props}
       kind="record"
-      contentKey={label}
       returnFocus={() =>
-        lastPageFocus() ?? (opener?.isConnected ? opener : null) ?? returnFocus?.() ?? null
+        lastPageFocus() ?? (opener.current?.isConnected ? opener.current : null) ?? returnFocus()
       }
     />
   )

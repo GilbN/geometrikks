@@ -8,7 +8,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react"
-import { Link, useRouter, useRouterState } from "@tanstack/react-router"
+import { Link, useRouter } from "@tanstack/react-router"
 import {
   ArrowLeft,
   BarChart3,
@@ -43,6 +43,7 @@ import {
   onIpInspectorOpen,
   useIpInspectorActions,
   useIpInspectorDock,
+  useRecordReturn,
 } from "@/lib/ip-inspector"
 import { useShortcutAction } from "@/components/shortcuts/keyboard-shortcuts"
 import { moveRow } from "@/components/data/table-shortcuts"
@@ -178,8 +179,8 @@ export function IpInspectorSheet() {
       {valid && <SheetRangeControls beforeZoom={beforeZoom} onRestore={restore} />}
     </span>
   )
-  const fromRecord = useRouterState({ select: (state) => state.location.state.fromRecord })
-  const topLine = fromRecord ? <BackToRecord label={fromRecord} /> : undefined
+  const fromRecord = useRecordReturn()
+  const topLine = fromRecord ? <BackToRecord label={fromRecord.label} /> : undefined
   const description = valid ? undefined : "Not a valid IP address"
   const footer = valid ? <IpInspectorFooter ip={ip} /> : undefined
   const body = valid ? (
@@ -232,16 +233,16 @@ export function IpInspectorSheet() {
 function BackToRecord({ label }: { label: string }) {
   const router = useRouter()
   return (
-    <div className="-mt-1 -ml-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+    <div className="-mt-1 -ml-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
       <Button
         variant="ghost"
         size="sm"
-        className="h-6 gap-1 bg-muted/60 px-1.5 text-xs font-normal text-foreground"
+        className="h-6 max-w-full gap-1 bg-muted/60 px-1.5 text-xs font-normal text-foreground pointer-coarse:h-9"
         aria-label={`Back to ${label}`}
         onClick={() => router.history.back()}
       >
         <ArrowLeft className="size-3.5" />
-        {label}
+        <span className="truncate">{label}</span>
       </Button>
       <span aria-hidden="true">Back returns here</span>
     </div>

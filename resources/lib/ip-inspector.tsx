@@ -10,16 +10,18 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react"
-import { useNavigate, useRouter, useSearch } from "@tanstack/react-router"
+import { useNavigate, useRouter, useRouterState, useSearch } from "@tanstack/react-router"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { useOverlayEntry, useOverlayHistory } from "@/lib/overlay-history"
 import { NO_RECORD } from "@/lib/record-search"
+import { createRecordReturns, type RecordReturn } from "@/lib/record-return"
 import {
   INSPECTOR_DOCK_QUERY,
   loadInspectorDockedPreference,
@@ -29,13 +31,6 @@ import {
 interface ActionsState {
   open: (ip: string, fromLocationId?: number) => void
   close: () => void
-}
-
-declare module "@tanstack/history" {
-  interface HistoryState {
-    /** The record the inspector took over from, which the entry below shows. */
-    fromRecord?: string
-  }
 }
 
 const ActionsContext = createContext<ActionsState | null>(null)
@@ -56,6 +51,7 @@ const DockContext = createContext<DockState | null>(null)
 
 // The label of the record on screen, which the inspector's link back names.
 const ShownRecordContext = createContext<{ current: string | undefined } | null>(null)
+const RecordReturnsContext = createContext<ReturnType<typeof createRecordReturns> | null>(null)
 
 const INSPECTOR_OVERLAY = "inspector"
 
@@ -86,6 +82,8 @@ export function IpInspectorProvider({ children }: { children: React.ReactNode })
   }, [])
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   const shownRecord = useRef<string | undefined>(undefined)
+  const [recordReturns] = useState(() => createRecordReturns(router.history))
+  useEffect(() => recordReturns.start(), [recordReturns])
 
   // A ref, so `open` keeps its identity and every row's menu does not
   // re-render each time the docked inspector switches IPs.
@@ -108,11 +106,12 @@ export function IpInspectorProvider({ children }: { children: React.ReactNode })
       // while it is open, so a second IP replaces the entry and one Back
       // still closes it. The inspector takes over from an open record in the
       // same step, so Back from it returns to that record.
-      const fromRecord = recordOpenRef.current
-        ? shownRecord.current
-        : replaceOnOpen.current
-          ? router.history.location.state.fromRecord
-          : undefined
+      const { state } = router.history.location
+      let fromRecord: RecordReturn | undefined
+      if (recordOpenRef.current) {
+        const label = shownRecord.current
+        fromRecord = label && state.__TSR_key ? { label, key: state.__TSR_key } : undefined
+      } else if (replaceOnOpen.current) fromRecord = state.fromRecord
       void navigate({
         to: ".",
         search: (prev: Record<string, unknown>) => ({ ...prev, ...NO_RECORD, inspect: nextIp }),
@@ -144,7 +143,11 @@ export function IpInspectorProvider({ children }: { children: React.ReactNode })
     <ActionsContext.Provider value={actions}>
       <OriginContext.Provider value={originLocationId}>
         <DockContext.Provider value={dock}>
-          <ShownRecordContext.Provider value={shownRecord}>{children}</ShownRecordContext.Provider>
+          <ShownRecordContext.Provider value={shownRecord}>
+            <RecordReturnsContext.Provider value={recordReturns}>
+              {children}
+            </RecordReturnsContext.Provider>
+          </ShownRecordContext.Provider>
         </DockContext.Provider>
       </OriginContext.Provider>
     </ActionsContext.Provider>
@@ -169,6 +172,21 @@ export function useIpInspectorDock() {
   const dock = useContext(DockContext)
   if (!dock) throw new Error("useIpInspectorDock must be used within an IpInspectorProvider")
   return dock
+}
+
+/** The record the inspector took over from, while the entry below still
+ *  shows it. */
+export function useRecordReturn(): RecordReturn | undefined {
+  const returns = useContext(RecordReturnsContext)
+  const from = useRouterState({ select: (state) => state.location.state.fromRecord })
+  return returns?.resolve(from)
+}
+
+/** The label of the record on screen, read when a navigation needs it. */
+export function useShownRecordRef(): { readonly current: string | undefined } {
+  const shown = useContext(ShownRecordContext)
+  if (!shown) throw new Error("useShownRecordRef must be used within an IpInspectorProvider")
+  return shown
 }
 
 /** Names the record on screen while `label` is set, so an inspector opened

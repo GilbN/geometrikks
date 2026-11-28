@@ -255,6 +255,8 @@ test("Inspect IP in the record of the row already shown keeps its mark", async (
   await expect(marked(page)).toHaveAttribute("data-index", "0")
   await page.keyboard.press("Enter")
   await expect(dock(page)).toHaveCount(0)
+  // The mark belongs to the inspector, so the record has none.
+  await expect(marked(page)).toHaveCount(0)
   await recordDock(page).getByRole("button", { name: "Inspect IP" }).click()
   await expect(recordDock(page)).toHaveCount(0)
   await expect(marked(page)).toHaveAttribute("data-index", "0")
