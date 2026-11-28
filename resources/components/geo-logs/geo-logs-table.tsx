@@ -6,7 +6,7 @@
  * GeoLogFiltersContext like everything else on the page. Selecting a row
  * opens GeoLogDetailSheet.
  */
-import { memo, useCallback, useEffect, useMemo } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { CountryFlag, CountryLabel } from "@/components/country-flag"
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -169,6 +169,26 @@ const COMBINED_SORT_LABELS: Partial<Record<GeoLogSortField, string>> = {
   countryCode: "Country code",
   latitude: "Latitude",
   longitude: "Longitude",
+}
+
+type Window = { from: string; to: string }
+
+/** A row counted over another range than the record's is not its row. A
+ *  record opened here keeps its row while the range pick stays the same.
+ *  One opened from a link has its row when the range has the same length and
+ *  overlaps it, as a rolling range does after a refresh. */
+function countedUnder(
+  record: Window,
+  counted: Window,
+  opened: (Window & { rangeKey: string }) | null,
+  rangeKey: string,
+): boolean {
+  if (opened && opened.from === record.from && opened.to === record.to)
+    return opened.rangeKey === rangeKey
+  const [aFrom, aTo, bFrom, bTo] = [record.from, record.to, counted.from, counted.to].map((time) =>
+    Date.parse(time),
+  )
+  return Math.abs(aTo - aFrom - (bTo - bFrom)) < 1000 && aFrom < bTo && bFrom < aTo
 }
 
 const getRowKey = (row: GeoLogEntry) => `${row.locationId}-${row.ipAddress}`
@@ -359,6 +379,11 @@ export function GeoLogsTable({
   const recordKey = useMemo(() => parseGeoRecord(recordLink.search), [recordLink.search])
   const recordQuery = useGeoLogRecord(recordKey, filters)
   const countedWindow = data?.window
+  // The range picked when a row's record opened. A poll counts a rolling
+  // range up to a later now, and the row is still the record's while the
+  // pick stays the same.
+  const rangeKey = JSON.stringify([range, customRange])
+  const openedUnder = useRef<{ from: string; to: string; rangeKey: string } | null>(null)
   const openRecord = useCallback(
     (entry: GeoLogEntry) => {
       // After a filter, page, sort or refresh change the old rows stay on
@@ -366,11 +391,18 @@ export function GeoLogsTable({
       if (!countedWindow || isPlaceholderData) return false
       const key = { locationId: entry.locationId, ip: entry.ipAddress, ...countedWindow }
       queryClient.setQueryData(queryKeys.records.geoLog(key, filters), entry)
+      openedUnder.current = { ...countedWindow, rangeKey }
       recordLink.open(geoRecord(key))
       return true
     },
-    [queryClient, recordLink, countedWindow, isPlaceholderData, filters],
+    [queryClient, recordLink, countedWindow, isPlaceholderData, filters, rangeKey],
   )
+  const recordRowKey =
+    recordKey &&
+    countedWindow &&
+    countedUnder(recordKey, countedWindow, openedUnder.current, rangeKey)
+      ? `${recordKey.locationId}-${recordKey.ip}`
+      : null
 
   useEffect(() => {
     const target = pageToClamp({ loaded: !!data, placeholder: isPlaceholderData, page, pageCount })
@@ -530,14 +562,7 @@ export function GeoLogsTable({
               layout={layout}
               narrow={narrow}
               timeFormat={timeFormat}
-              openedKey={
-                // A row counted over another range is not the record's row.
-                recordKey &&
-                countedWindow?.from === recordKey.from &&
-                countedWindow.to === recordKey.to
-                  ? `${recordKey.locationId}-${recordKey.ip}`
-                  : null
-              }
+              openedKey={recordRowKey}
               onSelect={openRecord}
             />
           </VirtualTable>

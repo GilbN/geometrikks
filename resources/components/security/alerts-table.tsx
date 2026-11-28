@@ -164,19 +164,27 @@ export function AlertsTable() {
   // page scrolls to a marked alert once, not on every run toggle after.
   const focusLanding = useRef<number | null>(null)
   const scrolledTo = useRef<number | null>(null)
-  // The filters that loaded the alerts a pending step reads.
+  // A close, another alert or other filters start a new generation, and a
+  // step that loads older alerts acts only if its generation still holds.
   const paramsKey = JSON.stringify(alertParams)
-  const shownParams = useRef(paramsKey)
-  const lastSelectedId = useRef(selectedId)
+  const generation = useRef(0)
+  const seen = useRef({ selectedId, markedId, paramsKey })
   useLayoutEffect(() => {
     shownId.current = markedId
-    shownParams.current = paramsKey
+    const last = seen.current
+    if (
+      selectedId !== last.selectedId ||
+      markedId !== last.markedId ||
+      paramsKey !== last.paramsKey
+    )
+      generation.current++
     // Any alert opening, the stepped one or another, ends the pending step.
-    if (selectedId !== lastSelectedId.current || markedId === null) steppedTo.current = null
-    lastSelectedId.current = selectedId
+    if (selectedId !== last.selectedId || markedId === null) steppedTo.current = null
+    seen.current = { selectedId, markedId, paramsKey }
   })
-  // Older alerts that arrive after the page is gone open nothing.
-  useEffect(
+  // Older alerts that arrive after the page is gone open nothing. In the
+  // commit that unmounts it, before a late result can read it.
+  useLayoutEffect(
     () => () => {
       shownId.current = null
     },
@@ -212,7 +220,7 @@ export function AlertsTable() {
       else if (step === 1 && canLoadOlder && !loadingOlder.current) {
         loadingOlder.current = true
         const fromId = steppable[from].id
-        const fromParams = paramsKey
+        const fromGeneration = generation.current
         void fetchNextPage()
           .then((result) => {
             const all = result.data?.pages.flatMap((page) => page.alerts) ?? []
@@ -221,7 +229,7 @@ export function AlertsTable() {
             const target = older[at + 1]
             // Closed, another alert opened or the filters changed while the older ones loaded.
             if (at === -1 || !target || shownId.current !== fromId) return
-            if (shownParams.current !== fromParams) return
+            if (generation.current !== fromGeneration) return
             // Focus moves along only if it is still on a row.
             if (rowFocused()) focusLanding.current = target.id
             stepTo(target, all)
@@ -242,8 +250,8 @@ export function AlertsTable() {
       return
     }
     const row = markedRow()
-    if (!row) return
     lastMarkedRow.current = row
+    if (!row) return
     if (scrolledTo.current !== markedId) row.scrollIntoView({ block: "nearest" })
     scrolledTo.current = markedId
     if (focusLanding.current === markedId) {

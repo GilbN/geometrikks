@@ -587,6 +587,8 @@ export function stepRecordRow(step: 1 | -1): boolean {
   emit()
   void stepRecordAcrossPage(row.key, frame, step, focus).finally(() => {
     recordStepping = false
+    // A step that ended without landing leaves the row the table reports.
+    if (!landing && reported?.body.isConnected) applyRecordRow(reported.body, reported.key)
     emit()
   })
   return true

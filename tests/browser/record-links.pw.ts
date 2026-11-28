@@ -746,19 +746,66 @@ test("older alerts that arrive after the dock closed or the page changed open no
   await page.goto("/security?tab=alerts")
   await alert24.getByRole("cell").first().click()
   await expect(recordDock(page)).toContainText("Alert #24")
+  const olderLoaded = () => page.waitForResponse((response) => response.url().includes("before="))
+  let loaded = olderLoaded()
   await page.keyboard.press("j")
   await recordDock(page).getByRole("button", { name: "Close" }).click()
   await expect(recordDock(page)).toHaveCount(0)
-  await page.waitForTimeout(2500)
+  await loaded
+  await page.waitForTimeout(300)
   await expect(recordDock(page)).toHaveCount(0)
   await expect(page).not.toHaveURL(/record=/)
 
   await page.reload()
   await alert24.getByRole("cell").first().click()
   await expect(recordDock(page)).toContainText("Alert #24")
+  loaded = olderLoaded()
   await page.keyboard.press("j")
   await page.getByRole("link", { name: "Access Logs" }).first().click()
   await expect(page).toHaveURL(/\/access-logs/)
-  await page.waitForTimeout(2500)
+  await loaded
+  await page.waitForTimeout(300)
   await expect(page).not.toHaveURL(/record=|tab=alerts/)
+})
+
+test("a docked Geo Logs record keeps its mark and steps through a refresh", async ({ page }) => {
+  await login(page)
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const geoRow = (locationId: number, ip: string, city: string) => ({
+    locationId,
+    ipAddress: ip,
+    eventCount: 10,
+    lastSeen: "2026-11-27T19:00:00Z",
+    city,
+    postalCode: null,
+    state: null,
+    stateCode: null,
+    countryCode: "NO",
+    countryName: "Norway",
+    latitude: 59.9,
+    longitude: 10.7,
+    asn: 64496,
+    asOrganization: "Example Hosting",
+    servers: ["edge"],
+  })
+  const rows = [geoRow(41, "198.51.100.41", "Oslo"), geoRow(42, "198.51.100.42", "Bergen")]
+  let fetches = 0
+  await page.route("**/api/v1/geo-events/logs?*", (route) => {
+    fetches++
+    return route.fulfill({ json: { items: rows, total: 2, limit: 50, offset: 0 } })
+  })
+  const marked = page.locator('table[data-density] tr[aria-current="true"]')
+  await page.goto("/geo-logs")
+  await page.locator("table[data-density] tr[data-index='0'] td").first().click()
+  await expect(recordDock(page)).toHaveAccessibleName("Oslo")
+  await expect(marked).toHaveAttribute("data-index", "0")
+
+  // A refresh counts the rolling range up to a later now.
+  const before = fetches
+  await page.getByRole("button", { name: "Refresh data" }).filter({ visible: true }).click()
+  await expect.poll(() => fetches).toBeGreaterThan(before)
+  await expect(marked).toHaveAttribute("data-index", "0")
+  await page.keyboard.press("j")
+  await expect(recordDock(page)).toHaveAccessibleName("Bergen")
+  await expect(marked).toHaveAttribute("data-index", "1")
 })
