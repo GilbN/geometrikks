@@ -322,11 +322,17 @@ test("stepping a record past the last row loads the next page, and back", async 
   await expect(page.locator("[data-pagination]")).toHaveAttribute("data-page", "2")
   await expect(recordDock(page)).toHaveAccessibleName("Request #51")
   await expect(marked(page)).toHaveAttribute("data-index", "0")
+  await expect(marked(page)).toBeFocused()
 
   await page.keyboard.press("k")
   await expect(page.locator("[data-pagination]")).toHaveAttribute("data-page", "1")
   await expect(recordDock(page)).toHaveAccessibleName("Request #50")
   await expect(marked(page)).toHaveAttribute("data-index", "49")
+  await expect(marked(page)).toBeFocused()
+
+  await page.goBack()
+  await expect(recordDock(page)).toHaveCount(0)
+  await expect(page).toHaveURL(/\/access-logs$/)
 })
 
 test("closing a record after steps puts focus on its row", async ({ page }) => {
@@ -338,4 +344,15 @@ test("closing a record after steps puts focus on its row", async ({ page }) => {
   await page.keyboard.press("Escape")
   await expect(recordDock(page)).toHaveCount(0)
   await expect(page.locator('table[data-density] tr[data-index="4"]')).toBeFocused()
+})
+
+test("Inspect IP after record steps marks the row the record reached", async ({ page }) => {
+  await openAccessLogs(page)
+  await openRecordAt(page, 2)
+  await nextRecord(page).click()
+  await nextRecord(page).click()
+  await expect(recordDock(page)).toHaveAccessibleName("Request #5")
+  await recordDock(page).getByRole("button", { name: "Inspect IP" }).click()
+  await expect(dock(page)).toHaveAccessibleName(startsWith(ipFor(4)))
+  await expect(marked(page)).toHaveAttribute("data-index", "4")
 })

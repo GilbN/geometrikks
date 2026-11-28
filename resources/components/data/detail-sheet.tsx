@@ -1,4 +1,12 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { createPortal } from "react-dom"
 import { useSearch } from "@tanstack/react-router"
 import { ChevronLeft, ChevronRight, XIcon } from "lucide-react"
@@ -20,7 +28,6 @@ import {
 } from "@/components/ip-inspector/inspector-dock"
 import {
   inspectedRowVersion,
-  recordRowElement,
   setRecordMarkShown,
   subscribeInspectedRow,
   tableRecordStepper,
@@ -257,7 +264,7 @@ function DockedRecord({
       kind="record"
       returnFocus={() => {
         // After a few steps the row can be far from the control that opened the record.
-        const row = recordRowElement()
+        const row = stepper.rowElement()
         const last = lastPageFocus()
         if (row && !(last && row.contains(last))) return row
         return last ?? (opener.current?.isConnected ? opener.current : null) ?? returnFocus()
@@ -269,6 +276,19 @@ function DockedRecord({
 /** Previous and next record, shown when the record came from a table row. */
 function RecordStepButtons({ stepper }: { stepper: RecordStepper }) {
   useSyncExternalStore(subscribeInspectedRow, inspectedRowVersion)
+  // A refresh can turn the footer's Next on while the rows stay the same.
+  const frame = stepper.frame?.() ?? null
+  const [, footerChanged] = useReducer((count: number) => count + 1, 0)
+  useEffect(() => {
+    if (!frame) return
+    const observer = new MutationObserver(footerChanged)
+    observer.observe(frame, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["disabled", "data-page", "data-pending"],
+    })
+    return () => observer.disconnect()
+  }, [frame])
   if (!stepper.available()) return null
   // aria-disabled rather than disabled, so a button that reaches the end keeps focus.
   const button = (step: 1 | -1) => {

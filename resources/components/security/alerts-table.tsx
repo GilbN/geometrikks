@@ -4,7 +4,15 @@
  * AlertHistoryUnavailable takes its place otherwise.
  * Selecting a row opens the alert's context, events and decisions.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -138,6 +146,22 @@ export function AlertsTable() {
   // closed run it lands in. Past the last alert it loads older ones.
   const docked = useSyncExternalStore(subscribeInspectedRow, recordMarkIsShown)
   const markedId = docked ? selectedId : null
+  const cardRef = useRef<HTMLDivElement | null>(null)
+  const markedRow = () =>
+    cardRef.current?.querySelector<HTMLElement>('tbody tr[aria-current="true"]') ?? null
+  // Read when older alerts arrive, which can be after a close or another pick.
+  const shownId = useRef(markedId)
+  // The alert a step opened, before the URL names it, so a quick second step
+  // goes on from there.
+  const steppedTo = useRef<number | null>(null)
+  // A step from a focused row moves focus to the row it lands on, and the
+  // page scrolls to a marked alert once, not on every run toggle after.
+  const focusLanding = useRef<number | null>(null)
+  const scrolledTo = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    shownId.current = markedId
+    if (steppedTo.current === selectedId) steppedTo.current = null
+  })
   const stepTo = useCallback(
     (alert: AlertView, all: AlertView[]) => {
       const alertRun = groupConsecutiveAlerts(all).find((run) => run.alerts.includes(alert))
@@ -145,35 +169,42 @@ export function AlertsTable() {
         setExpandedAlertKeys((current) =>
           isRunOpen(alertRun, current) ? current : toggleRun(current, alertRun),
         )
+      steppedTo.current = alert.id
       openAlert(alert)
     },
     [openAlert],
   )
   const loadingOlder = useRef(false)
-  const steppable = alerts?.filter((alert) => alert.id !== null) ?? []
-  const index = steppable.findIndex((alert) => alert.id === selectedId)
+  const steppable = alerts && !isPlaceholderData ? alerts.filter((alert) => alert.id !== null) : []
+  const indexOf = (id: number | null) => steppable.findIndex((alert) => alert.id === id)
+  const index = indexOf(selectedId)
+  const canLoadOlder = footer.showLoadOlder && !isFetchingNextPage
   const stepper: RecordStepper = {
     available: () => index !== -1,
     can: (step) =>
-      index !== -1 &&
-      !loadingOlder.current &&
-      (steppable[index + step] !== undefined || (step === 1 && !!hasNextPage)),
+      index !== -1 && (steppable[index + step] !== undefined || (step === 1 && canLoadOlder)),
     step: (step) => {
-      if (index === -1 || !alerts) return false
-      const next = steppable[index + step]
+      const from = indexOf(steppedTo.current ?? selectedId)
+      if (from === -1 || !alerts) return false
+      const next = steppable[from + step]
+      const focus =
+        !!cardRef.current?.querySelector("tbody")?.contains(document.activeElement) &&
+        document.activeElement?.tagName === "TR"
+      focusLanding.current = focus && next ? next.id : null
       if (next) stepTo(next, alerts)
-      else if (step === 1 && hasNextPage && !loadingOlder.current) {
+      else if (step === 1 && canLoadOlder && !loadingOlder.current) {
         loadingOlder.current = true
-        const from = selectedId
+        const fromId = steppable[from].id
         void fetchNextPage()
           .then((result) => {
             const all = result.data?.pages.flatMap((page) => page.alerts) ?? []
             const older = all.filter((alert) => alert.id !== null)
-            const at = older.findIndex((alert) => alert.id === from)
+            const at = older.findIndex((alert) => alert.id === fromId)
             const target = older[at + 1]
-            // Another alert opened while the older ones loaded.
-            if (at !== -1 && target && parseAlertRecord(recordLink.search) === from)
-              stepTo(target, all)
+            // Closed, or another alert opened, while the older ones loaded.
+            if (at === -1 || !target || shownId.current !== fromId) return
+            if (focus) focusLanding.current = target.id
+            stepTo(target, all)
           })
           .finally(() => {
             loadingOlder.current = false
@@ -181,14 +212,22 @@ export function AlertsTable() {
       }
       return true
     },
+    rowElement: markedRow,
   }
-  const cardRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    if (markedId === null) return
-    cardRef.current
-      ?.querySelector<HTMLElement>('tbody tr[aria-current="true"]')
-      ?.scrollIntoView({ block: "nearest" })
-  }, [markedId, expandedAlertKeys])
+    if (markedId === null) {
+      scrolledTo.current = null
+      return
+    }
+    const row = markedRow()
+    if (!row) return
+    if (scrolledTo.current !== markedId) row.scrollIntoView({ block: "nearest" })
+    scrolledTo.current = markedId
+    if (focusLanding.current === markedId) {
+      row.focus({ preventScroll: true })
+      focusLanding.current = null
+    }
+  }, [markedId, expandedAlertKeys, alerts])
 
   const scenarioPickerEnabled = scenarioFilterAllowed(kind)
   const {

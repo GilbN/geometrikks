@@ -258,7 +258,7 @@ const GeoLogTableBody = memo(function GeoLogTableBody({
   narrow: boolean
   timeFormat: TimeFormat
   openedKey: string | number | null
-  onSelect: (row: GeoLogEntry) => void
+  onSelect: (row: GeoLogEntry) => boolean
 }) {
   return (
     <VirtualTableBody
@@ -363,10 +363,11 @@ export function GeoLogsTable({
     (entry: GeoLogEntry) => {
       // After a filter, page, sort or refresh change the old rows stay on
       // screen until the new ones load, and a click waits for them.
-      if (!countedWindow || isPlaceholderData) return
+      if (!countedWindow || isPlaceholderData) return false
       const key = { locationId: entry.locationId, ip: entry.ipAddress, ...countedWindow }
       queryClient.setQueryData(queryKeys.records.geoLog(key, filters), entry)
       recordLink.open(geoRecord(key))
+      return true
     },
     [queryClient, recordLink, countedWindow, isPlaceholderData, filters],
   )

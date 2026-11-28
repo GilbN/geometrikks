@@ -20,8 +20,9 @@ export interface RowList {
   /** Scrolls the row into view, and focuses it when asked, once it renders.
    *  Takes the key, since a refresh can add rows above it before it renders. */
   reveal: (key: RowKey, focus: boolean) => void
-  /** Opens the row's record, for a table whose rows have one. */
-  open?: (index: number) => void
+  /** Opens the row's record, for a table whose rows have one. Returns false
+   *  when the table can't open it yet. */
+  open?: (index: number) => boolean
 }
 
 export interface InspectedRow {
@@ -104,6 +105,19 @@ export function notifyRowsChanged(body?: Element): void {
   ) {
     inspected = { ...inspected, body }
   }
+  // The same for the docked record's row.
+  if (record?.frame && !record.frame.isConnected && !record.body.isConnected) {
+    record = null
+  } else if (
+    body &&
+    record &&
+    !record.body.isConnected &&
+    record.frame !== null &&
+    body.closest(FRAME) === record.frame &&
+    (lists.get(body)?.indexOfKey(record.key) ?? -1) !== -1
+  ) {
+    record = { ...record, body }
+  }
   emit()
 }
 
@@ -129,6 +143,8 @@ export function markedKeyFor(body: Element | null): RowKey | null {
 }
 
 let lastRow: HTMLTableRowElement | null = null
+// The last click or focus was in the docked record, such as on its Inspect IP.
+let lastInRecordDock = false
 // The IP a step is opening, so its own navigation does not claim a row.
 let steppedTo: string | null = null
 // The IP the last step opened. Its URL can commit after a newer step's.
@@ -170,6 +186,7 @@ export function trackRowInteraction(): () => void {
       pageInteractions++
       pendingFocusBody = null
     }
+    lastInRecordDock = !!target.closest('[data-slot="record-dock"]')
     if (target.closest(OUTSIDE_PAGE)) return
     lastRow = target.closest<HTMLTableRowElement>("[data-shortcut-table] tr[data-index]")
   }
@@ -223,10 +240,15 @@ export function claimInspectedRow(ip: string): void {
   if (stepped) return
   landedIp = null
   const fromIKey = performance.now() - lastIKeyAt < 500
-  // From a docked record, the IP is the record's, so its row comes first.
-  const candidates = fromIKey
-    ? [targetRow(), lastRow]
-    : [recordMarkShown ? recordRowElement() : null, focusedRow(), lastRow]
+  // From the docked record itself, the IP is the record's, so its row is the
+  // one, rendered or scrolled away. A row's own menu still claims that row.
+  const recordRow = !fromIKey && recordMarkShown && lastInRecordDock ? recordList() : null
+  if (recordRow && recordRow.list.ipAt(recordRow.index) === ip) {
+    const { body, frame, key } = recordRow.row
+    if (inspected?.body !== body || inspected.key !== key) setInspectedRow({ body, frame, key, ip })
+    return
+  }
+  const candidates = fromIKey ? [targetRow(), lastRow] : [focusedRow(), lastRow]
   for (const row of candidates) {
     const body = row?.isConnected ? row.closest("tbody") : null
     const list = body ? lists.get(body) : undefined
@@ -454,22 +476,34 @@ async function stepAcrossPages(
 
 // The row of the record in the dock. Only one of this and the inspected row
 // shows a mark, since the dock holds one or the other.
+let recordStepping = false
 let record: { body: Element; frame: Element | null; key: RowKey } | null = null
 let recordMarkShown = false
 // The row a step just opened. The URL names it a moment later, and until then
 // the table still reports the row the step left.
 let landing: { key: RowKey; until: number } | null = null
+let landingTimer = 0
+// What the table last reported, applied when a landing window runs out
+// without the URL naming the step's row.
+let reported: { body: Element; key: RowKey | null } | null = null
 
 /** A table body with the open record's row says so, and drops it when the
  *  row leaves. A step across pages keeps it while the next page loads. */
 export function setRecordRow(body: Element, key: RowKey | null): void {
+  reported = { body, key }
   if (landing) {
-    if (key === landing.key) landing = null
-    else if (performance.now() < landing.until) return
+    if (key === landing.key) {
+      landing = null
+      window.clearTimeout(landingTimer)
+    } else if (performance.now() < landing.until) return
     else landing = null
   }
+  applyRecordRow(body, key)
+}
+
+function applyRecordRow(body: Element, key: RowKey | null): void {
   if (key === null) {
-    if (record?.body !== body || stepping) return
+    if (record?.body !== body || recordStepping) return
     record = null
   } else {
     if (record?.body === body && record.key === key) return
@@ -501,12 +535,12 @@ export function recordRowElement(): HTMLElement | null {
 
 /** The record came from a row in this table, so its arrows apply. */
 export function recordRowInTable(): boolean {
-  return stepping || recordList() !== null
+  return recordStepping || recordList() !== null
 }
 
 /** There is a row this way, on this page or the next. */
 export function canStepRecordRow(step: 1 | -1): boolean {
-  if (stepping) return false
+  if (recordStepping) return false
   const found = recordList()
   if (!found) return false
   const next = found.index + step
@@ -515,13 +549,18 @@ export function canStepRecordRow(step: 1 | -1): boolean {
 
 function landRecord(body: Element, list: RowList, index: number, focus: boolean): void {
   const key = list.keyAt(index)
-  if (key === undefined || !list.open) return
+  if (key === undefined || !list.open?.(index)) return
   record = { body, frame: body.closest(FRAME), key }
   landing = { key, until: performance.now() + 1000 }
+  window.clearTimeout(landingTimer)
+  landingTimer = window.setTimeout(() => {
+    if (!landing) return
+    landing = null
+    if (reported) applyRecordRow(reported.body, reported.key)
+  }, 1000)
   emit()
   pendingFocusBody = focus ? body : null
   list.reveal(key, focus)
-  list.open(index)
 }
 
 /**
@@ -530,7 +569,7 @@ function landRecord(body: Element, list: RowList, index: number, focus: boolean)
  * Returns false when the record has no row to step from.
  */
 export function stepRecordRow(step: 1 | -1): boolean {
-  if (stepping) return true
+  if (recordStepping) return true
   const found = recordList()
   if (!found) return false
   const { row, list, index } = found
@@ -544,10 +583,10 @@ export function stepRecordRow(step: 1 | -1): boolean {
   }
   const frame = row.body.closest(FRAME)
   if (!frame || !pageButton(row.body, step)) return true
-  stepping = true
+  recordStepping = true
   emit()
   void stepRecordAcrossPage(row.key, frame, step, focus).finally(() => {
-    stepping = false
+    recordStepping = false
     emit()
   })
   return true
@@ -571,6 +610,17 @@ async function stepRecordAcrossPage(
   if (!footer || !button || button.disabled) return
   const before = footer.dataset.page
   const page = String(Number(before) + step)
+  // A clamp can turn the page and back between two polls, so watch it turn.
+  let turned = false
+  const observer = new MutationObserver((records) => {
+    if (records.some((change) => change.oldValue === page)) turned = true
+  })
+  observer.observe(frame, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["data-page"],
+    attributeOldValue: true,
+  })
   button.click()
   const loaded = await poll(() => {
     const current = frame.querySelector<HTMLElement>("[data-pagination]")
@@ -579,14 +629,21 @@ async function stepRecordAcrossPage(
     if (!frame.isConnected || pageInteractions !== interactions || !current) return false
     if (filtersInUrl() !== query) return false
     if (current.dataset.page !== page && current.dataset.page !== before) return false
+    // Back where it started after turning: the page was clamped or reset.
+    if (current.dataset.page === page) turned = true
+    else if (turned) return false
     return current.dataset.page === page && current.dataset.pending === undefined ? true : null
   }, 60_000)
+  observer.disconnect()
   if (!loaded) return
   const body = frame.querySelector("[data-shortcut-table] tbody")
   const list = body ? lists.get(body) : undefined
   if (!body || !list || list.count() === 0) return
-  stepping = false
-  landRecord(body, list, step === 1 ? 0 : list.count() - 1, focus)
+  recordStepping = false
+  // New rows can push the record's own row onto the next page; land past it.
+  const left = list.indexOfKey(key)
+  const target = left === -1 ? (step === 1 ? 0 : list.count() - 1) : left + step
+  if (target >= 0 && target < list.count()) landRecord(body, list, target, focus)
 }
 
 /** Whether a docked record marks its row, for a table that marks its own. */
@@ -601,10 +658,16 @@ export interface RecordStepper {
   can: (step: 1 | -1) => boolean
   /** Returns false when there is no row to step from. */
   step: (step: 1 | -1) => boolean
+  /** The record's row, for focus when the record closes. */
+  rowElement: () => HTMLElement | null
+  /** The table's frame, whose footer can enable a step without new rows. */
+  frame?: () => Element | null
 }
 
 export const tableRecordStepper: RecordStepper = {
   available: recordRowInTable,
   can: canStepRecordRow,
   step: stepRecordRow,
+  rowElement: recordRowElement,
+  frame: () => record?.frame ?? null,
 }

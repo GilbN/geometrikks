@@ -156,8 +156,9 @@ export function VirtualTableBody<T>({
   getRowKey: (row: T) => string | number
   /** The key of the row whose record is open, for the docked record's mark. */
   openedKey?: string | number | null
-  /** Opens a row's record, for the docked record's steps. */
-  onOpen?: (row: T) => void
+  /** Opens a row's record, for the docked record's steps. Returns false when
+   *  it can't yet, as while a table shows the previous query's rows. */
+  onOpen?: (row: T) => boolean | void
   /** Called when the scroll moves more than a row past the top of the list,
    *  and back. A list that grows at the top can hold new rows meanwhile. */
   onAwayFromTopChange?: (away: boolean) => void
@@ -335,7 +336,7 @@ export function VirtualTableBody<T>({
       },
       open: (index) => {
         const row = latestRows.current[index]
-        if (row !== undefined) onOpenRef.current?.(row)
+        return row !== undefined && onOpenRef.current?.(row) !== false
       },
     }
     notifyRowsChanged(bodyRef.current ?? undefined)
@@ -361,7 +362,7 @@ export function VirtualTableBody<T>({
       keyAt: (index) => rowList.current?.keyAt(index),
       indexOfKey: (key) => rowList.current?.indexOfKey(key) ?? -1,
       reveal: (key, focus) => rowList.current?.reveal(key, focus),
-      open: (index) => rowList.current?.open?.(index),
+      open: (index) => rowList.current?.open?.(index) ?? false,
     })
   }, [])
 

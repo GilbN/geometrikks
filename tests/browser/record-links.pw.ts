@@ -638,12 +638,16 @@ test("a docked alert steps through every alert, opening a run it lands in", asyn
       json: { enabled: true, writeEnabled: true, lapiReachable: true, liveUpdates: false },
     }),
   )
+  // One older alert waits behind the first page.
+  const older = [alert(25, "198.51.100.25")]
   await page.route("**/api/v1/crowdsec/alerts?*", (route) =>
-    route.fulfill({ json: { alerts: rows, nextCursor: null } }),
+    new URL(route.request().url()).searchParams.get("before")
+      ? route.fulfill({ json: { alerts: older, nextCursor: null } })
+      : route.fulfill({ json: { alerts: rows, nextCursor: "older" } }),
   )
   await page.route(/\/api\/v1\/crowdsec\/alerts\/\d+$/, (route) => {
     const id = Number(new URL(route.request().url()).pathname.split("/").pop())
-    const found = rows.find((row) => row.id === id)
+    const found = [...rows, ...older].find((row) => row.id === id)
     return found
       ? route.fulfill({
           json: {
@@ -663,12 +667,20 @@ test("a docked alert steps through every alert, opening a run it lands in", asyn
   const markedAlert = page.locator('table tbody tr[aria-current="true"]')
   const nextAlert = recordDock(page).getByRole("button", { name: "Next record" })
 
-  await page.goto("/security?tab=alerts&record=21")
+  await page.goto("/security?tab=alerts")
+  await page
+    .getByRole("button", { name: /^Alert 21,/ })
+    .getByRole("cell")
+    .first()
+    .click()
   await expect(recordDock(page)).toContainText("Alert #21")
   await expect(markedAlert).toHaveAccessibleName(/^Alert 21,/)
 
+  // Focus on the row follows the step.
+  await page.getByRole("button", { name: /^Alert 21,/ }).focus()
   await page.keyboard.press("j")
   await expect(recordDock(page)).toContainText("Alert #22")
+  await expect(markedAlert).toBeFocused()
   await expect(page.getByRole("button", { name: "2 alerts from 198.51.100.22" })).toHaveAttribute(
     "aria-expanded",
     "true",
@@ -680,9 +692,39 @@ test("a docked alert steps through every alert, opening a run it lands in", asyn
   await expect(markedAlert).toHaveAccessibleName(/^Alert 23,/)
   await nextAlert.click()
   await expect(recordDock(page)).toContainText("Alert #24")
+
+  // Past the last loaded alert, the step loads older ones and opens the next.
+  await nextAlert.click()
+  await expect(recordDock(page)).toContainText("Alert #25")
+  await expect(markedAlert).toHaveAccessibleName(/^Alert 25,/)
   await expect(nextAlert).toHaveAttribute("aria-disabled", "true")
 
   await page.keyboard.press("k")
+  await expect(recordDock(page)).toContainText("Alert #24")
+  await expect(page).toHaveURL(/record=24/)
+
+  // Going up into a closed run opens it on its oldest alert, so none is skipped.
+  const run = page.getByRole("button", { name: "2 alerts from 198.51.100.22" })
+  await run.getByRole("cell").first().click()
+  await expect(run).toHaveAttribute("aria-expanded", "false")
+  await page.keyboard.press("k")
   await expect(recordDock(page)).toContainText("Alert #23")
-  await expect(page).toHaveURL(/record=23/)
+  await expect(run).toHaveAttribute("aria-expanded", "true")
+  await expect(markedAlert).toHaveAccessibleName(/^Alert 23,/)
+
+  // Every step replaced the alert's entry, so one Back closes the dock.
+  await page.goBack()
+  await expect(recordDock(page)).toHaveCount(0)
+  await expect(page).not.toHaveURL(/record=/)
+
+  // Closing a docked alert puts focus on its row.
+  await page
+    .getByRole("button", { name: /^Alert 24,/ })
+    .getByRole("cell")
+    .first()
+    .click()
+  await recordDock(page).getByRole("button", { name: "Undock the record" }).focus()
+  await page.keyboard.press("Escape")
+  await expect(recordDock(page)).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /^Alert 24,/ })).toBeFocused()
 })
