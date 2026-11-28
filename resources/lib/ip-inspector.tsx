@@ -21,7 +21,7 @@ import { useMediaQuery } from "@/hooks/use-media-query"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { useOverlayEntry, useOverlayHistory } from "@/lib/overlay-history"
 import { NO_RECORD } from "@/lib/record-search"
-import { createRecordReturns, type RecordReturn } from "@/lib/record-return"
+import { createRecordReturns, recordReturnFrom, type RecordReturn } from "@/lib/record-return"
 import {
   INSPECTOR_DOCK_QUERY,
   loadInspectorDockedPreference,
@@ -106,12 +106,12 @@ export function IpInspectorProvider({ children }: { children: React.ReactNode })
       // while it is open, so a second IP replaces the entry and one Back
       // still closes it. The inspector takes over from an open record in the
       // same step, so Back from it returns to that record.
-      const { state } = router.history.location
+      const here = router.history.location
       let fromRecord: RecordReturn | undefined
       if (recordOpenRef.current) {
         const label = shownRecord.current
-        fromRecord = label && state.__TSR_key ? { label, key: state.__TSR_key } : undefined
-      } else if (replaceOnOpen.current) fromRecord = state.fromRecord
+        fromRecord = label ? recordReturnFrom(here, label) : undefined
+      } else if (replaceOnOpen.current) fromRecord = here.state.fromRecord
       void navigate({
         to: ".",
         search: (prev: Record<string, unknown>) => ({ ...prev, ...NO_RECORD, inspect: nextIp }),

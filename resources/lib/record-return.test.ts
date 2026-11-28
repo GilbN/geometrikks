@@ -1,18 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { createMemoryHistory } from "@tanstack/react-router"
-import { createRecordReturns } from "./record-return"
+import { createRecordReturns, recordReturnFrom } from "./record-return"
 
 function setUp() {
   const history = createMemoryHistory({ initialEntries: ["/access-logs"] })
   const returns = createRecordReturns(history)
   const stop = returns.start()
-  const key = () => history.location.state.__TSR_key as string
   const fromRecord = () => returns.resolve(history.location.state.fromRecord)
   // A record, then the inspector opened from it.
   history.push("/access-logs?record=3&at=t3")
-  const recordKey = key()
   history.push("/access-logs?inspect=1.2.3.4", {
-    fromRecord: { label: "Request #3", key: recordKey },
+    fromRecord: recordReturnFrom(history.location, "Request #3"),
   })
   return { history, returns, fromRecord, stop }
 }
@@ -59,6 +57,29 @@ describe("the inspector's link back to a record", () => {
     history.forward()
     await new Promise((resolve) => setTimeout(resolve))
     expect(fromRecord()?.label).toBe("Request #3")
+  })
+
+  it("comes back once the record's entry shows that record again", async () => {
+    const { history, fromRecord } = setUp()
+    history.back()
+    await new Promise((resolve) => setTimeout(resolve))
+    history.replace("/access-logs?record=4&at=t4")
+    history.replace("/access-logs?record=3&at=t3")
+    history.forward()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(fromRecord()?.label).toBe("Request #3")
+  })
+
+  it("stays gone however many replaces follow", async () => {
+    const { history, fromRecord } = setUp()
+    history.back()
+    await new Promise((resolve) => setTimeout(resolve))
+    history.replace("/access-logs?record=1&at=t1")
+    for (let page = 2; page < 300; page++)
+      history.replace(`/access-logs?record=1&at=t1&page=${page}`)
+    history.forward()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(fromRecord()).toBeUndefined()
   })
 
   it("drops a stale link from its entry, so a reload does not bring it back", async () => {
