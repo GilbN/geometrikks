@@ -83,6 +83,9 @@ const badge = (scope: Locator, text: RegExp) =>
     .locator('[data-slot="badge"], [data-slot="tooltip-trigger"], [data-badge-hint]')
     .filter({ hasText: text })
 
+/** Typed into the palette: the start of a documentation range the fixture traffic comes from. */
+const PALETTE_QUERY = "198.51.100"
+
 /** The Muted IPs fixture's notes, in MUTED_ENTRIES order in muted.py. */
 export const MUTED_NOTES = ["This laptop", "Uptime monitor", "Home network"]
 const MUTED_ENTRIES = MUTED_NOTES.length
@@ -102,9 +105,11 @@ async function mutedSwitch(page: Page, shot: PlannedShot): Promise<void> {
   await expect(control).toBeVisible({ timeout: LOAD_TIMEOUT })
 }
 
+/** The inspector beside the page, from 1600 px wide. */
+const inspectorDock = (page: Page) => page.locator('[data-slot="inspector-dock"]')
+
 /** The inspector for the documentation visitor, with its ban, DROP, AbuseIPDB blacklist and score badges, its ASN and every block loaded. */
-async function inspector(page: Page): Promise<Locator> {
-  const sheet = inspectorSheet(page)
+async function inspector(page: Page, sheet: Locator = inspectorSheet(page)): Promise<Locator> {
   await expect(sheet).toBeVisible({ timeout: LOAD_TIMEOUT })
   await expect(sheet.getByText("AS64496 Fictional Example Hosting", { exact: true })).toBeVisible({
     timeout: LOAD_TIMEOUT,
@@ -313,6 +318,11 @@ export const STAGES: Record<string, Stage> = {
     await expect(dialog.getByLabel("Updating")).toHaveCount(0, { timeout: LOAD_TIMEOUT })
     await animationsDone(dialog)
   },
+  "docked-inspector": async (page, shot) => {
+    await mutedSwitch(page, shot)
+    await tableRows(page)
+    await inspector(page, inspectorDock(page))
+  },
   security: async (page) => {
     await expect(page.getByRole("heading", { name: "Security" })).toBeVisible({
       timeout: LOAD_TIMEOUT,
@@ -460,6 +470,36 @@ export const STAGES: Record<string, Stage> = {
       await expect(list.getByText(note, { exact: true })).toBeVisible({ timeout: LOAD_TIMEOUT })
     }
     await noSkeletons(page)
+  },
+  palette: async (page, shot) => {
+    await charts(page)
+    if (shot.viewport.isMobile) {
+      await page
+        .getByRole("button", { name: "Search and commands", exact: true })
+        .filter({ visible: true })
+        .click()
+    } else {
+      await page.keyboard.press("Control+k")
+    }
+    const palette = page.getByRole("dialog", { name: "Search and commands" })
+    await expect(palette).toBeVisible({ timeout: LOAD_TIMEOUT })
+    await palette.getByRole("combobox").fill(PALETTE_QUERY)
+    await expect(
+      palette.getByRole("status").filter({ hasText: /address(es)? found\.$/ }),
+    ).toHaveCount(1, { timeout: LOAD_TIMEOUT })
+    await expect(palette.getByText(/^Searching/)).toHaveCount(0, { timeout: LOAD_TIMEOUT })
+    await animationsDone(palette)
+  },
+  "cheat-sheet": async (page) => {
+    await charts(page)
+    await page.keyboard.press("?")
+    const sheet = page.getByRole("dialog", { name: "Keyboard shortcuts" })
+    await expect(sheet).toBeVisible({ timeout: LOAD_TIMEOUT })
+    // Ban shows once the CrowdSec status says the app has write access.
+    await expect(sheet.getByText("Ban an IP or range", { exact: true })).toBeVisible({
+      timeout: LOAD_TIMEOUT,
+    })
+    await animationsDone(sheet)
   },
   live: liveRequests,
   "live-tail": async (page) => {
