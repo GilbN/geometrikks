@@ -693,6 +693,11 @@ def _decision_split(decisions: list[Decision]) -> DecisionSplit:
     )
 
 
+def _ceil_second(moment: datetime) -> datetime:
+    whole = moment.replace(microsecond=0)
+    return whole if whole == moment else whole + timedelta(seconds=1)
+
+
 def _alert_window(
     since: str | None,
     from_timestamp: datetime | None,
@@ -707,8 +712,14 @@ def _alert_window(
         return None
     if since is not None:
         raise DomainValidationError("Use either since or fromTimestamp, not both")
-    start = ensure_utc(from_timestamp)
-    end = None if to_timestamp is None else ensure_utc(to_timestamp)
+    try:
+        # The LAPI answers first-event times in whole seconds, so the window
+        # widens to whole seconds too, or an alert at 12:00:00.9 would miss a
+        # window from 12:00:00.5.
+        start = ensure_utc(from_timestamp).replace(microsecond=0)
+        end = None if to_timestamp is None else _ceil_second(ensure_utc(to_timestamp))
+    except OverflowError:
+        raise DomainValidationError("fromTimestamp and toTimestamp must lie between years 1 and 9999") from None
     if end is not None and start >= end:
         raise DomainValidationError("fromTimestamp must be before toTimestamp")
     durations = window_lapi_durations(now, start, end)

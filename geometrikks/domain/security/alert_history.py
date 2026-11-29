@@ -351,6 +351,7 @@ async def _fetch_window_page(
     while True:
         size = min(max(limit - len(kept), WINDOW_BATCH), MAX_FETCH - raw_read)
         batch = await _fetch_raw_page(service, filters, limit=size, before=cursor, now=now)
+        stopped_mid_batch = False
         for index, alert in enumerate(batch.alerts):
             raw_read += 1
             last_read = alert
@@ -358,11 +359,10 @@ async def _fetch_window_page(
             if started is not None and start <= started and (end is None or started < end):
                 kept.append(alert)
                 if len(kept) == limit:
+                    stopped_mid_batch = index < len(batch.alerts) - 1
                     break
-        else:
-            index = len(batch.alerts) - 1
         if len(kept) == limit:
-            more = index < len(batch.alerts) - 1 or batch.next_cursor is not None
+            more = stopped_mid_batch or batch.next_cursor is not None
             break
         if batch.next_cursor is None or last_read is None:
             break

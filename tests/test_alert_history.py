@@ -1039,3 +1039,20 @@ def test_window_durations_skip_a_window_older_than_the_lapi_limit():
 
 def test_window_durations_take_a_far_future_end():
     assert window_lapi_durations(NOW, DAY_START, datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC)) is not None
+
+
+async def test_an_ip_window_merges_both_sources_and_walks_every_in_day_alert_once():
+    # Every third in-day alert comes from another source with a range decision
+    # covering the IP, so the window pages merge two LAPI queries.
+    inside: list[Alert] = []
+    for id in range(1, 301):
+        start = DAY_START + timedelta(seconds=40 * id)
+        if id % 3 == 0:
+            covering = ip_decision(id, "1.2.3.0/24", scope="Range")
+            inside.append(alert_starting(id, start, value="9.9.9.9", decisions=[covering]))
+        else:
+            inside.append(alert_starting(id, start))
+    _, after = in_day_and_margins(in_day=0, margin=90)
+    lapi = SimulatedLapi(inside + after)
+    walked = await walk_pages(lapi, limit=50, filters=day_filters(ip="1.2.3.4"))
+    assert walked == newest_first(inside)

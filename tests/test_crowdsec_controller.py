@@ -2430,3 +2430,25 @@ async def test_alert_scenarios_take_the_window(monkeypatch, frozen_now):
     assert resp.status_code == 200
     assert resp.json() == [{"scenario": "crowdsecurity/ssh-bf", "count": 1}]
     assert service.alert_calls[0]["since"] == "129900s"
+
+
+async def test_alerts_window_rounds_a_fractional_start_down_to_the_second(monkeypatch, frozen_now):
+    # The LAPI answers start_at in whole seconds, so 12:00:00.900 comes back as 12:00:00.
+    enable_write(monkeypatch)
+    service = AlertFakeCrowdSec([alert_started(2, "2026-07-19T12:00:00Z")])
+    async with AsyncTestClient(app=make_app(service)) as client:
+        resp = await client.get(
+            "/api/v1/crowdsec/alerts",
+            params={"fromTimestamp": "2026-07-19T12:00:00.500Z", "toTimestamp": "2026-07-19T13:00:00Z"},
+        )
+    assert [alert["id"] for alert in resp.json()["alerts"]] == [2]
+
+
+async def test_alerts_window_rejects_an_end_past_the_supported_range(monkeypatch, frozen_now):
+    enable_write(monkeypatch)
+    async with AsyncTestClient(app=make_app(AlertFakeCrowdSec([]))) as client:
+        resp = await client.get(
+            "/api/v1/crowdsec/alerts",
+            params={"fromTimestamp": "2026-07-19T00:00:00Z", "toTimestamp": "9999-12-31T23:59:59-01:00"},
+        )
+    assert resp.status_code == 400
