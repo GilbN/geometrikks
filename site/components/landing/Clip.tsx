@@ -1,0 +1,212 @@
+"use client";
+
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { chapterAt, clipEntry, mediaSrc } from "@/lib/clips";
+import styles from "./Clip.module.css";
+import screens from "./Screens.module.css";
+
+export type ClipHandle = { seek(time: number): Promise<void> };
+
+function seekable(clip: HTMLVideoElement, time: number): boolean {
+  for (let index = 0; index < clip.seekable.length; index++) {
+    if (clip.seekable.start(index) <= time && time <= clip.seekable.end(index)) return true;
+  }
+  return false;
+}
+
+type ClipVideoProps = {
+  stem: string;
+  className?: string;
+  onTime?: (time: number) => void;
+};
+
+const PAUSE_ICON = (
+  <svg viewBox="0 0 12 12" aria-hidden="true">
+    <rect x="2" y="1.5" width="3" height="9" rx="1" />
+    <rect x="7" y="1.5" width="3" height="9" rx="1" />
+  </svg>
+);
+const PLAY_ICON = (
+  <svg viewBox="0 0 12 12" aria-hidden="true">
+    <path d="M3 1.6v8.8c0 .5.5.8.9.5l6.6-4.4c.4-.3.4-.8 0-1L3.9 1.1c-.4-.3-.9 0-.9.5Z" />
+  </svg>
+);
+
+/**
+ * A muted, looping clip from public/media that plays only while a quarter of it is on screen, with a
+ * pause button and a progress bar. Under reduced motion it stays on its poster and shows no controls.
+ */
+export const ClipVideo = forwardRef<ClipHandle, ClipVideoProps>(function ClipVideo({ stem, className, onTime }, ref) {
+  const entry = clipEntry(stem);
+  const video = useRef<HTMLVideoElement>(null);
+  const held = useRef(false);
+  const local = useRef<string | null>(null);
+  const [paused, setPaused] = useState(false);
+  const [still, setStill] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  useImperativeHandle(ref, () => ({
+    async seek(time: number) {
+      const clip = video.current;
+      if (!clip) return;
+      const target = Math.min(time, Math.max(0, entry.duration - 0.1));
+      // geometrikks.dev answers a Range request with the whole file, so the browser cannot seek past what it
+      // has buffered. The first jump there fetches the clip once and plays it from memory.
+      if (!seekable(clip, target) && !local.current) {
+        const response = await fetch(clip.currentSrc || mediaSrc(entry.files.mp4));
+        local.current = URL.createObjectURL(await response.blob());
+        clip.src = local.current;
+        await new Promise((resolve) => clip.addEventListener("loadedmetadata", resolve, { once: true }));
+      }
+      clip.currentTime = target;
+      if (!held.current && !still) void clip.play().catch(() => {});
+    },
+  }));
+
+  useEffect(
+    () => () => {
+      if (local.current) URL.revokeObjectURL(local.current);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const clip = video.current;
+    if (!clip) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setStill(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([seen]) => {
+        if (seen.isIntersecting && !held.current) void clip.play().catch(() => {});
+        else clip.pause();
+      },
+      { threshold: 0.25 },
+    );
+    observer.observe(clip);
+    return () => observer.disconnect();
+  }, []);
+
+  const toggle = () => {
+    const clip = video.current;
+    if (!clip) return;
+    held.current = !held.current;
+    setPaused(held.current);
+    if (held.current) clip.pause();
+    else void clip.play().catch(() => {});
+  };
+
+  return (
+    <div className={[styles.media, className].filter(Boolean).join(" ")}>
+      <video
+        ref={video}
+        muted
+        loop
+        playsInline
+        preload="metadata"
+        poster={mediaSrc(entry.files.poster)}
+        width={entry.width}
+        height={entry.height}
+        aria-label={entry.alt}
+        onTimeUpdate={(event) => {
+          const time = event.currentTarget.currentTime;
+          setProgress(time / entry.duration);
+          onTime?.(time);
+        }}
+      >
+        {/* mp4 first: iPhone Safari takes the WebM when it is listed first and stalls a second in. */}
+        <source src={mediaSrc(entry.files.mp4)} type="video/mp4" />
+        <source src={mediaSrc(entry.files.webm)} type="video/webm" />
+      </video>
+      {!still && (
+        <div className={styles.controls}>
+          <button type="button" aria-label={paused ? "Play" : "Pause"} onClick={toggle}>
+            {paused ? PLAY_ICON : PAUSE_ICON}
+          </button>
+          <div className={styles.track} aria-hidden="true">
+            <i style={{ width: `${Math.round(progress * 1000) / 10}%` }} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+});
+
+type ClipPairProps = {
+  desktop: string;
+  phone: string;
+  /** The address shown in the browser frame's bar. */
+  path: string;
+  chapters?: boolean;
+};
+
+/** The desktop clip in a browser frame with the phone clip beside it, and chapter buttons that seek both. */
+export function ClipPair({ desktop, phone, path, chapters = false }: ClipPairProps) {
+  const desktopClip = useRef<ClipHandle>(null);
+  const phoneClip = useRef<ClipHandle>(null);
+  const marks = clipEntry(desktop).chapters;
+  const phoneMarks = clipEntry(phone).chapters;
+  const [current, setCurrent] = useState(0);
+
+  const jump = (index: number) => {
+    const mark = marks[index];
+    void desktopClip.current?.seek(mark.start);
+    const twin = phoneMarks.find((candidate) => candidate.label === mark.label);
+    if (twin) void phoneClip.current?.seek(twin.start);
+    setCurrent(index);
+  };
+
+  return (
+    <div className={styles.block}>
+      <div className={screens.frame}>
+        <div className={screens.bar}>
+          <i />
+          <i />
+          <i />
+          <span>geometrikks.home.lan/{path}</span>
+        </div>
+        <div className={`${screens.clip} ${styles.pair}`}>
+          <ClipVideo
+            ref={desktopClip}
+            stem={desktop}
+            className={styles.desktop}
+            onTime={(time) => setCurrent(chapterAt(marks, time))}
+          />
+          <ClipVideo ref={phoneClip} stem={phone} className={styles.phone} />
+        </div>
+      </div>
+      {chapters && (
+        <ul className={styles.chapters} aria-label="Chapters">
+          {marks.map((mark, index) => (
+            <li key={mark.label}>
+              <button type="button" aria-current={index === current ? "true" : undefined} onClick={() => jump(index)}>
+                {mark.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** The hero's clip: the desktop cut in a browser frame with the phone cut over its lower right corner. */
+export function ClipHero({ desktop, phone, path }: Omit<ClipPairProps, "chapters">) {
+  return (
+    <div className={styles.hero}>
+      <div className={`${screens.frame} ${styles.heroFrame}`}>
+        <div className={screens.bar}>
+          <i />
+          <i />
+          <i />
+          <span>geometrikks.home.lan/{path}</span>
+        </div>
+        <div className={styles.heroBody}>
+          <ClipVideo stem={desktop} className={styles.heroDesktop} />
+          <ClipVideo stem={phone} className={`${styles.phone} ${styles.heroPhone}`} />
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,6 +1,7 @@
 import screenshots from "@/.generated/screenshots.json";
 import { type Manifest, sceneEntry, shotSrc, variant } from "@/lib/screenshots";
 import { ZoomHint } from "../ShotPair";
+import { ClipPair } from "./Clip";
 import { CrowdSecLogo } from "./logos";
 import styles from "./Security.module.css";
 
@@ -14,7 +15,6 @@ function desktopDark(id: string) {
 }
 
 const inspector = desktopDark("ip-inspector");
-const bannedMap = desktopDark("banned-map");
 
 const connect = (
   <>
@@ -57,24 +57,7 @@ export function Security() {
           Connect the Local API and the map's Banned IPs view shows where the bans come from. Open any of them in the
           IP inspector to see what that address did to earn it.
         </p>
-        <a
-          className={`zoom ${styles.map}`}
-          href={bannedMap.src}
-          data-zoom=""
-          data-zoom-alt={bannedMap.alt}
-          data-zoom-caption="Banned IPs map view. Each marker counts the banned addresses seen at that location in the selected range."
-          aria-label="View the Banned IPs map larger"
-        >
-          <img
-            src={bannedMap.src}
-            width={bannedMap.width}
-            height={bannedMap.height}
-            alt={bannedMap.alt}
-            loading="lazy"
-            decoding="async"
-          />
-          <ZoomHint />
-        </a>
+        <ClipPair desktop="attack-desktop" phone="attack-phone" path="map" chapters />
         <div className={styles.detail}>
           <a
             className={`zoom ${styles.shot}`}

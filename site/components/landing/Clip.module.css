@@ -1,0 +1,130 @@
+.media {
+  position: relative;
+  min-width: 0;
+}
+.media video {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.phone video {
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+}
+.controls {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.controls button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: oklch(0.105 0.024 245 / 80%);
+  color: var(--fg);
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+.controls button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.controls svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+.track {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: oklch(1 0 0 / 18%);
+}
+.track i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent);
+}
+.phone .controls {
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+}
+.phone .controls button {
+  width: 24px;
+  height: 24px;
+}
+.chapters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.chapters button {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--fg-dim);
+  font: 12px var(--mono);
+  cursor: pointer;
+}
+.chapters button:hover {
+  color: var(--fg);
+}
+.chapters button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.chapters button[aria-current] {
+  color: var(--fg);
+  border-color: var(--accent-dim);
+  background: var(--accent-wash);
+}
+/* The phone cut overlaps the desktop clip's lower right corner, so the frame must not clip it. The frame's
+   own overflow: hidden comes from Screens.module.css, which can load after this file. */
+.hero .heroFrame {
+  overflow: visible;
+}
+.heroBody {
+  position: relative;
+}
+.heroDesktop video {
+  border-radius: 0 0 12px 12px;
+}
+.heroPhone {
+  position: absolute;
+  right: -18px;
+  bottom: -28px;
+  width: 24%;
+  border-radius: 14px;
+  box-shadow: 0 20px 50px oklch(0 0 0 / 55%);
+}
+@media (max-width: 640px) {
+  .pair .desktop,
+  .heroDesktop {
+    display: none;
+  }
+  .pair .phone {
+    width: 72%;
+    justify-self: center;
+  }
+  .heroPhone {
+    position: static;
+    width: 72%;
+    margin: 16px auto;
+    box-shadow: none;
+  }
+}
