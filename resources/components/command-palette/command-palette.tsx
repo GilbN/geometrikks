@@ -372,8 +372,9 @@ export function CommandPalette() {
     openInAnalytics: (ips) => run(() => void navigate({ to: "/analytics", search: { ip: ips } })),
     openInDebugLogs: (ip) =>
       run(() => {
+        // The URL keeps the filter over a reload; the request applies it again on a repeat pick.
         requestTableSearch("debug-logs", ip)
-        void navigate({ to: "/debug-logs" })
+        void navigate({ to: "/debug-logs", search: { ip } })
       }),
     searchAlerts: (ip) =>
       run(() => {
