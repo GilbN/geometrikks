@@ -177,7 +177,7 @@ async def download_database(
     logger.info("Downloading %s from MaxMind...", edition)
     tarball = await _fetch_with_retries(settings, edition, attempts)
     _extract_mmdb(tarball, db_path)
-    logger.success(  # ty: ignore[unresolved-attribute]
+    logger.success(  # ty: ignore[missing-attribute]
         "geoip_database_refreshed", edition=edition, path=str(db_path)
     )
     return db_path

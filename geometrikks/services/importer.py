@@ -257,7 +257,7 @@ async def import_file(
                 auto_commit=True,
             )
 
-    logger.success(  # ty: ignore[unresolved-attribute]
+    logger.success(  # ty: ignore[missing-attribute]
         "import_completed",
         file=str(path),
         lines=lines_total,

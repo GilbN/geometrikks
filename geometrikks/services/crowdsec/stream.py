@@ -200,7 +200,7 @@ class CrowdSecStreamPoller:
             self._set_reachable(False)
             return
         if self._lapi_reachable is False:
-            logger.success("crowdsec_stream_connected")  # ty: ignore[unresolved-attribute]
+            logger.success("crowdsec_stream_connected")  # ty: ignore[missing-attribute]
         # Update the decisions before any frame goes out, since a subscriber
         # refetches /banned-ips when a frame arrives.
         frame = self._replace(delta.new) if full else self._apply(delta)
