@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "clips": {
+    "map-desktop": {
+      "width": 1280,
+      "height": 692,
+      "duration": 29.0,
+      "alt": "The live map with requests arriving at the servers, then the globe and the Satellite view.",
+      "chapters": [],
+      "files": {
+        "mp4": "map-desktop.mp4",
+        "webm": "map-desktop.webm",
+        "poster": "map-desktop-poster.jpg"
+      }
+    },
+    "tour-desktop": {
+      "width": 1280,
+      "height": 692,
+      "duration": 75.87,
+      "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Geo logs, Security and Status.",
+      "chapters": [
+        {
+          "label": "Overview",
+          "start": 0.002
+        },
+        {
+          "label": "Map",
+          "start": 5.03
+        },
+        {
+          "label": "Analytics",
+          "start": 18.022
+        },
+        {
+          "label": "Access logs",
+          "start": 32.133
+        },
+        {
+          "label": "Search",
+          "start": 46.453
+        },
+        {
+          "label": "Geo logs",
+          "start": 55.89
+        },
+        {
+          "label": "Security",
+          "start": 60.422
+        },
+        {
+          "label": "Status",
+          "start": 69.632
+        }
+      ],
+      "files": {
+        "mp4": "tour-desktop.mp4",
+        "webm": "tour-desktop.webm",
+        "poster": "tour-desktop-poster.jpg"
+      }
+    },
+    "tour-phone": {
+      "width": 590,
+      "height": 1280,
+      "duration": 38.4,
+      "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Geo logs, Security and Status.",
+      "chapters": [
+        {
+          "label": "Overview",
+          "start": 0.003
+        },
+        {
+          "label": "Map",
+          "start": 3.798
+        },
+        {
+          "label": "Analytics",
+          "start": 10.233
+        },
+        {
+          "label": "Access logs",
+          "start": 16.623
+        },
+        {
+          "label": "Search",
+          "start": 22.107
+        },
+        {
+          "label": "Security",
+          "start": 28.096
+        },
+        {
+          "label": "Status",
+          "start": 33.17
+        }
+      ],
+      "files": {
+        "mp4": "tour-phone.mp4",
+        "webm": "tour-phone.webm",
+        "poster": "tour-phone-poster.jpg"
+      }
+    },
+    "attack-desktop": {
+      "width": 1280,
+      "height": 692,
+      "duration": 78.23,
+      "alt": "A scanner shows up on the live map, is looked up in the IP inspector, banned through CrowdSec, reported to AbuseIPDB, and ends on the Banned IPs map.",
+      "chapters": [
+        {
+          "label": "Live map",
+          "start": 0.003
+        },
+        {
+          "label": "A scanner",
+          "start": 5.355
+        },
+        {
+          "label": "IP inspector",
+          "start": 9.673
+        },
+        {
+          "label": "Ban",
+          "start": 17.21
+        },
+        {
+          "label": "Its requests",
+          "start": 27.855
+        },
+        {
+          "label": "Report",
+          "start": 35.418
+        },
+        {
+          "label": "Security",
+          "start": 45.174
+        },
+        {
+          "label": "Banned map",
+          "start": 58.302
+        }
+      ],
+      "files": {
+        "mp4": "attack-desktop.mp4",
+        "webm": "attack-desktop.webm",
+        "poster": "attack-desktop-poster.jpg"
+      }
+    },
+    "attack-phone": {
+      "width": 590,
+      "height": 1280,
+      "duration": 39.87,
+      "alt": "A scanner shows up on the live map, is looked up in the IP inspector, banned through CrowdSec, reported to AbuseIPDB, and ends on the Banned IPs map.",
+      "chapters": [
+        {
+          "label": "Live map",
+          "start": 0.003
+        },
+        {
+          "label": "A scanner",
+          "start": 5.004
+        },
+        {
+          "label": "IP inspector",
+          "start": 10.777
+        },
+        {
+          "label": "Ban",
+          "start": 18.112
+        },
+        {
+          "label": "Security",
+          "start": 27.825
+        },
+        {
+          "label": "Banned map",
+          "start": 32.684
+        }
+      ],
+      "files": {
+        "mp4": "attack-phone.mp4",
+        "webm": "attack-phone.webm",
+        "poster": "attack-phone-poster.jpg"
+      }
+    }
+  }
+}
