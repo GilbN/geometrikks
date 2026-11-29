@@ -15774,6 +15774,64 @@
                 }
               ]
             }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). The LAPI keeps first events to the second, so a fraction of a second rounds down. Can't be combined with `since`.",
+            "examples": {
+              "from_timestamp-example-1": {
+                "value": "2026-11-01T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "fromTimestamp",
+            "required": false,
+            "schema": {
+              "description": "Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). The LAPI keeps first events to the second, so a fraction of a second rounds down. Can't be combined with `since`.",
+              "examples": [
+                "2026-11-01T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only alerts whose first event is before this instant; a fraction of a second rounds up. Needs `fromTimestamp`, and must be later than it.",
+            "examples": {
+              "to_timestamp-example-1": {
+                "value": "2026-11-02T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "toTimestamp",
+            "required": false,
+            "schema": {
+              "description": "Keep only alerts whose first event is before this instant; a fraction of a second rounds up. Needs `fromTimestamp`, and must be later than it.",
+              "examples": [
+                "2026-11-02T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           }
         ],
         "responses": {
@@ -15952,7 +16010,7 @@
     "/api/v1/crowdsec/alerts/scenarios": {
       "get": {
         "deprecated": false,
-        "description": "Returns the scenarios among the newest 500 alerts that match `since` and `kind`, with how many of those alerts each one has, the most first. Scenarios with the same count sort by name. Answers 403 when the server has no CrowdSec machine credentials, CROWDSEC_MACHINE_ID and CROWDSEC_MACHINE_PASSWORD.",
+        "description": "Returns the scenarios among the newest 500 alerts that match `since`, or the `fromTimestamp` window, and `kind`, with how many of those alerts each one has, the most first. Scenarios with the same count sort by name. Answers 403 when the server has no CrowdSec machine credentials, CROWDSEC_MACHINE_ID and CROWDSEC_MACHINE_PASSWORD.",
         "operationId": "ApiV1CrowdsecAlertsScenariosListAlertScenarios",
         "parameters": [
           {
@@ -15987,6 +16045,64 @@
               "description": "Keep only alerts of one kind, `crowdsec`, `waf`, `bot-detection`, `capi`, `papi` or `cscli`. `bot` keeps everything the AppSec bot challenge produces. Needs CrowdSec 1.7 or newer, and an older LAPI gets a 400.",
               "oneOf": [
                 {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). The LAPI keeps first events to the second, so a fraction of a second rounds down. Can't be combined with `since`.",
+            "examples": {
+              "from_timestamp-example-1": {
+                "value": "2026-11-01T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "fromTimestamp",
+            "required": false,
+            "schema": {
+              "description": "Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). The LAPI keeps first events to the second, so a fraction of a second rounds down. Can't be combined with `since`.",
+              "examples": [
+                "2026-11-01T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only alerts whose first event is before this instant; a fraction of a second rounds up. Needs `fromTimestamp`, and must be later than it.",
+            "examples": {
+              "to_timestamp-example-1": {
+                "value": "2026-11-02T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "toTimestamp",
+            "required": false,
+            "schema": {
+              "description": "Keep only alerts whose first event is before this instant; a fraction of a second rounds up. Needs `fromTimestamp`, and must be later than it.",
+              "examples": [
+                "2026-11-02T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
                   "type": "string"
                 },
                 {

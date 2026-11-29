@@ -1,7 +1,15 @@
-import { describe, expect, it } from "vite-plus/test"
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test"
 import type { AlertView } from "@/generated/api/types.gen"
 import {
   ALERT_KIND_OPTIONS,
+  MIN_ALERT_DAY,
+  WHOLE_DAY_ROW_CAP,
+  alertDayLabel,
+  alertWindowParams,
+  wholeDayFooter,
+  nextAlertPageParam,
+  parseAlertDay,
+  rangeFromDay,
   ALERT_MAX_PAGES,
   ALERT_PAGE_SIZE,
   CHALLENGE_EVENT_KEYS,
@@ -839,5 +847,194 @@ describe("timeLeftText", () => {
   it("adds left to a duration but not to Forever", () => {
     expect(timeLeftText("3h49m0s")).toBe("3h 49m left")
     expect(timeLeftText("86471h2m44s")).toBe("Forever")
+  })
+})
+
+describe("alert day windows", () => {
+  let savedTz: string | undefined
+  beforeEach(() => {
+    savedTz = process.env.TZ
+    process.env.TZ = "Europe/Oslo"
+  })
+  afterEach(() => {
+    if (savedTz === undefined) delete process.env.TZ
+    else process.env.TZ = savedTz
+  })
+
+  it("spans the 23 hours of a day the clocks go forward", () => {
+    const window = alertWindowParams({ kind: "day", date: "2026-03-29" }, "2026-11-29")
+    expect(window).toEqual({
+      fromTimestamp: "2026-03-28T23:00:00.000Z",
+      toTimestamp: "2026-03-29T22:00:00.000Z",
+    })
+  })
+
+  it("starts Today at local midnight with no end", () => {
+    expect(alertWindowParams({ kind: "today" }, "2026-11-29")).toEqual({
+      fromTimestamp: "2026-11-28T23:00:00.000Z",
+    })
+  })
+
+  it("passes a since range through", () => {
+    expect(alertWindowParams({ kind: "since", since: "168h" }, "2026-11-29")).toEqual({
+      since: "168h",
+    })
+  })
+})
+
+describe("parseAlertDay", () => {
+  it("takes a real date from 2000 up to today", () => {
+    expect(parseAlertDay("2026-11-29", "2026-11-29")).toBe("2026-11-29")
+    expect(parseAlertDay(MIN_ALERT_DAY, "2026-11-29")).toBe("2000-01-01")
+  })
+
+  it("rejects anything else", () => {
+    for (const value of ["2026-02-30", "nonsense", "2026-11-30", "1999-12-31", 20261127, undefined])
+      expect(parseAlertDay(value, "2026-11-29")).toBeNull()
+  })
+})
+
+describe("rangeFromDay", () => {
+  const fallback = { kind: "since", since: "168h" } as const
+  it("turns today's date into Today", () => {
+    expect(rangeFromDay("2026-11-29", "2026-11-29", fallback)).toEqual({ kind: "today" })
+  })
+  it("turns another date into that day, and no date into the fallback", () => {
+    expect(rangeFromDay("2026-11-27", "2026-11-29", fallback)).toEqual({
+      kind: "day",
+      date: "2026-11-27",
+    })
+    expect(rangeFromDay(null, "2026-11-29", fallback)).toBe(fallback)
+  })
+})
+
+describe("alertDayLabel", () => {
+  it("names the weekday, day and month the way the browser does", () => {
+    const expected = new Intl.DateTimeFormat(undefined, {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+    }).format(new Date(2026, 10, 27, 12))
+    expect(alertDayLabel("2026-11-27")).toBe(expected)
+  })
+})
+
+describe("nextAlertPageParam", () => {
+  const page = (rows: number, nextCursor: string | null) => ({
+    alerts: Array.from({ length: rows }, () => ({}) as AlertView),
+    nextCursor,
+  })
+
+  it("pages on with the cursor outside whole-day mode", () => {
+    expect(nextAlertPageParam([page(50, "c1")], false, 50)).toEqual({ before: "c1", limit: 50 })
+  })
+
+  it("asks for only what is left of the whole-day cap", () => {
+    const pages = [page(200, "a"), page(200, "b"), page(150, "c"), page(200, "d"), page(200, "e")]
+    expect(nextAlertPageParam(pages, true, 200)).toEqual({ before: "e", limit: 50 })
+  })
+
+  it("stops at the cap or without a cursor", () => {
+    const full = Array.from({ length: 5 }, (_, index) => page(200, `c${index}`))
+    expect(full.reduce((sum, p) => sum + p.alerts.length, 0)).toBe(WHOLE_DAY_ROW_CAP)
+    expect(nextAlertPageParam(full, true, 200)).toBeUndefined()
+    expect(nextAlertPageParam([page(30, null)], true, 200)).toBeUndefined()
+  })
+})
+
+describe("wholeDayFooter", () => {
+  const base = { kind: "all" as const, isError: false, loading: false, cutOff: "no" as const }
+
+  it("counts up while the day loads", () => {
+    expect(
+      wholeDayFooter({
+        ...base,
+        mode: "day",
+        rowCount: 450,
+        pageCount: 3,
+        loading: true,
+        cutOff: null,
+      }).text,
+    ).toBe("Loading the whole day… 450 alerts so far")
+    expect(
+      wholeDayFooter({
+        ...base,
+        mode: "today",
+        rowCount: 450,
+        pageCount: 3,
+        loading: true,
+        cutOff: null,
+      }).text,
+    ).toBe("Loading today… 450 alerts so far")
+  })
+
+  it("gives the total once the day is done", () => {
+    expect(wholeDayFooter({ ...base, mode: "day", rowCount: 143, pageCount: 1 })).toEqual({
+      text: "Showing 143 alerts.",
+      showRefresh: false,
+    })
+    expect(wholeDayFooter({ ...base, mode: "day", rowCount: 1, pageCount: 1 }).text).toBe(
+      "Showing 1 alert.",
+    )
+  })
+
+  it("says a day was cut at the limit, and what to filter by", () => {
+    expect(
+      wholeDayFooter({ ...base, mode: "day", rowCount: 1000, pageCount: 5, cutOff: "yes" }).text,
+    ).toBe("Showing the newest 1,000 alerts of the day. Filter by scenario or IP to see the rest.")
+    expect(
+      wholeDayFooter({
+        ...base,
+        kind: "bot",
+        mode: "day",
+        rowCount: 1000,
+        pageCount: 5,
+        cutOff: "yes",
+      }).text,
+    ).toBe("Showing the newest 1,000 alerts of the day. Filter by IP to see the rest.")
+  })
+
+  it("says more may be missing when it can't tell", () => {
+    expect(
+      wholeDayFooter({ ...base, mode: "day", rowCount: 400, pageCount: 10, cutOff: "maybe" }).text,
+    ).toBe("Showing 400 alerts. More of this day may be missing; filter by scenario or IP.")
+  })
+
+  it("offers Refresh once Today holds more than one page", () => {
+    expect(wholeDayFooter({ ...base, mode: "today", rowCount: 600, pageCount: 3 })).toEqual({
+      text: "Showing 600 alerts. Updates pause while older alerts are loaded.",
+      showRefresh: true,
+    })
+    expect(wholeDayFooter({ ...base, mode: "today", rowCount: 60, pageCount: 1 }).showRefresh).toBe(
+      false,
+    )
+  })
+
+  it("keeps Refresh on Today whatever the cut-off says", () => {
+    for (const cutOff of ["yes", "maybe"] as const) {
+      const footer = wholeDayFooter({
+        ...base,
+        mode: "today",
+        rowCount: 1000,
+        pageCount: 5,
+        cutOff,
+      })
+      expect(footer.showRefresh).toBe(true)
+      expect(footer.text).toMatch(/ Updates pause while older alerts are loaded\.$/)
+    }
+  })
+
+  it("never says loading after an error", () => {
+    expect(
+      wholeDayFooter({
+        ...base,
+        mode: "today",
+        rowCount: 200,
+        pageCount: 1,
+        isError: true,
+        loading: true,
+        cutOff: null,
+      }).text,
+    ).toBe("Showing 200 alerts.")
   })
 })

@@ -1,12 +1,12 @@
 /**
  * Asks a table to search for an IP, range or scenario: the Security
- * decisions search, the alerts IP filter, the AbuseIPDB reports search or the
- * Debug Logs IP filter. Those boxes are table state, so a request made before
+ * decisions search (on its current origins, or on all of them), the alerts IP
+ * filter, the AbuseIPDB reports search or the Debug Logs IP filter. Those boxes are table state, so a request made before
  * the table mounts waits here until the table takes it.
  */
 import { useEffect } from "react"
 
-export type TableSearchTarget = "decisions" | "alerts" | "reports" | "debug-logs"
+export type TableSearchTarget = "decisions" | "decisions-all" | "alerts" | "reports" | "debug-logs"
 
 /** A request the table has not taken lapses, so it can't fill the box on a later visit. */
 const LAPSE_MS = 15_000

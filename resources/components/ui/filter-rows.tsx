@@ -203,6 +203,45 @@ export function FilterListRow<T extends string | number>({
   )
 }
 
+/** A row whose control opens below it, such as the alert history's day calendar. */
+export function FilterExpandRow({
+  label,
+  value,
+  tone,
+  open,
+  onOpenChange,
+  children,
+}: {
+  label: string
+  value: string
+  tone?: "include"
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  children: ReactNode
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={`${label}: ${value}`}
+        aria-expanded={open}
+        onClick={() => onOpenChange(!open)}
+        className={cn(ROW, "w-full text-left")}
+      >
+        <span>{label}</span>
+        <RowValue
+          text={value}
+          tone={tone}
+          icon={
+            <ChevronRight aria-hidden className={cn("size-3.5 shrink-0", open && "rotate-90")} />
+          }
+        />
+      </button>
+      {open && <div className="flex justify-center border-t border-border p-2">{children}</div>}
+    </>
+  )
+}
+
 /** One choice from a short list; the first option is the unfiltered one. */
 export function FilterChoiceRow<T extends string>({
   label,

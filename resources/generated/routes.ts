@@ -604,17 +604,21 @@ export interface RouteQueryParams {
     window?: string;
   };
   'list_alert_scenarios': {
+    fromTimestamp?: DateTime;
     kind?: string;
     since?: string;
+    toTimestamp?: DateTime;
   };
   'list_alerts': {
     before?: string;
+    fromTimestamp?: DateTime;
     hasActiveDecision?: boolean;
     ip?: string;
     kind?: string;
     limit?: number;
     scenario?: string[];
     since?: string;
+    toTimestamp?: DateTime;
   };
   'list_api_keys': Record<string, never>;
   'list_banned_ips': Record<string, never>;
@@ -1143,14 +1147,14 @@ export const routeDefinitions = {
     methods: ['GET'] as const,
     method: 'get',
     pathParams: [] as const,
-    queryParams: ['kind', 'since'] as const,
+    queryParams: ['fromTimestamp', 'kind', 'since', 'toTimestamp'] as const,
   },
   'list_alerts': {
     path: '/api/v1/crowdsec/alerts',
     methods: ['GET'] as const,
     method: 'get',
     pathParams: [] as const,
-    queryParams: ['before', 'hasActiveDecision', 'ip', 'kind', 'limit', 'scenario', 'since'] as const,
+    queryParams: ['before', 'fromTimestamp', 'hasActiveDecision', 'ip', 'kind', 'limit', 'scenario', 'since', 'toTimestamp'] as const,
   },
   'list_api_keys': {
     path: '/api/v1/auth/api-keys',

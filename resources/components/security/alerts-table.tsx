@@ -13,11 +13,16 @@ import {
   useState,
   useSyncExternalStore,
 } from "react"
-import { Loader2 } from "lucide-react"
+import { useNavigate, useSearch } from "@tanstack/react-router"
+import { useQueryClient } from "@tanstack/react-query"
+import { CalendarDays, Loader2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Calendar } from "@/components/ui/calendar"
+import { FilterExpandRow, FilterSection } from "@/components/ui/filter-rows"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { FiltersDrawer } from "@/components/ui/filters-drawer"
+import { FiltersDrawer, useFiltersDrawerCloseForNavigation } from "@/components/ui/filters-drawer"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
@@ -29,14 +34,34 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
-import { useCrowdsecAlertScenarios, useCrowdsecAlerts, useTrimCrowdsecAlerts } from "@/lib/queries"
+import { useLocalDateKey } from "@/hooks/use-local-date-key"
+import {
+  resetAlertWindow,
+  useCrowdsecAlertProbe,
+  useCrowdsecAlertScenarios,
+  useCrowdsecAlerts,
+  useTrimCrowdsecAlerts,
+} from "@/lib/queries"
+import { localDateKey } from "@/lib/security-summary"
 import type { AlertView } from "@/lib/api"
-import { crowdsecErrorMessage } from "@/lib/crowdsec-errors"
+import { crowdsecErrorMessage, isClientError } from "@/lib/crowdsec-errors"
 import {
   ALERT_KIND_OPTIONS,
   activeAlertFilters,
   alertHistoryFooter,
   alertsEmptyMessage,
+  ALERT_PAGE_SIZE,
+  WHOLE_DAY_MAX_PAGES,
+  WHOLE_DAY_PAGE_SIZE,
+  WHOLE_DAY_ROW_CAP,
+  alertDayLabel,
+  alertWindowParams,
+  parseAlertDay,
+  rangeFromDay,
+  wholeDayFooter,
+  type AlertRange,
+  type AlertSinceKey,
+  type DayCutOff,
   groupConsecutiveAlerts,
   isRunOpen,
   onlyScenario,
@@ -74,9 +99,76 @@ const SINCE_OPTIONS = [
   { key: "24h", label: "Last 24h", shortLabel: "24h" },
   { key: "168h", label: "Last 7 days", shortLabel: "7d" },
   { key: "720h", label: "Last 30 days", shortLabel: "30d" },
+  { key: "today", label: "Today", shortLabel: "Today" },
 ] as const
 
-type SinceKey = (typeof SINCE_OPTIONS)[number]["key"]
+type RangeTabKey = (typeof SINCE_OPTIONS)[number]["key"]
+
+/** A local day's date at midnight, for the calendar. */
+function dayDate(key: string): Date {
+  const [year, month, day] = key.split("-").map(Number)
+  return new Date(year, month - 1, day)
+}
+
+const FIRST_DAY = new Date(2000, 0, 1)
+
+function DayCalendar({
+  selected,
+  todayKey,
+  onPick,
+}: {
+  selected: string | null
+  todayKey: string
+  onPick: (date: Date) => void
+}) {
+  const today = dayDate(todayKey)
+  const picked = selected === null ? undefined : dayDate(selected)
+  return (
+    <Calendar
+      mode="single"
+      required
+      selected={picked}
+      defaultMonth={picked ?? today}
+      startMonth={FIRST_DAY}
+      endMonth={today}
+      disabled={[{ before: FIRST_DAY }, { after: today }]}
+      onSelect={onPick}
+    />
+  )
+}
+
+/** The phone's day picker, a row in the Filters drawer. Picking closes the drawer before the URL changes. */
+function AlertDayRow({
+  selected,
+  todayKey,
+  onPick,
+}: {
+  selected: string | null
+  todayKey: string
+  onPick: (date: Date, closeDrawer?: () => void) => void
+}) {
+  const closeForNavigation = useFiltersDrawerCloseForNavigation()
+  const [open, setOpen] = useState(false)
+  return (
+    <FilterSection>
+      <FilterExpandRow
+        label="Day"
+        value={
+          selected === null ? "Any" : selected === todayKey ? "Today" : alertDayLabel(selected)
+        }
+        tone={selected === null || selected === todayKey ? undefined : "include"}
+        open={open}
+        onOpenChange={setOpen}
+      >
+        <DayCalendar
+          selected={selected}
+          todayKey={todayKey}
+          onPick={(date) => onPick(date, closeForNavigation ?? undefined)}
+        />
+      </FilterExpandRow>
+    </FilterSection>
+  )
+}
 
 const MACHINE_CREDENTIAL_CODE_CLASS =
   "rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground"
@@ -102,7 +194,17 @@ export function AlertHistoryUnavailable() {
 }
 
 export function AlertsTable() {
-  const [since, setSince] = useState<SinceKey>("24h")
+  const todayKey = useLocalDateKey()
+  const daySearch = useSearch({ from: "/security", select: (search) => search.day })
+  const navigate = useNavigate({ from: "/security" })
+  const queryClient = useQueryClient()
+  // The range picked last; a day in the URL shows over it.
+  const [baseRange, setBaseRange] = useState<AlertRange>({ kind: "since", since: "24h" })
+  const pickedDay = parseAlertDay(daySearch, todayKey)
+  const range = rangeFromDay(pickedDay, todayKey, baseRange)
+  const wholeDay = range.kind !== "since"
+  const windowParams = alertWindowParams(range, todayKey)
+  const [calendarOpen, setCalendarOpen] = useState(false)
   const [kind, setKind] = useState<AlertKindFilter>("all")
   const [ip, setIp] = useState<string | undefined>(undefined)
   const [ipText, setIpText] = useState("")
@@ -115,7 +217,13 @@ export function AlertsTable() {
   const [scenarioPickerOpened, setScenarioPickerOpened] = useState(false)
   const phone = usePhoneLayout()
   const kindParam = kind === "all" ? undefined : kind
-  const alertParams = { since, kind: kindParam, ip, scenarios: [...scenarios].sort() }
+  const alertParams = {
+    ...windowParams,
+    kind: kindParam,
+    ip,
+    scenarios: [...scenarios].sort(),
+    pageSize: wholeDay ? WHOLE_DAY_PAGE_SIZE : ALERT_PAGE_SIZE,
+  }
   const {
     data,
     isLoading,
@@ -124,18 +232,135 @@ export function AlertsTable() {
     isPlaceholderData,
     hasNextPage,
     fetchNextPage,
+    isFetching,
     isFetchingNextPage,
     isFetchNextPageError,
+    refetch,
   } = useCrowdsecAlerts(alertParams)
   const backToNewest = useTrimCrowdsecAlerts(alertParams)
-  const alerts = data?.pages.flatMap((page) => page.alerts)
+  // While another range or day loads, the previous one's rows stand in. They
+  // belong to a different window, so the table shows it loading instead.
+  const rangeKey = JSON.stringify(windowParams)
+  const [loadedRangeKey, setLoadedRangeKey] = useState(rangeKey)
+  if (data && !isPlaceholderData && loadedRangeKey !== rangeKey) setLoadedRangeKey(rangeKey)
+  const otherRange =
+    isPlaceholderData &&
+    loadedRangeKey !== rangeKey &&
+    (rangeKey.includes("fromTimestamp") || loadedRangeKey.includes("fromTimestamp"))
+  const rangeLoading = isLoading || otherRange
+  const allAlerts = otherRange ? undefined : data?.pages.flatMap((page) => page.alerts)
+  const alerts = wholeDay ? allAlerts?.slice(0, WHOLE_DAY_ROW_CAP) : allAlerts
+  const pageCount = otherRange ? 0 : (data?.pages.length ?? 0)
+  const rowCount = allAlerts?.length ?? 0
+  const lastCursor = otherRange ? null : (data?.pages.at(-1)?.nextCursor ?? null)
+  const atCap = rowCount >= WHOLE_DAY_ROW_CAP
+  // A day or Today loads its pages on its own, up to the row cap.
+  useEffect(() => {
+    if (!wholeDay || !hasNextPage || isFetching || isPlaceholderData || isError) return
+    if (atCap || pageCount >= WHOLE_DAY_MAX_PAGES) return
+    void fetchNextPage()
+  }, [
+    wholeDay,
+    hasNextPage,
+    isFetching,
+    isPlaceholderData,
+    isError,
+    atCap,
+    pageCount,
+    fetchNextPage,
+  ])
+  const probe = useCrowdsecAlertProbe(
+    alertParams,
+    lastCursor,
+    wholeDay && atCap && !isFetching && !isPlaceholderData,
+  )
+  let cutOff: DayCutOff = "no"
+  if (wholeDay && lastCursor !== null) {
+    if (atCap) {
+      if (probe.isError) cutOff = "maybe"
+      else if (!probe.data) cutOff = null
+      else if (probe.data.alerts.length > 0) cutOff = "yes"
+      else cutOff = probe.data.nextCursor ? "maybe" : "no"
+    } else cutOff = pageCount >= WHOLE_DAY_MAX_PAGES ? "maybe" : null
+  }
+  // At the cap the cut-off check is still out while cutOff is null.
+  const dayLoading =
+    wholeDay &&
+    !isError &&
+    lastCursor !== null &&
+    (atCap ? cutOff === null : pageCount < WHOLE_DAY_MAX_PAGES)
+  const dayFooter = wholeDay
+    ? wholeDayFooter({
+        mode: range.kind === "today" ? "today" : "day",
+        rowCount: alerts?.length ?? 0,
+        pageCount,
+        kind,
+        isError,
+        loading: dayLoading,
+        cutOff,
+      })
+    : null
+  const retryable = isError && !isClientError(error)
+  const retry = () => void (isFetchNextPageError ? fetchNextPage() : refetch())
   const footer = alertHistoryFooter({
     rowCount: alerts?.length ?? 0,
-    pageCount: data?.pages.length ?? 0,
+    pageCount,
     hasNextPage,
     isPlaceholderData,
     kind,
   })
+  const showLoadOlder = !wholeDay && footer.showLoadOlder
+  const showBackToNewest = !wholeDay && footer.showBackToNewest
+
+  const dropDay = () => {
+    if (daySearch === undefined) return
+    void navigate({
+      search: (previous) => ({ ...previous, day: undefined }),
+      replace: true,
+      resetScroll: false,
+    })
+  }
+  // A Today reached from today's date in the URL moves to the new day at midnight, like the tab does.
+  const lastTodayKey = useRef(todayKey)
+  useEffect(() => {
+    const previous = lastTodayKey.current
+    lastTodayKey.current = todayKey
+    if (previous === todayKey || daySearch !== previous) return
+    setBaseRange({ kind: "today" })
+    void navigate({
+      search: (current) => ({ ...current, day: undefined }),
+      replace: true,
+      resetScroll: false,
+    })
+  }, [todayKey, daySearch, navigate])
+  const shownDay = range.kind === "day" ? range.date : range.kind === "today" ? todayKey : null
+  // The chip goes away once the router drops the day, which it renders in a
+  // transition, so focus moves to the range that shows again only after that.
+  const focusRangeAfterClear = useRef(false)
+  useEffect(() => {
+    if (range.kind === "day" || !focusRangeAfterClear.current) return
+    focusRangeAfterClear.current = false
+    cardRef.current
+      ?.querySelector<HTMLElement>('[aria-label="Time range"] [aria-selected="true"]')
+      ?.focus()
+  }, [range.kind])
+  const pickDay = (date: Date, closeDrawer?: () => void) => {
+    setCalendarOpen(false)
+    const key = localDateKey(date)
+    if (key === shownDay) return
+    const window = alertWindowParams(
+      key === todayKey ? { kind: "today" } : { kind: "day", date: key },
+      todayKey,
+    )
+    if ("fromTimestamp" in window) void resetAlertWindow(queryClient, window)
+    closeDrawer?.()
+    void navigate({
+      search: (previous) => ({ ...previous, tab: "alerts", day: key }),
+      // On a phone the drawer's own history entry was released, so the pick takes its place.
+      replace: closeDrawer !== undefined,
+      resetScroll: false,
+    })
+  }
   const recordLink = useRecordLink()
   const selectedId = parseAlertRecord(recordLink.search)
   const selected = alerts?.find((alert) => alert.id === selectedId) ?? null
@@ -214,7 +439,7 @@ export function AlertsTable() {
   const steppable = alerts && !isPlaceholderData ? alerts.filter((alert) => alert.id !== null) : []
   const indexOf = (id: number | null) => steppable.findIndex((alert) => alert.id === id)
   const index = indexOf(selectedId)
-  const canLoadOlder = footer.showLoadOlder && !isFetchingNextPage
+  const canLoadOlder = showLoadOlder && !isFetchingNextPage
   const stepper: RecordStepper = {
     available: () => index !== -1,
     can: (step) =>
@@ -277,7 +502,7 @@ export function AlertsTable() {
     isPending: scenarioCountsPending,
     isError: scenarioCountsFailed,
   } = useCrowdsecAlertScenarios(
-    { since, kind: kindParam },
+    { ...windowParams, kind: kindParam },
     scenarioPickerOpened && scenarioPickerEnabled,
   )
   const countByScenario = useMemo(
@@ -318,6 +543,7 @@ export function AlertsTable() {
     [ip],
   )
   const activeFilters = activeAlertFilters({ kind, scenarios, ip })
+  const dayFilterCount = range.kind === "day" ? 1 : 0
   const clearFilterGroup = (group: AlertFilterGroup) => {
     if (group === "kind") changeKind("all")
     else if (group === "scenario") setScenarios([])
@@ -327,6 +553,7 @@ export function AlertsTable() {
     changeKind("all")
     setScenarios([])
     clearIp()
+    if (range.kind === "day") dropDay()
   }
 
   const scenarioFilter = (inDrawer: boolean) => (
@@ -353,20 +580,76 @@ export function AlertsTable() {
     />
   )
 
+  const tabValue: RangeTabKey | "" =
+    range.kind === "since" ? range.since : range.kind === "today" ? "today" : ""
   const sinceTabs = (
-    <Tabs value={since} onValueChange={(value) => setSince(value as SinceKey)}>
+    <Tabs
+      value={tabValue}
+      // Tabbing through the tabs must not leave a picked day.
+      activationMode="manual"
+      onValueChange={(value) => {
+        setBaseRange(
+          value === "today" ? { kind: "today" } : { kind: "since", since: value as AlertSinceKey },
+        )
+        dropDay()
+      }}
+    >
       <TabsList aria-label="Time range">
         {SINCE_OPTIONS.map((option) => (
           <TabsTrigger
             key={option.key}
             value={option.key}
             aria-label={phone ? option.label : undefined}
+            // The selected tab fires no change, so Today reached from today's date drops it here.
+            onClick={
+              option.key === "today" && range.kind === "today" && daySearch !== undefined
+                ? () => {
+                    setBaseRange({ kind: "today" })
+                    dropDay()
+                  }
+                : undefined
+            }
           >
             {phone ? option.shortLabel : option.label}
           </TabsTrigger>
         ))}
       </TabsList>
     </Tabs>
+  )
+  const dayChip = range.kind === "day" && (
+    <Button
+      variant="outline"
+      size="sm"
+      className="h-8 shrink-0 gap-1.5 border-primary/45 text-primary hover:text-primary pointer-coarse:h-11"
+      aria-label={`Clear day, ${alertDayLabel(range.date)}`}
+      onClick={() => {
+        focusRangeAfterClear.current = true
+        dropDay()
+      }}
+    >
+      {alertDayLabel(range.date)}
+      <X />
+    </Button>
+  )
+  const calendarButton = (
+    <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="outline"
+          size="icon"
+          className={cn(
+            "size-8 shrink-0",
+            range.kind === "day" && "border-primary/45 text-primary",
+          )}
+          aria-label="Pick a day"
+        >
+          <CalendarDays />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-auto p-0" align="end">
+        <DayCalendar selected={shownDay} todayKey={todayKey} onPick={(date) => pickDay(date)} />
+      </PopoverContent>
+    </Popover>
   )
 
   return (
@@ -381,16 +664,26 @@ export function AlertsTable() {
         <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
           Alert history
         </CardTitle>
-        {!phone && sinceTabs}
+        {!phone && (
+          <div className="flex items-center gap-2">
+            {dayChip}
+            {sinceTabs}
+            {calendarButton}
+          </div>
+        )}
       </CardHeader>
       {phone ? (
         <div className="flex flex-col gap-2 px-6 pb-2.5">
           <div className="flex items-center justify-between gap-2">
-            {sinceTabs}
+            {dayChip || sinceTabs}
             <div onClick={() => setScenarioPickerOpened(true)}>
-              <FiltersDrawer activeCount={activeFilters.length} onClear={clearFilters}>
+              <FiltersDrawer
+                activeCount={activeFilters.length + dayFilterCount}
+                onClear={clearFilters}
+              >
                 <AlertKindRadioGroup kind={kind} onChange={changeKind} />
                 {scenarioFilter(true)}
+                <AlertDayRow selected={shownDay} todayKey={todayKey} onPick={pickDay} />
                 {ipFilter(true)}
               </FiltersDrawer>
             </div>
@@ -441,7 +734,7 @@ export function AlertsTable() {
               </TableHeader>
             )}
             <TableBody>
-              {isLoading
+              {rangeLoading
                 ? Array.from({ length: 6 }).map((_, i) => (
                     <TableRow key={i}>
                       {narrow ? (
@@ -475,33 +768,79 @@ export function AlertsTable() {
                       ))}
                     </IpFilterTargetsProvider>
                   )}
-              {!isLoading && isError && !alerts && (
+              {!rangeLoading && isError && !alerts?.length && (
                 <TableRow>
                   <TableCell colSpan={narrow ? 1 : 8} className="h-24 text-center text-destructive">
                     {crowdsecErrorMessage(
                       error,
                       "Failed to load alerts; the CrowdSec LAPI may be unreachable.",
                     )}
+                    {wholeDay && retryable && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="ml-3"
+                        disabled={isFetching}
+                        onClick={retry}
+                      >
+                        Retry
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               )}
-              {!isLoading && !isError && alerts?.length === 0 && (
-                <TableRow>
-                  <TableCell
-                    colSpan={narrow ? 1 : 8}
-                    className="h-24 text-center text-muted-foreground"
-                  >
-                    {alertsEmptyMessage(kind)}
-                  </TableCell>
-                </TableRow>
-              )}
+              {!rangeLoading &&
+                !isError &&
+                alerts?.length === 0 &&
+                (!wholeDay || lastCursor === null) && (
+                  <TableRow>
+                    <TableCell
+                      colSpan={narrow ? 1 : 8}
+                      className="h-24 text-center text-muted-foreground"
+                    >
+                      {range.kind === "day" && activeFilters.length === 0
+                        ? "No alerts on this day."
+                        : alertsEmptyMessage(kind)}
+                    </TableCell>
+                  </TableRow>
+                )}
             </TableBody>
           </Table>
         </div>
-        {!isLoading && alerts && alerts.length > 0 && (
+        {dayFooter &&
+          !rangeLoading &&
+          ((alerts?.length ?? 0) > 0 ||
+            (!isError && (dayLoading || cutOff === "yes" || cutOff === "maybe"))) && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3 text-xs text-muted-foreground">
+              <span>{dayFooter.text}</span>
+              {dayFooter.showRefresh && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isFetching}
+                  onClick={() => void backToNewest()}
+                >
+                  Refresh
+                </Button>
+              )}
+              {isError && (alerts?.length ?? 0) > 0 && (
+                <>
+                  <span className="text-destructive">
+                    {crowdsecErrorMessage(error, "Failed to load the rest of the day.")}
+                  </span>
+                  {retryable && (
+                    <Button variant="outline" size="sm" disabled={isFetching} onClick={retry}>
+                      Retry
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        {!dayFooter && !rangeLoading && alerts && alerts.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3 text-xs text-muted-foreground">
             <span>{footer.text}</span>
-            {footer.showLoadOlder && (
+            {showLoadOlder && (
               <Button
                 variant="outline"
                 size="sm"
@@ -514,7 +853,7 @@ export function AlertsTable() {
                 Load older
               </Button>
             )}
-            {footer.showBackToNewest && (
+            {showBackToNewest && (
               <Button
                 variant="outline"
                 size="sm"

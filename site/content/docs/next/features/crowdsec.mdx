@@ -73,7 +73,7 @@ In `cscli machines list` and the CrowdSec console, the `geometrikks` machine can
 The Security page appears in the sidebar once `CROWDSEC_LAPI_URL` and `CROWDSEC_BOUNCER_API_KEY` are set. A [summary](#the-summary) of the active decisions, alerts per day and the top scenarios sits at the top, with a pill for the LAPI state. Below them the page shows one table at a time, in tabs:
 
 - **Decisions**, the active decisions. Local shows decisions from `crowdsec`, `cscli` and `geometrikks`. All origins adds the community blocklist (CAPI) and the lists you subscribe to, and Crowd (CAPI) shows only those. The community blocklist can hold tens of thousands of decisions, which is why Local is the default.
-- **Alerts**, the alert history, with machine credentials. Without them the tab says the history needs `CROWDSEC_MACHINE_ID` and `CROWDSEC_MACHINE_PASSWORD`.
+- **Alerts**, the [alert history](#alert-history), with machine credentials. Without them the tab says the history needs `CROWDSEC_MACHINE_ID` and `CROWDSEC_MACHINE_PASSWORD`.
 - **DROP**, the DROP networks in your traffic, once a network feed has downloaded. [Spamhaus DROP lists](./drop-lists.mdx#the-drop-networks-card) covers it.
 - **Reports**, the reports GeoMetrikks has sent to AbuseIPDB, when [AbuseIPDB reporting](./abuseipdb.mdx#the-reports-tab) is on.
 
@@ -81,19 +81,35 @@ The open tab is in the URL, such as `/security?tab=alerts`, so a reload or a sha
 
 With AbuseIPDB reporting on and CrowdSec not set up, Security stays in the navigation and shows only the Reports table, without the summary, the LAPI pill or a tab bar.
 
-Select an alert to open its context, events and decisions. An open alert stays in the page URL, so you can share the link and it opens even when the alert is past the loaded list. In the Banned map popup, a decision's scenario name opens its alert too. A blocklist decision has no alert of its own to open, because CrowdSec pulls those in bulk.
-
 ### The summary
 
 The summary has three parts:
 
 - **Active decisions** shows the total across every origin, blocklists included, then three lines. The first splits the decisions into bans, ranges, captchas and other types. A decision on a range counts as a range whatever its type. The second counts how many expire within 4 hours. The third says who made them. `crowdsec` and `appsec` count as detected by CrowdSec, `CAPI` and `lists` as blocklists, and every other origin, such as `geometrikks`, `cscli`, `console` and `cscli-import`, as set by hand.
-- **Alerts, last 7 days** needs machine credentials, like the Alerts tab. It shows one column per day in your browser's timezone, with today highlighted, and refreshes every 5 minutes. An alert counts on the day of its first event, the time the Alerts tab's time filter uses. The Alerts tab rows show when the LAPI stored each alert, so an alert that reached the LAPI late can show a row time on a different day than its column. Each refresh reads at most 2,000 alerts. With more, the total shows a plus, such as "2,000+", and some days count short, the oldest most.
-- **Top scenarios** lists the scenarios with the most active decisions, 4 on desktop and 3 on a phone. A decision made in GeoMetrikks shows a ban or captcha tag and the reason you gave instead of "manual-ban". Hover a row for the full scenario name.
+- **Alerts, last 7 days** needs machine credentials, like the Alerts tab. It shows one column per day in your browser's timezone, with today highlighted, and refreshes every 5 minutes. Each day's column is a button that opens that day on the Alerts tab, and today's column selects Today. An alert counts on the day of its first event, the same rule the Alerts tab uses. The Alerts tab rows show when the LAPI stored each alert, so an alert that reached the LAPI late can show a row time on a different day than its column. Each refresh reads at most 2,000 alerts. With more, the total shows a plus, such as "2,000+", and some days count short, the oldest most.
+- **Top scenarios** lists the scenarios with the most active decisions, 4 on desktop and 3 on a phone. A decision made in GeoMetrikks shows a ban or captcha tag and the reason you gave instead of "manual-ban". Hover a row for the full scenario name. Each scenario row is a button that opens the Decisions tab on "All origins", searched for that scenario. It works without machine credentials.
 
 A "LAPI connected" pill beside the page title, or on the decisions card on a phone, says whether ban and unban are on. While the LAPI is unreachable, the pill hides and a red banner says the page shows the last known data.
 
 Scripts get the same numbers from the `split` and `expiringSoon` fields of `GET /api/v1/crowdsec/stats` and from `GET /api/v1/crowdsec/alerts/daily?days=7&tz=Europe/Oslo`. The [API reference](../reference/api/index.mdx) has the details.
+
+### Alert history
+
+The Alerts tab needs CrowdSec machine credentials. Select an alert to open its context, events and decisions. An open alert stays in the page URL, so you can share the link and it opens even when the alert is past the loaded list. In the Banned map popup, a decision's scenario name opens its alert too. A blocklist decision has no alert of its own to open, because CrowdSec pulls those in bulk.
+
+The time range tabs are Last 24h, Last 7 days, Last 30 days and Today. Today covers your browser's local midnight to now.
+
+You can also filter to a single day. On desktop, a calendar button after the Today tab opens a calendar. On a phone, the Alerts Filters drawer has a Day row that opens it. Future days and days before 2000 are disabled. Picking today selects Today. Any other picked day shows as a chip with an × button to clear it and return to the range you had before. The day goes in the page URL (`?tab=alerts&day=YYYY-MM-DD`), so Back and shared links work. Days are your browser's local days, and an alert belongs to the day its first event happened, matching "Alerts, last 7 days". A day with no alerts says "No alerts on this day." How far back alerts exist depends on how long the CrowdSec LAPI keeps them.
+
+Today and a picked day load all of that day's alerts on their own without a Load older button, up to 1,000 alerts. The line under the table reports what loaded.
+
+- "Showing N alerts." when the day finished loading.
+- "Showing the newest 1,000 alerts of the day. Filter by scenario or IP to see the rest." when the day has more alerts.
+- "More of this day may be missing; filter by scenario or IP." when GeoMetrikks can't tell whether more alerts remain.
+
+Today stops refreshing on its own once it holds more than one page of alerts and shows a Refresh button.
+
+Scripts can pass `fromTimestamp` and `toTimestamp` to `GET /api/v1/crowdsec/alerts` and `GET /api/v1/crowdsec/alerts/scenarios`. Both take ISO 8601 timestamps, and a value without a timezone counts as UTC. They keep alerts whose first event falls in `[fromTimestamp, toTimestamp)`. Neither parameter can combine with `since`, and `toTimestamp` requires an earlier `fromTimestamp`, or the server answers 400.
 
 ### Bot detection
 
