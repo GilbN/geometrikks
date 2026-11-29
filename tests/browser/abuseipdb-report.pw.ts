@@ -974,6 +974,41 @@ test.describe("desktop", () => {
     expect(noKey.checks).toBe(0)
   })
 
+  test("the inspector's AbuseIPDB button opens the report for its IP", async ({ page }) => {
+    await setup(page)
+    await page.goto(`/access-logs?inspect=${IP}`)
+    const sheet = openSheet(page)
+    const button = sheet.getByRole("button", { name: "Report to AbuseIPDB" })
+    const footerButtons = sheet.locator("footer").getByRole("button")
+    await expect(footerButtons.last()).toHaveAccessibleName("Report to AbuseIPDB")
+    await expect(footerButtons.nth((await footerButtons.count()) - 2)).toHaveAccessibleName(
+      "Abuse report",
+    )
+    await button.click()
+    const dialog = reportDialog(page)
+    await expect(dialog.getByLabel("Comment")).not.toHaveValue("")
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    await expect(sheet).toBeVisible()
+    await expect(button).toBeFocused()
+  })
+
+  test("the inspector shows no AbuseIPDB button for a private address", async ({ page }) => {
+    await setup(page)
+    await page.goto("/access-logs?inspect=10.0.0.5")
+    const sheet = openSheet(page)
+    await expect(sheet.getByRole("button", { name: "Abuse report" })).toBeVisible()
+    await expect(sheet.getByRole("button", { name: "Report to AbuseIPDB" })).toHaveCount(0)
+  })
+
+  test("the inspector shows no AbuseIPDB button without reporting", async ({ page }) => {
+    await setup(page, { status: { ...defaultFixture().status, reportingEnabled: false } })
+    await page.goto(`/access-logs?inspect=${IP}`)
+    const sheet = openSheet(page)
+    await expect(sheet.getByRole("button", { name: "Abuse report" })).toBeVisible()
+    await expect(sheet.getByRole("button", { name: "Report to AbuseIPDB" })).toHaveCount(0)
+  })
+
   test("inspector shows the AbuseIPDB link without a key", async ({ page }) => {
     await setup(page, {
       status: {
