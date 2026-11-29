@@ -529,6 +529,27 @@ test("Geo Logs from the palette filters by the typed ranges", async ({ page }) =
   expect(decodeURIComponent(page.url())).toContain('"203.0.112.0/21"')
 })
 
+test("Debug Logs from the palette filters the page it is already on", async ({ page }) => {
+  await mockIpSearch(page)
+  const asked: string[][] = []
+  await page.route(
+    (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-log-debug",
+    (route) => {
+      asked.push(new URL(route.request().url()).searchParams.getAll("ipAddressIn"))
+      return route.fulfill({ json: { items: [], total: 0, limit: 50, offset: 0 } })
+    },
+  )
+  await page.goto("/debug-logs")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Debug Logs")
+  await page.keyboard.press("Control+k")
+  await page.keyboard.type("198.51.100.14")
+  await filterRows(page)
+    .filter({ hasText: /^Debug Logs/ })
+    .click()
+  await expect(page).toHaveURL(/\/debug-logs\?ip=198\.51\.100\.14/)
+  await expect.poll(() => asked.at(-1)).toEqual(["198.51.100.14"])
+})
+
 test("Security alerts from the palette fills the alert IP filter", async ({ page }) => {
   await mockIpSearch(page)
   await mockSecurity(page)

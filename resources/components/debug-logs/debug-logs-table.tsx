@@ -429,6 +429,12 @@ export function DebugLogsTable() {
   })
   const [searchInput, setSearchInput] = useState("")
   const [ipInput, setIpInput] = useState(initial.ip ?? "")
+  // A link to this page while it is open, such as the palette's Debug Logs row, changes only the URL.
+  const [linkedIp, setLinkedIp] = useState(initial.ip)
+  if (initial.ip !== linkedIp) {
+    setLinkedIp(initial.ip)
+    if (initial.ip !== undefined) setIpInput(initial.ip)
+  }
   const [cities, setCities] = useState<string[]>([])
   const [countries, setCountries] = useState<string[]>([])
   const filterTargetsFor = useCallback(

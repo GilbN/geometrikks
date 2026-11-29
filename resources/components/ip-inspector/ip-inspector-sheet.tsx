@@ -521,7 +521,7 @@ function IpInspectorFooter({ ip }: { ip: string }) {
       <AbuseReportButton
         subject={{ kind: "ip", ip, asn: profile?.asn, organization: profile?.asnOrganization }}
       />
-      {reporting && isPublicIp(ip) && <AbuseIpdbReportButton ip={ip} />}
+      {reporting && isPublicIp(ip) && <AbuseIpdbReportButton key={ip} ip={ip} />}
     </footer>
   )
 }

@@ -878,7 +878,9 @@ export function AbuseIpdbReportDialog({
     returnFocusTo.current.focus({ preventScroll: true })
   }
   const form = (
+    // Keyed, so a report for another IP starts clean rather than keep this one's edits.
     <ReportForm
+      key={ip}
       ip={ip}
       open={open}
       session={session}
