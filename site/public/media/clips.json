@@ -4,7 +4,7 @@
     "map-desktop": {
       "width": 1280,
       "height": 692,
-      "duration": 29.0,
+      "duration": 28.87,
       "alt": "The live map with requests arriving at the servers, then the globe and the Satellite view.",
       "chapters": [],
       "files": {
@@ -16,40 +16,40 @@
     "tour-desktop": {
       "width": 1280,
       "height": 692,
-      "duration": 75.87,
+      "duration": 75.1,
       "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Geo logs, Security and Status.",
       "chapters": [
         {
           "label": "Overview",
-          "start": 0.002
+          "start": 0.003
         },
         {
           "label": "Map",
-          "start": 5.03
+          "start": 4.976
         },
         {
           "label": "Analytics",
-          "start": 18.022
+          "start": 17.884
         },
         {
           "label": "Access logs",
-          "start": 32.133
+          "start": 31.7
         },
         {
           "label": "Search",
-          "start": 46.453
+          "start": 46.385
         },
         {
           "label": "Geo logs",
-          "start": 55.89
+          "start": 55.439
         },
         {
           "label": "Security",
-          "start": 60.422
+          "start": 59.782
         },
         {
           "label": "Status",
-          "start": 69.632
+          "start": 68.957
         }
       ],
       "files": {
@@ -61,36 +61,36 @@
     "tour-phone": {
       "width": 590,
       "height": 1280,
-      "duration": 38.4,
-      "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Geo logs, Security and Status.",
+      "duration": 38.07,
+      "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Security and Status on a phone.",
       "chapters": [
         {
           "label": "Overview",
-          "start": 0.003
+          "start": 0.001
         },
         {
           "label": "Map",
-          "start": 3.798
+          "start": 3.81
         },
         {
           "label": "Analytics",
-          "start": 10.233
+          "start": 10.199
         },
         {
           "label": "Access logs",
-          "start": 16.623
+          "start": 16.409
         },
         {
           "label": "Search",
-          "start": 22.107
+          "start": 21.862
         },
         {
           "label": "Security",
-          "start": 28.096
+          "start": 27.81
         },
         {
           "label": "Status",
-          "start": 33.17
+          "start": 32.877
         }
       ],
       "files": {
@@ -102,7 +102,7 @@
     "attack-desktop": {
       "width": 1280,
       "height": 692,
-      "duration": 78.23,
+      "duration": 77.87,
       "alt": "A scanner shows up on the live map, is looked up in the IP inspector, banned through CrowdSec, reported to AbuseIPDB, and ends on the Banned IPs map.",
       "chapters": [
         {
@@ -111,31 +111,31 @@
         },
         {
           "label": "A scanner",
-          "start": 5.355
+          "start": 5.372
         },
         {
           "label": "IP inspector",
-          "start": 9.673
+          "start": 9.642
         },
         {
           "label": "Ban",
-          "start": 17.21
+          "start": 17.147
         },
         {
           "label": "Its requests",
-          "start": 27.855
+          "start": 27.563
         },
         {
           "label": "Report",
-          "start": 35.418
+          "start": 35.256
         },
         {
           "label": "Security",
-          "start": 45.174
+          "start": 45.187
         },
         {
           "label": "Banned map",
-          "start": 58.302
+          "start": 58.245
         }
       ],
       "files": {
@@ -147,32 +147,32 @@
     "attack-phone": {
       "width": 590,
       "height": 1280,
-      "duration": 39.87,
-      "alt": "A scanner shows up on the live map, is looked up in the IP inspector, banned through CrowdSec, reported to AbuseIPDB, and ends on the Banned IPs map.",
+      "duration": 39.93,
+      "alt": "A scanner shows up in the live tail on a phone, is looked up in the IP inspector, banned through CrowdSec, and found on the map with its ban.",
       "chapters": [
         {
           "label": "Live map",
-          "start": 0.003
+          "start": 0.002
         },
         {
           "label": "A scanner",
-          "start": 5.004
+          "start": 5.002
         },
         {
           "label": "IP inspector",
-          "start": 10.777
+          "start": 10.703
         },
         {
           "label": "Ban",
-          "start": 18.112
+          "start": 17.977
         },
         {
           "label": "Security",
-          "start": 27.825
+          "start": 27.788
         },
         {
           "label": "Banned map",
-          "start": 32.684
+          "start": 32.768
         }
       ],
       "files": {
