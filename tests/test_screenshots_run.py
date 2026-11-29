@@ -14,11 +14,13 @@ from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar, Literal, Self, cast
 
 import pytest
 
 from tests.screenshots import run, teardown
+from tests.screenshots.clip_encode import EncodedClip
 from tests.screenshots.environment import RunConfig, preflight_problems
 from tests.screenshots.teardown import RESERVED_DATABASE, Ledger, Resource
 
@@ -195,6 +197,7 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Isolated:
     monkeypatch.setattr(run, "RUN_ROOT", root)
     monkeypatch.setattr(run, "LEDGER_PATH", root / "ledger.json")
     monkeypatch.setattr(run, "DATA_SCREENSHOTS", tmp_path / "screenshots")
+    monkeypatch.setattr(run, "SITE_MEDIA", tmp_path / "media")
     monkeypatch.setattr(run, "SystemActions", lambda **_: actions)
     monkeypatch.setattr(run, "sweep_marked", lambda marker: ([], False))
     return Isolated(root, root / "ledger.json", tmp_path / "screenshots", actions)
@@ -229,9 +232,11 @@ class NeverStarted:
 
 
 def failing_second_recovery(calls: list[Path]) -> Callable[[Path], list[str]]:
+    """Recovery that works before the run and fails after it; each recovery covers the stills and the media."""
+
     def recover(target: Path) -> list[str]:
         calls.append(target)
-        if len(calls) == 2:
+        if len(calls) == 3:
             raise OSError("rename failed")
         return []
 
@@ -530,7 +535,10 @@ def test_app_start_check_refuses_non_documentation_drop_entries(monkeypatch: pyt
     async def intact(conn: object) -> bool:
         return True
 
-    async def listed(conn: object) -> list[str]:
+    allowances: list[Sequence[str]] = []
+
+    async def listed(conn: object, *, allowed: Sequence[str]) -> list[str]:
+        allowances.append(allowed)
         return ["192.0.2.77/32"]
 
     monkeypatch.setattr(run.asyncpg, "connect", connect)
@@ -538,8 +546,10 @@ def test_app_start_check_refuses_non_documentation_drop_entries(monkeypatch: pyt
     monkeypatch.setattr(run, "documentation_only_drop_lists", listed)
     full = object.__new__(run.FullRun)
     full.url = "postgresql+asyncpg://geouser:geopass@localhost:5432/geometrikks_screenshots"
+    full.fixture = cast(Any, SimpleNamespace(attackers=("185.220.101.7", "185.220.101.8")))
     with pytest.raises(run.RunFailed, match=r"^DROP lists hold non-documentation entries: 192\.0\.2\.77/32$"):
         full.check_drop_lists()
+    assert allowances == [["185.220.101.7/32", "185.220.101.8/32"]]
 
 
 class HeldRun(run.FullRun):
@@ -619,9 +629,10 @@ def test_preflight_refuses_when_chromium_does_not_start(tmp_path: Path, capsys: 
     assert any("npx playwright install chromium" in problem for problem in preflight_problems(facts))
 
 
-def test_preflight_takes_a_chromium_that_starts(tmp_path: Path) -> None:
+def test_preflight_takes_a_chromium_that_starts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     node_args = tmp_path / "node-args"
     runner = stub_node(tmp_path, f"printf '%s\\0' \"$@\" > {shlex.quote(str(node_args))}")
+    monkeypatch.setattr(run, "_gpu_renderer", lambda runner: None)
     facts = run.gather_facts(run_args(own_db=True), runner, ledger_exists=False)
     assert facts.browser_starts is True
     assert node_args.read_text().split("\0")[:-1] == ["--input-type=module", "-e", run.BROWSER_PROBE]
@@ -1043,7 +1054,10 @@ def test_the_screenshot_vite_config_refuses_to_load_without_its_env_dir(tmp_path
 class OrderedRun(HeldRun):
     def __init__(self, *, hold: bool, check_fails: bool = False) -> None:
         super().__init__(ValueError())
-        self.args = run_args(hold=hold)
+        self.args = run_args(hold=hold, only=["map"])
+        self.shots = run._shot_list(["map"])
+        self.takes = []
+        self.clip_failure = None
         self.steps: list[str] = []
         self.check_fails = check_fails
 
@@ -1112,3 +1126,222 @@ def test_stop_app_fails_the_run_when_the_app_exits_abnormally(
     monkeypatch.setattr(run, "stop_child_gracefully", lambda child, **_: -9)
     with pytest.raises(run.RunFailed, match="exited with status -9"):
         crashed.stop_app()
+
+
+def test_only_takes_scene_and_clip_ids_and_splits_them() -> None:
+    inputs = run.ShotInputs(carto_key="k", pg_admin_url=ADMIN_URL, esri_key="e")
+    args = run.parse_args(["--only", "map,tour-clip"], inputs)
+    assert [shot.name for shot in run._shot_list(args.only)][:1] == ["map-desktop-dark"]
+    assert [take.name for take in run._take_list(args.only)] == ["tour-clip-desktop", "tour-clip-phone"]
+
+
+def test_only_clips_takes_no_shots_and_only_scenes_takes_no_clips() -> None:
+    assert run._shot_list(["tour-clip"]) == []
+    assert run._take_list(["map"]) == []
+    assert len(run._take_list(None)) == 4
+
+
+def test_only_refuses_an_id_that_is_neither_scene_nor_clip(capsys: pytest.CaptureFixture[str]) -> None:
+    inputs = run.ShotInputs(carto_key="k", pg_admin_url=ADMIN_URL, esri_key="e")
+    with pytest.raises(SystemExit):
+        run.parse_args(["--only", "nope"], inputs)
+    assert "nope" in capsys.readouterr().err
+
+
+def _process(proc: Path, pid: int, *argv: str) -> None:
+    folder = proc / str(pid)
+    folder.mkdir(parents=True)
+    (folder / "cmdline").write_bytes(b"\0".join(arg.encode() for arg in argv) + b"\0")
+
+
+def test_games_running_finds_gamescope_and_proton_but_not_steam(tmp_path: Path) -> None:
+    _process(tmp_path, 10, "/home/u/.steam/steam.sh", "-nominidumps")
+    _process(tmp_path, 11, "/usr/bin/gamescope", "-W", "1920")
+    _process(tmp_path, 12, "python3", "/home/u/.steam/steamapps/common/Proton 9.0/proton", "waitforexitandrun")
+    _process(tmp_path, 13, "bash", "-c", "echo proton")
+    assert run._games_running(tmp_path) == ("gamescope", "proton")
+
+
+def test_esri_key_is_needed_by_the_satellite_scene_and_the_map_and_tour_clips() -> None:
+    assert run._esri_needed(None)
+    assert run._esri_needed(["tour-clip"]) and run._esri_needed(["satellite"])
+    assert not run._esri_needed(["attack-clip", "map"])
+
+
+def test_gather_facts_probes_the_gpu_on_every_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run, "_database_exists", database_check(False))
+    monkeypatch.setattr(run, "_gpu_renderer", lambda runner: "NVIDIA")
+    monkeypatch.setattr(run, "_games_running", lambda proc_root=Path("/proc"): ())
+    stills = run.gather_facts(run_args(only=["map"]), no_docker(tmp_path), ledger_exists=False)
+    assert (stills.clips_planned, stills.gpu_renderer) == (False, "NVIDIA")
+    clips = run.gather_facts(run_args(only=["tour-clip"]), no_docker(tmp_path), ledger_exists=False)
+    assert (clips.clips_planned, clips.gpu_renderer) == (True, "NVIDIA")
+
+
+def test_the_stills_take_the_gpu_only_on_hardware_with_no_game_running() -> None:
+    nvidia = "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2080 Ti/PCIe/SSE2, OpenGL ES 3.2)"
+    assert run.stills_on_gpu(nvidia, ())
+    assert not run.stills_on_gpu(nvidia, ("gamescope",))
+    assert not run.stills_on_gpu("SwiftShader Device", ())
+    assert not run.stills_on_gpu(None, ())
+
+
+def test_playwright_env_asks_for_the_gpu_only_when_told() -> None:
+    on = run._playwright_env({"PATH": "/bin"}, plan=Path("/p.json"), output=Path("/o"), gpu=True)
+    off = run._playwright_env({"PATH": "/bin"}, plan=Path("/p.json"), output=Path("/o"), gpu=False)
+    assert on["SHOTS_GPU"] == "1" and "SHOTS_GPU" not in off
+
+
+class PublishingRun(run.FullRun):
+    """Every step a recorder, so the order and the outcome of publishing can be checked."""
+
+    def __init__(self, *, only: list[str] | None, clip_failure: Exception | None) -> None:
+        self.args = run_args(only=only)
+        self.shots = run._shot_list(only)
+        self.takes = run._take_list(only)
+        self.clip_failure: Exception | None = None
+        self.planned_failure = clip_failure
+        self.steps: list[str] = []
+
+    def capture(self) -> None:
+        self.steps.append("capture")
+        self.clip_failure = self.planned_failure
+
+    def stop_app(self) -> None:
+        self.steps.append("stop app")
+
+    def check_abuseipdb(self) -> None:
+        self.steps.append("check abuseipdb")
+
+    def encode(self) -> dict[str, tuple[int, int]]:
+        self.steps.append("encode stills")
+        return {}
+
+    def publish(self, sizes: dict[str, tuple[int, int]]) -> None:
+        self.steps.append("publish stills")
+
+    def encode_clips(self) -> list[EncodedClip]:
+        self.steps.append("encode clips")
+        return []
+
+    def publish_media(self, encoded: Sequence[EncodedClip]) -> None:
+        self.steps.append("publish media")
+
+
+def test_a_failed_clip_pass_still_publishes_the_stills_and_leaves_the_media() -> None:
+    publishing = PublishingRun(only=None, clip_failure=run.RunFailed("Playwright pass 3 exited 1"))
+    with pytest.raises(run.RunFailed, match=r"site/public/media/ is unchanged.*pass 3 exited 1"):
+        publishing.capture_and_publish()
+    assert publishing.steps == ["capture", "stop app", "check abuseipdb", "encode stills", "publish stills"]
+
+
+def test_a_full_run_publishes_the_stills_before_the_clips() -> None:
+    publishing = PublishingRun(only=None, clip_failure=None)
+    publishing.capture_and_publish()
+    assert publishing.steps[-4:] == ["encode stills", "publish stills", "encode clips", "publish media"]
+
+
+def test_a_clips_only_retake_never_touches_the_stills() -> None:
+    publishing = PublishingRun(only=["tour-clip"], clip_failure=None)
+    publishing.capture_and_publish()
+    assert "publish stills" not in publishing.steps and publishing.steps[-1] == "publish media"
+
+
+def test_a_stills_only_retake_never_touches_the_media() -> None:
+    publishing = PublishingRun(only=["map"], clip_failure=None)
+    publishing.capture_and_publish()
+    assert publishing.steps[-1] == "publish stills" and "publish media" not in publishing.steps
+
+
+def test_publish_recovery_covers_the_media_folder_too(isolated: Isolated, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[Path] = []
+    monkeypatch.setattr(run, "recover_publish", lambda target: seen.append(target) or [])
+    assert run._recover("test")
+    assert seen == [isolated.screenshots, isolated.root.parent / "media"]
+
+
+def test_attacker_places_read_like_the_live_feed() -> None:
+    stats = {
+        "20.98.180.159": run.IpStats("20.98.180.159", 81, 81, 4, "US", "Des Moines", 8075, "Microsoft", 7, 41.6, -93.6),
+        "35.80.129.11": run.IpStats("35.80.129.11", 60, 60, 3, "US", "Boardman", 16509, "Amazon", 8, 45.8, -119.7),
+    }
+    fixture = cast(Any, SimpleNamespace(attackers=("20.98.180.159", "35.80.129.11")))
+    assert run.attacker_places(fixture, stats) == {"20.98.180.159": "Des Moines, US", "35.80.129.11": "Boardman, US"}
+
+
+class ClipPassRun(run.FullRun):
+    def __init__(self, tmp_path: Path) -> None:
+        self.run_dir = tmp_path
+        self.logs = tmp_path / "logs"
+        self.logs.mkdir()
+        self.takes = run._take_list(["tour-clip"])
+        self.clip_failure = None
+
+    def playwright_pass(self, name: str, grep: str, tags: str) -> None:
+        (self.logs / "pass3.log").write_text("1) tour-clip-desktop\nError: no box for the Globe switch\n  1 failed\n")
+        raise run.RunFailed("Playwright pass 3 exited 1", log=self.logs / "pass3.log")
+
+
+def test_a_failed_clip_pass_prints_the_end_of_its_log(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    clips = ClipPassRun(tmp_path)
+    clips.clip_pass()
+    out = capsys.readouterr().out
+    assert "clips failed, the stills go on: Playwright pass 3 exited 1" in out
+    assert "no box for the Globe switch" in out
+    assert clips.clip_failure is not None
+    assert "tour-clip-desktop" in str(clips.clip_failure)
+    assert getattr(clips.clip_failure, "log", None) == tmp_path / "logs" / "pass3.log"
+
+
+def _write_json(path: Path, value: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value))
+
+
+def test_a_clips_only_retake_needs_no_stills_manifest(isolated: Isolated) -> None:
+    _write_json(isolated.root.parent / "media" / "clips.json", {"version": 1, "clips": {}})
+    assert run._retake_problem(["tour-clip"]) is None
+
+
+def test_a_partial_clip_retake_needs_a_readable_clips_json(isolated: Isolated) -> None:
+    _write_json(isolated.screenshots / "manifest.json", {"version": 1, "scenes": {}})
+    problem = run._retake_problem(["tour-clip"])
+    assert problem is not None and "clips.json" in problem
+    (isolated.root.parent / "media").mkdir(parents=True, exist_ok=True)
+    (isolated.root.parent / "media" / "clips.json").write_text("{not json")
+    problem = run._retake_problem(["map", "tour-clip"])
+    assert problem is not None and "clips.json" in problem
+
+
+def test_retaking_every_clip_needs_no_clips_json(isolated: Isolated) -> None:
+    assert run._retake_problem(["tour-clip", "attack-clip"]) is None
+
+
+def test_a_scene_retake_still_needs_the_stills_manifest(isolated: Isolated) -> None:
+    problem = run._retake_problem(["map"])
+    assert problem is not None and "manifest.json" in problem
+
+
+def test_only_the_attack_clip_needs_two_attackers() -> None:
+    fixture = cast(Any, SimpleNamespace(attackers=()))
+    assert run.attacker_problem(run._take_list(["map", "tour-clip"]), fixture) is None
+    problem = run.attacker_problem(run._take_list(["attack-clip"]), fixture)
+    assert problem is not None and "attack" in problem and "raise --rows" in problem
+
+
+def test_a_full_clip_publish_replaces_an_unreadable_clips_json(isolated: Isolated, tmp_path: Path) -> None:
+    media = isolated.root.parent / "media"
+    media.mkdir(parents=True, exist_ok=True)
+    (media / "clips.json").write_text("{not json")
+    publishing = object.__new__(run.FullRun)
+    publishing.args = run_args(only=None)
+    publishing.run_dir = tmp_path / "run"
+    (publishing.run_dir / "media").mkdir(parents=True)
+    encoded = []
+    for take in run._take_list(None):
+        files = (f"{take.media_stem}.mp4", f"{take.media_stem}.webm", f"{take.media_stem}-poster.jpg")
+        for name in files:
+            (publishing.run_dir / "media" / name).write_bytes(b"x")
+        encoded.append(EncodedClip(take.media_stem, 1280, 692, 30.0, (), files))
+    publishing.publish_media(encoded)
+    assert set(json.loads((media / "clips.json").read_text())["clips"]) == {take.media_stem for take in run._take_list(None)}

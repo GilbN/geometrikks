@@ -13,20 +13,6 @@
 .security :global(.sub) {
   margin-bottom: 36px;
 }
-.map {
-  border-radius: 12px;
-  border: 1px solid var(--line-strong);
-  overflow: hidden;
-  background: var(--bg-deep);
-  box-shadow:
-    0 30px 80px oklch(0 0 0 / 45%),
-    0 0 0 1px oklch(0 0 0 / 30%);
-}
-.map img {
-  display: block;
-  width: 100%;
-  height: auto;
-}
 .detail {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);

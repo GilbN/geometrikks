@@ -6,6 +6,7 @@ import os
 import random
 import signal
 import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -142,3 +143,57 @@ def test_line_at_refuses_a_naive_timestamp() -> None:
     generator = TrafficGenerator.__new__(TrafficGenerator)
     with pytest.raises(ValueError, match="aware"):
         generator.line_at(cast(Visitor, None), datetime(2026, 11, 11, 12, 0))
+
+
+def _scanner_ip(feeder: LiveFeeder) -> str:
+    return next(visitor.ip for visitor in feeder.generator.public if visitor.kind == "scanner")
+
+
+def _lines_with(tmp_path: Path, servers: tuple[str, ...], text: str) -> list[str]:
+    paths = [path for *_, path in live_log_targets(servers, tmp_path) if path.exists()]
+    return [line for path in paths for line in path.read_text().splitlines() if text in line]
+
+
+def test_burst_writes_lines_from_that_visitor_only(tmp_path: Path) -> None:
+    config = SeedConfig(rows=4000, seed=7, servers=("edge", "homelab"))
+    feeder = LiveFeeder(config, FakeGeoSource(), tmp_path, rate=4, rng=random.Random(1))
+    ip = _scanner_ip(feeder)
+    lines = feeder.burst(ip, 12, NOW)
+    assert len(lines) == 12 and all(ip in line for line in lines)
+    written = [line for *_, path in live_log_targets(config.servers, tmp_path) for line in path.read_text().splitlines()]
+    assert sorted(written) == sorted(lines)
+
+
+def test_burst_refuses_an_address_that_is_not_a_seed_visitor(tmp_path: Path) -> None:
+    config = SeedConfig(rows=4000, seed=7, servers=("edge", "homelab"))
+    feeder = LiveFeeder(config, FakeGeoSource(), tmp_path, rate=4, rng=random.Random(1))
+    with pytest.raises(ValueError, match=r"203\.0\.113\.250"):
+        feeder.burst("203.0.113.250", 3, NOW)
+
+
+def test_burst_files_are_consumed_and_an_unknown_ip_is_dropped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = SeedConfig(rows=4000, seed=7, servers=("edge", "homelab"))
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    bursts = tmp_path / "bursts"
+    bursts.mkdir()
+    feeder = LiveFeeder(config, FakeGeoSource(), logs, rate=0.01, rng=random.Random(1))
+    ip = _scanner_ip(feeder)
+    (bursts / f"{ip}.json").write_text('{"count": 5, "rate": 50}')
+    (bursts / "203.0.113.250.json").write_text('{"count": 5, "rate": 50}')
+    stop = threading.Event()
+    worker = threading.Thread(target=feeder.serve_bursts, args=(bursts, stop))
+    worker.start()
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and len(_lines_with(logs, config.servers, ip)) < 5:
+            time.sleep(0.05)
+    finally:
+        stop.set()
+        worker.join(timeout=5)
+    assert not worker.is_alive()
+    assert list(bursts.iterdir()) == []
+    assert len(_lines_with(logs, config.servers, ip)) == 5
+    assert "203.0.113.250" in capsys.readouterr().err

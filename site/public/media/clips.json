@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "clips": {
+    "tour-desktop": {
+      "width": 1280,
+      "height": 692,
+      "duration": 75.7,
+      "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Geo logs, Security and Status.",
+      "chapters": [
+        {
+          "label": "Overview",
+          "start": 0.003
+        },
+        {
+          "label": "Map",
+          "start": 5.01
+        },
+        {
+          "label": "Analytics",
+          "start": 18.218
+        },
+        {
+          "label": "Access logs",
+          "start": 32.223
+        },
+        {
+          "label": "Search",
+          "start": 46.426
+        },
+        {
+          "label": "Geo logs",
+          "start": 55.637
+        },
+        {
+          "label": "Security",
+          "start": 60.238
+        },
+        {
+          "label": "Status",
+          "start": 69.487
+        }
+      ],
+      "files": {
+        "mp4": "tour-desktop.mp4",
+        "webm": "tour-desktop.webm",
+        "poster": "tour-desktop-poster.jpg"
+      }
+    },
+    "tour-phone": {
+      "width": 590,
+      "height": 1280,
+      "duration": 38.13,
+      "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Security and Status on a phone.",
+      "chapters": [
+        {
+          "label": "Overview",
+          "start": 0.002
+        },
+        {
+          "label": "Map",
+          "start": 3.781
+        },
+        {
+          "label": "Analytics",
+          "start": 10.105
+        },
+        {
+          "label": "Access logs",
+          "start": 16.311
+        },
+        {
+          "label": "Search",
+          "start": 21.772
+        },
+        {
+          "label": "Security",
+          "start": 27.774
+        },
+        {
+          "label": "Status",
+          "start": 32.9
+        }
+      ],
+      "files": {
+        "mp4": "tour-phone.mp4",
+        "webm": "tour-phone.webm",
+        "poster": "tour-phone-poster.jpg"
+      }
+    },
+    "attack-desktop": {
+      "width": 1280,
+      "height": 692,
+      "duration": 76.07,
+      "alt": "A scanner shows up on the live map, is looked up in the IP inspector, banned through CrowdSec, reported to AbuseIPDB, and ends on the Banned IPs map.",
+      "chapters": [
+        {
+          "label": "Live map",
+          "start": 0.003
+        },
+        {
+          "label": "A scanner",
+          "start": 5.327
+        },
+        {
+          "label": "IP inspector",
+          "start": 9.598
+        },
+        {
+          "label": "Ban",
+          "start": 17.053
+        },
+        {
+          "label": "Its requests",
+          "start": 27.184
+        },
+        {
+          "label": "Report",
+          "start": 34.715
+        },
+        {
+          "label": "Security",
+          "start": 44.715
+        },
+        {
+          "label": "Banned map",
+          "start": 57.506
+        }
+      ],
+      "files": {
+        "mp4": "attack-desktop.mp4",
+        "webm": "attack-desktop.webm",
+        "poster": "attack-desktop-poster.jpg"
+      }
+    },
+    "attack-phone": {
+      "width": 590,
+      "height": 1280,
+      "duration": 39.27,
+      "alt": "A scanner shows up in the live tail on a phone, is looked up in the IP inspector, banned through CrowdSec, and found on the map with its ban.",
+      "chapters": [
+        {
+          "label": "Live map",
+          "start": 0.002
+        },
+        {
+          "label": "A scanner",
+          "start": 5.002
+        },
+        {
+          "label": "IP inspector",
+          "start": 10.039
+        },
+        {
+          "label": "Ban",
+          "start": 17.289
+        },
+        {
+          "label": "Security",
+          "start": 27.11
+        },
+        {
+          "label": "Banned map",
+          "start": 31.991
+        }
+      ],
+      "files": {
+        "mp4": "attack-phone.mp4",
+        "webm": "attack-phone.webm",
+        "poster": "attack-phone-poster.jpg"
+      }
+    }
+  }
+}

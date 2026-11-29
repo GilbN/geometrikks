@@ -6,16 +6,20 @@ from pathlib import Path
 import pytest
 
 from tests.screenshots.plan import (
+    CLIPS,
     SCENES,
     VIEWPORTS,
     MissingParamError,
+    Take,
     UnknownSceneError,
     ViewportSpec,
     build_shots,
+    build_takes,
     capture_plan,
     parse_shot_filename,
     resolve_path,
     shot_filename,
+    split_only,
 )
 
 
@@ -154,3 +158,88 @@ def test_capture_plan_uses_a_scene_desktop_size(tmp_path: Path) -> None:
         ("dashboard", "phone"): (393, 852),
         ("docked-inspector", "desktop"): (1680, 1050),
     }
+
+
+def test_clip_ids_never_collide_with_scene_ids() -> None:
+    assert not {clip.id for clip in CLIPS} & {scene.id for scene in SCENES}
+
+
+def test_build_takes_puts_attack_last() -> None:
+    names = [take.name for take in build_takes()]
+    assert names == [
+        "tour-clip-desktop",
+        "tour-clip-phone",
+        "attack-clip-desktop",
+        "attack-clip-phone",
+    ]
+
+
+def test_build_takes_only_and_unknown() -> None:
+    assert [take.name for take in build_takes({"tour-clip"})] == ["tour-clip-desktop", "tour-clip-phone"]
+    assert build_takes(set()) == []
+    with pytest.raises(UnknownSceneError, match="nope-clip"):
+        build_takes({"nope-clip"})
+
+
+def test_split_only_sorts_scenes_from_clips_and_rejects_strangers() -> None:
+    assert split_only({"map", "tour-clip"}) == ({"map"}, {"tour-clip"})
+    assert split_only(["tour-clip"]) == (set(), {"tour-clip"})
+    assert split_only(None) == (None, None)
+    with pytest.raises(UnknownSceneError, match="nope"):
+        split_only({"nope"})
+
+
+def test_take_media_stem_drops_the_clip_suffix() -> None:
+    tour = next(clip for clip in CLIPS if clip.id == "tour-clip")
+    assert Take(clip=tour, cut="phone").media_stem == "tour-phone"
+
+
+def test_clips_have_chapters_except_the_map_clip() -> None:
+    chapters = {clip.id: clip.chapters for clip in CLIPS}
+    assert chapters["tour-clip"] == (
+        "Overview", "Map", "Analytics", "Access logs", "Search", "Geo logs", "Security", "Status",
+    )
+    assert chapters["attack-clip"] == (
+        "Live map", "A scanner", "IP inspector", "Ban", "Its requests", "Report", "Security", "Banned map",
+    )
+    assert all(clip.alt and clip.title for clip in CLIPS)
+
+
+def test_capture_plan_lists_clips_with_their_viewports(tmp_path: Path) -> None:
+    params = {"attackers": ["203.0.113.9", "203.0.113.10"], "burstDir": "/b", "framesDir": "/f", "liveDir": "/l"}
+    plan = capture_plan(
+        [],
+        {},
+        base_url="http://127.0.0.1:9",
+        png_dir=tmp_path,
+        abuseipdb={},
+        takes=build_takes({"tour-clip"}),
+        clip_params=params,
+    )
+    clips = plan["clips"]
+    assert isinstance(clips, list)
+    desktop, phone = clips
+    assert (desktop["name"], desktop["clip"], desktop["cut"]) == ("tour-clip-desktop", "tour-clip", "desktop")
+    assert desktop["viewport"] == {
+        "name": "desktop",
+        "width": 1912,
+        "height": 1034,
+        "deviceScaleFactor": 1,
+        "isMobile": False,
+        "safeArea": None,
+    }
+    assert phone["viewport"] == {
+        "name": "phone",
+        "width": 393,
+        "height": 852,
+        "deviceScaleFactor": 2,
+        "isMobile": True,
+        "safeArea": {"top": 0, "right": 0, "bottom": 34, "left": 0},
+    }
+    assert desktop["chapters"][0] == "Overview"
+    assert desktop["params"] == params
+
+
+def test_capture_plan_without_takes_has_no_clips(tmp_path: Path) -> None:
+    plan = capture_plan([], {}, base_url="http://127.0.0.1:9", png_dir=tmp_path, abuseipdb={})
+    assert plan["clips"] == []

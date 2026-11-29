@@ -22,7 +22,7 @@ from tests.screenshots.abuseipdb import (
     outside_doc_visitors,
     stored_abuseipdb_problems,
 )
-from tests.screenshots.doc_traffic import DOC_INSPECT_IP
+from tests.screenshots.doc_traffic import DOC_INSPECT_IP, DOC_VISITORS
 
 NOW = datetime(2026, 11, 12, 9, 30, tzinfo=UTC)
 
@@ -51,7 +51,9 @@ def test_browser_answers_decode_as_the_app_s_own_responses() -> None:
     # The app stops showing a list more than 72 hours old.
     assert blacklist.refreshed_at is not None and NOW - blacklist.refreshed_at < timedelta(hours=72)
     checks = answers["checks"]
-    assert isinstance(checks, dict) and set(checks) == {DOC_INSPECT_IP}
+    assert isinstance(checks, dict) and set(checks) == set(DOC_VISITORS)
+    for answer in checks.values():
+        msgspec.convert(answer, CheckResponse)
     check = msgspec.convert(checks[DOC_INSPECT_IP], CheckResponse)
     assert check.abuse_confidence_score == 100 and check.ip_address == DOC_INSPECT_IP
     assert set(checks[DOC_INSPECT_IP]) >= {"abuseConfidenceScore", "totalReports", "numDistinctUsers", "isTor"}
@@ -141,3 +143,28 @@ def test_the_screenshot_build_patch_still_finds_its_helpers() -> None:
     assert match, "PUBLIC_IP_HELPERS is no longer a plain array literal"
     source = (root / "resources" / "lib" / "abuseipdb.ts").read_text()
     assert [helper for helper in json.loads(match.group(1)) if helper not in source] == []
+
+
+def test_browser_answers_check_and_blacklist_the_attackers_with_their_isp() -> None:
+    answers = as_dict(browser_answers(now=NOW, attackers={"185.220.101.7": "Example Hosting AB"}))
+    check = answers["checks"]["185.220.101.7"]
+    assert check["abuseConfidenceScore"] == 100 and check["isp"] == "Example Hosting AB"
+    assert 200 <= check["totalReports"] <= 400 and 40 <= check["numDistinctUsers"] <= 90
+    assert check["usageType"] == "Data Center/Web Hosting/Transit"
+    assert "185.220.101.7" in answers["blacklist"]["ips"]
+
+
+def test_browser_answers_without_attackers_stay_on_the_documentation_visitors() -> None:
+    answers = as_dict(browser_answers(now=NOW))
+    assert outside_doc_visitors([*answers["checks"], *answers["blacklist"]["ips"]]) == []
+
+
+def as_dict(answers: dict[str, object]) -> dict[str, Any]:
+    return cast(dict[str, Any], answers)
+
+
+def test_browser_answers_check_every_documentation_scanner() -> None:
+    checks = as_dict(browser_answers(now=NOW))["checks"]
+    assert set(DOC_VISITORS) <= set(checks)
+    assert checks[DOC_INSPECT_IP]["abuseConfidenceScore"] == 100 and checks[DOC_INSPECT_IP]["totalReports"] == 412
+    assert all(0 <= check["abuseConfidenceScore"] <= 100 for check in checks.values())
