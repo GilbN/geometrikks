@@ -6,7 +6,7 @@
  * local and crowd bans.
  */
 import { useTableSearchRequest } from "@/lib/table-search-request"
-import { useRef, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { Info, Search, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -58,6 +58,12 @@ export function DecisionsTable() {
   const origins = ORIGIN_SCOPES.find((s) => s.key === scope)?.origins
   const [searchInput, setSearchInput] = useState("")
   useTableSearchRequest("decisions", setSearchInput)
+  const searchAllOrigins = useCallback((query: string) => {
+    setScope("all")
+    setSearchInput(query)
+    setPage(1)
+  }, [])
+  useTableSearchRequest("decisions-all", searchAllOrigins)
   const searchRef = useRef<HTMLInputElement>(null)
   const q = useDebouncedValue(searchInput.trim())
   // The server searches every origin for an IP or a range, whatever the tab.

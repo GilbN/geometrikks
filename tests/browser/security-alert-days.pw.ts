@@ -521,3 +521,203 @@ test.describe("on a phone", () => {
     expect(filtersBox.x + filtersBox.width).toBeLessThanOrEqual(320)
   })
 })
+
+const dayColumn = (page: Page, key: string, count: number) =>
+  page.evaluate(
+    ({ date, count }) => {
+      const [year, month, day] = date.split("-").map(Number)
+      const label = new Intl.DateTimeFormat(undefined, {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+      }).format(new Date(year, month - 1, day, 12))
+      return `Show ${count} ${count === 1 ? "alert" : "alerts"} from ${label}`
+    },
+    { date: key, count },
+  )
+// The daily mock counts 10 for six days ago up to 16 for today.
+const TODAY_COUNT = 16
+const YESTERDAY_COUNT = 15
+
+async function topScenarios(page: Page, scenarios: { scenario: string; count: number }[]) {
+  await page.route("**/api/v1/crowdsec/stats**", (route) =>
+    route.fulfill({
+      json: {
+        total: 0,
+        byOrigin: [],
+        topScenarios: scenarios,
+        split: { bans: 0, ranges: 0, captchas: 0, other: 0 },
+        expiringSoon: 0,
+        expiringSoonHours: 4,
+      },
+    }),
+  )
+}
+
+test.describe("summary shortcuts", () => {
+  test("a day in the summary opens that day's alerts, and clearing it restores 7d", async ({
+    page,
+  }) => {
+    await setup(
+      page,
+      pagesOf(() => 20),
+    )
+    await page.goto("/security?tab=alerts")
+    await rangeTab(page, "Last 7 days").click()
+    const day = daysAgo(1)
+    await page.getByRole("button", { name: await dayColumn(page, day, YESTERDAY_COUNT) }).click()
+    await expect(page).toHaveURL(new RegExp(`day=${day}`))
+    await expect(clearDay(page)).toContainText(await chipLabel(page, day))
+    await clearDay(page).click()
+    await expect(rangeTab(page, "Last 7 days")).toHaveAttribute("aria-selected", "true")
+  })
+
+  test("today's column selects Today", async ({ page }) => {
+    await setup(
+      page,
+      pagesOf(() => 20),
+    )
+    await page.goto("/security")
+    await page.getByRole("button", { name: `Show today's ${TODAY_COUNT} alerts` }).click()
+    await expect(rangeTab(page, "Today")).toHaveAttribute("aria-selected", "true")
+    await expect(clearDay(page)).toHaveCount(0)
+  })
+
+  test("Back undoes a day click", async ({ page }) => {
+    await setup(
+      page,
+      pagesOf(() => 20),
+    )
+    await page.goto("/security?tab=alerts")
+    await rangeTab(page, "Last 7 days").click()
+    await page
+      .getByRole("button", { name: await dayColumn(page, daysAgo(1), YESTERDAY_COUNT) })
+      .click()
+    await expect(clearDay(page)).toBeVisible()
+    await page.goBack()
+    await expect(page).not.toHaveURL(/day=/)
+    await expect(rangeTab(page, "Last 7 days")).toHaveAttribute("aria-selected", "true")
+  })
+
+  test("Back after today's bar returns to the range before", async ({ page }) => {
+    await setup(
+      page,
+      pagesOf(() => 20),
+    )
+    await page.goto("/security?tab=alerts")
+    await rangeTab(page, "Last 7 days").click()
+    await page.getByRole("button", { name: `Show today's ${TODAY_COUNT} alerts` }).click()
+    await expect(page).toHaveURL(new RegExp(`day=${today()}`))
+    await expect(rangeTab(page, "Today")).toHaveAttribute("aria-selected", "true")
+    await page.goBack()
+    await expect(page).not.toHaveURL(/day=/)
+    await expect(rangeTab(page, "Last 7 days")).toHaveAttribute("aria-selected", "true")
+  })
+
+  test("a Today opened from the bar moves to the new day at midnight", async ({ page }) => {
+    await page.clock.install({ time: new Date("2026-11-29T22:59:00Z") })
+    const { requests } = await setup(
+      page,
+      pagesOf(() => 20),
+    )
+    await page.goto("/security?tab=alerts&day=2026-11-29")
+    await expect(rangeTab(page, "Today")).toHaveAttribute("aria-selected", "true")
+    await page.clock.fastForward("02:00")
+    await expect(page).not.toHaveURL(/day=/)
+    await expect(rangeTab(page, "Today")).toHaveAttribute("aria-selected", "true")
+    await expect.poll(() => requests.at(-1)?.get("fromTimestamp")).toBe("2026-11-29T23:00:00.000Z")
+  })
+
+  test("reopening yesterday after leaving Security reloads it", async ({ page }) => {
+    let total = 20
+    await setup(
+      page,
+      pagesOf(() => total),
+    )
+    const day = daysAgo(1)
+    await page.goto(`/security?tab=alerts&day=${day}`)
+    await expect(footer(page)).toHaveText("Showing 20 alerts.")
+    await page.getByRole("link", { name: "Access Logs" }).first().click()
+    await expect(page).toHaveURL(/access-logs/)
+    await page
+      .getByRole("link", { name: /^Security/ })
+      .first()
+      .click()
+    total = 25
+    await page.getByRole("button", { name: await dayColumn(page, day, YESTERDAY_COUNT) }).click()
+    await expect(footer(page)).toHaveText("Showing 25 alerts.")
+  })
+
+  for (const writeEnabled of [true, false]) {
+    test(`a blocklist scenario opens All origins with its decisions (machine credentials ${writeEnabled ? "on" : "off"})`, async ({
+      page,
+    }) => {
+      await setup(
+        page,
+        pagesOf(() => 20),
+        { writeEnabled },
+      )
+      await topScenarios(page, [{ scenario: "http:scan", count: 3 }])
+      await page.route("**/api/v1/crowdsec/decisions?*", (route) => {
+        const params = new URL(route.request().url()).searchParams
+        const match =
+          (params.get("origins") ?? "").includes("CAPI") && params.get("q") === "http:scan"
+        return route.fulfill({
+          json: {
+            items: match
+              ? [
+                  {
+                    city: null,
+                    countryCode: "NO",
+                    countryName: "Norway",
+                    decisionCount: 1,
+                    duration: "3h",
+                    ip: "198.51.100.7",
+                    origins: ["CAPI"],
+                    requestCount24h: 0,
+                    scope: "Ip",
+                    type: "ban",
+                    decisions: [
+                      { duration: "3h", id: 1, origin: "CAPI", scenario: "http:scan", type: "ban" },
+                    ],
+                  },
+                ]
+              : [],
+            total: match ? 1 : 0,
+            limit: 10,
+            offset: 0,
+            totalDecisions: match ? 1 : 0,
+          },
+        })
+      })
+      await page.goto(writeEnabled ? "/security?tab=alerts" : "/security")
+      await page.getByRole("button", { name: "Show 3 decisions for http:scan" }).click()
+      await expect(page.getByRole("tab", { name: "Decisions", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      )
+      await expect(page.getByRole("searchbox", { name: "Search active decisions" })).toHaveValue(
+        "http:scan",
+      )
+      await expect(page.getByRole("tab", { name: "All origins" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      )
+      await expect(page.getByText("198.51.100.7").first()).toBeVisible()
+    })
+  }
+
+  test("a long manual reason searches its first 200 characters", async ({ page }) => {
+    await setup(
+      page,
+      pagesOf(() => 20),
+    )
+    const reason = `manual 'ban' from 'admin': ${"probing ".repeat(30)}`.trim()
+    await topScenarios(page, [{ scenario: reason, count: 2 }])
+    await page.goto("/security")
+    await page.getByRole("button", { name: /^Show 2 decisions for / }).click()
+    await expect(page.getByRole("searchbox", { name: "Search active decisions" })).toHaveValue(
+      reason.slice(0, 200),
+    )
+  })
+})
