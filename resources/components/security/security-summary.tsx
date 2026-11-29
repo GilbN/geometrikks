@@ -315,7 +315,7 @@ function ScenariosPart() {
       <h2 className={cn(LABEL_CLASS, "mb-2 phone:mx-1.5")}>Top scenarios</h2>
       {stats ? (
         scenarios.length > 0 ? (
-          <ol className="group/spotlight flex flex-col gap-[9px] phone:mx-1.5 phone:gap-2">
+          <ol className="flex flex-col gap-[9px] phone:mx-1.5 phone:gap-2">
             {scenarios.map((scenario, index) => {
               const row = scenarioRow(scenario.scenario)
               return (
@@ -332,7 +332,7 @@ function ScenariosPart() {
                     type="button"
                     aria-label={`Show ${formatNumber(scenario.count)} ${scenario.count === 1 ? "decision" : "decisions"} for ${row.label}`}
                     onClick={() => openDecisions(scenario.scenario)}
-                    className="group/row -mx-1 block w-[calc(100%+0.5rem)] rounded-md px-1 py-0.5 text-left outline-none transition-opacity duration-150 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:group-has-[button:hover]/spotlight:[&:not(:hover)]:opacity-40"
+                    className="group/row -mx-1 block w-[calc(100%+0.5rem)] rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className="flex min-w-0 items-center gap-1.5">
                       {row.manualType && (

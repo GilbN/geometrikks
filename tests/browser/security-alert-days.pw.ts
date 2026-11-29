@@ -587,7 +587,9 @@ test.describe("summary shortcuts", () => {
     await expect(clearDay(page)).toHaveCount(0)
   })
 
-  test("hovering a day or scenario fades the others", async ({ page }) => {
+  test("hovering a day fades the others, and hovering a scenario shows its arrow", async ({
+    page,
+  }) => {
     await setup(
       page,
       pagesOf(() => 20),
@@ -609,8 +611,8 @@ test.describe("summary shortcuts", () => {
     const probing = page.getByRole("button", { name: /^Show 4 decisions for / })
     const ssh = page.getByRole("button", { name: /^Show 2 decisions for / })
     await probing.hover()
-    await expect(ssh).toHaveCSS("opacity", "0.4")
     await expect(yesterday).toHaveCSS("opacity", "1")
+    await expect(ssh).toHaveCSS("opacity", "1")
     await expect(probing.locator("svg")).toHaveCSS("opacity", "0.8")
     await expect(ssh.locator("svg")).toHaveCSS("opacity", "0")
   })
