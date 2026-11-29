@@ -1255,3 +1255,25 @@ def test_attacker_places_read_like_the_live_feed() -> None:
     }
     fixture = cast(Any, SimpleNamespace(attackers=("20.98.180.159", "35.80.129.11")))
     assert run.attacker_places(fixture, stats) == {"20.98.180.159": "Des Moines, US", "35.80.129.11": "Boardman, US"}
+
+
+class ClipPassRun(run.FullRun):
+    def __init__(self, tmp_path: Path) -> None:
+        self.run_dir = tmp_path
+        self.logs = tmp_path / "logs"
+        self.logs.mkdir()
+        self.takes = run._take_list(["map-clip"])
+        self.clip_failure = None
+
+    def playwright_pass(self, name: str, grep: str, tags: str) -> None:
+        (self.logs / "pass3.log").write_text("1) map-clip-desktop\nError: no box for the Globe switch\n  1 failed\n")
+        raise run.RunFailed("Playwright pass 3 exited 1", log=self.logs / "pass3.log")
+
+
+def test_a_failed_clip_pass_prints_the_end_of_its_log(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    clips = ClipPassRun(tmp_path)
+    clips.clip_pass()
+    out = capsys.readouterr().out
+    assert "clips failed, the stills go on: Playwright pass 3 exited 1" in out
+    assert "no box for the Globe switch" in out
+    assert clips.clip_failure is not None

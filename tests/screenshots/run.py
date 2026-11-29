@@ -1397,6 +1397,10 @@ class FullRun:
             say(f"clips recorded: {', '.join(take.name for take in self.takes)}")
         else:
             say(f"clips failed, the stills go on: {self.clip_failure}")
+            # Teardown removes the run folder, so this is the only copy of why.
+            log = getattr(self.clip_failure, "log", None)
+            if isinstance(log, Path) and log.is_file():
+                say(_tail(log, lines=80))
 
     def encode_clips(self) -> list[EncodedClip]:
         out_dir = self.run_dir / "media"
