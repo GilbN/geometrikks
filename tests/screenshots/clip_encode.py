@@ -18,8 +18,9 @@ from tests.screenshots.plan import Chapter, ClipCut, Take
 
 ENCODED_WIDTH: Final[dict[ClipCut, int]] = {"desktop": 1280, "phone": 590}
 FPS: Final = 30
-X264: Final = ("-c:v", "libx264", "-crf", "28", "-preset", "slow", "-pix_fmt", "yuv420p", "-movflags", "+faststart")
-VP9: Final = ("-c:v", "libvpx-vp9", "-crf", "38", "-b:v", "0", "-row-mt", "1", "-pix_fmt", "yuv420p")
+BT709: Final = ("-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709")
+X264: Final = ("-c:v", "libx264", "-crf", "28", "-preset", "slow", "-pix_fmt", "yuv420p", *BT709, "-movflags", "+faststart")
+VP9: Final = ("-c:v", "libvpx-vp9", "-crf", "38", "-b:v", "0", "-row-mt", "1", "-pix_fmt", "yuv420p", *BT709)
 POSTER_AT: Final = 1.0
 ENCODE_SECONDS: Final = 900
 
@@ -105,7 +106,12 @@ def encode_take(take: Take, frames_dir: Path, out_dir: Path, *, ffmpeg: str) -> 
     for index, name in enumerate(cfr_slots(frames, end)):
         (sequence / f"{index:06d}.jpg").symlink_to(frames_dir / name)
     stem = take.media_stem
-    scale = f"scale={ENCODED_WIDTH[take.cut]}:-2:flags=lanczos"
+    # The screencast's JPEGs are full-range BT.601. Browsers play web video as limited-range BT.709, so
+    # the frames are converted to that and tagged with it; left as they were, the clips play dark.
+    scale = (
+        f"scale={ENCODED_WIDTH[take.cut]}:-2:flags=lanczos:in_range=pc:out_range=tv"
+        ":in_color_matrix=bt601:out_color_matrix=bt709,setsar=1,format=yuv420p"
+    )
     source = (
         ffmpeg, "-y", "-v", "error", "-framerate", str(FPS), "-i", str(sequence / "%06d.jpg"),
         "-vf", scale, "-an", "-r", str(FPS),

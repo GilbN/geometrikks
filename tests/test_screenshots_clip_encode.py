@@ -94,3 +94,43 @@ def test_encode_take_can_run_twice_over_the_same_frames(tmp_path: Path) -> None:
     out.mkdir()
     encode_take(take, frames_dir, out, ffmpeg=ffmpeg_exe())
     encode_take(take, frames_dir, out, ffmpeg=ffmpeg_exe())
+
+
+def _grey_frames(folder: Path, levels: list[int]) -> None:
+    """Full-range JPEGs like the screencast's: one flat grey per frame."""
+    folder.mkdir(parents=True)
+    for index, level in enumerate(levels):
+        colour = f"0x{level:02x}{level:02x}{level:02x}"
+        source = f"color=c={colour}:size=1912x1034"
+        argv = [ffmpeg_exe(), "-v", "error", "-f", "lavfi", "-i", source, "-frames:v", "1", str(folder / f"{index + 1:06d}.jpg")]
+        subprocess.run(argv, check=True)
+    frames = [{"file": f"{index + 1:06d}.jpg", "t": index * 0.5} for index in range(len(levels))]
+    (folder / "frames.json").write_text(json.dumps({"frames": frames, "end": len(levels) * 0.5, "poster": None, "chapters": []}))
+
+
+def _stream_line(path: Path) -> str:
+    result = subprocess.run([ffmpeg_exe(), "-hide_banner", "-i", str(path)], capture_output=True, text=True, check=False)
+    return next(line for line in result.stderr.splitlines() if "Video:" in line)
+
+
+@pytest.mark.parametrize("cut", ["desktop", "phone"])
+def test_encoded_clips_are_limited_range_bt709_with_square_pixels(tmp_path: Path, cut: ClipCut) -> None:
+    # Browsers play web video as limited-range BT.709; a full-range or BT.601 tag plays darker and harsher.
+    take = Take(clip=TOUR, cut=cut)
+    frames_dir = tmp_path / "frames" / take.name
+    _grey_frames(frames_dir, [30, 128, 220])
+    out = tmp_path / "out"
+    out.mkdir()
+    encoded = encode_take(take, frames_dir, out, ffmpeg=ffmpeg_exe())
+    for name in encoded.files[:2]:
+        line = _stream_line(out / name)
+        assert "yuv420p(tv, bt709" in line, line
+        assert "SAR 1:1" in line or "SAR" not in line, line
+        # Decoded as tagged, each grey comes back as the grey the screencast captured.
+        for at, level in ((0.25, 30), (0.75, 128), (1.25, 220)):
+            rgb = subprocess.run(
+                [ffmpeg_exe(), "-v", "error", "-ss", str(at), "-i", str(out / name), "-frames:v", "1",
+                 "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                capture_output=True, check=True,
+            ).stdout  # fmt: skip
+            assert abs(sum(rgb) / len(rgb) - level) <= 4, (name, at, sum(rgb) / len(rgb))
