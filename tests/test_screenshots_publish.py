@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from tests.screenshots.clip_encode import EncodedClip
-from tests.screenshots.plan import SCENES, Chapter, build_shots
+from tests.screenshots.plan import CLIPS, SCENES, Chapter, build_shots
 from tests.screenshots.publish import (
     BACKUP_NAME,
     STAGING_NAME,
@@ -209,6 +209,7 @@ def test_clips_manifest_lists_each_take_with_its_files_and_chapters() -> None:
                 "width": 1280,
                 "height": 692,
                 "duration": 30.0,
+                "alt": next(clip.alt for clip in CLIPS if clip.id == "tour-clip"),
                 "chapters": [{"label": "Overview", "start": 0.0}, {"label": "Map", "start": 6.1}],
                 "files": {"mp4": "tour-desktop.mp4", "webm": "tour-desktop.webm", "poster": "tour-desktop-poster.jpg"},
             }
