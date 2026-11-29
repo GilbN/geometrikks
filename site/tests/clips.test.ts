@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ClipPair, ClipVideo } from "../components/landing/Clip";
-import { chapterAt, type ClipsManifest, clipEntry } from "../lib/clips";
+import { blobSeeker, chapterAt, chapterJumps, type ClipsManifest, clipEntry } from "../lib/clips";
 
 const media = join(import.meta.dir, "..", "public", "media");
 const manifest: ClipsManifest = JSON.parse(readFileSync(join(media, "clips.json"), "utf8"));
@@ -75,5 +75,67 @@ describe("Clip components", () => {
       expect(html).toContain(`>${chapter.label}</button>`);
     }
     expect(html).toContain("attack-phone.mp4");
+  });
+});
+
+describe("blobSeeker", () => {
+  const fakeClip = () => ({ src: "/media/a.mp4", currentTime: 0 });
+  const loaded = async () => {};
+
+  test("two quick jumps share one download and the later one wins", async () => {
+    let release: (url: string) => void = () => {};
+    let loads = 0;
+    const seek = blobSeeker(() => {
+      loads += 1;
+      return new Promise<string>((resolve) => (release = resolve));
+    }, loaded);
+    const clip = fakeClip();
+    const first = seek(clip, 40, true);
+    const second = seek(clip, 10, true);
+    release("blob:clip");
+    expect(await first).toBe(false);
+    expect(await second).toBe(true);
+    expect(loads).toBe(1);
+    expect(clip.src).toBe("blob:clip");
+    expect(clip.currentTime).toBe(10);
+  });
+
+  test("a jump inside what the server can seek needs no download", async () => {
+    let loads = 0;
+    const seek = blobSeeker(async () => {
+      loads += 1;
+      return "blob:clip";
+    }, loaded);
+    const clip = fakeClip();
+    expect(await seek(clip, 3, false)).toBe(true);
+    expect(loads).toBe(0);
+    expect(clip.currentTime).toBe(3);
+  });
+});
+
+describe("chapterJumps", () => {
+  const desktop = [
+    { label: "Live map", start: 0 },
+    { label: "Its requests", start: 20 },
+    { label: "Security", start: 40 },
+  ];
+  const phone = [
+    { label: "Live map", start: 0 },
+    { label: "Security", start: 25 },
+  ];
+
+  test("a wide page lists the desktop cut's chapters and seeks the phone cut where it has the same one", () => {
+    expect(chapterJumps(desktop, phone, false)).toEqual([
+      { label: "Live map", shown: 0, other: 0 },
+      { label: "Its requests", shown: 20, other: null },
+      { label: "Security", shown: 40, other: 25 },
+    ]);
+  });
+
+  test("a phone-width page lists only the phone cut's chapters", () => {
+    expect(chapterJumps(desktop, phone, true)).toEqual([
+      { label: "Live map", shown: 0, other: 0 },
+      { label: "Security", shown: 25, other: 40 },
+    ]);
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { chapterAt, clipEntry, mediaSrc } from "@/lib/clips";
+import { blobSeeker, chapterAt, chapterJumps, clipEntry, mediaSrc } from "@/lib/clips";
 import styles from "./Clip.module.css";
 import screens from "./Screens.module.css";
 
@@ -45,21 +45,26 @@ export const ClipVideo = forwardRef<ClipHandle, ClipVideoProps>(function ClipVid
   const [still, setStill] = useState(false);
   const [progress, setProgress] = useState(0);
 
+  // geometrikks.dev answers a Range request with the whole file, so the browser cannot seek past what it
+  // has buffered. The first jump there fetches the clip once and plays it from memory.
+  const [seeker] = useState(() =>
+    blobSeeker<HTMLVideoElement>(
+      async () => {
+        const response = await fetch(video.current?.currentSrc || mediaSrc(entry.files.mp4));
+        local.current = URL.createObjectURL(await response.blob());
+        return local.current;
+      },
+      (clip) => new Promise((resolve) => clip.addEventListener("loadedmetadata", () => resolve(), { once: true })),
+    ),
+  );
+
   useImperativeHandle(ref, () => ({
     async seek(time: number) {
       const clip = video.current;
       if (!clip) return;
       const target = Math.min(time, Math.max(0, entry.duration - 0.1));
-      // geometrikks.dev answers a Range request with the whole file, so the browser cannot seek past what it
-      // has buffered. The first jump there fetches the clip once and plays it from memory.
-      if (!seekable(clip, target) && !local.current) {
-        const response = await fetch(clip.currentSrc || mediaSrc(entry.files.mp4));
-        local.current = URL.createObjectURL(await response.blob());
-        clip.src = local.current;
-        await new Promise((resolve) => clip.addEventListener("loadedmetadata", resolve, { once: true }));
-      }
-      clip.currentTime = target;
-      if (!held.current && !still) void clip.play().catch(() => {});
+      const moved = await seeker(clip, target, !seekable(clip, target));
+      if (moved && !held.current && !still) void clip.play().catch(() => {});
     },
   }));
 
@@ -148,12 +153,23 @@ export function ClipPair({ desktop, phone, path, chapters = false }: ClipPairPro
   const marks = clipEntry(desktop).chapters;
   const phoneMarks = clipEntry(phone).chapters;
   const [current, setCurrent] = useState(0);
+  // Below 640 px only the phone cut shows, so its chapters are the ones to list and follow.
+  const [narrow, setNarrow] = useState(false);
+  const jumps = chapterJumps(marks, phoneMarks, narrow);
+
+  useEffect(() => {
+    const query = matchMedia("(max-width: 640px)");
+    const sync = () => setNarrow(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
 
   const jump = (index: number) => {
-    const mark = marks[index];
-    void desktopClip.current?.seek(mark.start);
-    const twin = phoneMarks.find((candidate) => candidate.label === mark.label);
-    if (twin) void phoneClip.current?.seek(twin.start);
+    const { shown, other } = jumps[index];
+    const [visible, hidden] = narrow ? [phoneClip, desktopClip] : [desktopClip, phoneClip];
+    void visible.current?.seek(shown);
+    if (other !== null) void hidden.current?.seek(other);
     setCurrent(index);
   };
 
@@ -171,14 +187,19 @@ export function ClipPair({ desktop, phone, path, chapters = false }: ClipPairPro
             ref={desktopClip}
             stem={desktop}
             className={styles.desktop}
-            onTime={(time) => setCurrent(chapterAt(marks, time))}
+            onTime={(time) => !narrow && setCurrent(chapterAt(marks, time))}
           />
-          <ClipVideo ref={phoneClip} stem={phone} className={styles.phone} />
+          <ClipVideo
+            ref={phoneClip}
+            stem={phone}
+            className={styles.phone}
+            onTime={(time) => narrow && setCurrent(chapterAt(phoneMarks, time))}
+          />
         </div>
       </div>
       {chapters && (
         <ul className={styles.chapters} aria-label="Chapters">
-          {marks.map((mark, index) => (
+          {jumps.map((mark, index) => (
             <li key={mark.label}>
               <button type="button" aria-current={index === current ? "true" : undefined} onClick={() => jump(index)}>
                 {mark.label}

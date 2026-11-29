@@ -1,13 +1,7 @@
-import { writeFileSync } from "node:fs"
-import { join } from "node:path"
 import { expect, type Locator, type Page } from "@playwright/test"
 import type { ClipContext, ClipScript } from "../capture.clips"
+import { burst } from "./burst"
 import { LOAD_TIMEOUT, liveMarkers, mapReady, navLink, rowsReady } from "./common"
-
-/** Asks the live feeder for the attacker's requests: `count` lines at `rate` a second. */
-function burst(dir: string, ip: string, count: number, rate: number): void {
-  writeFileSync(join(dir, `${ip}.json`), JSON.stringify({ count, rate }))
-}
 
 /** A retry must start from "alert, no ban", so a ban from an earlier attempt goes first. */
 async function unban(page: Page, ip: string): Promise<void> {
