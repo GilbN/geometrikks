@@ -36,6 +36,7 @@ import { RecordOverlayEntry } from "@/hooks/use-record-link"
 import { OverlayHistoryProvider } from "@/lib/overlay-history"
 import { IpInspectorSheet } from "@/components/ip-inspector/ip-inspector-sheet"
 import { KeyboardShortcuts } from "@/components/shortcuts/keyboard-shortcuts"
+import { AbuseIpdbReportHost } from "@/components/abuseipdb/abuseipdb-report-host"
 import {
   CommandPalette,
   CommandPaletteField,
@@ -370,6 +371,7 @@ function RootLayout() {
                     <IpInspectorSheet />
                     <KeyboardShortcuts />
                     <CommandPalette />
+                    <AbuseIpdbReportHost />
                   </SidebarProvider>
                 </IpInspectorProvider>
               </OverlayHistoryProvider>

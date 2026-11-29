@@ -332,6 +332,24 @@ async function mockReportsTab(page: Page) {
   )
 }
 
+/** CrowdSec write access, with ban and unban answered. `banned` puts IP under a ban first. */
+async function mockBanWrites(page: Page, { banned = false } = {}) {
+  await page.route("**/api/v1/crowdsec/status", (route) =>
+    route.fulfill({
+      json: { enabled: true, writeEnabled: true, lapiReachable: true, liveUpdates: false },
+    }),
+  )
+  await page.route("**/api/v1/crowdsec/banned-ips", (route) =>
+    route.fulfill({ json: banned ? [{ ip: IP, type: "ban" }] : [] }),
+  )
+  await page.route("**/api/v1/crowdsec/ban", (route) => route.fulfill({ json: {} }))
+  await page.route("**/api/v1/crowdsec/unban", (route) => route.fulfill({ json: { deleted: 1 } }))
+}
+
+/** The toast a finished ban or unban shows, once its 5-second Undo window has passed. */
+const doneToast = (page: Page, text: string) =>
+  page.locator("[data-sonner-toast]").filter({ hasText: text })
+
 const reportsSearch = (page: Page) =>
   page.getByRole("searchbox", { name: "Search AbuseIPDB reports" })
 
@@ -503,6 +521,42 @@ test.describe("desktop", () => {
     await dialog.getByRole("link", { name: "All reports" }).click()
     await expect(dialog).toHaveCount(0)
     await expect(reportsSearch(page)).toHaveValue(IP)
+  })
+
+  test("the Banned toast offers Report to AbuseIPDB, which opens the report", async ({ page }) => {
+    await setup(page)
+    await mockBanWrites(page)
+    await page.goto("/access-logs")
+    await ipActions(page).click()
+    await page.getByRole("menuitem", { name: "Ban IP" }).click()
+    await page.getByRole("menuitem", { name: "4 hours", exact: true }).click()
+    const toast = doneToast(page, `Banned ${IP}`)
+    await expect(toast).toBeVisible({ timeout: 15_000 })
+    await toast.getByRole("button", { name: "Report to AbuseIPDB" }).click()
+    await expect(reportDialog(page).getByLabel("Comment")).not.toHaveValue("")
+  })
+
+  test("the Banned toast has no Report action without reporting", async ({ page }) => {
+    await setup(page, { status: { ...defaultFixture().status, reportingEnabled: false } })
+    await mockBanWrites(page)
+    await page.goto("/access-logs")
+    await ipActions(page).click()
+    await page.getByRole("menuitem", { name: "Ban IP" }).click()
+    await page.getByRole("menuitem", { name: "4 hours", exact: true }).click()
+    const toast = doneToast(page, `Banned ${IP}`)
+    await expect(toast).toBeVisible({ timeout: 15_000 })
+    await expect(toast.getByRole("button")).toHaveCount(0)
+  })
+
+  test("the Unbanned toast has no Report action", async ({ page }) => {
+    await setup(page)
+    await mockBanWrites(page, { banned: true })
+    await page.goto("/access-logs")
+    await ipActions(page).click()
+    await page.getByRole("menuitem", { name: "Unban IP" }).click()
+    const toast = doneToast(page, `Unbanned ${IP}`)
+    await expect(toast).toBeVisible({ timeout: 15_000 })
+    await expect(toast.getByRole("button")).toHaveCount(0)
   })
 
   test("dialog prefills from the evidence and leaves CAPI out", async ({ page }) => {
