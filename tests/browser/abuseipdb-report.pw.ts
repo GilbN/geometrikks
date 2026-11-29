@@ -853,7 +853,11 @@ test.describe("desktop", () => {
     await footerActions.click()
     await expect(page.getByRole("menu")).toBeVisible()
     await expect(openDrawer(page)).toHaveCount(0)
-    await openReportSubmenu(page)
+    // Inline in a sheet, since a submenu would open over the sheet.
+    await expect(
+      page.getByRole("group", { name: "Report abuse" }).getByRole("menuitem"),
+    ).toHaveText(["Report to AbuseIPDB…", "Report to network owner…", "AbuseIPDB reports"])
+    await expect(subMenu(page)).toHaveCount(0)
     await reportItem(page).click()
     const dialog = reportDialog(page)
     await expect(dialog.getByLabel("Comment")).not.toHaveValue("")

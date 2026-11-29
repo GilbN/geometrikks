@@ -544,6 +544,7 @@ export function IpActionsMenu({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const banLabelId = useId()
   const dropBanLabelId = useId()
+  const reportLabelId = useId()
   const runAfterClose = (slot = afterClose) => {
     const run = slot.current
     slot.current = null
@@ -1057,7 +1058,32 @@ export function IpActionsMenu({
               </>
             )}
             {reportSeparated && <DropdownMenuSeparator />}
-            {reportingEnabled ? (
+            {reportingEnabled && footer ? (
+              // Inline rather than a submenu, like Ban IP for above.
+              <DropdownMenuGroup aria-labelledby={reportLabelId}>
+                <DropdownMenuLabel
+                  id={reportLabelId}
+                  className="flex items-center gap-2 font-normal"
+                >
+                  <Flag className="size-4" />
+                  Report abuse
+                </DropdownMenuLabel>
+                <DropdownMenuItem
+                  className="pl-8"
+                  disabled={reportState.disabled}
+                  onSelect={queueReportDialog}
+                >
+                  Report to AbuseIPDB…
+                  <ActionDetail value={reportState.detail ?? undefined} />
+                </DropdownMenuItem>
+                <DropdownMenuItem className="pl-8" onSelect={queueAbuseReport}>
+                  Report to network owner…
+                </DropdownMenuItem>
+                <DropdownMenuItem className="pl-8" onSelect={openReportsTab}>
+                  AbuseIPDB reports
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            ) : reportingEnabled ? (
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
                   <Flag />
