@@ -587,6 +587,34 @@ test.describe("summary shortcuts", () => {
     await expect(clearDay(page)).toHaveCount(0)
   })
 
+  test("hovering a day or scenario fades the others", async ({ page }) => {
+    await setup(
+      page,
+      pagesOf(() => 20),
+    )
+    await topScenarios(page, [
+      { scenario: "crowdsecurity/http-probing", count: 4 },
+      { scenario: "crowdsecurity/ssh-bf", count: 2 },
+    ])
+    await page.goto("/security")
+    const today = page.getByRole("button", { name: `Show today's ${TODAY_COUNT} alerts` })
+    const yesterday = page.getByRole("button", {
+      name: await dayColumn(page, daysAgo(1), YESTERDAY_COUNT),
+    })
+    await today.hover()
+    await expect(yesterday).toHaveCSS("opacity", "0.35")
+    await expect(today).toHaveCSS("opacity", "1")
+    await expect(page.getByRole("tooltip")).toHaveCount(0)
+
+    const probing = page.getByRole("button", { name: /^Show 4 decisions for / })
+    const ssh = page.getByRole("button", { name: /^Show 2 decisions for / })
+    await probing.hover()
+    await expect(ssh).toHaveCSS("opacity", "0.4")
+    await expect(yesterday).toHaveCSS("opacity", "1")
+    await expect(probing.locator("svg")).toHaveCSS("opacity", "0.8")
+    await expect(ssh.locator("svg")).toHaveCSS("opacity", "0")
+  })
+
   test("Back undoes a day click", async ({ page }) => {
     await setup(
       page,

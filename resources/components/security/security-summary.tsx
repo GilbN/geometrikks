@@ -6,11 +6,10 @@
 import { Fragment } from "react"
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
-import { Hand, ShieldBan, Timer } from "lucide-react"
+import { ChevronRight, Hand, ShieldBan, Timer } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useLocalDateKey } from "@/hooks/use-local-date-key"
 import { alertWindowParams } from "@/lib/crowdsec-alerts"
 import { NO_RECORD } from "@/lib/record-search"
@@ -231,7 +230,7 @@ function AlertsPart({ writeEnabled }: { writeEnabled: boolean }) {
       ) : counts ? (
         <ol
           role="list"
-          className="mt-3 grid grid-cols-7 phone:mt-2.5"
+          className="group/spotlight mt-3 grid grid-cols-7 phone:mt-2.5"
           title={counts.capped ? CAPPED_NOTE : undefined}
         >
           {counts.days.map((day) => {
@@ -243,49 +242,39 @@ function AlertsPart({ writeEnabled }: { writeEnabled: boolean }) {
               : `Show ${formatNumber(day.count)} ${noun} from ${longDayLabel(day.date)}`
             return (
               <li key={day.date} className="flex">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label={label}
-                      onClick={() => openDay(day.date)}
-                      className="flex w-full flex-col items-center gap-1 rounded-md py-1 text-[11px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring phone:text-[10px]"
-                    >
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "tabular-nums",
-                          today ? "font-semibold" : "text-muted-foreground",
-                        )}
-                      >
-                        {barLabel(day.count)}
-                      </span>
-                      <span
-                        aria-hidden
-                        className="relative h-14 w-2 rounded-full bg-[color-mix(in_oklab,var(--muted-foreground)_14%,transparent)] phone:h-[46px] phone:w-1.5"
-                      >
-                        <span
-                          className={cn(
-                            "absolute inset-x-0 bottom-0 rounded-full bg-chart-5",
-                            day.count > 0 && "min-h-0.5",
-                            !today && "opacity-60",
-                          )}
-                          style={{ height: `${(day.count / topDay) * 100}%` }}
-                        />
-                      </span>
-                      <span
-                        aria-hidden
-                        className={today ? "font-semibold" : "text-muted-foreground"}
-                      >
-                        <span className="phone:hidden">{names.short}</span>
-                        <span className="hidden phone:inline">{names.initial}</span>
-                      </span>
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {today ? "Show today's alerts" : `Show alerts from ${longDayLabel(day.date)}`}
-                  </TooltipContent>
-                </Tooltip>
+                <button
+                  type="button"
+                  aria-label={label}
+                  onClick={() => openDay(day.date)}
+                  className="group/day flex w-full flex-col items-center gap-1 rounded-md py-1 text-[11px] outline-none transition-opacity duration-150 focus-visible:ring-2 focus-visible:ring-ring phone:text-[10px] [@media(hover:hover)]:group-has-[button:hover]/spotlight:[&:not(:hover)]:opacity-35"
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "tabular-nums",
+                      today ? "font-semibold" : "text-muted-foreground",
+                    )}
+                  >
+                    {barLabel(day.count)}
+                  </span>
+                  <span
+                    aria-hidden
+                    className="relative h-14 w-2 rounded-full bg-[color-mix(in_oklab,var(--muted-foreground)_14%,transparent)] phone:h-[46px] phone:w-1.5"
+                  >
+                    <span
+                      className={cn(
+                        "absolute inset-x-0 bottom-0 rounded-full bg-chart-5 transition-opacity duration-150",
+                        day.count > 0 && "min-h-0.5",
+                        !today && "opacity-60 group-hover/day:opacity-100",
+                      )}
+                      style={{ height: `${(day.count / topDay) * 100}%` }}
+                    />
+                  </span>
+                  <span aria-hidden className={today ? "font-semibold" : "text-muted-foreground"}>
+                    <span className="phone:hidden">{names.short}</span>
+                    <span className="hidden phone:inline">{names.initial}</span>
+                  </span>
+                </button>
               </li>
             )
           })}
@@ -326,7 +315,7 @@ function ScenariosPart() {
       <h2 className={cn(LABEL_CLASS, "mb-2 phone:mx-1.5")}>Top scenarios</h2>
       {stats ? (
         scenarios.length > 0 ? (
-          <ol className="flex flex-col gap-[9px] phone:mx-1.5 phone:gap-2">
+          <ol className="group/spotlight flex flex-col gap-[9px] phone:mx-1.5 phone:gap-2">
             {scenarios.map((scenario, index) => {
               const row = scenarioRow(scenario.scenario)
               return (
@@ -343,7 +332,7 @@ function ScenariosPart() {
                     type="button"
                     aria-label={`Show ${formatNumber(scenario.count)} ${scenario.count === 1 ? "decision" : "decisions"} for ${row.label}`}
                     onClick={() => openDecisions(scenario.scenario)}
-                    className="-mx-1 block w-[calc(100%+0.5rem)] rounded-md px-1 py-0.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                    className="group/row -mx-1 block w-[calc(100%+0.5rem)] rounded-md px-1 py-0.5 text-left outline-none transition-opacity duration-150 focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:group-has-[button:hover]/spotlight:[&:not(:hover)]:opacity-40"
                   >
                     <span className="flex min-w-0 items-center gap-1.5">
                       {row.manualType && (
@@ -373,6 +362,10 @@ function ScenariosPart() {
                       <span className="ml-auto shrink-0 font-semibold tabular-nums">
                         {formatNumber(scenario.count)}
                       </span>
+                      <ChevronRight
+                        aria-hidden
+                        className="-ml-0.5 size-[13px] shrink-0 -translate-x-1 opacity-0 transition duration-150 group-hover/row:translate-x-0 group-hover/row:opacity-80 phone:hidden"
+                      />
                     </span>
                     <span
                       aria-hidden
