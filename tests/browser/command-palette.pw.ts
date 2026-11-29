@@ -99,6 +99,42 @@ test("Enter on All shortcuts opens the cheat sheet, not the highlighted row", as
   await expect(page).toHaveURL(/\/access-logs/)
 })
 
+/** CrowdSec and AbuseIPDB as on, with empty Security tables, so palette rows that need them show. */
+async function mockSecurity(page: Page, { writeEnabled = true, reporting = true } = {}) {
+  await page.route("**/api/v1/crowdsec/status", (route) =>
+    route.fulfill({
+      json: { enabled: true, writeEnabled, lapiReachable: true, liveUpdates: false },
+    }),
+  )
+  await page.route("**/api/v1/abuseipdb/status", (route) =>
+    route.fulfill({
+      json: {
+        enabled: reporting,
+        reportingEnabled: reporting,
+        blacklistEnabled: false,
+        reports: null,
+        checks: null,
+      },
+    }),
+  )
+  await page.route("**/api/v1/crowdsec/stats**", (route) =>
+    route.fulfill({
+      json: {
+        total: 0,
+        byOrigin: [],
+        topScenarios: [],
+        split: { bans: 0, ranges: 0, captchas: 0, other: 0 },
+        expiringSoon: 0,
+        expiringSoonHours: 4,
+      },
+    }),
+  )
+  await page.route("**/api/v1/crowdsec/banned-ips", (route) => route.fulfill({ json: [] }))
+  await page.route("**/api/v1/crowdsec/decisions**", (route) =>
+    route.fulfill({ json: { items: [], total: 0, limit: 10, offset: 0 } }),
+  )
+}
+
 /** The top-ips search, answered with two addresses under 198.51. */
 async function mockIpSearch(page: Page) {
   const asked: URLSearchParams[] = []
@@ -421,6 +457,22 @@ test("an AS number finds its network", async ({ page }) => {
     .getByRole("option", { name: /^Analytics/ })
     .click()
   await expect(page).toHaveURL(/\/analytics\?asn=%5B2119%5D/)
+})
+
+test("Security decisions from the palette fills the decisions search", async ({ page }) => {
+  await mockIpSearch(page)
+  await mockSecurity(page)
+  await page.goto("/access-logs")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
+  await page.keyboard.press("Control+k")
+  await page.keyboard.type("198.51.100.14")
+  await palette(page)
+    .getByRole("option", { name: /^Security decisions matching 198\.51\.100\.14/ })
+    .click()
+  await expect(page).toHaveURL(/\/security\?tab=decisions/)
+  await expect(page.getByRole("searchbox", { name: "Search active decisions" })).toHaveValue(
+    "198.51.100.14",
+  )
 })
 
 test.describe("on a phone", () => {

@@ -69,7 +69,7 @@ import { useIpInspector } from "@/lib/ip-inspector"
 import { canonicalIp, parseIpQuery } from "@/lib/ip-prefix"
 import { isValidIp } from "@/lib/crowdsec"
 import { requestAccessLogsTab } from "@/lib/live-tail-request"
-import { requestDecisionsSearch } from "@/lib/decisions-search-request"
+import { requestTableSearch } from "@/lib/table-search-request"
 import { rememberInspectedIp, useRecentIps } from "@/lib/recent-ips"
 import { useRouteHeader } from "@/lib/route-header"
 import { useOverlayEntry } from "@/lib/overlay-history"
@@ -363,7 +363,7 @@ export function CommandPalette() {
       }),
     searchDecisions: (query) =>
       run(() => {
-        requestDecisionsSearch(query)
+        requestTableSearch("decisions", query)
         void navigate({ to: "/security", search: { tab: "decisions" } })
       }),
     banRange: (target) => run(() => openBanDialogFor(target)),
