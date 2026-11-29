@@ -66,11 +66,13 @@ async function desktop({ page, director, take, record, poster }: ClipContext): P
   const size = page.viewportSize()!
 
   director.chapter("Live map")
-  burst(take.params.burstDir, ip, 24, 2.5)
+  burst(take.params.burstDir, ip, 30, 3)
   await director.glideTo(size.width * 0.5, size.height * 0.45)
   await director.dwell(4_500)
 
   director.chapter("A scanner")
+  // Threats holds only refused requests, so its rows stay put long enough to click; All scrolls 4 rows a second.
+  await director.click(rail.getByRole("tab", { name: /^Threats/ }))
   const rows = rail.locator('button:not([role="tab"])').filter({ hasText: place })
   await expect(rows.first()).toBeVisible({ timeout: LOAD_TIMEOUT })
   const popup = page.locator(".maplibregl-popup")
