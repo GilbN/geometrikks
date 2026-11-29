@@ -8,23 +8,26 @@ from pathlib import Path
 
 import pytest
 
-from tests.screenshots.clip_encode import concat_list, encode_take, ffmpeg_exe, probe
+from tests.screenshots.clip_encode import cfr_slots, encode_take, ffmpeg_exe, probe
 from tests.screenshots.plan import CLIPS, Chapter, ClipCut, Take
 
 TOUR = next(clip for clip in CLIPS if clip.id == "tour-clip")
 
 
-def test_concat_list_holds_each_frame_for_its_real_duration() -> None:
-    text = concat_list([("a.jpg", 0.0), ("b.jpg", 0.5), ("c.jpg", 0.6)], end=2.0)
-    assert "file 'a.jpg'\nduration 0.500000\n" in text
-    assert "file 'b.jpg'\nduration 0.100000\n" in text
-    assert "file 'c.jpg'\nduration 1.400000\n" in text
-    assert text.rstrip().endswith("file 'c.jpg'")
+def test_cfr_slots_hold_each_frame_until_the_next_one_arrives() -> None:
+    slots = cfr_slots([("a.jpg", 0.0), ("b.jpg", 0.5), ("c.jpg", 0.6)], end=1.0, fps=10)
+    assert slots == ["a.jpg"] * 5 + ["b.jpg"] + ["c.jpg"] * 4
 
 
-def test_concat_list_refuses_frames_out_of_order() -> None:
+def test_cfr_slots_hold_the_first_frame_from_the_start_of_the_recording() -> None:
+    # The page sat still for 0.4 s after the recording began, so the first frame came late.
+    slots = cfr_slots([("a.jpg", 0.4), ("b.jpg", 0.9)], end=1.4, fps=10)
+    assert slots == ["a.jpg"] * 9 + ["b.jpg"] * 5
+
+
+def test_cfr_slots_refuse_frames_out_of_order() -> None:
     with pytest.raises(ValueError, match=r"b\.jpg"):
-        concat_list([("a.jpg", 0.5), ("b.jpg", 0.2)], end=1.0)
+        cfr_slots([("a.jpg", 0.5), ("b.jpg", 0.2)], end=1.0, fps=10)
 
 
 def _frames(folder: Path, size: str, times: list[float], end: float) -> None:
@@ -74,3 +77,10 @@ def test_encode_take_holds_a_long_still_ending_only_once(tmp_path: Path) -> None
 
     for name in encoded.files[:2]:
         assert abs(probe(out / name, ffmpeg=ffmpeg_exe()).duration - 3.0) <= 0.1, name
+
+
+
+def test_cfr_slots_give_a_60_fps_recording_a_distinct_frame_every_30_fps_tick() -> None:
+    frames = [(f"{index:06d}.jpg", index / 60) for index in range(60)]
+    slots = cfr_slots(frames, end=1.0, fps=30)
+    assert len(slots) == 30 and len(set(slots)) == 30

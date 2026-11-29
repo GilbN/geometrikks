@@ -7,6 +7,7 @@ import re
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import Final
 
@@ -47,19 +48,23 @@ def ffmpeg_exe() -> str:
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
-def concat_list(frames: Sequence[tuple[str, float]], end: float) -> str:
-    """The concat demuxer's input: each frame shown until the next one arrived, the last until ``end``."""
-    lines = []
-    for index, (name, start) in enumerate(frames):
-        until = frames[index + 1][1] if index + 1 < len(frames) else end
-        if until < start:
-            raise ValueError(f"frame {frames[index + 1][0] if index + 1 < len(frames) else 'end'} comes before {name}")
-        lines.append(f"file '{name}'\nduration {until - start:.6f}\n")
-    if frames:
-        # The demuxer ignores the last entry's duration unless the file is listed once more, and then it
-        # holds that frame for a second turn, so the encode cuts the output at ``end`` with -t.
-        lines.append(f"file '{frames[-1][0]}'\n")
-    return "".join(lines)
+def cfr_slots(frames: Sequence[tuple[str, float]], end: float, fps: int = FPS) -> list[str]:
+    """The frame on screen at each tick of a constant ``fps`` clock from 0 to ``end``.
+
+    A tick shows the newest frame that had arrived by then, and the first frame stands in for the time
+    before it, since the screencast sends nothing while the page does not change.
+    """
+    for (name, start), (later, later_start) in pairwise(frames):
+        if later_start < start:
+            raise ValueError(f"frame {later} comes before {name}")
+    slots: list[str] = []
+    shown = 0
+    for tick in range(max(1, round(end * fps))):
+        time = tick / fps
+        while shown + 1 < len(frames) and frames[shown + 1][1] <= time:
+            shown += 1
+        slots.append(frames[shown][0])
+    return slots
 
 
 def probe(path: Path, *, ffmpeg: str) -> Probe:
@@ -91,13 +96,16 @@ def encode_take(take: Take, frames_dir: Path, out_dir: Path, *, ffmpeg: str) -> 
     if not frames:
         raise RuntimeError(f"{take.name}: the screencast delivered no frames")
     end = float(record["end"])
-    listing = frames_dir / "concat.txt"
-    listing.write_text(concat_list(frames, end))
+    # Slot N links to the frame shown at N/30 s, so ffmpeg reads a plain constant-rate image sequence.
+    sequence = frames_dir / "cfr"
+    sequence.mkdir(exist_ok=True)
+    for index, name in enumerate(cfr_slots(frames, end)):
+        (sequence / f"{index:06d}.jpg").symlink_to(frames_dir / name)
     stem = take.media_stem
-    scale = f"fps={FPS},scale={ENCODED_WIDTH[take.cut]}:-2:flags=lanczos"
+    scale = f"scale={ENCODED_WIDTH[take.cut]}:-2:flags=lanczos"
     source = (
-        ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
-        "-vf", scale, "-an", "-t", f"{end:.3f}",
+        ffmpeg, "-y", "-v", "error", "-framerate", str(FPS), "-i", str(sequence / "%06d.jpg"),
+        "-vf", scale, "-an", "-r", str(FPS),
     )  # fmt: skip
     mp4 = out_dir / f"{stem}.mp4"
     webm = out_dir / f"{stem}.webm"
