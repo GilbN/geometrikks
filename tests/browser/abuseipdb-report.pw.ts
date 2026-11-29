@@ -289,6 +289,43 @@ async function openReportFromMenu(page: Page) {
   return dialog
 }
 
+/** The Security page's Reports tab, with one report for IP and empty CrowdSec tables. */
+async function mockReportsTab(page: Page) {
+  const report: StoredReportDto = {
+    id: "00000000-0000-4000-8000-000000000001",
+    ipAddress: IP,
+    categories: [19, 21],
+    comment: "8 HTTP requests, probed /.env",
+    attackTime: minutesAgo(200),
+    status: "sent",
+    reportedAt: minutesAgo(190),
+    abuseConfidenceScore: 100,
+    reporterKind: "user",
+    reporterName: "admin",
+  }
+  await page.route("**/api/v1/abuseipdb/reports/history**", (route) =>
+    route.fulfill({ json: { items: [report], total: 1, limit: 10, offset: 0 } }),
+  )
+  await page.route("**/api/v1/crowdsec/stats**", (route) =>
+    route.fulfill({
+      json: {
+        total: 0,
+        byOrigin: [],
+        topScenarios: [],
+        split: { bans: 0, ranges: 0, captchas: 0, other: 0 },
+        expiringSoon: 0,
+        expiringSoonHours: 4,
+      },
+    }),
+  )
+  await page.route("**/api/v1/crowdsec/decisions**", (route) =>
+    route.fulfill({ json: { items: [], total: 0, limit: 10, offset: 0 } }),
+  )
+}
+
+const reportsSearch = (page: Page) =>
+  page.getByRole("searchbox", { name: "Search AbuseIPDB reports" })
+
 const attackDateButton = (dialog: Locator) => dialog.getByRole("button", { name: /^Attack date/ })
 
 /** The local day "2026-11-07" as UTC midnight. Formatted in UTC, it stays on that day. */
@@ -385,6 +422,32 @@ test.describe("desktop", () => {
     expect(await lastSeparator.evaluate((element) => element.nextElementSibling?.textContent)).toBe(
       "Report to AbuseIPDB…",
     )
+  })
+
+  test("the report's All reports link opens the Reports tab searching for the IP", async ({
+    page,
+  }) => {
+    await setup(page)
+    await mockReportsTab(page)
+    const dialog = await openReportFromMenu(page)
+    await dialog.getByRole("link", { name: "All reports" }).click()
+    await expect(page).toHaveURL(/\/security\?tab=reports/)
+    await expect(dialog).toHaveCount(0)
+    await expect(reportsSearch(page)).toHaveValue(IP)
+  })
+
+  test("the link fills the search when the Reports tab is already open", async ({ page }) => {
+    await setup(page)
+    await mockReportsTab(page)
+    await page.goto("/security?tab=reports")
+    await reportsSearch(page).fill("1.2.3.4")
+    await ipActions(page).click()
+    await reportItem(page).click()
+    const dialog = reportDialog(page)
+    await expect(dialog.getByLabel("Comment")).not.toHaveValue("")
+    await dialog.getByRole("link", { name: "All reports" }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(reportsSearch(page)).toHaveValue(IP)
   })
 
   test("dialog prefills from the evidence and leaves CAPI out", async ({ page }) => {

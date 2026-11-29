@@ -4,6 +4,7 @@
  * everything sent becomes public on AbuseIPDB.
  */
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react"
+import { Link } from "@tanstack/react-router"
 import { CalendarDays, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import {
@@ -84,6 +85,7 @@ import {
 } from "@/lib/queries"
 import { useTimeRange } from "@/lib/time-range-context"
 import { rangeSubtitle } from "@/lib/time-range-labels"
+import { requestTableSearch } from "@/lib/table-search-request"
 import { cn } from "@/lib/utils"
 
 interface WindowSelection {
@@ -302,16 +304,35 @@ function CheckResult({ ip }: { ip: string }) {
 }
 
 function EarlierReports({
+  ip,
   reports,
   loading,
   error,
+  onNavigate,
 }: {
+  ip: string
   reports: StoredReportDto[] | undefined
   loading: boolean
   error: unknown
+  onNavigate: () => void
 }) {
   return (
-    <Section label="Your earlier reports">
+    <Section
+      label="Your earlier reports"
+      aside={
+        <Link
+          to="/security"
+          search={{ tab: "reports" }}
+          className="font-normal tracking-normal text-primary normal-case underline-offset-2 hover:underline"
+          onClick={() => {
+            requestTableSearch("reports", ip)
+            onNavigate()
+          }}
+        >
+          All reports
+        </Link>
+      }
+    >
       {loading ? (
         <p className="text-[11px] text-muted-foreground">Loading…</p>
       ) : reports && reports.length > 0 ? (
@@ -761,6 +782,8 @@ function ReportForm({
         {status?.enabled && <CheckResult ip={ip} />}
 
         <EarlierReports
+          ip={ip}
+          onNavigate={onDone}
           reports={earlierReports.data}
           loading={earlierReports.isLoading}
           error={earlierReports.error}
