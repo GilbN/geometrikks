@@ -84,3 +84,13 @@ def test_cfr_slots_give_a_60_fps_recording_a_distinct_frame_every_30_fps_tick() 
     frames = [(f"{index:06d}.jpg", index / 60) for index in range(60)]
     slots = cfr_slots(frames, end=1.0, fps=30)
     assert len(slots) == 30 and len(set(slots)) == 30
+
+
+def test_encode_take_can_run_twice_over_the_same_frames(tmp_path: Path) -> None:
+    take = Take(clip=TOUR, cut="desktop")
+    frames_dir = tmp_path / "frames" / take.name
+    _frames(frames_dir, "1912x1034", [0.0, 0.5], end=1.0)
+    out = tmp_path / "out"
+    out.mkdir()
+    encode_take(take, frames_dir, out, ffmpeg=ffmpeg_exe())
+    encode_take(take, frames_dir, out, ffmpeg=ffmpeg_exe())

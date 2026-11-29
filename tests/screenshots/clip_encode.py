@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -98,7 +99,9 @@ def encode_take(take: Take, frames_dir: Path, out_dir: Path, *, ffmpeg: str) -> 
     end = float(record["end"])
     # Slot N links to the frame shown at N/30 s, so ffmpeg reads a plain constant-rate image sequence.
     sequence = frames_dir / "cfr"
-    sequence.mkdir(exist_ok=True)
+    if sequence.exists():
+        shutil.rmtree(sequence)
+    sequence.mkdir()
     for index, name in enumerate(cfr_slots(frames, end)):
         (sequence / f"{index:06d}.jpg").symlink_to(frames_dir / name)
     stem = take.media_stem

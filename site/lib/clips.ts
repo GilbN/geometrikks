@@ -66,7 +66,8 @@ export type ChapterJump = { label: string; shown: number; other: number | null }
 /**
  * The chapter buttons for the cut on screen. A wide page shows both cuts, so it lists the desktop cut's
  * chapters and moves the phone cut along where it has the same one. Below 640 px only the phone cut
- * shows, and the hidden desktop cut is left alone so it never downloads or plays unseen.
+ * shows, and a chapter jump leaves the hidden desktop cut alone, so the jump never downloads it whole
+ * or plays it unseen.
  */
 export function chapterJumps(desktop: ClipChapter[], phone: ClipChapter[], narrow: boolean): ChapterJump[] {
   if (narrow) return phone.map((chapter) => ({ label: chapter.label, shown: chapter.start, other: null }));

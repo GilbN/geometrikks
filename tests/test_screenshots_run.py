@@ -1327,3 +1327,21 @@ def test_only_the_attack_clip_needs_two_attackers() -> None:
     assert run.attacker_problem(run._take_list(["map", "tour-clip"]), fixture) is None
     problem = run.attacker_problem(run._take_list(["attack-clip"]), fixture)
     assert problem is not None and "attack" in problem and "raise --rows" in problem
+
+
+def test_a_full_clip_publish_replaces_an_unreadable_clips_json(isolated: Isolated, tmp_path: Path) -> None:
+    media = isolated.root.parent / "media"
+    media.mkdir(parents=True, exist_ok=True)
+    (media / "clips.json").write_text("{not json")
+    publishing = object.__new__(run.FullRun)
+    publishing.args = run_args(only=None)
+    publishing.run_dir = tmp_path / "run"
+    (publishing.run_dir / "media").mkdir(parents=True)
+    encoded = []
+    for take in run._take_list(None):
+        files = (f"{take.media_stem}.mp4", f"{take.media_stem}.webm", f"{take.media_stem}-poster.jpg")
+        for name in files:
+            (publishing.run_dir / "media" / name).write_bytes(b"x")
+        encoded.append(EncodedClip(take.media_stem, 1280, 692, 30.0, (), files))
+    publishing.publish_media(encoded)
+    assert set(json.loads((media / "clips.json").read_text())["clips"]) == {take.media_stem for take in run._take_list(None)}

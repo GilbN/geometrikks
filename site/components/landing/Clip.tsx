@@ -46,6 +46,7 @@ export const ClipVideo = forwardRef<ClipHandle, ClipVideoProps>(function ClipVid
   const entry = clipEntry(stem);
   const video = useRef<HTMLVideoElement>(null);
   const held = useRef(false);
+  const reduced = useRef(false);
   const local = useRef<string | null>(null);
   const [paused, setPaused] = useState(false);
   const [still, setStill] = useState(false);
@@ -56,7 +57,9 @@ export const ClipVideo = forwardRef<ClipHandle, ClipVideoProps>(function ClipVid
   const [seeker] = useState(() =>
     blobSeeker<HTMLVideoElement>(
       async () => {
-        const response = await fetch(video.current?.currentSrc || mediaSrc(entry.files.mp4));
+        // After a failed swap the clip may still point at the broken copy; always fetch the server's.
+        const source = video.current?.currentSrc;
+        const response = await fetch(source && !source.startsWith("blob:") ? source : mediaSrc(entry.files.mp4));
         if (!response.ok) throw new Error(`${stem} answered ${response.status}`);
         local.current = URL.createObjectURL(await response.blob());
         return local.current;
@@ -69,6 +72,11 @@ export const ClipVideo = forwardRef<ClipHandle, ClipVideoProps>(function ClipVid
           };
           const failed = () => {
             clip.removeEventListener("loadedmetadata", done);
+            if (local.current) URL.revokeObjectURL(local.current);
+            local.current = null;
+            // Back to the <source> children, so the clip keeps playing from the server.
+            clip.removeAttribute("src");
+            clip.load();
             reject(new Error(`${stem} could not be played from memory`));
           };
           clip.addEventListener("loadedmetadata", done, { once: true });
@@ -84,7 +92,9 @@ export const ClipVideo = forwardRef<ClipHandle, ClipVideoProps>(function ClipVid
       const target = Math.min(time, Math.max(0, entry.duration - 0.1));
       const moved = await seeker(clip, target, !seekable(clip, target));
       // A cut hidden at this width has no boxes; it must not play where nobody can pause it.
-      if (moved && !held.current && !still && clip.getClientRects().length > 0) void clip.play().catch(() => {});
+      if (moved && !held.current && !reduced.current && clip.getClientRects().length > 0) {
+        void clip.play().catch(() => {});
+      }
     },
   }));
 
@@ -98,19 +108,27 @@ export const ClipVideo = forwardRef<ClipHandle, ClipVideoProps>(function ClipVid
   useEffect(() => {
     const clip = video.current;
     if (!clip) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setStill(true);
-      return;
-    }
+    // Reduced motion can be switched on while the page is open, so the clip follows it, not just its first value.
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const follow = () => {
+      reduced.current = motion.matches;
+      setStill(motion.matches);
+      if (motion.matches) clip.pause();
+    };
+    follow();
+    motion.addEventListener("change", follow);
     const observer = new IntersectionObserver(
       ([seen]) => {
-        if (seen.isIntersecting && !held.current) void clip.play().catch(() => {});
+        if (seen.isIntersecting && !held.current && !reduced.current) void clip.play().catch(() => {});
         else clip.pause();
       },
       { threshold: 0.25 },
     );
     observer.observe(clip);
-    return () => observer.disconnect();
+    return () => {
+      motion.removeEventListener("change", follow);
+      observer.disconnect();
+    };
   }, []);
 
   const toggle = () => {

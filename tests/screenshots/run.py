@@ -1456,9 +1456,11 @@ class FullRun:
     def publish_media(self, encoded: Sequence[EncodedClip]) -> None:
         out_dir = self.run_dir / "media"
         _, retaken = split_only(self.args.only or None)
+        # Only a partial retake keeps entries from the published clips.json, so only it reads that file.
         previous_path = SITE_MEDIA / CLIPS_MANIFEST_NAME
-        previous = json.loads(previous_path.read_text()) if previous_path.is_file() else None
-        manifest = clips_manifest(encoded, previous=previous, retaken=retaken)
+        partial = retaken is not None and retaken != {clip.id for clip in CLIPS}
+        previous = json.loads(previous_path.read_text()) if partial and previous_path.is_file() else None
+        manifest = clips_manifest(encoded, previous=previous, retaken=retaken if partial else None)
         (out_dir / CLIPS_MANIFEST_NAME).write_text(json.dumps(manifest, indent=2) + "\n")
         new_files = {name for clip in encoded for name in clip.files}
         existing = {entry.name for entry in SITE_MEDIA.iterdir()} if SITE_MEDIA.is_dir() else set()
