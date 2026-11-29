@@ -64,11 +64,21 @@ export class Director {
     }
   }
 
+  /** Lists re-render while they load, so a target can detach between finding it and measuring it. */
   private async centre(target: Locator): Promise<{ x: number; y: number }> {
-    await target.scrollIntoViewIfNeeded()
-    const box = await target.boundingBox()
-    if (!box) throw new Error(`no box for ${target.toString()}`)
-    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    let last: unknown
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        await target.waitFor({ state: "visible", timeout: 30_000 })
+        await target.scrollIntoViewIfNeeded({ timeout: 5_000 })
+        const box = await target.boundingBox({ timeout: 5_000 })
+        if (box) return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      } catch (error) {
+        last = error
+      }
+      await sleep(200)
+    }
+    throw new Error(`no box for ${target.toString()}: ${String(last)}`)
   }
 
   async glide(target: Locator): Promise<void> {
@@ -133,15 +143,30 @@ export class Director {
       const delta = target - done
       done = target
       if (this.kind === "touch") {
+        // A touch page ignores wheel events, so the nearest scrollable box under the finger moves instead.
         await this.page.evaluate(
-          ([px, py, phase]) =>
-            (
-              window as unknown as { __clipTouch?: (x: number, y: number, p: string) => void }
-            ).__clipTouch?.(px as number, py as number, phase as string),
-          [x, startY - done * 0.4, step === steps ? "end" : step === 1 ? "start" : "move"],
+          ([px, py, phase, by]) => {
+            const view = window as unknown as {
+              __clipTouch?: (x: number, y: number, p: string) => void
+            }
+            view.__clipTouch?.(px as number, py as number, phase as string)
+            let box = document.elementFromPoint(px as number, py as number) as HTMLElement | null
+            while (
+              box &&
+              !(
+                box.scrollHeight > box.clientHeight &&
+                /auto|scroll/.test(getComputedStyle(box).overflowY)
+              )
+            ) {
+              box = box.parentElement
+            }
+            ;(box ?? document.scrollingElement)?.scrollBy(0, by as number)
+          },
+          [x, startY - done * 0.4, step === steps ? "end" : step === 1 ? "start" : "move", delta],
         )
+      } else {
+        await this.page.mouse.wheel(0, delta)
       }
-      await this.page.mouse.wheel(0, delta)
       await sleep(FRAME_MS)
     }
   }

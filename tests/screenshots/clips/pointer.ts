@@ -8,15 +8,15 @@ import type { PointerKind } from "./director"
  */
 function overlay(kind: PointerKind): void {
   const ARROW =
-    '<svg width="22" height="22" viewBox="0 0 22 22"><path d="M3 2 L3 18 L7.5 13.8 L10.4 20 L13.2 18.8 L10.4 12.7 L16.5 12.7 Z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>'
+    '<svg width="28" height="28" viewBox="0 0 22 22"><path d="M3 2 L3 18 L7.5 13.8 L10.4 20 L13.2 18.8 L10.4 12.7 L16.5 12.7 Z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>'
   const HAND =
-    '<svg width="22" height="22" viewBox="0 0 22 22"><path d="M8 3.2c0-1 1.6-1 1.6 0V10l.4-.1V8.6c0-1 1.6-1 1.6 0V10l.4-.1V9.4c0-1 1.6-1 1.6 0v1l.4-.1c0-1 1.6-1 1.6 0v4.5c0 2.6-1.8 4.7-4.4 4.7h-1.2c-1.5 0-2.6-.6-3.4-1.8L4.3 13c-.6-.9.6-1.9 1.4-1.1L8 14V3.2Z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg>'
+    '<svg width="28" height="28" viewBox="0 0 22 22"><path d="M8 3.2c0-1 1.6-1 1.6 0V10l.4-.1V8.6c0-1 1.6-1 1.6 0V10l.4-.1V9.4c0-1 1.6-1 1.6 0v1l.4-.1c0-1 1.6-1 1.6 0v4.5c0 2.6-1.8 4.7-4.4 4.7h-1.2c-1.5 0-2.6-.6-3.4-1.8L4.3 13c-.6-.9.6-1.9 1.4-1.1L8 14V3.2Z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg>'
   const BEAM =
-    '<svg width="22" height="22" viewBox="0 0 22 22"><path d="M8 3h2.5c.5 0 .5.4.5.6V18.4c0 .2 0 .6-.5.6H8M14 3h-2.5c-.5 0-.5.4-.5.6M14 19h-2.5c-.5 0-.5-.4-.5-.6" fill="none" stroke="#fff" stroke-width="3"/><path d="M8 3h2.5c.5 0 .5.4.5.6V18.4c0 .2 0 .6-.5.6H8M14 3h-2.5c-.5 0-.5.4-.5.6M14 19h-2.5c-.5 0-.5-.4-.5-.6" fill="none" stroke="#111" stroke-width="1.3"/></svg>'
+    '<svg width="28" height="28" viewBox="0 0 22 22"><path d="M8 3h2.5c.5 0 .5.4.5.6V18.4c0 .2 0 .6-.5.6H8M14 3h-2.5c-.5 0-.5.4-.5.6M14 19h-2.5c-.5 0-.5-.4-.5-.6" fill="none" stroke="#fff" stroke-width="3"/><path d="M8 3h2.5c.5 0 .5.4.5.6V18.4c0 .2 0 .6-.5.6H8M14 3h-2.5c-.5 0-.5.4-.5.6M14 19h-2.5c-.5 0-.5-.4-.5-.6" fill="none" stroke="#111" stroke-width="1.3"/></svg>'
   const css = `
     #__clip-layer{position:fixed;inset:0;margin:0;padding:0;border:0;background:transparent;pointer-events:none;
       width:100vw;height:100vh;max-width:none;max-height:none;overflow:visible;z-index:2147483647}
-    #__clip-pointer{position:fixed;left:0;top:0;width:22px;height:22px;transform:translate(-100px,-100px);
+    #__clip-pointer{position:fixed;left:0;top:0;width:28px;height:28px;transform:translate(-100px,-100px);
       filter:drop-shadow(0 1px 2px rgb(0 0 0 / 45%))}
     .__clip-ring{position:fixed;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;
       border:2px solid rgb(255 255 255 / 85%);box-shadow:0 0 0 1px rgb(0 0 0 / 35%);animation:__clip-ring .45s ease-out forwards}
@@ -62,8 +62,8 @@ function overlay(kind: PointerKind): void {
       if (next === shape) return
       shape = next
       pointer.innerHTML = next === "hand" ? HAND : next === "beam" ? BEAM : ARROW
-      pointer.style.marginLeft = next === "hand" ? "-7px" : next === "beam" ? "-11px" : "0"
-      pointer.style.marginTop = next === "beam" ? "-11px" : "0"
+      pointer.style.marginLeft = next === "hand" ? "-9px" : next === "beam" ? "-14px" : "0"
+      pointer.style.marginTop = next === "beam" ? "-14px" : "0"
     }
     if (kind === "mouse") {
       document.addEventListener(

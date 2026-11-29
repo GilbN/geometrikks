@@ -24,7 +24,14 @@ export type PlannedTake = {
   cut: "desktop" | "phone"
   chapters: string[]
   viewport: PlannedShot["viewport"]
-  params: { attackers: [string, string]; liveDir: string; burstDir: string; framesDir: string }
+  params: {
+    attackers: [string, string]
+    /** "City, CC" per attacker, as the live feed writes it. */
+    attackerPlaces: Record<string, string>
+    liveDir: string
+    burstDir: string
+    framesDir: string
+  }
 }
 
 export type CapturePlan = {
