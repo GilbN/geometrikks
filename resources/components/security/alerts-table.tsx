@@ -334,6 +334,16 @@ export function AlertsTable() {
     })
   }, [todayKey, daySearch, navigate])
   const shownDay = range.kind === "day" ? range.date : range.kind === "today" ? todayKey : null
+  // The chip goes away once the router drops the day, which it renders in a
+  // transition, so focus moves to the range that shows again only after that.
+  const focusRangeAfterClear = useRef(false)
+  useEffect(() => {
+    if (range.kind === "day" || !focusRangeAfterClear.current) return
+    focusRangeAfterClear.current = false
+    cardRef.current
+      ?.querySelector<HTMLElement>('[aria-label="Time range"] [aria-selected="true"]')
+      ?.focus()
+  }, [range.kind])
   const pickDay = (date: Date, closeDrawer?: () => void) => {
     setCalendarOpen(false)
     const key = localDateKey(date)
@@ -613,13 +623,8 @@ export function AlertsTable() {
       className="h-8 shrink-0 gap-1.5 border-primary/45 text-primary hover:text-primary pointer-coarse:h-11"
       aria-label={`Clear day, ${alertDayLabel(range.date)}`}
       onClick={() => {
+        focusRangeAfterClear.current = true
         dropDay()
-        // The chip goes away, so focus moves to the range that shows again.
-        requestAnimationFrame(() =>
-          cardRef.current
-            ?.querySelector<HTMLElement>('[aria-label="Time range"] [aria-selected="true"]')
-            ?.focus(),
-        )
       }}
     >
       {alertDayLabel(range.date)}
