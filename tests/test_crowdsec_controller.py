@@ -2452,3 +2452,19 @@ async def test_alerts_window_rejects_an_end_past_the_supported_range(monkeypatch
             params={"fromTimestamp": "2026-07-19T00:00:00Z", "toTimestamp": "9999-12-31T23:59:59-01:00"},
         )
     assert resp.status_code == 400
+
+
+@pytest.mark.parametrize("path", ["/api/v1/crowdsec/alerts", "/api/v1/crowdsec/alerts/scenarios"])
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        ("2026-07-19T12:00:00.900Z", "2026-07-19T12:00:00.100Z"),
+        ("2026-07-19T12:00:00.500Z", "2026-07-19T12:00:00.500Z"),
+    ],
+)
+async def test_alerts_window_checks_the_order_before_rounding(monkeypatch, frozen_now, path, start, end):
+    enable_write(monkeypatch)
+    service = AlertFakeCrowdSec([alert_started(2, "2026-07-19T12:00:00Z")])
+    async with AsyncTestClient(app=make_app(service)) as client:
+        resp = await client.get(path, params={"fromTimestamp": start, "toTimestamp": end})
+    assert resp.status_code == 400

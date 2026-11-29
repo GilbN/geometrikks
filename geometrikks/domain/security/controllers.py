@@ -147,7 +147,8 @@ AlertWindowStart = Annotated[
         required=False,
         description=(
             "Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a "
-            "timezone counts as UTC). Can't be combined with `since`."
+            "timezone counts as UTC). The LAPI keeps first events to the second, so a fraction of a second "
+            "rounds down. Can't be combined with `since`."
         ),
         examples=range_start_examples(),
     ),
@@ -158,8 +159,8 @@ AlertWindowEnd = Annotated[
         name="toTimestamp",
         required=False,
         description=(
-            "Keep only alerts whose first event is before this instant. Needs `fromTimestamp`, and must "
-            "be later than it."
+            "Keep only alerts whose first event is before this instant; a fraction of a second rounds up. "
+            "Needs `fromTimestamp`, and must be later than it."
         ),
         examples=range_end_examples(),
     ),
@@ -713,15 +714,17 @@ def _alert_window(
     if since is not None:
         raise DomainValidationError("Use either since or fromTimestamp, not both")
     try:
+        start = ensure_utc(from_timestamp)
+        end = None if to_timestamp is None else ensure_utc(to_timestamp)
+        if end is not None and start >= end:
+            raise DomainValidationError("fromTimestamp must be before toTimestamp")
         # The LAPI answers first-event times in whole seconds, so the window
         # widens to whole seconds too, or an alert at 12:00:00.9 would miss a
         # window from 12:00:00.5.
-        start = ensure_utc(from_timestamp).replace(microsecond=0)
-        end = None if to_timestamp is None else _ceil_second(ensure_utc(to_timestamp))
+        start = start.replace(microsecond=0)
+        end = None if end is None else _ceil_second(end)
     except OverflowError:
         raise DomainValidationError("fromTimestamp and toTimestamp must lie between years 1 and 9999") from None
-    if end is not None and start >= end:
-        raise DomainValidationError("fromTimestamp must be before toTimestamp")
     durations = window_lapi_durations(now, start, end)
     if durations is None:
         return "empty"

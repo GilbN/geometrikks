@@ -15779,7 +15779,7 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). Can't be combined with `since`.",
+            "description": "Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). The LAPI keeps first events to the second, so a fraction of a second rounds down. Can't be combined with `since`.",
             "examples": {
               "from_timestamp-example-1": {
                 "value": "2026-11-01T00:00:00Z"
@@ -15789,7 +15789,7 @@
             "name": "fromTimestamp",
             "required": false,
             "schema": {
-              "description": "Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). Can't be combined with `since`.",
+              "description": "Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). The LAPI keeps first events to the second, so a fraction of a second rounds down. Can't be combined with `since`.",
               "examples": [
                 "2026-11-01T00:00:00Z"
               ],
@@ -15808,7 +15808,7 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only alerts whose first event is before this instant. Needs `fromTimestamp`, and must be later than it.",
+            "description": "Keep only alerts whose first event is before this instant; a fraction of a second rounds up. Needs `fromTimestamp`, and must be later than it.",
             "examples": {
               "to_timestamp-example-1": {
                 "value": "2026-11-02T00:00:00Z"
@@ -15818,7 +15818,7 @@
             "name": "toTimestamp",
             "required": false,
             "schema": {
-              "description": "Keep only alerts whose first event is before this instant. Needs `fromTimestamp`, and must be later than it.",
+              "description": "Keep only alerts whose first event is before this instant; a fraction of a second rounds up. Needs `fromTimestamp`, and must be later than it.",
               "examples": [
                 "2026-11-02T00:00:00Z"
               ],
@@ -16057,7 +16057,7 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). Can't be combined with `since`.",
+            "description": "Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). The LAPI keeps first events to the second, so a fraction of a second rounds down. Can't be combined with `since`.",
             "examples": {
               "from_timestamp-example-1": {
                 "value": "2026-11-01T00:00:00Z"
@@ -16067,7 +16067,7 @@
             "name": "fromTimestamp",
             "required": false,
             "schema": {
-              "description": "Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). Can't be combined with `since`.",
+              "description": "Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). The LAPI keeps first events to the second, so a fraction of a second rounds down. Can't be combined with `since`.",
               "examples": [
                 "2026-11-01T00:00:00Z"
               ],
@@ -16086,7 +16086,7 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only alerts whose first event is before this instant. Needs `fromTimestamp`, and must be later than it.",
+            "description": "Keep only alerts whose first event is before this instant; a fraction of a second rounds up. Needs `fromTimestamp`, and must be later than it.",
             "examples": {
               "to_timestamp-example-1": {
                 "value": "2026-11-02T00:00:00Z"
@@ -16096,7 +16096,7 @@
             "name": "toTimestamp",
             "required": false,
             "schema": {
-              "description": "Keep only alerts whose first event is before this instant. Needs `fromTimestamp`, and must be later than it.",
+              "description": "Keep only alerts whose first event is before this instant; a fraction of a second rounds up. Needs `fromTimestamp`, and must be later than it.",
               "examples": [
                 "2026-11-02T00:00:00Z"
               ],

@@ -6734,11 +6734,11 @@ export type ApiV1CrowdsecAlertsListAlertsData = {
      */
     before?: string | null;
     /**
-     * Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). Can't be combined with `since`.
+     * Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). The LAPI keeps first events to the second, so a fraction of a second rounds down. Can't be combined with `since`.
      */
     fromTimestamp?: string | null;
     /**
-     * Keep only alerts whose first event is before this instant. Needs `fromTimestamp`, and must be later than it.
+     * Keep only alerts whose first event is before this instant; a fraction of a second rounds up. Needs `fromTimestamp`, and must be later than it.
      */
     toTimestamp?: string | null;
   };
@@ -6844,11 +6844,11 @@ export type ApiV1CrowdsecAlertsScenariosListAlertScenariosData = {
      */
     kind?: string | null;
     /**
-     * Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). Can't be combined with `since`.
+     * Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). The LAPI keeps first events to the second, so a fraction of a second rounds down. Can't be combined with `since`.
      */
     fromTimestamp?: string | null;
     /**
-     * Keep only alerts whose first event is before this instant. Needs `fromTimestamp`, and must be later than it.
+     * Keep only alerts whose first event is before this instant; a fraction of a second rounds up. Needs `fromTimestamp`, and must be later than it.
      */
     toTimestamp?: string | null;
   };

@@ -1,14 +1,18 @@
 import type { QueryClient } from "@tanstack/react-query"
 
 /** Queries that read many alerts: alerts per day (up to 2000), a whole day
- *  of alert history (up to ten pages) and its cut-off check. A ban or unban
+ *  of alert history (up to ten pages), its cut-off check and its scenario
+ *  counts. A ban or unban
  *  refreshes them without waiting, or the dialog or the row controls would
  *  stay pending long after the ban landed. */
 function slowCrowdsecQuery(queryKey: readonly unknown[]): boolean {
   const [, name, params] = queryKey
   if (name === "alerts-per-day" || name === "alerts-probe") return true
   return (
-    name === "alerts" && typeof params === "object" && params !== null && "fromTimestamp" in params
+    (name === "alerts" || name === "alert-scenarios") &&
+    typeof params === "object" &&
+    params !== null &&
+    "fromTimestamp" in params
   )
 }
 

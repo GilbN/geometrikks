@@ -40,6 +40,10 @@ describe("refreshCrowdsecAfterWrite", () => {
         queryKey: ["crowdsec", "alerts-probe", { fromTimestamp: "2026-11-26T23:00:00.000Z" }],
         queryFn: never,
       }),
+      new QueryObserver(queryClient, {
+        queryKey: ["crowdsec", "alert-scenarios", { fromTimestamp: "2026-11-26T23:00:00.000Z" }],
+        queryFn: never,
+      }),
     ]
     const unsubscribers = observers.map((observer) => observer.subscribe(() => {}))
 
