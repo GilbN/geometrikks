@@ -169,6 +169,23 @@ def _next_utc_midnight(now: datetime) -> datetime:
     return (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def _scanner_check(ip: str, *, now: datetime) -> CheckResponse:
+    spread = int(ipaddress.ip_address(ip))
+    return CheckResponse(
+        ip_address=ip,
+        abuse_confidence_score=40 + spread % 61,
+        total_reports=10 + spread % 190,
+        num_distinct_users=4 + spread % 40,
+        last_reported_at=now - timedelta(hours=1 + spread % 20),
+        usage_type="Data Center/Web Hosting/Transit",
+        isp=DOC_AS_NAME,
+        domain="example.net",
+        is_tor=False,
+        is_whitelisted=False,
+        country_code=None,
+    )
+
+
 def _attacker_check(ip: str, isp: str, *, now: datetime) -> CheckResponse:
     spread = int(ipaddress.ip_address(ip))
     return CheckResponse(
@@ -206,7 +223,9 @@ def browser_answers(*, now: datetime, attackers: Mapping[str, str] | None = None
         refreshed_at=now - timedelta(hours=3),
         ips=[*BLACKLISTED_IPS, *attackers],
     )
+    # Every documentation scanner gets an answer, so the clips can step the inspector through them.
     checks = {
+        **{ip: _scanner_check(ip, now=now) for ip in DOC_VISITORS},
         DOC_INSPECT_IP: CheckResponse(
             ip_address=DOC_INSPECT_IP,
             abuse_confidence_score=100,

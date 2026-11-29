@@ -22,7 +22,7 @@ from tests.screenshots.abuseipdb import (
     outside_doc_visitors,
     stored_abuseipdb_problems,
 )
-from tests.screenshots.doc_traffic import DOC_INSPECT_IP
+from tests.screenshots.doc_traffic import DOC_INSPECT_IP, DOC_VISITORS
 
 NOW = datetime(2026, 11, 12, 9, 30, tzinfo=UTC)
 
@@ -51,7 +51,9 @@ def test_browser_answers_decode_as_the_app_s_own_responses() -> None:
     # The app stops showing a list more than 72 hours old.
     assert blacklist.refreshed_at is not None and NOW - blacklist.refreshed_at < timedelta(hours=72)
     checks = answers["checks"]
-    assert isinstance(checks, dict) and set(checks) == {DOC_INSPECT_IP}
+    assert isinstance(checks, dict) and set(checks) == set(DOC_VISITORS)
+    for answer in checks.values():
+        msgspec.convert(answer, CheckResponse)
     check = msgspec.convert(checks[DOC_INSPECT_IP], CheckResponse)
     assert check.abuse_confidence_score == 100 and check.ip_address == DOC_INSPECT_IP
     assert set(checks[DOC_INSPECT_IP]) >= {"abuseConfidenceScore", "totalReports", "numDistinctUsers", "isTor"}
@@ -159,3 +161,10 @@ def test_browser_answers_without_attackers_stay_on_the_documentation_visitors() 
 
 def as_dict(answers: dict[str, object]) -> dict[str, Any]:
     return cast(dict[str, Any], answers)
+
+
+def test_browser_answers_check_every_documentation_scanner() -> None:
+    checks = as_dict(browser_answers(now=NOW))["checks"]
+    assert set(DOC_VISITORS) <= set(checks)
+    assert checks[DOC_INSPECT_IP]["abuseConfidenceScore"] == 100 and checks[DOC_INSPECT_IP]["totalReports"] == 412
+    assert all(0 <= check["abuseConfidenceScore"] <= 100 for check in checks.values())
