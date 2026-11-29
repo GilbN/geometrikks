@@ -1,7 +1,7 @@
 /**
- * The icon for AbuseIPDB actions, in the current text color and sized like a
- * lucide icon. The white band of the drawing it comes from is a cutout here,
- * so it reads on any background.
+ * The icon for AbuseIPDB actions, sized like a lucide icon: the hat in the
+ * current text color inside a red ring and slash. The white band of the
+ * drawing it comes from is a cutout here, so it reads on any background.
  */
 import { useId, type SVGProps } from "react"
 
@@ -48,8 +48,15 @@ export function AbuseIpdbIcon(props: SVGProps<SVGSVGElement>) {
         fill="none"
         stroke="currentColor"
         strokeWidth={12}
+        className="stroke-destructive"
       />
-      <path d="m26.794 25.237 105.89 112.79" fill="none" stroke="currentColor" strokeWidth={12} />
+      <path
+        d="m26.794 25.237 105.89 112.79"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={12}
+        className="stroke-destructive"
+      />
     </svg>
   )
 }
