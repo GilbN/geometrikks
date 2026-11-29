@@ -78,6 +78,14 @@ async def test_fixture_import_makes_the_startup_refresh_skip(
         await conn.execute("INSERT INTO drop_networks (cidr, sbl_id) VALUES ('192.0.2.0/24', 'SBLY')")
         await conn.execute("INSERT INTO drop_asns (asn) VALUES (64497)")
         assert await documentation_only_drop_lists(conn) == ["100.64.0.0/24", "192.0.2.0/24", "AS14061", "AS64497"]
+        await conn.execute("INSERT INTO drop_networks (cidr, sbl_id) VALUES ('185.220.101.7/32', 'SBLZ')")
+        assert await documentation_only_drop_lists(conn, allowed=["185.220.101.7/32"]) == [
+            "100.64.0.0/24",
+            "192.0.2.0/24",
+            "AS14061",
+            "AS64497",
+        ]
+        assert "185.220.101.7/32" in await documentation_only_drop_lists(conn)
 
         await conn.execute("UPDATE drop_list_state SET last_error = 'HTTP 429' WHERE feed = 'v6'")
         assert not await drop_marker_intact(conn)

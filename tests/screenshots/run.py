@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import errno
+import ipaddress
 import json
 import os
 import random
@@ -19,7 +20,7 @@ import subprocess
 import sys
 import time
 import traceback
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
@@ -1053,15 +1054,15 @@ class FullRun:
             say(
                 f"fixtures: {len(fixture.active_bans)} active bans, {len(fixture.expired_bans)} expired, "
                 f"{len(fixture.detections)} detections, 1 captcha, 1 range, {len(fixture.drop_bans)} DROP bans, "
-                f"{len(fixture.drop_networks)} DROP networks"
+                f"{len(fixture.drop_networks)} DROP networks, attackers {', '.join(fixture.attackers)}"
             )
             outcomes = await import_fixture_lists(
                 async_sessionmaker(engine, expire_on_commit=False),
-                feed_bodies(fixture.drop_networks, now=self.now),
+                feed_bodies(fixture.drop_networks, now=self.now, attacker_networks=attacker_networks(fixture)),
                 now=self.now,
             )
             say("DROP import: " + ", ".join(f"{outcome.feed} {outcome.status}" for outcome in outcomes))
-            listed = await documentation_only_drop_lists(conn)
+            listed = await documentation_only_drop_lists(conn, allowed=attacker_networks(fixture))
             if listed:
                 raise RunFailed(f"DROP lists hold non-documentation entries: {', '.join(listed)}")
             say(f"AbuseIPDB: {await write_fixture_reports(conn, now=self.now)} fixture reports written")
@@ -1190,7 +1191,7 @@ class FullRun:
     async def _drop_problems(self) -> list[str]:
         conn = await asyncpg.connect(asyncpg_dsn(self.url))
         try:
-            return await _drop_problems(conn)
+            return await _drop_problems(conn, attacker_networks(self.fixture))
         finally:
             await conn.close()
 
@@ -1202,7 +1203,7 @@ class FullRun:
             params,
             base_url=f"http://127.0.0.1:{self.config.app_port}",
             png_dir=self.png_dir,
-            abuseipdb=browser_answers(now=datetime.now(UTC)),
+            abuseipdb=browser_answers(now=datetime.now(UTC), attackers=attacker_isps(self.fixture, self.stats)),
         )
         self.png_dir.mkdir()
         self.plan_path.write_text(json.dumps(plan, indent=2))
@@ -1270,7 +1271,7 @@ class FullRun:
         problems = []
         conn = await asyncpg.connect(asyncpg_dsn(self.url))
         try:
-            problems += await _drop_problems(conn)
+            problems += await _drop_problems(conn, attacker_networks(self.fixture))
             if live_since is not None:
                 problems += await _live_ip_problems(conn, live_since)
         finally:
@@ -1374,11 +1375,19 @@ class FullRun:
         )
 
 
-async def _drop_problems(conn: asyncpg.Connection) -> list[str]:
+def attacker_networks(fixture: FixtureIps) -> list[str]:
+    return [str(ipaddress.ip_network(ip)) for ip in fixture.attackers]
+
+
+def attacker_isps(fixture: FixtureIps, stats: Mapping[str, IpStats]) -> dict[str, str]:
+    return {ip: stats[ip].asn_org or "" for ip in fixture.attackers}
+
+
+async def _drop_problems(conn: asyncpg.Connection, allowed: Sequence[str]) -> list[str]:
     problems = []
     if not await drop_marker_intact(conn):
         problems.append("the DROP lists no longer hold the fixture import: the app tried a real download")
-    listed = await documentation_only_drop_lists(conn)
+    listed = await documentation_only_drop_lists(conn, allowed=allowed)
     if listed:
         problems.append(f"DROP lists hold non-documentation entries: {', '.join(listed)}")
     return problems

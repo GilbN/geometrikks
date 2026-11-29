@@ -142,7 +142,7 @@ SCENES: tuple[Scene, ...] = (
     Scene(
         id="drop-networks",
         title="DROP networks",
-        alt="The Security page's DROP tab with the DROP networks in your traffic card, listing three documentation-range networks under AS64496, two of them banned.",
+        alt="The Security page's DROP tab with the DROP networks in your traffic card, listing three documentation-range networks under AS64496, two of them banned, and two single addresses from hosting networks.",
         path="/security?tab=drop",
         viewports=("desktop", "phone"),
     ),

@@ -141,3 +141,21 @@ def test_the_screenshot_build_patch_still_finds_its_helpers() -> None:
     assert match, "PUBLIC_IP_HELPERS is no longer a plain array literal"
     source = (root / "resources" / "lib" / "abuseipdb.ts").read_text()
     assert [helper for helper in json.loads(match.group(1)) if helper not in source] == []
+
+
+def test_browser_answers_check_and_blacklist_the_attackers_with_their_isp() -> None:
+    answers = as_dict(browser_answers(now=NOW, attackers={"185.220.101.7": "Example Hosting AB"}))
+    check = answers["checks"]["185.220.101.7"]
+    assert check["abuseConfidenceScore"] == 100 and check["isp"] == "Example Hosting AB"
+    assert 200 <= check["totalReports"] <= 400 and 40 <= check["numDistinctUsers"] <= 90
+    assert check["usageType"] == "Data Center/Web Hosting/Transit"
+    assert "185.220.101.7" in answers["blacklist"]["ips"]
+
+
+def test_browser_answers_without_attackers_stay_on_the_documentation_visitors() -> None:
+    answers = as_dict(browser_answers(now=NOW))
+    assert outside_doc_visitors([*answers["checks"], *answers["blacklist"]["ips"]]) == []
+
+
+def as_dict(answers: dict[str, object]) -> dict[str, Any]:
+    return cast(dict[str, Any], answers)

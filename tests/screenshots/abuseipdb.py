@@ -14,7 +14,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, Literal
@@ -169,8 +169,30 @@ def _next_utc_midnight(now: datetime) -> datetime:
     return (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def browser_answers(*, now: datetime) -> dict[str, object]:
-    """What the capture browser answers for the endpoints that need a key or AbuseIPDB itself, in the app's wire shapes."""
+def _attacker_check(ip: str, isp: str, *, now: datetime) -> CheckResponse:
+    spread = int(ipaddress.ip_address(ip))
+    return CheckResponse(
+        ip_address=ip,
+        abuse_confidence_score=100,
+        total_reports=200 + spread % 201,
+        num_distinct_users=40 + spread % 51,
+        last_reported_at=now - timedelta(minutes=20 + spread % 31),
+        usage_type="Data Center/Web Hosting/Transit",
+        isp=isp,
+        domain=None,
+        is_tor=False,
+        is_whitelisted=False,
+        country_code=None,
+    )
+
+
+def browser_answers(*, now: datetime, attackers: Mapping[str, str] | None = None) -> dict[str, object]:
+    """What the capture browser answers for the endpoints that need a key or AbuseIPDB itself, in the app's wire shapes.
+
+    ``attackers`` maps each clip attacker to its network's name; they are the only addresses outside
+    the AS64496 visitors that get an answer.
+    """
+    attackers = attackers or {}
     resets_at = _next_utc_midnight(now)
     status = AbuseIpdbStatusResponse(
         enabled=True,
@@ -182,7 +204,7 @@ def browser_answers(*, now: datetime) -> dict[str, object]:
     blacklist = AbuseIpdbBlacklistResponse(
         generated_at=now - timedelta(hours=3, minutes=10),
         refreshed_at=now - timedelta(hours=3),
-        ips=list(BLACKLISTED_IPS),
+        ips=[*BLACKLISTED_IPS, *attackers],
     )
     checks = {
         DOC_INSPECT_IP: CheckResponse(
@@ -197,14 +219,15 @@ def browser_answers(*, now: datetime) -> dict[str, object]:
             is_tor=False,
             is_whitelisted=False,
             country_code=None,
-        )
+        ),
+        **{ip: _attacker_check(ip, isp, now=now) for ip, isp in attackers.items()},
     }
     answers = {
         "status": msgspec.to_builtins(status),
         "blacklist": msgspec.to_builtins(blacklist),
         "checks": {ip: msgspec.to_builtins(check) for ip, check in checks.items()},
     }
-    outside = outside_doc_visitors([*BLACKLISTED_IPS, *checks])
+    outside = [ip for ip in outside_doc_visitors([*BLACKLISTED_IPS, *checks]) if ip not in attackers]
     if outside:
         raise ValueError(f"AbuseIPDB browser answers for addresses other than the AS64496 visitors: {', '.join(outside)}")
     return answers

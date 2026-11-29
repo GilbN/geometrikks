@@ -58,6 +58,7 @@ from tests.screenshots.fixture_ips import (
     PROBE_PATHS,
     FixtureError,
     IpStats,
+    pick_attackers,
     pick_fixture_ips,
 )
 from tests.screenshots.lapi import (
@@ -664,3 +665,54 @@ async def test_lapi_client_ignores_proxy_variables(monkeypatch: pytest.MonkeyPat
         server.close()
         await server.wait_closed()
     assert connections == []
+
+
+def _scanner(ip: str, *, city: str | None = "Amsterdam", location_id: int | None = 100) -> IpStats:
+    return IpStats(ip, 500, 500, 5, "NL", city, 14061, "Example", location_id, 52.0, 4.0)
+
+
+def test_pick_attackers_takes_the_first_two_city_placed_ipv4_detections() -> None:
+    stats = {
+        entry.ip: entry
+        for entry in (
+            _scanner("2a01:4f8::1"),
+            _scanner("10.9.0.1", city=None, location_id=7),
+            _scanner("10.9.0.2", city=" "),
+            _scanner("10.9.0.3", location_id=None),
+            _scanner("10.9.0.4"),
+            _scanner("10.9.0.5"),
+            _scanner("10.9.0.6"),
+        )
+    }
+    assert pick_attackers(list(stats), stats) == ("10.9.0.4", "10.9.0.5")
+
+
+def test_pick_attackers_refuses_when_fewer_than_two_qualify() -> None:
+    stats = {entry.ip: entry for entry in (_scanner("10.9.0.4"), _scanner("2a01:4f8::1"))}
+    with pytest.raises(FixtureError, match="raise --rows"):
+        pick_attackers(list(stats), stats)
+
+
+def test_pick_fixture_ips_names_two_attackers_among_the_detections() -> None:
+    picked = pick_fixture_ips(scanners(30) + people(5) + docs())
+    assert picked.attackers == picked.detections[:2]
+    assert set(picked.attackers) <= picked.all_ips()
+
+
+def test_feed_bodies_list_the_attacker_slash_32s_and_still_refuse_other_public_networks() -> None:
+    bodies = feed_bodies(DOC_DROP_NETWORKS, now=NOW, attacker_networks=["185.220.101.7/32"])
+    v4, _ = parse_network_feed(bodies["v4"], "v4")
+    assert "185.220.101.7/32" in {record.cidr for record in v4}
+    with pytest.raises(ValueError, match="100.64.0.0/24"):
+        feed_bodies(["100.64.0.0/24"], now=NOW, attacker_networks=["185.220.101.7/32"])
+
+
+def test_feed_bodies_take_only_single_addresses_for_attackers() -> None:
+    with pytest.raises(ValueError, match="185.220.101.0/24"):
+        feed_bodies(DOC_DROP_NETWORKS, now=NOW, attacker_networks=["185.220.101.0/24"])
+
+
+def test_feed_bodies_never_list_an_attacker_asn() -> None:
+    bodies = feed_bodies(DOC_DROP_NETWORKS, now=NOW, attacker_networks=["185.220.101.7/32"])
+    asns, _ = parse_asn_feed(bodies["asn"])
+    assert [a.asn for a in asns] == [DOC_ASN]

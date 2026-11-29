@@ -9,7 +9,7 @@ documentation visitors only, and the AS64497 home visitors are never picked.
 from __future__ import annotations
 
 import ipaddress
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
@@ -72,10 +72,20 @@ class FixtureIps:
     drop_networks: tuple[str, ...]
     inspect_ip: str
     focus_location: int
+    attackers: tuple[str, str]
+    """The clip attackers: desktop cut first, phone cut second."""
 
     def all_ips(self) -> frozenset[str]:
         return frozenset(
-            (*self.active_bans, *self.expired_bans, *self.detections, self.captcha, *self.drop_bans, self.inspect_ip)
+            (
+                *self.active_bans,
+                *self.expired_bans,
+                *self.detections,
+                self.captcha,
+                *self.drop_bans,
+                self.inspect_ip,
+                *self.attackers,
+            )
         )
 
 
@@ -197,6 +207,20 @@ def _pick_focus_location(seed: Sequence[IpStats]) -> int:
     return min(traffic, key=lambda location_id: (-traffic[location_id], location_id))
 
 
+def pick_attackers(detections: Sequence[str], stats: Mapping[str, IpStats]) -> tuple[str, str]:
+    """Two detections the map can place at a city, so the attack clip can find them there."""
+    placed = [
+        ip
+        for ip in detections
+        if ipaddress.ip_address(ip).version == 4
+        and stats[ip].location_id is not None
+        and (stats[ip].city or "").strip()
+    ]
+    if len(placed) < 2:
+        raise FixtureError(f"{len(placed)} detections have a city-level IPv4 location; 2 are needed, raise --rows")
+    return placed[0], placed[1]
+
+
 def pick_fixture_ips(stats: Sequence[IpStats]) -> FixtureIps:
     documentation = {entry.ip: entry for entry in stats if entry.ip in DOC_VISITORS or entry.ip in HOME_VISITORS}
     seed = [entry for entry in stats if entry.ip not in documentation]
@@ -221,6 +245,7 @@ def pick_fixture_ips(stats: Sequence[IpStats]) -> FixtureIps:
     _check_documentation_visitors(documentation, HOME_VISITORS, asn=HOME_ASN, asn_org=HOME_AS_NAME, probes=False)
 
     ranked = [entry.ip for entry in scanners]
+    by_ip = {entry.ip: entry for entry in scanners}
     return FixtureIps(
         active_bans=tuple(ranked[ACTIVE_BANS]),
         expired_bans=tuple(ranked[EXPIRED_BANS]),
@@ -231,4 +256,5 @@ def pick_fixture_ips(stats: Sequence[IpStats]) -> FixtureIps:
         drop_networks=DOC_DROP_NETWORKS,
         inspect_ip=DOC_INSPECT_IP,
         focus_location=focus_location,
+        attackers=pick_attackers(ranked[DETECTIONS], by_ip),
     )

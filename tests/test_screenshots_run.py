@@ -14,6 +14,7 @@ from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar, Literal, Self, cast
 
 import pytest
@@ -530,7 +531,10 @@ def test_app_start_check_refuses_non_documentation_drop_entries(monkeypatch: pyt
     async def intact(conn: object) -> bool:
         return True
 
-    async def listed(conn: object) -> list[str]:
+    allowances: list[Sequence[str]] = []
+
+    async def listed(conn: object, *, allowed: Sequence[str]) -> list[str]:
+        allowances.append(allowed)
         return ["192.0.2.77/32"]
 
     monkeypatch.setattr(run.asyncpg, "connect", connect)
@@ -538,8 +542,10 @@ def test_app_start_check_refuses_non_documentation_drop_entries(monkeypatch: pyt
     monkeypatch.setattr(run, "documentation_only_drop_lists", listed)
     full = object.__new__(run.FullRun)
     full.url = "postgresql+asyncpg://geouser:geopass@localhost:5432/geometrikks_screenshots"
+    full.fixture = cast(Any, SimpleNamespace(attackers=("185.220.101.7", "185.220.101.8")))
     with pytest.raises(run.RunFailed, match=r"^DROP lists hold non-documentation entries: 192\.0\.2\.77/32$"):
         full.check_drop_lists()
+    assert allowances == [["185.220.101.7/32", "185.220.101.8/32"]]
 
 
 class HeldRun(run.FullRun):
