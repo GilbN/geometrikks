@@ -546,8 +546,18 @@ test("Debug Logs from the palette filters the page it is already on", async ({ p
   await filterRows(page)
     .filter({ hasText: /^Debug Logs/ })
     .click()
-  await expect(page).toHaveURL(/\/debug-logs\?ip=198\.51\.100\.14/)
   await expect.poll(() => asked.at(-1)).toEqual(["198.51.100.14"])
+
+  // Picking the same row again after clearing the filter by hand applies it again.
+  const removeIpChip = page.getByRole("button", { name: /^Remove IP address/ })
+  await removeIpChip.click()
+  await expect(removeIpChip).toHaveCount(0)
+  await page.keyboard.press("Control+k")
+  await page.keyboard.type("198.51.100.14")
+  await filterRows(page)
+    .filter({ hasText: /^Debug Logs/ })
+    .click()
+  await expect(removeIpChip).toBeVisible()
 })
 
 test("Security alerts from the palette fills the alert IP filter", async ({ page }) => {

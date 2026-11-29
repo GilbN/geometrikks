@@ -326,7 +326,14 @@ function EarlierReports({
           className="font-normal tracking-normal text-primary normal-case underline-offset-2 hover:underline"
           onClick={(event) => {
             // A new tab has none of this tab's state, so this one keeps the report.
-            if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return
+            if (
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey ||
+              event.button !== 0
+            )
+              return
             requestTableSearch("reports", ip)
             onNavigate()
           }}

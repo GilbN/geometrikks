@@ -112,7 +112,7 @@ export function AbuseReportDialog({
             : "max-h-[90vh] sm:max-w-3xl",
         )}
         onCloseAutoFocus={(event) => {
-          if (!returnFocusTo?.current) return
+          if (!returnFocusTo?.current?.isConnected) return
           event.preventDefault()
           returnFocusTo.current.focus({ preventScroll: true })
         }}

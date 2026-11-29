@@ -370,7 +370,11 @@ export function CommandPalette() {
       }),
     openInGeoLogs: (ips) => run(() => void navigate({ to: "/geo-logs", search: { ip: ips } })),
     openInAnalytics: (ips) => run(() => void navigate({ to: "/analytics", search: { ip: ips } })),
-    openInDebugLogs: (ip) => run(() => void navigate({ to: "/debug-logs", search: { ip } })),
+    openInDebugLogs: (ip) =>
+      run(() => {
+        requestTableSearch("debug-logs", ip)
+        void navigate({ to: "/debug-logs" })
+      }),
     searchAlerts: (ip) =>
       run(() => {
         requestTableSearch("alerts", ip)

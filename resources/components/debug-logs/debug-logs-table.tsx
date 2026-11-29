@@ -64,6 +64,7 @@ import type { AccessLogDebugEntry, AccessLogDebugSortField, SortOrder } from "@/
 import { cn } from "@/lib/utils"
 import { statusBadgeClass } from "@/lib/status-badge"
 import { useColumnVisibility } from "@/lib/column-visibility"
+import { useTableSearchRequest } from "@/lib/table-search-request"
 import { TableTime } from "@/components/data/table-time"
 import { TableViewMenu } from "@/components/data/table-view-menu"
 import {
@@ -429,12 +430,13 @@ export function DebugLogsTable() {
   })
   const [searchInput, setSearchInput] = useState("")
   const [ipInput, setIpInput] = useState(initial.ip ?? "")
-  // A link to this page while it is open, such as the palette's Debug Logs row, changes only the URL.
+  // A link to this page while it is open, such as the inspector's Debug logs, changes only the URL.
   const [linkedIp, setLinkedIp] = useState(initial.ip)
   if (initial.ip !== linkedIp) {
     setLinkedIp(initial.ip)
     if (initial.ip !== undefined) setIpInput(initial.ip)
   }
+  useTableSearchRequest("debug-logs", setIpInput)
   const [cities, setCities] = useState<string[]>([])
   const [countries, setCountries] = useState<string[]>([])
   const filterTargetsFor = useCallback(
