@@ -230,7 +230,7 @@ function AlertsPart({ writeEnabled }: { writeEnabled: boolean }) {
       ) : counts ? (
         <ol
           role="list"
-          className="group/spotlight mt-3 grid grid-cols-7 phone:mt-2.5"
+          className="mt-3 grid grid-cols-7 phone:mt-2.5"
           title={counts.capped ? CAPPED_NOTE : undefined}
         >
           {counts.days.map((day) => {
@@ -246,7 +246,7 @@ function AlertsPart({ writeEnabled }: { writeEnabled: boolean }) {
                   type="button"
                   aria-label={label}
                   onClick={() => openDay(day.date)}
-                  className="group/day flex w-full flex-col items-center gap-1 rounded-md py-1 text-[11px] outline-none transition-opacity duration-150 focus-visible:ring-2 focus-visible:ring-ring phone:text-[10px] [@media(hover:hover)]:group-has-[button:hover]/spotlight:[&:not(:hover)]:opacity-35"
+                  className="group/day flex w-full flex-col items-center gap-1 rounded-md py-1 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring phone:text-[10px]"
                 >
                   <span
                     aria-hidden
@@ -270,7 +270,15 @@ function AlertsPart({ writeEnabled }: { writeEnabled: boolean }) {
                       style={{ height: `${(day.count / topDay) * 100}%` }}
                     />
                   </span>
-                  <span aria-hidden className={today ? "font-semibold" : "text-muted-foreground"}>
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "transition-colors duration-150",
+                      today
+                        ? "font-semibold"
+                        : "text-muted-foreground group-hover/day:text-foreground",
+                    )}
+                  >
                     <span className="phone:hidden">{names.short}</span>
                     <span className="hidden phone:inline">{names.initial}</span>
                   </span>

@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from "@playwright/test"
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test"
 import type { AlertView } from "../../resources/generated/api/types.gen"
 
 const TZ = "Europe/Oslo"
@@ -587,7 +587,7 @@ test.describe("summary shortcuts", () => {
     await expect(clearDay(page)).toHaveCount(0)
   })
 
-  test("hovering a day fades the others, and hovering a scenario shows its arrow", async ({
+  test("hovering a day brightens its bar, and hovering a scenario shows its arrow", async ({
     page,
   }) => {
     await setup(
@@ -599,19 +599,20 @@ test.describe("summary shortcuts", () => {
       { scenario: "crowdsecurity/ssh-bf", count: 2 },
     ])
     await page.goto("/security")
-    const today = page.getByRole("button", { name: `Show today's ${TODAY_COUNT} alerts` })
     const yesterday = page.getByRole("button", {
       name: await dayColumn(page, daysAgo(1), YESTERDAY_COUNT),
     })
-    await today.hover()
-    await expect(yesterday).toHaveCSS("opacity", "0.35")
-    await expect(today).toHaveCSS("opacity", "1")
+    const twoDaysAgo = page.getByRole("button", { name: await dayColumn(page, daysAgo(2), 14) })
+    const bar = (day: Locator) => day.locator(".bg-chart-5")
+    await expect(bar(yesterday)).toHaveCSS("opacity", "0.6")
+    await yesterday.hover()
+    await expect(bar(yesterday)).toHaveCSS("opacity", "1")
+    await expect(bar(twoDaysAgo)).toHaveCSS("opacity", "0.6")
     await expect(page.getByRole("tooltip")).toHaveCount(0)
 
     const probing = page.getByRole("button", { name: /^Show 4 decisions for / })
     const ssh = page.getByRole("button", { name: /^Show 2 decisions for / })
     await probing.hover()
-    await expect(yesterday).toHaveCSS("opacity", "1")
     await expect(ssh).toHaveCSS("opacity", "1")
     await expect(probing.locator("svg")).toHaveCSS("opacity", "0.8")
     await expect(ssh.locator("svg")).toHaveCSS("opacity", "0")
