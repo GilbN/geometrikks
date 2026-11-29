@@ -246,7 +246,7 @@ def preflight_problems(facts: Facts) -> list[str]:
         problems.append(f"No CARTO key: export {CARTO_VAR} or pass --carto-key.")
     if facts.esri_key_needed and not facts.esri_key_set:
         problems.append(
-            f"No Esri key: the {SATELLITE_SCENE} scene and the map and tour clips need one. Export {ESRI_VAR} "
+            f"No Esri key: the {SATELLITE_SCENE} scene and the tour clip need one. Export {ESRI_VAR} "
             f"or pass --esri-key, or leave them out with --only."
         )
     if not facts.site_deps_installed:

@@ -4,13 +4,14 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ClipPair, ClipVideo } from "../components/landing/Clip";
+import { Screens } from "../components/landing/Screens";
 import { blobSeeker, chapterAt, chapterJumps, type ClipsManifest, clipEntry } from "../lib/clips";
 
 const media = join(import.meta.dir, "..", "public", "media");
 const manifest: ClipsManifest = JSON.parse(readFileSync(join(media, "clips.json"), "utf8"));
 
 // The takes in tests/screenshots/plan.py that the landing page plays.
-const LANDING_STEMS = ["tour-desktop", "tour-phone", "attack-desktop", "attack-phone", "map-desktop"];
+const LANDING_STEMS = ["tour-desktop", "tour-phone", "attack-desktop", "attack-phone"];
 
 describe("clips.json", () => {
   test("every clip the landing page plays is listed with files that exist", () => {
@@ -151,5 +152,21 @@ describe("chapterJumps", () => {
       { label: "Live map", shown: 0, other: null },
       { label: "Security", shown: 25, other: null },
     ]);
+  });
+});
+
+describe("The logs must flow", () => {
+  const html = renderToStaticMarkup(createElement(Screens));
+
+  test("opens on a Tour tab that plays both cuts of the tour", () => {
+    expect(html.indexOf(">Tour</button>")).toBeGreaterThan(-1);
+    expect(html.indexOf(">Tour</button>")).toBeLessThan(html.indexOf(">Map</button>"));
+    expect(html).toContain("tour-desktop.mp4");
+    expect(html).toContain("tour-phone.mp4");
+  });
+
+  test("shows the live map as screenshots, with no map clip left", () => {
+    expect(html).toContain("/screenshots/live-desktop-dark.webp");
+    expect(html).not.toContain("map-desktop.mp4");
   });
 });

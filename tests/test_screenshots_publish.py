@@ -218,29 +218,29 @@ def test_clips_manifest_lists_each_take_with_its_files_and_chapters() -> None:
 
 
 def test_clips_manifest_keeps_other_clips_on_a_retake() -> None:
-    previous = clips_manifest([_encoded("map-desktop"), _encoded("tour-desktop", 50.0)], previous=None, retaken=None)
+    previous = clips_manifest([_encoded("attack-desktop"), _encoded("tour-desktop", 50.0)], previous=None, retaken=None)
     manifest = clips_manifest([_encoded("tour-desktop", 56.0)], previous=previous, retaken={"tour-clip"})
     clips = manifest["clips"]
     earlier = previous["clips"]
     assert isinstance(clips, dict) and isinstance(earlier, dict)
-    assert list(clips) == ["map-desktop", "tour-desktop"]
-    assert clips["map-desktop"] == earlier["map-desktop"]
+    assert list(clips) == ["tour-desktop", "attack-desktop"]
+    assert clips["attack-desktop"] == earlier["attack-desktop"]
     assert clips["tour-desktop"]["duration"] == 56.0
 
 
-def test_plan_media_swap_keeps_strangers_and_drops_the_old_map_clip() -> None:
-    existing = ["map.mp4", "map.webm", "map-poster.jpg", "tour-phone.mp4", "logo.svg", "clips.json"]
-    plan = plan_media_swap(existing, ["map-desktop.mp4", "map-desktop.webm", "map-desktop-poster.jpg"], retaken={"map-clip"})
-    assert set(plan.drop) == {"map.mp4", "map.webm", "map-poster.jpg"}
-    assert set(plan.keep) == {"tour-phone.mp4", "logo.svg"}
+def test_a_full_clip_publish_drops_media_no_clip_makes_any_more_and_keeps_strangers() -> None:
+    existing = ["map-desktop.mp4", "map-desktop.webm", "map-desktop-poster.jpg", "tour-phone.mp4", "logo.svg", "clips.json"]
+    plan = plan_media_swap(existing, ["tour-desktop.mp4", "tour-desktop.webm", "tour-desktop-poster.jpg"], retaken=None)
+    assert set(plan.drop) == {"map-desktop.mp4", "map-desktop.webm", "map-desktop-poster.jpg", "tour-phone.mp4"}
+    assert set(plan.keep) == {"logo.svg"}
     assert "clips.json" in plan.write
 
 
-def test_plan_media_swap_on_a_tour_retake_leaves_the_map_clips_alone() -> None:
-    existing = ["map.mp4", "map-desktop.mp4", "tour-desktop.mp4", "tour-phone.webm"]
+def test_plan_media_swap_on_a_tour_retake_leaves_the_attack_clips_alone() -> None:
+    existing = ["attack-desktop.mp4", "attack-phone-poster.jpg", "tour-desktop.mp4", "tour-phone.webm"]
     plan = plan_media_swap(existing, ["tour-desktop.mp4"], retaken={"tour-clip"})
     assert set(plan.drop) == {"tour-phone.webm"}
-    assert set(plan.keep) == {"map.mp4", "map-desktop.mp4"}
+    assert set(plan.keep) == {"attack-desktop.mp4", "attack-phone-poster.jpg"}
 
 
 def test_a_phone_cut_gets_its_own_alt_text() -> None:

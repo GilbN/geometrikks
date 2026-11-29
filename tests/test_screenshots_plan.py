@@ -164,10 +164,9 @@ def test_clip_ids_never_collide_with_scene_ids() -> None:
     assert not {clip.id for clip in CLIPS} & {scene.id for scene in SCENES}
 
 
-def test_build_takes_puts_attack_last_and_map_has_no_phone_cut() -> None:
+def test_build_takes_puts_attack_last() -> None:
     names = [take.name for take in build_takes()]
     assert names == [
-        "map-clip-desktop",
         "tour-clip-desktop",
         "tour-clip-phone",
         "attack-clip-desktop",
@@ -197,7 +196,6 @@ def test_take_media_stem_drops_the_clip_suffix() -> None:
 
 def test_clips_have_chapters_except_the_map_clip() -> None:
     chapters = {clip.id: clip.chapters for clip in CLIPS}
-    assert chapters["map-clip"] == ()
     assert chapters["tour-clip"] == (
         "Overview", "Map", "Analytics", "Access logs", "Search", "Geo logs", "Security", "Status",
     )

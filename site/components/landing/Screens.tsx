@@ -1,27 +1,26 @@
 "use client";
 
-import screenshots from "@/.generated/screenshots.json";
-import { type Manifest, sceneEntry, shotSrc, variant } from "@/lib/screenshots";
 import { ShotPair } from "../ShotPair";
-import { ClipVideo } from "./Clip";
+import { ClipCuts } from "./Clip";
 import styles from "./Screens.module.css";
 import { useTabs } from "./useTabs";
 
 // One screenshot at a time behind a tab strip. All panels render; the
 // component only toggles hidden. Screenshots come from data/screenshots via
-// prepare.ts; the map clip lives in public/media.
+// prepare.ts; the tour clip lives in public/media.
 type Screen = {
   id: string;
   label: string;
   cap: string;
   scene?: string;
-  /** A clip in public/media in place of a screenshot. */
-  clip?: string;
+  /** A clip in public/media in place of a screenshot: its two cuts. */
+  clip?: { desktop: string; phone: string };
   path?: string;
 };
 
 const screens: Screen[] = [
-  { id: "map", label: "Map", clip: "map-desktop", cap: "Live map. Show requests as markers, clusters or a heatmap on a flat map or globe, over a street map or satellite imagery. Switch to the Banned IPs view to see where CrowdSec bans come from. Live routes end at the server location you configure." },
+  { id: "tour", label: "Tour", path: "", clip: { desktop: "tour-desktop", phone: "tour-phone" }, cap: "Tour. Overview, the live map, Analytics, Access logs, search, Geo logs, Security and Status, recorded from a demo instance with seeded traffic." },
+  { id: "map", label: "Map", scene: "live", path: "map", cap: "Live map. Show requests as markers, clusters or a heatmap on a flat map or globe, over a street map or satellite imagery. Switch to the Banned IPs view to see where CrowdSec bans come from. Live routes end at the server location you configure." },
   { id: "overview", label: "Overview", scene: "dashboard", cap: "Overview. Requests, visitors, bandwidth and errors for the chosen time period, compared with the previous period." },
   { id: "analytics", label: "Analytics", scene: "analytics", cap: "Analytics. Request volume, response codes, latency percentiles, bandwidth, top URLs by host, user agents and ASNs." },
   { id: "access-logs", label: "Access logs", scene: "access-logs", cap: "Access logs. Search every request and filter by status, method, IP, host, country or server." },
@@ -32,14 +31,6 @@ const screens: Screen[] = [
   { id: "debug-logs", label: "Debug logs", scene: "debug-logs", cap: "Debug logs. Source lines that failed to parse, each with its parse error. Turn on debug capture and it keeps the lines that parsed too, linked to their requests." },
   { id: "status", label: "Status", path: "settings/status", scene: "status", cap: "Status. Ingestion, database, GeoIP and CrowdSec health on one page, with every log source listed and how much each has read. Advisories flag what needs attention, such as a missing ASN database." },
 ];
-
-// The map tab is a clip, so its phone shot is placed by hand where ShotPair
-// would put one.
-const livePhone = (() => {
-  const shot = variant(sceneEntry(screenshots as Manifest, "live"), "phone", "dark");
-  if (!shot) throw new Error("screenshot scene live has no phone-dark variant");
-  return shot;
-})();
 
 export function Screens() {
   const { tabProps, panelProps } = useTabs(screens.length);
@@ -81,17 +72,7 @@ export function Screens() {
                     <ShotPair scene={screen.scene} theme="dark" caption={screen.cap} zoom />
                   </div>
                 ) : (
-                  <div className={styles.clip}>
-                    <ClipVideo stem={screen.clip ?? ""} />
-                    <img
-                      src={shotSrc(livePhone)}
-                      width={livePhone.width}
-                      height={livePhone.height}
-                      alt="The live map on a phone, with routes arriving at the server."
-                      loading="lazy"
-                      decoding="async"
-                    />
-                  </div>
+                  screen.clip && <ClipCuts desktop={screen.clip.desktop} phone={screen.clip.phone} />
                 )}
               </div>
               <p className={styles.cap}>{screen.cap}</p>

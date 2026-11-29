@@ -472,8 +472,8 @@ def stills_on_gpu(renderer: str | None, games: Sequence[str]) -> bool:
 
 
 def _esri_needed(only: Sequence[str] | None) -> bool:
-    """The satellite scene, the map clip and the tour clip load Esri imagery."""
-    return not only or bool({SATELLITE_SCENE, "map-clip", "tour-clip"} & set(only))
+    """The satellite scene and the tour clip load Esri imagery."""
+    return not only or bool({SATELLITE_SCENE, "tour-clip"} & set(only))
 
 
 def _browser_starts(runner: Runner) -> bool:

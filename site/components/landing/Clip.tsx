@@ -250,6 +250,16 @@ export function ClipPair({ desktop, phone, path, chapters = false }: ClipPairPro
   );
 }
 
+/** Both cuts side by side without a frame of their own, for a place that draws one, such as a carousel panel. */
+export function ClipCuts({ desktop, phone }: { desktop: string; phone: string }) {
+  return (
+    <div className={`${screens.clip} ${styles.pair}`}>
+      <ClipVideo stem={desktop} className={styles.desktop} />
+      <ClipVideo stem={phone} className={styles.phone} />
+    </div>
+  );
+}
+
 /** The hero's clip: the desktop cut in a browser frame with the phone cut over its lower right corner. */
 export function ClipHero({ desktop, phone, path }: Omit<ClipPairProps, "chapters">) {
   return (

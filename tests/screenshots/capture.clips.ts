@@ -5,7 +5,6 @@ import { emulateSafeAreas } from "../browser/safe-areas"
 import { attackClip } from "./clips/attack"
 import { Director } from "./clips/director"
 import { GPU_ARGS } from "./clips/gpu"
-import { mapClip } from "./clips/map"
 import { installPointer } from "./clips/pointer"
 import { startScreencast, type Screencast } from "./clips/screencast"
 import { tourClip } from "./clips/tour"
@@ -29,7 +28,6 @@ export type ClipContext = {
 export type ClipScript = (clip: ClipContext) => Promise<void>
 
 const SCRIPTS: Record<PlannedTake["clip"], ClipScript> = {
-  "map-clip": mapClip,
   "tour-clip": tourClip,
   "attack-clip": attackClip,
 }

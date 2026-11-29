@@ -1,18 +1,6 @@
 {
   "version": 1,
   "clips": {
-    "map-desktop": {
-      "width": 1280,
-      "height": 692,
-      "duration": 28.5,
-      "alt": "The live map with requests arriving at the servers, then the globe and the Satellite view.",
-      "chapters": [],
-      "files": {
-        "mp4": "map-desktop.mp4",
-        "webm": "map-desktop.webm",
-        "poster": "map-desktop-poster.jpg"
-      }
-    },
     "tour-desktop": {
       "width": 1280,
       "height": 692,

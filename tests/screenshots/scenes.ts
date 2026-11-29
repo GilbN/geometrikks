@@ -20,7 +20,7 @@ export type PlannedShot = {
 
 export type PlannedTake = {
   name: string
-  clip: "map-clip" | "tour-clip" | "attack-clip"
+  clip: "tour-clip" | "attack-clip"
   cut: "desktop" | "phone"
   chapters: string[]
   viewport: PlannedShot["viewport"]

@@ -1138,7 +1138,7 @@ def test_only_takes_scene_and_clip_ids_and_splits_them() -> None:
 def test_only_clips_takes_no_shots_and_only_scenes_takes_no_clips() -> None:
     assert run._shot_list(["tour-clip"]) == []
     assert run._take_list(["map"]) == []
-    assert len(run._take_list(None)) == 5
+    assert len(run._take_list(None)) == 4
 
 
 def test_only_refuses_an_id_that_is_neither_scene_nor_clip(capsys: pytest.CaptureFixture[str]) -> None:
@@ -1164,7 +1164,7 @@ def test_games_running_finds_gamescope_and_proton_but_not_steam(tmp_path: Path) 
 
 def test_esri_key_is_needed_by_the_satellite_scene_and_the_map_and_tour_clips() -> None:
     assert run._esri_needed(None)
-    assert run._esri_needed(["tour-clip"]) and run._esri_needed(["map-clip"]) and run._esri_needed(["satellite"])
+    assert run._esri_needed(["tour-clip"]) and run._esri_needed(["satellite"])
     assert not run._esri_needed(["attack-clip", "map"])
 
 
@@ -1274,11 +1274,11 @@ class ClipPassRun(run.FullRun):
         self.run_dir = tmp_path
         self.logs = tmp_path / "logs"
         self.logs.mkdir()
-        self.takes = run._take_list(["map-clip"])
+        self.takes = run._take_list(["tour-clip"])
         self.clip_failure = None
 
     def playwright_pass(self, name: str, grep: str, tags: str) -> None:
-        (self.logs / "pass3.log").write_text("1) map-clip-desktop\nError: no box for the Globe switch\n  1 failed\n")
+        (self.logs / "pass3.log").write_text("1) tour-clip-desktop\nError: no box for the Globe switch\n  1 failed\n")
         raise run.RunFailed("Playwright pass 3 exited 1", log=self.logs / "pass3.log")
 
 
@@ -1289,7 +1289,7 @@ def test_a_failed_clip_pass_prints_the_end_of_its_log(tmp_path: Path, capsys: py
     assert "clips failed, the stills go on: Playwright pass 3 exited 1" in out
     assert "no box for the Globe switch" in out
     assert clips.clip_failure is not None
-    assert "map-clip-desktop" in str(clips.clip_failure)
+    assert "tour-clip-desktop" in str(clips.clip_failure)
     assert getattr(clips.clip_failure, "log", None) == tmp_path / "logs" / "pass3.log"
 
 
@@ -1314,7 +1314,7 @@ def test_a_partial_clip_retake_needs_a_readable_clips_json(isolated: Isolated) -
 
 
 def test_retaking_every_clip_needs_no_clips_json(isolated: Isolated) -> None:
-    assert run._retake_problem(["map-clip", "tour-clip", "attack-clip"]) is None
+    assert run._retake_problem(["tour-clip", "attack-clip"]) is None
 
 
 def test_a_scene_retake_still_needs_the_stills_manifest(isolated: Isolated) -> None:

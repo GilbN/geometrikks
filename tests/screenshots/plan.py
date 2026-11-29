@@ -263,13 +263,6 @@ class Clip:
 
 CLIPS: tuple[Clip, ...] = (
     Clip(
-        id="map-clip",
-        title="Live map",
-        alt="The live map with requests arriving at the servers, then the globe and the Satellite view.",
-        cuts=("desktop",),
-        chapters=(),
-    ),
-    Clip(
         id="tour-clip",
         title="A tour of GeoMetrikks",
         alt=(

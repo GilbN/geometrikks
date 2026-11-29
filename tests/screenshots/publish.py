@@ -10,7 +10,6 @@ from pathlib import Path
 
 from tests.screenshots.clip_encode import EncodedClip
 from tests.screenshots.plan import (
-    CLIPS,
     SCENES,
     Shot,
     build_takes,
@@ -21,8 +20,6 @@ from tests.screenshots.teardown import interrupts_ignored
 
 MANIFEST_NAME = "manifest.json"
 CLIPS_MANIFEST_NAME = "clips.json"
-LEGACY_MAP_CLIP = frozenset({"map.mp4", "map.webm", "map-poster.jpg"})
-"""The hand-recorded clip the map clip replaces."""
 _MEDIA_SUFFIXES = ("-poster.jpg", ".mp4", ".webm")
 STAGING_NAME = ".screenshots-staging"
 BACKUP_NAME = ".screenshots-backup"
@@ -174,14 +171,14 @@ def clips_manifest(
 
 
 def plan_media_swap(existing: Collection[str], new_files: Collection[str], *, retaken: Collection[str] | None) -> SwapPlan:
-    """Only the taken clips' media and, once the map clip is taken, the old hand-recorded clip can go."""
+    """A retake can drop only its own clips' media; a full run drops every video and poster it did not write,
+    so media from a clip the plan no longer makes goes too. Other files always stay."""
     write = tuple(sorted({*new_files, CLIPS_MANIFEST_NAME}))
-    taken = {clip.id for clip in CLIPS} if retaken is None else set(retaken)
 
     def ours(name: str) -> bool:
-        if name in LEGACY_MAP_CLIP:
-            return "map-clip" in taken
-        return _media_clip(name) in taken
+        if retaken is None:
+            return name.endswith(_MEDIA_SUFFIXES)
+        return _media_clip(name) in set(retaken)
 
     rest = sorted(name for name in existing if name not in write)
     return SwapPlan(
