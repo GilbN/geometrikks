@@ -89,10 +89,13 @@ export function AbuseReportDialog({
   subject,
   open,
   onOpenChange,
+  returnFocusTo,
 }: {
   subject: AbuseReportSubject | null
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Gets focus back on close, for a dialog opened from a menu that has closed. */
+  returnFocusTo?: RefObject<HTMLElement | null>
 }) {
   const [expanded, setExpanded] = useState(false)
   const openChange = (next: boolean) => {
@@ -108,6 +111,11 @@ export function AbuseReportDialog({
             ? "h-(--app-height) max-h-none w-screen max-w-none rounded-none pt-[env(safe-area-inset-top,0px)] sm:max-w-none [&>button]:top-[calc(1rem+env(safe-area-inset-top,0px))]"
             : "max-h-[90vh] sm:max-w-3xl",
         )}
+        onCloseAutoFocus={(event) => {
+          if (!returnFocusTo?.current) return
+          event.preventDefault()
+          returnFocusTo.current.focus({ preventScroll: true })
+        }}
         onEscapeKeyDown={(event) => {
           // The first Escape leaves full screen, the next closes the dialog.
           if (expanded) {
