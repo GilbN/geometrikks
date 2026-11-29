@@ -22,7 +22,11 @@ import { AWAITED_CROWDSEC_QUERIES, refreshCrowdsecAfterWrite } from "@/lib/crowd
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { isPublicIp } from "@/lib/abuseipdb"
+import { openAbuseIpdbReport } from "@/lib/abuseipdb-report-request"
 import { banIp, unbanIp, type DecisionView } from "@/lib/api"
+import { queryKeys } from "@/lib/queries"
+import type { AbuseIpdbStatusResponse } from "@/generated/api/types.gen"
 import { forDuration } from "@/lib/crowdsec"
 import { crowdsecErrorMessage } from "@/lib/crowdsec-errors"
 
@@ -84,6 +88,20 @@ function done(action: PendingIpAction): string {
   return action.kind === "ban"
     ? `Banned ${action.ip} ${forDuration(action.durationLabel)}`
     : `Unbanned ${action.ip}`
+}
+
+/** A finished ban of a public IP offers the AbuseIPDB report while reporting is on. */
+function doneToast(action: PendingIpAction) {
+  const status = queryClient?.getQueryData<AbuseIpdbStatusResponse>(queryKeys.abuseipdb.status)
+  if (action.kind !== "ban" || status?.reportingEnabled !== true || !isPublicIp(action.ip)) {
+    toast.success(done(action))
+    return
+  }
+  const { ip } = action
+  toast.success(done(action), {
+    duration: 10_000,
+    action: { label: "Report to AbuseIPDB", onClick: () => openAbuseIpdbReport(ip) },
+  })
 }
 
 function failure(action: PendingIpAction, error: unknown) {
@@ -170,7 +188,7 @@ function send(ip: string, keepalive: boolean): Promise<void> {
       : unbanIp(ip)
   entry.request = request.then(
     () => {
-      toast.success(done(action))
+      doneToast(action)
       return settle(ip)
     },
     (error: unknown) => {

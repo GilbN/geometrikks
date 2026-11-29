@@ -62,6 +62,7 @@ import { singleFilterTarget, type IpRowValues } from "@/lib/ip-filter-targets"
 import { AlertDetailSheet } from "@/components/security/alert-detail-sheet"
 import { useRecordLink } from "@/hooks/use-record-link"
 import { alertRecord, parseAlertRecord } from "@/lib/record-search"
+import { useTableSearchRequest } from "@/lib/table-search-request"
 import {
   recordMarkIsShown,
   subscribeInspectedRow,
@@ -105,6 +106,11 @@ export function AlertsTable() {
   const [kind, setKind] = useState<AlertKindFilter>("all")
   const [ip, setIp] = useState<string | undefined>(undefined)
   const [ipText, setIpText] = useState("")
+  const filterByIp = useCallback((query: string) => {
+    setIpText(query)
+    setIp(query)
+  }, [])
+  useTableSearchRequest("alerts", filterByIp)
   const [scenarios, setScenarios] = useState<string[]>([])
   const [scenarioPickerOpened, setScenarioPickerOpened] = useState(false)
   const phone = usePhoneLayout()

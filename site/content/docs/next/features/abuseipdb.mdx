@@ -6,7 +6,7 @@ description: Show an IP's AbuseIPDB score in the inspector, report IPs to AbuseI
 AbuseIPDB is a public database of IPs that people have reported for abuse. GeoMetrikks uses it three ways, each with its own setting:
 
 - With an API key, the [IP inspector](./ip-inspector.mdx) shows the address's AbuseIPDB score.
-- With reporting on, the IP actions menu has Report to AbuseIPDB…, which sends a report with your key.
+- With reporting on, you can send a report with your key from the IP actions menu, the IP inspector, the command palette or a ban toast.
 - With the blacklist on, GeoMetrikks downloads AbuseIPDB's blacklist, or reads a copy you already download, and marks the IPs on it.
 
 Without a key, the IP inspector still links to the address's page on abuseipdb.com. The only other feature that works without one is [a blacklist file](#use-a-blacklist-you-already-download).
@@ -26,7 +26,7 @@ Run `docker compose up -d` to apply them.
 | Setting | Default | What it turns on |
 | --- | --- | --- |
 | `ABUSEIPDB_API_KEY` | none | The score in the IP inspector and the Check button in a report. |
-| `ABUSEIPDB_REPORTING_ENABLED` | `false` | Report to AbuseIPDB… in the IP actions menu, the Reports tab on the Security page, and the report API. |
+| `ABUSEIPDB_REPORTING_ENABLED` | `false` | AbuseIPDB reporting in the IP actions menu, IP inspector, command palette and ban toast, the Reports tab on the Security page, and the report API. |
 | `ABUSEIPDB_BLACKLIST_ENABLED` | `false` | The blacklist download and the AbuseIPDB blacklist marks. |
 | `ABUSEIPDB_BLACKLIST_FILE` | none | A blacklist file to read instead of downloading one. |
 | `ABUSEIPDB_BLACKLIST_REFRESH_HOURS` | `24` | Hours between blacklist downloads, from 6 to 36. |
@@ -44,7 +44,14 @@ Each lookup spends one of your daily AbuseIPDB checks, and the free plan gets 1,
 
 ## Report an IP
 
-With `ABUSEIPDB_REPORTING_ENABLED=true`, the IP actions menu has Report to AbuseIPDB…. The menu sits after every IP in a table, and in the footer of record sheets such as an access log row's details. The [IP inspector](./ip-inspector.mdx#the-ip-actions-menu) page covers the rest of the menu. On a phone the report opens as a drawer.
+With `ABUSEIPDB_REPORTING_ENABLED=true`, you can start an AbuseIPDB report from four places:
+
+- **The IP actions menu**, under Report abuse as Report to AbuseIPDB…. The menu sits after every IP in a table, and in the footer of record sheets where the Report abuse items appear inline. Report abuse also holds AbuseIPDB reports to open the Security page's Reports tab for that IP. The [IP inspector](./ip-inspector.mdx#the-ip-actions-menu) page covers the rest of the menu.
+- **The IP inspector**, using the Report to AbuseIPDB button in its footer.
+- **The [command palette](./keyboard-shortcuts.mdx#ip-search)**, using "Report … to AbuseIPDB…" under Actions after typing an IP or its start.
+- **A ban toast**. After a single-IP ban passes its 5-second Undo window, the `Banned <ip> for <duration>` toast adds a Report to AbuseIPDB button and stays for 10 seconds. Unban toasts and range bans get no button.
+
+In the inspector, the command palette and the ban toast, the control appears only for a public address. On a phone the report opens as a drawer.
 
 AbuseIPDB publishes every report on the IP's page, with its categories, comment and attack time. Read the comment before you send it.
 
@@ -60,7 +67,7 @@ The report is built from what GeoMetrikks saw from the IP over a time window. Th
 
 Changing the window after you edit a field asks before it throws your edits away.
 
-Your earlier reports of the IP are listed under the form, with time, categories and who sent each one. The footer shows how many reports your AbuseIPDB plan has left today, once AbuseIPDB has answered a report since the server started.
+Your earlier reports of the IP are listed under the form, with time, categories and who sent each one. Its All reports link opens the Security page's Reports tab searched for that IP. The footer shows how many reports your AbuseIPDB plan has left today, once AbuseIPDB has answered a report since the server started.
 
 ### Check
 
@@ -185,7 +192,7 @@ The address here is a documentation address, so the real endpoint answers it wit
 
 | What you see | Why | What to do |
 | --- | --- | --- |
-| No Report to AbuseIPDB… in the menu, no Reports tab | `ABUSEIPDB_REPORTING_ENABLED` isn't `true`, or the container still has the old values | Set it, then run `docker compose up -d` |
+| No Report to AbuseIPDB… in the menu, no Report to AbuseIPDB button, no Reports tab | `ABUSEIPDB_REPORTING_ENABLED` isn't `true`, or the container still has the old values | Set it, then run `docker compose up -d` |
 | No score badge in the inspector | No key, or the IP isn't public | Set `ABUSEIPDB_API_KEY`. A private IP never gets a score. |
 | AbuseIPDB's daily check limit is used up, followed by the reset time in UTC | Your plan's checks for today are spent | Wait for the reset time. The API answers 429, with a `Retry-After` header when AbuseIPDB sent one. |
 | AbuseIPDB's daily report limit is used up, followed by the reset time | Your plan's reports for today are spent | The same, for reports |

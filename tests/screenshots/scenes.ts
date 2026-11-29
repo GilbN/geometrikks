@@ -158,13 +158,14 @@ async function securityTab(page: Page, name: string): Promise<void> {
 
 const reportRows = (page: Page) => page.locator('tr[aria-label^="Report of "]')
 
-/** Opens Report to AbuseIPDB… from the row's actions menu, a dropdown on desktop and a drawer on a phone. */
+/** Opens Report to AbuseIPDB… from the row's actions menu, a dropdown's Report abuse submenu on desktop and a drawer on a phone. */
 async function openReportDialog(page: Page, shot: PlannedShot, ip: string): Promise<void> {
   await reportRows(page)
     .filter({ hasText: ip })
     .first()
     .getByRole("button", { name: `Actions for ${ip}` })
     .click()
+  if (!shot.viewport.isMobile) await page.getByRole("menuitem", { name: "Report abuse" }).click()
   const item = page.getByRole(shot.viewport.isMobile ? "button" : "menuitem", {
     name: /^Report to AbuseIPDB…/,
   })

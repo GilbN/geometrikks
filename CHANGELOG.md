@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The IP actions menu groups reporting under a Report abuse submenu with Report to AbuseIPDB…, Report to network owner… and AbuseIPDB reports, or shows Report to network owner… on its own when AbuseIPDB reporting is off. With reporting on, a public address also gets a Report to AbuseIPDB button in the IP inspector footer and on the ban toast after a single-IP ban goes through. The AbuseIPDB report dialog adds an All reports link under Your earlier reports to open the Security page's Reports tab for that IP. See [AbuseIPDB](https://geometrikks.dev/docs/features/abuseipdb#report-an-ip).
+- Typing an IP or its start in the search and commands palette adds Geo Logs and Analytics under Filter a page, and a whole address adds Debug Logs, Security alerts with CrowdSec machine credentials, and AbuseIPDB reports with reporting on. Under Actions, a public address gets a "Report … to AbuseIPDB…" row when reporting is on. See [Keyboard shortcuts](https://geometrikks.dev/docs/features/keyboard-shortcuts#ip-search).
+
 ## [0.27.0] - 2026-11-29
 
 ### Added

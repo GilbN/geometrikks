@@ -269,6 +269,14 @@ async function setup(page: Page, changes: Partial<Fixture> = {}) {
 const ipActions = (page: Page, ip = IP) =>
   page.getByRole("button", { name: `Actions for ${ip}` }).first()
 const reportItem = (page: Page) => page.getByRole("menuitem", { name: /^Report to AbuseIPDB…/ })
+const subMenu = (page: Page) => page.locator('[data-slot="dropdown-menu-sub-content"]')
+/** Opens the menu's Report abuse submenu, where the report items live. */
+async function openReportSubmenu(page: Page) {
+  await page.getByRole("menuitem", { name: "Report abuse" }).click()
+  await expect(subMenu(page)).toBeVisible()
+}
+const abuseReportDialog = (page: Page, ip = IP) =>
+  page.getByRole("dialog", { name: `Abuse report: ${ip}` })
 const reportButton = (drawer: Locator) =>
   drawer.getByRole("button", { name: /^Report to AbuseIPDB…/ })
 const openDrawer = (page: Page) => page.locator('[data-slot="drawer-content"][data-state="open"]')
@@ -282,12 +290,68 @@ const reportDialog = (page: Page) => page.getByRole("dialog", { name: REPORT_TIT
 async function openReportFromMenu(page: Page) {
   await page.goto("/access-logs")
   await ipActions(page).click()
+  await openReportSubmenu(page)
   await reportItem(page).click()
   const dialog = reportDialog(page)
   await expect(dialog).toBeVisible()
   await expect(dialog.getByLabel("Comment")).not.toHaveValue("")
   return dialog
 }
+
+/** The Security page's Reports tab, with one report for IP and empty CrowdSec tables. */
+async function mockReportsTab(page: Page) {
+  const report: StoredReportDto = {
+    id: "00000000-0000-4000-8000-000000000001",
+    ipAddress: IP,
+    categories: [19, 21],
+    comment: "8 HTTP requests, probed /.env",
+    attackTime: minutesAgo(200),
+    status: "sent",
+    reportedAt: minutesAgo(190),
+    abuseConfidenceScore: 100,
+    reporterKind: "user",
+    reporterName: "admin",
+  }
+  await page.route("**/api/v1/abuseipdb/reports/history**", (route) =>
+    route.fulfill({ json: { items: [report], total: 1, limit: 10, offset: 0 } }),
+  )
+  await page.route("**/api/v1/crowdsec/stats**", (route) =>
+    route.fulfill({
+      json: {
+        total: 0,
+        byOrigin: [],
+        topScenarios: [],
+        split: { bans: 0, ranges: 0, captchas: 0, other: 0 },
+        expiringSoon: 0,
+        expiringSoonHours: 4,
+      },
+    }),
+  )
+  await page.route("**/api/v1/crowdsec/decisions**", (route) =>
+    route.fulfill({ json: { items: [], total: 0, limit: 10, offset: 0 } }),
+  )
+}
+
+/** CrowdSec write access, with ban and unban answered. `banned` puts IP under a ban first. */
+async function mockBanWrites(page: Page, { banned = false } = {}) {
+  await page.route("**/api/v1/crowdsec/status", (route) =>
+    route.fulfill({
+      json: { enabled: true, writeEnabled: true, lapiReachable: true, liveUpdates: false },
+    }),
+  )
+  await page.route("**/api/v1/crowdsec/banned-ips", (route) =>
+    route.fulfill({ json: banned ? [{ ip: IP, type: "ban" }] : [] }),
+  )
+  await page.route("**/api/v1/crowdsec/ban", (route) => route.fulfill({ json: {} }))
+  await page.route("**/api/v1/crowdsec/unban", (route) => route.fulfill({ json: { deleted: 1 } }))
+}
+
+/** The toast a finished ban or unban shows, once its 5-second Undo window has passed. */
+const doneToast = (page: Page, text: string) =>
+  page.locator("[data-sonner-toast]").filter({ hasText: text })
+
+const reportsSearch = (page: Page) =>
+  page.getByRole("searchbox", { name: "Search AbuseIPDB reports" })
 
 const attackDateButton = (dialog: Locator) => dialog.getByRole("button", { name: /^Attack date/ })
 
@@ -372,19 +436,158 @@ async function expectRightFullHeight(page: Page, drawer: Locator) {
 test.describe("desktop", () => {
   test.use({ viewport: { width: 1360, height: 900 } })
 
-  test("item sits alone at the bottom without CrowdSec write access", async ({ page }) => {
+  test("Report abuse sits alone at the bottom and holds the three report items", async ({
+    page,
+  }) => {
     await setup(page)
     await page.goto("/access-logs")
     await ipActions(page).click()
     const menu = page.getByRole("menu")
     await expect(menu).toBeVisible()
-    await expect(menu.getByRole("menuitem").last()).toHaveText("Report to AbuseIPDB…")
+    await expect(menu.getByRole("menuitem").last()).toHaveText("Report abuse")
     await expect(menu.getByRole("menuitem", { name: /Ban IP/ })).toHaveCount(0)
     const lastSeparator = menu.locator('[data-slot="dropdown-menu-separator"]').last()
     // A separator right above the item means it heads its own section.
     expect(await lastSeparator.evaluate((element) => element.nextElementSibling?.textContent)).toBe(
-      "Report to AbuseIPDB…",
+      "Report abuse",
     )
+    await openReportSubmenu(page)
+    await expect(subMenu(page).getByRole("menuitem")).toHaveText([
+      "Report to AbuseIPDB…",
+      "Report to network owner…",
+      "AbuseIPDB reports",
+    ])
+  })
+
+  test("without reporting the menu offers Report to network owner on its own", async ({ page }) => {
+    await setup(page, {
+      status: { ...defaultFixture().status, reportingEnabled: false },
+    })
+    await page.goto("/access-logs")
+    await ipActions(page).click()
+    const menu = page.getByRole("menu")
+    await expect(menu.getByRole("menuitem").last()).toHaveText("Report to network owner…")
+    await expect(menu.getByRole("menuitem", { name: "Report abuse" })).toHaveCount(0)
+  })
+
+  test("Report to network owner opens the abuse report, and Escape returns to the menu button", async ({
+    page,
+  }) => {
+    await setup(page)
+    await page.goto("/access-logs")
+    await ipActions(page).click()
+    await openReportSubmenu(page)
+    await page.getByRole("menuitem", { name: "Report to network owner…" }).click()
+    const dialog = abuseReportDialog(page)
+    await expect(dialog).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    await expect(ipActions(page)).toBeFocused()
+  })
+
+  test("a Ctrl-click on All reports leaves the report open in this tab", async ({ page }) => {
+    await setup(page)
+    const dialog = await openReportFromMenu(page)
+    const opened = page.context().waitForEvent("page")
+    await dialog.getByRole("link", { name: "All reports" }).click({ modifiers: ["ControlOrMeta"] })
+    await (await opened).close()
+    // A closing dialog stays visible while it animates out, so check its state.
+    await expect(dialog).toHaveAttribute("data-state", "open")
+    await expect(page).toHaveURL(/\/access-logs/)
+  })
+
+  test("Report to network owner from a record sheet's menu returns focus to its button", async ({
+    page,
+  }) => {
+    await setup(page)
+    const sheet = await openRecordSheet(page)
+    const footerActions = sheet.getByRole("button", { name: `Actions for ${IP}` })
+    await footerActions.click()
+    await page.getByRole("menuitem", { name: "Report to network owner…" }).click()
+    const dialog = abuseReportDialog(page)
+    await expect(dialog).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    await expect(sheet).toBeVisible()
+    await expect(footerActions).toBeFocused()
+  })
+
+  test("AbuseIPDB reports opens the Reports tab searching for the IP", async ({ page }) => {
+    await setup(page)
+    await mockReportsTab(page)
+    await page.goto("/access-logs")
+    await ipActions(page).click()
+    await openReportSubmenu(page)
+    await page.getByRole("menuitem", { name: "AbuseIPDB reports" }).click()
+    await expect(page).toHaveURL(/\/security\?tab=reports/)
+    await expect(reportsSearch(page)).toHaveValue(IP)
+  })
+
+  test("the report's All reports link opens the Reports tab searching for the IP", async ({
+    page,
+  }) => {
+    await setup(page)
+    await mockReportsTab(page)
+    const dialog = await openReportFromMenu(page)
+    await dialog.getByRole("link", { name: "All reports" }).click()
+    await expect(page).toHaveURL(/\/security\?tab=reports/)
+    await expect(dialog).toHaveCount(0)
+    await expect(reportsSearch(page)).toHaveValue(IP)
+  })
+
+  test("the link fills the search when the Reports tab is already open", async ({ page }) => {
+    await setup(page)
+    await mockReportsTab(page)
+    await page.goto("/security?tab=reports")
+    await reportsSearch(page).fill("1.2.3.4")
+    await ipActions(page).click()
+    await openReportSubmenu(page)
+    await reportItem(page).click()
+    const dialog = reportDialog(page)
+    await expect(dialog.getByLabel("Comment")).not.toHaveValue("")
+    await dialog.getByRole("link", { name: "All reports" }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(reportsSearch(page)).toHaveValue(IP)
+  })
+
+  test("the Banned toast offers Report to AbuseIPDB, which opens the report", async ({ page }) => {
+    await setup(page)
+    await mockBanWrites(page)
+    await page.goto("/access-logs")
+    await ipActions(page).click()
+    await page.getByRole("menuitem", { name: "Ban IP" }).click()
+    await page.getByRole("menuitem", { name: "4 hours", exact: true }).click()
+    const toast = doneToast(page, `Banned ${IP}`)
+    await expect(toast).toBeVisible({ timeout: 15_000 })
+    await toast.getByRole("button", { name: "Report to AbuseIPDB" }).click()
+    await expect(reportDialog(page).getByLabel("Comment")).not.toHaveValue("")
+  })
+
+  test("the Banned toast has no Report action without reporting", async ({ page }) => {
+    await setup(page, { status: { ...defaultFixture().status, reportingEnabled: false } })
+    await mockBanWrites(page)
+    await page.goto("/access-logs")
+    await ipActions(page).click()
+    await page.getByRole("menuitem", { name: "Ban IP" }).click()
+    await page.getByRole("menuitem", { name: "4 hours", exact: true }).click()
+    const toast = doneToast(page, `Banned ${IP}`)
+    await expect(toast).toBeVisible({ timeout: 15_000 })
+    // Counted while the toast is still up, so a toast that has gone can't pass.
+    expect(await toast.getByRole("button", { name: "Report to AbuseIPDB" }).count()).toBe(0)
+    await expect(toast).toBeVisible()
+  })
+
+  test("the Unbanned toast has no Report action", async ({ page }) => {
+    await setup(page)
+    await mockBanWrites(page, { banned: true })
+    await page.goto("/access-logs")
+    await ipActions(page).click()
+    await page.getByRole("menuitem", { name: "Unban IP" }).click()
+    const toast = doneToast(page, `Unbanned ${IP}`)
+    await expect(toast).toBeVisible({ timeout: 15_000 })
+    // Counted while the toast is still up, so a toast that has gone can't pass.
+    expect(await toast.getByRole("button", { name: "Report to AbuseIPDB" }).count()).toBe(0)
+    await expect(toast).toBeVisible()
   })
 
   test("dialog prefills from the evidence and leaves CAPI out", async ({ page }) => {
@@ -574,6 +777,7 @@ test.describe("desktop", () => {
     await expect(dialog).toHaveCount(0)
 
     await ipActions(page).click()
+    await openReportSubmenu(page)
     await reportItem(page).click()
     const reopened = reportDialog(page)
     const comment = reopened.getByLabel("Comment")
@@ -620,6 +824,7 @@ test.describe("desktop", () => {
     })
     await page.goto("/access-logs")
     await ipActions(page).click()
+    await openReportSubmenu(page)
     const item = reportItem(page)
     await expect(item).toContainText("again in 9 min")
     await expect(item).toHaveAttribute("data-disabled", "")
@@ -632,6 +837,7 @@ test.describe("desktop", () => {
     await page.clock.install()
     await page.goto("/access-logs")
     await ipActions(page).click()
+    await openReportSubmenu(page)
     const item = reportItem(page)
     await expect(item).toContainText("again in 1 min")
     await expect(item).toHaveAttribute("data-disabled", "")
@@ -648,6 +854,7 @@ test.describe("desktop", () => {
     })
     await page.goto("/access-logs")
     await ipActions(page, rowIp).click()
+    await openReportSubmenu(page)
     await expect(reportItem(page)).toContainText("again in 9 min")
     await expect(reportItem(page)).toHaveAttribute("data-disabled", "")
   })
@@ -656,6 +863,7 @@ test.describe("desktop", () => {
     await setup(page, { rowIp: "10.0.0.5" })
     await page.goto("/access-logs")
     await ipActions(page, "10.0.0.5").click()
+    await openReportSubmenu(page)
     await expect(reportItem(page)).toContainText("not a public address")
     await expect(reportItem(page)).toHaveAttribute("data-disabled", "")
   })
@@ -671,6 +879,7 @@ test.describe("desktop", () => {
     await setup(page, { evidenceFailure: "The evidence query timed out." })
     await page.goto("/access-logs")
     await ipActions(page).click()
+    await openReportSubmenu(page)
     await reportItem(page).click()
     const dialog = reportDialog(page)
     await expect(dialog.getByText("The evidence query timed out.")).toBeVisible()
@@ -699,6 +908,7 @@ test.describe("desktop", () => {
     })
     await page.goto("/access-logs")
     await ipActions(page).click()
+    await openReportSubmenu(page)
     await expect(reportItem(page)).toContainText("may have been sent 2 h ago")
     await reportItem(page).click()
     const dialog = reportDialog(page)
@@ -728,6 +938,11 @@ test.describe("desktop", () => {
     await footerActions.click()
     await expect(page.getByRole("menu")).toBeVisible()
     await expect(openDrawer(page)).toHaveCount(0)
+    // Inline in a sheet, since a submenu would open over the sheet.
+    await expect(
+      page.getByRole("group", { name: "Report abuse" }).getByRole("menuitem"),
+    ).toHaveText(["Report to AbuseIPDB…", "Report to network owner…", "AbuseIPDB reports"])
+    await expect(subMenu(page)).toHaveCount(0)
     await reportItem(page).click()
     const dialog = reportDialog(page)
     await expect(dialog.getByLabel("Comment")).not.toHaveValue("")
@@ -848,6 +1063,69 @@ test.describe("desktop", () => {
     expect(noKey.checks).toBe(0)
   })
 
+  test("the inspector's AbuseIPDB button opens the report for its IP", async ({ page }) => {
+    await setup(page)
+    await page.goto(`/access-logs?inspect=${IP}`)
+    const sheet = openSheet(page)
+    const button = sheet.getByRole("button", { name: "Report to AbuseIPDB" })
+    const footerButtons = sheet.locator("footer").getByRole("button")
+    await expect(footerButtons.last()).toHaveAccessibleName("Report to AbuseIPDB")
+    await expect(footerButtons.nth((await footerButtons.count()) - 2)).toHaveAccessibleName(
+      "Abuse report",
+    )
+    await button.click()
+    const dialog = reportDialog(page)
+    await expect(dialog.getByLabel("Comment")).not.toHaveValue("")
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    await expect(sheet).toBeVisible()
+    await expect(button).toBeFocused()
+  })
+
+  test("the AbuseIPDB icon draws its hat, not just the ring and slash", async ({ page }) => {
+    await setup(page)
+    await page.goto(`/access-logs?inspect=${IP}`)
+    const icon = openSheet(page).getByRole("button", { name: "Report to AbuseIPDB" }).locator("svg")
+    await expect(icon).toBeVisible()
+    // Draws the icon large and counts painted pixels in its middle, where the hat sits.
+    const filled = await icon.evaluate(async (svg) => {
+      const copy = svg.cloneNode(true) as SVGSVGElement
+      copy.setAttribute("width", "200")
+      copy.setAttribute("height", "200")
+      copy.setAttribute("color", "black")
+      copy.setAttribute("xmlns", "http://www.w3.org/2000/svg")
+      const image = new Image()
+      image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(copy.outerHTML)}`
+      await image.decode()
+      const canvas = document.createElement("canvas")
+      canvas.width = 200
+      canvas.height = 200
+      const context = canvas.getContext("2d")!
+      context.drawImage(image, 0, 0)
+      const { data } = context.getImageData(60, 60, 80, 80)
+      let painted = 0
+      for (let index = 3; index < data.length; index += 4) if (data[index] > 128) painted += 1
+      return painted / (80 * 80)
+    })
+    expect(filled).toBeGreaterThan(0.4)
+  })
+
+  test("the inspector shows no AbuseIPDB button for a private address", async ({ page }) => {
+    await setup(page)
+    await page.goto("/access-logs?inspect=10.0.0.5")
+    const sheet = openSheet(page)
+    await expect(sheet.getByRole("button", { name: "Abuse report" })).toBeVisible()
+    await expect(sheet.getByRole("button", { name: "Report to AbuseIPDB" })).toHaveCount(0)
+  })
+
+  test("the inspector shows no AbuseIPDB button without reporting", async ({ page }) => {
+    await setup(page, { status: { ...defaultFixture().status, reportingEnabled: false } })
+    await page.goto(`/access-logs?inspect=${IP}`)
+    const sheet = openSheet(page)
+    await expect(sheet.getByRole("button", { name: "Abuse report" })).toBeVisible()
+    await expect(sheet.getByRole("button", { name: "Report to AbuseIPDB" })).toHaveCount(0)
+  })
+
   test("inspector shows the AbuseIPDB link without a key", async ({ page }) => {
     await setup(page, {
       status: {
@@ -871,7 +1149,7 @@ test.describe("desktop", () => {
 test.describe("portrait phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
 
-  test("the phone menu ends with a full-width Report button that hands off to the report", async ({
+  test("the phone menu ends with a Report abuse section that hands off to each report", async ({
     page,
   }) => {
     await setup(page, {
@@ -880,20 +1158,44 @@ test.describe("portrait phone", () => {
     await page.goto("/access-logs")
     await ipActions(page).click()
     const drawer = openDrawer(page)
+    await expect(drawer.getByText("Report abuse", { exact: true })).toBeVisible()
+    const buttons = drawer.getByRole("button")
+    const count = await buttons.count()
+    const lastThree = [3, 2, 1].map((back) => buttons.nth(count - back))
+    expect(await Promise.all(lastThree.map((button) => button.innerText()))).toEqual([
+      expect.stringMatching(/^Report to AbuseIPDB…/),
+      "Report to network owner…",
+      "AbuseIPDB reports",
+    ])
+    const drawerBox = (await drawer.boundingBox())!
+    for (const button of lastThree) {
+      expect((await button.boundingBox())!.width).toBeGreaterThan(drawerBox.width - 48)
+    }
     const report = reportButton(drawer)
     await expect(report).toContainText("reported 2 h ago")
     await expect(report).toBeEnabled()
-    await expect(drawer.getByRole("button").last()).toHaveAccessibleName(/^Report to AbuseIPDB…/)
     await expect(drawer.getByText("Host", { exact: true })).toBeVisible()
-    const reportBox = (await report.boundingBox())!
-    const drawerBox = (await drawer.boundingBox())!
-    expect(reportBox.width).toBeGreaterThan(drawerBox.width - 48)
 
     await report.click()
     await expect(drawer.getByRole("heading", { name: REPORT_TITLE })).toBeVisible()
     await page.keyboard.press("Escape")
     await expect(drawer).toHaveCount(0)
     await expect(ipActions(page)).toBeFocused()
+  })
+
+  test("the phone menu's Report to network owner opens the abuse report once the drawer closes", async ({
+    page,
+  }) => {
+    await setup(page)
+    await page.goto("/access-logs")
+    await ipActions(page).click()
+    await openDrawer(page).getByRole("button", { name: "Report to network owner…" }).click()
+    const dialog = abuseReportDialog(page)
+    await expect(dialog).toBeVisible()
+    await expect(openDrawer(page)).toHaveCount(0)
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    await expect(page.locator("body")).not.toHaveCSS("pointer-events", "none")
   })
 
   test("a tap on the inspector's score shows who reported it and when", async ({ page }) => {
@@ -914,7 +1216,7 @@ test.describe("portrait phone", () => {
     const drawer = openDrawer(page)
     await expect(page.getByRole("menu")).toHaveCount(0)
     await expect(drawer.getByRole("button", { name: "Inspect IP" })).toHaveCount(0)
-    await expect(drawer.getByRole("button").last()).toHaveAccessibleName(/^Report to AbuseIPDB…/)
+    await expect(drawer.getByRole("button").last()).toHaveAccessibleName("AbuseIPDB reports")
     await reportButton(drawer).click()
     await expect(drawer.getByRole("heading", { name: REPORT_TITLE })).toBeVisible()
     await expect(drawer).toHaveAttribute("data-vaul-drawer-direction", "bottom")

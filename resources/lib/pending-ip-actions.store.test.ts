@@ -17,11 +17,14 @@ vi.mock("sonner", () => {
   })
   return { toast }
 })
+/** What the query cache holds for the AbuseIPDB status. */
+let abuseIpdbStatus: { reportingEnabled: boolean } | undefined
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({
     invalidateQueries: async () => {},
     isFetching: () => 0,
     getQueryCache: () => ({ findAll: () => [] }),
+    getQueryData: () => abuseIpdbStatus,
   }),
 }))
 vi.mock("react", async (original) => ({
@@ -56,6 +59,8 @@ beforeEach(() => {
   unbanIp.mockClear()
   vi.mocked(toast.custom).mockClear()
   vi.mocked(toast.dismiss).mockClear()
+  vi.mocked(toast.success).mockClear()
+  abuseIpdbStatus = undefined
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -104,6 +109,35 @@ describe("pending IP actions", () => {
     expect(markup).toContain("Undo")
     await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS)
     expect(toast.dismiss).toHaveBeenCalledWith(options.id)
+  })
+
+  it("offers the AbuseIPDB report on a finished ban of a public IP while reporting is on", async () => {
+    abuseIpdbStatus = { reportingEnabled: true }
+    useIpActions().ban("3.5.140.2", "4h", "4 hours")
+    await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS)
+    expect(toast.success).toHaveBeenCalledWith(
+      "Banned 3.5.140.2 for 4 hours",
+      expect.objectContaining({
+        duration: 10_000,
+        action: expect.objectContaining({ label: "Report to AbuseIPDB" }),
+      }),
+    )
+  })
+
+  it("offers no report for a private address, with reporting off, or after an unban", async () => {
+    abuseIpdbStatus = { reportingEnabled: true }
+    const actions = useIpActions()
+    actions.ban("10.0.0.5", "4h", "4 hours")
+    actions.unban("3.5.140.3")
+    await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS)
+    abuseIpdbStatus = { reportingEnabled: false }
+    actions.ban("3.5.140.4", "4h", "4 hours")
+    await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS)
+    expect(vi.mocked(toast.success).mock.calls).toEqual([
+      ["Banned 10.0.0.5 for 4 hours"],
+      ["Unbanned 3.5.140.3"],
+      ["Banned 3.5.140.4 for 4 hours"],
+    ])
   })
 
   it("gives every scheduled action its own toast id", () => {

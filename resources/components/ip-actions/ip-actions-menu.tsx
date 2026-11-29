@@ -1,7 +1,8 @@
 /**
  * The controls after an IP in a table cell: a copy button, and a menu that
  * copies, inspects and flies to the IP, filters on the row's IP, host,
- * server, country or ASN, bans or unbans, and reports to AbuseIPDB. They
+ * server, country or ASN, bans or unbans, reports abuse to AbuseIPDB or the
+ * network's owner, and opens the AbuseIPDB reports already sent. They
  * replace the separate inspect, fly-to and ban buttons. Desktop gets a
  * dropdown menu. Phones get the same actions in a drawer, like the Filters
  * drawer: from the bottom, or from the right on a phone held sideways. On a
@@ -30,6 +31,7 @@ import {
   Flag,
   Loader2,
   LocateFixed,
+  MailWarning,
   ScanSearch,
   ShieldBan,
   ShieldOff,
@@ -65,6 +67,8 @@ import { AbuseIpdbBlacklistBadge } from "@/components/abuseipdb/abuseipdb-blackl
 import { DropBadge } from "@/components/drop/drop-badge"
 import { BanIpDialog } from "@/components/security/ban-ip-dialog"
 import { AbuseIpdbReportDialog } from "@/components/abuseipdb/abuseipdb-report-dialog"
+import { AbuseIpdbIcon } from "@/components/abuseipdb/abuseipdb-icon"
+import { AbuseReportDialog } from "@/components/abuse-report/abuse-report-dialog"
 import { SideDrawerClose } from "@/components/map/SideDrawer"
 import { BanDrawer } from "@/components/map/PanelBanButton"
 import { IpFilterToggles } from "@/components/ip-actions/ip-filter-toggles"
@@ -80,6 +84,7 @@ import { countryLabel, type FilterTarget, type IpRowValues } from "@/lib/ip-filt
 import { useIpInspectorActions } from "@/lib/ip-inspector"
 import { flyToSearch } from "@/lib/map-filters"
 import { NO_RECORD } from "@/lib/record-search"
+import { requestTableSearch } from "@/lib/table-search-request"
 import {
   DROP_NETWORK_STATUS_UNKNOWN_TEXT,
   dropBanReason,
@@ -213,6 +218,8 @@ function ActionDetail({ value }: { value?: string }) {
 }
 
 type BanDuration = (typeof BAN_DURATIONS)[number]
+
+const DRAWER_ROW = "h-11 w-full justify-start gap-2 px-3 [&_svg:not([class*='size-'])]:size-5"
 
 /** Bans and unbans the IP's DROP network, sent at once with a toast. */
 function useDropNetworkBan(dropNetwork: DropNetworkMatch | null, active: boolean) {
@@ -463,6 +470,7 @@ export function IpActionsMenu({
     reason: "",
   })
   const [reportDialogOpen, setReportDialogOpen] = useState(false)
+  const [abuseReportOpen, setAbuseReportOpen] = useState(false)
   // Auto refresh waits while this row's menu, ban drawer or one of its dialogs
   // is open, so new rows can't push the row, and the open menu with it, off the page.
   const [menuOpen, setMenuOpen] = useState(false)
@@ -514,6 +522,7 @@ export function IpActionsMenu({
       banDrawerShown ||
       banQueuedIn !== null ||
       reportDialogOpen ||
+      abuseReportOpen ||
       reportQueuedIn !== null,
   )
   // An action that opens a sheet or dialog runs once the menu or drawer has
@@ -535,6 +544,7 @@ export function IpActionsMenu({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const banLabelId = useId()
   const dropBanLabelId = useId()
+  const reportLabelId = useId()
   const runAfterClose = (slot = afterClose) => {
     const run = slot.current
     slot.current = null
@@ -584,6 +594,18 @@ export function IpActionsMenu({
       setReportQueuedIn(null)
       setReportDialogOpen(true)
     }
+  }
+  const queueAbuseReport = () => {
+    setReportQueuedIn(drawer.key)
+    afterClose.current = () => {
+      setReportQueuedIn(null)
+      setAbuseReportOpen(true)
+    }
+  }
+  const openReportsTab = () => {
+    requestTableSearch("reports", ip)
+    void navigate({ to: "/security", search: { tab: "reports" } })
+    onFilter?.()
   }
   const queueBanDrawer = () => {
     setBanQueuedIn(drawer.key)
@@ -667,7 +689,6 @@ export function IpActionsMenu({
   const sections = [navigation, filters, muteItem ? [muteItem] : []].filter(
     (section) => section.length > 0,
   )
-  if (footer && sections.length === 0 && !status?.writeEnabled && !reportingEnabled) return null
   // Report shares the ban rows' section, so it needs a separator only when they are gone.
   const reportSeparated = !status?.writeEnabled && sections.length > 0
 
@@ -811,7 +832,7 @@ export function IpActionsMenu({
                   <DrawerClose asChild>
                     <Button
                       variant="outline"
-                      className="h-11 w-full justify-start gap-2 px-3 [&_svg:not([class*='size-'])]:size-5"
+                      className={DRAWER_ROW}
                       disabled={muteItem.disabled}
                       onClick={(event) => select(muteItem, event.currentTarget)}
                     >
@@ -821,22 +842,39 @@ export function IpActionsMenu({
                   </DrawerClose>
                 </div>
               )}
-              {reportingEnabled && (
-                <div className="px-2">
+              <div className="flex flex-col gap-2 px-2">
+                <h3 className="px-1 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                  Report abuse
+                </h3>
+                {reportingEnabled && (
                   <DrawerClose asChild>
                     <Button
                       variant="outline"
-                      className="h-11 w-full justify-start gap-2 px-3 [&_svg:not([class*='size-'])]:size-5"
+                      className={DRAWER_ROW}
                       disabled={reportState.disabled}
                       onClick={queueReportDialog}
                     >
-                      <Flag />
+                      <AbuseIpdbIcon />
                       Report to AbuseIPDB…
                       <ActionDetail value={reportState.detail ?? undefined} />
                     </Button>
                   </DrawerClose>
-                </div>
-              )}
+                )}
+                <DrawerClose asChild>
+                  <Button variant="outline" className={DRAWER_ROW} onClick={queueAbuseReport}>
+                    <MailWarning />
+                    Report to network owner…
+                  </Button>
+                </DrawerClose>
+                {reportingEnabled && (
+                  <DrawerClose asChild>
+                    <Button variant="outline" className={DRAWER_ROW} onClick={openReportsTab}>
+                      <AbuseIpdbIcon />
+                      AbuseIPDB reports
+                    </Button>
+                  </DrawerClose>
+                )}
+              </div>
             </div>
           </DrawerContent>
         </Drawer>
@@ -1019,15 +1057,59 @@ export function IpActionsMenu({
                   ))}
               </>
             )}
-            {reportingEnabled && (
-              <>
-                {reportSeparated && <DropdownMenuSeparator />}
-                <DropdownMenuItem disabled={reportState.disabled} onSelect={queueReportDialog}>
-                  <Flag />
+            {reportSeparated && <DropdownMenuSeparator />}
+            {reportingEnabled && footer ? (
+              // Inline rather than a submenu, like Ban IP for above.
+              <DropdownMenuGroup aria-labelledby={reportLabelId}>
+                <DropdownMenuLabel
+                  id={reportLabelId}
+                  className="flex items-center gap-2 font-normal"
+                >
+                  <Flag className="size-4" />
+                  Report abuse
+                </DropdownMenuLabel>
+                <DropdownMenuItem
+                  className="pl-8"
+                  disabled={reportState.disabled}
+                  onSelect={queueReportDialog}
+                >
                   Report to AbuseIPDB…
                   <ActionDetail value={reportState.detail ?? undefined} />
                 </DropdownMenuItem>
-              </>
+                <DropdownMenuItem className="pl-8" onSelect={queueAbuseReport}>
+                  Report to network owner…
+                </DropdownMenuItem>
+                <DropdownMenuItem className="pl-8" onSelect={openReportsTab}>
+                  AbuseIPDB reports
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            ) : reportingEnabled ? (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <Flag />
+                  Report abuse
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuItem disabled={reportState.disabled} onSelect={queueReportDialog}>
+                    <AbuseIpdbIcon />
+                    Report to AbuseIPDB…
+                    <ActionDetail value={reportState.detail ?? undefined} />
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={queueAbuseReport}>
+                    <MailWarning />
+                    Report to network owner…
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={openReportsTab}>
+                    <AbuseIpdbIcon />
+                    AbuseIPDB reports
+                  </DropdownMenuItem>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            ) : (
+              <DropdownMenuItem onSelect={queueAbuseReport}>
+                <MailWarning />
+                Report to network owner…
+              </DropdownMenuItem>
             )}
           </DropdownMenuContent>
         </DropdownMenu>
@@ -1068,6 +1150,17 @@ export function IpActionsMenu({
         onOpenChange={setBanDialogOpen}
         initialIp={banDialogTarget.ip}
         initialReason={banDialogTarget.reason}
+        returnFocusTo={triggerRef}
+      />
+      <AbuseReportDialog
+        subject={{
+          kind: "ip",
+          ip,
+          asn: values.asn ?? undefined,
+          organization: values.asOrganization,
+        }}
+        open={abuseReportOpen}
+        onOpenChange={setAbuseReportOpen}
         returnFocusTo={triggerRef}
       />
       {reportingEnabled && (

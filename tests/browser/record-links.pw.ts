@@ -484,6 +484,38 @@ test("a Debug Logs record opens from its link", async ({ page }) => {
   await expect(recordDock(page)).toContainText("bad line")
 })
 
+test("AbuseIPDB reports from a Debug Logs record opens the Reports tab, and Back returns to the record", async ({
+  page,
+}) => {
+  await login(page)
+  await routeDebugLine(page)
+  await page.route("**/api/v1/abuseipdb/status", (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        reportingEnabled: true,
+        blacklistEnabled: false,
+        reports: null,
+        checks: null,
+      },
+    }),
+  )
+  await page.route("**/api/v1/abuseipdb/reports/history**", (route) =>
+    route.fulfill({ json: { items: [], total: 0, limit: 10, offset: 0 } }),
+  )
+  await page.goto("/debug-logs")
+  await page.locator("table[data-density] tr[data-index='0']").click()
+  await expect(sheet(page)).toContainText("Debug line #4000")
+  await sheet(page).getByRole("button", { name: "Actions for 198.51.100.40" }).click()
+  await page.getByRole("menuitem", { name: "AbuseIPDB reports" }).click()
+  await expect(page).toHaveURL(/\/security\?tab=reports/)
+  await expect(page.getByRole("searchbox", { name: "Search AbuseIPDB reports" })).toHaveValue(
+    "198.51.100.40",
+  )
+  await page.goBack()
+  await expect(sheet(page)).toContainText("Debug line #4000")
+})
+
 test("an alert opens from its link, with or without its row", async ({ page }) => {
   await login(page)
   const summary = {

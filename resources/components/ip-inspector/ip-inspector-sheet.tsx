@@ -3,6 +3,7 @@ import {
   useEffect,
   useLayoutEffect,
   useReducer,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactElement,
@@ -25,6 +26,8 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AbuseReportButton } from "@/components/abuse-report/abuse-report-dialog"
 import { AbuseIpdbBadge } from "@/components/abuseipdb/abuseipdb-badge"
+import { AbuseIpdbIcon } from "@/components/abuseipdb/abuseipdb-icon"
+import { AbuseIpdbReportDialog } from "@/components/abuseipdb/abuseipdb-report-dialog"
 import { CountryFlag } from "@/components/country-flag"
 import { DetailSheet } from "@/components/data/detail-sheet"
 import { DecisionBadge } from "@/components/crowdsec/decision-badge"
@@ -501,6 +504,7 @@ function IpInspectorBody({
 function IpInspectorFooter({ ip }: { ip: string }) {
   const profile = useIpProfile(ip).data
   const inspect = useInspectOnNavigate(ip)
+  const reporting = useAbuseIpdbStatus().data?.reportingEnabled === true
   return (
     <footer className="flex flex-wrap gap-2">
       <FooterLink icon={BarChart3} label="Analytics">
@@ -517,7 +521,28 @@ function IpInspectorFooter({ ip }: { ip: string }) {
       <AbuseReportButton
         subject={{ kind: "ip", ip, asn: profile?.asn, organization: profile?.asnOrganization }}
       />
+      {reporting && isPublicIp(ip) && <AbuseIpdbReportButton key={ip} ip={ip} />}
     </footer>
+  )
+}
+
+function AbuseIpdbReportButton({ ip }: { ip: string }) {
+  const [open, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  return (
+    <>
+      <Button
+        ref={button}
+        size="icon-lg"
+        variant="outline"
+        onClick={() => setOpen(true)}
+        aria-label="Report to AbuseIPDB"
+        title="Report to AbuseIPDB"
+      >
+        <AbuseIpdbIcon />
+      </Button>
+      <AbuseIpdbReportDialog ip={ip} open={open} onOpenChange={setOpen} returnFocusTo={button} />
+    </>
   )
 }
 

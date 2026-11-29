@@ -69,7 +69,7 @@ import { useIpInspector } from "@/lib/ip-inspector"
 import { canonicalIp, parseIpQuery } from "@/lib/ip-prefix"
 import { isValidIp } from "@/lib/crowdsec"
 import { requestAccessLogsTab } from "@/lib/live-tail-request"
-import { requestDecisionsSearch } from "@/lib/decisions-search-request"
+import { requestTableSearch } from "@/lib/table-search-request"
 import { rememberInspectedIp, useRecentIps } from "@/lib/recent-ips"
 import { useRouteHeader } from "@/lib/route-header"
 import { useOverlayEntry } from "@/lib/overlay-history"
@@ -85,7 +85,8 @@ import {
   takeCommandPaletteClose,
   useCommandPaletteOpen,
 } from "@/lib/command-palette-store"
-import { queryKeys, useSecurityNavStatus } from "@/lib/queries"
+import { queryKeys, useAbuseIpdbStatus, useSecurityNavStatus } from "@/lib/queries"
+import { openAbuseIpdbReport } from "@/lib/abuseipdb-report-request"
 import {
   SHORTCUTS,
   ariaKeyShortcut,
@@ -249,6 +250,7 @@ export function CommandPalette() {
   }, [inspected])
   const recentIps = useRecentIps()
   const report = useAbuseReportDialog()
+  const reportingEnabled = useAbuseIpdbStatus().data?.reportingEnabled === true
   const [search, setSearch] = useState("")
   const [selected, setSelected] = useState("")
   // The arrow keys set it and typing clears it, so a highlight the user moved stays put.
@@ -363,12 +365,31 @@ export function CommandPalette() {
       }),
     searchDecisions: (query) =>
       run(() => {
-        requestDecisionsSearch(query)
+        requestTableSearch("decisions", query)
         void navigate({ to: "/security", search: { tab: "decisions" } })
+      }),
+    openInGeoLogs: (ips) => run(() => void navigate({ to: "/geo-logs", search: { ip: ips } })),
+    openInAnalytics: (ips) => run(() => void navigate({ to: "/analytics", search: { ip: ips } })),
+    openInDebugLogs: (ip) =>
+      run(() => {
+        // The URL keeps the filter over a reload; the request applies it again on a repeat pick.
+        requestTableSearch("debug-logs", ip)
+        void navigate({ to: "/debug-logs", search: { ip } })
+      }),
+    searchAlerts: (ip) =>
+      run(() => {
+        requestTableSearch("alerts", ip)
+        void navigate({ to: "/security", search: { tab: "alerts" } })
+      }),
+    searchReports: (ip) =>
+      run(() => {
+        requestTableSearch("reports", ip)
+        void navigate({ to: "/security", search: { tab: "reports" } })
       }),
     banRange: (target) => run(() => openBanDialogFor(target)),
     report: ({ ip, asn, organization }) =>
       run(() => report.openFor({ kind: "ip", ip, asn, organization })),
+    reportToAbuseIpdb: (ip) => run(() => openAbuseIpdbReport(ip)),
   }
 
   const goTo = (
@@ -636,6 +657,8 @@ export function CommandPalette() {
                     actions={ipActions}
                     crowdsecEnabled={crowdsec?.enabled === true}
                     canBan={crowdsec?.writeEnabled === true}
+                    alertsEnabled={crowdsec?.writeEnabled === true}
+                    reportingEnabled={reportingEnabled}
                     enabled={isOpen}
                     current={settledSearch === search}
                     onStatus={setIpStatus}

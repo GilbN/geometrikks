@@ -26,7 +26,7 @@ Below that come:
 - **Also seen from**, every other location the address resolved to, each with a Fly to button that opens the map on that location.
 - **Latest requests**, its 10 newest requests in the range with time, host, method, path, status and size.
 
-The footer has Analytics, Access logs, Debug logs when the address sent malformed requests, and the button for an [abuse report](./abuse-reports.mdx).
+The footer has Analytics, Access logs, Debug logs when the address sent malformed requests, and the button for an [abuse report](./abuse-reports.mdx). With [AbuseIPDB reporting](./abuseipdb.mdx#report-an-ip) on, a public address also gets a Report to AbuseIPDB button beside it that opens an AbuseIPDB report for that IP.
 
 ## Signals
 
@@ -53,9 +53,9 @@ Every IP in a table has a copy button and an IP actions button after it. The men
 - Filter by IP, host, server, country or ASN, taken from the row, and Exclude for the values the page can exclude. A value already in a filter gets Stop filtering or Stop excluding instead. Which values appear depends on the page's filters.
 - With CrowdSec write access, Ban IP with a choice of 1 hour, 4 hours, 24 hours, 7 days or Forever, or Unban IP for a banned address. A ban or unban waits 5 seconds before it reaches CrowdSec, behind a toast with Undo.
 - For an address on a DROP list, a ban or unban of the whole DROP network.
-- With AbuseIPDB reporting on, Report to AbuseIPDB…, which opens a report prefilled from what GeoMetrikks saw. The item says when the address was last reported, and stays disabled for 15 minutes after a report and on an address that isn't public. See [Report an IP](./abuseipdb.mdx#report-an-ip).
+- Report abuse, a submenu with three items when AbuseIPDB reporting is on. Report to AbuseIPDB… opens a report prefilled from what GeoMetrikks saw, says when the address was last reported, and stays disabled for 15 minutes after a report and on an address that isn't public. Report to network owner… opens the [abuse report](./abuse-reports.mdx) dialog for that IP. AbuseIPDB reports opens the Security page's Reports tab searched for that IP. With AbuseIPDB reporting off, there is no submenu and the menu shows Report to network owner… on its own. See [Report an IP](./abuseipdb.mdx#report-an-ip).
 
-The menu's header shows the address with its CrowdSec decision, DROP listing and AbuseIPDB blacklist mark. In the footer of a record sheet, such as an access log row's details, the menu leaves out Copy, Inspect and Fly to, since the sheet has its own buttons for them.
+The menu's header shows the address with its CrowdSec decision, DROP listing and AbuseIPDB blacklist mark. In the footer of a record sheet, such as an access log row's details, the menu leaves out Copy, Inspect and Fly to, since the sheet has its own buttons for them. With AbuseIPDB reporting on, it lists the three Report abuse items inline under a Report abuse label instead of a submenu.
 
 ## Docked beside the page
 
@@ -75,4 +75,4 @@ At 1600 px with the sidebar expanded, the Access Logs table scrolls sideways for
 
 ## On a phone
 
-The inspector opens full screen. The IP actions menu opens as a drawer from the bottom, or from the right on a phone held sideways, and Ban opens a second drawer with the durations, the same one the map panels use.
+The inspector opens full screen. The IP actions menu opens as a drawer from the bottom, or from the right on a phone held sideways, and Ban opens a second drawer with the durations, the same one the map panels use. The drawer ends with a Report abuse section holding the same reporting items as full-width buttons, or only Report to network owner… when AbuseIPDB reporting is off.
