@@ -651,9 +651,9 @@ export function AlertsTable() {
                 activeCount={activeFilters.length + dayFilterCount}
                 onClear={clearFilters}
               >
-                <AlertDayRow selected={shownDay} todayKey={todayKey} onPick={pickDay} />
                 <AlertKindRadioGroup kind={kind} onChange={changeKind} />
                 {scenarioFilter(true)}
+                <AlertDayRow selected={shownDay} todayKey={todayKey} onPick={pickDay} />
                 {ipFilter(true)}
               </FiltersDrawer>
             </div>
