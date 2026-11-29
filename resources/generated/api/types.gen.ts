@@ -6733,6 +6733,14 @@ export type ApiV1CrowdsecAlertsListAlertsData = {
      * The `nextCursor` of the previous page, to get the alerts older than it. A malformed cursor gets a 400.
      */
     before?: string | null;
+    /**
+     * Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). Can't be combined with `since`.
+     */
+    fromTimestamp?: string | null;
+    /**
+     * Keep only alerts whose first event is before this instant. Needs `fromTimestamp`, and must be later than it.
+     */
+    toTimestamp?: string | null;
   };
   url: "/api/v1/crowdsec/alerts";
 };
@@ -6835,6 +6843,14 @@ export type ApiV1CrowdsecAlertsScenariosListAlertScenariosData = {
      * Keep only alerts of one kind, `crowdsec`, `waf`, `bot-detection`, `capi`, `papi` or `cscli`. `bot` keeps everything the AppSec bot challenge produces. Needs CrowdSec 1.7 or newer, and an older LAPI gets a 400.
      */
     kind?: string | null;
+    /**
+     * Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a timezone counts as UTC). Can't be combined with `since`.
+     */
+    fromTimestamp?: string | null;
+    /**
+     * Keep only alerts whose first event is before this instant. Needs `fromTimestamp`, and must be later than it.
+     */
+    toTimestamp?: string | null;
   };
   url: "/api/v1/crowdsec/alerts/scenarios";
 };

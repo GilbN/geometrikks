@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import reduce
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
 import msgspec
@@ -42,6 +42,7 @@ from geometrikks.domain.security.alert_days import (
     count_by_day,
     day_window,
     since_duration,
+    window_lapi_durations,
 )
 from geometrikks.domain.security.alert_history import (
     BOT_KIND_GROUP,
@@ -92,6 +93,7 @@ from geometrikks.lib.parameters import (
     range_end_examples,
     range_start_examples,
 )
+from geometrikks.lib.time import ensure_utc
 from geometrikks.lib.validation import validate_ip_address, validate_timezone
 from geometrikks.server.api_key_auth import ApiKeyPrincipal
 from geometrikks.server.auth import AdminUser
@@ -138,6 +140,30 @@ SINCE_DESCRIPTION = (
     "Keep only alerts that started within this long before now, as a Go duration of hours, minutes and "
     "seconds such as `24h` or `1h30m`."
 )
+AlertWindowStart = Annotated[
+    datetime | None,
+    QueryParameter(
+        name="fromTimestamp",
+        required=False,
+        description=(
+            "Keep only alerts whose first event is at or after this instant, ISO 8601 (a value without a "
+            "timezone counts as UTC). Can't be combined with `since`."
+        ),
+        examples=range_start_examples(),
+    ),
+]
+AlertWindowEnd = Annotated[
+    datetime | None,
+    QueryParameter(
+        name="toTimestamp",
+        required=False,
+        description=(
+            "Keep only alerts whose first event is before this instant. Needs `fromTimestamp`, and must "
+            "be later than it."
+        ),
+        examples=range_end_examples(),
+    ),
+]
 MACHINE_CREDENTIALS_NOTE = (
     "Answers 403 when the server has no CrowdSec machine credentials, CROWDSEC_MACHINE_ID and "
     "CROWDSEC_MACHINE_PASSWORD."
@@ -665,6 +691,31 @@ def _decision_split(decisions: list[Decision]) -> DecisionSplit:
         captchas=types["captcha"],
         other=len(decisions) - ranges - types["ban"] - types["captcha"],
     )
+
+
+def _alert_window(
+    since: str | None,
+    from_timestamp: datetime | None,
+    to_timestamp: datetime | None,
+    now: datetime,
+) -> dict[str, Any] | Literal["empty"] | None:
+    """The AlertFilters fields for a fromTimestamp/toTimestamp window, "empty"
+    for a window no alert can be in, or None without one."""
+    if from_timestamp is None:
+        if to_timestamp is not None:
+            raise DomainValidationError("toTimestamp needs fromTimestamp")
+        return None
+    if since is not None:
+        raise DomainValidationError("Use either since or fromTimestamp, not both")
+    start = ensure_utc(from_timestamp)
+    end = None if to_timestamp is None else ensure_utc(to_timestamp)
+    if end is not None and start >= end:
+        raise DomainValidationError("fromTimestamp must be before toTimestamp")
+    durations = window_lapi_durations(now, start, end)
+    if durations is None:
+        return "empty"
+    lapi_since, until = durations
+    return {"since": lapi_since, "until": until, "window": (start, end)}
 
 
 def _validate_duration(value: str) -> str:
@@ -1264,6 +1315,8 @@ class CrowdSecController(Controller):
                 ),
             ),
         ] = None,
+        from_timestamp: AlertWindowStart = None,
+        to_timestamp: AlertWindowEnd = None,
     ) -> AlertPageView:
         """One page of alert history from the LAPI. Needs machine credentials.
 
@@ -1292,14 +1345,20 @@ class CrowdSecController(Controller):
         if len(picked_scenarios) > MAX_ALERT_SCENARIOS:
             raise DomainValidationError(f"Pick at most {MAX_ALERT_SCENARIOS} scenarios")
         cursor = None if before is None else decode_cursor(before)
+        now = datetime.now(UTC)
+        window = _alert_window(since, from_timestamp, to_timestamp, now)
+        if window == "empty":
+            return AlertPageView(alerts=[], next_cursor=None)
         page = await fetch_alert_page(
             service,
             AlertFilters(
-                ip=ip, scenarios=picked_scenarios, since=since, kind=kind,
+                ip=ip, scenarios=picked_scenarios, kind=kind,
                 has_active_decision=has_active_decision,
+                **(window or {"since": since}),
             ),
             limit=limit,
             before=cursor,
+            now=now,
         )
 
         bare_ips = [
@@ -1321,7 +1380,7 @@ class CrowdSecController(Controller):
         "/alerts/scenarios",
         summary="Count the scenarios among recent CrowdSec alerts",
         description=(
-            f"Returns the scenarios among the newest {SCENARIO_SAMPLE_SIZE} alerts that match `since` and `kind`, "
+            f"Returns the scenarios among the newest {SCENARIO_SAMPLE_SIZE} alerts that match `since`, or the `fromTimestamp` window, and `kind`, "
             "with how many of those alerts each one has, the most first. Scenarios with the same count sort by "
             f"name. {MACHINE_CREDENTIALS_NOTE}"
         ),
@@ -1334,6 +1393,8 @@ class CrowdSecController(Controller):
         kind: Annotated[
             str | None, QueryParameter(required=False, description=ALERT_KIND_DESCRIPTION)
         ] = None,
+        from_timestamp: AlertWindowStart = None,
+        to_timestamp: AlertWindowEnd = None,
     ) -> list[ScenarioCount]:
         """Scenarios among the newest 500 alerts in the window, most frequent first.
         Needs machine credentials."""
@@ -1341,11 +1402,16 @@ class CrowdSecController(Controller):
         if since is not None:
             _validate_duration(since)
         _validate_alert_kind(kind)
+        now = datetime.now(UTC)
+        window = _alert_window(since, from_timestamp, to_timestamp, now)
+        if window == "empty":
+            return []
         page = await fetch_alert_page(
             service,
-            AlertFilters(since=since, kind=kind),
+            AlertFilters(kind=kind, **(window or {"since": since})),
             limit=SCENARIO_SAMPLE_SIZE,
             before=None,
+            now=now,
         )
         scenario_counts = Counter(alert.scenario for alert in page.alerts)
         return [

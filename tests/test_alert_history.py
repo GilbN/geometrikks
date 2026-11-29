@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import math
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -12,6 +13,11 @@ from structlog.testing import capture_logs
 
 from geometrikks.domain.exceptions import DomainConflictError, DomainValidationError
 from geometrikks.domain.security import alert_history
+from geometrikks.domain.security.alert_days import (
+    MAX_LAPI_SINCE,
+    SINCE_MARGIN,
+    window_lapi_durations,
+)
 from geometrikks.domain.security.alert_history import (
     BOT_CHALLENGE_SCENARIOS,
     BOT_FLOOD_CONFLICT,
@@ -122,6 +128,12 @@ class SimulatedLapi(CrowdSecService):
                 if alert.scenario == scenario
                 or any(decision.scenario == scenario for decision in alert.decisions)
             ]
+        lapi_now = self.now + self.clock_skew
+        since, until = filters.get("since"), filters.get("until")
+        if since is not None:
+            matching = [alert for alert in matching if started(alert) >= lapi_now - go_duration(since)]
+        if until is not None:
+            matching = [alert for alert in matching if started(alert) <= lapi_now - go_duration(until)]
         created_before = filters.get("created_before")
         if created_before is not None:
             assert created_before.endswith("s")
@@ -129,6 +141,23 @@ class SimulatedLapi(CrowdSecService):
             matching = [alert for alert in matching if alert_created_at(alert) <= boundary]
         limit = filters.get("limit")
         return [whole_second(alert) for alert in (matching[:limit] if limit else matching)]
+
+
+def started(alert: Alert) -> datetime:
+    """When the LAPI's since and until look: the first event, else the stored time."""
+    return datetime.fromisoformat(alert.start_at or alert.created_at)
+
+
+def go_duration(value: str) -> timedelta:
+    units = {"h": 3600, "m": 60, "s": 1}
+    total, number = 0, ""
+    for char in value:
+        if char.isdigit():
+            number += char
+        else:
+            total += int(number) * units[char]
+            number = ""
+    return timedelta(seconds=total)
 
 
 def decision_covers(decision: Decision, ip: str) -> bool:
@@ -863,3 +892,150 @@ def test_decode_cursor_rejects_garbage():
 def test_cursor_round_trips():
     alert = make_alert(42, T0)
     assert decode_cursor(encode_cursor(alert)) == AlertCursor(alert_created_at(alert), 42)
+
+
+# A day window: the calendar day before NOW, in UTC.
+DAY_START = datetime(2026, 10, 17, 0, 0, tzinfo=UTC)
+DAY_END = DAY_START + timedelta(days=1)
+
+
+def day_filters(**changes: Any) -> AlertFilters:
+    durations = window_lapi_durations(NOW, DAY_START, DAY_END)
+    assert durations is not None
+    since, until = durations
+    return AlertFilters(since=since, until=until, window=(DAY_START, DAY_END), **changes)
+
+
+def alert_starting(id: int, start: datetime, *, created: datetime | None = None, **changes: Any) -> Alert:
+    alert = make_alert(id, created or start, **changes)
+    return replace(alert, start_at=start.isoformat().replace("+00:00", "Z"))
+
+
+def in_day_and_margins(*, in_day: int, margin: int) -> tuple[list[Alert], list[Alert]]:
+    """In-day alerts spread over the day, and margin alerts that started in
+    the 5 minutes after it, created later so they sort first."""
+    inside = [
+        alert_starting(id, DAY_START + timedelta(seconds=30 * id)) for id in range(1, in_day + 1)
+    ]
+    after = [
+        alert_starting(
+            10_000 + id,
+            DAY_END + timedelta(seconds=id % 240),
+            created=DAY_END + timedelta(seconds=240 + id),
+        )
+        for id in range(1, margin + 1)
+    ]
+    return inside, after
+
+
+async def test_until_reaches_every_lapi_query_only_when_set():
+    lapi = SimulatedLapi([make_alert(1, T0)])
+    await fetch_alert_page(lapi, AlertFilters(until="3600s", ip="1.2.3.4"), limit=50, before=None, now=NOW)
+    assert lapi.calls and all(call["until"] == "3600s" for call in lapi.calls)
+    lapi = SimulatedLapi([make_alert(1, T0)])
+    await fetch_alert_page(lapi, AlertFilters(since="24h"), limit=50, before=None, now=NOW)
+    assert all("until" not in call for call in lapi.calls)
+
+
+async def test_window_keeps_alerts_that_started_inside_it():
+    alerts = [
+        alert_starting(1, DAY_START - timedelta(seconds=1)),
+        alert_starting(2, DAY_START),
+        alert_starting(3, DAY_END - timedelta(milliseconds=100)),
+        alert_starting(4, DAY_END),
+        # Started before midnight, stored after it.
+        alert_starting(5, DAY_START - timedelta(minutes=2), created=DAY_START + timedelta(minutes=2)),
+    ]
+    page = await fetch_alert_page(SimulatedLapi(alerts), day_filters(), limit=50, before=None, now=NOW)
+    assert {alert.id for alert in page.alerts} == {2, 3}
+    assert page.next_cursor is None
+
+
+async def test_a_window_page_fills_past_margin_rows():
+    inside, after = in_day_and_margins(in_day=300, margin=60)
+    page = await fetch_alert_page(
+        SimulatedLapi(inside + after), day_filters(), limit=50, before=None, now=NOW
+    )
+    assert len(page.alerts) == 50
+    assert all(alert.id is not None and alert.id < 10_000 for alert in page.alerts)
+    assert page.next_cursor is not None
+
+
+async def test_window_pages_walk_every_in_day_alert_once():
+    inside, after = in_day_and_margins(in_day=700, margin=120)
+    lapi = SimulatedLapi(inside + after)
+    walked = await walk_pages(lapi, limit=200, filters=day_filters())
+    assert walked == newest_first(inside)
+
+
+async def test_an_ip_filtered_window_walks_every_in_day_alert_once():
+    inside, after = in_day_and_margins(in_day=260, margin=80)
+    lapi = SimulatedLapi(inside + after)
+    walked = await walk_pages(lapi, limit=50, filters=day_filters(ip="1.2.3.4"))
+    assert walked == newest_first(inside)
+
+
+async def test_a_window_page_stops_at_max_fetch(monkeypatch):
+    monkeypatch.setattr(alert_history, "MAX_FETCH", 100)
+    inside, after = in_day_and_margins(in_day=20, margin=150)
+    lapi = SimulatedLapi(inside + after)
+    page = await fetch_alert_page(lapi, day_filters(), limit=50, before=None, now=NOW)
+    assert page.alerts == []
+    assert page.next_cursor is not None
+    assert await walk_pages(lapi, filters=day_filters()) == newest_first(inside)
+
+
+async def test_a_limit_1_probe_reads_in_batches(monkeypatch):
+    inside, after = in_day_and_margins(in_day=5, margin=500)
+    lapi = SimulatedLapi(inside + after)
+    sizes: list[int] = []
+    raw_page = alert_history._fetch_raw_page
+
+    async def counted(service, filters, *, limit, before, now):
+        sizes.append(limit)
+        return await raw_page(service, filters, limit=limit, before=before, now=now)
+
+    monkeypatch.setattr(alert_history, "_fetch_raw_page", counted)
+    page = await fetch_alert_page(lapi, day_filters(), limit=1, before=None, now=NOW)
+    assert [alert.id for alert in page.alerts] == [5]
+    assert len(sizes) <= math.ceil(500 / 50) + 1
+    assert set(sizes) == {50}
+
+
+@pytest.mark.parametrize("skew_seconds", [-180, 180])
+async def test_the_lapi_clock_skew_stays_inside_the_margin(skew_seconds):
+    inside, after = in_day_and_margins(in_day=120, margin=40)
+    before_day = [alert_starting(20_000 + id, DAY_START - timedelta(seconds=id)) for id in range(1, 40)]
+    lapi = SimulatedLapi(inside + after + before_day, clock_skew=timedelta(seconds=skew_seconds))
+    assert await walk_pages(lapi, filters=day_filters()) == newest_first(inside)
+
+
+def test_window_durations_widen_by_the_margin():
+    now = DAY_START + timedelta(hours=10)
+    assert window_lapi_durations(now, DAY_START, now - timedelta(hours=2)) == ("36300s", "6900s")
+
+
+def test_window_durations_send_no_until_near_now():
+    open_ended = window_lapi_durations(NOW, DAY_START, None)
+    assert open_ended is not None
+    assert open_ended[1] is None
+    assert window_lapi_durations(NOW, DAY_START, NOW - timedelta(minutes=4)) == open_ended
+
+
+def test_window_durations_skip_a_future_window_but_not_a_slightly_early_clock():
+    assert window_lapi_durations(NOW, NOW + SINCE_MARGIN, None) is None
+    assert window_lapi_durations(NOW, NOW + timedelta(minutes=1), None) is not None
+
+
+def test_window_durations_skip_a_window_older_than_the_lapi_limit():
+    old_start = datetime(1700, 1, 1, tzinfo=UTC)
+    assert window_lapi_durations(NOW, old_start, old_start + timedelta(days=1)) is None
+    durations = window_lapi_durations(NOW, old_start, None)
+    assert durations is not None
+    since, until = durations
+    assert go_duration(since) <= MAX_LAPI_SINCE + SINCE_MARGIN
+    assert until is None
+
+
+def test_window_durations_take_a_far_future_end():
+    assert window_lapi_durations(NOW, DAY_START, datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC)) is not None

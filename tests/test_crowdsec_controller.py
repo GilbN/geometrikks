@@ -2347,3 +2347,86 @@ def test_audit_actor_names_the_user_or_key(user: object, expected_actor: str):
     scope: dict[str, Any] = {} if user is None else {"user": user}
     request = cast("Request", SimpleNamespace(scope=scope))
     assert security_controllers._actor(request) == expected_actor
+
+
+async def test_alerts_window_reaches_the_lapi_widened_and_filters_to_the_day(monkeypatch, frozen_now):
+    enable_write(monkeypatch)
+    service = AlertFakeCrowdSec([
+        alert_started(1, "2026-07-18T23:59:00Z", created_at="2026-07-19T00:02:00Z"),
+        alert_started(2, "2026-07-19T00:00:00Z"),
+        alert_started(3, "2026-07-19T23:59:59Z"),
+        alert_started(4, "2026-07-20T00:00:30Z"),
+    ])
+    async with AsyncTestClient(app=make_app(service)) as client:
+        resp = await client.get(
+            "/api/v1/crowdsec/alerts",
+            params={"fromTimestamp": "2026-07-19T00:00:00Z", "toTimestamp": "2026-07-20T00:00:00Z"},
+        )
+    assert resp.status_code == 200
+    assert sorted(alert["id"] for alert in resp.json()["alerts"]) == [2, 3]
+    call = service.alert_calls[0]
+    # 36 h back plus the 5-minute margin, and 12 h back less it.
+    assert (call["since"], call["until"]) == ("129900s", "42900s")
+
+
+@pytest.mark.parametrize("path", ["/api/v1/crowdsec/alerts", "/api/v1/crowdsec/alerts/scenarios"])
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"since": "24h", "fromTimestamp": "2026-07-19T00:00:00Z"},
+        {"toTimestamp": "2026-07-20T00:00:00Z"},
+        {"fromTimestamp": "2026-07-20T00:00:00Z", "toTimestamp": "2026-07-19T00:00:00Z"},
+    ],
+)
+async def test_alerts_window_rejects_bad_combinations(monkeypatch, frozen_now, path, params):
+    enable_write(monkeypatch)
+    async with AsyncTestClient(app=make_app(AlertFakeCrowdSec([]))) as client:
+        assert (await client.get(path, params=params)).status_code == 400
+
+
+async def test_alerts_window_takes_a_naive_timestamp_as_utc(monkeypatch, frozen_now):
+    enable_write(monkeypatch)
+    service = AlertFakeCrowdSec([alert_started(2, "2026-07-19T06:00:00Z")])
+    async with AsyncTestClient(app=make_app(service)) as client:
+        resp = await client.get(
+            "/api/v1/crowdsec/alerts",
+            params={"fromTimestamp": "2026-07-19T00:00:00", "toTimestamp": "2026-07-20T00:00:00"},
+        )
+    assert resp.status_code == 200
+    assert [alert["id"] for alert in resp.json()["alerts"]] == [2]
+
+
+@pytest.mark.parametrize("path", ["/api/v1/crowdsec/alerts", "/api/v1/crowdsec/alerts/scenarios"])
+async def test_alerts_window_in_the_future_answers_empty_without_the_lapi(monkeypatch, frozen_now, path):
+    enable_write(monkeypatch)
+    service = AlertFakeCrowdSec([alert_started(2, "2026-07-19T06:00:00Z")])
+    async with AsyncTestClient(app=make_app(service)) as client:
+        resp = await client.get(path, params={"fromTimestamp": "2026-07-21T00:00:00Z"})
+    assert resp.status_code == 200
+    assert resp.json() in ({"alerts": [], "nextCursor": None}, [])
+    assert service.alert_calls == []
+
+
+async def test_alerts_window_still_validates_a_future_window(monkeypatch, frozen_now):
+    enable_write(monkeypatch)
+    async with AsyncTestClient(app=make_app(AlertFakeCrowdSec([]))) as client:
+        resp = await client.get(
+            "/api/v1/crowdsec/alerts", params={"fromTimestamp": "2026-07-21T00:00:00Z", "ip": "nope"}
+        )
+    assert resp.status_code == 400
+
+
+async def test_alert_scenarios_take_the_window(monkeypatch, frozen_now):
+    enable_write(monkeypatch)
+    service = AlertFakeCrowdSec([
+        alert_started(1, "2026-07-20T00:01:00Z", created_at="2026-07-20T00:03:00Z"),
+        alert_started(2, "2026-07-19T06:00:00Z"),
+    ])
+    async with AsyncTestClient(app=make_app(service)) as client:
+        resp = await client.get(
+            "/api/v1/crowdsec/alerts/scenarios",
+            params={"fromTimestamp": "2026-07-19T00:00:00Z", "toTimestamp": "2026-07-20T00:00:00Z"},
+        )
+    assert resp.status_code == 200
+    assert resp.json() == [{"scenario": "crowdsecurity/ssh-bf", "count": 1}]
+    assert service.alert_calls[0]["since"] == "129900s"

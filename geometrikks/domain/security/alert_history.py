@@ -32,6 +32,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from geometrikks.domain.exceptions import DomainConflictError, DomainValidationError
+from geometrikks.domain.security.alert_days import alert_started_at
 from geometrikks.lib.validation import canonical_ip
 from geometrikks.server.logging import get_logger
 from geometrikks.services.crowdsec import Alert, CrowdSecService
@@ -49,6 +50,9 @@ CURSOR_MARGIN = timedelta(minutes=5)
 EXACT_AGE_SLACK = timedelta(seconds=1)
 # Ceiling on one LAPI request while growing the fetch past newer rows.
 MAX_FETCH = 2000
+# The smallest raw read a window page makes, so a one-alert probe past
+# margin alerts doesn't take one LAPI round trip per alert.
+WINDOW_BATCH = 50
 
 # The bot group covers what the AppSec bot challenge produces. The engine
 # stamps its rejections with kind bot-detection, and its two hub scenarios
@@ -75,8 +79,12 @@ class AlertFilters:
     ip: str | None = None
     scenarios: tuple[str, ...] = ()
     since: str | None = None
+    until: str | None = None
     kind: str | None = None
     has_active_decision: bool | None = None
+    # Keeps only alerts whose first event falls in [start, end); since and
+    # until then ask the LAPI for that window widened by SINCE_MARGIN.
+    window: tuple[datetime, datetime | None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -305,19 +313,84 @@ async def fetch_alert_page(
     """One page of alerts, newest first, older than ``before`` when given.
 
     The bot group, several scenarios and an IP filter page several LAPI
-    queries at once and merge them.
+    queries at once and merge them. With a window, the page holds up to
+    ``limit`` alerts that started inside it.
 
     Raises:
         DomainConflictError: ``MAX_FETCH`` alerts at or after the cursor
             stand between it and anything older.
     """
+    now = now or datetime.now(UTC)
+    if filters.window is None:
+        return await _fetch_raw_page(service, filters, limit=limit, before=before, now=now)
+    return await _fetch_window_page(service, filters, filters.window, limit=limit, before=before, now=now)
+
+
+async def _fetch_window_page(
+    service: CrowdSecService,
+    filters: AlertFilters,
+    window: tuple[datetime, datetime | None],
+    *,
+    limit: int,
+    before: AlertCursor | None,
+    now: datetime,
+) -> AlertPage:
+    """Reads raw pages, at least WINDOW_BATCH alerts at a time, keeping the
+    alerts that started inside the window until the page is full. The
+    widened LAPI query brings margin alerts the page leaves out.
+
+    The cursor is the last raw alert read, kept or not, so the next page
+    neither repeats nor skips any. A page stops short at MAX_FETCH raw
+    alerts, which bounds a flood just outside the window."""
+    start, end = window
+    kept: list[Alert] = []
+    raw_read = 0
+    cursor = before
+    last_read: Alert | None = None
+    more = False
+    while True:
+        size = min(max(limit - len(kept), WINDOW_BATCH), MAX_FETCH - raw_read)
+        batch = await _fetch_raw_page(service, filters, limit=size, before=cursor, now=now)
+        for index, alert in enumerate(batch.alerts):
+            raw_read += 1
+            last_read = alert
+            started = alert_started_at(alert)
+            if started is not None and start <= started and (end is None or started < end):
+                kept.append(alert)
+                if len(kept) == limit:
+                    break
+        else:
+            index = len(batch.alerts) - 1
+        if len(kept) == limit:
+            more = index < len(batch.alerts) - 1 or batch.next_cursor is not None
+            break
+        if batch.next_cursor is None or last_read is None:
+            break
+        if raw_read >= MAX_FETCH:
+            more = True
+            break
+        cursor = decode_cursor(encode_cursor(last_read))
+    return AlertPage(
+        alerts=kept,
+        next_cursor=encode_cursor(last_read) if more and last_read is not None else None,
+    )
+
+
+async def _fetch_raw_page(
+    service: CrowdSecService,
+    filters: AlertFilters,
+    *,
+    limit: int,
+    before: AlertCursor | None,
+    now: datetime,
+) -> AlertPage:
     source_pages = await _fetch_sources(
         service,
         filters,
         _source_filters(filters),
         limit=limit,
         before=before,
-        now=now or datetime.now(UTC),
+        now=now,
         conflict_detail=BOT_FLOOD_CONFLICT if filters.kind == BOT_KIND_GROUP else FLOOD_CONFLICT,
     )
     alerts = _merge_sources(source_pages)
@@ -356,6 +429,8 @@ def _source_filters(filters: AlertFilters) -> list[dict[str, Any]]:
         "since": filters.since,
         "has_active_decision": filters.has_active_decision,
     }
+    if filters.until is not None:
+        shared["until"] = filters.until
     if filters.kind == BOT_KIND_GROUP:
         sources = [
             {**shared, "scenario": None, "kind": "bot-detection"},

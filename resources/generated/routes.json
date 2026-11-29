@@ -820,8 +820,10 @@
         "GET"
       ],
       "queryParameters": {
+        "fromTimestamp": "DateTime | undefined",
         "kind": "string | undefined",
-        "since": "string | undefined"
+        "since": "string | undefined",
+        "toTimestamp": "DateTime | undefined"
       },
       "uri": "/api/v1/crowdsec/alerts/scenarios"
     },
@@ -832,12 +834,14 @@
       ],
       "queryParameters": {
         "before": "string | undefined",
+        "fromTimestamp": "DateTime | undefined",
         "hasActiveDecision": "boolean | undefined",
         "ip": "string | undefined",
         "kind": "string | undefined",
         "limit": "number | undefined",
         "scenario": "string[] | undefined",
-        "since": "string | undefined"
+        "since": "string | undefined",
+        "toTimestamp": "DateTime | undefined"
       },
       "uri": "/api/v1/crowdsec/alerts"
     },

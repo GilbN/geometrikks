@@ -1431,7 +1431,7 @@ export const apiV1CrowdsecAlertsDailyCountAlertsPerDay = <
 /**
  * Count the scenarios among recent CrowdSec alerts
  *
- * Returns the scenarios among the newest 500 alerts that match `since` and `kind`, with how many of those alerts each one has, the most first. Scenarios with the same count sort by name. Answers 403 when the server has no CrowdSec machine credentials, CROWDSEC_MACHINE_ID and CROWDSEC_MACHINE_PASSWORD.
+ * Returns the scenarios among the newest 500 alerts that match `since`, or the `fromTimestamp` window, and `kind`, with how many of those alerts each one has, the most first. Scenarios with the same count sort by name. Answers 403 when the server has no CrowdSec machine credentials, CROWDSEC_MACHINE_ID and CROWDSEC_MACHINE_PASSWORD.
  */
 export const apiV1CrowdsecAlertsScenariosListAlertScenarios = <
   ThrowOnError extends boolean = false,
