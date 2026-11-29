@@ -241,3 +241,12 @@ def test_plan_media_swap_on_a_tour_retake_leaves_the_map_clips_alone() -> None:
     plan = plan_media_swap(existing, ["tour-desktop.mp4"], retaken={"tour-clip"})
     assert set(plan.drop) == {"tour-phone.webm"}
     assert set(plan.keep) == {"map.mp4", "map-desktop.mp4"}
+
+
+def test_a_phone_cut_gets_its_own_alt_text() -> None:
+    manifest = clips_manifest([_encoded("attack-desktop"), _encoded("attack-phone")], previous=None, retaken=None)
+    clips = manifest["clips"]
+    assert isinstance(clips, dict)
+    attack = next(clip for clip in CLIPS if clip.id == "attack-clip")
+    assert clips["attack-desktop"]["alt"] == attack.alt
+    assert clips["attack-phone"]["alt"] == attack.phone_alt and attack.phone_alt != attack.alt

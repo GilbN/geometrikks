@@ -716,3 +716,9 @@ def test_feed_bodies_never_list_an_attacker_asn() -> None:
     bodies = feed_bodies(DOC_DROP_NETWORKS, now=NOW, attacker_networks=["185.220.101.7/32"])
     asns, _ = parse_asn_feed(bodies["asn"])
     assert [a.asn for a in asns] == [DOC_ASN]
+
+
+def test_pick_fixture_ips_leaves_the_attackers_empty_when_too_few_qualify() -> None:
+    unplaced = [dataclasses.replace(entry, city=None) for entry in scanners(30)]
+    picked = pick_fixture_ips(unplaced + people(5) + docs())
+    assert picked.attackers == ()

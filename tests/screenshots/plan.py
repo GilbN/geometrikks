@@ -257,6 +257,8 @@ class Clip:
     alt: str
     cuts: tuple[ClipCut, ...]
     chapters: tuple[str, ...]
+    phone_alt: str | None = None
+    """The phone cut's alt text when it leaves out beats the desktop cut has."""
 
 
 CLIPS: tuple[Clip, ...] = (
@@ -275,6 +277,7 @@ CLIPS: tuple[Clip, ...] = (
         ),
         cuts=("desktop", "phone"),
         chapters=("Overview", "Map", "Analytics", "Access logs", "Search", "Geo logs", "Security", "Status"),
+        phone_alt="A walk through Overview, the live map, Analytics, Access logs, search, Security and Status on a phone.",
     ),
     # Last, because its ban and report change the run's state.
     Clip(
@@ -286,6 +289,10 @@ CLIPS: tuple[Clip, ...] = (
         ),
         cuts=("desktop", "phone"),
         chapters=("Live map", "A scanner", "IP inspector", "Ban", "Its requests", "Report", "Security", "Banned map"),
+        phone_alt=(
+            "A scanner shows up in the live tail on a phone, is looked up in the IP inspector, banned through "
+            "CrowdSec, and found on the map with its ban."
+        ),
     ),
 )
 

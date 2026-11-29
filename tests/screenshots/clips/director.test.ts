@@ -52,3 +52,11 @@ test("sent reports come first in the history answer and follow its search", () =
     mergeHistory([report("185.220.101.7")], app, "198.51").items.map((row) => row.ipAddress),
   ).toEqual(["198.51.100.14"])
 })
+
+test("the browser accepts a report only for the clip's attackers", async () => {
+  const { SentReports } = await import("../routes")
+  const sent = new SentReports(["185.220.101.7", "185.220.101.8"])
+  expect(sent.accepts(["185.220.101.7"])).toBe(true)
+  expect(sent.accepts(["185.220.101.7", "198.51.100.14"])).toBe(false)
+  expect(sent.accepts([])).toBe(false)
+})

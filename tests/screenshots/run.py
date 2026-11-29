@@ -91,6 +91,7 @@ from tests.screenshots.lapi import (
 )
 from tests.screenshots.muted import muted_request_ips, write_fixture_mutes
 from tests.screenshots.plan import (
+    CLIPS,
     MissingParamError,
     Shot,
     Take,
@@ -609,16 +610,30 @@ def _ledger_left() -> bool:
 
 
 def _retake_problem(only: Sequence[str] | None) -> str | None:
-    """A retake merges into the published manifest, so it needs one it can read."""
+    """A retake merges into what is published, so it needs a manifest it can read for what it keeps.
+
+    Scenes merge into data/screenshots/manifest.json. Some of the clips merge into clips.json; all of
+    them replace it.
+    """
     if not only:
         return None
-    path = DATA_SCREENSHOTS / "manifest.json"
+    scenes, clips = split_only(only)
+    if scenes:
+        problem = _manifest_problem(DATA_SCREENSHOTS / "manifest.json", "scenes")
+        if problem is not None:
+            return problem
+    if clips and clips != {clip.id for clip in CLIPS}:
+        return _manifest_problem(SITE_MEDIA / CLIPS_MANIFEST_NAME, "clips")
+    return None
+
+
+def _manifest_problem(path: Path, key: str) -> str | None:
     try:
         manifest = json.loads(path.read_text())
     except (OSError, ValueError) as error:
         return f"--only needs a readable {path} ({error}): run a full run first."
-    if not isinstance(manifest, dict) or not isinstance(manifest.get("scenes"), dict):
-        return f"--only needs a manifest with scenes, and {path} has none: run a full run first."
+    if not isinstance(manifest, dict) or not isinstance(manifest.get(key), dict):
+        return f"--only needs a manifest with {key}, and {path} has none: run a full run first."
     return None
 
 
@@ -1014,7 +1029,7 @@ class FullRun:
         except Exception as error:
             failure = error
         if self.args.hold:
-            self.hold(failure)
+            self.hold(failure or self.clip_failure)
         if failure is not None:
             raise failure
         self.stop_app()
@@ -1024,7 +1039,10 @@ class FullRun:
         if self.takes:
             if self.clip_failure is not None:
                 reason = self.clip_failure.args[0] if self.clip_failure.args else repr(self.clip_failure)
-                raise RunFailed(f"the clips failed, so site/public/media/ is unchanged: {reason}")
+                raise RunFailed(
+                    f"the clips failed, so site/public/media/ is unchanged: {reason}",
+                    log=getattr(self.clip_failure, "log", None),
+                )
             self.publish_media(self.encode_clips())
 
     # Step 1
@@ -1156,6 +1174,9 @@ class FullRun:
             )
             stats = await load_ip_stats(conn, since=self.now - timedelta(days=7))
             fixture = pick_fixture_ips(stats)
+            problem = attacker_problem(self.takes, fixture)
+            if problem is not None:
+                raise RunFailed(problem)
             events = await load_events(conn, fixture.all_ips())
             say(
                 f"fixtures: {len(fixture.active_bans)} active bans, {len(fixture.expired_bans)} expired, "
@@ -1400,13 +1421,18 @@ class FullRun:
         return live_since
 
     def clip_pass(self) -> None:
+        failure: RunFailed | None = None
         try:
             self.playwright_pass("pass 3", "--grep", "@clip")
         except RunFailed as error:
-            self.clip_failure = error
+            failure = error
         missing = [take.name for take in self.takes if not (self.frames_dir / take.name / "frames.json").is_file()]
-        if missing and self.clip_failure is None:
-            self.clip_failure = RunFailed(f"{len(missing)} clip takes left no frames: {', '.join(missing)}")
+        if missing:
+            reason = failure.args[0] if failure is not None else "the clip pass ended"
+            failure = RunFailed(
+                f"{reason}; no frames from {', '.join(missing)}", log=failure.log if failure is not None else None
+            )
+        self.clip_failure = failure
         if self.clip_failure is None:
             say(f"clips recorded: {', '.join(take.name for take in self.takes)}")
         else:
@@ -1551,6 +1577,16 @@ class FullRun:
             f"published {written} written ({written - 1} images and manifest.json), {len(plan.drop)} dropped, "
             f"{len(plan.keep)} kept, {total / 1e6:.1f} MB written"
         )
+
+
+def attacker_problem(takes: Sequence[Take], fixture: FixtureIps) -> str | None:
+    """The attack clip needs two city-placed attackers; every other take and the stills do without."""
+    if any(take.clip.id == "attack-clip" for take in takes) and len(fixture.attackers) < 2:
+        return (
+            f"the attack clip needs two detections with a city-level IPv4 location and the seed has "
+            f"{len(fixture.attackers)}: raise --rows, or leave attack-clip out with --only"
+        )
+    return None
 
 
 def attacker_networks(fixture: FixtureIps) -> list[str]:

@@ -72,8 +72,9 @@ class FixtureIps:
     drop_networks: tuple[str, ...]
     inspect_ip: str
     focus_location: int
-    attackers: tuple[str, str]
-    """The clip attackers: desktop cut first, phone cut second."""
+    attackers: tuple[str, ...]
+    """The attack clip's two attackers, desktop cut first; empty when the seed has too few, which only
+    the attack clip minds."""
 
     def all_ips(self) -> frozenset[str]:
         return frozenset(
@@ -221,6 +222,13 @@ def pick_attackers(detections: Sequence[str], stats: Mapping[str, IpStats]) -> t
     return placed[0], placed[1]
 
 
+def _attackers_or_none(detections: Sequence[str], stats: Mapping[str, IpStats]) -> tuple[str, ...]:
+    try:
+        return pick_attackers(detections, stats)
+    except FixtureError:
+        return ()
+
+
 def pick_fixture_ips(stats: Sequence[IpStats]) -> FixtureIps:
     documentation = {entry.ip: entry for entry in stats if entry.ip in DOC_VISITORS or entry.ip in HOME_VISITORS}
     seed = [entry for entry in stats if entry.ip not in documentation]
@@ -256,5 +264,5 @@ def pick_fixture_ips(stats: Sequence[IpStats]) -> FixtureIps:
         drop_networks=DOC_DROP_NETWORKS,
         inspect_ip=DOC_INSPECT_IP,
         focus_location=focus_location,
-        attackers=pick_attackers(ranked[DETECTIONS], by_ip),
+        attackers=_attackers_or_none(ranked[DETECTIONS], by_ip),
     )

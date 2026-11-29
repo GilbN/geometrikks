@@ -59,7 +59,7 @@ for (const take of plan.clips) {
     try {
       await prepareContext(context, "dark")
       await installPointer(context, viewport.isMobile ? "touch" : "mouse")
-      const sent = new SentReports()
+      const sent = new SentReports(take.params.attackers)
       const refused = await installRoutes(context, plan, {
         esri: take.clip !== "attack-clip",
         sent,

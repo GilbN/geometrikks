@@ -30,6 +30,13 @@ type HistoryPage = { items: StoredReport[]; total: number; limit: number; offset
 export class SentReports {
   readonly reports: StoredReport[] = []
 
+  /** `allowed` are the clip's attackers; a report about anyone else is refused, as without a stub. */
+  constructor(private readonly allowed: readonly string[]) {}
+
+  accepts(ips: readonly string[]): boolean {
+    return ips.length > 0 && ips.every((ip) => this.allowed.includes(ip))
+  }
+
   add(report: StoredReport): void {
     this.reports.unshift(report)
   }
@@ -73,6 +80,7 @@ async function answerAbuseIpdb(
   const answers = plan.abuseipdb
   if (request.method() === "POST" && pathname === `${ABUSEIPDB_API}reports` && sent) {
     const input = request.postDataJSON() as ReportInput
+    if (!sent.accepts(input.reports.map((report) => report.ipAddress))) return false
     const reportedAt = new Date().toISOString()
     const results = input.reports.map((report) => {
       const check = answers.checks[report.ipAddress] as

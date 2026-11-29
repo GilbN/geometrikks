@@ -5,7 +5,10 @@ import { LOAD_TIMEOUT, liveMarkers, mapReady, navLink, rowsReady } from "./commo
 
 /** A retry must start from "alert, no ban", so a ban from an earlier attempt goes first. */
 async function unban(page: Page, ip: string): Promise<void> {
-  await page.request.post("/api/v1/crowdsec/unban", { data: { ip } }).catch(() => undefined)
+  // The app answers 200 with nothing deleted when there is no ban, so anything else is a real refusal.
+  const response = await page.request.post("/api/v1/crowdsec/unban", { data: { ip } })
+  if (!response.ok())
+    throw new Error(`unbanning ${ip} before the take answered ${response.status()}`)
 }
 
 const dock = (page: Page) => page.locator('[data-slot="inspector-dock"]')

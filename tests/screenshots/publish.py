@@ -148,7 +148,10 @@ def clips_manifest(
     """Takes in ``CLIPS`` order; on a retake, every take of a clip outside ``retaken`` comes from ``previous``."""
     earlier = previous.get("clips") if retaken is not None and previous is not None else None
     kept = earlier if isinstance(earlier, dict) else {}
-    alts = {take.media_stem: take.clip.alt for take in build_takes()}
+    alts = {
+        take.media_stem: (take.clip.phone_alt or take.clip.alt) if take.cut == "phone" else take.clip.alt
+        for take in build_takes()
+    }
     taken = {
         clip.stem: {
             "width": clip.width,

@@ -1289,3 +1289,41 @@ def test_a_failed_clip_pass_prints_the_end_of_its_log(tmp_path: Path, capsys: py
     assert "clips failed, the stills go on: Playwright pass 3 exited 1" in out
     assert "no box for the Globe switch" in out
     assert clips.clip_failure is not None
+    assert "map-clip-desktop" in str(clips.clip_failure)
+    assert getattr(clips.clip_failure, "log", None) == tmp_path / "logs" / "pass3.log"
+
+
+def _write_json(path: Path, value: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value))
+
+
+def test_a_clips_only_retake_needs_no_stills_manifest(isolated: Isolated) -> None:
+    _write_json(isolated.root.parent / "media" / "clips.json", {"version": 1, "clips": {}})
+    assert run._retake_problem(["tour-clip"]) is None
+
+
+def test_a_partial_clip_retake_needs_a_readable_clips_json(isolated: Isolated) -> None:
+    _write_json(isolated.screenshots / "manifest.json", {"version": 1, "scenes": {}})
+    problem = run._retake_problem(["tour-clip"])
+    assert problem is not None and "clips.json" in problem
+    (isolated.root.parent / "media").mkdir(parents=True, exist_ok=True)
+    (isolated.root.parent / "media" / "clips.json").write_text("{not json")
+    problem = run._retake_problem(["map", "tour-clip"])
+    assert problem is not None and "clips.json" in problem
+
+
+def test_retaking_every_clip_needs_no_clips_json(isolated: Isolated) -> None:
+    assert run._retake_problem(["map-clip", "tour-clip", "attack-clip"]) is None
+
+
+def test_a_scene_retake_still_needs_the_stills_manifest(isolated: Isolated) -> None:
+    problem = run._retake_problem(["map"])
+    assert problem is not None and "manifest.json" in problem
+
+
+def test_only_the_attack_clip_needs_two_attackers() -> None:
+    fixture = cast(Any, SimpleNamespace(attackers=()))
+    assert run.attacker_problem(run._take_list(["map", "tour-clip"]), fixture) is None
+    problem = run.attacker_problem(run._take_list(["attack-clip"]), fixture)
+    assert problem is not None and "attack" in problem and "raise --rows" in problem
