@@ -1112,3 +1112,23 @@ def test_stop_app_fails_the_run_when_the_app_exits_abnormally(
     monkeypatch.setattr(run, "stop_child_gracefully", lambda child, **_: -9)
     with pytest.raises(run.RunFailed, match="exited with status -9"):
         crashed.stop_app()
+
+
+def test_only_takes_scene_and_clip_ids_and_splits_them() -> None:
+    inputs = run.ShotInputs(carto_key="k", pg_admin_url=ADMIN_URL, esri_key="e")
+    args = run.parse_args(["--only", "map,tour-clip"], inputs)
+    assert [shot.name for shot in run._shot_list(args.only)][:1] == ["map-desktop-dark"]
+    assert [take.name for take in run._take_list(args.only)] == ["tour-clip-desktop", "tour-clip-phone"]
+
+
+def test_only_clips_takes_no_shots_and_only_scenes_takes_no_clips() -> None:
+    assert run._shot_list(["tour-clip"]) == []
+    assert run._take_list(["map"]) == []
+    assert len(run._take_list(None)) == 5
+
+
+def test_only_refuses_an_id_that_is_neither_scene_nor_clip(capsys: pytest.CaptureFixture[str]) -> None:
+    inputs = run.ShotInputs(carto_key="k", pg_admin_url=ADMIN_URL, esri_key="e")
+    with pytest.raises(SystemExit):
+        run.parse_args(["--only", "nope"], inputs)
+    assert "nope" in capsys.readouterr().err

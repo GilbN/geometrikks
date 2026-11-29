@@ -233,6 +233,77 @@ class Shot:
         return f"{self.scene.id}-{self.viewport}-{self.theme}"
 
 
+ClipCut = Literal["desktop", "phone"]
+
+CLIP_CUT_ORDER: tuple[ClipCut, ...] = ("desktop", "phone")
+
+CLIP_VIEWPORTS: dict[ClipCut, ViewportSpec] = {
+    "desktop": ViewportSpec(width=1912, height=1034, device_scale_factor=1, mobile=False, safe_area=None),
+    "phone": ViewportSpec(width=393, height=852, device_scale_factor=2, mobile=True, safe_area=(0, 0, 34, 0)),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Chapter:
+    label: str
+    start: float
+    """Seconds from the start of the clip."""
+
+
+@dataclass(frozen=True, slots=True)
+class Clip:
+    id: str
+    title: str
+    alt: str
+    cuts: tuple[ClipCut, ...]
+    chapters: tuple[str, ...]
+
+
+CLIPS: tuple[Clip, ...] = (
+    Clip(
+        id="map-clip",
+        title="Live map",
+        alt="The live map with requests arriving at the servers, then the globe and the Satellite view.",
+        cuts=("desktop",),
+        chapters=(),
+    ),
+    Clip(
+        id="tour-clip",
+        title="A tour of GeoMetrikks",
+        alt=(
+            "A walk through Overview, the live map, Analytics, Access logs, search, Geo logs, Security and Status."
+        ),
+        cuts=("desktop", "phone"),
+        chapters=("Overview", "Map", "Analytics", "Access logs", "Search", "Geo logs", "Security", "Status"),
+    ),
+    # Last, because its ban and report change the run's state.
+    Clip(
+        id="attack-clip",
+        title="One attack, start to ban",
+        alt=(
+            "A scanner shows up on the live map, is looked up in the IP inspector, banned through CrowdSec, "
+            "reported to AbuseIPDB, and ends on the Banned IPs map."
+        ),
+        cuts=("desktop", "phone"),
+        chapters=("Live map", "A scanner", "IP inspector", "Ban", "Its requests", "Report", "Security", "Banned map"),
+    ),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Take:
+    clip: Clip
+    cut: ClipCut
+
+    @property
+    def name(self) -> str:
+        return f"{self.clip.id}-{self.cut}"
+
+    @property
+    def media_stem(self) -> str:
+        return f"{self.clip.id.removesuffix('-clip')}-{self.cut}"
+
+
 class UnknownSceneError(ValueError):
     """``--only`` named a scene that is not on the shot list."""
 
@@ -278,6 +349,35 @@ def build_shots(only: Collection[str] | None = None, scenes: Sequence[Scene] = S
     ]
 
 
+def build_takes(only: Collection[str] | None = None, clips: Sequence[Clip] = CLIPS) -> list[Take]:
+    """Every clip take to record, in ``clips`` order, each clip's cuts desktop first."""
+    if only is not None:
+        unknown = sorted(set(only) - {clip.id for clip in clips})
+        if unknown:
+            raise UnknownSceneError(f"unknown clip(s): {', '.join(unknown)}")
+    return [
+        Take(clip=clip, cut=cut)
+        for clip in clips
+        if only is None or clip.id in only
+        for cut in CLIP_CUT_ORDER
+        if cut in clip.cuts
+    ]
+
+
+def split_only(
+    only: Collection[str] | None, scenes: Sequence[Scene] = SCENES, clips: Sequence[Clip] = CLIPS
+) -> tuple[set[str] | None, set[str] | None]:
+    """``--only`` as (scene ids, clip ids); None for both when everything is taken."""
+    if only is None:
+        return None, None
+    scene_ids = {scene.id for scene in scenes}
+    clip_ids = {clip.id for clip in clips}
+    unknown = sorted(set(only) - scene_ids - clip_ids)
+    if unknown:
+        raise UnknownSceneError(f"unknown scene(s) or clip(s): {', '.join(unknown)}")
+    return set(only) & scene_ids, set(only) & clip_ids
+
+
 def resolve_path(scene: Scene, params: Mapping[str, str]) -> str:
     try:
         return scene.path.format_map(params)
@@ -292,10 +392,13 @@ def capture_plan(
     base_url: str,
     png_dir: Path,
     abuseipdb: Mapping[str, object],
+    takes: Sequence[Take] = (),
+    clip_params: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """The JSON the Playwright spec reads; camelCase keys are its contract.
 
     ``abuseipdb`` holds the answers the browser gives for AbuseIPDB status, blacklist and checks.
+    ``clip_params`` is what every clip take reads: the attackers, the live and burst folders, the frames folder.
     """
     return {
         "baseUrl": base_url,
@@ -313,20 +416,38 @@ def capture_plan(
             }
             for shot in shots
         ],
+        "clips": [
+            {
+                "name": take.name,
+                "clip": take.clip.id,
+                "cut": take.cut,
+                "chapters": list(take.clip.chapters),
+                "viewport": _clip_viewport_json(take.cut),
+                "params": dict(clip_params or {}),
+            }
+            for take in takes
+        ],
     }
 
 
 def _viewport_json(viewport: Viewport, scene: Scene) -> dict[str, object]:
     spec = VIEWPORTS[viewport]
-    width, height = spec.width, spec.height
-    if viewport == "desktop" and scene.desktop_size is not None:
-        width, height = scene.desktop_size
+    size = scene.desktop_size if viewport == "desktop" and scene.desktop_size is not None else None
+    return _spec_json(viewport, spec, size)
+
+
+def _clip_viewport_json(cut: ClipCut) -> dict[str, object]:
+    return _spec_json(cut, CLIP_VIEWPORTS[cut], None)
+
+
+def _spec_json(name: str, spec: ViewportSpec, size: tuple[int, int] | None) -> dict[str, object]:
+    width, height = size or (spec.width, spec.height)
     safe_area = None
     if spec.safe_area is not None:
         top, right, bottom, left = spec.safe_area
         safe_area = {"top": top, "right": right, "bottom": bottom, "left": left}
     return {
-        "name": viewport,
+        "name": name,
         "width": width,
         "height": height,
         "deviceScaleFactor": spec.device_scale_factor,

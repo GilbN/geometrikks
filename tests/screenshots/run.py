@@ -89,10 +89,13 @@ from tests.screenshots.muted import muted_request_ips, write_fixture_mutes
 from tests.screenshots.plan import (
     MissingParamError,
     Shot,
+    Take,
     UnknownSceneError,
     build_shots,
+    build_takes,
     capture_plan,
     shot_filename,
+    split_only,
 )
 from tests.screenshots.publish import (
     BACKUP_NAME,
@@ -180,7 +183,7 @@ def parse_args(argv: Sequence[str], inputs: ShotInputs) -> argparse.Namespace:
     def scene_list(value: str) -> list[str]:
         scenes = [part.strip() for part in value.split(",") if part.strip()]
         try:
-            build_shots(only=scenes)
+            split_only(scenes)
         except UnknownSceneError as error:
             raise argparse.ArgumentTypeError(str(error)) from None
         return scenes
@@ -195,7 +198,7 @@ def parse_args(argv: Sequence[str], inputs: ShotInputs) -> argparse.Namespace:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="check and print what a run would do; start nothing")
     mode.add_argument("--cleanup", action="store_true", help="remove everything a crashed or killed run left")
-    parser.add_argument("--only", type=scene_list, help="retake these scenes only, comma-separated")
+    parser.add_argument("--only", type=scene_list, help="retake these scenes or clips only, comma-separated")
     parser.add_argument("--hold", action="store_true", help="keep the instance up after capture until Enter")
     parser.add_argument("--own-db", action="store_true", help=f"run a private {OWN_DB_IMAGE} container")
     parser.add_argument("--no-build", action="store_true", help="use the frontend bundle already in public/")
@@ -475,7 +478,13 @@ def _shared_ledger_foreign(owned: Sequence[Resource]) -> bool:
 
 
 def _shot_list(only: Sequence[str] | None) -> list[Shot]:
-    return build_shots(only=set(only) if only else None)
+    scenes, _ = split_only(only or None)
+    return build_shots(only=scenes)
+
+
+def _take_list(only: Sequence[str] | None) -> list[Take]:
+    _, clips = split_only(only or None)
+    return build_takes(only=clips)
 
 
 def _playwright_env(env: dict[str, str], *, plan: Path, output: Path) -> dict[str, str]:
@@ -577,6 +586,10 @@ def dry_run(args: argparse.Namespace) -> int:
                     for shot in shots:
                         say(f"shot: {shot.name}{' (live)' if shot.scene.live else ''}")
                     say(f"{len(shots)} shots")
+                    takes = _take_list(args.only)
+                    for take in takes:
+                        say(f"clip: {take.name}")
+                    say(f"{len(takes)} clip takes")
                     _print_dry_teardown(args)
                     plan_path = scratch / "plan.json"
                     params = {"inspect_ip": DOC_INSPECT_IP, "focus_location": "1"}
