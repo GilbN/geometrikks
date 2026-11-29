@@ -99,7 +99,7 @@ async function desktop({ page, director, take, record, poster }: ClipContext): P
   director.chapter("Ban")
   await director.click(dock(page).getByRole("button", { name: `Ban ${ip}` }))
   await director.click(
-    page.getByRole("menuitem", { name: "4 hours" }).filter({ visible: true }).last(),
+    page.getByRole("menuitem", { name: "4 hours", exact: true }).filter({ visible: true }).last(),
   )
   await expect(
     dock(page)
@@ -128,25 +128,64 @@ async function desktop({ page, director, take, record, poster }: ClipContext): P
   await director.click(navLink(page, /^Security/))
   const tabs = page.getByRole("tablist").filter({ has: page.getByRole("tab", { name: "Reports" }) })
   await expect(tabs).toBeVisible({ timeout: LOAD_TIMEOUT })
-  await expect(page.getByText(ip).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
-  await director.dwell(2_500)
+  await director.dwell(1_200)
   await director.click(tabs.getByRole("tab", { name: "Reports" }))
   await expect(page.getByText(ip).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
-  await director.dwell(2_000)
+  await director.dwell(1_800)
+  await director.click(tabs.getByRole("tab", { name: "Decisions" }))
+  await findDecision(page, director, ip)
+  await director.dwell(1_500)
 
   director.chapter("Banned map")
-  await director.click(navLink(page, "Map"))
-  await mapReady(page)
+  await flyToBanned(page, director, ip, false)
   const controls = page.getByRole("complementary", { name: "Map controls" })
   await director.click(controls.getByRole("tab", { name: "Banned" }))
-  await director.dwell(1_500)
-  await director.click(controls.getByRole("button", { name: bannedRow(ip) }))
-  await director.dwell(4_500)
+  await director.dwell(1_000)
+  // The fly-to lands at street level; zooming out shows the place among the other bans.
+  await director.glideTo(size.width * 0.45, size.height * 0.5)
+  await director.scroll(1_000, 1_600)
+  await director.dwell(3_500)
 }
 
-/** The attacker's row in Top banned IPs, which flies the map to it. */
-function bannedRow(ip: string): RegExp {
-  return new RegExp(`^\\d[\\d,]* ${ip.replace(/[.:]/g, "\\$&")} `)
+/** Narrows Security's decisions to the attacker with the search box. */
+async function findDecision(
+  page: Page,
+  director: ClipContext["director"],
+  ip: string,
+): Promise<void> {
+  await director.press(page.getByPlaceholder("IP, range or scenario"))
+  await director.type(ip)
+  await expect(
+    page
+      .locator("main main")
+      .getByRole("button", { name: `Actions for ${ip}` })
+      .first(),
+  ).toBeVisible({
+    timeout: LOAD_TIMEOUT,
+  })
+}
+
+/** Fly to on the map from the decision's actions; the map opens on the attacker's location. */
+async function flyToBanned(
+  page: Page,
+  director: ClipContext["director"],
+  ip: string,
+  touch: boolean,
+): Promise<void> {
+  await director.press(
+    page
+      .locator("main main")
+      .getByRole("button", { name: `Actions for ${ip}` })
+      .first(),
+  )
+  await director.press(
+    page
+      .getByRole(touch ? "button" : "menuitem", { name: "Fly to on the map" })
+      .filter({ visible: true })
+      .first(),
+  )
+  await mapReady(page)
+  await director.dwell(1_500)
 }
 
 async function phone({ page, director, take, record, poster }: ClipContext): Promise<void> {
@@ -193,26 +232,26 @@ async function phone({ page, director, take, record, poster }: ClipContext): Pro
   director.chapter("Ban")
   await director.tap(drawer.getByRole("button", { name: `Ban ${ip}` }))
   await director.tap(
-    page.getByRole("button", { name: "4 hours" }).filter({ visible: true }).first(),
+    page.getByRole("button", { name: "4 hours", exact: true }).filter({ visible: true }).first(),
   )
   await expect(page.getByText(/^Banned · /).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
   await director.dwell(2_500)
-  await page.keyboard.press("Escape")
+  await director.tap(drawer.getByRole("button", { name: "Close", exact: true }))
 
   director.chapter("Security")
   await director.tap(navLink(page, /^Security/))
-  await expect(page.getByText(ip).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
-  await director.dwell(3_000)
+  await findDecision(page, director, ip)
+  await director.dwell(2_000)
 
   director.chapter("Banned map")
-  await director.tap(navLink(page, "Map"))
-  await mapReady(page)
-  await director.tap(page.getByRole("button", { name: "Layers and filters" }))
-  const controls = page.getByRole("dialog", { name: "Map controls" })
-  await director.tap(controls.getByRole("tab", { name: "Banned" }))
-  await director.dwell(1_200)
-  await director.tap(controls.getByRole("button", { name: bannedRow(ip) }))
-  await director.dwell(4_500)
+  await flyToBanned(page, director, ip, true)
+  // On a phone the fly-to opens the place's sheet, which lists the attacker as banned.
+  await expect(
+    page.getByRole("button", { name: new RegExp(`^${ip.replace(/[.:]/g, "\\$&")} \\(Banned\\)`) }),
+  ).toBeVisible({
+    timeout: LOAD_TIMEOUT,
+  })
+  await director.dwell(4_000)
 }
 
 /** One scanner from its first request to its ban: map, inspector, ban, its requests, report, Security, Banned map. */

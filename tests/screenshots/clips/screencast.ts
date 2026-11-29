@@ -41,10 +41,11 @@ export async function startScreencast(page: Page, dir: string): Promise<Screenca
   return {
     startedAt,
     async stop({ chapters, poster = null }) {
-      const end = Date.now() / 1000 - startedAt
       await cdp.send("Page.stopScreencast").catch(() => undefined)
       await cdp.detach().catch(() => undefined)
       if (!frames.length) throw new Error(`the screencast delivered no frames into ${dir}`)
+      // Frames keep arriving until the stop lands, so the end can be no earlier than the last one.
+      const end = Math.max(Date.now() / 1000 - startedAt, frames[frames.length - 1].t + 1 / 60)
       writeFileSync(join(dir, "frames.json"), JSON.stringify({ frames, end, poster, chapters }))
       return { end, frames: frames.length }
     },
