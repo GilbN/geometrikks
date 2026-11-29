@@ -1,0 +1,61 @@
+"""Turning screencast frames into the landing clips: real frame timing, sizes, formats and the poster."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tests.screenshots.clip_encode import concat_list, encode_take, ffmpeg_exe, probe
+from tests.screenshots.plan import CLIPS, Chapter, ClipCut, Take
+
+TOUR = next(clip for clip in CLIPS if clip.id == "tour-clip")
+
+
+def test_concat_list_holds_each_frame_for_its_real_duration() -> None:
+    text = concat_list([("a.jpg", 0.0), ("b.jpg", 0.5), ("c.jpg", 0.6)], end=2.0)
+    assert "file 'a.jpg'\nduration 0.500000\n" in text
+    assert "file 'b.jpg'\nduration 0.100000\n" in text
+    assert "file 'c.jpg'\nduration 1.400000\n" in text
+    assert text.rstrip().endswith("file 'c.jpg'")
+
+
+def test_concat_list_refuses_frames_out_of_order() -> None:
+    with pytest.raises(ValueError, match=r"b\.jpg"):
+        concat_list([("a.jpg", 0.5), ("b.jpg", 0.2)], end=1.0)
+
+
+def _frames(folder: Path, size: str, times: list[float], end: float) -> None:
+    folder.mkdir(parents=True)
+    source = f"testsrc=size={size}:rate=10"
+    argv = [ffmpeg_exe(), "-v", "error", "-f", "lavfi", "-i", source, "-frames:v", str(len(times)), str(folder / "%06d.jpg")]
+    subprocess.run(argv, check=True)
+    frames = [{"file": f"{index + 1:06d}.jpg", "t": t} for index, t in enumerate(times)]
+    chapters = [{"label": "Overview", "start": 0.0}, {"label": "Map", "start": 1.2}]
+    (folder / "frames.json").write_text(json.dumps({"frames": frames, "end": end, "poster": None, "chapters": chapters}))
+
+
+@pytest.mark.parametrize(("cut", "size", "width"), [("desktop", "1912x1034", 1280), ("phone", "786x1704", 590)])
+def test_encode_take_matches_wall_time_with_uneven_frames(tmp_path: Path, cut: ClipCut, size: str, width: int) -> None:
+    # Bursts and gaps, as a busy GPU delivers them: 40 frames over 3 s.
+    times = [round(i * 0.02, 3) for i in range(20)] + [round(1.5 + i * 0.07, 3) for i in range(20)]
+    take = Take(clip=TOUR, cut=cut)
+    frames_dir = tmp_path / "frames" / take.name
+    _frames(frames_dir, size, times, end=3.0)
+    out = tmp_path / "out"
+    out.mkdir()
+
+    encoded = encode_take(take, frames_dir, out, ffmpeg=ffmpeg_exe())
+
+    assert encoded.stem == f"tour-{cut}"
+    assert set(encoded.files) == {f"tour-{cut}.mp4", f"tour-{cut}.webm", f"tour-{cut}-poster.jpg"}
+    assert encoded.width == width and encoded.height % 2 == 0
+    assert encoded.chapters == (Chapter("Overview", 0.0), Chapter("Map", 1.2))
+    for name in (f"tour-{cut}.mp4", f"tour-{cut}.webm"):
+        found = probe(out / name, ffmpeg=ffmpeg_exe())
+        assert abs(found.duration - 3.0) <= 0.2, name
+        assert (found.width, found.height, round(found.fps)) == (encoded.width, encoded.height, 30), name
+    assert abs(encoded.duration - 3.0) <= 0.2
+    assert (out / f"tour-{cut}-poster.jpg").stat().st_size > 0
