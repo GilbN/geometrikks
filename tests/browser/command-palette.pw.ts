@@ -133,6 +133,13 @@ async function mockSecurity(page: Page, { writeEnabled = true, reporting = true 
   await page.route("**/api/v1/crowdsec/decisions**", (route) =>
     route.fulfill({ json: { items: [], total: 0, limit: 10, offset: 0 } }),
   )
+  await page.route("**/api/v1/crowdsec/alerts?*", (route) =>
+    route.fulfill({ json: { alerts: [], nextCursor: null } }),
+  )
+  await page.route("**/api/v1/abuseipdb/reports/history**", (route) =>
+    route.fulfill({ json: { items: [], total: 0, limit: 10, offset: 0 } }),
+  )
+  await page.route("**/api/v1/abuseipdb/reported-ips", (route) => route.fulfill({ json: [] }))
 }
 
 /** The top-ips search, answered with two addresses under 198.51. */
@@ -473,6 +480,95 @@ test("Security decisions from the palette fills the decisions search", async ({ 
   await expect(page.getByRole("searchbox", { name: "Search active decisions" })).toHaveValue(
     "198.51.100.14",
   )
+})
+
+const filterRows = (page: Page) =>
+  palette(page).getByRole("group", { name: "Filter a page" }).getByRole("option")
+
+test("a whole address offers every page that filters by IP", async ({ page }) => {
+  await mockIpSearch(page)
+  await mockSecurity(page)
+  await page.goto("/access-logs")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
+  await page.keyboard.press("Control+k")
+  await page.keyboard.type("198.51.100.14")
+  await expect(filterRows(page)).toHaveText([
+    /^Access Logs/,
+    /^Security decisions matching/,
+    // The text holds both wordings: " where" on a desktop and "," on a phone.
+    /^Geo Logs.* IP starts with 198\.51\.100\.14/,
+    /^Analytics.* IP starts with 198\.51\.100\.14/,
+    /^Debug Logs for 198\.51\.100\.14/,
+    /^Security alerts for 198\.51\.100\.14/,
+    /^AbuseIPDB reports for 198\.51\.100\.14/,
+  ])
+  // A documentation address is not public, so AbuseIPDB takes no report for it.
+  await expect(palette(page).getByRole("option", { name: /to AbuseIPDB…$/ })).toHaveCount(0)
+})
+
+test("a partial address offers only the pages that take ranges", async ({ page }) => {
+  await mockIpSearch(page)
+  await mockSecurity(page)
+  await page.goto("/access-logs")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
+  await page.keyboard.press("Control+k")
+  await page.keyboard.type("203.0.11")
+  await expect(filterRows(page)).toHaveText([/^Access Logs/, /^Geo Logs/, /^Analytics/])
+})
+
+test("Geo Logs from the palette filters by the typed ranges", async ({ page }) => {
+  await mockIpSearch(page)
+  await page.goto("/access-logs")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
+  await page.keyboard.press("Control+k")
+  await page.keyboard.type("203.0.11")
+  await filterRows(page)
+    .filter({ hasText: /^Geo Logs/ })
+    .click()
+  await expect(page).toHaveURL(/\/geo-logs\?ip=/)
+  expect(decodeURIComponent(page.url())).toContain('"203.0.112.0/21"')
+})
+
+test("Security alerts from the palette fills the alert IP filter", async ({ page }) => {
+  await mockIpSearch(page)
+  await mockSecurity(page)
+  await page.goto("/access-logs")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
+  await page.keyboard.press("Control+k")
+  await page.keyboard.type("198.51.100.14")
+  await filterRows(page)
+    .filter({ hasText: /^Security alerts/ })
+    .click()
+  await expect(page).toHaveURL(/\/security\?tab=alerts/)
+  await expect(page.getByRole("textbox", { name: "Filter alerts by IP" })).toHaveValue(
+    "198.51.100.14",
+  )
+})
+
+test("Report to AbuseIPDB from the palette opens the report after the palette closes", async ({
+  page,
+}) => {
+  await mockIpSearch(page)
+  await mockSecurity(page)
+  await page.goto("/access-logs")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
+  await page.keyboard.press("Control+k")
+  // A documentation address is not public, so the report takes a real one.
+  await page.keyboard.type("3.5.140.2")
+  await palette(page).getByRole("option", { name: "Report 3.5.140.2 to AbuseIPDB…" }).click()
+  await expect(palette(page)).toHaveCount(0)
+  await expect(page.getByRole("dialog", { name: "Report 3.5.140.2 to AbuseIPDB" })).toBeVisible()
+})
+
+test("no AbuseIPDB rows without reporting", async ({ page }) => {
+  await mockIpSearch(page)
+  await mockSecurity(page, { reporting: false })
+  await page.goto("/access-logs")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
+  await page.keyboard.press("Control+k")
+  await page.keyboard.type("198.51.100.14")
+  await expect(filterRows(page).filter({ hasText: /^Security alerts/ })).toBeVisible()
+  await expect(palette(page).getByRole("option", { name: /AbuseIPDB/ })).toHaveCount(0)
 })
 
 test.describe("on a phone", () => {
