@@ -18,11 +18,21 @@ export type PlannedShot = {
   }
 }
 
+export type PlannedTake = {
+  name: string
+  clip: "map-clip" | "tour-clip" | "attack-clip"
+  cut: "desktop" | "phone"
+  chapters: string[]
+  viewport: PlannedShot["viewport"]
+  params: { attackers: [string, string]; liveDir: string; burstDir: string; framesDir: string }
+}
+
 export type CapturePlan = {
   baseUrl: string
   pngDir: string
   abuseipdb: { status: unknown; blacklist: unknown; checks: Record<string, unknown> }
   shots: PlannedShot[]
+  clips: PlannedTake[]
 }
 
 export type Stage = (page: Page, shot: PlannedShot) => Promise<void>

@@ -7,6 +7,6 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["resources/**/*.test.ts"],
+    include: ["resources/**/*.test.ts", "tests/screenshots/**/*.test.ts"],
   },
 })
