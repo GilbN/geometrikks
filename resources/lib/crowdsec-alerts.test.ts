@@ -1010,6 +1010,20 @@ describe("wholeDayFooter", () => {
     )
   })
 
+  it("keeps Refresh on Today whatever the cut-off says", () => {
+    for (const cutOff of ["yes", "maybe"] as const) {
+      const footer = wholeDayFooter({
+        ...base,
+        mode: "today",
+        rowCount: 1000,
+        pageCount: 5,
+        cutOff,
+      })
+      expect(footer.showRefresh).toBe(true)
+      expect(footer.text).toMatch(/ Updates pause while older alerts are loaded\.$/)
+    }
+  })
+
   it("never says loading after an error", () => {
     expect(
       wholeDayFooter({

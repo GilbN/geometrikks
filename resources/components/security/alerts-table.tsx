@@ -153,8 +153,10 @@ function AlertDayRow({
     <FilterSection>
       <FilterExpandRow
         label="Day"
-        value={selected === null ? "Any" : alertDayLabel(selected)}
-        tone={selected === null ? undefined : "include"}
+        value={
+          selected === null ? "Any" : selected === todayKey ? "Today" : alertDayLabel(selected)
+        }
+        tone={selected === null || selected === todayKey ? undefined : "include"}
         open={open}
         onOpenChange={setOpen}
       >
@@ -236,11 +238,21 @@ export function AlertsTable() {
     refetch,
   } = useCrowdsecAlerts(alertParams)
   const backToNewest = useTrimCrowdsecAlerts(alertParams)
-  const allAlerts = data?.pages.flatMap((page) => page.alerts)
+  // While another range or day loads, the previous one's rows stand in. They
+  // belong to a different window, so the table shows it loading instead.
+  const rangeKey = JSON.stringify(windowParams)
+  const [loadedRangeKey, setLoadedRangeKey] = useState(rangeKey)
+  if (data && !isPlaceholderData && loadedRangeKey !== rangeKey) setLoadedRangeKey(rangeKey)
+  const otherRange =
+    isPlaceholderData &&
+    loadedRangeKey !== rangeKey &&
+    (rangeKey.includes("fromTimestamp") || loadedRangeKey.includes("fromTimestamp"))
+  const rangeLoading = isLoading || otherRange
+  const allAlerts = otherRange ? undefined : data?.pages.flatMap((page) => page.alerts)
   const alerts = wholeDay ? allAlerts?.slice(0, WHOLE_DAY_ROW_CAP) : allAlerts
-  const pageCount = data?.pages.length ?? 0
+  const pageCount = otherRange ? 0 : (data?.pages.length ?? 0)
   const rowCount = allAlerts?.length ?? 0
-  const lastCursor = data?.pages.at(-1)?.nextCursor ?? null
+  const lastCursor = otherRange ? null : (data?.pages.at(-1)?.nextCursor ?? null)
   const atCap = rowCount >= WHOLE_DAY_ROW_CAP
   // A day or Today loads its pages on its own, up to the row cap.
   useEffect(() => {
@@ -271,8 +283,12 @@ export function AlertsTable() {
       else cutOff = probe.data.nextCursor ? "maybe" : "no"
     } else cutOff = pageCount >= WHOLE_DAY_MAX_PAGES ? "maybe" : null
   }
+  // At the cap the cut-off check is still out while cutOff is null.
   const dayLoading =
-    wholeDay && !isError && lastCursor !== null && !atCap && pageCount < WHOLE_DAY_MAX_PAGES
+    wholeDay &&
+    !isError &&
+    lastCursor !== null &&
+    (atCap ? cutOff === null : pageCount < WHOLE_DAY_MAX_PAGES)
   const dayFooter = wholeDay
     ? wholeDayFooter({
         mode: range.kind === "today" ? "today" : "day",
@@ -322,10 +338,11 @@ export function AlertsTable() {
     setCalendarOpen(false)
     const key = localDateKey(date)
     if (key === shownDay) return
-    if (key !== todayKey) {
-      const window = alertWindowParams({ kind: "day", date: key }, todayKey)
-      if ("fromTimestamp" in window) void resetAlertWindow(queryClient, window)
-    }
+    const window = alertWindowParams(
+      key === todayKey ? { kind: "today" } : { kind: "day", date: key },
+      todayKey,
+    )
+    if ("fromTimestamp" in window) void resetAlertWindow(queryClient, window)
     closeDrawer?.()
     void navigate({
       search: (previous) => ({ ...previous, tab: "alerts", day: key }),
@@ -595,7 +612,15 @@ export function AlertsTable() {
       size="sm"
       className="h-8 shrink-0 gap-1.5 border-primary/45 text-primary hover:text-primary pointer-coarse:h-11"
       aria-label={`Clear day, ${alertDayLabel(range.date)}`}
-      onClick={dropDay}
+      onClick={() => {
+        dropDay()
+        // The chip goes away, so focus moves to the range that shows again.
+        requestAnimationFrame(() =>
+          cardRef.current
+            ?.querySelector<HTMLElement>('[aria-label="Time range"] [aria-selected="true"]')
+            ?.focus(),
+        )
+      }}
     >
       {alertDayLabel(range.date)}
       <X />
@@ -704,7 +729,7 @@ export function AlertsTable() {
               </TableHeader>
             )}
             <TableBody>
-              {isLoading
+              {rangeLoading
                 ? Array.from({ length: 6 }).map((_, i) => (
                     <TableRow key={i}>
                       {narrow ? (
@@ -738,7 +763,7 @@ export function AlertsTable() {
                       ))}
                     </IpFilterTargetsProvider>
                   )}
-              {!isLoading && isError && !alerts?.length && (
+              {!rangeLoading && isError && !alerts?.length && (
                 <TableRow>
                   <TableCell colSpan={narrow ? 1 : 8} className="h-24 text-center text-destructive">
                     {crowdsecErrorMessage(
@@ -759,7 +784,7 @@ export function AlertsTable() {
                   </TableCell>
                 </TableRow>
               )}
-              {!isLoading &&
+              {!rangeLoading &&
                 !isError &&
                 alerts?.length === 0 &&
                 (!wholeDay || lastCursor === null) && (
@@ -768,7 +793,9 @@ export function AlertsTable() {
                       colSpan={narrow ? 1 : 8}
                       className="h-24 text-center text-muted-foreground"
                     >
-                      {range.kind === "day" ? "No alerts on this day." : alertsEmptyMessage(kind)}
+                      {range.kind === "day" && activeFilters.length === 0
+                        ? "No alerts on this day."
+                        : alertsEmptyMessage(kind)}
                     </TableCell>
                   </TableRow>
                 )}
@@ -776,7 +803,7 @@ export function AlertsTable() {
           </Table>
         </div>
         {dayFooter &&
-          !isLoading &&
+          !rangeLoading &&
           ((alerts?.length ?? 0) > 0 ||
             (!isError && (dayLoading || cutOff === "yes" || cutOff === "maybe"))) && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3 text-xs text-muted-foreground">
@@ -805,7 +832,7 @@ export function AlertsTable() {
               )}
             </div>
           )}
-        {!dayFooter && !isLoading && alerts && alerts.length > 0 && (
+        {!dayFooter && !rangeLoading && alerts && alerts.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3 text-xs text-muted-foreground">
             <span>{footer.text}</span>
             {showLoadOlder && (

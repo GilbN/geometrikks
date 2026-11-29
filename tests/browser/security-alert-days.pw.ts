@@ -191,7 +191,11 @@ test.describe("whole-day loading", () => {
       page,
       pagesOf(() => 1000, { cursorAtEnd: true }),
     )
+    const probed = page.waitForResponse(
+      (response) => new URL(response.url()).searchParams.get("limit") === "1",
+    )
     await page.goto(`/security?tab=alerts&day=${daysAgo(2)}`)
+    await probed
     await expect(footer(page)).toHaveText("Showing 1,000 alerts.")
     expect(
       requests.some((params) => params.get("limit") === "1" && params.get("before") === "1000"),
@@ -719,5 +723,76 @@ test.describe("summary shortcuts", () => {
     await expect(page.getByRole("searchbox", { name: "Search active decisions" })).toHaveValue(
       reason.slice(0, 200),
     )
+  })
+})
+
+test.describe("round 1 review", () => {
+  test("switching days shows loading, not the previous range's rows", async ({ page }) => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const day = pagesOf(() => 5)
+    const recent = pagesOf(() => 30)
+    await setup(page, {
+      answer: (params) =>
+        params.has("fromTimestamp") ? day.answer(params) : recent.answer(params),
+    })
+    await page.route("**/api/v1/crowdsec/alerts?*fromTimestamp*", async (route) => {
+      await held
+      await route.fallback()
+    })
+    await page.goto("/security?tab=alerts")
+    await expect(page.getByText(/^Showing 30 alerts/)).toBeVisible()
+    await page
+      .getByRole("button", { name: await dayColumn(page, daysAgo(1), YESTERDAY_COUNT) })
+      .click()
+    await expect(clearDay(page)).toBeVisible()
+    await expect(page.getByText(/^Showing 30 alerts/)).toHaveCount(0)
+    await expect(page.getByRole("button", { name: /^Alert 30,/ })).toHaveCount(0)
+    release()
+    await expect(footer(page)).toHaveText("Showing 5 alerts.")
+  })
+
+  test("clearing the day chip puts focus on the selected range tab", async ({ page }) => {
+    await setup(
+      page,
+      pagesOf(() => 20),
+    )
+    await page.goto(`/security?tab=alerts&day=${daysAgo(2)}`)
+    await clearDay(page).focus()
+    await page.keyboard.press("Enter")
+    await expect(rangeTab(page, "Last 24h")).toBeFocused()
+  })
+
+  test("a filtered day with no matches doesn't say the day is empty", async ({ page }) => {
+    await setup(page, {
+      answer: (params) => ({ alerts: params.get("kind") ? [] : [alert(1)], nextCursor: null }),
+    })
+    await page.goto(`/security?tab=alerts&day=${daysAgo(2)}`)
+    await expect(footer(page)).toHaveText("Showing 1 alert.")
+    await page.getByRole("tab", { name: "WAF", exact: true }).click()
+    await expect(page.getByText(/^No WAF alerts/)).toBeVisible()
+    await expect(page.getByText("No alerts on this day.")).toHaveCount(0)
+  })
+
+  test("today's bar reloads Today after leaving Security", async ({ page }) => {
+    let total = 300
+    await setup(
+      page,
+      pagesOf(() => total),
+    )
+    await page.goto("/security?tab=alerts")
+    await rangeTab(page, "Today").click()
+    await expect(footer(page)).toHaveText(/^Showing 300 alerts\./)
+    await page.getByRole("link", { name: "Access Logs" }).first().click()
+    await expect(page).toHaveURL(/access-logs/)
+    await page
+      .getByRole("link", { name: /^Security/ })
+      .first()
+      .click()
+    total = 310
+    await page.getByRole("button", { name: `Show today's ${TODAY_COUNT} alerts` }).click()
+    await expect(footer(page)).toHaveText(/^Showing 310 alerts\./)
   })
 })

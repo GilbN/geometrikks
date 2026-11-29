@@ -268,19 +268,16 @@ export function wholeDayFooter({
       text: `${mode === "today" ? "Loading today…" : "Loading the whole day…"} ${count} ${noun} so far`,
       showRefresh: false,
     }
-  if (cutOff === "yes" && !isError)
-    return {
-      text: `Showing the newest ${count} ${noun} of the day. Filter by ${filters} to see the rest.`,
-      showRefresh: false,
-    }
-  if (cutOff === "maybe" && !isError)
-    return {
-      text: `Showing ${count} ${noun}. More of this day may be missing; filter by ${filters}.`,
-      showRefresh: false,
-    }
+  const shown =
+    cutOff === "yes" && !isError
+      ? `Showing the newest ${count} ${noun} of the day. Filter by ${filters} to see the rest.`
+      : cutOff === "maybe" && !isError
+        ? `Showing ${count} ${noun}. More of this day may be missing; filter by ${filters}.`
+        : `Showing ${count} ${noun}.`
+  // Today stops refreshing once it holds more than one page, so Refresh stays whatever the cut-off says.
   const showRefresh = mode === "today" && pageCount > 1 && !isError
   return {
-    text: `Showing ${count} ${noun}.${showRefresh ? " Updates pause while older alerts are loaded." : ""}`,
+    text: showRefresh ? `${shown} Updates pause while older alerts are loaded.` : shown,
     showRefresh,
   }
 }

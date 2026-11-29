@@ -4,7 +4,7 @@
  * take the full width and the other two share the row below.
  */
 import { Fragment } from "react"
-import { useNavigate } from "@tanstack/react-router"
+import { useNavigate, useSearch } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import { Hand, ShieldBan, Timer } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -184,13 +184,15 @@ function AlertsPart({ writeEnabled }: { writeEnabled: boolean }) {
   const todayKey = useLocalDateKey()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const shownDay = useSearch({ strict: false, select: (search) => search.day })
   const openDay = (date: string) => {
     // The server's clock can run ahead into a day the browser hasn't reached.
     const day = date > todayKey ? todayKey : date
-    if (day !== todayKey) {
-      const window = alertWindowParams({ kind: "day", date: day }, todayKey)
-      if ("fromTimestamp" in window) void resetAlertWindow(queryClient, window)
-    }
+    const window = alertWindowParams(
+      day === todayKey ? { kind: "today" } : { kind: "day", date: day },
+      todayKey,
+    )
+    if ("fromTimestamp" in window) void resetAlertWindow(queryClient, window)
     void navigate({
       to: "/security",
       search: (previous: Record<string, unknown>) => ({
@@ -200,6 +202,8 @@ function AlertsPart({ writeEnabled }: { writeEnabled: boolean }) {
         day,
       }),
       hash: "",
+      // Opening the day already shown reloads it without another Back step.
+      replace: shownDay === day,
       resetScroll: false,
     })
   }
