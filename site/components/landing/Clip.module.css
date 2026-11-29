@@ -112,7 +112,17 @@
   border-radius: 14px;
   box-shadow: 0 20px 50px oklch(0 0 0 / 55%);
 }
+/* The script hides the controls too, but only after hydration. */
+@media (prefers-reduced-motion: reduce) {
+  .controls {
+    display: none;
+  }
+}
 @media (max-width: 640px) {
+  .phone .controls button {
+    width: 34px;
+    height: 34px;
+  }
   .pair .desktop,
   .heroDesktop {
     display: none;

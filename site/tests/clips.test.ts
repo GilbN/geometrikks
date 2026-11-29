@@ -64,7 +64,7 @@ describe("Clip components", () => {
     expect(html.indexOf("tour-desktop.mp4")).toBeLessThan(html.indexOf("tour-desktop.webm"));
     expect(html).toContain('poster="/media/tour-desktop-poster.jpg"');
     expect(html).toContain("muted");
-    expect(html).toContain('aria-label="Pause"');
+    expect(html).toContain('aria-label="Pause the tour clip, desktop"');
   });
 
   test("a pair with chapters renders one button per chapter", () => {
@@ -100,6 +100,20 @@ describe("blobSeeker", () => {
     expect(clip.currentTime).toBe(10);
   });
 
+  test("a failed download lets the next jump try again", async () => {
+    let loads = 0;
+    const seek = blobSeeker(async () => {
+      loads += 1;
+      if (loads === 1) throw new Error("offline");
+      return "blob:clip";
+    }, loaded);
+    const clip = fakeClip();
+    await expect(seek(clip, 30, true)).rejects.toThrow("offline");
+    expect(await seek(clip, 30, true)).toBe(true);
+    expect(loads).toBe(2);
+    expect(clip.currentTime).toBe(30);
+  });
+
   test("a jump inside what the server can seek needs no download", async () => {
     let loads = 0;
     const seek = blobSeeker(async () => {
@@ -132,10 +146,10 @@ describe("chapterJumps", () => {
     ]);
   });
 
-  test("a phone-width page lists only the phone cut's chapters", () => {
+  test("a phone-width page lists only the phone cut's chapters and leaves the hidden desktop cut alone", () => {
     expect(chapterJumps(desktop, phone, true)).toEqual([
-      { label: "Live map", shown: 0, other: 0 },
-      { label: "Security", shown: 25, other: 40 },
+      { label: "Live map", shown: 0, other: null },
+      { label: "Security", shown: 25, other: null },
     ]);
   });
 });

@@ -48,7 +48,12 @@ export function blobSeeker<Clip extends SeekTarget>(
         clip.src = url;
         await loaded(clip);
       });
-      await swap;
+      try {
+        await swap;
+      } catch (error) {
+        swap = null;
+        throw error;
+      }
     }
     if (ticket !== latest) return false;
     clip.currentTime = time;
@@ -59,14 +64,15 @@ export function blobSeeker<Clip extends SeekTarget>(
 export type ChapterJump = { label: string; shown: number; other: number | null };
 
 /**
- * The chapter buttons for the cut on screen: the desktop cut's on a wide page, the phone cut's below
- * 640 px, each with the start of the same chapter in the other cut when it has one.
+ * The chapter buttons for the cut on screen. A wide page shows both cuts, so it lists the desktop cut's
+ * chapters and moves the phone cut along where it has the same one. Below 640 px only the phone cut
+ * shows, and the hidden desktop cut is left alone so it never downloads or plays unseen.
  */
 export function chapterJumps(desktop: ClipChapter[], phone: ClipChapter[], narrow: boolean): ChapterJump[] {
-  const [shown, other] = narrow ? [phone, desktop] : [desktop, phone];
-  return shown.map((chapter) => ({
+  if (narrow) return phone.map((chapter) => ({ label: chapter.label, shown: chapter.start, other: null }));
+  return desktop.map((chapter) => ({
     label: chapter.label,
     shown: chapter.start,
-    other: other.find((candidate) => candidate.label === chapter.label)?.start ?? null,
+    other: phone.find((candidate) => candidate.label === chapter.label)?.start ?? null,
   }));
 }

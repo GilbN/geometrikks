@@ -7,6 +7,12 @@ import screens from "./Screens.module.css";
 
 export type ClipHandle = { seek(time: number): Promise<void> };
 
+/** "tour-desktop" reads as "the tour clip, desktop" on its buttons, so two players never share a name. */
+function clipName(stem: string): string {
+  const cut = stem.slice(stem.lastIndexOf("-") + 1);
+  return `the ${stem.slice(0, stem.lastIndexOf("-"))} clip, ${cut}`;
+}
+
 function seekable(clip: HTMLVideoElement, time: number): boolean {
   for (let index = 0; index < clip.seekable.length; index++) {
     if (clip.seekable.start(index) <= time && time <= clip.seekable.end(index)) return true;
@@ -51,10 +57,23 @@ export const ClipVideo = forwardRef<ClipHandle, ClipVideoProps>(function ClipVid
     blobSeeker<HTMLVideoElement>(
       async () => {
         const response = await fetch(video.current?.currentSrc || mediaSrc(entry.files.mp4));
+        if (!response.ok) throw new Error(`${stem} answered ${response.status}`);
         local.current = URL.createObjectURL(await response.blob());
         return local.current;
       },
-      (clip) => new Promise((resolve) => clip.addEventListener("loadedmetadata", () => resolve(), { once: true })),
+      (clip) =>
+        new Promise<void>((resolve, reject) => {
+          const done = () => {
+            clip.removeEventListener("error", failed);
+            resolve();
+          };
+          const failed = () => {
+            clip.removeEventListener("loadedmetadata", done);
+            reject(new Error(`${stem} could not be played from memory`));
+          };
+          clip.addEventListener("loadedmetadata", done, { once: true });
+          clip.addEventListener("error", failed, { once: true });
+        }),
     ),
   );
 
@@ -64,7 +83,8 @@ export const ClipVideo = forwardRef<ClipHandle, ClipVideoProps>(function ClipVid
       if (!clip) return;
       const target = Math.min(time, Math.max(0, entry.duration - 0.1));
       const moved = await seeker(clip, target, !seekable(clip, target));
-      if (moved && !held.current && !still) void clip.play().catch(() => {});
+      // A cut hidden at this width has no boxes; it must not play where nobody can pause it.
+      if (moved && !held.current && !still && clip.getClientRects().length > 0) void clip.play().catch(() => {});
     },
   }));
 
@@ -126,7 +146,7 @@ export const ClipVideo = forwardRef<ClipHandle, ClipVideoProps>(function ClipVid
       </video>
       {!still && (
         <div className={styles.controls}>
-          <button type="button" aria-label={paused ? "Play" : "Pause"} onClick={toggle}>
+          <button type="button" aria-label={`${paused ? "Play" : "Pause"} ${clipName(stem)}`} onClick={toggle}>
             {paused ? PLAY_ICON : PAUSE_ICON}
           </button>
           <div className={styles.track} aria-hidden="true">
@@ -168,8 +188,8 @@ export function ClipPair({ desktop, phone, path, chapters = false }: ClipPairPro
   const jump = (index: number) => {
     const { shown, other } = jumps[index];
     const [visible, hidden] = narrow ? [phoneClip, desktopClip] : [desktopClip, phoneClip];
-    void visible.current?.seek(shown);
-    if (other !== null) void hidden.current?.seek(other);
+    visible.current?.seek(shown).catch(() => {});
+    if (other !== null) hidden.current?.seek(other).catch(() => {});
     setCurrent(index);
   };
 
