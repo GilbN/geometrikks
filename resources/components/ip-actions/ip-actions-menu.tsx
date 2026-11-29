@@ -832,7 +832,7 @@ export function IpActionsMenu({
                   <DrawerClose asChild>
                     <Button
                       variant="outline"
-                      className="h-11 w-full justify-start gap-2 px-3 [&_svg:not([class*='size-'])]:size-5"
+                      className={DRAWER_ROW}
                       disabled={muteItem.disabled}
                       onClick={(event) => select(muteItem, event.currentTarget)}
                     >

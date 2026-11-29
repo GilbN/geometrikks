@@ -324,7 +324,9 @@ function EarlierReports({
           to="/security"
           search={{ tab: "reports" }}
           className="font-normal tracking-normal text-primary normal-case underline-offset-2 hover:underline"
-          onClick={() => {
+          onClick={(event) => {
+            // A new tab has none of this tab's state, so this one keeps the report.
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return
             requestTableSearch("reports", ip)
             onNavigate()
           }}
@@ -871,7 +873,7 @@ export function AbuseIpdbReportDialog({
     keepWhileOpen: edited,
   })
   const restoreFocus = (event: Event) => {
-    if (!returnFocusTo?.current) return
+    if (!returnFocusTo?.current?.isConnected) return
     event.preventDefault()
     returnFocusTo.current.focus({ preventScroll: true })
   }

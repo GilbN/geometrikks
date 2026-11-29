@@ -485,6 +485,33 @@ test.describe("desktop", () => {
     await expect(ipActions(page)).toBeFocused()
   })
 
+  test("a Ctrl-click on All reports leaves the report open in this tab", async ({ page }) => {
+    await setup(page)
+    const dialog = await openReportFromMenu(page)
+    const opened = page.context().waitForEvent("page")
+    await dialog.getByRole("link", { name: "All reports" }).click({ modifiers: ["ControlOrMeta"] })
+    await (await opened).close()
+    // A closing dialog stays visible while it animates out, so check its state.
+    await expect(dialog).toHaveAttribute("data-state", "open")
+    await expect(page).toHaveURL(/\/access-logs/)
+  })
+
+  test("Report to network owner from a record sheet's menu returns focus to its button", async ({
+    page,
+  }) => {
+    await setup(page)
+    const sheet = await openRecordSheet(page)
+    const footerActions = sheet.getByRole("button", { name: `Actions for ${IP}` })
+    await footerActions.click()
+    await page.getByRole("menuitem", { name: "Report to network owner…" }).click()
+    const dialog = abuseReportDialog(page)
+    await expect(dialog).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    await expect(sheet).toBeVisible()
+    await expect(footerActions).toBeFocused()
+  })
+
   test("AbuseIPDB reports opens the Reports tab searching for the IP", async ({ page }) => {
     await setup(page)
     await mockReportsTab(page)
@@ -545,7 +572,9 @@ test.describe("desktop", () => {
     await page.getByRole("menuitem", { name: "4 hours", exact: true }).click()
     const toast = doneToast(page, `Banned ${IP}`)
     await expect(toast).toBeVisible({ timeout: 15_000 })
-    await expect(toast.getByRole("button")).toHaveCount(0)
+    // Counted while the toast is still up, so a toast that has gone can't pass.
+    expect(await toast.getByRole("button", { name: "Report to AbuseIPDB" }).count()).toBe(0)
+    await expect(toast).toBeVisible()
   })
 
   test("the Unbanned toast has no Report action", async ({ page }) => {
@@ -556,7 +585,9 @@ test.describe("desktop", () => {
     await page.getByRole("menuitem", { name: "Unban IP" }).click()
     const toast = doneToast(page, `Unbanned ${IP}`)
     await expect(toast).toBeVisible({ timeout: 15_000 })
-    await expect(toast.getByRole("button")).toHaveCount(0)
+    // Counted while the toast is still up, so a toast that has gone can't pass.
+    expect(await toast.getByRole("button", { name: "Report to AbuseIPDB" }).count()).toBe(0)
+    await expect(toast).toBeVisible()
   })
 
   test("dialog prefills from the evidence and leaves CAPI out", async ({ page }) => {
