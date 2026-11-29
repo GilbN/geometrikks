@@ -238,6 +238,53 @@ export function alertHistoryFooter({
   }
 }
 
+export type DayCutOff = "yes" | "maybe" | "no" | null
+
+/** Footer text under a day or Today, and whether Today offers Refresh. */
+export function wholeDayFooter({
+  mode,
+  rowCount,
+  pageCount,
+  kind,
+  isError,
+  loading,
+  cutOff,
+}: {
+  mode: "today" | "day"
+  rowCount: number
+  pageCount: number
+  kind: AlertKindFilter
+  isError: boolean
+  /** Pages still to load before the day is done. */
+  loading: boolean
+  /** Whether alerts past the shown ones exist; null while that is being checked. */
+  cutOff: DayCutOff
+}): { text: string; showRefresh: boolean } {
+  const count = rowCount.toLocaleString()
+  const noun = rowCount === 1 ? "alert" : "alerts"
+  const filters = scenarioFilterAllowed(kind) ? "scenario or IP" : "IP"
+  if (loading && !isError)
+    return {
+      text: `${mode === "today" ? "Loading today…" : "Loading the whole day…"} ${count} ${noun} so far`,
+      showRefresh: false,
+    }
+  if (cutOff === "yes" && !isError)
+    return {
+      text: `Showing the newest ${count} ${noun} of the day. Filter by ${filters} to see the rest.`,
+      showRefresh: false,
+    }
+  if (cutOff === "maybe" && !isError)
+    return {
+      text: `Showing ${count} ${noun}. More of this day may be missing; filter by ${filters}.`,
+      showRefresh: false,
+    }
+  const showRefresh = mode === "today" && pageCount > 1 && !isError
+  return {
+    text: `Showing ${count} ${noun}.${showRefresh ? " Updates pause while older alerts are loaded." : ""}`,
+    showRefresh,
+  }
+}
+
 /** Event meta keys the events table shows as their own columns. */
 export const HTTP_EVENT_KEYS = [
   "http_verb",

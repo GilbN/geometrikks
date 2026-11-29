@@ -913,6 +913,24 @@ export function useTrimCrowdsecAlerts(params: AlertHistoryParams) {
   }
 }
 
+/** Whether a day holds an alert past the ones the table shows: one alert
+ *  after the last page's cursor, with the same window and filters. */
+export function useCrowdsecAlertProbe(
+  params: AlertHistoryParams,
+  before: string | null,
+  enabled: boolean,
+) {
+  const { pageSize: _pageSize, ...filters } = params
+  return useQuery({
+    queryKey: queryKeys.crowdsec.alertsProbe({ ...filters, before }),
+    queryFn: () => fetchCrowdsecAlerts({ ...filters, limit: 1, before: before ?? undefined }),
+    enabled: enabled && before !== null,
+    staleTime: pastWindow(params) ? Number.POSITIVE_INFINITY : 60_000,
+    refetchOnWindowFocus: false,
+    retry: (failureCount, error) => !isClientError(error) && failureCount < 1,
+  })
+}
+
 /** Drops the cached alert history and cut-off probes for a day, whatever
  *  their other filters, so a deliberate pick loads it from its first page. */
 export function resetAlertWindow(

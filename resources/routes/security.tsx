@@ -31,6 +31,8 @@ import {
 
 interface SecuritySearch extends RecordSearch {
   tab?: string
+  /** A day of alert history as YYYY-MM-DD; the alerts table checks it. */
+  day?: string
 }
 
 const securityRecordSchema = z.object({ record: recordSearchShape.record })
@@ -38,6 +40,7 @@ const securityRecordSchema = z.object({ record: recordSearchShape.record })
 export const Route = createFileRoute("/security")({
   validateSearch: (search: Record<string, unknown>): SecuritySearch => ({
     ...(typeof search.tab === "string" ? { tab: search.tab } : {}),
+    ...(typeof search.day === "string" ? { day: search.day } : {}),
     ...securityRecordSchema.parse(search),
   }),
   component: SecurityPage,
@@ -166,6 +169,7 @@ function SecurityPage() {
               ...previous,
               ...NO_RECORD,
               tab: value === tabs[0] ? undefined : value,
+              day: undefined,
             }),
             hash: "",
             replace: true,

@@ -6,6 +6,7 @@ import {
   WHOLE_DAY_ROW_CAP,
   alertDayLabel,
   alertWindowParams,
+  wholeDayFooter,
   nextAlertPageParam,
   parseAlertDay,
   rangeFromDay,
@@ -938,5 +939,88 @@ describe("nextAlertPageParam", () => {
     expect(full.reduce((sum, p) => sum + p.alerts.length, 0)).toBe(WHOLE_DAY_ROW_CAP)
     expect(nextAlertPageParam(full, true, 200)).toBeUndefined()
     expect(nextAlertPageParam([page(30, null)], true, 200)).toBeUndefined()
+  })
+})
+
+describe("wholeDayFooter", () => {
+  const base = { kind: "all" as const, isError: false, loading: false, cutOff: "no" as const }
+
+  it("counts up while the day loads", () => {
+    expect(
+      wholeDayFooter({
+        ...base,
+        mode: "day",
+        rowCount: 450,
+        pageCount: 3,
+        loading: true,
+        cutOff: null,
+      }).text,
+    ).toBe("Loading the whole day… 450 alerts so far")
+    expect(
+      wholeDayFooter({
+        ...base,
+        mode: "today",
+        rowCount: 450,
+        pageCount: 3,
+        loading: true,
+        cutOff: null,
+      }).text,
+    ).toBe("Loading today… 450 alerts so far")
+  })
+
+  it("gives the total once the day is done", () => {
+    expect(wholeDayFooter({ ...base, mode: "day", rowCount: 143, pageCount: 1 })).toEqual({
+      text: "Showing 143 alerts.",
+      showRefresh: false,
+    })
+    expect(wholeDayFooter({ ...base, mode: "day", rowCount: 1, pageCount: 1 }).text).toBe(
+      "Showing 1 alert.",
+    )
+  })
+
+  it("says a day was cut at the limit, and what to filter by", () => {
+    expect(
+      wholeDayFooter({ ...base, mode: "day", rowCount: 1000, pageCount: 5, cutOff: "yes" }).text,
+    ).toBe("Showing the newest 1,000 alerts of the day. Filter by scenario or IP to see the rest.")
+    expect(
+      wholeDayFooter({
+        ...base,
+        kind: "bot",
+        mode: "day",
+        rowCount: 1000,
+        pageCount: 5,
+        cutOff: "yes",
+      }).text,
+    ).toBe("Showing the newest 1,000 alerts of the day. Filter by IP to see the rest.")
+  })
+
+  it("says more may be missing when it can't tell", () => {
+    expect(
+      wholeDayFooter({ ...base, mode: "day", rowCount: 400, pageCount: 10, cutOff: "maybe" }).text,
+    ).toBe("Showing 400 alerts. More of this day may be missing; filter by scenario or IP.")
+  })
+
+  it("offers Refresh once Today holds more than one page", () => {
+    expect(wholeDayFooter({ ...base, mode: "today", rowCount: 600, pageCount: 3 })).toEqual({
+      text: "Showing 600 alerts. Updates pause while older alerts are loaded.",
+      showRefresh: true,
+    })
+    expect(wholeDayFooter({ ...base, mode: "today", rowCount: 60, pageCount: 1 }).showRefresh).toBe(
+      false,
+    )
+  })
+
+  it("never says loading after an error", () => {
+    expect(
+      wholeDayFooter({
+        ...base,
+        mode: "today",
+        rowCount: 200,
+        pageCount: 1,
+        isError: true,
+        loading: true,
+        cutOff: null,
+      }).text,
+    ).toBe("Showing 200 alerts.")
   })
 })
