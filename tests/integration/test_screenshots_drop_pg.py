@@ -197,3 +197,25 @@ async def test_muted_fixture_check_finds_requests_inside_an_entry_in_either_form
     finally:
         await conn.execute("DELETE FROM muted_ips")
         await conn.close()
+
+
+async def test_live_ip_check_lets_a_few_quiet_seed_visitors_through_but_not_many(
+    migrated_database_url, clean_tables
+) -> None:
+    now = datetime.now(UTC)
+    live_since = now - timedelta(minutes=10)
+    row = doc_traffic(SeedConfig(rows=4000, seed=7, servers=("edge",)), now=now, rng=random.Random(2)).access_logs[0]
+    known = [f"100.64.1.{index}" for index in range(40)]
+    history = [row._replace(ip_address=ip, timestamp=now - timedelta(days=1)) for ip in known]
+    live = [row._replace(ip_address=ip, timestamp=now - timedelta(minutes=5)) for ip in known]
+    quiet = [row._replace(ip_address=f"100.64.2.{index}", timestamp=now - timedelta(minutes=4)) for index in range(8)]
+    conn = await asyncpg.connect(asyncpg_dsn(migrated_database_url))
+    try:
+        # A seed visitor whose activity never landed in the history can still turn up live once in a while.
+        await SeedWriter(conn).write(Batch(access_logs=history + live + quiet[:2]))
+        assert await _live_ip_problems(conn, live_since) == []
+        await SeedWriter(conn).write(Batch(access_logs=quiet[2:]))
+        problems = await _live_ip_problems(conn, live_since)
+        assert len(problems) == 1 and problems[0].startswith("live requests came from 8 IPs the seed never wrote")
+    finally:
+        await conn.close()

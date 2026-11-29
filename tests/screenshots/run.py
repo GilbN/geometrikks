@@ -46,6 +46,7 @@ from tests.screenshots.doc_traffic import (
     DOC_VISITORS,
     DOCUMENTATION_NETWORKS,
     HOME_VISITORS,
+    is_documentation,
     write_doc_traffic,
 )
 from tests.screenshots.drop import (
@@ -1590,12 +1591,19 @@ ORDER BY 1
 """
 
 
+QUIET_VISITORS_ALLOWED: Final = 3
+
+
 async def _live_ip_problems(conn: asyncpg.Connection, live_since: datetime) -> list[str]:
     """The feeder must replay the seeded visitors; a live IP the history lacks means it drifted from the seed."""
     live = await conn.fetchval("SELECT count(*) FROM access_logs WHERE timestamp >= $1", live_since)
     if not live:
         return ["the app ingested no live requests while the feeder ran"]
     strangers = [row["ip"] for row in await conn.fetch(LIVE_STRANGERS_SQL, live_since, list(DOCUMENTATION_NETWORKS))]
-    if strangers:
+    # A seed visitor whose few requests all fell outside the history can turn up live; drift shows as many.
+    seen = await conn.fetchval("SELECT count(DISTINCT ip_address) FROM access_logs WHERE timestamp >= $1", live_since)
+    allowed = max(QUIET_VISITORS_ALLOWED, int(seen * 0.05))
+    documentation = [ip for ip in strangers if is_documentation(ip)]
+    if documentation or len(strangers) > allowed:
         return [f"live requests came from {len(strangers)} IPs the seed never wrote: {', '.join(strangers[:10])}"]
     return []
