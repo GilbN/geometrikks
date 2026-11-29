@@ -62,6 +62,7 @@ from tests.screenshots.environment import (
     app_env,
     base_env,
     database_url,
+    gpu_problem,
     preflight_problems,
     redacted,
     seed_env,
@@ -463,6 +464,11 @@ def _games_running(proc_root: Path = Path("/proc")) -> tuple[str, ...]:
     return tuple(sorted(found))
 
 
+def stills_on_gpu(renderer: str | None, games: Sequence[str]) -> bool:
+    """Whether the stills take the GPU too: on hardware WebGL and while no game holds it. Software otherwise."""
+    return gpu_problem(renderer, games) is None
+
+
 def _esri_needed(only: Sequence[str] | None) -> bool:
     """The satellite scene, the map clip and the tour clip load Esri imagery."""
     return not only or bool({SATELLITE_SCENE, "map-clip", "tour-clip"} & set(only))
@@ -534,8 +540,8 @@ def gather_facts(args: argparse.Namespace, runner: Runner, *, ledger_exists: boo
         containers_exist=tuple(labelled),
         database_reachable=database_reachable,
         clips_planned=clips_planned,
-        gpu_renderer=_gpu_renderer(runner) if clips_planned else None,
-        games_running=_games_running() if clips_planned else (),
+        gpu_renderer=_gpu_renderer(runner),
+        games_running=_games_running(),
     )
 
 
@@ -565,9 +571,11 @@ def _take_list(only: Sequence[str] | None) -> list[Take]:
     return build_takes(only=clips)
 
 
-def _playwright_env(env: dict[str, str], *, plan: Path, output: Path) -> dict[str, str]:
+def _playwright_env(env: dict[str, str], *, plan: Path, output: Path, gpu: bool = False) -> dict[str, str]:
+    """``gpu`` sets SHOTS_GPU, which playwright.screenshots.config.ts reads to launch the stills on the GPU."""
     return {
         **env,
+        **({"SHOTS_GPU": "1"} if gpu else {}),
         "SHOTS_PLAN": str(plan),
         "SHOTS_ADMIN_USER": "admin",
         "SHOTS_ADMIN_PASSWORD": "admin",
@@ -959,6 +967,7 @@ class FullRun:
         self.shots = _shot_list(args.only)
         self.takes = _take_list(args.only)
         self.clip_failure: Exception | None = None
+        self.stills_gpu = False
         self.plan_path = run_dir / "plan.json"
         self.png_dir = run_dir / "png"
 
@@ -1024,6 +1033,8 @@ class FullRun:
         _report_problems(problems)
         if problems:
             raise Refused
+        self.stills_gpu = stills_on_gpu(facts.gpu_renderer, facts.games_running)
+        say(f"stills on the {'GPU' if self.stills_gpu else 'software renderer'} ({facts.gpu_renderer or 'no WebGL'})")
 
     # Step 3
     def build(self) -> None:
@@ -1331,7 +1342,9 @@ class FullRun:
             [self.runner.which("npx"), "playwright", "test", f"--config={PLAYWRIGHT_CONFIG}", grep, tags],
             label=f"playwright {name}",
             log=log,
-            env=_playwright_env(self.env, plan=self.plan_path, output=self.run_dir / "playwright"),
+            env=_playwright_env(
+                self.env, plan=self.plan_path, output=self.run_dir / "playwright", gpu=self.stills_gpu
+            ),
         )
         say(f"capture {name}: {_tail(self.logs / log, lines=1)}")
         if code != 0:

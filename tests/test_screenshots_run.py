@@ -629,10 +629,11 @@ def test_preflight_refuses_when_chromium_does_not_start(tmp_path: Path, capsys: 
     assert any("npx playwright install chromium" in problem for problem in preflight_problems(facts))
 
 
-def test_preflight_takes_a_chromium_that_starts(tmp_path: Path) -> None:
+def test_preflight_takes_a_chromium_that_starts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     node_args = tmp_path / "node-args"
     runner = stub_node(tmp_path, f"printf '%s\\0' \"$@\" > {shlex.quote(str(node_args))}")
-    facts = run.gather_facts(run_args(own_db=True, only=["map"]), runner, ledger_exists=False)
+    monkeypatch.setattr(run, "_gpu_renderer", lambda runner: None)
+    facts = run.gather_facts(run_args(own_db=True), runner, ledger_exists=False)
     assert facts.browser_starts is True
     assert node_args.read_text().split("\0")[:-1] == ["--input-type=module", "-e", run.BROWSER_PROBE]
 
@@ -1167,17 +1168,28 @@ def test_esri_key_is_needed_by_the_satellite_scene_and_the_map_and_tour_clips() 
     assert not run._esri_needed(["attack-clip", "map"])
 
 
-def test_gather_facts_probes_the_gpu_only_when_clips_are_planned(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    probed: list[bool] = []
+def test_gather_facts_probes_the_gpu_on_every_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(run, "_database_exists", database_check(False))
-    monkeypatch.setattr(run, "_gpu_renderer", lambda runner: probed.append(True) or "NVIDIA")
+    monkeypatch.setattr(run, "_gpu_renderer", lambda runner: "NVIDIA")
     monkeypatch.setattr(run, "_games_running", lambda proc_root=Path("/proc"): ())
     stills = run.gather_facts(run_args(only=["map"]), no_docker(tmp_path), ledger_exists=False)
-    assert (stills.clips_planned, stills.gpu_renderer, probed) == (False, None, [])
+    assert (stills.clips_planned, stills.gpu_renderer) == (False, "NVIDIA")
     clips = run.gather_facts(run_args(only=["tour-clip"]), no_docker(tmp_path), ledger_exists=False)
-    assert (clips.clips_planned, clips.gpu_renderer, probed) == (True, "NVIDIA", [True])
+    assert (clips.clips_planned, clips.gpu_renderer) == (True, "NVIDIA")
+
+
+def test_the_stills_take_the_gpu_only_on_hardware_with_no_game_running() -> None:
+    nvidia = "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2080 Ti/PCIe/SSE2, OpenGL ES 3.2)"
+    assert run.stills_on_gpu(nvidia, ())
+    assert not run.stills_on_gpu(nvidia, ("gamescope",))
+    assert not run.stills_on_gpu("SwiftShader Device", ())
+    assert not run.stills_on_gpu(None, ())
+
+
+def test_playwright_env_asks_for_the_gpu_only_when_told() -> None:
+    on = run._playwright_env({"PATH": "/bin"}, plan=Path("/p.json"), output=Path("/o"), gpu=True)
+    off = run._playwright_env({"PATH": "/bin"}, plan=Path("/p.json"), output=Path("/o"), gpu=False)
+    assert on["SHOTS_GPU"] == "1" and "SHOTS_GPU" not in off
 
 
 class PublishingRun(run.FullRun):
