@@ -8,10 +8,22 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from tests.screenshots.plan import SCENES, Shot, parse_shot_filename, shot_filename
+from tests.screenshots.clip_encode import EncodedClip
+from tests.screenshots.plan import (
+    CLIPS,
+    SCENES,
+    Shot,
+    build_takes,
+    parse_shot_filename,
+    shot_filename,
+)
 from tests.screenshots.teardown import interrupts_ignored
 
 MANIFEST_NAME = "manifest.json"
+CLIPS_MANIFEST_NAME = "clips.json"
+LEGACY_MAP_CLIP = frozenset({"map.mp4", "map.webm", "map-poster.jpg"})
+"""The hand-recorded clip the map clip replaces."""
+_MEDIA_SUFFIXES = ("-poster.jpg", ".mp4", ".webm")
 STAGING_NAME = ".screenshots-staging"
 BACKUP_NAME = ".screenshots-backup"
 
@@ -119,3 +131,56 @@ def recover_publish(target: Path) -> list[str]:
         shutil.rmtree(staging)
         lines.append(f"removed the unpublished staging folder {staging}")
     return lines
+
+
+def _media_clip(name: str) -> str | None:
+    """The clip id a published media file belongs to, or None for any other file."""
+    for suffix in _MEDIA_SUFFIXES:
+        if name.endswith(suffix):
+            stem = name.removesuffix(suffix)
+            return next((take.clip.id for take in build_takes() if take.media_stem == stem), None)
+    return None
+
+
+def clips_manifest(
+    encoded: Sequence[EncodedClip], *, previous: Mapping[str, object] | None, retaken: Collection[str] | None
+) -> dict[str, object]:
+    """Takes in ``CLIPS`` order; on a retake, every take of a clip outside ``retaken`` comes from ``previous``."""
+    earlier = previous.get("clips") if retaken is not None and previous is not None else None
+    kept = earlier if isinstance(earlier, dict) else {}
+    taken = {
+        clip.stem: {
+            "width": clip.width,
+            "height": clip.height,
+            "duration": round(clip.duration, 3),
+            "chapters": [{"label": chapter.label, "start": chapter.start} for chapter in clip.chapters],
+            "files": {"mp4": clip.files[0], "webm": clip.files[1], "poster": clip.files[2]},
+        }
+        for clip in encoded
+    }
+    clips: dict[str, object] = {}
+    for take in build_takes():
+        if retaken is not None and take.clip.id not in retaken:
+            if take.media_stem in kept:
+                clips[take.media_stem] = kept[take.media_stem]
+        elif take.media_stem in taken:
+            clips[take.media_stem] = taken[take.media_stem]
+    return {"version": 1, "clips": clips}
+
+
+def plan_media_swap(existing: Collection[str], new_files: Collection[str], *, retaken: Collection[str] | None) -> SwapPlan:
+    """Only the taken clips' media and, once the map clip is taken, the old hand-recorded clip can go."""
+    write = tuple(sorted({*new_files, CLIPS_MANIFEST_NAME}))
+    taken = {clip.id for clip in CLIPS} if retaken is None else set(retaken)
+
+    def ours(name: str) -> bool:
+        if name in LEGACY_MAP_CLIP:
+            return "map-clip" in taken
+        return _media_clip(name) in taken
+
+    rest = sorted(name for name in existing if name not in write)
+    return SwapPlan(
+        keep=tuple(name for name in rest if not ours(name)),
+        drop=tuple(name for name in rest if ours(name)),
+        write=write,
+    )

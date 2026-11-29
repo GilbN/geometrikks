@@ -19,6 +19,7 @@ from tests.screenshots.environment import (
     app_env,
     base_env,
     database_url,
+    gpu_problem,
     preflight_problems,
     redacted,
     scrub_process_env,
@@ -268,3 +269,40 @@ def test_esri_key_reaches_the_app_or_falls_back_to_the_placeholder() -> None:
 
 def test_preflight_needs_no_esri_key_without_the_satellite_scene() -> None:
     assert preflight_problems(dataclasses.replace(GOOD_FACTS, esri_key_needed=False, esri_key_set=False)) == []
+
+
+NVIDIA = "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2080 Ti/PCIe/SSE2, OpenGL ES 3.2)"
+
+
+def test_gpu_problem_names_a_software_renderer() -> None:
+    problem = gpu_problem("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)", ())
+    assert problem is not None and "SwiftShader" in problem
+    assert gpu_problem("llvmpipe (LLVM 19.1.1, 256 bits)", ()) is not None
+
+
+def test_gpu_problem_names_a_running_game() -> None:
+    problem = gpu_problem(NVIDIA, ("gamescope",))
+    assert problem is not None and "gamescope" in problem
+
+
+def test_gpu_problem_none_on_hardware() -> None:
+    assert gpu_problem(NVIDIA, ()) is None
+
+
+def test_gpu_problem_when_no_renderer_could_be_read() -> None:
+    problem = gpu_problem(None, ())
+    assert problem is not None and "WebGL" in problem
+
+
+def test_preflight_refuses_clips_without_a_gpu_and_points_at_stills_only() -> None:
+    facts = dataclasses.replace(GOOD_FACTS, clips_planned=True, gpu_renderer="SwiftShader Device")
+    problems = preflight_problems(facts)
+    assert any("SwiftShader" in problem and "--only" in problem for problem in problems)
+
+
+def test_preflight_ignores_the_gpu_when_no_clip_is_planned() -> None:
+    assert preflight_problems(dataclasses.replace(GOOD_FACTS, clips_planned=False, gpu_renderer=None)) == []
+
+
+def test_preflight_accepts_clips_on_a_hardware_gpu() -> None:
+    assert preflight_problems(dataclasses.replace(GOOD_FACTS, clips_planned=True, gpu_renderer=NVIDIA)) == []

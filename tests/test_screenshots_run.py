@@ -20,6 +20,7 @@ from typing import Any, ClassVar, Literal, Self, cast
 import pytest
 
 from tests.screenshots import run, teardown
+from tests.screenshots.clip_encode import EncodedClip
 from tests.screenshots.environment import RunConfig, preflight_problems
 from tests.screenshots.teardown import RESERVED_DATABASE, Ledger, Resource
 
@@ -196,6 +197,7 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Isolated:
     monkeypatch.setattr(run, "RUN_ROOT", root)
     monkeypatch.setattr(run, "LEDGER_PATH", root / "ledger.json")
     monkeypatch.setattr(run, "DATA_SCREENSHOTS", tmp_path / "screenshots")
+    monkeypatch.setattr(run, "SITE_MEDIA", tmp_path / "media")
     monkeypatch.setattr(run, "SystemActions", lambda **_: actions)
     monkeypatch.setattr(run, "sweep_marked", lambda marker: ([], False))
     return Isolated(root, root / "ledger.json", tmp_path / "screenshots", actions)
@@ -230,9 +232,11 @@ class NeverStarted:
 
 
 def failing_second_recovery(calls: list[Path]) -> Callable[[Path], list[str]]:
+    """Recovery that works before the run and fails after it; each recovery covers the stills and the media."""
+
     def recover(target: Path) -> list[str]:
         calls.append(target)
-        if len(calls) == 2:
+        if len(calls) == 3:
             raise OSError("rename failed")
         return []
 
@@ -628,7 +632,7 @@ def test_preflight_refuses_when_chromium_does_not_start(tmp_path: Path, capsys: 
 def test_preflight_takes_a_chromium_that_starts(tmp_path: Path) -> None:
     node_args = tmp_path / "node-args"
     runner = stub_node(tmp_path, f"printf '%s\\0' \"$@\" > {shlex.quote(str(node_args))}")
-    facts = run.gather_facts(run_args(own_db=True), runner, ledger_exists=False)
+    facts = run.gather_facts(run_args(own_db=True, only=["map"]), runner, ledger_exists=False)
     assert facts.browser_starts is True
     assert node_args.read_text().split("\0")[:-1] == ["--input-type=module", "-e", run.BROWSER_PROBE]
 
@@ -1049,7 +1053,10 @@ def test_the_screenshot_vite_config_refuses_to_load_without_its_env_dir(tmp_path
 class OrderedRun(HeldRun):
     def __init__(self, *, hold: bool, check_fails: bool = False) -> None:
         super().__init__(ValueError())
-        self.args = run_args(hold=hold)
+        self.args = run_args(hold=hold, only=["map"])
+        self.shots = run._shot_list(["map"])
+        self.takes = []
+        self.clip_failure = None
         self.steps: list[str] = []
         self.check_fails = check_fails
 
@@ -1138,3 +1145,113 @@ def test_only_refuses_an_id_that_is_neither_scene_nor_clip(capsys: pytest.Captur
     with pytest.raises(SystemExit):
         run.parse_args(["--only", "nope"], inputs)
     assert "nope" in capsys.readouterr().err
+
+
+def _process(proc: Path, pid: int, *argv: str) -> None:
+    folder = proc / str(pid)
+    folder.mkdir(parents=True)
+    (folder / "cmdline").write_bytes(b"\0".join(arg.encode() for arg in argv) + b"\0")
+
+
+def test_games_running_finds_gamescope_and_proton_but_not_steam(tmp_path: Path) -> None:
+    _process(tmp_path, 10, "/home/u/.steam/steam.sh", "-nominidumps")
+    _process(tmp_path, 11, "/usr/bin/gamescope", "-W", "1920")
+    _process(tmp_path, 12, "python3", "/home/u/.steam/steamapps/common/Proton 9.0/proton", "waitforexitandrun")
+    _process(tmp_path, 13, "bash", "-c", "echo proton")
+    assert run._games_running(tmp_path) == ("gamescope", "proton")
+
+
+def test_esri_key_is_needed_by_the_satellite_scene_and_the_map_and_tour_clips() -> None:
+    assert run._esri_needed(None)
+    assert run._esri_needed(["tour-clip"]) and run._esri_needed(["map-clip"]) and run._esri_needed(["satellite"])
+    assert not run._esri_needed(["attack-clip", "map"])
+
+
+def test_gather_facts_probes_the_gpu_only_when_clips_are_planned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    probed: list[bool] = []
+    monkeypatch.setattr(run, "_database_exists", database_check(False))
+    monkeypatch.setattr(run, "_gpu_renderer", lambda runner: probed.append(True) or "NVIDIA")
+    monkeypatch.setattr(run, "_games_running", lambda proc_root=Path("/proc"): ())
+    stills = run.gather_facts(run_args(only=["map"]), no_docker(tmp_path), ledger_exists=False)
+    assert (stills.clips_planned, stills.gpu_renderer, probed) == (False, None, [])
+    clips = run.gather_facts(run_args(only=["tour-clip"]), no_docker(tmp_path), ledger_exists=False)
+    assert (clips.clips_planned, clips.gpu_renderer, probed) == (True, "NVIDIA", [True])
+
+
+class PublishingRun(run.FullRun):
+    """Every step a recorder, so the order and the outcome of publishing can be checked."""
+
+    def __init__(self, *, only: list[str] | None, clip_failure: Exception | None) -> None:
+        self.args = run_args(only=only)
+        self.shots = run._shot_list(only)
+        self.takes = run._take_list(only)
+        self.clip_failure: Exception | None = None
+        self.planned_failure = clip_failure
+        self.steps: list[str] = []
+
+    def capture(self) -> None:
+        self.steps.append("capture")
+        self.clip_failure = self.planned_failure
+
+    def stop_app(self) -> None:
+        self.steps.append("stop app")
+
+    def check_abuseipdb(self) -> None:
+        self.steps.append("check abuseipdb")
+
+    def encode(self) -> dict[str, tuple[int, int]]:
+        self.steps.append("encode stills")
+        return {}
+
+    def publish(self, sizes: dict[str, tuple[int, int]]) -> None:
+        self.steps.append("publish stills")
+
+    def encode_clips(self) -> list[EncodedClip]:
+        self.steps.append("encode clips")
+        return []
+
+    def publish_media(self, encoded: Sequence[EncodedClip]) -> None:
+        self.steps.append("publish media")
+
+
+def test_a_failed_clip_pass_still_publishes_the_stills_and_leaves_the_media() -> None:
+    publishing = PublishingRun(only=None, clip_failure=run.RunFailed("Playwright pass 3 exited 1"))
+    with pytest.raises(run.RunFailed, match=r"site/public/media/ is unchanged.*pass 3 exited 1"):
+        publishing.capture_and_publish()
+    assert publishing.steps == ["capture", "stop app", "check abuseipdb", "encode stills", "publish stills"]
+
+
+def test_a_full_run_publishes_the_stills_before_the_clips() -> None:
+    publishing = PublishingRun(only=None, clip_failure=None)
+    publishing.capture_and_publish()
+    assert publishing.steps[-4:] == ["encode stills", "publish stills", "encode clips", "publish media"]
+
+
+def test_a_clips_only_retake_never_touches_the_stills() -> None:
+    publishing = PublishingRun(only=["tour-clip"], clip_failure=None)
+    publishing.capture_and_publish()
+    assert "publish stills" not in publishing.steps and publishing.steps[-1] == "publish media"
+
+
+def test_a_stills_only_retake_never_touches_the_media() -> None:
+    publishing = PublishingRun(only=["map"], clip_failure=None)
+    publishing.capture_and_publish()
+    assert publishing.steps[-1] == "publish stills" and "publish media" not in publishing.steps
+
+
+def test_publish_recovery_covers_the_media_folder_too(isolated: Isolated, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[Path] = []
+    monkeypatch.setattr(run, "recover_publish", lambda target: seen.append(target) or [])
+    assert run._recover("test")
+    assert seen == [isolated.screenshots, isolated.root.parent / "media"]
+
+
+def test_attacker_places_read_like_the_live_feed() -> None:
+    stats = {
+        "20.98.180.159": run.IpStats("20.98.180.159", 81, 81, 4, "US", "Des Moines", 8075, "Microsoft", 7, 41.6, -93.6),
+        "35.80.129.11": run.IpStats("35.80.129.11", 60, 60, 3, "US", "Boardman", 16509, "Amazon", 8, 45.8, -119.7),
+    }
+    fixture = cast(Any, SimpleNamespace(attackers=("20.98.180.159", "35.80.129.11")))
+    assert run.attacker_places(fixture, stats) == {"20.98.180.159": "Des Moines, US", "35.80.129.11": "Boardman, US"}

@@ -7,12 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from tests.screenshots.plan import SCENES, build_shots
+from tests.screenshots.clip_encode import EncodedClip
+from tests.screenshots.plan import SCENES, Chapter, build_shots
 from tests.screenshots.publish import (
     BACKUP_NAME,
     STAGING_NAME,
     SwapPlan,
     build_manifest,
+    clips_manifest,
+    plan_media_swap,
     plan_swap,
     publish_staged,
     recover_publish,
@@ -184,3 +187,56 @@ def test_manifest_needs_a_size_for_every_shot() -> None:
 def test_a_retake_needs_the_previous_manifest() -> None:
     with pytest.raises(ValueError, match="previous manifest"):
         build_manifest(build_shots(only={"map"}), SIZES, previous=None, retaken={"map"})
+
+
+def _encoded(stem: str, duration: float = 30.0) -> EncodedClip:
+    return EncodedClip(
+        stem=stem,
+        width=1280,
+        height=692,
+        duration=duration,
+        chapters=(Chapter("Overview", 0.0), Chapter("Map", 6.1)),
+        files=(f"{stem}.mp4", f"{stem}.webm", f"{stem}-poster.jpg"),
+    )
+
+
+def test_clips_manifest_lists_each_take_with_its_files_and_chapters() -> None:
+    manifest = clips_manifest([_encoded("tour-desktop")], previous=None, retaken=None)
+    assert manifest == {
+        "version": 1,
+        "clips": {
+            "tour-desktop": {
+                "width": 1280,
+                "height": 692,
+                "duration": 30.0,
+                "chapters": [{"label": "Overview", "start": 0.0}, {"label": "Map", "start": 6.1}],
+                "files": {"mp4": "tour-desktop.mp4", "webm": "tour-desktop.webm", "poster": "tour-desktop-poster.jpg"},
+            }
+        },
+    }
+
+
+def test_clips_manifest_keeps_other_clips_on_a_retake() -> None:
+    previous = clips_manifest([_encoded("map-desktop"), _encoded("tour-desktop", 50.0)], previous=None, retaken=None)
+    manifest = clips_manifest([_encoded("tour-desktop", 56.0)], previous=previous, retaken={"tour-clip"})
+    clips = manifest["clips"]
+    earlier = previous["clips"]
+    assert isinstance(clips, dict) and isinstance(earlier, dict)
+    assert list(clips) == ["map-desktop", "tour-desktop"]
+    assert clips["map-desktop"] == earlier["map-desktop"]
+    assert clips["tour-desktop"]["duration"] == 56.0
+
+
+def test_plan_media_swap_keeps_strangers_and_drops_the_old_map_clip() -> None:
+    existing = ["map.mp4", "map.webm", "map-poster.jpg", "tour-phone.mp4", "logo.svg", "clips.json"]
+    plan = plan_media_swap(existing, ["map-desktop.mp4", "map-desktop.webm", "map-desktop-poster.jpg"], retaken={"map-clip"})
+    assert set(plan.drop) == {"map.mp4", "map.webm", "map-poster.jpg"}
+    assert set(plan.keep) == {"tour-phone.mp4", "logo.svg"}
+    assert "clips.json" in plan.write
+
+
+def test_plan_media_swap_on_a_tour_retake_leaves_the_map_clips_alone() -> None:
+    existing = ["map.mp4", "map-desktop.mp4", "tour-desktop.mp4", "tour-phone.webm"]
+    plan = plan_media_swap(existing, ["tour-desktop.mp4"], retaken={"tour-clip"})
+    assert set(plan.drop) == {"tour-phone.webm"}
+    assert set(plan.keep) == {"map.mp4", "map-desktop.mp4"}
