@@ -59,3 +59,18 @@ def test_encode_take_matches_wall_time_with_uneven_frames(tmp_path: Path, cut: C
         assert (found.width, found.height, round(found.fps)) == (encoded.width, encoded.height, 30), name
     assert abs(encoded.duration - 3.0) <= 0.2
     assert (out / f"tour-{cut}-poster.jpg").stat().st_size > 0
+
+
+def test_encode_take_holds_a_long_still_ending_only_once(tmp_path: Path) -> None:
+    # The page stops changing 2 s before the end, so the screencast sends no frames for the last 2 s.
+    times = [round(i * 0.05, 3) for i in range(20)]
+    take = Take(clip=TOUR, cut="desktop")
+    frames_dir = tmp_path / "frames" / take.name
+    _frames(frames_dir, "1912x1034", times, end=3.0)
+    out = tmp_path / "out"
+    out.mkdir()
+
+    encoded = encode_take(take, frames_dir, out, ffmpeg=ffmpeg_exe())
+
+    for name in encoded.files[:2]:
+        assert abs(probe(out / name, ffmpeg=ffmpeg_exe()).duration - 3.0) <= 0.1, name

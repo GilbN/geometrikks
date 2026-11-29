@@ -56,7 +56,8 @@ def concat_list(frames: Sequence[tuple[str, float]], end: float) -> str:
             raise ValueError(f"frame {frames[index + 1][0] if index + 1 < len(frames) else 'end'} comes before {name}")
         lines.append(f"file '{name}'\nduration {until - start:.6f}\n")
     if frames:
-        # The demuxer ignores the last entry's duration unless the file is listed once more.
+        # The demuxer ignores the last entry's duration unless the file is listed once more, and then it
+        # holds that frame for a second turn, so the encode cuts the output at ``end`` with -t.
         lines.append(f"file '{frames[-1][0]}'\n")
     return "".join(lines)
 
@@ -94,7 +95,10 @@ def encode_take(take: Take, frames_dir: Path, out_dir: Path, *, ffmpeg: str) -> 
     listing.write_text(concat_list(frames, end))
     stem = take.media_stem
     scale = f"fps={FPS},scale={ENCODED_WIDTH[take.cut]}:-2:flags=lanczos"
-    source = (ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing), "-vf", scale, "-an")
+    source = (
+        ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
+        "-vf", scale, "-an", "-t", f"{end:.3f}",
+    )  # fmt: skip
     mp4 = out_dir / f"{stem}.mp4"
     webm = out_dir / f"{stem}.webm"
     poster = out_dir / f"{stem}-poster.jpg"
