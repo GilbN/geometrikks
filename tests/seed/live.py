@@ -8,6 +8,7 @@ requests arrive from IPs the history already holds.
 from __future__ import annotations
 
 import argparse
+import json
 import random
 import signal
 import sys
@@ -54,6 +55,45 @@ class LiveFeeder:
             log_file.write(f"{line}\n")
         return row.server, line
 
+    def burst(self, ip: str, count: int, now: datetime) -> list[str]:
+        """Append ``count`` lines from the seed visitor at ``ip``; returns them."""
+        visitor = next((visitor for visitor in self.generator.public if visitor.ip == ip), None)
+        if visitor is None:
+            raise ValueError(f"{ip} is not one of the seed's visitors")
+        lines = []
+        for _ in range(count):
+            row, line, _ = self.generator.line_at(visitor, now)
+            with self.paths[row.server].open("a", encoding="utf-8") as log_file:
+                log_file.write(f"{line}\n")
+            lines.append(line)
+        return lines
+
+    def serve_bursts(self, burst_dir: Path, stop: threading.Event) -> None:
+        """Turn each ``<ip>.json`` ({"count", "rate"}) dropped in ``burst_dir`` into that visitor's lines."""
+        while not stop.is_set():
+            for request in sorted(burst_dir.glob("*.json")):
+                try:
+                    order = json.loads(request.read_text())
+                    count, rate = int(order["count"]), float(order["rate"])
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    print(f"burst {request.name} is unreadable: {error}", file=sys.stderr, flush=True)
+                    count, rate = 0, 1.0
+                request.unlink(missing_ok=True)
+                ip = request.stem
+                if count and not any(visitor.ip == ip for visitor in self.generator.public):
+                    print(f"burst for {ip} dropped: not one of the seed's visitors", file=sys.stderr, flush=True)
+                    continue
+                if count:
+                    threading.Thread(target=self._send_burst, args=(ip, count, rate, stop), daemon=True).start()
+            stop.wait(0.1)
+
+    def _send_burst(self, ip: str, count: int, rate: float, stop: threading.Event) -> None:
+        for _ in range(count):
+            if stop.is_set():
+                return
+            self.burst(ip, 1, datetime.now(UTC))
+            stop.wait(1 / rate)
+
     def run(self, stop: threading.Event) -> None:
         """Emit lines with exponential gaps averaging ``rate`` per second until ``stop`` is set."""
         while not stop.is_set():
@@ -73,6 +113,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("-r", "--rows", type=int, default=150_000, help="the seed run's rows (default: 150000)")
     parser.add_argument("--servers", default="edge,homelab", help="the seed run's servers (default: edge,homelab)")
     parser.add_argument("--rate", type=float, default=4, help="average lines per second (default: 4)")
+    parser.add_argument(
+        "--burst-dir",
+        type=Path,
+        help="watch this folder for <ip>.json files ({\"count\": n, \"rate\": r}) and send that visitor's lines",
+    )
     return parser.parse_args(argv)
 
 
@@ -113,6 +158,9 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             source.close()
         print(f"Writing about {args.rate:g} lines a second to {args.log_dir}", flush=True)
+        if args.burst_dir is not None:
+            args.burst_dir.mkdir(parents=True, exist_ok=True)
+            threading.Thread(target=feeder.serve_bursts, args=(args.burst_dir, stop), daemon=True).start()
         feeder.run(stop)
     finally:
         for signum, handler in previous.items():
