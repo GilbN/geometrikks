@@ -156,7 +156,7 @@ import { hasUnseenChanges, pageBuildKey, saveSeenBuild, useSeenBuild } from "./c
 import { useAnalyticsFilters } from "./analytics-filters-context"
 import { useGeoLogFilters } from "./geo-log-filters-context"
 import { CLOSE_TRY_AGAIN_LATER } from "./websocket"
-import { ALERT_PAGE_SIZE } from "./crowdsec-alerts"
+import { nextAlertPageParam, type AlertPageParam, type AlertWindowParams } from "./crowdsec-alerts"
 import { refreshCrowdsecAfterWrite } from "./crowdsec-refresh"
 import { isClientError } from "./crowdsec-errors"
 import type { GeoRecordKey } from "./record-search"
@@ -219,6 +219,7 @@ export const queryKeys = {
       ["crowdsec", "banned-locations", params, refreshKey] as const,
     decisions: (params: Record<string, unknown>) => ["crowdsec", "decisions", params] as const,
     alerts: (params: Record<string, unknown>) => ["crowdsec", "alerts", params] as const,
+    alertsProbe: (params: Record<string, unknown>) => ["crowdsec", "alerts-probe", params] as const,
     alertsPerDay: (days: number) => ["crowdsec", "alerts-per-day", days] as const,
     alertScenarios: (params: Record<string, unknown>) =>
       ["crowdsec", "alert-scenarios", params] as const,
@@ -850,27 +851,49 @@ export function useCrowdsecDecisions(params: {
   })
 }
 
-/** Alert history, one page of ALERT_PAGE_SIZE at a time; fetchNextPage
- *  loads older alerts. Only fetched when machine credentials are set. */
-export function useCrowdsecAlerts(params: {
-  since: string
+export type AlertHistoryParams = AlertWindowParams & {
   kind?: string
   ip?: string
   scenarios?: string[]
-}) {
+  pageSize: number
+}
+
+/** Whether a window ended in the past, so its alerts can no longer change on their own. */
+function pastWindow(params: AlertWindowParams): boolean {
+  return (
+    "toTimestamp" in params && !!params.toTimestamp && Date.parse(params.toTimestamp) <= Date.now()
+  )
+}
+
+/** Alert history, one page at a time; fetchNextPage loads older alerts. A
+ *  day or Today stops at WHOLE_DAY_ROW_CAP rows. Only fetched when machine
+ *  credentials are set. */
+export function useCrowdsecAlerts(params: AlertHistoryParams) {
   const { data: status } = useCrowdsecStatus()
+  const wholeDay = "fromTimestamp" in params
+  const past = pastWindow(params)
+  const onePage = (query: { state: { data?: InfiniteData<AlertPageView, AlertPageParam> } }) =>
+    (query.state.data?.pages.length ?? 0) <= 1
   return useInfiniteQuery({
     queryKey: queryKeys.crowdsec.alerts(params),
     queryFn: ({ pageParam }) =>
-      fetchCrowdsecAlerts({ ...params, limit: ALERT_PAGE_SIZE, before: pageParam }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
+      fetchCrowdsecAlerts({
+        ...params,
+        limit: pageParam.limit ?? params.pageSize,
+        before: pageParam.before,
+      }),
+    initialPageParam: {} as AlertPageParam,
+    getNextPageParam: (_lastPage, pages) => nextAlertPageParam(pages, wholeDay, params.pageSize),
     enabled: status?.writeEnabled === true,
     // A refetch reloads every loaded page in turn, one LAPI request each, so
     // a deep view stops refreshing. Nothing else invalidates this key on new
     // alerts, so the footer says updates pause and offers useTrimCrowdsecAlerts.
-    refetchInterval: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? false : 60_000),
-    refetchOnWindowFocus: (query) => (query.state.data?.pages.length ?? 0) <= 1,
+    // A past day can't change on its own: it refetches only once invalidated.
+    staleTime: past ? Number.POSITIVE_INFINITY : 0,
+    refetchInterval: (query) => (!past && onePage(query) ? 60_000 : false),
+    refetchOnWindowFocus: (query) => !past && onePage(query),
+    refetchOnReconnect: (query) => !past && onePage(query),
+    refetchOnMount: (query) => past || onePage(query),
     placeholderData: keepPreviousData,
     retry: (failureCount, error) => !isClientError(error) && failureCount < 1,
   })
@@ -878,16 +901,11 @@ export function useCrowdsecAlerts(params: {
 
 /** Drops every page but the newest from the alert history and refetches it,
  *  which brings back the 60 s refresh a deep view turns off. */
-export function useTrimCrowdsecAlerts(params: {
-  since: string
-  kind?: string
-  ip?: string
-  scenarios?: string[]
-}) {
+export function useTrimCrowdsecAlerts(params: AlertHistoryParams) {
   const queryClient = useQueryClient()
   return () => {
     const queryKey = queryKeys.crowdsec.alerts(params)
-    queryClient.setQueryData<InfiniteData<AlertPageView, string | undefined>>(
+    queryClient.setQueryData<InfiniteData<AlertPageView, AlertPageParam>>(
       queryKey,
       (data) => data && { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) },
     )
@@ -895,9 +913,30 @@ export function useTrimCrowdsecAlerts(params: {
   }
 }
 
+/** Drops the cached alert history and cut-off probes for a day, whatever
+ *  their other filters, so a deliberate pick loads it from its first page. */
+export function resetAlertWindow(
+  queryClient: QueryClient,
+  window: { fromTimestamp: string; toTimestamp?: string },
+) {
+  const sameWindow = (query: { queryKey: readonly unknown[] }) => {
+    const params = query.queryKey[2] as Partial<AlertHistoryParams> | undefined
+    return (
+      !!params &&
+      "fromTimestamp" in params &&
+      params.fromTimestamp === window.fromTimestamp &&
+      params.toTimestamp === window.toTimestamp
+    )
+  }
+  return Promise.all([
+    queryClient.resetQueries({ queryKey: ["crowdsec", "alerts"], predicate: sameWindow }),
+    queryClient.resetQueries({ queryKey: ["crowdsec", "alerts-probe"], predicate: sameWindow }),
+  ])
+}
+
 /** Scenario counts for the alert history's scenario picker. */
 export function useCrowdsecAlertScenarios(
-  params: { since: string; kind?: string },
+  params: AlertWindowParams & { kind?: string },
   enabled: boolean,
 ) {
   const { data: status } = useCrowdsecStatus()

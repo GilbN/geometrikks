@@ -69,6 +69,29 @@ describe("fetchCrowdsecAlertScenarios", () => {
   })
 })
 
+describe("alert windows on the wire", () => {
+  it("sends a window and leaves since out", async () => {
+    const get = vi.spyOn(api, "get").mockResolvedValue({ data: { alerts: [], nextCursor: null } })
+    await fetchCrowdsecAlerts({
+      fromTimestamp: "2026-11-26T23:00:00.000Z",
+      toTimestamp: "2026-11-27T23:00:00.000Z",
+    })
+    expect(sentParams(get, 0)).toMatchObject({
+      fromTimestamp: "2026-11-26T23:00:00.000Z",
+      toTimestamp: "2026-11-27T23:00:00.000Z",
+    })
+    expect(Object.keys(sentParams(get, 0) as object)).not.toContain("since")
+  })
+
+  it("sends no window keys for a since range", async () => {
+    const get = vi.spyOn(api, "get").mockResolvedValue({ data: [] })
+    await fetchCrowdsecAlertScenarios({ since: "24h" })
+    const keys = Object.keys(sentParams(get, 0) as object)
+    expect(keys).not.toContain("fromTimestamp")
+    expect(keys).not.toContain("toTimestamp")
+  })
+})
+
 describe("deleteServerLocation", () => {
   afterEach(() => {
     client.setConfig({ baseUrl: "" })

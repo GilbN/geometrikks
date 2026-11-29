@@ -14,6 +14,85 @@ export const ALERT_PAGE_SIZE = 50
  *  controls, and a few thousand rows exhaust the browser tab. */
 export const ALERT_MAX_PAGES = 20
 
+/** A day or Today loads its alerts this many at a time, up to WHOLE_DAY_ROW_CAP. */
+export const WHOLE_DAY_PAGE_SIZE = 200
+/** Rows a day or Today shows at most, the same limit as ALERT_PAGE_SIZE × ALERT_MAX_PAGES. */
+export const WHOLE_DAY_ROW_CAP = 1000
+/** Pages a day loads at most. Short pages from alerts just outside the day can't run on for good. */
+export const WHOLE_DAY_MAX_PAGES = 10
+/** The earliest day the calendar and day links accept. */
+export const MIN_ALERT_DAY = "2000-01-01"
+
+export type AlertSinceKey = "24h" | "168h" | "720h"
+export type AlertRange =
+  | { kind: "since"; since: AlertSinceKey }
+  | { kind: "today" }
+  | { kind: "day"; date: string }
+export type AlertWindowParams = { since: string } | { fromTimestamp: string; toTimestamp?: string }
+
+function localMidnight(dayKey: string, addDays = 0): Date {
+  const [year, month, day] = dayKey.split("-").map(Number)
+  return new Date(year, month - 1, day + addDays)
+}
+
+/** What the alert endpoints get for a range. A day runs from its local midnight to the next one. */
+export function alertWindowParams(range: AlertRange, todayKey: string): AlertWindowParams {
+  if (range.kind === "since") return { since: range.since }
+  if (range.kind === "today") return { fromTimestamp: localMidnight(todayKey).toISOString() }
+  return {
+    fromTimestamp: localMidnight(range.date).toISOString(),
+    toTimestamp: localMidnight(range.date, 1).toISOString(),
+  }
+}
+
+/** A `YYYY-MM-DD` that names a real day from MIN_ALERT_DAY to today, else null. */
+export function parseAlertDay(value: unknown, todayKey: string): string | null {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+  const [year, month, day] = value.split("-").map(Number)
+  const date = new Date(year, month - 1, day)
+  const real =
+    date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
+  return real && value >= MIN_ALERT_DAY && value <= todayKey ? value : null
+}
+
+/** The range a `day` param shows: today's date is Today, another date that day. */
+export function rangeFromDay(
+  day: string | null,
+  todayKey: string,
+  fallback: AlertRange,
+): AlertRange {
+  if (day === null) return fallback
+  return day === todayKey ? { kind: "today" } : { kind: "day", date: day }
+}
+
+const DAY_LABEL = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+})
+
+/** A day as the chip names it, such as "Fri 27 Nov" in the browser's own order. */
+export function alertDayLabel(date: string): string {
+  const [year, month, day] = date.split("-").map(Number)
+  return DAY_LABEL.format(new Date(year, month - 1, day, 12))
+}
+
+export type AlertPageParam = { before?: string; limit?: number }
+
+/** The next page of alert history. A day or Today stops at WHOLE_DAY_ROW_CAP rows and asks only for what is left. */
+export function nextAlertPageParam(
+  pages: readonly { alerts: readonly unknown[]; nextCursor: string | null }[],
+  wholeDay: boolean,
+  pageSize: number,
+): Required<AlertPageParam> | undefined {
+  const before = pages.at(-1)?.nextCursor
+  if (!before) return undefined
+  if (!wholeDay) return { before, limit: pageSize }
+  const rows = pages.reduce((sum, page) => sum + page.alerts.length, 0)
+  if (rows >= WHOLE_DAY_ROW_CAP) return undefined
+  return { before, limit: Math.min(pageSize, WHOLE_DAY_ROW_CAP - rows) }
+}
+
 export type AlertKindFilter = "all" | "crowdsec" | "waf" | "bot"
 
 // The kinds an engine produces on its own. Blocklist pulls are left out of

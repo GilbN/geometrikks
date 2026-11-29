@@ -547,6 +547,8 @@ export async function fetchCrowdsecAlertsPerDay(
 export async function fetchCrowdsecAlerts(params?: {
   limit?: number
   since?: string
+  fromTimestamp?: string
+  toTimestamp?: string
   ip?: string
   scenarios?: string[]
   kind?: string
@@ -556,7 +558,9 @@ export async function fetchCrowdsecAlerts(params?: {
   const { data } = await api.get<AlertPageView>("/crowdsec/alerts", {
     params: {
       limit: params?.limit ?? 50,
-      since: params?.since || undefined,
+      ...(params?.since ? { since: params.since } : {}),
+      ...(params?.fromTimestamp ? { fromTimestamp: params.fromTimestamp } : {}),
+      ...(params?.toTimestamp ? { toTimestamp: params.toTimestamp } : {}),
       ip: params?.ip || undefined,
       scenario: params?.scenarios?.length ? params.scenarios : undefined,
       kind: params?.kind || undefined,
@@ -570,11 +574,19 @@ export async function fetchCrowdsecAlerts(params?: {
 /** Scenarios among the newest 500 alerts in the window, most frequent
  *  first; requires writeEnabled. */
 export async function fetchCrowdsecAlertScenarios(params: {
-  since: string
+  since?: string
+  fromTimestamp?: string
+  toTimestamp?: string
   kind?: string
 }): Promise<ScenarioCount[]> {
+  const window = params.fromTimestamp
+    ? {
+        fromTimestamp: params.fromTimestamp,
+        ...(params.toTimestamp ? { toTimestamp: params.toTimestamp } : {}),
+      }
+    : { since: params.since }
   const { data } = await api.get<ScenarioCount[]>("/crowdsec/alerts/scenarios", {
-    params: { since: params.since, kind: params.kind || undefined },
+    params: { ...window, kind: params.kind || undefined },
   })
   return data
 }

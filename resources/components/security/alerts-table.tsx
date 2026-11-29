@@ -37,6 +37,7 @@ import {
   activeAlertFilters,
   alertHistoryFooter,
   alertsEmptyMessage,
+  ALERT_PAGE_SIZE,
   groupConsecutiveAlerts,
   isRunOpen,
   onlyScenario,
@@ -115,7 +116,13 @@ export function AlertsTable() {
   const [scenarioPickerOpened, setScenarioPickerOpened] = useState(false)
   const phone = usePhoneLayout()
   const kindParam = kind === "all" ? undefined : kind
-  const alertParams = { since, kind: kindParam, ip, scenarios: [...scenarios].sort() }
+  const alertParams = {
+    since,
+    kind: kindParam,
+    ip,
+    scenarios: [...scenarios].sort(),
+    pageSize: ALERT_PAGE_SIZE,
+  }
   const {
     data,
     isLoading,
