@@ -27,30 +27,37 @@ describe("refreshCrowdsecAfterWrite", () => {
     queryClient.clear()
   })
 
-  it("doesn't wait for a whole day of alerts or its cut-off check", async () => {
+  it("refreshes a whole day of alerts, its cut-off check and its scenario counts without waiting", async () => {
     const queryClient = new QueryClient()
-    const never = () => new Promise<number>(() => {})
+    const window = { fromTimestamp: "2026-11-26T23:00:00.000Z" }
+    const slowNames = ["alerts", "alerts-probe", "alert-scenarios"]
+    const fetches = new Map<string, number>()
+    // The first fetch answers, so the cache is fresh; any later one never does.
+    const slow = (name: string) => () => {
+      const count = (fetches.get(name) ?? 0) + 1
+      fetches.set(name, count)
+      return count === 1 ? Promise.resolve(count) : new Promise<number>(() => {})
+    }
     const observers = [
       new QueryObserver(queryClient, { queryKey: ["crowdsec", "stats"], queryFn: () => 1 }),
-      new QueryObserver(queryClient, {
-        queryKey: ["crowdsec", "alerts", { fromTimestamp: "2026-11-26T23:00:00.000Z" }],
-        queryFn: never,
-      }),
-      new QueryObserver(queryClient, {
-        queryKey: ["crowdsec", "alerts-probe", { fromTimestamp: "2026-11-26T23:00:00.000Z" }],
-        queryFn: never,
-      }),
-      new QueryObserver(queryClient, {
-        queryKey: ["crowdsec", "alert-scenarios", { fromTimestamp: "2026-11-26T23:00:00.000Z" }],
-        queryFn: never,
-      }),
+      ...slowNames.map(
+        (name) =>
+          new QueryObserver(queryClient, {
+            queryKey: ["crowdsec", name, window],
+            queryFn: slow(name),
+          }),
+      ),
     ]
     const unsubscribers = observers.map((observer) => observer.subscribe(() => {}))
+    await queryClient.refetchQueries({ queryKey: ["crowdsec"] })
+    const before = new Map(fetches)
 
     await refreshCrowdsecAfterWrite(queryClient)
 
-    expect(queryClient.isFetching({ queryKey: ["crowdsec", "alerts"] })).toBe(1)
-    expect(queryClient.isFetching({ queryKey: ["crowdsec", "alerts-probe"] })).toBe(1)
+    for (const name of slowNames) {
+      expect(fetches.get(name)).toBe((before.get(name) ?? 0) + 1)
+      expect(queryClient.isFetching({ queryKey: ["crowdsec", name] })).toBe(1)
+    }
     unsubscribers.forEach((unsubscribe) => unsubscribe())
     queryClient.clear()
   })
