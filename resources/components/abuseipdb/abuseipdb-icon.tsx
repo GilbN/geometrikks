@@ -26,12 +26,14 @@ export function AbuseIpdbIcon(props: SVGProps<SVGSVGElement>) {
           fill="black"
         />
       </mask>
-      <path
-        transform={SHAPE_OFFSET}
-        mask={`url(#${bandMask})`}
-        fillRule="evenodd"
-        d="m48.388 396.53c0.9599-4.2739 1.9198-33.716 10.559-33.241 30.717 0.94974 62.394-30.867 85.432 39.89 71.033 33.241 4.9391 59.953-51.295 57.579-55.567-2.3264-103.01-42.383-44.696-64.227z"
-      />
+      {/* The mask sits on an untransformed group: on the shifted path its rect would miss the shape. */}
+      <g mask={`url(#${bandMask})`}>
+        <path
+          transform={SHAPE_OFFSET}
+          fillRule="evenodd"
+          d="m48.388 396.53c0.9599-4.2739 1.9198-33.716 10.559-33.241 30.717 0.94974 62.394-30.867 85.432 39.89 71.033 33.241 4.9391 59.953-51.295 57.579-55.567-2.3264-103.01-42.383-44.696-64.227z"
+        />
+      </g>
       <g transform={SHAPE_OFFSET}>
         <path
           transform="matrix(1.0215 0 0 .99183 -1.0406 3.2411)"

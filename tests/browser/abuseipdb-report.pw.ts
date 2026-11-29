@@ -1051,6 +1051,34 @@ test.describe("desktop", () => {
     await expect(button).toBeFocused()
   })
 
+  test("the AbuseIPDB icon draws its hat, not just the ring and slash", async ({ page }) => {
+    await setup(page)
+    await page.goto(`/access-logs?inspect=${IP}`)
+    const icon = openSheet(page).getByRole("button", { name: "Report to AbuseIPDB" }).locator("svg")
+    await expect(icon).toBeVisible()
+    // Draws the icon large and counts painted pixels in its middle, where the hat sits.
+    const filled = await icon.evaluate(async (svg) => {
+      const copy = svg.cloneNode(true) as SVGSVGElement
+      copy.setAttribute("width", "200")
+      copy.setAttribute("height", "200")
+      copy.setAttribute("color", "black")
+      copy.setAttribute("xmlns", "http://www.w3.org/2000/svg")
+      const image = new Image()
+      image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(copy.outerHTML)}`
+      await image.decode()
+      const canvas = document.createElement("canvas")
+      canvas.width = 200
+      canvas.height = 200
+      const context = canvas.getContext("2d")!
+      context.drawImage(image, 0, 0)
+      const { data } = context.getImageData(60, 60, 80, 80)
+      let painted = 0
+      for (let index = 3; index < data.length; index += 4) if (data[index] > 128) painted += 1
+      return painted / (80 * 80)
+    })
+    expect(filled).toBeGreaterThan(0.4)
+  })
+
   test("the inspector shows no AbuseIPDB button for a private address", async ({ page }) => {
     await setup(page)
     await page.goto("/access-logs?inspect=10.0.0.5")
