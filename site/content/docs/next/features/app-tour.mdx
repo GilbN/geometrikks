@@ -138,3 +138,22 @@ What changed in each release, and which one this install runs. A dot on the Chan
 ### About
 
 About shows the running version and its uptime, then the runtime, the database, the GeoIP databases with the hosting network list, the DROP lists, and the AbuseIPDB blacklist when it is on. With `APP_UPDATE_CHECK=true`, the default, the app asks GitHub every 12 hours whether a newer release exists. When one does, About shows it next to the running version. Until you open About, a dot sits next to the version number at the foot of the sidebar and on the About entry in Settings. Set `APP_UPDATE_CHECK=false` for an install that should not contact GitHub; the app then never shows a newer release.
+
+## Install as an app
+
+You can install GeoMetrikks as an app. In Chrome and Edge on desktop, a card at the bottom of the sidebar titled "Install GeoMetrikks as an app" offers Install and Not now. Install opens the browser's own install dialog. In Chrome on Android, the phone layout shows a one-time "Install GeoMetrikks" toast with Later and Install, along with a card at the top of the More menu.
+
+In Safari on iPhone running iOS 26 or later, the toast and the More card say Show me, which opens these steps:
+
+1. Tap the page menu button at the left end of the address bar, then Share.
+2. Tap View More at the end of the round buttons.
+3. Tap Add to Home Screen.
+4. Leave Open as Web App on and tap Add at the top right.
+
+If it asks, sign in again.
+
+In Safari 26 or later on a Mac, the sidebar card says Show me how. In Safari's menu bar, choose File › Add to Dock, keep the name and click Add.
+
+Chrome only offers installing over HTTPS or on `localhost`, so a plain `http://` address shows no notice. Firefox, iPad and other iPhone browsers show no notice either. Nothing shows when GeoMetrikks already runs installed, or while the "GeoMetrikks was updated" notice is showing.
+
+Not now in the sidebar, Later on the More card and Don't show again in the iPhone steps hide the notice for good in that browser. To install later, use Install app in the desktop sidebar's user menu, or open the [command palette](./keyboard-shortcuts.mdx#search-and-commands) with `Ctrl+K` on desktop or from a phone and choose "Install GeoMetrikks as an app".
