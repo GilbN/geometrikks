@@ -526,7 +526,7 @@ function IpInspectorFooter({ ip }: { ip: string }) {
       {/* Wraps as one piece, so a report button never ends up alone on a row. */}
       <div className={cn("flex gap-2", malformed && "flex-1")}>
         {malformed && (
-          <FooterLink icon={Bug} label="Debug logs" iconClassName={iconClassName}>
+          <FooterLink icon={Bug} label="Debug logs">
             <Link to="/debug-logs" search={{ ip, malformed: "malformed", inspect }} />
           </FooterLink>
         )}

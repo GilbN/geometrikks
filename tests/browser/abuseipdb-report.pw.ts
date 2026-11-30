@@ -1238,7 +1238,11 @@ test.describe("portrait phone", () => {
   test("the inspector's footer fits both report buttons on the links' row", async ({ page }) => {
     await setup(page)
     await malformedRequests(page, 0)
+    const profile = page.waitForResponse((response) =>
+      response.url().includes("/api/v1/analytics/ip-profile?"),
+    )
     await page.goto(`/access-logs?inspect=${IP}`)
+    await profile
     const footer = inspectorFooter(page)
     await expect(footer.getByRole("button", { name: "Report to AbuseIPDB" })).toBeVisible()
     const linkIcon = footer.getByRole("link", { name: "Access logs" }).locator("svg")
@@ -1260,12 +1264,11 @@ test.describe("portrait phone", () => {
     const footer = inspectorFooter(page)
     await expect(footer.getByRole("link", { name: "Debug logs" })).toBeVisible()
     await expect(footer.getByRole("button", { name: "Report to AbuseIPDB" })).toBeVisible()
-    await expect
-      .poll(() => footerRows(footer))
-      .toEqual([
-        ["Analytics", "Access logs"],
-        ["Debug logs", "Abuse report", "Report to AbuseIPDB"],
-      ])
+    const twoRows = [
+      ["Analytics", "Access logs"],
+      ["Debug logs", "Abuse report", "Report to AbuseIPDB"],
+    ]
+    await expect.poll(() => footerRows(footer)).toEqual(twoRows)
     // Read together, since the sheet may still be sliding in.
     const rightEdges = () =>
       footer.evaluate((element) =>
@@ -1278,6 +1281,7 @@ test.describe("portrait phone", () => {
     await page.setViewportSize({ width: 360, height: 780 })
     await expect(footer.getByRole("link", { name: "Debug logs" }).locator("svg")).toBeVisible()
     await expect(footer.getByRole("link", { name: "Access logs" }).locator("svg")).toBeVisible()
+    await expect.poll(() => footerRows(footer)).toEqual(twoRows)
   })
 
   test("phone width opens the record sheet's menu drawer, and Escape closes only the report", async ({
