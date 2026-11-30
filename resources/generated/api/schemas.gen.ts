@@ -807,14 +807,15 @@ export const AccessLogTimelineSchema = {
   properties: {
     buckets: {
       description:
-        "Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before the oldest kept lines, they start at the first bucket that has lines.",
+        "Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that cutoff, or earlier at the first bucket with lines that retention has not removed yet.",
       items: {
         $ref: "#/components/schemas/TimelineBucket",
       },
       type: "array",
     },
     endDate: {
-      description: "The range's resolved end, inclusive, as ISO 8601.",
+      description:
+        "The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is the time of the count, and lines stamped later still count, as on the list.",
       type: "string",
     },
     granularity: {

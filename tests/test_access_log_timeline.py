@@ -57,11 +57,18 @@ def test_days_start_at_local_midnight_across_a_dst_change() -> None:
     ]
 
 
-def test_a_range_past_retention_starts_at_the_first_lines() -> None:
+def test_a_range_past_retention_starts_at_the_cutoff() -> None:
+    kept_since = NOW - timedelta(days=1)
+    hours = grid(NOW - timedelta(days=2), NOW, kept_since=kept_since)
+    assert hours[0] == kept_since.replace(minute=0)
+    later = grid(NOW - timedelta(days=2), NOW, kept_since=kept_since, first_with_lines=NOW - timedelta(hours=3))
+    assert later[0] == kept_since.replace(minute=0)
+
+
+def test_lines_retention_has_not_dropped_yet_start_the_grid() -> None:
     first = datetime(2026, 11, 29, 3, tzinfo=UTC)
-    hours = grid(NOW - timedelta(days=2), NOW, kept_since=NOW - timedelta(days=1), first_with_lines=first)
+    hours = grid(NOW - timedelta(days=2), NOW, kept_since=NOW - timedelta(hours=5), first_with_lines=first)
     assert hours[0] == first
-    assert grid(NOW - timedelta(days=2), NOW, kept_since=NOW - timedelta(days=1)) == []
 
 
 def test_too_many_buckets_leave_the_gaps_out() -> None:

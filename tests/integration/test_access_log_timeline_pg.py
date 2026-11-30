@@ -157,12 +157,16 @@ async def test_a_window_runs_to_now(client, lines) -> None:
     assert sum(bucket["totalRequests"] for bucket in timeline["buckets"]) == listed["total"]
 
 
-async def test_a_range_past_retention_starts_at_the_first_lines(client, lines) -> None:
+async def test_a_range_past_retention_starts_at_the_cutoff(client, lines) -> None:
     params = {"fromTimestamp": (NOW - timedelta(days=400)).isoformat(), "toTimestamp": NOW.isoformat()}
     timeline = await get(client, "/timeline", params)
     first = datetime.fromisoformat(timeline["buckets"][0]["timestamp"])
-    assert first > NOW - timedelta(days=3)
+    # The default raw retention is 180 days.
+    assert NOW - timedelta(days=182) < first < NOW - timedelta(days=178)
     assert sum(bucket["totalRequests"] for bucket in timeline["buckets"]) == len(LINES)
+    nothing = await get(client, "/timeline", {**params, "statusIn": 418})
+    assert len(nothing["buckets"]) == len(timeline["buckets"])
+    assert all(bucket["totalRequests"] == 0 for bucket in nothing["buckets"])
 
 
 async def test_it_needs_a_start(client) -> None:

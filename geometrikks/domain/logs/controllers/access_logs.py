@@ -27,7 +27,7 @@ from litestar.params import PathParameter, QueryParameter, SkipValidation
 from litestar.status_codes import HTTP_404_NOT_FOUND
 from sqlalchemy import or_
 
-from geometrikks.config.settings import get_settings
+from geometrikks.config.settings import Settings
 from geometrikks.domain.exceptions import DomainValidationError
 from geometrikks.domain.logs.dtos import AccessLogDTO
 from geometrikks.domain.logs.models import AccessLog
@@ -413,6 +413,7 @@ class AccessLogController(Controller):
         search_filter: NamedDependency[SkipValidation[SearchFilter]],
         time_window: NamedDependency[SkipValidation[AccessLogTimeWindow]],
         in_filters: NamedDependency[SkipValidation[list[FilterTypes]]],
+        settings: NamedDependency[SkipValidation[Settings]],
         tz: Annotated[
             str | None,
             QueryParameter(
@@ -430,9 +431,11 @@ class AccessLogController(Controller):
             raise DomainValidationError("Supply fromTimestamp or window.", code="invalid_range")
         zone = validate_timezone(tz) if tz is not None else "UTC"
         now = datetime.now(UTC)
-        start, end = time_window.start, time_window.end or now
+        start, end = ensure_utc(time_window.start), ensure_utc(time_window.end or now)
         if end < start:
             raise DomainValidationError("fromTimestamp must not be after toTimestamp.", code="invalid_range")
+        # The list's aggregate `filters` would bring paging and sorting; a filter added to the service
+        # config's search or sort keys has to be added here too.
         filters: list[FilterTypes] = [*time_window.filters, *in_filters]
         if search_filter.value is not None:
             filters.append(search_filter)
@@ -444,7 +447,7 @@ class AccessLogController(Controller):
             granularity,
             zone,
             now=now,
-            kept_since=now - timedelta(days=get_settings().analytics.raw_retention_days),
+            kept_since=now - timedelta(days=settings.analytics.raw_retention_days),
             first_with_lines=min(counted, default=None),
         )
         return AccessLogTimeline(

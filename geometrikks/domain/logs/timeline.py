@@ -51,14 +51,15 @@ def bucket_grid(
 
     Buckets that start after ``now`` have not happened, so they are left out.
     A range that starts before ``kept_since``, the oldest time retention
-    keeps, starts at the first bucket with lines instead, so expired time is
-    not drawn as quiet hours.
+    keeps, starts there instead, or at the first bucket with lines when
+    retention has not dropped that chunk yet, so expired time is not drawn as
+    quiet hours.
     """
     last = min(ensure_utc(end), ensure_utc(now))
     if ensure_utc(start) < ensure_utc(kept_since):
-        if first_with_lines is None:
-            return []
-        start = first_with_lines
+        start = ensure_utc(kept_since)
+        if first_with_lines is not None:
+            start = min(start, ensure_utc(first_with_lines))
     starts = _hour_starts(start, last) if granularity == "hourly" else _day_starts(start, last, ZoneInfo(tz))
     grid: list[datetime] = []
     for bucket in starts:
