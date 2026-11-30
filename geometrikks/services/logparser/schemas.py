@@ -4,6 +4,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
+# access_logs varchar widths for the fields a log line fills with free text.
+ACCESS_LOG_COLUMN_WIDTHS: dict[str, int] = {
+    "remote_user": 100,
+    "method": 32,
+    "http_version": 10,
+    "host": 255,
+}
+# access_log_debug.parse_error width. A reason can quote the offending value.
+PARSE_ERROR_WIDTH = 255
+
 
 @dataclass
 class ParsedGeoData:
@@ -47,6 +57,14 @@ class ParsedAccessLog:
     autonomous_system_number: int | None = None
     autonomous_system_organization: str | None = None
 
+    def __post_init__(self) -> None:
+        # A value wider than its varchar column fails the insert, and the
+        # insert carries the whole ingestion batch with it.
+        for name, width in ACCESS_LOG_COLUMN_WIDTHS.items():
+            value = getattr(self, name)
+            if value is not None and len(value) > width:
+                setattr(self, name, value[:width])
+
 
 @dataclass
 class ParsedLogRecord:
@@ -68,3 +86,7 @@ class ParsedLogRecord:
     # The line's own timestamp, set whenever the line parsed, even when the
     # client IP gave no geo data or access log.
     timestamp: datetime | None = field(default=None)
+
+    def __post_init__(self) -> None:
+        if self.parse_error is not None and len(self.parse_error) > PARSE_ERROR_WIDTH:
+            self.parse_error = self.parse_error[:PARSE_ERROR_WIDTH]

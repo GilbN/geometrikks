@@ -6,7 +6,9 @@ from typing import Any, cast
 import pytest
 import structlog
 from geoip2.database import Reader
+from sqlalchemy import String
 
+from geometrikks.domain.logs.models import AccessLog, AccessLogDebug
 from geometrikks.services.logparser.constants import ipv4_pattern, ipv6_pattern
 from geometrikks.services.logparser.formats import IMPORT_FORMATS
 from geometrikks.services.logparser.logparser import (
@@ -15,7 +17,12 @@ from geometrikks.services.logparser.logparser import (
     get_ip_type,
     make_cached_city_lookup,
 )
-from geometrikks.services.logparser.schemas import ParsedAccessLog, ParsedGeoData
+from geometrikks.services.logparser.schemas import (
+    ACCESS_LOG_COLUMN_WIDTHS,
+    PARSE_ERROR_WIDTH,
+    ParsedAccessLog,
+    ParsedGeoData,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -835,3 +842,52 @@ class TestImportOnlyFormats:
             assert parser.lock_format_from([make_npm_line("2.125.160.216")]) is False
 
         assert [log["format"] for log in logs if log["event"] == "log_format_import_only"] == ["npm"]
+
+
+class TestColumnWidths:
+    def test_widths_match_the_tables(self):
+        for model in (AccessLog, AccessLogDebug):
+            for name, width in ACCESS_LOG_COLUMN_WIDTHS.items():
+                column = model.__table__.c.get(name)
+                if column is not None:
+                    assert cast(String, column.type).length == width, f"{model.__name__}.{name}"
+        assert cast(String, AccessLogDebug.__table__.c.parse_error.type).length == PARSE_ERROR_WIDTH
+
+    def test_every_other_varchar_column_holds_bounded_values(self):
+        # GeoIP names and settings, never text from the log line.
+        bounded = {"country_code", "country_name", "city", "autonomous_system_organization", "server", "log_format"}
+        clipped = set(ACCESS_LOG_COLUMN_WIDTHS) | {"parse_error"}
+        for model in (AccessLog, AccessLogDebug):
+            for column in model.__table__.c:
+                if isinstance(column.type, String) and column.type.length is not None:
+                    assert column.name in clipped | bounded, f"{model.__name__}.{column.name}"
+
+    def test_parse_line_clips_free_text_to_the_column_width(self, geoip_reader):
+        parser = LogParser(source_label="/dev/null", send_logs=True)
+        lookup = make_cached_city_lookup(geoip_reader)
+        line = (
+            make_log_line("2.125.160.216")
+            .replace(" - - [", f" - {'u' * 150} [")
+            .replace('"GET ', f'"{"G" * 300} ')
+            .replace(" example.com ", f" {'h' * 300} ")
+        )
+
+        record = parser.parse_line(line, lookup)
+
+        assert record is not None and record.access_log is not None
+        assert record.access_log.remote_user == "u" * 100
+        assert record.access_log.method == "G" * 32
+        assert record.access_log.host is not None and len(record.access_log.host) == 255
+        assert record.access_log.url == "/index.php"
+        assert record.is_malformed is True
+        assert record.parse_error is not None and len(record.parse_error) == PARSE_ERROR_WIDTH
+
+    def test_parse_line_clips_a_json_protocol(self, geoip_reader):
+        parser = LogParser(source_label="/dev/null", send_logs=True, log_format="geometrikks-json")
+        lookup = make_cached_city_lookup(geoip_reader)
+        line = make_gjson_line("2.125.160.216").replace('"protocol":"HTTP/2.0"', f'"protocol":"{"P" * 20}"')
+
+        record = parser.parse_line(line, lookup)
+
+        assert record is not None and record.access_log is not None
+        assert record.access_log.http_version == "P" * 10
