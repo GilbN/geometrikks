@@ -60,6 +60,7 @@ let nativeFailed = false
 let toastSeenAtInit = false
 let toastClaimed = false
 let stepsAfterMore = false
+let stepsReturnFocus: HTMLElement | null = null
 let detach: (() => void) | null = null
 
 function setState(nextState: InstallNoticeState): void {
@@ -229,8 +230,20 @@ export function dismissInstallNotice(): void {
   if (!state.dismissed) setState({ ...state, dismissed: true })
 }
 
-export function openInstallSteps(kind: "ios" | "mac"): void {
+/** `returnFocus` gets the focus back when the steps close, for an opener that has gone by then. */
+export function openInstallSteps(
+  kind: "ios" | "mac",
+  returnFocus: HTMLElement | null = null,
+): void {
+  stepsReturnFocus = returnFocus
   if (state.steps !== kind) setState({ ...state, steps: kind })
+}
+
+/** The element to focus as the steps close, taken once. */
+export function takeStepsReturnFocus(): HTMLElement | null {
+  const element = stepsReturnFocus
+  stepsReturnFocus = null
+  return element
 }
 
 export function closeInstallSteps(): void {
@@ -292,4 +305,5 @@ export function resetInstallNoticeForTests(): void {
   toastSeenAtInit = false
   toastClaimed = false
   stepsAfterMore = false
+  stepsReturnFocus = null
 }

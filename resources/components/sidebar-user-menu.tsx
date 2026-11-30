@@ -198,6 +198,7 @@ export function SidebarUserMenu() {
               if (installStepsAfterClose.current) {
                 installStepsAfterClose.current = false
                 event.preventDefault()
+                menuTrigger.current?.focus({ preventScroll: true })
                 openInstallSteps("mac")
                 return
               }

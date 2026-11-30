@@ -25,6 +25,7 @@ import {
   noticeEligible,
   openInstallSteps,
   phoneNoticePath,
+  takeStepsReturnFocus,
   toastShouldClose,
   useInstallNotice,
 } from "@/lib/install-notice"
@@ -77,8 +78,11 @@ function IosInstallSteps() {
   return (
     <ol className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px]">
       <Step n={1}>
-        Tap <KeyChip icon={<TextAlignStart />} /> at the left end of the address bar, then{" "}
-        <KeyChip icon={<Share />}>Share</KeyChip>
+        Tap{" "}
+        <KeyChip icon={<TextAlignStart />}>
+          <span className="sr-only">the page menu</span>
+        </KeyChip>{" "}
+        at the left end of the address bar, then <KeyChip icon={<Share />}>Share</KeyChip>
       </Step>
       <Step n={2}>
         Tap <KeyChip icon={<ChevronDown />}>View More</KeyChip> at the end of the round buttons
@@ -101,6 +105,13 @@ function IosInstallSteps() {
       </Step>
     </ol>
   )
+}
+
+function returnStepsFocus(event: Event) {
+  const element = takeStepsReturnFocus()
+  if (!element?.isConnected) return
+  event.preventDefault()
+  element.focus({ preventScroll: true })
 }
 
 function IosInstallSheet({ open }: { open: boolean }) {
@@ -144,7 +155,11 @@ function IosInstallSheet({ open }: { open: boolean }) {
       }}
       onClosed={drawer.onClosed}
     >
-      <DrawerContent aria-describedby={undefined} className={drawer.contentClassName}>
+      <DrawerContent
+        aria-describedby={undefined}
+        className={drawer.contentClassName}
+        onCloseAutoFocus={returnStepsFocus}
+      >
         {heading}
         <IosInstallSteps />
         {buttons}
@@ -165,7 +180,11 @@ export function InstallStepsHost() {
           if (!next) closeInstallSteps()
         }}
       >
-        <DialogContent aria-describedby={undefined} className="max-w-sm">
+        <DialogContent
+          aria-describedby={undefined}
+          className="max-w-sm"
+          onCloseAutoFocus={returnStepsFocus}
+        >
           <DialogTitle className="sr-only">Add GeoMetrikks to the Dock</DialogTitle>
           <MacInstallSteps />
         </DialogContent>
@@ -252,7 +271,7 @@ function InstallToast() {
           <Smartphone aria-hidden="true" className="size-[18px]" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="font-medium whitespace-nowrap">Install GeoMetrikks</p>
+          <p className="font-medium">Install GeoMetrikks</p>
           <p className="text-muted-foreground">
             {ios ? "Add it to your home screen." : "Opens full screen."}
           </p>

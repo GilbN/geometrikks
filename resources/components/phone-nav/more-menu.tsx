@@ -240,6 +240,7 @@ export function MoreMenu({ compact, trigger }: { compact: boolean; trigger: Reac
     if (open) {
       openedOn.current = pathname
       leaving.current = false
+      takeStepsAfterMore()
       if (compact) setInsets(readSafeAreaInsets())
     }
     setMoreOpen(open)
@@ -257,7 +258,10 @@ export function MoreMenu({ compact, trigger }: { compact: boolean; trigger: Reac
   // More's close animation, or the late Back would close it again.
   function openInstallStepsAfterClose(): boolean {
     if (!takeStepsAfterMore()) return false
-    afterOverlayEntry(router.history, "more", () => openInstallSteps("ios"), { requireLeave: true })
+    const opener = moreTriggerRef.current
+    afterOverlayEntry(router.history, "more", () => openInstallSteps("ios", opener), {
+      requireLeave: true,
+    })
     return true
   }
 
