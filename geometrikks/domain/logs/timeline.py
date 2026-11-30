@@ -66,6 +66,10 @@ def bucket_grid(
         if len(grid) == MAX_FILLED_BUCKETS:
             return []
         grid.append(bucket)
+    # A range that ends on a bucket start, as an Analytics zoom does, would draw that bucket for one
+    # instant. Lines stamped at that instant still get it from fill_buckets.
+    if len(grid) > 1 and grid[-1] == ensure_utc(end):
+        grid.pop()
     return grid
 
 

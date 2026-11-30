@@ -32,8 +32,13 @@ def test_a_week_and_an_hour_stays_hourly() -> None:
 
 
 def test_hours_run_from_the_one_holding_the_start_through_the_end() -> None:
-    hours = grid(datetime(2026, 11, 30, 8, 30, tzinfo=UTC), datetime(2026, 11, 30, 11, 0, tzinfo=UTC))
+    hours = grid(datetime(2026, 11, 30, 8, 30, tzinfo=UTC), datetime(2026, 11, 30, 11, 0, 1, tzinfo=UTC))
     assert [at.hour for at in hours] == [8, 9, 10, 11]
+
+
+def test_a_range_that_ends_on_the_hour_leaves_that_hour_out() -> None:
+    hours = grid(datetime(2026, 11, 30, 8, 0, tzinfo=UTC), datetime(2026, 11, 30, 11, 0, tzinfo=UTC))
+    assert [at.hour for at in hours] == [8, 9, 10]
 
 
 def test_hours_that_have_not_begun_are_left_out() -> None:
