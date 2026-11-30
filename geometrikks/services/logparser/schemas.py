@@ -4,6 +4,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from geometrikks.server.logging import get_logger
+
+logger = get_logger(__name__)
+
 # access_logs varchar widths for the fields a log line fills with free text.
 ACCESS_LOG_COLUMN_WIDTHS: dict[str, int] = {
     "remote_user": 100,
@@ -13,6 +17,10 @@ ACCESS_LOG_COLUMN_WIDTHS: dict[str, int] = {
 }
 # access_log_debug.parse_error width. A reason can quote the offending value.
 PARSE_ERROR_WIDTH = 255
+
+# Fields already reported at warning level. Scanners send these by the
+# thousand, so every later clip of a field logs at debug.
+_clipped_fields_warned: set[str] = set()
 
 
 @dataclass
@@ -64,6 +72,12 @@ class ParsedAccessLog:
             value = getattr(self, name)
             if value is not None and len(value) > width:
                 setattr(self, name, value[:width])
+                log = logger.debug if name in _clipped_fields_warned else logger.warning
+                _clipped_fields_warned.add(name)
+                log(
+                    "log_field_clipped",
+                    field=name, length=len(value), width=width, ip_address=self.ip_address,
+                )
 
 
 @dataclass

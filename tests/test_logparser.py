@@ -1,5 +1,5 @@
 import re
-from datetime import UTC
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -9,6 +9,7 @@ from geoip2.database import Reader
 from sqlalchemy import String
 
 from geometrikks.domain.logs.models import AccessLog, AccessLogDebug
+from geometrikks.services.logparser import schemas
 from geometrikks.services.logparser.constants import ipv4_pattern, ipv6_pattern
 from geometrikks.services.logparser.formats import IMPORT_FORMATS
 from geometrikks.services.logparser.logparser import (
@@ -844,6 +845,15 @@ class TestImportOnlyFormats:
         assert [log["format"] for log in logs if log["event"] == "log_format_import_only"] == ["npm"]
 
 
+def _access_log_with_host(host: str | None, method: str = "GET") -> ParsedAccessLog:
+    return ParsedAccessLog(
+        timestamp=datetime(2026, 11, 30, tzinfo=UTC), ip_address="2.125.160.216", remote_user=None,
+        method=method, url="/", http_version=None, status_code=200, bytes_sent=0, referrer=None,
+        user_agent=None, request_time=None, upstream_response_time=None, host=host,
+        country_code=None, country_name=None, city=None,
+    )
+
+
 class TestColumnWidths:
     def test_widths_match_the_tables(self):
         for model in (AccessLog, AccessLogDebug):
@@ -881,6 +891,26 @@ class TestColumnWidths:
         assert record.access_log.url == "/index.php"
         assert record.is_malformed is True
         assert record.parse_error is not None and len(record.parse_error) == PARSE_ERROR_WIDTH
+
+    def test_first_clip_of_a_field_warns_and_later_ones_log_at_debug(self, monkeypatch):
+        monkeypatch.setattr(schemas, "_clipped_fields_warned", set())
+
+        with structlog.testing.capture_logs() as logs:
+            _access_log_with_host("h" * 255)
+            _access_log_with_host(None)
+            _access_log_with_host("h" * 300)
+            _access_log_with_host("h" * 400)
+            _access_log_with_host("example.com", method="G" * 40)
+
+        clipped = [
+            (log["log_level"], log["field"], log["length"], log["width"], log["ip_address"])
+            for log in logs if log["event"] == "log_field_clipped"
+        ]
+        assert clipped == [
+            ("warning", "host", 300, 255, "2.125.160.216"),
+            ("debug", "host", 400, 255, "2.125.160.216"),
+            ("warning", "method", 40, 32, "2.125.160.216"),
+        ]
 
     def test_parse_line_clips_a_json_protocol(self, geoip_reader):
         parser = LogParser(source_label="/dev/null", send_logs=True, log_format="geometrikks-json")
