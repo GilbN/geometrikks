@@ -4,6 +4,7 @@ import {
   ExternalLink,
   Keyboard,
   LogOut,
+  MonitorDown,
   Palette,
   ScrollText,
   Sparkles,
@@ -39,6 +40,12 @@ import { Avatar, AvatarBadge, AvatarFallback } from "@/components/ui/avatar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useTheme } from "@/components/theme-provider"
 import { DOCS_URL } from "@/lib/docs-links"
+import {
+  install,
+  installEntryShown,
+  openInstallSteps,
+  useInstallNotice,
+} from "@/lib/install-notice"
 import { logOut } from "@/lib/log-out"
 import { useChangelogUnseen, useMe, useRuntimeSettings, useUnseenRelease } from "@/lib/queries"
 import { parseTheme, THEME_CATALOG } from "@/lib/theme"
@@ -94,6 +101,8 @@ export function SidebarUserMenu() {
   const [tooltipHeld, setTooltipHeld] = useState(false)
   // The cheat sheet opens once the menu has closed, so focus lands in the dialog.
   const cheatSheetAfterClose = useRef(false)
+  const installStepsAfterClose = useRef(false)
+  const installNotice = useInstallNotice()
   const menuTrigger = useRef<HTMLButtonElement>(null)
   const [singleKeys] = useSingleKeyShortcuts()
 
@@ -186,6 +195,12 @@ export function SidebarUserMenu() {
             sideOffset={8}
             className="w-auto max-w-72 min-w-58"
             onCloseAutoFocus={(event) => {
+              if (installStepsAfterClose.current) {
+                installStepsAfterClose.current = false
+                event.preventDefault()
+                openInstallSteps("mac")
+                return
+              }
               if (!cheatSheetAfterClose.current) return
               cheatSheetAfterClose.current = false
               event.preventDefault()
@@ -250,6 +265,18 @@ export function SidebarUserMenu() {
                   Documentation
                 </a>
               </DropdownMenuItem>
+              {installEntryShown(installNotice) && (
+                <DropdownMenuItem
+                  className="text-[13px]"
+                  onSelect={() => {
+                    if (installNotice.path === "mac-safari") installStepsAfterClose.current = true
+                    else void install()
+                  }}
+                >
+                  <MonitorDown className="text-muted-foreground" />
+                  Install app
+                </DropdownMenuItem>
+              )}
             </DropdownMenuGroup>
             {session && (
               <>
