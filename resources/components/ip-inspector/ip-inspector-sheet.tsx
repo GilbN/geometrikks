@@ -509,7 +509,12 @@ function IpInspectorFooter({ ip }: { ip: string }) {
   const abuseIpdb = reporting && isPublicIp(ip)
   // Below these widths Analytics, Access logs and the report buttons only
   // share a row without the link icons (a 375px phone with both buttons).
-  const iconClassName = abuseIpdb ? "@max-[22rem]/footer:hidden" : "@max-[19rem]/footer:hidden"
+  // Debug logs sends the buttons to a second row, where every icon fits.
+  const iconClassName = malformed
+    ? undefined
+    : abuseIpdb
+      ? "@max-[22.25rem]/footer:hidden"
+      : "@max-[19.5rem]/footer:hidden"
   return (
     <footer className="@container/footer flex flex-wrap gap-2">
       <FooterLink icon={BarChart3} label="Analytics" iconClassName={iconClassName}>
