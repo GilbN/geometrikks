@@ -281,6 +281,20 @@ const reportButton = (drawer: Locator) =>
   drawer.getByRole("button", { name: /^Report to AbuseIPDB…/ })
 const openDrawer = (page: Page) => page.locator('[data-slot="drawer-content"][data-state="open"]')
 const openSheet = (page: Page) => page.locator('[data-slot="sheet-content"][data-state="open"]')
+const inspectorFooter = (page: Page) =>
+  page.locator("footer").filter({ has: page.getByRole("button", { name: "Abuse report" }) })
+
+/** The footer's link and button names, grouped by the row they sit on. */
+async function footerRows(footer: Locator) {
+  const controls = await footer.locator("a, button").all()
+  const rows = new Map<number, string[]>()
+  for (const control of controls) {
+    const top = Math.round((await control.boundingBox())!.y)
+    const name = (await control.getAttribute("aria-label")) ?? (await control.innerText()).trim()
+    rows.set(top, [...(rows.get(top) ?? []), name])
+  }
+  return [...rows.entries()].sort(([a], [b]) => a - b).map(([, names]) => names)
+}
 const SCORE_LABEL = "AbuseIPDB 87% · 1,204 reports"
 /** The tiles under "On AbuseIPDB now", after the evidence tiles. */
 const checkResult = (dialog: Locator) =>
@@ -1204,6 +1218,46 @@ test.describe("portrait phone", () => {
     await page.getByText(SCORE_LABEL).tap()
     await expect(page.locator('[data-slot="popover-content"]')).toContainText(
       "87% confidence from 311 reporters",
+    )
+  })
+
+  test("the inspector's footer fits both report buttons on the links' row", async ({ page }) => {
+    await setup(page)
+    await page.goto(`/access-logs?inspect=${IP}`)
+    const footer = inspectorFooter(page)
+    await expect(footer.getByRole("button", { name: "Report to AbuseIPDB" })).toBeVisible()
+    const linkIcon = footer.getByRole("link", { name: "Access logs" }).locator("svg")
+    const oneRow = [["Analytics", "Access logs", "Abuse report", "Report to AbuseIPDB"]]
+    await expect(linkIcon).toBeVisible()
+    expect(await footerRows(footer)).toEqual(oneRow)
+    // An Android-sized phone fits the row by dropping the link icons.
+    await page.setViewportSize({ width: 360, height: 780 })
+    await expect(linkIcon).toBeHidden()
+    expect(await footerRows(footer)).toEqual(oneRow)
+  })
+
+  test("Debug logs takes the report buttons with it onto the footer's second row", async ({
+    page,
+  }) => {
+    await setup(page)
+    await page.route("**/api/v1/analytics/ip-profile?*", async (route) => {
+      const response = await route.fetch()
+      return route.fulfill({ response, json: { ...(await response.json()), malformedRequests: 3 } })
+    })
+    await page.goto(`/access-logs?inspect=${IP}`)
+    const footer = inspectorFooter(page)
+    await expect(footer.getByRole("link", { name: "Debug logs" })).toBeVisible()
+    await expect(footer.getByRole("button", { name: "Report to AbuseIPDB" })).toBeVisible()
+    expect(await footerRows(footer)).toEqual([
+      ["Analytics", "Access logs"],
+      ["Debug logs", "Abuse report", "Report to AbuseIPDB"],
+    ])
+    const right = async (control: Locator) => {
+      const box = (await control.boundingBox())!
+      return Math.round(box.x + box.width)
+    }
+    expect(await right(footer.getByRole("button", { name: "Report to AbuseIPDB" }))).toBe(
+      await right(footer.getByRole("link", { name: "Access logs" })),
     )
   })
 
