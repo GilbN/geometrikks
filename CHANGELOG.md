@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Security page's Alerts tab adds a Today range and a single-day picker, opened from a calendar button after Today on desktop or the Day row in the Alerts Filters drawer on a phone. Today and picked local days load up to 1,000 alerts on their own, and a picked day stays in the page URL. In the summary, each "Alerts, last 7 days" column opens that day on the Alerts tab, and each Top scenarios row opens Decisions on "All origins" searched for that scenario, which works without machine credentials. See [CrowdSec](https://geometrikks.dev/docs/features/crowdsec#alert-history).
 - `GET /api/v1/crowdsec/alerts` and `GET /api/v1/crowdsec/alerts/scenarios` accept ISO 8601 `fromTimestamp` and `toTimestamp` bounds to filter alerts by first event in `[fromTimestamp, toTimestamp)`. A timestamp without a timezone counts as UTC. Combining either bound with `since`, or sending `toTimestamp` without an earlier `fromTimestamp`, returns 400.
 
+### Fixed
+
+- A request path or user agent longer than about 2,700 bytes no longer makes "Full refresh of all CAGGs" fail on every run, or leaves gaps in Top URLs and Top user agents for the hours around it. The next refresh after updating fills those gaps.
+
 ## [0.27.0] - 2026-11-29
 
 ### Added
