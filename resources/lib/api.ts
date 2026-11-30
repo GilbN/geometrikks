@@ -3,7 +3,7 @@
  */
 
 import axios from "axios"
-import type { GeoLogEntry, ReportItemInput } from "@/generated/api/types.gen"
+import type { AccessLogTimeline, GeoLogEntry, ReportItemInput } from "@/generated/api/types.gen"
 import {
   apiV1GeoEventsFacetsGetGeoLogFacets,
   apiV1GeoEventsLogsGetGeoLogs,
@@ -1354,6 +1354,8 @@ export interface AccessLogsPage {
   total: number
   limit: number
   offset: number
+  /** The window and filters this page was fetched with, added on the client for the timeline. */
+  sent?: AccessLogFilterParams
 }
 
 /** Columns the history table can sort by (must match the backend allowlist). */
@@ -1380,11 +1382,16 @@ const SORT_FIELD_TO_COLUMN: Record<AccessLogSortField, string> = {
   url: "url",
 }
 
-export interface AccessLogsParams {
-  fromTimestamp: string
-  toTimestamp: string
+export interface AccessLogsParams extends AccessLogFilterParams {
   currentPage?: number
   pageSize?: number
+  sortField?: AccessLogSortField
+  sortOrder?: SortOrder
+}
+
+export interface AccessLogFilterParams {
+  fromTimestamp: string
+  toTimestamp: string
   /** Free-text search across url / referrer / user-agent. */
   searchString?: string
   /** Exact IP match(es). */
@@ -1412,8 +1419,6 @@ export interface AccessLogsParams {
   /** Exact ISO-3166 alpha-2 country code match(es). */
   countryCodeIn?: string[]
   statusIn?: number[]
-  sortField?: AccessLogSortField
-  sortOrder?: SortOrder
   excludeMutedIps?: boolean
 }
 
@@ -1423,31 +1428,55 @@ export async function fetchAccessLogLine(id: number, at: string): Promise<Access
   return data
 }
 
+/** The list's filters as query params, shared with the timeline so both count the same lines. */
+function accessLogFilterQuery(params: AccessLogFilterParams) {
+  return {
+    fromTimestamp: params.fromTimestamp,
+    toTimestamp: params.toTimestamp,
+    searchString: params.searchString || undefined,
+    ipAddressIn: params.ipAddressIn?.length ? params.ipAddressIn : undefined,
+    ipAddressNotIn: params.ipAddressNotIn?.length ? params.ipAddressNotIn : undefined,
+    methodIn: params.methodIn?.length ? params.methodIn : undefined,
+    hostIn: params.hostIn?.length ? params.hostIn : undefined,
+    hostNotIn: params.hostNotIn?.length ? params.hostNotIn : undefined,
+    serverIn: params.serverIn?.length ? params.serverIn : undefined,
+    serverNotIn: params.serverNotIn?.length ? params.serverNotIn : undefined,
+    logFormatIn: params.logFormatIn?.length ? params.logFormatIn : undefined,
+    asnIn: params.asnIn?.length ? params.asnIn : undefined,
+    asnNotIn: params.asnNotIn?.length ? params.asnNotIn : undefined,
+    cityIn: params.cityIn?.length ? params.cityIn : undefined,
+    countryCodeIn: params.countryCodeIn?.length ? params.countryCodeIn : undefined,
+    statusIn: params.statusIn?.length ? params.statusIn : undefined,
+    excludeMutedIps: params.excludeMutedIps || undefined,
+  }
+}
+
 export async function fetchAccessLogs(params: AccessLogsParams): Promise<AccessLogsPage> {
   const { data } = await api.get<AccessLogsPage>("/access-logs/", {
     params: {
-      fromTimestamp: params.fromTimestamp,
-      toTimestamp: params.toTimestamp,
+      ...accessLogFilterQuery(params),
       currentPage: params.currentPage ?? 1,
       pageSize: params.pageSize ?? 50,
-      searchString: params.searchString || undefined,
-      ipAddressIn: params.ipAddressIn?.length ? params.ipAddressIn : undefined,
-      ipAddressNotIn: params.ipAddressNotIn?.length ? params.ipAddressNotIn : undefined,
-      methodIn: params.methodIn?.length ? params.methodIn : undefined,
-      hostIn: params.hostIn?.length ? params.hostIn : undefined,
-      hostNotIn: params.hostNotIn?.length ? params.hostNotIn : undefined,
-      serverIn: params.serverIn?.length ? params.serverIn : undefined,
-      serverNotIn: params.serverNotIn?.length ? params.serverNotIn : undefined,
-      logFormatIn: params.logFormatIn?.length ? params.logFormatIn : undefined,
-      asnIn: params.asnIn?.length ? params.asnIn : undefined,
-      asnNotIn: params.asnNotIn?.length ? params.asnNotIn : undefined,
-      cityIn: params.cityIn?.length ? params.cityIn : undefined,
-      countryCodeIn: params.countryCodeIn?.length ? params.countryCodeIn : undefined,
-      statusIn: params.statusIn?.length ? params.statusIn : undefined,
       orderBy: params.sortField ? SORT_FIELD_TO_COLUMN[params.sortField] : undefined,
       sortOrder: params.sortField ? (params.sortOrder ?? "desc") : undefined,
-      excludeMutedIps: params.excludeMutedIps || undefined,
     },
+  })
+  const {
+    currentPage: _page,
+    pageSize: _size,
+    sortField: _sort,
+    sortOrder: _order,
+    ...sent
+  } = params
+  return { ...data, sent }
+}
+
+/** Lines per hour or day under the list's filters; the buckets add up to the list's total. */
+export async function fetchAccessLogTimeline(
+  params: AccessLogFilterParams,
+): Promise<AccessLogTimeline> {
+  const { data } = await api.get<AccessLogTimeline>("/access-logs/timeline", {
+    params: { ...accessLogFilterQuery(params), tz: BROWSER_TZ },
   })
   return data
 }
@@ -1498,6 +1527,7 @@ export async function fetchFilterValueMatches(
 // ============================================================================
 
 export type { RawLineField, RawLineFields } from "@/generated/api/types.gen"
+export type { AccessLogTimeline, TimelineBucket } from "@/generated/api/types.gen"
 
 export interface AccessLogDebugEntry {
   id: number

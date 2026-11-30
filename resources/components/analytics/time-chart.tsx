@@ -20,7 +20,7 @@ import { BROWSER_TZ, formatTs } from "@/lib/datetime"
 import { cn } from "@/lib/utils"
 import { useChartZoom, useCursorBucket, useCursorDrag, type ChartCursor } from "./chart-cursor"
 import { isIsolated } from "./status-series"
-import { dragSelection, hourlyTicks } from "./traffic-series"
+import { dragSelection, hourlyTicks, type DragSelection } from "./traffic-series"
 import { useReadsRawRows } from "./use-traffic-buckets"
 
 type Row = { timestamp: string }
@@ -55,7 +55,7 @@ export function isolatedDot(values: ReadonlyArray<number | null | undefined>, co
   }
 }
 
-type Geometry = { plotX: number; plotWidth: number; centers: number[] }
+export type Geometry = { plotX: number; plotWidth: number; centers: number[] }
 
 const HOUR_MS = 3_600_000
 /** Movement before a press becomes a drag. */
@@ -242,14 +242,49 @@ const STEP_KEYS: Record<string, (index: number, last: number) => number> = {
   End: (_, last) => last,
 }
 
-/** Whether this series' daily buckets are the rollup's UTC days rather than local days. */
-function useUtcDays(granularity: string | undefined, range: TimeRange): boolean {
-  const readsRaw = useReadsRawRows()
+/**
+ * Whether this series' daily buckets are the rollup's UTC days rather than local days.
+ * `readsRaw` overrides the Analytics filters, for a series that always reads raw rows.
+ */
+function useUtcDays(
+  granularity: string | undefined,
+  range: TimeRange,
+  readsRaw?: boolean,
+): boolean {
+  const analyticsRaw = useReadsRawRows()
   return (
     granularity === "daily" &&
-    !readsRaw &&
+    !(readsRaw ?? analyticsRaw) &&
     (BROWSER_TZ === "UTC" || range.endMs - range.startMs > 30 * 24 * HOUR_MS)
   )
+}
+
+/**
+ * A drag's selection in words: "Nov 23, 12:00 AM to Nov 23, 10:00 AM" and "10 hours".
+ * Days read inclusive by their axis labels ("Nov 23 to Nov 25", "3 days"), counting the
+ * quiet days that have no row. Hours, and days the page's range cuts into, read as
+ * times: the start of the selection to its exclusive end.
+ */
+export function selectionText(
+  selection: DragSelection,
+  times: readonly number[],
+  granularity: string | undefined,
+): { when: string; length: string } {
+  const span = selection.endMs - selection.startMs
+  const inHours = granularity === "hourly" || selection.clipped
+  const count = inHours
+    ? Number((span / HOUR_MS).toFixed(1))
+    : Math.round((times[selection.last] - times[selection.first]) / (24 * HOUR_MS)) + 1
+  const size = inHours ? (count === 1 ? "hour" : "hours") : count === 1 ? "day" : "days"
+  const format = inHours ? "hourly" : granularity
+  const end = inHours ? selection.endMs : times[selection.last]
+  return {
+    when:
+      !inHours && selection.first === selection.last
+        ? formatTs(selection.startMs, format)
+        : `${formatTs(selection.startMs, format)} to ${formatTs(end, format)}`,
+    length: `${count} ${size}`,
+  }
 }
 
 /** "Nov 23, 12:00 AM to Nov 23, 10:00 AM · 10 hours" over the chart being dragged. */
@@ -261,6 +296,7 @@ function DragLabel({
   cursor,
   geometry,
   frameWidth,
+  readsRaw,
 }: {
   id: string
   rows: readonly Row[]
@@ -269,13 +305,14 @@ function DragLabel({
   cursor: ChartCursor
   geometry: React.RefObject<Geometry | null>
   frameWidth: number
+  readsRaw?: boolean
 }) {
   const zoom = useChartZoom()
   const drag = useCursorDrag(cursor)
   const label = useRef<HTMLSpanElement>(null)
   const times = useMemo(() => rows.map((row) => Date.parse(row.timestamp)), [rows])
   const shape = geometry.current
-  const utcDays = useUtcDays(granularity, range)
+  const utcDays = useUtcDays(granularity, range, readsRaw)
   const selection =
     drag && drag.source === id
       ? dragSelection(times, drag.from, drag.to, granularity, range, utcDays)
@@ -293,17 +330,7 @@ function DragLabel({
   })
   if (!selection || !Number.isFinite(center)) return null
 
-  const span = selection.endMs - selection.startMs
-  // Days read inclusive by their axis labels ("Nov 23 to Nov 25 · 3 days"), counting the
-  // quiet days that have no row. Hours, and days the page's range cuts into, read as
-  // times: the start of the selection to its exclusive end.
-  const inHours = granularity === "hourly" || selection.clipped
-  const count = inHours
-    ? Number((span / HOUR_MS).toFixed(1))
-    : Math.round((times[selection.last] - times[selection.first]) / (24 * HOUR_MS)) + 1
-  const size = inHours ? (count === 1 ? "hour" : "hours") : count === 1 ? "day" : "days"
-  const format = inHours ? "hourly" : granularity
-  const end = inHours ? selection.endMs : times[selection.last]
+  const { when, length } = selectionText(selection, times, granularity)
   const fits = zoom?.fits(selection.startMs, selection.endMs) ?? true
   return (
     <span
@@ -311,11 +338,9 @@ function DragLabel({
       aria-hidden
       className="pointer-events-none absolute top-1.5 z-10 -translate-x-1/2 rounded-[7px] bg-popover px-[9px] py-[3px] text-center text-xs font-medium whitespace-nowrap text-popover-foreground tabular-nums shadow-lg ring-1 ring-border"
     >
-      {!inHours && selection.first === selection.last
-        ? formatTs(selection.startMs, format)
-        : `${formatTs(selection.startMs, format)} to ${formatTs(end, format)}`}{" "}
+      {when}{" "}
       <span className="font-normal text-muted-foreground">
-        · {count} {size}
+        · {length}
         {!fits && <span className="block">Detailed data for this range has expired</span>}
       </span>
     </span>
@@ -336,6 +361,14 @@ export function TimeChart({
   yAxis,
   stackOffset,
   className,
+  minZoomHours = MIN_ZOOM_HOURS,
+  zoomOnClick = false,
+  dragLabel = true,
+  readsRaw,
+  grid = true,
+  margin,
+  axisHeight,
+  geometryRef,
   children,
 }: {
   /** Names the chart a drag starts on, which shows the drag's label. */
@@ -356,10 +389,25 @@ export function TimeChart({
   yAxis: React.ComponentProps<typeof YAxis> & { width: number }
   stackOffset?: "expand"
   className?: string
+  /** A drag shorter than this is a click or a slip, not a zoom. */
+  minZoomHours?: number
+  /** A click on a bucket zooms to that bucket. */
+  zoomOnClick?: boolean
+  /** The floating label over a running drag; off when the header shows the span. */
+  dragLabel?: boolean
+  /** The series always reads raw rows, so its daily buckets are local days. */
+  readsRaw?: boolean
+  grid?: boolean
+  /** The plot's margin, and the time axis' height, when Recharts' defaults are too roomy. */
+  margin?: { top?: number; right?: number; bottom?: number; left?: number }
+  axisHeight?: number
+  /** Receives the plot's bucket centres, for controls drawn over the chart. */
+  geometryRef?: React.RefObject<Geometry | null>
   children: React.ReactNode
 }) {
   const [frameRef, width] = useElementWidth<HTMLDivElement>()
-  const geometry = useRef<Geometry | null>(null)
+  const ownGeometry = useRef<Geometry | null>(null)
+  const geometry = geometryRef ?? ownGeometry
   const touch = useRef<Touch | null>(null)
   // Written straight to the node: state here would redraw the whole chart on every key press.
   const spoken = useRef<HTMLSpanElement>(null)
@@ -373,7 +421,7 @@ export function TimeChart({
     latestRows.current = rows
   })
   const zoom = useChartZoom()
-  const utcDays = useUtcDays(granularity, range)
+  const utcDays = useUtcDays(granularity, range, readsRaw)
   /** The bucket a mouse drag started on, the pointer it captured, and where it went down. */
   const dragStart = useRef<{ bucket: number; pointerId: number; x: number } | null>(null)
 
@@ -416,18 +464,26 @@ export function TimeChart({
     if (cursor.get().drag?.source === id) cursor.setDrag(null)
   }
 
+  const insideFrame = (clientY: number) => {
+    const box = frameRef.current?.getBoundingClientRect()
+    return box != null && clientY >= box.top && clientY <= box.bottom
+  }
+
   const finishDrag = (clientX: number, clientY: number) => {
     const drag = cursor.get().drag
+    const started = dragStart.current
     cancelDrag()
     const times = rows.map((row) => Date.parse(row.timestamp))
     const selection =
       drag?.source === id
         ? dragSelection(times, drag.from, drag.to, granularity, range, utcDays)
-        : null
+        : zoomOnClick && started && insideFrame(clientY) && bucketAt(clientX) === started.bucket
+          ? dragSelection(times, started.bucket, started.bucket, granularity, range, utcDays)
+          : null
     if (
       selection &&
       zoom &&
-      selection.endMs - selection.startMs >= MIN_ZOOM_HOURS * HOUR_MS &&
+      selection.endMs - selection.startMs >= minZoomHours * HOUR_MS &&
       zoom.fits(selection.startMs, selection.endMs)
     ) {
       // The same hour can sit in the zoomed range, where the pointer no longer is.
@@ -640,13 +696,19 @@ export function TimeChart({
         config={config}
         className={cn("pointer-events-none w-full", className)}
       >
-        <ComposedChart data={rows as Row[]} stackOffset={stackOffset} accessibilityLayer={false}>
-          <CartesianGrid vertical={false} />
+        <ComposedChart
+          data={rows as Row[]}
+          stackOffset={stackOffset}
+          margin={margin}
+          accessibilityLayer={false}
+        >
+          {grid && <CartesianGrid vertical={false} />}
           <XAxis
             dataKey="timestamp"
             // Line-only charts would otherwise run edge to edge; a band puts every
             // chart's hours in the middle of their slots, so the three line up.
             scale="band"
+            height={axisHeight}
             tickLine={false}
             axisLine={false}
             ticks={ticks?.ticks}
@@ -660,15 +722,18 @@ export function TimeChart({
           <CursorLayer rows={rows} cursor={cursor} marks={marks} geometry={geometry} />
         </ComposedChart>
       </ChartContainer>
-      <DragLabel
-        id={id}
-        range={range}
-        frameWidth={width}
-        rows={rows}
-        granularity={granularity}
-        cursor={cursor}
-        geometry={geometry}
-      />
+      {dragLabel && (
+        <DragLabel
+          readsRaw={readsRaw}
+          id={id}
+          range={range}
+          frameWidth={width}
+          rows={rows}
+          granularity={granularity}
+          cursor={cursor}
+          geometry={geometry}
+        />
+      )}
       <p id={summaryId} className="sr-only">
         {summary}
       </p>

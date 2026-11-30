@@ -190,7 +190,8 @@ async function inViewActionsButton(page: Page) {
   const buttons = page.locator("table").getByRole("button", { name: /^Actions for / })
   for (const button of await buttons.all()) {
     const box = await button.boundingBox()
-    if (!box || box.y < 0 || box.y + box.height > height - 160) continue
+    // Clear of the sticky bars at the top too: focus there scrolls the row out from under them.
+    if (!box || box.y < 160 || box.y + box.height > height - 160) continue
     const onTop = await button.evaluate((element) => {
       const rect = element.getBoundingClientRect()
       return element.contains(

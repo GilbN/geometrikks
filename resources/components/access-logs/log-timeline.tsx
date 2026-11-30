@@ -1,0 +1,703 @@
+/**
+ * The timeline above the Access Logs rows: requests per hour (or per day on
+ * ranges over a week) by status class, under the page's filters and over the
+ * window the rows were fetched with, so its total is the pager's. With a
+ * mouse a drag or a click zooms, through the zoom stack the Analytics charts
+ * use. On a phone a drag marks a span, two handles adjust it, and Show these
+ * zooms to it.
+ */
+import { useMemo, useRef, useState } from "react"
+import { Bar } from "recharts"
+import { ChevronDown, ChevronUp, Search, ZoomOut } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import type { ChartConfig } from "@/components/ui/chart"
+import {
+  ChartCursorProvider,
+  useChartCursor,
+  useChartZoom,
+  useCursorBucket,
+  useCursorDrag,
+  type ChartCursor,
+  type ChartZoom,
+} from "@/components/analytics/chart-cursor"
+import { spokenReadout, useCursorRow, useDraggedRows } from "@/components/analytics/chart-readout"
+import { barSpacer, statusChartConfig } from "@/components/analytics/chart-utils"
+import { otherChartConfig, STATUS_KEYS } from "@/components/analytics/status-series"
+import { selectionText, TimeChart, type Geometry } from "@/components/analytics/time-chart"
+import { chartRangeText, dragSelection } from "@/components/analytics/traffic-series"
+import { ZoomOutButton } from "@/components/analytics/zoom-out-button"
+import {
+  formatNumber,
+  parseTimeRange,
+  type AccessLogFilterParams,
+  type AccessLogTimeline,
+} from "@/lib/api"
+import { useCardCharts } from "@/lib/card-charts"
+import { useChartZoomStack } from "@/lib/chart-zoom"
+import { scaleSeries } from "@/lib/chart-scale"
+import { formatTs } from "@/lib/datetime"
+import { useAccessLogTimeline, useRuntimeSettings } from "@/lib/queries"
+import { usePhoneLayout } from "@/hooks/use-phone-map"
+import { cn } from "@/lib/utils"
+
+const ID = "log-timeline"
+const HOUR_MS = 3_600_000
+const DAY_MS = 24 * HOUR_MS
+const DEFAULT_RAW_RETENTION_DAYS = 180
+const COUNT_CONFIG = { ...statusChartConfig, ...otherChartConfig } satisfies ChartConfig
+const COUNT_KEYS = [...STATUS_KEYS, "statusOther"] as const
+type CountKey = (typeof COUNT_KEYS)[number]
+const SHORT_LABELS: Record<CountKey, string> = {
+  status2xx: "2xx",
+  status3xx: "3xx",
+  status4xx: "4xx",
+  status5xx: "5xx",
+  statusOther: "Other",
+}
+
+type Row = {
+  timestamp: string
+  totalRequests: number
+  status2xx: number
+  status3xx: number
+  status4xx: number
+  status5xx: number
+  statusOther: number
+}
+
+function toRows(data: AccessLogTimeline): Row[] {
+  return data.buckets.map((bucket) => ({
+    ...bucket,
+    statusOther: Math.max(
+      0,
+      bucket.totalRequests -
+        bucket.status2xx -
+        bucket.status3xx -
+        bucket.status4xx -
+        bucket.status5xx,
+    ),
+  }))
+}
+
+function sum(rows: readonly Row[]): Omit<Row, "timestamp"> {
+  const totals = {
+    totalRequests: 0,
+    status2xx: 0,
+    status3xx: 0,
+    status4xx: 0,
+    status5xx: 0,
+    statusOther: 0,
+  }
+  for (const row of rows) {
+    for (const key of Object.keys(totals) as (keyof typeof totals)[]) totals[key] += row[key]
+  }
+  return totals
+}
+
+/** A zoom's end: just before the next bucket, since the rows count their end. */
+function zoomEnd(endMs: number, rangeEndMs: number): number {
+  return endMs >= rangeEndMs ? rangeEndMs : endMs - 1
+}
+
+const SHORT_HOUR = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+})
+const SHORT_DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" })
+
+export function LogTimeline({
+  sent,
+  version,
+  onRangeChange,
+}: {
+  /** The window and filters the rows were fetched with. */
+  sent: AccessLogFilterParams | undefined
+  /** When the rows were fetched. Each new fetch of the rows fetches the timeline again. */
+  version: number
+  /** Runs before a zoom or Zoom out sets the range, with its bounds. */
+  onRangeChange: (startMs: number, endMs: number) => void
+}) {
+  const phone = usePhoneLayout()
+  const [shown, setShown] = useCardCharts("access-logs")
+  const query = useAccessLogTimeline(sent, version, { enabled: shown })
+  const { zoomTo, zoomOut, back, depth } = useChartZoomStack()
+  const retentionDays =
+    useRuntimeSettings().data?.analytics?.rawRetentionDays ?? DEFAULT_RAW_RETENTION_DAYS
+  const rangeEndMs = query.data ? Date.parse(query.data.endDate) : Number.NaN
+  const zoom = useMemo<ChartZoom>(
+    () => ({
+      // Rows go back as far as raw retention keeps them.
+      fits: (startMs, endMs) =>
+        endMs >
+        Math.max(startMs, Math.floor(Date.now() / HOUR_MS) * HOUR_MS - retentionDays * DAY_MS),
+      to: (startMs, endMs) => {
+        const end = zoomEnd(endMs, rangeEndMs)
+        onRangeChange(startMs, end)
+        zoomTo(startMs, end)
+      },
+    }),
+    [retentionDays, rangeEndMs, onRangeChange, zoomTo],
+  )
+  const zoomOutTo = () => {
+    if (!back) return
+    const { startDate, endDate } = parseTimeRange(back.range, Date.now(), back.customRange)
+    onRangeChange(Date.parse(startDate), Date.parse(endDate))
+    zoomOut()
+  }
+
+  if (!shown) {
+    return phone ? (
+      <div data-slot="log-timeline" className="border-b border-border/50 px-4 py-2.5">
+        <div className="flex items-center gap-2">
+          <Title granularity={query.data?.granularity} />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="-my-2.5 ml-auto -mr-2"
+            aria-label="Show the timeline"
+            aria-expanded={false}
+            onClick={() => setShown(true)}
+          >
+            <ChevronDown />
+          </Button>
+        </div>
+      </div>
+    ) : null
+  }
+
+  return (
+    <ChartCursorProvider zoom={zoom}>
+      <TimelineBody
+        data={query.data}
+        loading={query.isLoading}
+        error={query.isError}
+        stale={query.isPlaceholderData}
+        retry={() => void query.refetch()}
+        phone={phone}
+        back={back}
+        depth={depth}
+        zoomOut={zoomOutTo}
+        fold={() => setShown(false)}
+      />
+    </ChartCursorProvider>
+  )
+}
+
+function Title({ granularity }: { granularity: string | undefined }) {
+  return (
+    <h3 className="shrink-0 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+      {granularity === "daily" ? "Requests per day" : "Requests per hour"}
+    </h3>
+  )
+}
+
+function TimelineBody({
+  data,
+  loading,
+  error,
+  stale,
+  retry,
+  phone,
+  back,
+  depth,
+  zoomOut,
+  fold,
+}: {
+  data: AccessLogTimeline | undefined
+  loading: boolean
+  error: boolean
+  stale: boolean
+  retry: () => void
+  phone: boolean
+  back: ReturnType<typeof useChartZoomStack>["back"]
+  depth: number
+  zoomOut: () => void
+  fold: () => void
+}) {
+  const cursor = useChartCursor()
+  const drag = useCursorDrag(cursor)
+  // A poll that lands mid-drag would move the bars under the pointer, so they wait.
+  const [held, setHeld] = useState(data)
+  if (!drag && held !== data) setHeld(data)
+  const shown = drag ? held : data
+  const rows = useMemo(() => (shown ? toRows(shown) : []), [shown])
+  const granularity = shown?.granularity
+  const range = useMemo(
+    () =>
+      shown
+        ? { startMs: Date.parse(shown.startDate), endMs: Date.parse(shown.endDate) }
+        : { startMs: 0, endMs: 0 },
+    [shown],
+  )
+  const totals = useMemo(() => sum(rows), [rows])
+  const keys = useMemo(
+    () =>
+      COUNT_KEYS.filter((key) =>
+        key === "statusOther"
+          ? totals.statusOther > 0
+          : totals[key] > 0 || totals.totalRequests === 0,
+      ),
+    [totals],
+  )
+  const scaled = useMemo(
+    () =>
+      scaleSeries(rows, [...COUNT_KEYS], "clip", {
+        integer: true,
+        clipValues: rows.map((row) => row.totalRequests),
+      }),
+    [rows],
+  )
+  const byTime = useMemo(() => new Map(rows.map((row) => [Date.parse(row.timestamp), row])), [rows])
+  const geometry = useRef<Geometry | null>(null)
+  const [span, setSpan] = useState<{ from: number; to: number } | null>(null)
+
+  const header = (
+    <Header
+      cursor={cursor}
+      rows={rows}
+      totals={totals}
+      keys={keys}
+      granularity={granularity}
+      range={range}
+      phone={phone}
+      back={back}
+      depth={depth}
+      zoomOut={zoomOut}
+      fold={fold}
+      span={span}
+      clearSpan={() => {
+        setSpan(null)
+        cursor.setDrag(null)
+      }}
+    />
+  )
+
+  return (
+    <div
+      data-slot="log-timeline"
+      className={cn(
+        "@container shrink-0 border-b border-border/50 px-4",
+        phone ? "pt-2.5 pb-2.5" : "pt-2.5 pb-1.5",
+      )}
+    >
+      {header}
+      {error && !data ? (
+        <div className="flex h-[70px] items-center gap-3 text-[13px] text-muted-foreground">
+          Could not load the timeline.
+          <Button type="button" variant="outline" size="xs" onClick={retry}>
+            Retry
+          </Button>
+        </div>
+      ) : loading || !shown ? (
+        <Skeleton className="mt-2 h-[70px] w-full" />
+      ) : (
+        <div className={cn("relative mt-2 transition-opacity", stale && "opacity-60")}>
+          <TimeChart
+            id={ID}
+            label={granularity === "daily" ? "Requests per day" : "Requests per hour"}
+            summary={`Requests by status class, ${chartRangeText(rows, shown.granularity)}.`}
+            describe={(bucket) => {
+              const row = byTime.get(bucket)
+              const stamp = formatTs(bucket, shown.granularity)
+              return row
+                ? spokenReadout(
+                    stamp,
+                    readoutItems(row, keys),
+                    `${formatNumber(row.totalRequests)} requests`,
+                  )
+                : stamp
+            }}
+            config={COUNT_CONFIG}
+            rows={scaled.rows}
+            granularity={shown.granularity}
+            range={range}
+            cursor={cursor}
+            marks={{ kind: "bar", top: (row) => (row as Row).totalRequests }}
+            // The tallest bar, or the clip line over a spike, reaches the top of the strip.
+            yAxis={{
+              width: 0,
+              hide: true,
+              domain: [0, scaled.clipMax ?? Math.max(1, ...rows.map((row) => row.totalRequests))],
+              allowDataOverflow: scaled.clipMax != null,
+              niceTicks: "none",
+            }}
+            minZoomHours={0}
+            zoomOnClick
+            dragLabel={false}
+            readsRaw
+            grid={false}
+            margin={{ top: 2, right: 0, bottom: 0, left: 0 }}
+            axisHeight={16}
+            geometryRef={geometry}
+            className="h-[70px]"
+          >
+            {keys.map((key, index) => (
+              <Bar
+                key={key}
+                dataKey={key}
+                stackId="s"
+                fill={`var(--color-${key})`}
+                isAnimationActive={false}
+                {...barSpacer(rows.length)}
+                radius={index === keys.length - 1 ? [2, 2, 0, 0] : undefined}
+              />
+            ))}
+          </TimeChart>
+          {phone && (
+            <SpanPicker
+              cursor={cursor}
+              rows={rows}
+              geometry={geometry}
+              span={span}
+              setSpan={setSpan}
+            />
+          )}
+        </div>
+      )}
+      {phone && span && shown && (
+        <SpanLine
+          rows={rows}
+          span={span}
+          granularity={shown.granularity}
+          range={range}
+          onShow={() => {
+            setSpan(null)
+            cursor.setDrag(null)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function readoutItems(source: Omit<Row, "timestamp">, keys: readonly CountKey[]) {
+  return keys.map((key) => ({
+    key,
+    label: SHORT_LABELS[key],
+    color: COUNT_CONFIG[key].color,
+    value: formatNumber(source[key]),
+  }))
+}
+
+function Header({
+  cursor,
+  rows,
+  totals,
+  keys,
+  granularity,
+  range,
+  phone,
+  back,
+  depth,
+  zoomOut,
+  fold,
+  span,
+  clearSpan,
+}: {
+  cursor: ChartCursor
+  rows: readonly Row[]
+  totals: Omit<Row, "timestamp">
+  keys: readonly CountKey[]
+  granularity: string | undefined
+  range: { startMs: number; endMs: number }
+  phone: boolean
+  back: ReturnType<typeof useChartZoomStack>["back"]
+  depth: number
+  zoomOut: () => void
+  fold: () => void
+  span: { from: number; to: number } | null
+  clearSpan: () => void
+}) {
+  const hovered = useCursorRow(cursor, rows)
+  const bucket = useCursorBucket(cursor)
+  const drag = useCursorDrag(cursor)
+  const dragged = useDraggedRows(cursor, rows)
+  const times = useMemo(() => rows.map((row) => Date.parse(row.timestamp)), [rows])
+  const selection =
+    drag && drag.source === ID ? dragSelection(times, drag.from, drag.to, granularity, range) : null
+
+  if (phone) {
+    return (
+      <div className="flex min-h-5 items-center gap-2 text-[12.5px] text-muted-foreground">
+        <Title granularity={granularity} />
+        {span ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="-my-2.5 ml-auto text-foreground"
+            onClick={clearSpan}
+          >
+            Clear
+          </Button>
+        ) : back ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="-my-2.5 ml-auto text-foreground"
+            onClick={() => {
+              cursor.set(null)
+              zoomOut()
+            }}
+          >
+            <ZoomOut />
+            Zoom out
+          </Button>
+        ) : (
+          <span className="ml-auto truncate">Drag across to pick a span</span>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="-my-2.5 -mr-2"
+          aria-label="Hide the timeline"
+          aria-expanded
+          onClick={fold}
+        >
+          <ChevronUp />
+        </Button>
+      </div>
+    )
+  }
+
+  const source = dragged ? sum(dragged) : (hovered ?? totals)
+  const items = readoutItems(source, keys)
+  const span_ = selection ? selectionText(selection, times, granularity) : null
+  return (
+    // A narrow strip drops the class counts while a time shows at the right, so the line never wraps.
+    <div
+      data-reading={span_ != null || (bucket != null && hovered != null) || undefined}
+      className="group/head flex min-h-6 items-center gap-4 overflow-hidden text-[12.5px] whitespace-nowrap text-muted-foreground tabular-nums"
+    >
+      <Title granularity={granularity} />
+      <span>
+        <b className="font-semibold text-foreground">{formatNumber(source.totalRequests)}</b>{" "}
+        requests
+      </span>
+      {items.map((item) => (
+        <span
+          key={item.key}
+          className="inline-flex items-center gap-1.5 @max-[46rem]:group-data-[reading]/head:hidden"
+        >
+          <i
+            aria-hidden
+            className="size-2 shrink-0 rounded-full"
+            style={{ background: item.color }}
+          />
+          <span className="@max-[46rem]:hidden">{item.label}</span>
+          <b className="font-semibold text-foreground">{item.value}</b>
+        </span>
+      ))}
+      <span className="flex-1" />
+      {span_ ? (
+        <span className="text-xs font-medium text-foreground">
+          {span_.when} <span className="font-normal text-muted-foreground">· {span_.length}</span>
+        </span>
+      ) : bucket != null && hovered ? (
+        <span className="text-xs font-medium text-foreground">
+          {formatTs(hovered.timestamp, granularity)}
+        </span>
+      ) : back ? null : (
+        <span className="text-xs @max-[60rem]:hidden">
+          Drag to zoom, click a bar for that {granularity === "daily" ? "day" : "hour"}
+        </span>
+      )}
+      {back && !span_ && (
+        <ZoomOutButton
+          back={back}
+          onClick={() => {
+            cursor.set(null)
+            zoomOut()
+            if (depth === 1) {
+              Array.from(document.querySelectorAll<HTMLElement>('button[aria-label^="Time range"]'))
+                .find((button) => button.offsetParent !== null)
+                ?.focus()
+            }
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function nearestIndex(centers: readonly number[], x: number): number {
+  let best = 0
+  for (let index = 1; index < centers.length; index++) {
+    if (Math.abs(centers[index] - x) < Math.abs(centers[best] - x)) best = index
+  }
+  return best
+}
+
+/** Movement that decides between marking a span and scrolling the page. */
+const SLOP_PX = 8
+
+/**
+ * Touch layer over the phone chart. A sideways drag marks a span and the two
+ * handles move its ends. The span lives in the shared cursor as a drag, so
+ * the chart draws it and auto refresh holds until it is shown or cleared.
+ */
+function SpanPicker({
+  cursor,
+  rows,
+  geometry,
+  span,
+  setSpan,
+}: {
+  cursor: ChartCursor
+  rows: readonly Row[]
+  geometry: React.RefObject<Geometry | null>
+  span: { from: number; to: number } | null
+  setSpan: (span: { from: number; to: number } | null) => void
+}) {
+  const layer = useRef<HTMLDivElement>(null)
+  const gesture = useRef<{
+    id: number
+    x: number
+    y: number
+    anchor: number | null
+    moving: "new" | "from" | "to" | null
+  } | null>(null)
+  const bucketAt = (clientX: number): number | null => {
+    const shape = geometry.current
+    const box = layer.current?.getBoundingClientRect()
+    if (!shape || !box || shape.centers.length !== rows.length || rows.length === 0) return null
+    return Date.parse(rows[nearestIndex(shape.centers, clientX - box.left)].timestamp)
+  }
+  const mark = (from: number, to: number) => {
+    const next = { from: Math.min(from, to), to: Math.max(from, to) }
+    setSpan(next)
+    cursor.setDrag({ source: ID, ...next })
+  }
+
+  const shape = geometry.current
+  const times = rows.map((row) => Date.parse(row.timestamp))
+  const first = span ? times.indexOf(span.from) : -1
+  const last = span ? times.indexOf(span.to) : -1
+  const step = shape && rows.length ? shape.plotWidth / rows.length : 0
+  const edges =
+    shape && first >= 0 && last >= 0 && shape.centers.length === rows.length
+      ? { from: shape.centers[first] - step / 2, to: shape.centers[last] + step / 2 }
+      : null
+
+  return (
+    <div
+      ref={layer}
+      className="absolute inset-0 touch-pan-y"
+      onPointerDown={(event) => {
+        const handle = (event.target as HTMLElement).closest<HTMLElement>("[data-handle]")
+        gesture.current = {
+          id: event.pointerId,
+          x: event.clientX,
+          y: event.clientY,
+          anchor: bucketAt(event.clientX),
+          moving: handle ? (handle.dataset.handle as "from" | "to") : null,
+        }
+        if (handle) event.currentTarget.setPointerCapture(event.pointerId)
+      }}
+      onPointerMove={(event) => {
+        const held = gesture.current
+        if (!held || held.id !== event.pointerId) return
+        if (!held.moving) {
+          const dx = Math.abs(event.clientX - held.x)
+          const dy = Math.abs(event.clientY - held.y)
+          if (dy > SLOP_PX && dy >= dx) {
+            gesture.current = null
+            return
+          }
+          if (dx <= SLOP_PX || held.anchor == null) return
+          held.moving = "new"
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }
+        const at = bucketAt(event.clientX)
+        if (at == null) return
+        if (held.moving === "new" && held.anchor != null) mark(held.anchor, at)
+        else if (span && held.moving === "from") mark(at, span.to)
+        else if (span && held.moving === "to") mark(span.from, at)
+      }}
+      onPointerUp={() => {
+        gesture.current = null
+      }}
+      onPointerCancel={() => {
+        gesture.current = null
+      }}
+    >
+      {edges &&
+        (["from", "to"] as const).map((end) => (
+          <span
+            key={end}
+            data-handle={end}
+            aria-hidden
+            className="absolute top-[28px] grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-primary text-primary-foreground shadow-[0_0_0_3px_var(--card),0_2px_8px_#0008]"
+            style={{ left: edges[end] }}
+          >
+            <svg viewBox="0 0 12 12" className="size-3" aria-hidden>
+              <path
+                d="M4.5 3 1.5 6l3 3M7.5 3l3 3-3 3"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+              />
+            </svg>
+          </span>
+        ))}
+    </div>
+  )
+}
+
+function SpanLine({
+  rows,
+  span,
+  granularity,
+  range,
+  onShow,
+}: {
+  rows: readonly Row[]
+  span: { from: number; to: number }
+  granularity: string
+  range: { startMs: number; endMs: number }
+  onShow: () => void
+}) {
+  const cursor = useChartCursor()
+  const times = rows.map((row) => Date.parse(row.timestamp))
+  const selection = dragSelection(times, span.from, span.to, granularity, range)
+  const zoom = useChartZoom()
+  if (!selection) return null
+  const picked = rows.slice(selection.first, selection.last + 1)
+  const requests = sum(picked).totalRequests
+  const { length } = selectionText(selection, times, granularity)
+  const format = granularity === "daily" && !selection.clipped ? SHORT_DAY : SHORT_HOUR
+  const end = format === SHORT_DAY ? times[selection.last] : selection.endMs
+  const when =
+    format === SHORT_DAY && selection.first === selection.last
+      ? format.format(selection.startMs)
+      : `${format.format(selection.startMs)} to ${format.format(end)}`
+  const fits = zoom?.fits(selection.startMs, selection.endMs) ?? false
+  return (
+    <div className="mt-2.5 flex items-center gap-2.5">
+      <div className="min-w-0">
+        <div className="truncate text-[13px] font-semibold tabular-nums">{when}</div>
+        <div className="truncate text-xs text-muted-foreground tabular-nums">
+          {formatNumber(requests)} {requests === 1 ? "request" : "requests"} in {length}
+        </div>
+      </div>
+      <Button
+        type="button"
+        className="ml-auto h-10 rounded-[10px] px-3.5 dark:border-transparent dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/80"
+        disabled={!fits}
+        onClick={() => {
+          cursor.set(null)
+          onShow()
+          zoom?.to(selection.startMs, selection.endMs)
+        }}
+      >
+        <Search />
+        Show these
+      </Button>
+    </div>
+  )
+}

@@ -37,7 +37,9 @@ import { PaginationFooter } from "@/components/ui/pagination-footer"
 import { pageToClamp } from "@/lib/use-muted-page"
 import { queryKeys, useAccessLogLine, useAccessLogs, useCrowdsecLiveUpdates } from "@/lib/queries"
 import { useRecordLink } from "@/hooks/use-record-link"
-import { lineRecord, parseLineRecord } from "@/lib/record-search"
+import { lineRecord, NO_RECORD, parseLineRecord } from "@/lib/record-search"
+import { useNavigate } from "@tanstack/react-router"
+import { LogTimeline } from "@/components/access-logs/log-timeline"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel } from "@/components/ip-actions/ip-label"
 import { accessLogFilterTargets, type IpRowValues } from "@/lib/ip-filter-targets"
@@ -444,7 +446,7 @@ export function AccessLogsTable({
   const [timeFormat] = useTimeFormat()
   const combinedColumns = useMemo(() => combinedAccessLogColumns(shownColumns), [shownColumns])
 
-  const { data, isLoading, isError, isPlaceholderData } = useAccessLogs({
+  const { data, isLoading, isError, isPlaceholderData, dataUpdatedAt } = useAccessLogs({
     currentPage: page,
     pageSize,
     searchString: filters.search || undefined,
@@ -476,6 +478,25 @@ export function AccessLogsTable({
   }, [data, isPlaceholderData, page, pageCount, onPageChange])
 
   const state = dataState(isLoading, isError, rows.length)
+
+  // A zoom shows the new range from its first page, and closes a record only when it falls outside.
+  const navigate = useNavigate()
+  const recordAt = recordKey ? Date.parse(recordKey.at) : null
+  const onTimelineRange = useCallback(
+    (startMs: number, endMs: number) => {
+      const outside = recordAt != null && (recordAt < startMs || recordAt > endMs)
+      void navigate({
+        to: ".",
+        search: (prev: Record<string, unknown>) => ({
+          ...prev,
+          page: undefined,
+          ...(outside ? NO_RECORD : {}),
+        }),
+        replace: true,
+      })
+    },
+    [navigate, recordAt],
+  )
 
   function toggleSort(field: AccessLogSortField) {
     if (sortField === field) {
@@ -588,6 +609,13 @@ export function AccessLogsTable({
           state={state}
           error="Failed to load access logs."
           empty="No access logs match these filters."
+          beforeBody={
+            <LogTimeline
+              sent={isPlaceholderData ? undefined : data?.sent}
+              version={dataUpdatedAt}
+              onRangeChange={onTimelineRange}
+            />
+          }
           footer={
             <PaginationFooter
               page={page}
