@@ -281,6 +281,34 @@ const reportButton = (drawer: Locator) =>
   drawer.getByRole("button", { name: /^Report to AbuseIPDB…/ })
 const openDrawer = (page: Page) => page.locator('[data-slot="drawer-content"][data-state="open"]')
 const openSheet = (page: Page) => page.locator('[data-slot="sheet-content"][data-state="open"]')
+const inspectorFooter = (page: Page) =>
+  page.locator("footer").filter({ has: page.getByRole("button", { name: "Abuse report" }) })
+
+/** The footer's link and button names, grouped by the row they sit on. It
+ *  reads every box in one pass, so a sheet still sliding in can't split a row. */
+function footerRows(footer: Locator) {
+  return footer.evaluate((element) => {
+    const rows = new Map<number, string[]>()
+    for (const control of element.querySelectorAll<HTMLElement>("a, button")) {
+      const top = Math.round(control.getBoundingClientRect().top)
+      const name = control.getAttribute("aria-label") ?? control.innerText.trim()
+      rows.set(top, [...(rows.get(top) ?? []), name])
+    }
+    return [...rows.entries()].sort(([a], [b]) => a - b).map(([, names]) => names)
+  })
+}
+
+/** Serves the inspected IP's profile with this many malformed requests, so
+ *  the database can't decide whether Debug logs shows. */
+async function malformedRequests(page: Page, count: number) {
+  await page.route("**/api/v1/analytics/ip-profile?*", async (route) => {
+    const response = await route.fetch()
+    return route.fulfill({
+      response,
+      json: { ...(await response.json()), malformedRequests: count },
+    })
+  })
+}
 const SCORE_LABEL = "AbuseIPDB 87% · 1,204 reports"
 /** The tiles under "On AbuseIPDB now", after the evidence tiles. */
 const checkResult = (dialog: Locator) =>
@@ -1205,6 +1233,55 @@ test.describe("portrait phone", () => {
     await expect(page.locator('[data-slot="popover-content"]')).toContainText(
       "87% confidence from 311 reporters",
     )
+  })
+
+  test("the inspector's footer fits both report buttons on the links' row", async ({ page }) => {
+    await setup(page)
+    await malformedRequests(page, 0)
+    const profile = page.waitForResponse((response) =>
+      response.url().includes("/api/v1/analytics/ip-profile?"),
+    )
+    await page.goto(`/access-logs?inspect=${IP}`)
+    await profile
+    const footer = inspectorFooter(page)
+    await expect(footer.getByRole("button", { name: "Report to AbuseIPDB" })).toBeVisible()
+    const linkIcon = footer.getByRole("link", { name: "Access logs" }).locator("svg")
+    const oneRow = [["Analytics", "Access logs", "Abuse report", "Report to AbuseIPDB"]]
+    await expect(linkIcon).toBeVisible()
+    await expect.poll(() => footerRows(footer)).toEqual(oneRow)
+    // An Android-sized phone fits the row by dropping the link icons.
+    await page.setViewportSize({ width: 360, height: 780 })
+    await expect(linkIcon).toBeHidden()
+    await expect.poll(() => footerRows(footer)).toEqual(oneRow)
+  })
+
+  test("Debug logs takes the report buttons with it onto the footer's second row", async ({
+    page,
+  }) => {
+    await setup(page)
+    await malformedRequests(page, 3)
+    await page.goto(`/access-logs?inspect=${IP}`)
+    const footer = inspectorFooter(page)
+    await expect(footer.getByRole("link", { name: "Debug logs" })).toBeVisible()
+    await expect(footer.getByRole("button", { name: "Report to AbuseIPDB" })).toBeVisible()
+    const twoRows = [
+      ["Analytics", "Access logs"],
+      ["Debug logs", "Abuse report", "Report to AbuseIPDB"],
+    ]
+    await expect.poll(() => footerRows(footer)).toEqual(twoRows)
+    // Read together, since the sheet may still be sliding in.
+    const rightEdges = () =>
+      footer.evaluate((element) =>
+        ['[aria-label="Report to AbuseIPDB"]', 'a[title="Access logs"]'].map((selector) =>
+          Math.round(element.querySelector(selector)!.getBoundingClientRect().right),
+        ),
+      )
+    await expect.poll(async () => new Set(await rightEdges()).size).toBe(1)
+    // Both rows have room for the link icons, even on an Android-sized phone.
+    await page.setViewportSize({ width: 360, height: 780 })
+    await expect(footer.getByRole("link", { name: "Debug logs" }).locator("svg")).toBeVisible()
+    await expect(footer.getByRole("link", { name: "Access logs" }).locator("svg")).toBeVisible()
+    await expect.poll(() => footerRows(footer)).toEqual(twoRows)
   })
 
   test("phone width opens the record sheet's menu drawer, and Escape closes only the report", async ({
