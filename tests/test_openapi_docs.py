@@ -82,6 +82,8 @@ UNDESCRIBABLE_PARAMETERS = frozenset(
         ("get", "/api/v1/access-log-debug", "searchIgnoreCase"),
         ("get", "/api/v1/access-logs", "searchString"),
         ("get", "/api/v1/access-logs", "searchIgnoreCase"),
+        ("get", "/api/v1/access-logs/timeline", "searchString"),
+        ("get", "/api/v1/access-logs/timeline", "searchIgnoreCase"),
     }
 )
 

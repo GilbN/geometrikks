@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from ipaddress import IPv4Network, IPv6Network
 from typing import Annotated, cast
 
@@ -14,6 +14,7 @@ from advanced_alchemy.filters import (
     NotInCollectionFilter,
     NullFilter,
     OnBeforeAfter,
+    SearchFilter,
 )
 from advanced_alchemy.service import OffsetPagination
 from litestar import Controller, Request, get
@@ -21,16 +22,28 @@ from litestar.datastructures import ResponseHeader
 from litestar.di import NamedDependency, Provide
 from litestar.exceptions import NotFoundException
 from litestar.openapi.datastructures import ResponseSpec
+from litestar.openapi.spec import Example
 from litestar.params import PathParameter, QueryParameter, SkipValidation
 from litestar.status_codes import HTTP_404_NOT_FOUND
 from sqlalchemy import or_
 
+from geometrikks.config.settings import get_settings
 from geometrikks.domain.exceptions import DomainValidationError
 from geometrikks.domain.logs.dtos import AccessLogDTO
 from geometrikks.domain.logs.models import AccessLog
-from geometrikks.domain.logs.schemas import AccessLogFacets, FilterValueMatches
+from geometrikks.domain.logs.schemas import (
+    AccessLogFacets,
+    AccessLogTimeline,
+    FilterValueMatches,
+    TimelineBucket,
+)
 from geometrikks.domain.logs.services import AccessLogService
 from geometrikks.domain.logs.sorting import nulls_last_for_timings
+from geometrikks.domain.logs.timeline import (
+    bucket_grid,
+    fill_buckets,
+    timeline_granularity,
+)
 from geometrikks.domain.logs.window_headers import (
     RANGE_HEADERS_STATE_KEY,
     AccessLogRangeHeaders,
@@ -65,6 +78,7 @@ from geometrikks.lib.parameters import (
 )
 from geometrikks.lib.time import ensure_utc
 from geometrikks.lib.time_ranges import Window, relative_range
+from geometrikks.lib.validation import validate_timezone
 from geometrikks.server.exceptions import ErrorEnvelope
 
 ACCESS_LOG_SORT_FIELDS = (
@@ -291,6 +305,12 @@ async def provide_in_filters(
     return cast(list[FilterTypes], [*base_in_filters, MutedNetworksFilter(muted_networks)])
 
 
+def _empty_bucket(at: datetime) -> TimelineBucket:
+    return TimelineBucket(
+        timestamp=at.isoformat(), total_requests=0, status_2xx=0, status_3xx=0, status_4xx=0, status_5xx=0
+    )
+
+
 class AccessLogController(Controller):
     """Access log endpoints
 
@@ -373,6 +393,66 @@ class AccessLogController(Controller):
             headers["X-Range-End"] = time_window.end.isoformat().replace("+00:00", "Z")
         request.state[RANGE_HEADERS_STATE_KEY] = headers
         return access_log_service.to_schema(results, total, filters=all_filters)
+
+    @get(
+        "/timeline",
+        return_dto=None,
+        summary="Count access log lines per hour or day",
+        description=(
+            "Returns how many lines each hour or day of the range holds, split by status class, under the same "
+            "parameters and the same meaning as the list, so the buckets add up to its total. It needs a start: "
+            "`fromTimestamp` or `window`, and without `toTimestamp` it runs to now. Ranges up to 7 days and 1 "
+            "hour get hours, longer ones get days that start at midnight in `tz`. Lines go back "
+            "ANALYTICS_RAW_RETENTION_DAYS days, 180 by default."
+        ),
+        response_headers=[ResponseHeader(name="Cache-Control", value="no-store")],
+    )
+    async def get_access_log_timeline(
+        self,
+        access_log_service: NamedDependency[AccessLogService],
+        search_filter: NamedDependency[SkipValidation[SearchFilter]],
+        time_window: NamedDependency[SkipValidation[AccessLogTimeWindow]],
+        in_filters: NamedDependency[SkipValidation[list[FilterTypes]]],
+        tz: Annotated[
+            str | None,
+            QueryParameter(
+                description=(
+                    "An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets "
+                    "ignore it. An unknown zone gets a 400. Defaults to UTC."
+                ),
+                examples=[Example(value="Europe/Oslo")],
+                required=False,
+            ),
+        ] = None,
+    ) -> AccessLogTimeline:
+        """Lines per bucket, for the timeline above the Access Logs rows."""
+        if time_window.start is None:
+            raise DomainValidationError("Supply fromTimestamp or window.", code="invalid_range")
+        zone = validate_timezone(tz) if tz is not None else "UTC"
+        now = datetime.now(UTC)
+        start, end = time_window.start, time_window.end or now
+        if end < start:
+            raise DomainValidationError("fromTimestamp must not be after toTimestamp.", code="invalid_range")
+        filters: list[FilterTypes] = [*time_window.filters, *in_filters]
+        if search_filter.value is not None:
+            filters.append(search_filter)
+        granularity = timeline_granularity(start, end)
+        counted = await access_log_service.count_by_bucket(filters, granularity=granularity, tz=zone)
+        grid = bucket_grid(
+            start,
+            end,
+            granularity,
+            zone,
+            now=now,
+            kept_since=now - timedelta(days=get_settings().analytics.raw_retention_days),
+            first_with_lines=min(counted, default=None),
+        )
+        return AccessLogTimeline(
+            granularity=granularity,
+            start_date=ensure_utc(start).isoformat(),
+            end_date=ensure_utc(end).isoformat(),
+            buckets=fill_buckets(counted, grid, _empty_bucket),
+        )
 
     @get(
         "/{log_id:int}",

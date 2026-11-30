@@ -366,6 +366,30 @@ export type AccessLogFacets = {
 };
 
 /**
+ * AccessLogTimeline
+ *
+ * Lines per hour or day over a range, oldest first, with every bucket listed.
+ */
+export type AccessLogTimeline = {
+  /**
+   * Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before the oldest kept lines, they start at the first bucket that has lines.
+   */
+  buckets: Array<TimelineBucket>;
+  /**
+   * The range's resolved end, inclusive, as ISO 8601.
+   */
+  endDate: string;
+  /**
+   * `hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.
+   */
+  granularity: "hourly" | "daily";
+  /**
+   * The range's resolved start, as ISO 8601.
+   */
+  startDate: string;
+};
+
+/**
  * Advisory
  *
  * A problem that needs an operator's attention.
@@ -4253,6 +4277,26 @@ export type TimeSeriesResponse = {
 };
 
 /**
+ * TimelineBucket
+ *
+ * The lines logged in one hour or day, by status class.
+ */
+export type TimelineBucket = {
+  status2xx: number;
+  status3xx: number;
+  status4xx: number;
+  status5xx: number;
+  /**
+   * The bucket start, as ISO 8601 in UTC.
+   */
+  timestamp: string;
+  /**
+   * Lines in the bucket, whatever their status.
+   */
+  totalRequests: number;
+};
+
+/**
  * TopAsnDTO
  *
  * One autonomous system with its hits and bytes.
@@ -5373,6 +5417,127 @@ export type ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponses = {
 
 export type ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponse =
   ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponses[keyof ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponses];
+
+export type ApiV1AccessLogsTimelineGetAccessLogTimelineData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Field to search
+     */
+    searchString?: string | null;
+    /**
+     * Search should be case sensitive
+     */
+    searchIgnoreCase?: boolean | null;
+    /**
+     * Keep only lines logged at or after this time, as ISO 8601 with a timezone.
+     */
+    fromTimestamp?: string | null;
+    /**
+     * Keep only lines logged at or before this time, as ISO 8601 with a timezone.
+     */
+    toTimestamp?: string | null;
+    /**
+     * A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.
+     */
+    window?: string | null;
+    /**
+     * Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.
+     */
+    methodIn?: Array<string> | null;
+    /**
+     * Keep only these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400.
+     */
+    ipAddressIn?: Array<string> | null;
+    /**
+     * Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.
+     */
+    cityIn?: Array<string> | null;
+    /**
+     * Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.
+     */
+    countryCodeIn?: Array<string> | null;
+    /**
+     * Keep only these HTTP status codes, such as `404`. Repeat the parameter to pass more than one.
+     */
+    statusIn?: Array<number> | null;
+    /**
+     * Leave out these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400.
+     */
+    ipAddressNotIn?: Array<string> | null;
+    /**
+     * Keep only these Host header values, matched exactly, such as `example.com`. Repeat the parameter to pass more than one.
+     */
+    hostIn?: Array<string> | null;
+    /**
+     * Leave out these Host header values, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.
+     */
+    hostNotIn?: Array<string> | null;
+    /**
+     * Keep only rows recorded under these server names. Repeat the parameter to pass more than one.
+     */
+    serverIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
+    /**
+     * Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.
+     */
+    logFormatIn?: Array<string> | null;
+    /**
+     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     */
+    asnIn?: Array<number> | null;
+    /**
+     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     */
+    asnNotIn?: Array<number> | null;
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
+    /**
+     * An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.
+     */
+    tz?: string | null;
+  };
+  url: "/api/v1/access-logs/timeline";
+};
+
+export type ApiV1AccessLogsTimelineGetAccessLogTimelineErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1AccessLogsTimelineGetAccessLogTimelineError =
+  ApiV1AccessLogsTimelineGetAccessLogTimelineErrors[keyof ApiV1AccessLogsTimelineGetAccessLogTimelineErrors];
+
+export type ApiV1AccessLogsTimelineGetAccessLogTimelineResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: AccessLogTimeline;
+};
+
+export type ApiV1AccessLogsTimelineGetAccessLogTimelineResponse =
+  ApiV1AccessLogsTimelineGetAccessLogTimelineResponses[keyof ApiV1AccessLogsTimelineGetAccessLogTimelineResponses];
 
 export type ApiV1AccessLogsLogIdGetAccessLogData = {
   body?: never;

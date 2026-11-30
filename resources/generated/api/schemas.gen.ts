@@ -801,6 +801,38 @@ export const AccessLogFacetsSchema = {
   type: "object",
 } as const;
 
+export const AccessLogTimelineSchema = {
+  description:
+    "Lines per hour or day over a range, oldest first, with every bucket listed.",
+  properties: {
+    buckets: {
+      description:
+        "Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before the oldest kept lines, they start at the first bucket that has lines.",
+      items: {
+        $ref: "#/components/schemas/TimelineBucket",
+      },
+      type: "array",
+    },
+    endDate: {
+      description: "The range's resolved end, inclusive, as ISO 8601.",
+      type: "string",
+    },
+    granularity: {
+      description:
+        "`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.",
+      enum: ["hourly", "daily"],
+      type: "string",
+    },
+    startDate: {
+      description: "The range's resolved start, as ISO 8601.",
+      type: "string",
+    },
+  },
+  required: ["buckets", "endDate", "granularity", "startDate"],
+  title: "AccessLogTimeline",
+  type: "object",
+} as const;
+
 export const AdvisorySchema = {
   description: "A problem that needs an operator's attention.",
   properties: {
@@ -8714,6 +8746,42 @@ export const TimeSeriesResponseSchema = {
   },
   required: ["data", "endDate", "granularity", "startDate"],
   title: "TimeSeriesResponse",
+  type: "object",
+} as const;
+
+export const TimelineBucketSchema = {
+  description: "The lines logged in one hour or day, by status class.",
+  properties: {
+    status2xx: {
+      type: "integer",
+    },
+    status3xx: {
+      type: "integer",
+    },
+    status4xx: {
+      type: "integer",
+    },
+    status5xx: {
+      type: "integer",
+    },
+    timestamp: {
+      description: "The bucket start, as ISO 8601 in UTC.",
+      type: "string",
+    },
+    totalRequests: {
+      description: "Lines in the bucket, whatever their status.",
+      type: "integer",
+    },
+  },
+  required: [
+    "status2xx",
+    "status3xx",
+    "status4xx",
+    "status5xx",
+    "timestamp",
+    "totalRequests",
+  ],
+  title: "TimelineBucket",
   type: "object",
 } as const;
 

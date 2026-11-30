@@ -1,15 +1,28 @@
 """Services for access log data."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
 from advanced_alchemy.filters import FilterTypes, LimitOffset
 from advanced_alchemy.repository import SQLAlchemyAsyncRepository
 from advanced_alchemy.service import SQLAlchemyAsyncRepositoryService
-from sqlalchemy import Row, Select, func, select, text
+from sqlalchemy import (
+    BigInteger,
+    Row,
+    Select,
+    String,
+    bindparam,
+    cast,
+    func,
+    literal_column,
+    select,
+    text,
+)
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
+from geometrikks.domain.analytics.repositories import plan_for_wide_scan
 from geometrikks.domain.exceptions import DomainValidationError
 from geometrikks.domain.logs.filter_value_search import (
     FilterValueTotals,
@@ -27,8 +40,11 @@ from geometrikks.domain.logs.schemas import (
     CountryFacet,
     FilterValueMatches,
     ParseErrorCount,
+    TimelineBucket,
 )
+from geometrikks.domain.logs.timeline import TimelineGranularity
 from geometrikks.lib.ip_filters import ip_match_clause
+from geometrikks.lib.time import ensure_utc
 from geometrikks.server.logging import get_logger
 
 logger = get_logger(__name__)
@@ -132,6 +148,58 @@ class AccessLogService(SQLAlchemyAsyncRepositoryService[AccessLog]):
 
         totals = await filter_value_totals.get(load)
         return match_filter_values(totals, query, limit)
+
+    async def count_by_bucket(
+        self,
+        filters: Sequence[FilterTypes],
+        *,
+        granularity: TimelineGranularity,
+        tz: str,
+    ) -> dict[datetime, TimelineBucket]:
+        """Lines per bucket by status class, under the same filters a list query takes.
+
+        Rows group into UTC quarter hours first and the quarters into buckets,
+        because a per-row ``time_bucket`` with a timezone costs more than the
+        scan. Every zone offset in use is a whole number of quarter hours.
+        """
+        status = AccessLog.status_code
+        quarter = func.time_bucket(literal_column("INTERVAL '15 minutes'"), AccessLog.timestamp)
+        quarters: Select[Any] = select(
+            quarter.label("quarter"),
+            func.count().label("total"),
+            *(
+                func.count().filter(status.between(low, low + 99)).label(f"s{low // 100}xx")
+                for low in (200, 300, 400, 500)
+            ),
+        ).group_by(quarter)
+        for statement_filter in filters:
+            quarters = statement_filter.append_to_statement(quarters, AccessLog)
+        rows = quarters.subquery("quarters")
+        bucket = (
+            func.time_bucket(literal_column("INTERVAL '1 hour'"), rows.c.quarter)
+            if granularity == "hourly"
+            else func.time_bucket(literal_column("INTERVAL '1 day'"), rows.c.quarter, bindparam("tz", tz, String))
+        )
+        statement = select(
+            bucket.label("bucket"),
+            *(
+                cast(func.sum(rows.c[key]), BigInteger).label(key)
+                for key in ("total", "s2xx", "s3xx", "s4xx", "s5xx")
+            ),
+        ).group_by(literal_column("1"))
+        await plan_for_wide_scan(self.repository.session)
+        result = await self.repository.session.execute(statement)
+        return {
+            ensure_utc(row.bucket): TimelineBucket(
+                timestamp=ensure_utc(row.bucket).isoformat(),
+                total_requests=int(row.total),
+                status_2xx=int(row.s2xx),
+                status_3xx=int(row.s3xx),
+                status_4xx=int(row.s4xx),
+                status_5xx=int(row.s5xx),
+            )
+            for row in result
+        }
 
 
 # Sortable columns for the debug list. All of them live on AccessLogDebug:

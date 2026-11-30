@@ -1,0 +1,75 @@
+"""Bucket rules of the access log timeline."""
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from geometrikks.domain.logs.timeline import (
+    MAX_FILLED_BUCKETS,
+    bucket_grid,
+    fill_buckets,
+    timeline_granularity,
+)
+
+NOW = datetime(2026, 11, 30, 12, 20, tzinfo=UTC)
+LONG_AGO = NOW - timedelta(days=180)
+
+
+def grid(start: datetime, end: datetime, granularity="hourly", tz="UTC", **kwargs) -> list[datetime]:
+    return bucket_grid(
+        start,
+        end,
+        granularity,
+        tz,
+        now=kwargs.get("now", NOW),
+        kept_since=kwargs.get("kept_since", LONG_AGO),
+        first_with_lines=kwargs.get("first_with_lines"),
+    )
+
+
+def test_a_week_and_an_hour_stays_hourly() -> None:
+    assert timeline_granularity(NOW - timedelta(days=7, hours=1), NOW) == "hourly"
+    assert timeline_granularity(NOW - timedelta(days=7, hours=1, seconds=1), NOW) == "daily"
+
+
+def test_hours_run_from_the_one_holding_the_start_through_the_end() -> None:
+    hours = grid(datetime(2026, 11, 30, 8, 30, tzinfo=UTC), datetime(2026, 11, 30, 11, 0, tzinfo=UTC))
+    assert [at.hour for at in hours] == [8, 9, 10, 11]
+
+
+def test_hours_that_have_not_begun_are_left_out() -> None:
+    hours = grid(datetime(2026, 11, 30, 10, 0, tzinfo=UTC), datetime(2026, 11, 30, 23, 59, tzinfo=UTC))
+    assert [at.hour for at in hours] == [10, 11, 12]
+
+
+def test_days_start_at_local_midnight_across_a_dst_change() -> None:
+    days = grid(
+        datetime(2026, 10, 23, 12, tzinfo=UTC),
+        datetime(2026, 10, 27, 12, tzinfo=UTC),
+        "daily",
+        "Europe/Oslo",
+    )
+    assert days == [
+        datetime(2026, 10, 22, 22, tzinfo=UTC),
+        datetime(2026, 10, 23, 22, tzinfo=UTC),
+        datetime(2026, 10, 24, 22, tzinfo=UTC),
+        datetime(2026, 10, 25, 23, tzinfo=UTC),
+        datetime(2026, 10, 26, 23, tzinfo=UTC),
+    ]
+
+
+def test_a_range_past_retention_starts_at_the_first_lines() -> None:
+    first = datetime(2026, 11, 29, 3, tzinfo=UTC)
+    hours = grid(NOW - timedelta(days=2), NOW, kept_since=NOW - timedelta(days=1), first_with_lines=first)
+    assert hours[0] == first
+    assert grid(NOW - timedelta(days=2), NOW, kept_since=NOW - timedelta(days=1)) == []
+
+
+def test_too_many_buckets_leave_the_gaps_out() -> None:
+    days = grid(NOW - timedelta(days=MAX_FILLED_BUCKETS + 10), NOW, "daily", kept_since=NOW - timedelta(days=99999))
+    assert days == []
+
+
+def test_fill_keeps_counted_buckets_off_the_grid() -> None:
+    on, off = datetime(2026, 11, 30, 1, tzinfo=UTC), datetime(2026, 11, 30, 1, 30, tzinfo=UTC)
+    filled = fill_buckets({off: "off", on: "on"}, [datetime(2026, 11, 30, 0, tzinfo=UTC), on], lambda at: at.hour)
+    assert filled == [0, "on", "off"]
