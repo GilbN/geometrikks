@@ -61,8 +61,14 @@ type AsnKey = "asns" | "asnsExclude"
 
 const IP_HELP = "Takes an address or a CIDR range."
 
-/** `leading` goes first in the desktop bar, such as the page's tabs. */
-export function AccessLogsFilterBar({ leading }: { leading?: React.ReactNode }) {
+/** `leading` goes first in the desktop bar, such as the page's tabs, and `trailing` at its right end. */
+export function AccessLogsFilterBar({
+  leading,
+  trailing,
+}: {
+  leading?: React.ReactNode
+  trailing?: React.ReactNode
+}) {
   const phone = usePhoneLayout()
   const { filters, setFilters, muted, toggleMuted } = useAccessLogFilters()
   const [facetsEnabled, setFacetsEnabled] = useState(false)
@@ -472,6 +478,7 @@ export function AccessLogsFilterBar({ leading }: { leading?: React.ReactNode }) 
       label="Request filters"
       pageId="access-logs"
       leading={leading}
+      trailing={trailing}
       search={
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />

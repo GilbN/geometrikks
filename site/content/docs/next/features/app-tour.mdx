@@ -33,7 +33,7 @@ Every stored request, newest first, in two tabs: History and Live tail.
 
 <Screenshot scene="access-logs" />
 
-History is the searchable table. On desktop, one filter bar replaces the filter panel and table card header, so the table fills the remaining height of the window and keeps the pager and row count on screen. From left to right, the bar holds the History and Live tail tabs, the search field (which matches the URL, referrer and user agent), one chip per active filter, and a `+ Filter` button that shortens to `+` once a chip is present. Chips wrap to a second line when the bar fills up, so all stay visible. On the right sit Clear (shown when two or more filters are set, counting search), the [Muted IPs](./muted-ips.mdx) button when your list has entries, and the View menu (or the sort button on a narrow window).
+History is the searchable table. On desktop, one filter bar replaces the filter panel and table card header, so the table fills the remaining height of the window and keeps the pager and row count on screen. From left to right, the bar holds the History and Live tail tabs, the search field (which matches the URL, referrer and user agent), one chip per active filter, and a `+ Filter` button that shortens to `+` once a chip is present. Chips wrap to a second line when the bar fills up, so all stay visible. On the right sit Clear (shown when two or more filters are set, counting search), the [Muted IPs](./muted-ips.mdx) button when your list has entries, the [Timeline](#timeline) switch, and the View menu (or the sort button on a narrow window).
 
 The Filter menu lists IP address, Host, Server, Method, Status, Source format, Country, City and ASN. Picking a field puts a chip in the bar and opens its picker. List fields use a searchable checklist where each tick filters the table at once. IP address takes typed addresses and CIDR ranges such as `198.51.100.0/24` or `2001:db8:1:2::/64`. Press Enter to add each value, and use the remove button beside a listed value to drop it. The IP filters on Geo Logs, Analytics and Debug Logs accept CIDR ranges too. A range must start on its network address. Click any chip to reopen its picker, or click its `x` to remove that filter. Filters set from the command palette, `F` on a row, a row's IP actions menu or a shared link appear as chips too.
 
@@ -48,6 +48,16 @@ On desktop Access Logs and Debug Logs, the View menu sits at the right end of th
 <Screenshot scene="filter-drawer" />
 
 The IP actions menu on each row can also filter by the row's IP, host, server, country or ASN, and exclude its IP, host, server or ASN.
+
+### Timeline
+
+In History, a strip sits between the filter bar and the rows, or inside the table card above the rows on a phone. Live tail has none. It draws requests per hour, stacked by 2xx, 3xx, 4xx and 5xx status classes (and "Other" when requests outside those exist), in the colors of the [Analytics](#analytics) Requests chart. Ranges longer than 7 days and 1 hour draw one bar per day starting at local midnight, and the title reads "Requests per day". The strip follows the time range and every filter on the page, Hide my IP and [muted IPs](./muted-ips.mdx) included, so its total equals the row count under it. Raw rows go back `ANALYTICS_RAW_RETENTION_DAYS` days (180 by default), so a range that reaches further starts the strip at that cutoff.
+
+The header line reads out the numbers: the range's total and per-class counts at rest, the hovered bucket's counts on hover, and during a drag the selection's sums with its time span at the right. On desktop, dragging across the strip zooms to those hours, and clicking a bar zooms to that single hour or day. The range button in the top bar shows the new range and the rows start again at page 1. A "Zoom out to …" button at the right of the strip header goes back one step. Zooms made here and on the Analytics charts share one history, so Zoom out steps back through both. A record docked beside the page stays open when its time is inside the new range and closes when it falls outside.
+
+On a phone, dragging across the strip only marks a span. Two round handles adjust its ends, and the line under the chart shows the span and its request count. "Show these" sets that range the way a zoom does, and "Clear" drops the span. After a zoom, a Zoom out button sits in the strip header. The arrow at the right of the header folds the strip to its title line, and tapping the arrow again shows it.
+
+On desktop, a Timeline switch at the right of the filter bar, beside the Muted IPs button and View, folds the strip away. The browser remembers the choice, and a new install shows it. With the keyboard, Tab moves to the strip. The arrow keys, Home and End read one bucket at a time in the header and to a screen reader, and Escape clears the reading. Page shortcuts such as `J` and `K` keep working. With auto refresh on, the strip refreshes together with the rows, and waits while you drag or while a span is marked.
 
 ### Live tail
 

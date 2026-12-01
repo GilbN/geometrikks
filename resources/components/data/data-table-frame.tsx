@@ -47,6 +47,7 @@ export function DataTableFrame({
   error = "The data could not be loaded.",
   empty = "No data to display.",
   footer,
+  beforeBody,
   stickyHeader = false,
   fill = false,
   children,
@@ -61,6 +62,8 @@ export function DataTableFrame({
   error?: string
   empty?: React.ReactNode
   footer?: React.ReactNode
+  /** Between the header (or the filter bar) and the rows, whatever their state. */
+  beforeBody?: React.ReactNode
   stickyHeader?: boolean
   fill?: boolean
 }) {
@@ -154,6 +157,7 @@ export function DataTableFrame({
         </header>
       )}
 
+      {beforeBody}
       {state === "loading" && <TableSkeleton />}
       {state === "error" && (
         <div data-slot="data-table-frame-error" className="p-4">

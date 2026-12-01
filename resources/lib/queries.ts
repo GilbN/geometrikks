@@ -34,6 +34,8 @@ import {
   fetchTopUserAgents,
   fetchCumulativeTimeSeries,
   fetchAccessLogs,
+  fetchAccessLogTimeline,
+  type AccessLogFilterParams,
   fetchAccessLogLine,
   fetchAccessLogFacets,
   fetchGeoLogs,
@@ -275,6 +277,8 @@ export const queryKeys = {
     list: (params: Record<string, unknown>, refreshKey?: number) =>
       [...queryKeys.accessLogs.all, "list", params, refreshKey] as const,
     facets: () => [...queryKeys.accessLogs.all, "facets"] as const,
+    timeline: (params: Record<string, unknown>) =>
+      [...queryKeys.accessLogs.all, "timeline", params] as const,
   },
   accessLogDebug: {
     all: ["access-log-debug"] as const,
@@ -1850,6 +1854,27 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
     placeholderData: keepIfSameMuted(mutedKeyFields(muted)),
     staleTime: 15 * 1000,
     refetchInterval,
+  })
+}
+
+/**
+ * Lines per hour or day for the timeline above the Access Logs rows. It takes
+ * the window and filters a page of rows was fetched with, and that fetch's
+ * time as `version`, so it refetches whenever the rows do and its buckets add
+ * up to their total. Without them it waits.
+ */
+export function useAccessLogTimeline(
+  sent: AccessLogFilterParams | undefined,
+  version: number,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: queryKeys.accessLogs.timeline({ sent, version }),
+    queryFn: () => fetchAccessLogTimeline(sent!),
+    enabled: enabled && sent !== undefined,
+    // The old bars stay up until the new ones arrive; the strip dims them meanwhile.
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
   })
 }
 

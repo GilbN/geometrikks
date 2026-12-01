@@ -117,7 +117,7 @@
     },
     "access-logs": {
       "title": "Access logs",
-      "alt": "The Access Logs request history, each request with its time, status, method, URL and client IP.",
+      "alt": "The Access Logs request history under a strip of requests per hour, each request with its time, status, method, URL and client IP.",
       "variants": {
         "desktop-dark": {
           "file": "access-logs-desktop-dark.webp",
