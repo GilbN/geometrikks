@@ -1,0 +1,20 @@
+import { describe, expect, it } from "vite-plus/test"
+import { zoomEnd } from "./log-timeline"
+
+const at = (time: string) => Date.parse(`2026-11-30T${time}Z`)
+
+describe("zoomEnd", () => {
+  const bars = new Set([at("11:00:00"), at("12:00:00"), at("13:00:00")])
+
+  it("stops the moment before the next bar", () => {
+    expect(zoomEnd(at("13:00:00"), at("23:59:59.999"), bars)).toBe(at("12:59:59.999"))
+  })
+
+  it("keeps a range end that cuts the last bar short", () => {
+    expect(zoomEnd(at("13:30:00"), at("13:30:00"), bars)).toBe(at("13:30:00"))
+  })
+
+  it("never runs past the range's end", () => {
+    expect(zoomEnd(at("14:00:00"), at("13:59:59.999"), bars)).toBe(at("13:59:59.999"))
+  })
+})

@@ -88,14 +88,12 @@ function sum(rows: readonly Row[]): Omit<Row, "timestamp"> {
   return totals
 }
 
-const QUARTER_MS = 15 * 60_000
-
 /**
- * A zoom's end. The rows count their end, so a bucket's end, always on a quarter hour in every zone,
- * becomes the moment before it. A range cut short at its own end, such as now, keeps that end.
+ * A zoom's end. The rows count their end, so where the next bar starts the zoom stops the moment
+ * before it. It never runs past the range's own end.
  */
-function zoomEnd(endMs: number): number {
-  return endMs % QUARTER_MS === 0 ? endMs - 1 : endMs
+export function zoomEnd(endMs: number, rangeEndMs: number, barStarts: ReadonlySet<number>): number {
+  return Math.min(barStarts.has(endMs) ? endMs - 1 : endMs, rangeEndMs)
 }
 
 const SHORT_HOUR = new Intl.DateTimeFormat(undefined, {
@@ -128,7 +126,14 @@ export function LogTimeline({
       // The strip only draws buckets the rows still hold, so any of them can be zoomed to.
       fits: (startMs, endMs) => endMs > startMs,
       to: (startMs, endMs) => {
-        const end = zoomEnd(endMs)
+        const data = query.data
+        const end = data
+          ? zoomEnd(
+              endMs,
+              Date.parse(data.endDate),
+              new Set(data.buckets.map((bucket) => Date.parse(bucket.timestamp))),
+            )
+          : endMs
         // A click on the only bar of a one-hour zoom asks for the range on screen; the rows stay put.
         const to = { from: new Date(startMs).toISOString(), to: new Date(end).toISOString() }
         if (range === "custom" && customRange?.from === to.from && customRange.to === to.to) return
@@ -136,7 +141,7 @@ export function LogTimeline({
         zoomTo(startMs, end)
       },
     }),
-    [onRangeChange, zoomTo, range, customRange],
+    [query.data, onRangeChange, zoomTo, range, customRange],
   )
   const zoomOutTo = () => {
     if (!back) return
@@ -257,7 +262,7 @@ function TimelineBody({
   const [span, setSpan] = useState<{ from: number; to: number } | null>(null)
   // A new range or bucket size can drop the span's buckets; a span with no bars under it goes.
   const spanGone =
-    span != null && !holding && rows.length > 0 && !(byTime.has(span.from) && byTime.has(span.to))
+    span != null && !holding && shown != null && !(byTime.has(span.from) && byTime.has(span.to))
   // A span belongs to the phone layout; a window widened past it drops the span with its controls.
   useEffect(() => {
     if (phone) return
@@ -389,6 +394,7 @@ function TimelineBody({
           span={span}
           granularity={shown.granularity}
           range={range}
+          disabled={stale || error}
           onShow={() => {
             setSpan(null)
             cursor.setDrag(null)
@@ -537,20 +543,20 @@ function Header({
         </span>
       ))}
       <span className="flex-1" />
-      {span_ ? (
+      {failed ? (
+        <span className="inline-flex items-center gap-2 text-xs">
+          Could not refresh the timeline.
+          <Button type="button" variant="outline" size="xs" className="-my-1.5" onClick={retry}>
+            Retry
+          </Button>
+        </span>
+      ) : span_ ? (
         <span className="text-xs font-medium text-foreground">
           {span_.when} <span className="font-normal text-muted-foreground">· {span_.length}</span>
         </span>
       ) : bucket != null && hovered ? (
         <span className="text-xs font-medium text-foreground">
           {formatTs(hovered.timestamp, granularity)}
-        </span>
-      ) : failed ? (
-        <span className="inline-flex items-center gap-2 text-xs">
-          Could not refresh the timeline.
-          <Button type="button" variant="outline" size="xs" className="-my-1.5" onClick={retry}>
-            Retry
-          </Button>
         </span>
       ) : back ? null : (
         <span className="text-xs @max-[60rem]:hidden">
@@ -711,12 +717,15 @@ function SpanLine({
   span,
   granularity,
   range,
+  disabled,
   onShow,
 }: {
   rows: readonly Row[]
   span: { from: number; to: number }
   granularity: string
   range: { startMs: number; endMs: number }
+  /** The bars may be another range's while new counts load or after they failed. */
+  disabled: boolean
   onShow: () => void
 }) {
   const cursor = useChartCursor()
@@ -745,7 +754,7 @@ function SpanLine({
       <Button
         type="button"
         className="ml-auto h-10 rounded-[10px] px-3.5 dark:border-transparent dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/80"
-        disabled={!fits}
+        disabled={disabled || !fits}
         onClick={() => {
           cursor.set(null)
           onShow()

@@ -52,7 +52,7 @@ function hours(from: number, to: number) {
 
 /**
  * The list and the timeline over the same mocked hours, so their totals agree
- * as the server's do. Rows sit one a minute back from the range's end.
+ * as the server's do. Rows sit a second apart back from the range's end, so the first stays in the newest hour.
  */
 async function mockTraffic(page: Page) {
   const timeline: URL[] = []
@@ -92,7 +92,7 @@ async function mockTraffic(page: Page) {
       const { from, to } = range(url)
       const size = Number(url.searchParams.get("pageSize") ?? 50)
       const items = Array.from({ length: size }, (_, i) =>
-        row(i, new Date(to - (i + 1) * 60_000).toISOString()),
+        row(i, new Date(to - (i + 1) * 1_000).toISOString()),
       )
       const total = hours(from, to).length * PER_HOUR
       await route.fulfill({ json: { items, total, limit: size, offset: 0 } })
