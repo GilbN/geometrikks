@@ -266,30 +266,33 @@ function InstallToast() {
 
   return (
     <Card size="sm" className="toast-surface w-full">
-      <CardContent className="flex items-center gap-3 text-[13px]">
+      <CardContent className="flex flex-wrap items-center gap-3 text-[13px]">
         <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-primary/14 text-primary">
           <Smartphone aria-hidden="true" className="size-[18px]" />
         </span>
-        <div className="min-w-0 flex-1">
+        {/* On a toast too narrow for the title, the buttons drop below the text instead of breaking it mid-word. */}
+        <div className="min-w-[8.5rem] flex-1">
           <p className="font-medium">Install GeoMetrikks</p>
           <p className="text-muted-foreground">
             {ios ? "Add it to your home screen." : "Opens full screen."}
           </p>
         </div>
-        <Button size="sm" variant="ghost" onClick={close}>
-          Later
-        </Button>
-        <Button
-          size="sm"
-          className="dark:border-transparent dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/80"
-          onClick={() => {
-            if (ios) openInstallSteps("ios")
-            else void install()
-            close()
-          }}
-        >
-          {ios ? "Show me" : "Install"}
-        </Button>
+        <div className="ml-auto flex items-center gap-3">
+          <Button size="sm" variant="ghost" onClick={close}>
+            Later
+          </Button>
+          <Button
+            size="sm"
+            className="dark:border-transparent dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/80"
+            onClick={() => {
+              if (ios) openInstallSteps("ios")
+              else void install()
+              close()
+            }}
+          >
+            {ios ? "Show me" : "Install"}
+          </Button>
+        </div>
       </CardContent>
     </Card>
   )
