@@ -221,7 +221,7 @@ function TimelineBody({
   // New counts would move the bars under a pointer or finger, so they wait for it to lift. A marked
   // span on a phone does not wait: it keeps its times while the bars change under it. A failed
   // refetch keeps the last bars.
-  const holding = phone ? touching : drag != null
+  const holding = phone ? touching : drag != null && !drag.settled
   const [held, setHeld] = useState(data)
   if (!holding && data && held !== data) setHeld(data)
   const shown = holding ? held : (data ?? held)
@@ -258,6 +258,12 @@ function TimelineBody({
   // A new range or bucket size can drop the span's buckets; a span with no bars under it goes.
   const spanGone =
     span != null && !holding && rows.length > 0 && !(byTime.has(span.from) && byTime.has(span.to))
+  // A span belongs to the phone layout; a window widened past it drops the span with its controls.
+  useEffect(() => {
+    if (phone) return
+    setSpan(null)
+    if (cursor.get().drag?.settled) cursor.setDrag(null)
+  }, [phone, cursor])
   useEffect(() => {
     if (!spanGone) return
     setSpan(null)
