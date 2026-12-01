@@ -89,11 +89,20 @@ function sum(rows: readonly Row[]): Omit<Row, "timestamp"> {
 }
 
 /**
- * A zoom's end. The rows count their end, so where the next bar starts the zoom stops the moment
- * before it. It never runs past the range's own end, and a zoom that reaches that end keeps it.
+ * A zoom's end, or null when the selection has none. The rows count their end, so where the next
+ * bar starts the zoom stops the moment before it, and a zoom that reaches the range's own end
+ * keeps it. A bar drawn for lines stamped at that last instant zooms to the instant plus a
+ * millisecond, since Analytics and the range picker need an end after the start.
  */
-export function zoomEnd(endMs: number, rangeEndMs: number, barStarts: ReadonlySet<number>): number {
-  return Math.min(barStarts.has(endMs) && endMs < rangeEndMs ? endMs - 1 : endMs, rangeEndMs)
+export function zoomEnd(
+  startMs: number,
+  endMs: number,
+  rangeEndMs: number,
+  barStarts: ReadonlySet<number>,
+): number | null {
+  const end = Math.min(barStarts.has(endMs) && endMs < rangeEndMs ? endMs - 1 : endMs, rangeEndMs)
+  if (!(end >= startMs)) return null
+  return end === startMs ? end + 1 : end
 }
 
 const SHORT_HOUR = new Intl.DateTimeFormat(undefined, {
@@ -125,22 +134,20 @@ export function LogTimeline({
   const drawn = useRef<AccessLogTimeline | undefined>(undefined)
   const zoom = useMemo<ChartZoom>(
     () => ({
-      // The strip only draws buckets the rows still hold, so any of them can be zoomed to. A bar
-      // drawn for lines stamped at the range's last instant zooms to that instant, given a
-      // millisecond so the range has an end after its start, as Analytics requires.
+      // The strip only draws buckets the rows still hold, so any of them can be zoomed to.
       fits: (startMs, endMs) => endMs >= startMs,
       to: (startMs, endMs) => {
         const data = drawn.current
-        let end = data
+        const end = data
           ? zoomEnd(
+              startMs,
               endMs,
               Date.parse(data.endDate),
               new Set(data.buckets.map((bucket) => Date.parse(bucket.timestamp))),
             )
           : endMs
+        if (end == null) return
         // A click on the only bar of a one-hour zoom asks for the range on screen; the rows stay put.
-        if (!(end >= startMs)) return
-        if (end === startMs) end += 1
         const to = { from: new Date(startMs).toISOString(), to: new Date(end).toISOString() }
         if (range === "custom" && customRange?.from === to.from && customRange.to === to.to) return
         onRangeChange(startMs, end)
