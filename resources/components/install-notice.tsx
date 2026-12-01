@@ -137,10 +137,7 @@ function IosInstallSheet({ open }: { open: boolean }) {
       >
         Don't show again
       </Button>
-      <Button
-        className="h-11 flex-1 rounded-[9px] text-sm dark:border-transparent dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/80"
-        onClick={closeInstallSteps}
-      >
+      <Button className="h-11 flex-1 rounded-[9px] text-sm" onClick={closeInstallSteps}>
         Done
       </Button>
     </div>
@@ -202,9 +199,6 @@ export function InstallNoticeCard() {
   if (notice.path !== "chromium" && notice.path !== "mac-safari") return null
   const safari = notice.path === "mac-safari"
 
-  const solid =
-    "dark:border-transparent dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/80"
-
   const card = (
     <Card
       size="sm"
@@ -223,12 +217,10 @@ export function InstallNoticeCard() {
         <div className="flex items-center gap-1">
           {safari ? (
             <PopoverTrigger asChild>
-              <Button size="xs" className={solid}>
-                Show me how
-              </Button>
+              <Button size="xs">Show me how</Button>
             </PopoverTrigger>
           ) : (
-            <Button size="xs" className={solid} onClick={() => void install()}>
+            <Button size="xs" onClick={() => void install()}>
               Install
             </Button>
           )}
@@ -285,7 +277,6 @@ function InstallToast() {
           </Button>
           <Button
             size="sm"
-            className="dark:border-transparent dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/80"
             onClick={() => {
               // The toast is gone once the steps close, so focus goes to More, where the install card lives.
               if (ios) openInstallSteps("ios", moreTriggerRef.current)
@@ -354,7 +345,7 @@ export function InstallNoticeMenuCard({
         Later
       </Button>
       <Button
-        className="h-11 rounded-[9px] px-3.5 text-sm dark:border-transparent dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/80"
+        className="h-11 rounded-[9px] px-3.5 text-sm"
         onClick={() => {
           if (ios) {
             armStepsAfterMore()
