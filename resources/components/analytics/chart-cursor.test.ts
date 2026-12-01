@@ -32,4 +32,21 @@ describe("createChartCursor", () => {
     cursor.set(2000)
     expect(cursor.get()).toEqual({ bucket: 2000, drag: null })
   })
+
+  it("moves the cursor under a settled span, as it does with no drag", () => {
+    const cursor = createChartCursor()
+    cursor.setDrag({ source: "log-timeline", from: 0, to: 3000, settled: true })
+    cursor.set(2000)
+    expect(cursor.get().bucket).toBe(2000)
+    expect(cursor.get().drag?.settled).toBe(true)
+  })
+
+  it("counts a span that settles as a new drag", () => {
+    const cursor = createChartCursor()
+    const listener = vi.fn()
+    cursor.subscribe(listener)
+    cursor.setDrag({ source: "log-timeline", from: 0, to: 3000 })
+    cursor.setDrag({ source: "log-timeline", from: 0, to: 3000, settled: true })
+    expect(listener).toHaveBeenCalledTimes(2)
+  })
 })

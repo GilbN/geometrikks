@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Bar } from "recharts"
-import { ChevronDown, ChevronUp, Search, ZoomOut } from "lucide-react"
+import { ChevronDown, ChevronUp, RotateCw, Search, ZoomOut } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { ChartConfig } from "@/components/ui/chart"
@@ -261,8 +261,16 @@ function TimelineBody({
   const geometry = useRef<Geometry | null>(null)
   const [span, setSpan] = useState<{ from: number; to: number } | null>(null)
   // A new range or bucket size can drop the span's buckets; a span with no bars under it goes.
-  const spanGone =
+  // New counts can move the grid under a span: it keeps the bars it still has, or goes with them.
+  const spanBars =
     span != null && !holding && shown != null && !(byTime.has(span.from) && byTime.has(span.to))
+      ? rows
+          .map((row) => Date.parse(row.timestamp))
+          .filter((ms) => ms >= span.from && ms <= span.to)
+      : null
+  const spanFrom = spanBars?.[0] ?? null
+  const spanTo = spanBars?.at(-1) ?? null
+  const spanGone = spanBars != null && spanBars.length === 0
   // A span belongs to the phone layout; a window widened past it drops the span with its controls.
   useEffect(() => {
     if (phone) return
@@ -270,10 +278,14 @@ function TimelineBody({
     if (cursor.get().drag?.settled) cursor.setDrag(null)
   }, [phone, cursor])
   useEffect(() => {
-    if (!spanGone) return
-    setSpan(null)
-    if (cursor.get().drag?.source === ID) cursor.setDrag(null)
-  }, [spanGone, cursor])
+    if (spanGone) {
+      setSpan(null)
+      if (cursor.get().drag?.source === ID) cursor.setDrag(null)
+    } else if (spanFrom != null && spanTo != null) {
+      setSpan({ from: spanFrom, to: spanTo })
+      cursor.setDrag({ source: ID, from: spanFrom, to: spanTo, settled: true })
+    }
+  }, [spanGone, spanFrom, spanTo, cursor])
 
   const header = (
     <Header
@@ -459,25 +471,25 @@ function Header({
     return (
       <div className="flex min-h-5 items-center gap-2 text-[12.5px] text-muted-foreground">
         <Title granularity={granularity} />
-        {failed ? (
-          <span className="ml-auto inline-flex min-w-0 items-center gap-1">
-            <span className="truncate">Could not refresh</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="-my-2.5 text-foreground"
-              onClick={retry}
-            >
-              Retry
-            </Button>
-          </span>
-        ) : span ? (
+        {failed && (
           <Button
             type="button"
             variant="ghost"
             size="xs"
             className="-my-2.5 ml-auto text-foreground"
+            aria-label="Could not refresh the timeline. Retry"
+            onClick={retry}
+          >
+            <RotateCw />
+            Retry
+          </Button>
+        )}
+        {span ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className={cn("-my-2.5 text-foreground", !failed && "ml-auto")}
             onClick={clearSpan}
           >
             Clear
@@ -487,7 +499,7 @@ function Header({
             type="button"
             variant="ghost"
             size="xs"
-            className="-my-2.5 ml-auto text-foreground"
+            className={cn("-my-2.5 text-foreground", !failed && "ml-auto")}
             onClick={() => {
               cursor.set(null)
               zoomOut()
@@ -496,7 +508,7 @@ function Header({
             <ZoomOut />
             Zoom out
           </Button>
-        ) : (
+        ) : failed ? null : (
           <span className="ml-auto truncate">Drag across to pick a span</span>
         )}
         <Button
@@ -545,8 +557,15 @@ function Header({
       <span className="flex-1" />
       {failed ? (
         <span className="inline-flex items-center gap-2 text-xs">
-          Could not refresh the timeline.
-          <Button type="button" variant="outline" size="xs" className="-my-1.5" onClick={retry}>
+          <span className="@max-[46rem]:hidden">Could not refresh the timeline.</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            className="-my-1.5"
+            aria-label="Could not refresh the timeline. Retry"
+            onClick={retry}
+          >
             Retry
           </Button>
         </span>
