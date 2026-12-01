@@ -38,6 +38,7 @@ import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { cn } from "@/lib/utils"
 
 const ID = "log-timeline"
+const HOUR_MS = 3_600_000
 const COUNT_CONFIG = { ...statusChartConfig, ...otherChartConfig } satisfies ChartConfig
 const COUNT_KEYS = [...STATUS_KEYS, "statusOther"] as const
 type CountKey = (typeof COUNT_KEYS)[number]
@@ -138,6 +139,11 @@ export function LogTimeline({
       fits: (startMs, endMs) => endMs >= startMs,
       to: (startMs, endMs) => {
         const data = drawn.current
+        // While a new range loads, the bars on screen are the last range's; they don't zoom.
+        if (data && query.isPlaceholderData) {
+          const wanted = Date.parse(parseTimeRange(range, Date.now(), customRange).startDate)
+          if (Math.abs(Date.parse(data.startDate) - wanted) > HOUR_MS) return
+        }
         const end = data
           ? zoomEnd(
               startMs,
@@ -154,7 +160,7 @@ export function LogTimeline({
         zoomTo(startMs, end)
       },
     }),
-    [onRangeChange, zoomTo, range, customRange],
+    [onRangeChange, zoomTo, range, customRange, query.isPlaceholderData],
   )
   const zoomOutTo = () => {
     if (!back) return
@@ -656,6 +662,23 @@ function SpanPicker({
   setTouching: (touching: boolean) => void
 }) {
   const layer = useRef<HTMLDivElement>(null)
+  // The handles sit on the chart's bar positions, which move when the strip is resized.
+  const [, setWidth] = useState(0)
+  useEffect(() => {
+    const node = layer.current
+    if (!node) return
+    let frame = 0
+    // A frame later, after the chart has laid out its bars at the new width.
+    const observer = new ResizeObserver(([entry]) => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => setWidth(entry.contentRect.width))
+    })
+    observer.observe(node)
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [])
   const gesture = useRef<{
     id: number
     x: number
@@ -708,6 +731,8 @@ function SpanPicker({
         }
         if (span && end) {
           setTouching(true)
+          // Pressed, the span is a running drag again, which holds auto refresh until the lift.
+          cursor.setDrag({ source: ID, ...span })
           event.currentTarget.setPointerCapture(event.pointerId)
         }
       }}
