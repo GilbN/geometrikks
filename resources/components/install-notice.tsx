@@ -271,13 +271,13 @@ function InstallToast() {
           <Smartphone aria-hidden="true" className="size-[18px]" />
         </span>
         {/* On a toast too narrow for the title, the buttons drop below the text instead of breaking it mid-word. */}
-        <div className="min-w-[8.5rem] flex-1">
+        <div className="min-w-[8.25rem] flex-1">
           <p className="font-medium">Install GeoMetrikks</p>
           <p className="text-muted-foreground">
             {ios ? "Add it to your home screen." : "Opens full screen."}
           </p>
         </div>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-1.5">
           <Button size="sm" variant="ghost" onClick={close}>
             Later
           </Button>
