@@ -126,11 +126,12 @@ export function LogTimeline({
   const zoom = useMemo<ChartZoom>(
     () => ({
       // The strip only draws buckets the rows still hold, so any of them can be zoomed to. A bar
-      // drawn for lines stamped at the range's last instant zooms to that instant.
+      // drawn for lines stamped at the range's last instant zooms to that instant, given a
+      // millisecond so the range has an end after its start, as Analytics requires.
       fits: (startMs, endMs) => endMs >= startMs,
       to: (startMs, endMs) => {
         const data = drawn.current
-        const end = data
+        let end = data
           ? zoomEnd(
               endMs,
               Date.parse(data.endDate),
@@ -139,6 +140,7 @@ export function LogTimeline({
           : endMs
         // A click on the only bar of a one-hour zoom asks for the range on screen; the rows stay put.
         if (!(end >= startMs)) return
+        if (end === startMs) end += 1
         const to = { from: new Date(startMs).toISOString(), to: new Date(end).toISOString() }
         if (range === "custom" && customRange?.from === to.from && customRange.to === to.to) return
         onRangeChange(startMs, end)
