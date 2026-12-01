@@ -27,24 +27,16 @@ import { otherChartConfig, STATUS_KEYS } from "@/components/analytics/status-ser
 import { selectionText, TimeChart, type Geometry } from "@/components/analytics/time-chart"
 import { chartRangeText, dragSelection } from "@/components/analytics/traffic-series"
 import { ZoomOutButton } from "@/components/analytics/zoom-out-button"
-import {
-  formatNumber,
-  parseTimeRange,
-  type AccessLogFilterParams,
-  type AccessLogTimeline,
-} from "@/lib/api"
+import { formatNumber, parseTimeRange, type AccessLogTimeline } from "@/lib/api"
 import { useCardCharts } from "@/lib/card-charts"
 import { useChartZoomStack } from "@/lib/chart-zoom"
 import { scaleSeries } from "@/lib/chart-scale"
 import { formatTs } from "@/lib/datetime"
-import { useAccessLogTimeline, useRuntimeSettings } from "@/lib/queries"
+import type { useAccessLogTimeline } from "@/lib/queries"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { cn } from "@/lib/utils"
 
 const ID = "log-timeline"
-const HOUR_MS = 3_600_000
-const DAY_MS = 24 * HOUR_MS
-const DEFAULT_RAW_RETENTION_DAYS = 180
 const COUNT_CONFIG = { ...statusChartConfig, ...otherChartConfig } satisfies ChartConfig
 const COUNT_KEYS = [...STATUS_KEYS, "statusOther"] as const
 type CountKey = (typeof COUNT_KEYS)[number]
@@ -107,38 +99,35 @@ const SHORT_HOUR = new Intl.DateTimeFormat(undefined, {
 })
 const SHORT_DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" })
 
+/** Whether the strip is shown. The table reads it too, to fetch the counts only for a shown strip. */
+export function useTimelineShown() {
+  return useCardCharts("access-logs")
+}
+
 export function LogTimeline({
-  sent,
-  version,
+  query,
   onRangeChange,
 }: {
-  /** The window and filters the rows were fetched with. */
-  sent: AccessLogFilterParams | undefined
-  /** When the rows were fetched. Each new fetch of the rows fetches the timeline again. */
-  version: number
+  /** The counts, fetched by the table with the window and filters of its rows. */
+  query: ReturnType<typeof useAccessLogTimeline>
   /** Runs before a zoom or Zoom out sets the range, with its bounds. */
   onRangeChange: (startMs: number, endMs: number) => void
 }) {
   const phone = usePhoneLayout()
-  const [shown, setShown] = useCardCharts("access-logs")
-  const query = useAccessLogTimeline(sent, version, { enabled: shown })
+  const [shown, setShown] = useTimelineShown()
   const { zoomTo, zoomOut, back, depth } = useChartZoomStack()
-  const retentionDays =
-    useRuntimeSettings().data?.analytics?.rawRetentionDays ?? DEFAULT_RAW_RETENTION_DAYS
   const rangeEndMs = query.data ? Date.parse(query.data.endDate) : Number.NaN
   const zoom = useMemo<ChartZoom>(
     () => ({
-      // Rows go back as far as raw retention keeps them.
-      fits: (startMs, endMs) =>
-        endMs >
-        Math.max(startMs, Math.floor(Date.now() / HOUR_MS) * HOUR_MS - retentionDays * DAY_MS),
+      // The strip only draws buckets the rows still hold, so any of them can be zoomed to.
+      fits: (startMs, endMs) => endMs > startMs,
       to: (startMs, endMs) => {
         const end = zoomEnd(endMs, rangeEndMs)
         onRangeChange(startMs, end)
         zoomTo(startMs, end)
       },
     }),
-    [retentionDays, rangeEndMs, onRangeChange, zoomTo],
+    [rangeEndMs, onRangeChange, zoomTo],
   )
   const zoomOutTo = () => {
     if (!back) return
@@ -219,10 +208,14 @@ function TimelineBody({
 }) {
   const cursor = useChartCursor()
   const drag = useCursorDrag(cursor)
-  // A poll that lands mid-drag would move the bars under the pointer, so they wait.
+  const [touching, setTouching] = useState(false)
+  // New counts would move the bars under a pointer or finger, so they wait for it to lift. A marked
+  // span on a phone does not wait: it keeps its times while the bars change under it. A failed
+  // refetch keeps the last bars.
+  const holding = phone ? touching : drag != null
   const [held, setHeld] = useState(data)
-  if (!drag && held !== data) setHeld(data)
-  const shown = drag ? held : data
+  if (!holding && data && held !== data) setHeld(data)
+  const shown = holding ? held : (data ?? held)
   const rows = useMemo(() => (shown ? toRows(shown) : []), [shown])
   const granularity = shown?.granularity
   const range = useMemo(
@@ -268,6 +261,8 @@ function TimelineBody({
       zoomOut={zoomOut}
       fold={fold}
       span={span}
+      failed={error && shown != null}
+      retry={retry}
       clearSpan={() => {
         setSpan(null)
         cursor.setDrag(null)
@@ -284,7 +279,7 @@ function TimelineBody({
       )}
     >
       {header}
-      {error && !data ? (
+      {error && !shown ? (
         <div className="flex h-[70px] items-center gap-3 text-[13px] text-muted-foreground">
           Could not load the timeline.
           <Button type="button" variant="outline" size="xs" onClick={retry}>
@@ -294,7 +289,7 @@ function TimelineBody({
       ) : loading || !shown ? (
         <Skeleton className="mt-2 h-[70px] w-full" />
       ) : (
-        <div className={cn("relative mt-2 transition-opacity", stale && "opacity-60")}>
+        <div className={cn("relative mt-2 transition-opacity", (stale || error) && "opacity-60")}>
           <TimeChart
             id={ID}
             label={granularity === "daily" ? "Requests per day" : "Requests per hour"}
@@ -353,6 +348,7 @@ function TimelineBody({
               geometry={geometry}
               span={span}
               setSpan={setSpan}
+              setTouching={setTouching}
             />
           )}
         </div>
@@ -395,8 +391,12 @@ function Header({
   zoomOut,
   fold,
   span,
+  failed,
+  retry,
   clearSpan,
 }: {
+  failed: boolean
+  retry: () => void
   cursor: ChartCursor
   rows: readonly Row[]
   totals: Omit<Row, "timestamp">
@@ -502,6 +502,13 @@ function Header({
         <span className="text-xs font-medium text-foreground">
           {formatTs(hovered.timestamp, granularity)}
         </span>
+      ) : failed ? (
+        <span className="inline-flex items-center gap-2 text-xs">
+          Could not refresh the timeline.
+          <Button type="button" variant="outline" size="xs" className="-my-1.5" onClick={retry}>
+            Retry
+          </Button>
+        </span>
       ) : back ? null : (
         <span className="text-xs @max-[60rem]:hidden">
           Drag to zoom, click a bar for that {granularity === "daily" ? "day" : "hour"}
@@ -547,20 +554,23 @@ function SpanPicker({
   geometry,
   span,
   setSpan,
+  setTouching,
 }: {
   cursor: ChartCursor
   rows: readonly Row[]
   geometry: React.RefObject<Geometry | null>
   span: { from: number; to: number } | null
   setSpan: (span: { from: number; to: number } | null) => void
+  setTouching: (touching: boolean) => void
 }) {
   const layer = useRef<HTMLDivElement>(null)
   const gesture = useRef<{
     id: number
     x: number
     y: number
+    /** The end that stays put: where a new span started, or the end opposite a dragged handle. */
     anchor: number | null
-    moving: "new" | "from" | "to" | null
+    moving: "new" | "handle" | null
   } | null>(null)
   const bucketAt = (clientX: number): number | null => {
     const shape = geometry.current
@@ -590,14 +600,18 @@ function SpanPicker({
       className="absolute inset-0 touch-pan-y"
       onPointerDown={(event) => {
         const handle = (event.target as HTMLElement).closest<HTMLElement>("[data-handle]")
+        const end = handle?.dataset.handle
         gesture.current = {
           id: event.pointerId,
           x: event.clientX,
           y: event.clientY,
-          anchor: bucketAt(event.clientX),
-          moving: handle ? (handle.dataset.handle as "from" | "to") : null,
+          anchor: span && end ? (end === "from" ? span.to : span.from) : bucketAt(event.clientX),
+          moving: span && end ? "handle" : null,
         }
-        if (handle) event.currentTarget.setPointerCapture(event.pointerId)
+        if (span && end) {
+          setTouching(true)
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }
       }}
       onPointerMove={(event) => {
         const held = gesture.current
@@ -611,19 +625,19 @@ function SpanPicker({
           }
           if (dx <= SLOP_PX || held.anchor == null) return
           held.moving = "new"
+          setTouching(true)
           event.currentTarget.setPointerCapture(event.pointerId)
         }
         const at = bucketAt(event.clientX)
-        if (at == null) return
-        if (held.moving === "new" && held.anchor != null) mark(held.anchor, at)
-        else if (span && held.moving === "from") mark(at, span.to)
-        else if (span && held.moving === "to") mark(span.from, at)
+        if (at != null && held.anchor != null) mark(held.anchor, at)
       }}
       onPointerUp={() => {
         gesture.current = null
+        setTouching(false)
       }}
       onPointerCancel={() => {
         gesture.current = null
+        setTouching(false)
       }}
     >
       {edges &&

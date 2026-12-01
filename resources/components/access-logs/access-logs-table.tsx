@@ -35,11 +35,17 @@ import { TableViewMenu } from "@/components/data/table-view-menu"
 import { useFilterBarToolsSlot } from "@/components/data/filter-bar-slot"
 import { PaginationFooter } from "@/components/ui/pagination-footer"
 import { pageToClamp } from "@/lib/use-muted-page"
-import { queryKeys, useAccessLogLine, useAccessLogs, useCrowdsecLiveUpdates } from "@/lib/queries"
+import {
+  queryKeys,
+  useAccessLogLine,
+  useAccessLogs,
+  useAccessLogTimeline,
+  useCrowdsecLiveUpdates,
+} from "@/lib/queries"
 import { useRecordLink } from "@/hooks/use-record-link"
 import { lineRecord, NO_RECORD, parseLineRecord } from "@/lib/record-search"
 import { useNavigate } from "@tanstack/react-router"
-import { LogTimeline } from "@/components/access-logs/log-timeline"
+import { LogTimeline, useTimelineShown } from "@/components/access-logs/log-timeline"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel } from "@/components/ip-actions/ip-label"
 import { accessLogFilterTargets, type IpRowValues } from "@/lib/ip-filter-targets"
@@ -468,8 +474,18 @@ export function AccessLogsTable({
     muted,
   })
 
+  const [timelineShown] = useTimelineShown()
+  const timeline = useAccessLogTimeline(isPlaceholderData ? undefined : data?.sent, dataUpdatedAt, {
+    enabled: timelineShown,
+  })
   const rows = data?.items ?? []
-  const total = data?.total ?? 0
+  // The rows and the timeline count in two requests, and a line logged in between would set them
+  // apart. The timeline counts last, so its sum for these same rows is the total the pager shows.
+  const timelineTotal =
+    timelineShown && timeline.data && !timeline.isPlaceholderData && !isPlaceholderData
+      ? timeline.data.buckets.reduce((sum, bucket) => sum + bucket.totalRequests, 0)
+      : null
+  const total = timelineTotal ?? data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
 
   useEffect(() => {
@@ -610,11 +626,9 @@ export function AccessLogsTable({
           error="Failed to load access logs."
           empty="No access logs match these filters."
           beforeBody={
-            <LogTimeline
-              sent={isPlaceholderData ? undefined : data?.sent}
-              version={dataUpdatedAt}
-              onRangeChange={onTimelineRange}
-            />
+            isError && !data ? undefined : (
+              <LogTimeline query={timeline} onRangeChange={onTimelineRange} />
+            )
           }
           footer={
             <PaginationFooter
