@@ -430,6 +430,40 @@ def test_health_reports_policy_update_failures(monkeypatch):
     }
 
 
+def test_health_reports_outdated_extensions(monkeypatch):
+    async def db_up(app, timeout: float = 2.0) -> bool:
+        return True
+    monkeypatch.setattr(health_module, "_database_reachable", db_up)
+
+    from geometrikks.server import timescale
+    monkeypatch.setattr(timescale, "_server_name_pollution", None)
+    timescale._set_outdated_extensions([timescale.OutdatedExtension("timescaledb", "2.30.2", "2.32.1")])
+
+    with TestClient(app=make_app()) as client:
+        advisories = client.get("/health").json()["advisories"]
+
+    [advisory] = [item for item in advisories if item["id"] == "timescaledb-extension-outdated"]
+    assert advisory["severity"] == "warning"
+    assert advisory["remedy"] == "ALTER EXTENSION timescaledb UPDATE;"
+    assert advisory["docsUrl"] == (
+        "https://geometrikks.dev/docs/get-started/upgrading/#database-image-updates"
+    )
+
+
+def test_health_has_no_extension_advisory_when_extensions_are_current(monkeypatch):
+    async def db_up(app, timeout: float = 2.0) -> bool:
+        return True
+    monkeypatch.setattr(health_module, "_database_reachable", db_up)
+
+    from geometrikks.server import timescale
+    monkeypatch.setattr(timescale, "_server_name_pollution", None)
+
+    with TestClient(app=make_app()) as client:
+        advisories = client.get("/health").json()["advisories"]
+
+    assert "timescaledb-extension-outdated" not in {item["id"] for item in advisories}
+
+
 def _assert_server_vocabulary(advisory: dict) -> None:
     text = " ".join(advisory[field] or "" for field in ("summary", "detail", "remedy")).lower()
     for retired_word in ("hostname", "home", "source filter"):

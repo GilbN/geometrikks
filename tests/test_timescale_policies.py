@@ -313,6 +313,7 @@ async def test_successful_setup_resets_previous_policy_failures(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     timescale._record_policy_failure("retention", "geo_events", "old failure")
+    timescale._set_outdated_extensions([timescale.OutdatedExtension("timescaledb", "2.30.2", "2.32.1")])
     conn = MagicMock()
     begin_context = MagicMock()
     begin_context.__aenter__ = AsyncMock(return_value=conn)
@@ -321,7 +322,6 @@ async def test_successful_setup_resets_previous_policy_failures(
     engine.begin.return_value = begin_context
 
     for name in (
-        "_enable_extensions",
         "_create_hypertables",
         "_rename_legacy_server_objects",
         "_create_summary_caggs",
@@ -341,6 +341,15 @@ async def test_successful_setup_resets_previous_policy_failures(
         "backfill_cagg_gaps",
     ):
         monkeypatch.setattr(timescale, name, AsyncMock(return_value=None))
+    calls: list[str] = []
+    monkeypatch.setattr(
+        timescale, "_enable_extensions", AsyncMock(side_effect=lambda _conn: calls.append("enable"))
+    )
+    monkeypatch.setattr(
+        timescale,
+        "_record_outdated_extensions",
+        AsyncMock(side_effect=lambda _conn: calls.append("probe")),
+    )
     monkeypatch.setattr(
         timescale, "_summary_caggs_need_upgrade", AsyncMock(return_value=False)
     )
@@ -369,3 +378,5 @@ async def test_successful_setup_resets_previous_policy_failures(
     await timescale.setup_timescaledb(engine, cast("Any", analytics))
 
     assert timescale.get_policy_failures() == []
+    assert timescale.get_outdated_extensions() == []
+    assert calls == ["enable", "probe"]

@@ -372,6 +372,7 @@ async def _run_setup(
         if name.startswith(("_create_", "_enable_", "_add_", "_upgrade_", "_rename_")) and inspect.iscoroutinefunction(attr):
             monkeypatch.setattr(timescale, name, AsyncMock(return_value=None))
     monkeypatch.setattr(timescale, "_drop_unbounded_group_indexes", AsyncMock(return_value=None))
+    monkeypatch.setattr(timescale, "_record_outdated_extensions", AsyncMock(return_value=None))
     monkeypatch.setattr(timescale, "_summary_caggs_need_upgrade", AsyncMock(return_value=False))
     monkeypatch.setattr(timescale, "_location_caggs_need_upgrade", AsyncMock(return_value=False))
     monkeypatch.setattr(

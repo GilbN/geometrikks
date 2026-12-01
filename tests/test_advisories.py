@@ -11,8 +11,10 @@ from geometrikks.lib.advisories import (
     error_headline,
     last_write_error_sentence,
     legacy_env_advisory,
+    outdated_extensions_advisory,
 )
 from geometrikks.server import runtime
+from geometrikks.server.timescale import OutdatedExtension
 
 
 def _adv(id_: str, severity: str = "warning") -> Advisory:
@@ -139,3 +141,55 @@ def test_scheduled_jobs_failing_counts_and_lists_several_jobs() -> None:
     advisory = scheduled_jobs_failing_advisory(["Alpha", "Beta", "Gamma"])
     assert advisory.summary == '3 scheduled jobs failed: "Alpha", "Beta" and "Gamma".'
     assert advisory.detail is not None and "Settings > Scheduler" in advisory.detail
+
+
+TIMESCALEDB = OutdatedExtension("timescaledb", "2.30.2", "2.32.1")
+TOOLKIT = OutdatedExtension("timescaledb_toolkit", "1.26.0", "1.29.0")
+UPDATE_STEPS = (
+    "Stop GeoMetrikks and its agents, connect to its database as the extension owner, run "
+    "the {} below as the first thing in that session, then start them again. Other databases "
+    "on the server, such as postgres, keep their own copies, so check each one and update what "
+    "is behind."
+)
+NOT_UPDATED = "Pulling a new database image does not update the extensions in an existing database."
+PORTAL_ERRORS = (
+    "An older TimescaleDB can make every background job report an error on newer PostgreSQL "
+    'releases, which shows as "cannot drop portal" errors in the database log.'
+)
+
+
+def test_outdated_extensions_advisory_for_both_extensions() -> None:
+    advisory = outdated_extensions_advisory([TIMESCALEDB, TOOLKIT])
+
+    assert advisory == Advisory(
+        id="timescaledb-extension-outdated",
+        severity="warning",
+        summary=(
+            "The database runs TimescaleDB 2.30.2 and TimescaleDB Toolkit 1.26.0, older than "
+            "the database server's default versions 2.32.1 and 1.29.0."
+        ),
+        detail=f"{NOT_UPDATED} {PORTAL_ERRORS} {UPDATE_STEPS.format('statements')}",
+        remedy="ALTER EXTENSION timescaledb UPDATE;\nALTER EXTENSION timescaledb_toolkit UPDATE;",
+        docs_url="https://geometrikks.dev/docs/get-started/upgrading/#database-image-updates",
+    )
+
+
+def test_outdated_timescaledb_alone_names_the_portal_errors() -> None:
+    advisory = outdated_extensions_advisory([TIMESCALEDB])
+
+    assert advisory.summary == (
+        "The database runs TimescaleDB 2.30.2, older than the database server's default version 2.32.1."
+    )
+    assert advisory.detail == f"{NOT_UPDATED} {PORTAL_ERRORS} {UPDATE_STEPS.format('statement')}"
+    assert advisory.remedy == "ALTER EXTENSION timescaledb UPDATE;"
+
+
+def test_outdated_toolkit_alone_leaves_out_the_portal_errors() -> None:
+    advisory = outdated_extensions_advisory([TOOLKIT])
+
+    assert advisory.summary == (
+        "The database runs TimescaleDB Toolkit 1.26.0, older than the database server's default "
+        "version 1.29.0."
+    )
+    assert advisory.detail == f"{NOT_UPDATED} {UPDATE_STEPS.format('statement')}"
+    assert advisory.remedy == "ALTER EXTENSION timescaledb_toolkit UPDATE;"

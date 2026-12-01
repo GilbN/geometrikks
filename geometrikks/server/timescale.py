@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 from geometrikks.server.logging import get_logger
 
@@ -163,6 +163,92 @@ async def _enable_extensions(conn: AsyncConnection) -> None:
     await conn.execute(text("CREATE EXTENSION IF NOT EXISTS timescaledb CASCADE"))
     await conn.execute(text("CREATE EXTENSION IF NOT EXISTS timescaledb_toolkit CASCADE"))
     logger.info("TimescaleDB and toolkit extensions enabled")
+
+
+# =============================================================================
+# Extension Version Check
+# =============================================================================
+
+# timescaledb first: ALTER EXTENSION timescaledb UPDATE must be the first
+# statement of its session, so the remedy lists it before the toolkit.
+CHECKED_EXTENSIONS = ("timescaledb", "timescaledb_toolkit")
+_VERSION_RE = re.compile(r"^(\d+(?:\.\d+)*)(?:[-+~].*)?$")
+
+
+@dataclass(frozen=True)
+class OutdatedExtension:
+    name: str
+    installed: str
+    available: str
+
+
+_outdated_extensions: list[OutdatedExtension] = []
+
+
+def get_outdated_extensions() -> list[OutdatedExtension]:
+    """Extensions older than the database server's default version at the last setup run."""
+    return list(_outdated_extensions)
+
+
+def _set_outdated_extensions(extensions: list[OutdatedExtension]) -> None:
+    _outdated_extensions[:] = extensions
+
+
+def _parse_version(version: str | None) -> tuple[int, ...] | None:
+    match = _VERSION_RE.match(version or "")
+    if match is None:
+        return None
+    return tuple(int(part) for part in match.group(1).split("."))
+
+
+def _is_older(installed: str | None, available: str | None) -> bool:
+    """True when both versions parse and ``installed`` is strictly older."""
+    installed_parts = _parse_version(installed)
+    available_parts = _parse_version(available)
+    if installed_parts is None or available_parts is None:
+        return False
+    width = max(len(installed_parts), len(available_parts))
+    return (installed_parts + (0,) * (width - len(installed_parts))) < (
+        available_parts + (0,) * (width - len(available_parts))
+    )
+
+
+async def _find_outdated_extensions(conn: AsyncConnection) -> list[OutdatedExtension]:
+    """Compare each installed extension with the version ``ALTER EXTENSION ... UPDATE`` targets."""
+    result = await conn.execute(
+        text("""
+            SELECT e.extname, e.extversion, a.default_version
+            FROM pg_extension e
+            JOIN pg_available_extensions a ON a.name = e.extname
+            WHERE e.extname IN :names
+        """).bindparams(bindparam("names", expanding=True)),
+        {"names": list(CHECKED_EXTENSIONS)},
+    )
+    outdated = [
+        OutdatedExtension(row.extname, row.extversion, row.default_version)
+        for row in result
+        if _is_older(row.extversion, row.default_version)
+    ]
+    return sorted(outdated, key=lambda extension: CHECKED_EXTENSIONS.index(extension.name))
+
+
+async def _record_outdated_extensions(conn: AsyncConnection) -> None:
+    """Store outdated extensions for the health advisory; a failed probe never fails setup."""
+    try:
+        async with conn.begin_nested():
+            outdated = await _find_outdated_extensions(conn)
+    except Exception as e:
+        logger.warning("timescaledb_extension_probe_failed", error=str(e))
+        _set_outdated_extensions([])
+        return
+    for extension in outdated:
+        logger.warning(
+            "timescaledb_extension_outdated",
+            extension=extension.name,
+            installed=extension.installed,
+            available=extension.available,
+        )
+    _set_outdated_extensions(outdated)
 
 
 async def _create_hypertables(conn: AsyncConnection) -> None:
@@ -1474,11 +1560,13 @@ async def setup_timescaledb(
     """
     check_refresh_offsets(raw_retention_days=analytics.raw_retention_days)
     _reset_policy_failures()
+    _set_outdated_extensions([])
     _server_columns_unavailable.clear()
 
     async with engine.begin() as conn:
         # Enable extensions
         await _enable_extensions(conn)
+        await _record_outdated_extensions(conn)
 
         # Create hypertables
         await _create_hypertables(conn)
