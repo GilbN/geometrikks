@@ -796,7 +796,7 @@ function SpanLine({
       </div>
       <Button
         type="button"
-        className="ml-auto h-10 rounded-[10px] px-3.5 dark:border-transparent dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/80"
+        className="ml-auto h-10 rounded-[10px] px-3.5"
         disabled={disabled || !fits}
         onClick={() => {
           cursor.set(null)
