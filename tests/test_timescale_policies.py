@@ -331,6 +331,7 @@ async def test_successful_setup_resets_previous_policy_failures(
         "_create_log_ip_caggs",
         "_create_url_caggs",
         "_create_user_agent_caggs",
+        "_drop_unbounded_group_indexes",
         "_create_asn_caggs",
         "_create_host_facet_caggs",
         "_enable_realtime_aggregation",

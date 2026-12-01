@@ -610,6 +610,43 @@ async def _create_user_agent_caggs(conn: AsyncConnection) -> None:
         """))
 
 
+# Views whose GROUP BY holds an unbounded text column: (view, column).
+UNBOUNDED_GROUP_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("url_hourly_stats", "url"),
+    ("url_daily_stats", "url"),
+    ("user_agent_hourly_stats", "user_agent"),
+    ("user_agent_daily_stats", "user_agent"),
+)
+
+
+async def _drop_unbounded_group_indexes(conn: AsyncConnection) -> None:
+    """Drop the (url, bucket) and (user_agent, bucket) indexes TimescaleDB adds.
+
+    A CAGG indexes every GROUP BY column by default. A btree entry caps at
+    2704 bytes, so one long scanner path or user agent fails the whole
+    refresh window, every row in it included. No read filters these views
+    on url or user_agent. Runs after every CREATE because a recreated view
+    gets the indexes back; the (host, bucket) index stays.
+    """
+    for view, column in UNBOUNDED_GROUP_COLUMNS:
+        rows = await conn.execute(text("""
+            SELECT format('%I.%I', idx_ns.nspname, idx.relname) AS qualified_name,
+                   idx.relname AS index_name
+            FROM timescaledb_information.continuous_aggregates ca
+            JOIN pg_namespace mat_ns ON mat_ns.nspname = ca.materialization_hypertable_schema
+            JOIN pg_class mat ON mat.relname = ca.materialization_hypertable_name
+                AND mat.relnamespace = mat_ns.oid
+            JOIN pg_index ind ON ind.indrelid = mat.oid
+            JOIN pg_class idx ON idx.oid = ind.indexrelid
+            JOIN pg_namespace idx_ns ON idx_ns.oid = idx.relnamespace
+            JOIN pg_attribute att ON att.attrelid = mat.oid AND att.attnum = ind.indkey[0]
+            WHERE ca.view_schema = 'public' AND ca.view_name = :view AND att.attname = :column
+        """), {"view": view, "column": column})
+        for index in rows.all():
+            await conn.execute(text(f"DROP INDEX IF EXISTS {index.qualified_name}"))
+            logger.info("cagg_group_index_dropped", view=view, index=index.index_name)
+
+
 async def _create_asn_caggs(conn: AsyncConnection) -> None:
     """Create per-ASN access-log CAGGs (hourly + daily) for /top-asns.
 
@@ -1526,6 +1563,7 @@ async def setup_timescaledb(
         await _create_log_ip_caggs(conn)
         await _create_url_caggs(conn)
         await _create_user_agent_caggs(conn)
+        await _drop_unbounded_group_indexes(conn)
         await _create_asn_caggs(conn)
         await _create_host_facet_caggs(conn)
 

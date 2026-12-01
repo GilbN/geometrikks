@@ -474,7 +474,7 @@ def test_oidc_callback_answers_503_without_contacting_the_provider_while_the_dat
         callback_url = fake.issue_code(start.headers["location"])
         # The session store would answer 503 for the cookie on its own, so
         # keep it reachable and leave the handler's guard as the only barrier.
-        app.stores.get("sessions").is_available = lambda: True  # ty: ignore[unresolved-attribute]
+        app.stores.get("sessions").is_available = lambda: True  # ty: ignore[missing-attribute]
         app.state.session_store_ready = False
         response = client.get(callback_url, follow_redirects=False)
     assert response.status_code == 503

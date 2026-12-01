@@ -95,7 +95,7 @@ class JobRunTracker:
             info.last_status = "success"
             info.last_error = None
             info.failing_since = None
-            logger.success(  # ty: ignore[unresolved-attribute]
+            logger.success(  # ty: ignore[missing-attribute]
                 "scheduler_job_completed",
                 job_id=event.job_id,
                 duration_seconds=info.last_duration_seconds,

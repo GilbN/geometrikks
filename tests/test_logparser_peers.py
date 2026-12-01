@@ -28,7 +28,7 @@ def make_parser(*, window: PeerWindow | None, asn: int | None = None) -> LogPars
         log_format="geometrikks-json",
         peer_window=window,
     )
-    parser._asn = asn  # ty: ignore[unresolved-attribute]  # captured by the stub lookups below
+    parser._asn = asn  # ty: ignore[missing-attribute]  # captured by the stub lookups below
     return parser
 
 
@@ -82,7 +82,7 @@ def parse(parser: LogParser, ip: str, *, lookup=None) -> None:
     # FakeCity stub via `lookup=` for tests that need that row to carry ASN.
     if lookup is None:
         lookup = lambda _ip: None
-    stub_asn = parser._asn  # ty: ignore[unresolved-attribute]
+    stub_asn = parser._asn  # ty: ignore[missing-attribute]
     asn_lookup = (lambda _ip: FakeASN(stub_asn)) if stub_asn else (lambda _ip: None)
     parser.parse_line(make_line(ip), lookup, asn_lookup=asn_lookup)  # ty: ignore[invalid-argument-type]
 
