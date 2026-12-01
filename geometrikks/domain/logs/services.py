@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from advanced_alchemy.filters import FilterTypes, LimitOffset
 from advanced_alchemy.repository import SQLAlchemyAsyncRepository
@@ -12,8 +13,6 @@ from sqlalchemy import (
     BigInteger,
     Row,
     Select,
-    String,
-    bindparam,
     cast,
     func,
     literal_column,
@@ -42,7 +41,7 @@ from geometrikks.domain.logs.schemas import (
     ParseErrorCount,
     TimelineBucket,
 )
-from geometrikks.domain.logs.timeline import TimelineGranularity
+from geometrikks.domain.logs.timeline import TimelineGranularity, local_day_start
 from geometrikks.lib.ip_filters import ip_match_clause
 from geometrikks.lib.time import ensure_utc
 from geometrikks.server.logging import get_logger
@@ -158,9 +157,11 @@ class AccessLogService(SQLAlchemyAsyncRepositoryService[AccessLog]):
     ) -> dict[datetime, TimelineBucket]:
         """Lines per bucket by status class, under the same filters a list query takes.
 
-        Rows group into UTC quarter hours first and the quarters into buckets,
-        because a per-row ``time_bucket`` with a timezone costs more than the
-        scan. Every zone offset in use is a whole number of quarter hours.
+        Rows group into UTC quarter hours, and the quarters into hours in SQL or
+        into local days here. Days are not left to ``time_bucket`` with a
+        timezone: it misplaces a repeated midnight (timescale/timescaledb#10885),
+        and the grid's own day rule keeps counts and quiet days on the same
+        starts. Every zone offset in use is a whole number of quarter hours.
         """
         status = AccessLog.status_code
         quarter = func.time_bucket(literal_column("INTERVAL '15 minutes'"), AccessLog.timestamp)
@@ -174,31 +175,36 @@ class AccessLogService(SQLAlchemyAsyncRepositoryService[AccessLog]):
         ).group_by(quarter)
         for statement_filter in filters:
             quarters = statement_filter.append_to_statement(quarters, AccessLog)
-        rows = quarters.subquery("quarters")
-        bucket = (
-            func.time_bucket(literal_column("INTERVAL '1 hour'"), rows.c.quarter)
-            if granularity == "hourly"
-            else func.time_bucket(literal_column("INTERVAL '1 day'"), rows.c.quarter, bindparam("tz", tz, String))
-        )
-        statement = select(
-            bucket.label("bucket"),
-            *(
-                cast(func.sum(rows.c[key]), BigInteger).label(key)
-                for key in ("total", "s2xx", "s3xx", "s4xx", "s5xx")
-            ),
-        ).group_by(literal_column("1"))
+        statement: Select[Any] = quarters
+        if granularity == "hourly":
+            rows = quarters.subquery("quarters")
+            statement = select(
+                func.time_bucket(literal_column("INTERVAL '1 hour'"), rows.c.quarter).label("quarter"),
+                *(
+                    cast(func.sum(rows.c[key]), BigInteger).label(key)
+                    for key in ("total", "s2xx", "s3xx", "s4xx", "s5xx")
+                ),
+            ).group_by(literal_column("1"))
         await plan_for_wide_scan(self.repository.session)
         result = await self.repository.session.execute(statement)
+        zone = ZoneInfo(tz)
+        counts: dict[datetime, list[int]] = {}
+        for row in result:
+            at = ensure_utc(row.quarter)
+            bucket = at if granularity == "hourly" else local_day_start(at, zone)
+            sums = counts.setdefault(bucket, [0, 0, 0, 0, 0])
+            for index, value in enumerate((row.total, row.s2xx, row.s3xx, row.s4xx, row.s5xx)):
+                sums[index] += int(value)
         return {
-            ensure_utc(row.bucket): TimelineBucket(
-                timestamp=ensure_utc(row.bucket).isoformat(),
-                total_requests=int(row.total),
-                status_2xx=int(row.s2xx),
-                status_3xx=int(row.s3xx),
-                status_4xx=int(row.s4xx),
-                status_5xx=int(row.s5xx),
+            bucket: TimelineBucket(
+                timestamp=bucket.isoformat(),
+                total_requests=total,
+                status_2xx=s2xx,
+                status_3xx=s3xx,
+                status_4xx=s4xx,
+                status_5xx=s5xx,
             )
-            for row in result
+            for bucket, (total, s2xx, s3xx, s4xx, s5xx) in counts.items()
         }
 
 

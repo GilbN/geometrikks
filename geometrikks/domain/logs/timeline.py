@@ -29,6 +29,11 @@ def _hour_starts(start: datetime, end: datetime) -> Iterator[datetime]:
         at += HOUR
 
 
+def local_day_start(at: datetime, zone: ZoneInfo) -> datetime:
+    """The UTC start of the local day holding ``at``, the one rule for both the grid and the counts."""
+    return datetime.combine(at.astimezone(zone).date(), time(), zone).astimezone(UTC)
+
+
 def _day_starts(start: datetime, end: datetime, zone: ZoneInfo) -> Iterator[datetime]:
     day = start.astimezone(zone).date()
     last = end.astimezone(zone).date()

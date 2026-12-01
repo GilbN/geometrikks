@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from geometrikks.domain.logs.timeline import (
     MAX_FILLED_BUCKETS,
     bucket_grid,
     fill_buckets,
+    local_day_start,
     timeline_granularity,
 )
 
@@ -85,3 +87,14 @@ def test_fill_keeps_counted_buckets_off_the_grid() -> None:
     on, off = datetime(2026, 11, 30, 1, tzinfo=UTC), datetime(2026, 11, 30, 1, 30, tzinfo=UTC)
     filled = fill_buckets({off: "off", on: "on"}, [datetime(2026, 11, 30, 0, tzinfo=UTC), on], lambda at: at.hour)
     assert filled == [0, "on", "off"]
+
+
+def test_a_repeated_midnight_keeps_one_day_start() -> None:
+    # Havana fell back from 01:00 to 00:00 on 2024-11-03, so 00:15 came twice.
+    havana = ZoneInfo("America/Havana")
+    first = local_day_start(datetime(2024, 11, 3, 4, 15, tzinfo=UTC), havana)
+    second = local_day_start(datetime(2024, 11, 3, 5, 15, tzinfo=UTC), havana)
+    assert first == second == datetime(2024, 11, 3, 4, tzinfo=UTC)
+    days = grid(datetime(2024, 11, 2, 12, tzinfo=UTC), datetime(2024, 11, 4, 12, tzinfo=UTC), "daily", "America/Havana",
+                now=datetime(2024, 11, 5, tzinfo=UTC), kept_since=datetime(2024, 1, 1, tzinfo=UTC))
+    assert first in days

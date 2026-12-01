@@ -145,7 +145,11 @@ async def test_a_long_range_gets_local_days(client, lines) -> None:
     assert timeline["granularity"] == "daily"
     assert sum(bucket["totalRequests"] for bucket in timeline["buckets"]) == listed["total"] == len(LINES)
     starts = [datetime.fromisoformat(bucket["timestamp"]) for bucket in timeline["buckets"]]
-    assert len(starts) == 11
+    # One bucket per local day the range touches, less the day it ends on when it ends at that midnight.
+    zone = ZoneInfo("America/New_York")
+    first_day, last = (NOW - timedelta(days=10)).astimezone(zone).date(), NOW.astimezone(zone)
+    days = (last.date() - first_day).days + 1 - (1 if (last.hour, last.minute) == (0, 0) else 0)
+    assert len(starts) == days
     for start in starts:
         local = start.astimezone(ZoneInfo("America/New_York"))
         assert (local.hour, local.minute) == (0, 0)
