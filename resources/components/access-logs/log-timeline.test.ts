@@ -14,6 +14,10 @@ describe("zoomEnd", () => {
     expect(zoomEnd(at("13:30:00"), at("13:30:00"), bars)).toBe(at("13:30:00"))
   })
 
+  it("keeps a range end that a bar starts on, so lines at that instant stay", () => {
+    expect(zoomEnd(at("13:00:00"), at("13:00:00"), bars)).toBe(at("13:00:00"))
+  })
+
   it("never runs past the range's end", () => {
     expect(zoomEnd(at("14:00:00"), at("13:59:59.999"), bars)).toBe(at("13:59:59.999"))
   })

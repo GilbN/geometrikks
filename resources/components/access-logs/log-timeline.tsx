@@ -6,7 +6,7 @@
  * use. On a phone a drag marks a span, two handles adjust it, and Show these
  * zooms to it.
  */
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Bar } from "recharts"
 import { ChevronDown, ChevronUp, RotateCw, Search, ZoomOut } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -90,10 +90,10 @@ function sum(rows: readonly Row[]): Omit<Row, "timestamp"> {
 
 /**
  * A zoom's end. The rows count their end, so where the next bar starts the zoom stops the moment
- * before it. It never runs past the range's own end.
+ * before it. It never runs past the range's own end, and a zoom that reaches that end keeps it.
  */
 export function zoomEnd(endMs: number, rangeEndMs: number, barStarts: ReadonlySet<number>): number {
-  return Math.min(barStarts.has(endMs) ? endMs - 1 : endMs, rangeEndMs)
+  return Math.min(barStarts.has(endMs) && endMs < rangeEndMs ? endMs - 1 : endMs, rangeEndMs)
 }
 
 const SHORT_HOUR = new Intl.DateTimeFormat(undefined, {
@@ -121,12 +121,14 @@ export function LogTimeline({
   const [shown, setShown] = useTimelineShown()
   const { zoomTo, zoomOut, back, depth } = useChartZoomStack()
   const { range, customRange } = useTimeRange()
+  // The bars on screen, which a drag holds while newer counts arrive. A zoom reads its edges from these.
+  const drawn = useRef<AccessLogTimeline | undefined>(undefined)
   const zoom = useMemo<ChartZoom>(
     () => ({
       // The strip only draws buckets the rows still hold, so any of them can be zoomed to.
       fits: (startMs, endMs) => endMs > startMs,
       to: (startMs, endMs) => {
-        const data = query.data
+        const data = drawn.current
         const end = data
           ? zoomEnd(
               endMs,
@@ -135,13 +137,14 @@ export function LogTimeline({
             )
           : endMs
         // A click on the only bar of a one-hour zoom asks for the range on screen; the rows stay put.
+        if (!(end > startMs)) return
         const to = { from: new Date(startMs).toISOString(), to: new Date(end).toISOString() }
         if (range === "custom" && customRange?.from === to.from && customRange.to === to.to) return
         onRangeChange(startMs, end)
         zoomTo(startMs, end)
       },
     }),
-    [query.data, onRangeChange, zoomTo, range, customRange],
+    [onRangeChange, zoomTo, range, customRange],
   )
   const zoomOutTo = () => {
     if (!back) return
@@ -175,6 +178,7 @@ export function LogTimeline({
     <ChartCursorProvider zoom={zoom}>
       <TimelineBody
         data={query.data}
+        drawn={drawn}
         loading={query.isLoading}
         error={query.isError}
         stale={query.isPlaceholderData}
@@ -199,6 +203,7 @@ function Title({ granularity }: { granularity: string | undefined }) {
 
 function TimelineBody({
   data,
+  drawn,
   loading,
   error,
   stale,
@@ -210,6 +215,7 @@ function TimelineBody({
   fold,
 }: {
   data: AccessLogTimeline | undefined
+  drawn: React.RefObject<AccessLogTimeline | undefined>
   loading: boolean
   error: boolean
   stale: boolean
@@ -230,6 +236,9 @@ function TimelineBody({
   const [held, setHeld] = useState(data)
   if (!holding && data && held !== data) setHeld(data)
   const shown = holding ? held : (data ?? held)
+  useLayoutEffect(() => {
+    drawn.current = shown
+  })
   const rows = useMemo(() => (shown ? toRows(shown) : []), [shown])
   const granularity = shown?.granularity
   const range = useMemo(
@@ -476,13 +485,12 @@ function Header({
           <Button
             type="button"
             variant="ghost"
-            size="xs"
+            size="icon-sm"
             className="-my-2.5 ml-auto text-foreground"
             aria-label="Could not refresh the timeline. Retry"
             onClick={retry}
           >
             <RotateCw />
-            Retry
           </Button>
         )}
         {span ? (
@@ -507,7 +515,7 @@ function Header({
             }}
           >
             <ZoomOut />
-            Zoom out
+            <span className="@max-[20rem]:sr-only">Zoom out</span>
           </Button>
         ) : failed ? null : (
           <span className="ml-auto truncate">Drag across to pick a span</span>
@@ -616,7 +624,7 @@ const SLOP_PX = 8
 /**
  * Touch layer over the phone chart. A sideways drag marks a span and the two
  * handles move its ends. The span lives in the shared cursor as a drag, so
- * the chart draws it and auto refresh holds until it is shown or cleared.
+ * the chart draws it; auto refresh holds only while a finger is down.
  */
 function SpanPicker({
   cursor,
