@@ -1,12 +1,15 @@
 import re
-from datetime import UTC
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 import structlog
 from geoip2.database import Reader
+from sqlalchemy import String
 
+from geometrikks.domain.logs.models import AccessLog, AccessLogDebug
+from geometrikks.services.logparser import schemas
 from geometrikks.services.logparser.constants import ipv4_pattern, ipv6_pattern
 from geometrikks.services.logparser.formats import IMPORT_FORMATS
 from geometrikks.services.logparser.logparser import (
@@ -15,7 +18,12 @@ from geometrikks.services.logparser.logparser import (
     get_ip_type,
     make_cached_city_lookup,
 )
-from geometrikks.services.logparser.schemas import ParsedAccessLog, ParsedGeoData
+from geometrikks.services.logparser.schemas import (
+    ACCESS_LOG_COLUMN_WIDTHS,
+    PARSE_ERROR_WIDTH,
+    ParsedAccessLog,
+    ParsedGeoData,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -835,3 +843,81 @@ class TestImportOnlyFormats:
             assert parser.lock_format_from([make_npm_line("2.125.160.216")]) is False
 
         assert [log["format"] for log in logs if log["event"] == "log_format_import_only"] == ["npm"]
+
+
+def _access_log_with_host(host: str | None, method: str = "GET") -> ParsedAccessLog:
+    return ParsedAccessLog(
+        timestamp=datetime(2026, 11, 30, tzinfo=UTC), ip_address="2.125.160.216", remote_user=None,
+        method=method, url="/", http_version=None, status_code=200, bytes_sent=0, referrer=None,
+        user_agent=None, request_time=None, upstream_response_time=None, host=host,
+        country_code=None, country_name=None, city=None,
+    )
+
+
+class TestColumnWidths:
+    def test_widths_match_the_tables(self):
+        for model in (AccessLog, AccessLogDebug):
+            for name, width in ACCESS_LOG_COLUMN_WIDTHS.items():
+                column = model.__table__.c.get(name)
+                if column is not None:
+                    assert cast(String, column.type).length == width, f"{model.__name__}.{name}"
+        assert cast(String, AccessLogDebug.__table__.c.parse_error.type).length == PARSE_ERROR_WIDTH
+
+    def test_every_other_varchar_column_holds_bounded_values(self):
+        # GeoIP names and settings, never text from the log line.
+        bounded = {"country_code", "country_name", "city", "autonomous_system_organization", "server", "log_format"}
+        clipped = set(ACCESS_LOG_COLUMN_WIDTHS) | {"parse_error"}
+        for model in (AccessLog, AccessLogDebug):
+            for column in model.__table__.c:
+                if isinstance(column.type, String) and column.type.length is not None:
+                    assert column.name in clipped | bounded, f"{model.__name__}.{column.name}"
+
+    def test_parse_line_clips_free_text_to_the_column_width(self, geoip_reader):
+        parser = LogParser(source_label="/dev/null", send_logs=True)
+        lookup = make_cached_city_lookup(geoip_reader)
+        line = (
+            make_log_line("2.125.160.216")
+            .replace(" - - [", f" - {'u' * 150} [")
+            .replace('"GET ', f'"{"G" * 300} ')
+            .replace(" example.com ", f" {'h' * 300} ")
+        )
+
+        record = parser.parse_line(line, lookup)
+
+        assert record is not None and record.access_log is not None
+        assert record.access_log.remote_user == "u" * 100
+        assert record.access_log.method == "G" * 32
+        assert record.access_log.host is not None and len(record.access_log.host) == 255
+        assert record.access_log.url == "/index.php"
+        assert record.is_malformed is True
+        assert record.parse_error is not None and len(record.parse_error) == PARSE_ERROR_WIDTH
+
+    def test_first_clip_of_a_field_warns_and_later_ones_log_at_debug(self, monkeypatch):
+        monkeypatch.setattr(schemas, "_clipped_fields_warned", set())
+
+        with structlog.testing.capture_logs() as logs:
+            _access_log_with_host("h" * 255)
+            _access_log_with_host(None)
+            _access_log_with_host("h" * 300)
+            _access_log_with_host("h" * 400)
+            _access_log_with_host("example.com", method="G" * 40)
+
+        clipped = [
+            (log["log_level"], log["field"], log["length"], log["width"], log["ip_address"])
+            for log in logs if log["event"] == "log_field_clipped"
+        ]
+        assert clipped == [
+            ("warning", "host", 300, 255, "2.125.160.216"),
+            ("debug", "host", 400, 255, "2.125.160.216"),
+            ("warning", "method", 40, 32, "2.125.160.216"),
+        ]
+
+    def test_parse_line_clips_a_json_protocol(self, geoip_reader):
+        parser = LogParser(source_label="/dev/null", send_logs=True, log_format="geometrikks-json")
+        lookup = make_cached_city_lookup(geoip_reader)
+        line = make_gjson_line("2.125.160.216").replace('"protocol":"HTTP/2.0"', f'"protocol":"{"P" * 20}"')
+
+        record = parser.parse_line(line, lookup)
+
+        assert record is not None and record.access_log is not None
+        assert record.access_log.http_version == "P" * 10
