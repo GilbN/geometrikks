@@ -275,7 +275,8 @@ function TimelineBody({
   useEffect(() => {
     if (phone) return
     setSpan(null)
-    if (cursor.get().drag?.settled) cursor.setDrag(null)
+    setTouching(false)
+    if (cursor.get().drag?.source === ID) cursor.setDrag(null)
   }, [phone, cursor])
   useEffect(() => {
     if (spanGone) {
@@ -530,9 +531,10 @@ function Header({
   const items = readoutItems(source, keys)
   const span_ = selection ? selectionText(selection, times, granularity) : null
   return (
-    // A narrow strip drops the class counts while a time shows at the right, so the line never wraps.
+    // The class counts give way to a refresh error, and on a narrow strip to a time at the right, so the line never wraps.
     <div
-      data-reading={span_ != null || (bucket != null && hovered != null) || failed || undefined}
+      data-reading={span_ != null || (bucket != null && hovered != null) || undefined}
+      data-failed={failed || undefined}
       className="group/head flex min-h-6 items-center gap-4 overflow-hidden text-[12.5px] whitespace-nowrap text-muted-foreground tabular-nums"
     >
       <Title granularity={granularity} />
@@ -543,7 +545,7 @@ function Header({
       {items.map((item) => (
         <span
           key={item.key}
-          className="inline-flex items-center gap-1.5 @max-[46rem]:group-data-[reading]/head:hidden"
+          className="inline-flex items-center gap-1.5 group-data-[failed]/head:hidden @max-[46rem]:group-data-[reading]/head:hidden"
         >
           <i
             aria-hidden
