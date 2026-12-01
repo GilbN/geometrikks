@@ -8,8 +8,11 @@ import "@/lib/client"
 import "@/main.css"
 import { registerSW } from "virtual:pwa-register"
 import { swRegisterOptions } from "@/lib/sw-register"
+import { initInstallNotice } from "@/lib/install-notice"
 
 registerSW(swRegisterOptions())
+// Before React mounts: Chrome can fire beforeinstallprompt that early.
+initInstallNotice()
 
 // The manifest link is injected here instead of index.html: the dev server's
 // HTML transform rewrites root-relative hrefs (prepending the /static/ asset

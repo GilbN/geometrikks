@@ -22,6 +22,34 @@ declare module "@tanstack/history" {
   }
 }
 
+/**
+ * Runs `action` once Back has taken the sheet's history entry away. Closing
+ * the sheet on a phone steps back off that entry, and a page opened before
+ * the step lands would be undone by it. With `requireLeave`, a step that
+ * never lands within the wait drops the action instead of running it, for an
+ * action that opens another overlay the late step would close again.
+ */
+export function afterOverlayEntry(
+  history: RouterHistory,
+  overlayId: string,
+  action: () => void,
+  { requireLeave = false }: { requireLeave?: boolean } = {},
+): void {
+  if (history.location.state.overlay !== overlayId) return action()
+  let done = false
+  const finish = (left: boolean) => {
+    if (done) return
+    done = true
+    stop()
+    window.clearTimeout(timer)
+    if (left || !requireLeave) action()
+  }
+  const stop = history.subscribe(() => {
+    if (history.location.state.overlay !== overlayId) finish(true)
+  })
+  const timer = window.setTimeout(() => finish(false), 1000)
+}
+
 export function overlayCloseAction(top: string | undefined, id: string): "back" | "none" {
   return top === id ? "back" : "none"
 }

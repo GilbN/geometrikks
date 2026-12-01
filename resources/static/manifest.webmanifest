@@ -1,4 +1,5 @@
 {
+  "id": "/",
   "name": "GeoMetrikks",
   "short_name": "GeoMetrikks",
   "description": "Geo analytics for your access logs",
@@ -16,6 +17,22 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/static/pwa-screenshot-wide.webp",
+      "sizes": "2160x1350",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "Overview on a desktop"
+    },
+    {
+      "src": "/static/pwa-screenshot-narrow.webp",
+      "sizes": "786x1704",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "Overview on a phone"
     }
   ]
 }

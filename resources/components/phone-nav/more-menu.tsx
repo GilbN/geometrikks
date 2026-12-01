@@ -7,7 +7,7 @@ import {
   type ReactElement,
 } from "react"
 import { createPortal } from "react-dom"
-import { Link, useRouterState } from "@tanstack/react-router"
+import { Link, useRouter, useRouterState } from "@tanstack/react-router"
 import { ChevronRight, LogOut } from "lucide-react"
 import { SiDocker } from "react-icons/si"
 import {
@@ -23,10 +23,12 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Drawer, DrawerContent, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { InstallNoticeMenuCard } from "@/components/install-notice"
 import { ReloadNoticeMenuCard } from "@/components/reload-notice"
 import { useServiceStatus } from "@/hooks/use-service-status"
 import { logOut } from "@/lib/log-out"
-import { useOverlayEntry } from "@/lib/overlay-history"
+import { openInstallSteps, takeStepsAfterMore } from "@/lib/install-notice"
+import { afterOverlayEntry, useOverlayEntry } from "@/lib/overlay-history"
 import { usePhoneChrome } from "@/lib/phone-chrome"
 import { moreItems, slotFour } from "@/lib/phone-nav"
 import {
@@ -174,6 +176,7 @@ export function MoreContent({ compact }: { compact: boolean }) {
   const { setMoreOpen } = usePhoneChrome()
   const cards = (
     <>
+      <InstallNoticeMenuCard stacked={compact} onShowSteps={() => setMoreOpen(false)} />
       <StatusLink />
       <ReloadNoticeMenuCard stacked={compact} onLater={() => setMoreOpen(false)} />
     </>
@@ -221,6 +224,7 @@ function readSafeAreaInsets(): SafeAreaInsets {
 export function MoreMenu({ compact, trigger }: { compact: boolean; trigger: ReactElement }) {
   const { moreOpen, setMoreOpen, moreTriggerRef } = usePhoneChrome()
   const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const router = useRouter()
   const openedOn = useRef(pathname)
   const leaving = useRef(false)
   const scrimRef = useRef<HTMLDivElement>(null)
@@ -236,6 +240,7 @@ export function MoreMenu({ compact, trigger }: { compact: boolean; trigger: Reac
     if (open) {
       openedOn.current = pathname
       leaving.current = false
+      takeStepsAfterMore()
       if (compact) setInsets(readSafeAreaInsets())
     }
     setMoreOpen(open)
@@ -248,8 +253,21 @@ export function MoreMenu({ compact, trigger }: { compact: boolean; trigger: Reac
     setMoreOpen(false)
   }
 
+  // The install card's Show me closes More first, and the steps open once More
+  // has gone and its Back has landed. A drawer opened earlier would sit under
+  // More's close animation, or the late Back would close it again.
+  function openInstallStepsAfterClose(): boolean {
+    if (!takeStepsAfterMore()) return false
+    const opener = moreTriggerRef.current
+    afterOverlayEntry(router.history, "more", () => openInstallSteps("ios", opener), {
+      requireLeave: true,
+    })
+    return true
+  }
+
   function onCloseAutoFocus(event: Event) {
     event.preventDefault()
+    if (openInstallStepsAfterClose()) return
     if (!leaving.current && pathname === openedOn.current) moreTriggerRef.current?.focus()
   }
 

@@ -5,7 +5,7 @@
  * opened from the search button in the header.
  */
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react"
-import { useNavigate, useRouter, type RouterHistory } from "@tanstack/react-router"
+import { useNavigate, useRouter } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { defaultFilter, useCommandState } from "cmdk"
 import {
@@ -15,6 +15,7 @@ import {
   CalendarDays,
   CircleX,
   CornerDownLeft,
+  MonitorDown,
   Radio,
   Search,
 } from "lucide-react"
@@ -72,7 +73,13 @@ import { requestAccessLogsTab } from "@/lib/live-tail-request"
 import { requestTableSearch } from "@/lib/table-search-request"
 import { rememberInspectedIp, useRecentIps } from "@/lib/recent-ips"
 import { useRouteHeader } from "@/lib/route-header"
-import { useOverlayEntry } from "@/lib/overlay-history"
+import { afterOverlayEntry, useOverlayEntry } from "@/lib/overlay-history"
+import {
+  install,
+  installEntryShown,
+  openInstallSteps,
+  useInstallNotice,
+} from "@/lib/install-notice"
 import { fetchCrowdsecStatus } from "@/lib/api"
 import { NAV_ITEMS, SETTINGS_ITEM, moreItems, slotFour, type NavId } from "@/lib/phone-nav"
 import {
@@ -203,27 +210,6 @@ function useVisibleViewport(active: boolean): { top: number; height: number } | 
 
 const PALETTE_OVERLAY = "command-palette"
 
-/**
- * Runs `action` once Back has taken the sheet's history entry away. Closing
- * the sheet on a phone steps back off that entry, and a page opened before
- * the step lands would be undone by it.
- */
-function afterOverlayEntry(history: RouterHistory, action: () => void) {
-  if (history.location.state.overlay !== PALETTE_OVERLAY) return action()
-  let done = false
-  const finish = () => {
-    if (done) return
-    done = true
-    stop()
-    window.clearTimeout(timer)
-    action()
-  }
-  const stop = history.subscribe(() => {
-    if (history.location.state.overlay !== PALETTE_OVERLAY) finish()
-  })
-  const timer = window.setTimeout(finish, 1000)
-}
-
 export function CommandPalette() {
   const isOpen = useCommandPaletteOpen()
   const navigate = useNavigate()
@@ -233,6 +219,7 @@ export function CommandPalette() {
   const { status: security, isError: securityError } = useSecurityNavStatus()
   const routeHeader = useRouteHeader()
   const phone = usePhoneLayout()
+  const installNotice = useInstallNotice()
   const inputRef = useRef<HTMLInputElement>(null)
   const sheetBox = useVisibleViewport(phone)
   // Back closes the sheet before it leaves the page, as with the other phone overlays.
@@ -307,7 +294,7 @@ export function CommandPalette() {
   const run = (action: () => void) => {
     // Enter during the closing animation would still select a row.
     if (!commandPaletteOpen()) return
-    closeCommandPaletteThen(() => afterOverlayEntry(router.history, action))
+    closeCommandPaletteThen(() => afterOverlayEntry(router.history, PALETTE_OVERLAY, action))
   }
 
   const onAddress = selected.startsWith(ADDRESS_ROW)
@@ -423,8 +410,30 @@ export function CommandPalette() {
     </CommandItem>
   )
 
+  const installAction = installEntryShown(installNotice) && (
+    <CommandItem
+      value="install geometrikks as an app"
+      onSelect={() => {
+        if (installNotice.path === "chromium") {
+          if (!commandPaletteOpen()) return
+          // The browser needs this click's activation, so the install starts before the palette closes.
+          void install().finally(closeCommandPalette)
+        } else {
+          const kind = installNotice.path === "mac-safari" ? "mac" : "ios"
+          // By now the palette has handed focus back to whatever opened it.
+          run(() => openInstallSteps(kind, document.activeElement as HTMLElement | null))
+        }
+      }}
+      className={ITEM}
+    >
+      <ItemIcon icon={MonitorDown} />
+      <span className="min-w-0 flex-1 truncate">Install GeoMetrikks as an app</span>
+    </CommandItem>
+  )
+
   const actions = (
     <CommandGroup heading={ipQuery ? "More actions" : "Actions"} className={GROUP}>
+      {installAction}
       {/* A phone puts the range last, where its two lines sit apart from the one-line rows. */}
       {!phone && timeRangeAction}
       {crowdsec?.writeEnabled && (
@@ -463,6 +472,7 @@ export function CommandPalette() {
       ...(routeHeader.timeRange ? ["change the time range"] : []),
       ...(crowdsec?.writeEnabled ? ["ban an ip or range"] : []),
       "start the live tail",
+      ...(installEntryShown(installNotice) ? ["install geometrikks as an app"] : []),
     ]),
   }
   type Block = keyof typeof blockScores
