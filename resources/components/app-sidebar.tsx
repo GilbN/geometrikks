@@ -25,6 +25,7 @@ import { Wordmark } from "@/components/brand/wordmark"
 import { useServiceStatus } from "@/hooks/use-service-status"
 import { useCrowdsecStats, useCrowdsecStatus, useSecurityNavStatus } from "@/lib/queries"
 import { formatNavCount, formatRequestRate, ingestionInFooter } from "@/lib/sidebar-status"
+import { InstallNoticeCard } from "@/components/install-notice"
 import { ReloadNoticeCard, ReloadNoticeCollapsedButton } from "@/components/reload-notice"
 import { SidebarUserMenu } from "@/components/sidebar-user-menu"
 
@@ -358,6 +359,7 @@ export function AppSidebar() {
 
       <SidebarFooter className="gap-1.5">
         {collapsed ? <ReloadNoticeCollapsedButton /> : <ReloadNoticeCard />}
+        {!collapsed && <InstallNoticeCard />}
         {healthKnown && !collapsed && statusInFooter && <StatusFooterRow />}
         <SidebarUserMenu />
       </SidebarFooter>

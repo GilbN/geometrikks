@@ -37,6 +37,7 @@ import { OverlayHistoryProvider } from "@/lib/overlay-history"
 import { IpInspectorSheet } from "@/components/ip-inspector/ip-inspector-sheet"
 import { KeyboardShortcuts } from "@/components/shortcuts/keyboard-shortcuts"
 import { AbuseIpdbReportHost } from "@/components/abuseipdb/abuseipdb-report-host"
+import { InstallNotice, InstallStepsHost } from "@/components/install-notice"
 import {
   CommandPalette,
   CommandPaletteField,
@@ -372,6 +373,7 @@ function RootLayout() {
                     <KeyboardShortcuts />
                     <CommandPalette />
                     <AbuseIpdbReportHost />
+                    <InstallStepsHost />
                   </SidebarProvider>
                 </IpInspectorProvider>
               </OverlayHistoryProvider>
@@ -380,6 +382,7 @@ function RootLayout() {
         </TooltipProvider>
         <RootToaster shellTop={shellTop} />
         <ReloadNotice />
+        <InstallNotice />
       </PhoneChromeProvider>
     </ThemeProvider>
   )
