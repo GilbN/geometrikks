@@ -6,7 +6,7 @@
  * use. On a phone a drag marks a span, two handles adjust it, and Show these
  * zooms to it.
  */
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Bar } from "recharts"
 import { ChevronDown, ChevronUp, Search, ZoomOut } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -30,6 +30,7 @@ import { ZoomOutButton } from "@/components/analytics/zoom-out-button"
 import { formatNumber, parseTimeRange, type AccessLogTimeline } from "@/lib/api"
 import { useCardCharts } from "@/lib/card-charts"
 import { useChartZoomStack } from "@/lib/chart-zoom"
+import { useTimeRange } from "@/lib/time-range-context"
 import { scaleSeries } from "@/lib/chart-scale"
 import { formatTs } from "@/lib/datetime"
 import type { useAccessLogTimeline } from "@/lib/queries"
@@ -121,17 +122,21 @@ export function LogTimeline({
   const phone = usePhoneLayout()
   const [shown, setShown] = useTimelineShown()
   const { zoomTo, zoomOut, back, depth } = useChartZoomStack()
+  const { range, customRange } = useTimeRange()
   const zoom = useMemo<ChartZoom>(
     () => ({
       // The strip only draws buckets the rows still hold, so any of them can be zoomed to.
       fits: (startMs, endMs) => endMs > startMs,
       to: (startMs, endMs) => {
         const end = zoomEnd(endMs)
+        // A click on the only bar of a one-hour zoom asks for the range on screen; the rows stay put.
+        const to = { from: new Date(startMs).toISOString(), to: new Date(end).toISOString() }
+        if (range === "custom" && customRange?.from === to.from && customRange.to === to.to) return
         onRangeChange(startMs, end)
         zoomTo(startMs, end)
       },
     }),
-    [onRangeChange, zoomTo],
+    [onRangeChange, zoomTo, range, customRange],
   )
   const zoomOutTo = () => {
     if (!back) return
@@ -250,6 +255,14 @@ function TimelineBody({
   const byTime = useMemo(() => new Map(rows.map((row) => [Date.parse(row.timestamp), row])), [rows])
   const geometry = useRef<Geometry | null>(null)
   const [span, setSpan] = useState<{ from: number; to: number } | null>(null)
+  // A new range or bucket size can drop the span's buckets; a span with no bars under it goes.
+  const spanGone =
+    span != null && !holding && rows.length > 0 && !(byTime.has(span.from) && byTime.has(span.to))
+  useEffect(() => {
+    if (!spanGone) return
+    setSpan(null)
+    if (cursor.get().drag?.source === ID) cursor.setDrag(null)
+  }, [spanGone, cursor])
 
   const header = (
     <Header
@@ -495,7 +508,7 @@ function Header({
   return (
     // A narrow strip drops the class counts while a time shows at the right, so the line never wraps.
     <div
-      data-reading={span_ != null || (bucket != null && hovered != null) || undefined}
+      data-reading={span_ != null || (bucket != null && hovered != null) || failed || undefined}
       className="group/head flex min-h-6 items-center gap-4 overflow-hidden text-[12.5px] whitespace-nowrap text-muted-foreground tabular-nums"
     >
       <Title granularity={granularity} />
