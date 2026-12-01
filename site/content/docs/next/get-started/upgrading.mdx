@@ -18,6 +18,47 @@ Lines your proxy logs while the app or an agent is down never reach the database
 
 Read the [changelog](../reference/changelog.mdx) before a jump of several releases. Entries marked **Breaking** say what to change on your side.
 
+## Database image updates
+
+The compose file runs the database from the floating `timescale/timescaledb-ha:pg18` tag. That image ships many TimescaleDB and TimescaleDB Toolkit versions side by side, and each database keeps loading the version it was created with. `docker compose pull` gives the server newer versions, but it doesn't update the extensions inside existing databases. Only `ALTER EXTENSION timescaledb UPDATE;` and `ALTER EXTENSION timescaledb_toolkit UPDATE;` do.
+
+PostgreSQL 18.7, 17.12, 16.16 and later minor releases broke TimescaleDB versions released before the fix in TimescaleDB 2.32.1 and its backports. A database still on such a version logs this for every TimescaleDB background job, such as the continuous aggregate refreshes, often every minute:
+
+```text
+LOG:  job 1001 threw an error
+ERROR:  cannot drop portal "" while it is being set up
+```
+
+The job's work still commits, so the charts keep working, but the database log fills up.
+
+Stop GeoMetrikks and any agents on other hosts before you update. A connection that stays open drops on its next statement with `timescaledb already loaded with a different version`.
+
+`ALTER EXTENSION timescaledb UPDATE;` must be the first statement of its session, so run it before the toolkit update and with `psql -X`, which skips `.psqlrc`. If anything loads TimescaleDB first, the update fails with `cannot be updated after the old version has already been loaded`.
+
+The image installs both extensions in the `postgres` database as well as in `geometrikks`, and each database keeps its own copy. TimescaleDB's own housekeeping jobs run in `postgres` and log the same error until you update it there too.
+
+Stop the app and check which extensions are behind in each database:
+
+```bash
+docker compose stop app
+docker compose exec timescale_db psql -X -U geouser -d geometrikks -c "SELECT name, installed_version, default_version FROM pg_available_extensions WHERE name LIKE 'timescaledb%' AND installed_version IS NOT NULL;"
+docker compose exec timescale_db psql -X -U geouser -d postgres -c "SELECT name, installed_version, default_version FROM pg_available_extensions WHERE name LIKE 'timescaledb%' AND installed_version IS NOT NULL;"
+```
+
+`ALTER EXTENSION ... UPDATE` moves an extension to its `default_version`, so run it only for a row whose `installed_version` is lower. After pulling a newer image that is usually every row:
+
+```bash
+docker compose exec timescale_db psql -X -v ON_ERROR_STOP=1 -U geouser -d geometrikks -c "ALTER EXTENSION timescaledb UPDATE;" -c "ALTER EXTENSION timescaledb_toolkit UPDATE;"
+docker compose exec timescale_db psql -X -v ON_ERROR_STOP=1 -U geouser -d postgres -c "ALTER EXTENSION timescaledb UPDATE;" -c "ALTER EXTENSION timescaledb_toolkit UPDATE;"
+docker compose start app
+```
+
+Leave out the `-c` for an extension that is missing or not behind, keeping `timescaledb` first when both are behind. If you changed `POSTGRES_USER` or `POSTGRES_DB`, use your values in place of `geouser` and `geometrikks`. New databases start as a copy of `template1`. If `template1` has the extensions and you create more databases on that server, check and update it the same way.
+
+On your own PostgreSQL server, stop GeoMetrikks and any agents first. Then, in each database that has the extensions, update each one that is behind. Connect as the extension owner or a superuser, and make the updates the first statements of a new session. On a managed database service, the provider may do this during its maintenance instead.
+
+At startup GeoMetrikks compares its database's `timescaledb` and `timescaledb_toolkit` versions with the versions the database server would update them to. When either is older, Settings > Status shows a `timescaledb-extension-outdated` warning with the statements to run, and the app log gets a `timescaledb_extension_outdated` event for each extension. The warning clears on the first start after the update.
+
 ## Several instances
 
 With a full instance and agents writing to one database, upgrade every instance to the same release together. The full instance migrates the schema; agents wait for it and never migrate. An agent that finds the database at a revision it doesn't know, as it does once the full instance has migrated to a newer release, logs a warning and keeps going. That covers the minutes of a rolling upgrade. Left behind for longer, an older agent can fail every insert, as it does across the server rename below. [Multiple sources](../sources/multiple-sources.mdx) covers running agents.

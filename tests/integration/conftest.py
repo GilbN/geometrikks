@@ -43,7 +43,9 @@ async def admin_exec(sql: str) -> None:
         await engine.dispose()
 
 
-async def create_scratch_database(name: str, *, owner: str | None = None) -> None:
+async def create_scratch_database(
+    name: str, *, owner: str | None = None, template: str | None = None
+) -> None:
     """Create a database TimescaleDB's policy jobs never run in, dropping any stale one.
 
     A refresh policy runs the moment it is created, and setup_timescaledb
@@ -60,7 +62,8 @@ async def create_scratch_database(name: str, *, owner: str | None = None) -> Non
     """
     await drop_scratch_database(name)
     owner_clause = f" OWNER {owner}" if owner else ""
-    await admin_exec(f"CREATE DATABASE {name}{owner_clause} IS_TEMPLATE true")
+    template_clause = f" TEMPLATE {template}" if template else ""
+    await admin_exec(f"CREATE DATABASE {name}{owner_clause}{template_clause} IS_TEMPLATE true")
 
 
 async def drop_scratch_database(name: str) -> None:

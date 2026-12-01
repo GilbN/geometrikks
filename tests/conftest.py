@@ -92,6 +92,14 @@ def disable_heartbeat_writer(request: pytest.FixtureRequest, monkeypatch: pytest
 
 
 @pytest.fixture(autouse=True)
+def reset_outdated_extensions(monkeypatch: pytest.MonkeyPatch):
+    """The extension probe result is process-global, and integration setup runs can fill it."""
+    from geometrikks.server import timescale
+
+    monkeypatch.setattr(timescale, "_outdated_extensions", [])
+
+
+@pytest.fixture(autouse=True)
 def reset_drop_snapshot_between_tests():
     """The DROP snapshot is process-global; keep one test's data out of the next."""
     from geometrikks.domain.drop.snapshot import reset_drop_snapshot

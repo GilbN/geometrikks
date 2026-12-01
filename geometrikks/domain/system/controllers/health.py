@@ -32,6 +32,7 @@ from geometrikks.lib.advisories import (
     ONGOING_FAILED_BATCHES,
     Advisory,
     legacy_env_advisory,
+    outdated_extensions_advisory,
     scheduled_jobs_failing_advisory,
 )
 from geometrikks.lib.utils import geoip_info
@@ -564,6 +565,9 @@ def _collect_advisories(app: Litestar, settings: Settings) -> list[Advisory]:
                 "for policy_update_failed before restarting."
             ),
         ))
+    outdated_extensions = timescale.get_outdated_extensions()
+    if outdated_extensions:
+        advisories.append(outdated_extensions_advisory(outdated_extensions))
     # Registry and computed advisories share one severity order. Python's
     # stable sort preserves producer order within each severity.
     return sorted(advisories, key=lambda advisory: advisory.severity != "critical")
