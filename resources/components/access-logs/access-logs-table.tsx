@@ -479,13 +479,7 @@ export function AccessLogsTable({
     enabled: timelineShown,
   })
   const rows = data?.items ?? []
-  // The rows and the timeline count in two requests, and a line logged in between would set them
-  // apart. The timeline counts last, so its sum for these same rows is the total the pager shows.
-  const timelineTotal =
-    timelineShown && timeline.data && !timeline.isPlaceholderData && !isPlaceholderData
-      ? timeline.data.buckets.reduce((sum, bucket) => sum + bucket.totalRequests, 0)
-      : null
-  const total = timelineTotal ?? data?.total ?? 0
+  const total = data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
 
   useEffect(() => {
