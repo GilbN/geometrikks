@@ -87,9 +87,14 @@ function sum(rows: readonly Row[]): Omit<Row, "timestamp"> {
   return totals
 }
 
-/** A zoom's end: just before the next bucket, since the rows count their end. */
-function zoomEnd(endMs: number, rangeEndMs: number): number {
-  return endMs >= rangeEndMs ? rangeEndMs : endMs - 1
+const QUARTER_MS = 15 * 60_000
+
+/**
+ * A zoom's end. The rows count their end, so a bucket's end, always on a quarter hour in every zone,
+ * becomes the moment before it. A range cut short at its own end, such as now, keeps that end.
+ */
+function zoomEnd(endMs: number): number {
+  return endMs % QUARTER_MS === 0 ? endMs - 1 : endMs
 }
 
 const SHORT_HOUR = new Intl.DateTimeFormat(undefined, {
@@ -116,18 +121,17 @@ export function LogTimeline({
   const phone = usePhoneLayout()
   const [shown, setShown] = useTimelineShown()
   const { zoomTo, zoomOut, back, depth } = useChartZoomStack()
-  const rangeEndMs = query.data ? Date.parse(query.data.endDate) : Number.NaN
   const zoom = useMemo<ChartZoom>(
     () => ({
       // The strip only draws buckets the rows still hold, so any of them can be zoomed to.
       fits: (startMs, endMs) => endMs > startMs,
       to: (startMs, endMs) => {
-        const end = zoomEnd(endMs, rangeEndMs)
+        const end = zoomEnd(endMs)
         onRangeChange(startMs, end)
         zoomTo(startMs, end)
       },
     }),
-    [rangeEndMs, onRangeChange, zoomTo],
+    [onRangeChange, zoomTo],
   )
   const zoomOutTo = () => {
     if (!back) return
@@ -289,7 +293,14 @@ function TimelineBody({
       ) : loading || !shown ? (
         <Skeleton className="mt-2 h-[70px] w-full" />
       ) : (
-        <div className={cn("relative mt-2 transition-opacity", (stale || error) && "opacity-60")}>
+        // After a failed refresh the bars may be another range's, so they only show, they don't zoom.
+        <div
+          className={cn(
+            "relative mt-2 transition-opacity",
+            stale && "opacity-60",
+            error && "pointer-events-none opacity-60",
+          )}
+        >
           <TimeChart
             id={ID}
             label={granularity === "daily" ? "Requests per day" : "Requests per hour"}
@@ -423,7 +434,20 @@ function Header({
     return (
       <div className="flex min-h-5 items-center gap-2 text-[12.5px] text-muted-foreground">
         <Title granularity={granularity} />
-        {span ? (
+        {failed ? (
+          <span className="ml-auto inline-flex min-w-0 items-center gap-1">
+            <span className="truncate">Could not refresh</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="-my-2.5 text-foreground"
+              onClick={retry}
+            >
+              Retry
+            </Button>
+          </span>
+        ) : span ? (
           <Button
             type="button"
             variant="ghost"
@@ -583,6 +607,12 @@ function SpanPicker({
     setSpan(next)
     cursor.setDrag({ source: ID, ...next })
   }
+  const lift = () => {
+    gesture.current = null
+    setTouching(false)
+    const drag = cursor.get().drag
+    if (drag?.source === ID && !drag.settled) cursor.setDrag({ ...drag, settled: true })
+  }
 
   const shape = geometry.current
   const times = rows.map((row) => Date.parse(row.timestamp))
@@ -631,14 +661,8 @@ function SpanPicker({
         const at = bucketAt(event.clientX)
         if (at != null && held.anchor != null) mark(held.anchor, at)
       }}
-      onPointerUp={() => {
-        gesture.current = null
-        setTouching(false)
-      }}
-      onPointerCancel={() => {
-        gesture.current = null
-        setTouching(false)
-      }}
+      onPointerUp={lift}
+      onPointerCancel={lift}
     >
       {edges &&
         (["from", "to"] as const).map((end) => (

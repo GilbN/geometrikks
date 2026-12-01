@@ -7,8 +7,11 @@
 import { createContext, useContext, useMemo, useState, useSyncExternalStore } from "react"
 import { usePollingHold, useTimeRange } from "@/lib/time-range-context"
 
-/** Buckets from `from` to `to`, both starts, picked by a drag on chart `source`. */
-export type CursorDrag = { source: string; from: number; to: number }
+/**
+ * Buckets from `from` to `to`, both starts, picked by a drag on chart `source`. A `settled` drag is a
+ * span left marked after the finger lifted: auto refresh goes on and the cursor still moves.
+ */
+export type CursorDrag = { source: string; from: number; to: number; settled?: boolean }
 
 type CursorState = { bucket: number | null; drag: CursorDrag | null }
 
@@ -25,7 +28,12 @@ export function createChartCursor(): ChartCursor {
   const listeners = new Set<() => void>()
   const sameDrag = (a: CursorDrag | null, b: CursorDrag | null) =>
     a === b ||
-    (a != null && b != null && a.source === b.source && a.from === b.from && a.to === b.to)
+    (a != null &&
+      b != null &&
+      a.source === b.source &&
+      a.from === b.from &&
+      a.to === b.to &&
+      a.settled === b.settled)
   const update = (next: CursorState) => {
     if (next.bucket === state.bucket && sameDrag(next.drag, state.drag)) return
     state = next
@@ -34,7 +42,7 @@ export function createChartCursor(): ChartCursor {
   return {
     get: () => state,
     set: (bucket) => {
-      if (!state.drag) update({ ...state, bucket })
+      if (!state.drag || state.drag.settled) update({ ...state, bucket })
     },
     setDrag: (drag) => update({ bucket: null, drag }),
     subscribe: (listener) => {
@@ -56,7 +64,8 @@ const SharedCursor = createContext<{ cursor: ChartCursor; zoom?: ChartZoom } | n
 function HoldPollingWhileDragging({ cursor }: { cursor: ChartCursor }) {
   const { pollInterval } = useTimeRange()
   // Only with auto refresh on: a hold's release refetches whatever went stale.
-  usePollingHold(useCursorDrag(cursor) != null && pollInterval > 0)
+  const drag = useCursorDrag(cursor)
+  usePollingHold(drag != null && !drag.settled && pollInterval > 0)
   return null
 }
 
