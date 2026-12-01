@@ -738,7 +738,8 @@ function SpanPicker({
             key={end}
             data-handle={end}
             aria-hidden
-            className="absolute top-[28px] grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-primary text-primary-foreground shadow-[0_0_0_3px_var(--card),0_2px_8px_#0008]"
+            // The default button's colors, the dark tint mixed onto the card so the bars don't show through.
+            className="absolute top-[28px] grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-transparent bg-primary text-primary-foreground shadow-[0_0_0_3px_var(--card)] dark:border-primary/30 dark:bg-[color-mix(in_oklab,var(--primary)_20%,var(--card))] dark:text-primary"
             style={{ left: edges[end] }}
           >
             <svg viewBox="0 0 12 12" className="size-3" aria-hidden>
@@ -787,7 +788,7 @@ function SpanLine({
       : `${format.format(selection.startMs)} to ${format.format(end)}`
   const fits = zoom?.fits(selection.startMs, selection.endMs) ?? false
   return (
-    <div className="mt-2.5 flex items-center gap-2.5">
+    <div className="mt-2.5 flex items-center gap-2">
       <div className="min-w-0">
         <div className="truncate text-[13px] font-semibold tabular-nums">{when}</div>
         <div className="truncate text-xs text-muted-foreground tabular-nums">
@@ -796,7 +797,7 @@ function SpanLine({
       </div>
       <Button
         type="button"
-        className="ml-auto h-10 rounded-[10px] px-3.5"
+        className="ml-auto h-10 rounded-[10px] px-3"
         disabled={disabled || !fits}
         onClick={() => {
           cursor.set(null)
