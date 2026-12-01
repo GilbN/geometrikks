@@ -266,10 +266,10 @@ export function BanChoices({
       </Button>
     </Close>
   ) : (
-    // Three columns only from 24rem: below that "More options…" overflows its
-    // column, as in the map popover and on phones narrower than about 410px.
+    // Below 24.5rem a third column is too narrow for "More options…": the map
+    // popover, phone bottom drawers narrower than 424px, and side drawers.
     <div className="@container">
-      <div className="grid grid-cols-2 gap-2 @sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-2 @[24.5rem]:grid-cols-3">
         {BAN_DURATIONS.map((duration) => (
           <Close key={duration.value} asChild>
             <Button

@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- "More options…" no longer runs out of its button when you ban an IP from the map's popover or ban a DROP network from a phone. The ban choices sit in two columns where three don't fit.
+- "More options…" no longer runs out of its button when you ban an IP from its DROP or AbuseIPDB details in a map popup, or ban an IP or a DROP network from a phone. The ban choices drop to two columns where three don't fit.
 - In dark mode, the Reload button on the phone More menu's update card is the same tinted green as the app's other buttons, not a solid fill.
 - A request path or user agent longer than about 2,700 bytes no longer makes "Full refresh of all CAGGs" fail on every run, or leaves gaps in Top URLs and Top user agents for the hours around it. The next refresh after updating fills those gaps.
 - A log line with an oversized Host header, method, HTTP version or remote user no longer drops the other lines written with it. GeoMetrikks stores the value cut to its column width.

@@ -309,7 +309,7 @@ function DropNetworkChoices({
         </span>
       </span>
       <div className="@container">
-        <div className="grid grid-cols-2 gap-2 @sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2 @[24.5rem]:grid-cols-3">
           {BAN_DURATIONS.map((duration) => (
             <DrawerClose key={duration.value} asChild>
               <Button
