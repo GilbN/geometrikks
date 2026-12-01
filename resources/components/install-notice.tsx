@@ -16,6 +16,7 @@ import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer"
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { usePhoneDrawer } from "@/hooks/use-phone-drawer"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
+import { usePhoneChrome } from "@/lib/phone-chrome"
 import {
   armStepsAfterMore,
   claimInstallToast,
@@ -259,6 +260,7 @@ function InstallToast() {
   const notice = useInstallNotice()
   const reload = useReloadNotice()
   const phone = usePhoneLayout()
+  const { moreTriggerRef } = usePhoneChrome()
   // Sonner keeps a dismissed toast mounted while it animates out. The update toast must not share the screen with it.
   if (toastShouldClose(notice, reload.pending, phone)) return null
   const ios = notice.path === "ios-safari"
@@ -285,7 +287,8 @@ function InstallToast() {
             size="sm"
             className="dark:border-transparent dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/80"
             onClick={() => {
-              if (ios) openInstallSteps("ios")
+              // The toast is gone once the steps close, so focus goes to More, where the install card lives.
+              if (ios) openInstallSteps("ios", moreTriggerRef.current)
               else void install()
               close()
             }}
