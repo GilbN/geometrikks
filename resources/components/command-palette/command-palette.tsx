@@ -419,7 +419,9 @@ export function CommandPalette() {
           // The browser needs this click's activation, so the install starts before the palette closes.
           void install().finally(closeCommandPalette)
         } else {
-          run(() => openInstallSteps(installNotice.path === "mac-safari" ? "mac" : "ios"))
+          const kind = installNotice.path === "mac-safari" ? "mac" : "ios"
+          // By now the palette has handed focus back to whatever opened it.
+          run(() => openInstallSteps(kind, document.activeElement as HTMLElement | null))
         }
       }}
       className={ITEM}
