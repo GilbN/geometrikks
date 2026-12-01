@@ -1,0 +1,92 @@
+"""Bucket rules for the access log timeline: which buckets a range gets, and the empty ones put back."""
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from datetime import UTC, datetime, time, timedelta
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+from geometrikks.lib.time import ensure_utc
+
+TimelineGranularity = Literal["hourly", "daily"]
+
+HOUR = timedelta(hours=1)
+# A week that gains an hour to daylight saving is 169 hours and stays hourly.
+HOURLY_UP_TO = timedelta(days=7) + HOUR
+# Past this many buckets the gaps stay out, like a grid of hours over years would.
+MAX_FILLED_BUCKETS = 5000
+
+
+def timeline_granularity(start: datetime, end: datetime) -> TimelineGranularity:
+    """Hours up to a week and an hour, days above, as the Analytics charts pick on Auto."""
+    return "hourly" if end - start <= HOURLY_UP_TO else "daily"
+
+
+def _hour_starts(start: datetime, end: datetime) -> Iterator[datetime]:
+    at = ensure_utc(start).replace(minute=0, second=0, microsecond=0)
+    while at <= end:
+        yield at
+        at += HOUR
+
+
+def local_day_start(at: datetime, zone: ZoneInfo) -> datetime:
+    """The UTC start of the local day holding ``at``, the one rule for both the grid and the counts."""
+    return datetime.combine(at.astimezone(zone).date(), time(), zone).astimezone(UTC)
+
+
+def _day_starts(start: datetime, end: datetime, zone: ZoneInfo) -> Iterator[datetime]:
+    day = start.astimezone(zone).date()
+    last = end.astimezone(zone).date()
+    while day <= last:
+        yield datetime.combine(day, time(), zone).astimezone(UTC)
+        day += timedelta(days=1)
+
+
+def bucket_grid(
+    start: datetime,
+    end: datetime,
+    granularity: TimelineGranularity,
+    tz: str,
+    *,
+    now: datetime,
+    kept_since: datetime,
+    first_with_lines: datetime | None,
+) -> list[datetime]:
+    """Every bucket start from the one holding ``start`` through the last one that has begun.
+
+    Buckets that start after ``now`` have not happened, so they are left out.
+    A range that starts before ``kept_since``, the oldest time retention
+    keeps, starts there instead, or at the first bucket with lines when
+    retention has not dropped that chunk yet, so expired time is not drawn as
+    quiet hours.
+    """
+    last = min(ensure_utc(end), ensure_utc(now))
+    if ensure_utc(start) < ensure_utc(kept_since):
+        start = ensure_utc(kept_since)
+        if first_with_lines is not None:
+            start = min(start, ensure_utc(first_with_lines))
+    starts = _hour_starts(start, last) if granularity == "hourly" else _day_starts(start, last, ZoneInfo(tz))
+    grid: list[datetime] = []
+    for bucket in starts:
+        if len(grid) == MAX_FILLED_BUCKETS:
+            return []
+        grid.append(bucket)
+    # A range that ends on a bucket start, as an Analytics zoom does, would draw that bucket for one
+    # instant. Lines stamped at that instant still get it from fill_buckets.
+    if len(grid) > 1 and grid[-1] == ensure_utc(end):
+        grid.pop()
+    return grid
+
+
+def fill_buckets[T](
+    counted: Mapping[datetime, T],
+    grid: Iterable[datetime],
+    empty: Callable[[datetime], T],
+) -> list[T]:
+    """The counted buckets with the grid's quiet ones from ``empty``, oldest first.
+
+    A counted bucket off the grid, such as a local midnight that daylight
+    saving skips, is kept rather than dropped.
+    """
+    starts = sorted({*grid, *counted})
+    return [counted[bucket] if bucket in counted else empty(bucket) for bucket in starts]

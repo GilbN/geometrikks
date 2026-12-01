@@ -43,6 +43,7 @@ export type RouteName =
   | "get_access_log_debug"
   | "get_access_log_debug_stats"
   | "get_access_log_facets"
+  | "get_access_log_timeline"
   | "get_alert"
   | "get_asn_classification"
   | "get_blacklist"
@@ -161,6 +162,7 @@ export interface RoutePathParams {
   };
   "get_access_log_debug_stats": Record<string, never>;
   "get_access_log_facets": Record<string, never>;
+  "get_access_log_timeline": Record<string, never>;
   "get_alert": {
     alert_id: number;
   };
@@ -293,6 +295,28 @@ export interface RouteQueryParams {
     toTimestamp?: DateTime;
   };
   "get_access_log_facets": Record<string, never>;
+  "get_access_log_timeline": {
+    asnIn?: number[];
+    asnNotIn?: number[];
+    cityIn?: string[];
+    countryCodeIn?: string[];
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    hostNotIn?: string[];
+    ipAddressIn?: string[];
+    ipAddressNotIn?: string[];
+    logFormatIn?: string[];
+    methodIn?: string[];
+    searchIgnoreCase?: boolean;
+    searchString?: string;
+    serverIn?: string[];
+    serverNotIn?: string[];
+    statusIn?: number[];
+    toTimestamp?: DateTime;
+    tz?: string;
+    window?: string;
+  };
   "get_alert": Record<string, never>;
   "get_asn_classification": Record<string, never>;
   "get_blacklist": Record<string, never>;
@@ -863,6 +887,13 @@ export const routeDefinitions = {
     method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
+  },
+  "get_access_log_timeline": {
+    path: "/api/v1/access-logs/timeline",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "countryCodeIn", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "ipAddressIn", "ipAddressNotIn", "logFormatIn", "methodIn", "searchIgnoreCase", "searchString", "serverIn", "serverNotIn", "statusIn", "toTimestamp", "tz", "window"] as const,
   },
   "get_alert": {
     path: "/api/v1/crowdsec/alerts/{alert_id}",

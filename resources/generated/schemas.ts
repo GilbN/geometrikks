@@ -45,6 +45,9 @@ import type {
   ApiV1AccessLogsLogIdGetAccessLogData,
   ApiV1AccessLogsLogIdGetAccessLogErrors,
   ApiV1AccessLogsLogIdGetAccessLogResponses,
+  ApiV1AccessLogsTimelineGetAccessLogTimelineData,
+  ApiV1AccessLogsTimelineGetAccessLogTimelineErrors,
+  ApiV1AccessLogsTimelineGetAccessLogTimelineResponses,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesData,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesErrors,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesResponses,
@@ -295,6 +298,7 @@ export type OperationName =
   | "get_access_log_debug"
   | "get_access_log_debug_stats"
   | "get_access_log_facets"
+  | "get_access_log_timeline"
   | "get_alert"
   | "get_asn_classification"
   | "get_blacklist"
@@ -394,6 +398,7 @@ export interface OperationDataTypes {
   "get_access_log_debug": ApiV1AccessLogDebugLineIdGetAccessLogDebugData
   "get_access_log_debug_stats": ApiV1AccessLogDebugStatsGetAccessLogDebugStatsData
   "get_access_log_facets": ApiV1AccessLogsFacetsGetAccessLogFacetsData
+  "get_access_log_timeline": ApiV1AccessLogsTimelineGetAccessLogTimelineData
   "get_alert": ApiV1CrowdsecAlertsAlertIdGetAlertData
   "get_asn_classification": ApiV1SystemAsnClassificationGetAsnClassificationData
   "get_blacklist": ApiV1AbuseipdbBlacklistGetBlacklistData
@@ -494,6 +499,7 @@ export interface OperationResponseTypes {
   "get_access_log_debug": ApiV1AccessLogDebugLineIdGetAccessLogDebugResponses
   "get_access_log_debug_stats": ApiV1AccessLogDebugStatsGetAccessLogDebugStatsResponses
   "get_access_log_facets": ApiV1AccessLogsFacetsGetAccessLogFacetsResponses
+  "get_access_log_timeline": ApiV1AccessLogsTimelineGetAccessLogTimelineResponses
   "get_alert": ApiV1CrowdsecAlertsAlertIdGetAlertResponses
   "get_asn_classification": ApiV1SystemAsnClassificationGetAsnClassificationResponses
   "get_blacklist": ApiV1AbuseipdbBlacklistGetBlacklistResponses
@@ -594,6 +600,7 @@ export interface OperationErrorTypes {
   "get_access_log_debug": ApiV1AccessLogDebugLineIdGetAccessLogDebugErrors
   "get_access_log_debug_stats": ApiV1AccessLogDebugStatsGetAccessLogDebugStatsErrors
   "get_access_log_facets": never
+  "get_access_log_timeline": ApiV1AccessLogsTimelineGetAccessLogTimelineErrors
   "get_alert": ApiV1CrowdsecAlertsAlertIdGetAlertErrors
   "get_asn_classification": never
   "get_blacklist": ApiV1AbuseipdbBlacklistGetBlacklistErrors

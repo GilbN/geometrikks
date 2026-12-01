@@ -15,8 +15,10 @@ from geometrikks.domain.logs.controllers.access_log_debug import (
     AccessLogDebugController,
 )
 from geometrikks.domain.logs.controllers.access_logs import AccessLogController
+from geometrikks.server.dependencies import create_settings_provider
 from geometrikks.server.exceptions import EXCEPTION_HANDLERS
 from geometrikks.server.routes import create_api_v1_router
+from tests.integration.test_drop_snapshot_pg import build_settings
 
 pytestmark = pytest.mark.anyio
 
@@ -35,6 +37,7 @@ async def client(migrated_database_url) -> AsyncIterator[AsyncTestClient]:
         dependencies={
             "db_session": Provide(provide_session),
             "db_engine": Provide(lambda: engine, sync_to_thread=False),
+            "settings": create_settings_provider(build_settings(migrated_database_url)),
         },
         exception_handlers=EXCEPTION_HANDLERS,
         signature_namespace={"AsyncSession": AsyncSession},

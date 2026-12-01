@@ -229,3 +229,43 @@ class AccessLogDebugStats(msgspec.Struct, rename="camel"):
             )
         ),
     ] = None
+
+
+class TimelineBucket(msgspec.Struct, rename="camel"):
+    """The lines logged in one hour or day, by status class."""
+
+    timestamp: Annotated[str, msgspec.Meta(description="The bucket start, as ISO 8601 in UTC.")]
+    total_requests: Annotated[int, msgspec.Meta(description="Lines in the bucket, whatever their status.")]
+    status_2xx: int = msgspec.field(name="status2xx")
+    status_3xx: int = msgspec.field(name="status3xx")
+    status_4xx: int = msgspec.field(name="status4xx")
+    status_5xx: int = msgspec.field(name="status5xx")
+
+
+class AccessLogTimeline(msgspec.Struct, rename="camel"):
+    """Lines per hour or day over a range, oldest first, with every bucket listed."""
+
+    granularity: Annotated[
+        Literal["hourly", "daily"],
+        msgspec.Meta(description="`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone."),
+    ]
+    start_date: Annotated[str, msgspec.Meta(description="The range's resolved start, as ISO 8601.")]
+    end_date: Annotated[
+        str,
+        msgspec.Meta(
+            description=(
+                "The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is the time of the count, "
+                "and lines stamped later still count, as on the list."
+            )
+        ),
+    ]
+    buckets: Annotated[
+        list[TimelineBucket],
+        msgspec.Meta(
+            description=(
+                "Every bucket from the one holding the start through the last one that has begun, empty ones "
+                "with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that "
+                "cutoff, or earlier at the first bucket with lines that retention has not removed yet."
+            )
+        ),
+    ]

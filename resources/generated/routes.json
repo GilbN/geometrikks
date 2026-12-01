@@ -217,6 +217,35 @@
       ],
       "uri": "/api/v1/access-logs/facets"
     },
+    "get_access_log_timeline": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "asnIn": "number[] | undefined",
+        "asnNotIn": "number[] | undefined",
+        "cityIn": "string[] | undefined",
+        "countryCodeIn": "string[] | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "fromTimestamp": "DateTime | undefined",
+        "hostIn": "string[] | undefined",
+        "hostNotIn": "string[] | undefined",
+        "ipAddressIn": "string[] | undefined",
+        "ipAddressNotIn": "string[] | undefined",
+        "logFormatIn": "string[] | undefined",
+        "methodIn": "string[] | undefined",
+        "searchIgnoreCase": "boolean | undefined",
+        "searchString": "string | undefined",
+        "serverIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
+        "statusIn": "number[] | undefined",
+        "toTimestamp": "DateTime | undefined",
+        "tz": "string | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/access-logs/timeline"
+    },
     "get_alert": {
       "method": "get",
       "methods": [

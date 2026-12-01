@@ -48,6 +48,9 @@ import type {
   ApiV1AccessLogsLogIdGetAccessLogData,
   ApiV1AccessLogsLogIdGetAccessLogErrors,
   ApiV1AccessLogsLogIdGetAccessLogResponses,
+  ApiV1AccessLogsTimelineGetAccessLogTimelineData,
+  ApiV1AccessLogsTimelineGetAccessLogTimelineErrors,
+  ApiV1AccessLogsTimelineGetAccessLogTimelineResponses,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesData,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesErrors,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesResponses,
@@ -699,6 +702,40 @@ export const apiV1AccessLogsFacetsSearchSearchAccessLogFacets = <
       { scheme: "bearer", type: "http" },
     ],
     url: "/api/v1/access-logs/facets/search",
+    ...options,
+  });
+
+/**
+ * Count access log lines per hour or day
+ *
+ * Returns how many lines each hour or day of the range holds, split by status class, under the same parameters and the same meaning as the list, so the buckets add up to its total. It needs a start: `fromTimestamp` or `window`, and without `toTimestamp` it runs to now. Ranges up to 7 days and 1 hour get hours, longer ones get days that start at midnight in `tz`. Lines go back ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.
+ */
+export const apiV1AccessLogsTimelineGetAccessLogTimeline = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<
+    ApiV1AccessLogsTimelineGetAccessLogTimelineData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1AccessLogsTimelineGetAccessLogTimelineResponses,
+  ApiV1AccessLogsTimelineGetAccessLogTimelineErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1AccessLogsTimelineGetAccessLogTimelineResponses,
+    ApiV1AccessLogsTimelineGetAccessLogTimelineErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/access-logs/timeline",
     ...options,
   });
 
