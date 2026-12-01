@@ -308,29 +308,31 @@ function DropNetworkChoices({
           <span className="font-mono text-foreground [overflow-wrap:anywhere]">{cidr}</span> for
         </span>
       </span>
-      <div className="grid grid-cols-3 gap-2">
-        {BAN_DURATIONS.map((duration) => (
-          <DrawerClose key={duration.value} asChild>
+      <div className="@container">
+        <div className="grid grid-cols-2 gap-2 @[24.5rem]:grid-cols-3">
+          {BAN_DURATIONS.map((duration) => (
+            <DrawerClose key={duration.value} asChild>
+              <Button
+                variant="outline"
+                className="h-11"
+                disabled={networkBan.busy}
+                onClick={() => networkBan.ban(duration)}
+              >
+                {duration.label}
+              </Button>
+            </DrawerClose>
+          ))}
+          <DrawerClose asChild>
             <Button
               variant="outline"
               className="h-11"
               disabled={networkBan.busy}
-              onClick={() => networkBan.ban(duration)}
+              onClick={onMoreOptions}
             >
-              {duration.label}
+              More options…
             </Button>
           </DrawerClose>
-        ))}
-        <DrawerClose asChild>
-          <Button
-            variant="outline"
-            className="h-11"
-            disabled={networkBan.busy}
-            onClick={onMoreOptions}
-          >
-            More options…
-          </Button>
-        </DrawerClose>
+        </div>
       </div>
     </div>
   )
