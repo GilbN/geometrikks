@@ -125,8 +125,9 @@ export function LogTimeline({
   const drawn = useRef<AccessLogTimeline | undefined>(undefined)
   const zoom = useMemo<ChartZoom>(
     () => ({
-      // The strip only draws buckets the rows still hold, so any of them can be zoomed to.
-      fits: (startMs, endMs) => endMs > startMs,
+      // The strip only draws buckets the rows still hold, so any of them can be zoomed to. A bar
+      // drawn for lines stamped at the range's last instant zooms to that instant.
+      fits: (startMs, endMs) => endMs >= startMs,
       to: (startMs, endMs) => {
         const data = drawn.current
         const end = data
@@ -137,7 +138,7 @@ export function LogTimeline({
             )
           : endMs
         // A click on the only bar of a one-hour zoom asks for the range on screen; the rows stay put.
-        if (!(end > startMs)) return
+        if (!(end >= startMs)) return
         const to = { from: new Date(startMs).toISOString(), to: new Date(end).toISOString() }
         if (range === "custom" && customRange?.from === to.from && customRange.to === to.to) return
         onRangeChange(startMs, end)
@@ -272,7 +273,11 @@ function TimelineBody({
   // A new range or bucket size can drop the span's buckets; a span with no bars under it goes.
   // New counts can move the grid under a span: it keeps the bars it still has, or goes with them.
   const spanBars =
-    span != null && !holding && shown != null && !(byTime.has(span.from) && byTime.has(span.to))
+    phone &&
+    span != null &&
+    !holding &&
+    shown != null &&
+    !(byTime.has(span.from) && byTime.has(span.to))
       ? rows
           .map((row) => Date.parse(row.timestamp))
           .filter((ms) => ms >= span.from && ms <= span.to)
@@ -535,7 +540,7 @@ function Header({
     )
   }
 
-  const source = dragged ? sum(dragged) : (hovered ?? totals)
+  const source = dragged ? sum(dragged) : failed ? totals : (hovered ?? totals)
   const items = readoutItems(source, keys)
   const span_ = selection ? selectionText(selection, times, granularity) : null
   return (
