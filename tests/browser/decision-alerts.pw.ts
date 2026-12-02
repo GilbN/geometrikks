@@ -70,6 +70,10 @@ interface DecisionsFixture {
   hold: Map<number, ReturnType<typeof gate>>
   /** Held decisions pages, by page number. */
   holdPage: Map<number, ReturnType<typeof gate>>
+  /** Decisions pages that answer 503 once. */
+  failPageOnce: Set<number>
+  /** Held alerts read by id, by alert id. */
+  holdAlert: Map<number, ReturnType<typeof gate>>
   pageRequests: number[]
 }
 
@@ -146,6 +150,8 @@ async function routeDecisions(page: Page, width = 1920, height = 1080) {
     fail: new Set(),
     hold: new Map(),
     holdPage: new Map(),
+    failPageOnce: new Set(),
+    holdAlert: new Map(),
     pageRequests: [],
   }
   await page.route("**/api/v1/crowdsec/status", (route) =>
@@ -157,6 +163,8 @@ async function routeDecisions(page: Page, width = 1920, height = 1080) {
     const currentPage = Number(new URL(route.request().url()).searchParams.get("currentPage") ?? 1)
     fixture.pageRequests.push(currentPage)
     await fixture.holdPage.get(currentPage)?.opened
+    if (fixture.failPageOnce.delete(currentPage))
+      return quietly(route.fulfill({ status: 503, json: { detail: "LAPI unreachable" } }))
     const items = fixture.pages[currentPage] ?? []
     return quietly(
       route.fulfill({
@@ -175,10 +183,22 @@ async function routeDecisions(page: Page, width = 1920, height = 1080) {
   })
   await page.route(/\/api\/v1\/crowdsec\/alerts\/(\d+)$/, async (route: Route) => {
     const alertId = Number(new URL(route.request().url()).pathname.split("/").pop())
+    await fixture.holdAlert.get(alertId)?.opened
     return quietly(route.fulfill({ json: alertDetail(fixture, alertId - 100) }))
   })
   return fixture
 }
+
+const markedRow = (page: Page) => page.locator('tbody tr[aria-current="true"]')
+const expectMark = (page: Page, id: number, ip: string) =>
+  expect(markedRow(page)).toHaveAccessibleName(
+    `Alert behind the ${SCENARIO(id)} decision for ${ip}`,
+  )
+const summaryRow = (page: Page, ip: string) =>
+  page.getByRole("button", { name: `2 decisions for ${ip}` })
+const pagination = (page: Page) => page.locator("[data-pagination]")
+/** The decisions requests past the first page, in order. */
+const laterPages = (fixture: DecisionsFixture) => fixture.pageRequests.filter((n) => n > 1)
 
 function params(page: Page) {
   const search = new URL(page.url()).searchParams
@@ -292,5 +312,217 @@ test.describe("Active decisions, docked", () => {
     await pick(page, 1, "198.51.100.1")
     await expect(sheet(page)).toContainText("Alert #101")
     expect(params(page)).toMatchObject({ record: "101", decision: "1" })
+  })
+})
+
+test.describe("Active decisions, marked and stepped", () => {
+  test("the picked decision is marked, and J and K step through every decision that opens an alert", async ({
+    page,
+  }) => {
+    await routeDecisions(page)
+    await page.goto("/security")
+    await pick(page, 1, "198.51.100.1")
+    await expectMark(page, 1, "198.51.100.1")
+
+    await page.keyboard.press("j")
+    await expect(summaryRow(page, "198.51.100.2")).toHaveAttribute("aria-expanded", "true")
+    await expectMark(page, 2, "198.51.100.2")
+    await page.keyboard.press("j")
+    await expectMark(page, 4, "198.51.100.4")
+    await page.keyboard.press("j")
+    await expect(pagination(page)).toHaveAttribute("data-page", "2")
+    await expect(recordDock(page)).toContainText("Alert #105")
+    await expectMark(page, 5, "198.51.100.5")
+
+    await page.keyboard.press("k")
+    await expect(pagination(page)).toHaveAttribute("data-page", "1")
+    await expectMark(page, 4, "198.51.100.4")
+    await expect(summaryRow(page, "198.51.100.2")).toHaveAttribute("aria-expanded", "false")
+    await page.keyboard.press("k")
+    await expect(summaryRow(page, "198.51.100.2")).toHaveAttribute("aria-expanded", "true")
+    await expectMark(page, 2, "198.51.100.2")
+
+    await page.goBack()
+    await expect(recordDock(page)).toHaveCount(0)
+  })
+
+  test("steps from the decision a pending step wrote", async ({ page }) => {
+    const fixture = await routeDecisions(page)
+    const held = gate()
+    fixture.hold.set(2, held)
+    fixture.hold.set(4, held)
+    await page.goto("/security")
+    await pick(page, 1, "198.51.100.1")
+    await expectMark(page, 1, "198.51.100.1")
+
+    // One task, so the router cannot commit the first step before the second.
+    await page.evaluate(() => {
+      const target = document.activeElement ?? document.body
+      for (let press = 0; press < 2; press++)
+        target.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true }))
+    })
+    held.release()
+    await expect(recordDock(page)).toContainText("Alert #104")
+    await expectMark(page, 4, "198.51.100.4")
+
+    await pick(page, 1, "198.51.100.1")
+    await expect(recordDock(page)).toContainText("Alert #101")
+    await page.keyboard.press("j")
+    await expectMark(page, 2, "198.51.100.2")
+  })
+
+  test("a walk survives its own lookup answering", async ({ page }) => {
+    const fixture = await routeDecisions(page)
+    const lookup = gate()
+    const nextPage = gate()
+    fixture.hold.set(4, lookup)
+    fixture.holdPage.set(2, nextPage)
+    await page.goto("/security")
+    await pick(page, 4, "198.51.100.4")
+    await page.keyboard.press("j")
+    await expect.poll(() => laterPages(fixture)).toEqual([2])
+
+    lookup.release()
+    await expect(page).toHaveURL(/record=104/)
+    nextPage.release()
+    await expect(recordDock(page)).toContainText("Alert #105")
+    await expectMark(page, 5, "198.51.100.5")
+  })
+
+  test("a failed page ends the walk", async ({ page }) => {
+    const fixture = await routeDecisions(page)
+    fixture.failPageOnce.add(2)
+    await page.goto("/security")
+    await pick(page, 4, "198.51.100.4")
+    await expect(recordDock(page)).toContainText("Alert #104")
+
+    const failed = page.waitForResponse((response) => response.status() === 503)
+    await page.keyboard.press("j")
+    await failed
+    // Past React Query's one-second retry delay.
+    await page.waitForTimeout(1500)
+    await expect(pagination(page)).toHaveAttribute("data-page", "1")
+    await expectMark(page, 4, "198.51.100.4")
+    expect(laterPages(fixture)).toEqual([2])
+
+    await page.keyboard.press("j")
+    await expect(recordDock(page)).toContainText("Alert #105")
+    await expectMark(page, 5, "198.51.100.5")
+  })
+
+  test("a walk with nothing to open within 5 pages moves nothing", async ({ page }) => {
+    const fixture = await routeDecisions(page)
+    fixture.total = 70
+    for (let n = 2; n <= 7; n++)
+      fixture.pages[n] = [group(`203.0.113.${n}`, [{ id: 200 + n, origin: "lists" }])]
+    await page.goto("/security")
+    await pick(page, 4, "198.51.100.4")
+    await expect(recordDock(page)).toContainText("Alert #104")
+    const before = page.url()
+
+    await page.keyboard.press("j")
+    await expect.poll(() => laterPages(fixture)).toEqual([2, 3, 4, 5, 6])
+    await page.waitForTimeout(500)
+    expect(laterPages(fixture)).toEqual([2, 3, 4, 5, 6])
+    await expect(pagination(page)).toHaveAttribute("data-page", "1")
+    await expectMark(page, 4, "198.51.100.4")
+    expect(page.url()).toBe(before)
+  })
+
+  test("Back from Inspect IP puts the mark back on the picked decision", async ({ page }) => {
+    await routeDecisions(page)
+    await page.goto("/security")
+    await summaryRow(page, "198.51.100.2").click()
+    await pick(page, 2, "198.51.100.2")
+    await expect(recordDock(page)).toContainText("Alert #102")
+    await expectMark(page, 2, "198.51.100.2")
+
+    await recordDock(page).getByRole("button", { name: "Inspect IP" }).click()
+    await expect(inspectorDock(page)).toHaveAccessibleName(/^198\.51\.100\.2/)
+    await expect(markedRow(page)).toHaveCount(0)
+    await inspectorDock(page).getByRole("button", { name: "Back to Alert #102" }).click()
+    await expect(recordDock(page)).toContainText("Alert #102")
+    await expectMark(page, 2, "198.51.100.2")
+  })
+
+  test("a failed lookup keeps the mark, and J steps on from it", async ({ page }) => {
+    const fixture = await routeDecisions(page)
+    fixture.fail.add(1)
+    await page.goto("/security")
+    await pick(page, 1, "198.51.100.1")
+    await expect(recordDock(page).getByRole("alert")).toBeVisible()
+    await expectMark(page, 1, "198.51.100.1")
+
+    await page.keyboard.press("j")
+    await expectMark(page, 2, "198.51.100.2")
+    await expect(recordDock(page)).toContainText("Alert #102")
+  })
+
+  test("a reloaded lookup link for a decision off the page marks the alert's decision on the page", async ({
+    page,
+  }) => {
+    const fixture = await routeDecisions(page)
+    fixture.alsoLists[5] = [4]
+    const held = gate()
+    fixture.hold.set(5, held)
+    await page.goto("/security?decision=5&decisionIp=198.51.100.5")
+    await expect(decisionRow(page, 4, "198.51.100.4")).toBeVisible()
+    await expect(recordDock(page)).toContainText("Alert details")
+    await expect(markedRow(page)).toHaveCount(0)
+
+    held.release()
+    await expect(recordDock(page)).toContainText("Alert #105")
+    await expectMark(page, 4, "198.51.100.4")
+  })
+
+  test("a refresh that turns the marked row into a group opens it", async ({ page }) => {
+    const fixture = await routeDecisions(page)
+    await page.clock.install()
+    await page.goto("/security")
+    await pick(page, 1, "198.51.100.1")
+    await expect(recordDock(page)).toContainText("Alert #101")
+
+    fixture.pages[1][0] = group("198.51.100.1", [
+      { id: 1, origin: "crowdsec" },
+      { id: 9, origin: "crowdsec" },
+    ])
+    const refreshed = page.waitForResponse(/\/crowdsec\/decisions\?/)
+    await page.clock.fastForward("01:01")
+    await refreshed
+    await expect(summaryRow(page, "198.51.100.1")).toHaveAttribute("aria-expanded", "true")
+    await expectMark(page, 1, "198.51.100.1")
+  })
+
+  test("a bare alert link marks the first decision of that alert on the page", async ({ page }) => {
+    const fixture = await routeDecisions(page)
+    const held = gate()
+    fixture.holdAlert.set(104, held)
+    await page.goto("/security?record=104")
+    await expect(decisionRow(page, 4, "198.51.100.4")).toBeVisible()
+    held.release()
+
+    await expect(recordDock(page)).toContainText("Alert #104")
+    await expectMark(page, 1, "198.51.100.1")
+    await expect(recordDock(page).getByRole("button", { name: "Next record" })).toBeVisible()
+  })
+
+  test("a refresh that drops the marked decision takes the mark and arrows away, and the alert stays", async ({
+    page,
+  }) => {
+    const fixture = await routeDecisions(page)
+    await page.clock.install()
+    await page.goto("/security")
+    await pick(page, 4, "198.51.100.4")
+    await expect(recordDock(page)).toContainText("Alert #104")
+    await expectMark(page, 4, "198.51.100.4")
+
+    fixture.pages[1] = fixture.pages[1].filter((target) => target.ip !== "198.51.100.4")
+    const refreshed = page.waitForResponse(/\/crowdsec\/decisions\?/)
+    await page.clock.fastForward("01:01")
+    await refreshed
+    await expect(decisionRow(page, 4, "198.51.100.4")).toHaveCount(0)
+    await expect(markedRow(page)).toHaveCount(0)
+    await expect(recordDock(page).getByRole("button", { name: "Next record" })).toHaveCount(0)
+    await expect(recordDock(page)).toContainText("Alert #104")
   })
 })

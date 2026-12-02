@@ -4,7 +4,6 @@
  * one sub-row each. Any other row opens the alert behind its decision when
  * the decision has one.
  */
-import { useState } from "react"
 import { Loader2, ShieldOff, Undo2 } from "lucide-react"
 import { CountryLabel } from "@/components/country-flag"
 import { Badge } from "@/components/ui/badge"
@@ -34,8 +33,11 @@ type Props = {
   dimmed: boolean
   /** One cell per row on two lines, for a narrow card. */
   narrow?: boolean
-  /** Start with the group's decisions listed, when it has more than one. */
-  defaultOpen?: boolean
+  /** The group's decisions are listed, when it has more than one. */
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** The decision whose alert is docked: its row, or its line in a group, is marked. */
+  markedDecisionId: number | null
   onOpenAlert: (decision: DecisionRef) => void
 }
 
@@ -51,6 +53,8 @@ function alertActivationFor({ group, writeEnabled, onOpenAlert }: Props) {
     }
   }
 }
+
+const MARK = { "data-inspected": "", "aria-current": "true" as const }
 
 function ScenarioCell({
   scenario,
@@ -115,13 +119,15 @@ function UnbanningBadge() {
 }
 
 export function DecisionGroupRows(props: Props) {
-  const { group, writeEnabled, narrow = false, defaultOpen = false } = props
+  const { group, writeEnabled, narrow = false, onOpenChange, markedDecisionId } = props
   const unbanning = usePendingIpAction(group.ip)?.action.kind === "unban"
   const dimmed = props.dimmed || unbanning
-  // A one-decision group has nothing to list under it.
-  const [open, setOpen] = useState(defaultOpen && group.decisionCount > 1)
-  const alertActivation = alertActivationFor(props)
   const multiple = group.decisionCount > 1
+  // A one-decision group has nothing to list under it.
+  const open = props.open && multiple
+  const alertActivation = alertActivationFor(props)
+  const markOf = (decision: GroupedDecisionView) =>
+    markedDecisionId !== null && decision.id === markedDecisionId ? MARK : {}
   const scenarioCount = distinctScenarioCount(group.decisions)
   const isIp = group.scope === "Ip"
   // Enrichment only covers Ip decisions; a Country decision's value is the code.
@@ -130,9 +136,9 @@ export function DecisionGroupRows(props: Props) {
     ? {
         "aria-expanded": open,
         "aria-label": `${group.decisionCount} decisions for ${group.ip}`,
-        ...rowActivation<HTMLTableRowElement>(() => setOpen((current) => !current)),
+        ...rowActivation<HTMLTableRowElement>(() => onOpenChange(!open)),
       }
-    : alertActivation(group.decisions[0])
+    : { ...alertActivation(group.decisions[0]), ...markOf(group.decisions[0]) }
 
   const chevron = multiple && <ExpandChevron open={open} />
   const scenarioSummary =
@@ -212,6 +218,7 @@ export function DecisionGroupRows(props: Props) {
               <TableRow
                 key={decision.id ?? index}
                 {...activation}
+                {...markOf(decision)}
                 className={cn(
                   "bg-muted/30 hover:bg-muted/40",
                   activation?.className,
@@ -314,6 +321,7 @@ export function DecisionGroupRows(props: Props) {
             <TableRow
               key={decision.id ?? index}
               {...activation}
+              {...markOf(decision)}
               className={cn(
                 "bg-muted/30 hover:bg-muted/40",
                 activation?.className,

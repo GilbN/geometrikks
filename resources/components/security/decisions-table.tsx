@@ -6,7 +6,18 @@
  * local and crowd bans.
  */
 import { useTableSearchRequest } from "@/lib/table-search-request"
-import { useCallback, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
+import { flushSync } from "react-dom"
+import { useQueryClient } from "@tanstack/react-query"
+import { useRouter } from "@tanstack/react-router"
 import { Info, Search, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -23,13 +34,32 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useNarrowLayout } from "@/components/data/narrow-layout"
+import {
+  recordMarkIsShown,
+  subscribeInspectedRow,
+  type RecordStepper,
+} from "@/components/ip-inspector/inspected-row"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { useIsMobile } from "@/hooks/use-mobile"
-import type { CrowdSecDecisionsPage } from "@/lib/api"
+import { fetchCrowdsecDecisions, type CrowdSecDecisionsPage } from "@/lib/api"
 import { isValidBanTarget } from "@/lib/crowdsec"
-import { useCrowdsecDecisions, useCrowdsecStatus } from "@/lib/queries"
+import {
+  openableDecisions,
+  resolveMark,
+  stepFrom,
+  walkPages,
+  WALK_MAX_PAGES,
+  type OpenableDecision,
+} from "@/lib/decision-steps"
+import { queryKeys, useCrowdsecAlert, useCrowdsecDecisions, useCrowdsecStatus } from "@/lib/queries"
 import { useRecordLink } from "@/hooks/use-record-link"
-import { decisionLookupRecord, parseDecisionAlert } from "@/lib/record-search"
+import {
+  decisionLookupRecord,
+  parseDecisionAlert,
+  type DecisionAlertState,
+  type RecordSearch,
+} from "@/lib/record-search"
+import { cn } from "@/lib/utils"
 import { DecisionAlertSheet, type DecisionRef } from "./alert-detail-sheet"
 import { BanIpButton } from "./ban-ip-dialog"
 import { DecisionGroupRows } from "./decision-group-rows"
@@ -50,6 +80,43 @@ const ORIGIN_SCOPES = [
 ] as const
 
 type OriginScopeKey = (typeof ORIGIN_SCOPES)[number]["key"]
+
+/** Which decision the dock shows, or which alert for a bare alert link. A
+ *  lookup keeps its key when it turns into the alert it found. */
+function selectionKeyOf(state: DecisionAlertState): string | null {
+  if (state === null) return null
+  if (state.kind === "lookup" || state.decisionId !== null) return `d:${state.decisionId}`
+  return `r:${state.alertId}`
+}
+
+interface Resolution {
+  selectionKey: string
+  paramsKey: string
+  decisionId: number | null
+}
+
+/** The decision to mark for a selection, or undefined while that can't be
+ *  told yet. */
+function resolveSelection(
+  state: NonNullable<DecisionAlertState>,
+  list: readonly OpenableDecision[],
+  alert: { data?: { decisions: { id: number | null }[] }; isError: boolean },
+): number | null | undefined {
+  const onPage = (id: number | null) => list.some((entry) => entry.decisionId === id)
+  if (state.decisionId !== null && onPage(state.decisionId)) return state.decisionId
+  // A lookup, or a failed one, marks only its own decision.
+  if (state.kind === "lookup") return undefined
+  if (alert.isError) return null
+  if (!alert.data) return undefined
+  const ids = alert.data.decisions
+    .map((decision) => decision.id)
+    .filter((id): id is number => id !== null)
+  return resolveMark(list, state.decisionId, ids)?.decisionId ?? null
+}
+
+function withKey(current: ReadonlySet<string>, key: string): ReadonlySet<string> {
+  return current.has(key) ? current : new Set([...current, key])
+}
 
 export function DecisionsTable({ active }: { active: boolean }) {
   const { data: status } = useCrowdsecStatus()
@@ -76,26 +143,27 @@ export function DecisionsTable({ active }: { active: boolean }) {
     setPage(1)
   }
 
-  const { data, isLoading, isError, isPlaceholderData } = useCrowdsecDecisions({
+  // The walk fetches pages with these same params, so the table reads its
+  // answers from the cache after the page changes.
+  const sameParams = {
     // The server ignores the tab for an IP or range search; leaving it out
     // of the key keeps a tab switch from refetching the same answer.
     origins: searchesEveryOrigin ? undefined : origins,
     q: q || undefined,
     currentPage: page,
     pageSize,
-  })
+  }
+  const paramsKey = JSON.stringify(sameParams)
+  const { data, isLoading, isError, isPlaceholderData } = useCrowdsecDecisions(sameParams)
+  const router = useRouter()
+  const queryClient = useQueryClient()
   const recordLink = useRecordLink()
   // The endpoints need machine credentials, the same gate as Alert history.
   const alertState =
     active && status?.writeEnabled === true ? parseDecisionAlert(recordLink.search) : null
+  const selectionKey = selectionKeyOf(alertState)
+  const urlDecision = alertState?.decisionId ?? null
   const [picked, setPicked] = useState<{ decisionId: number; scenario: string } | null>(null)
-  const openAlert = useCallback(
-    (decision: DecisionRef) => {
-      setPicked({ decisionId: decision.id, scenario: decision.scenario })
-      recordLink.open(decisionLookupRecord({ decisionId: decision.id, ip: decision.ip }))
-    },
-    [recordLink],
-  )
   const scenarioHint =
     alertState !== null && alertState.decisionId === picked?.decisionId
       ? picked.scenario
@@ -105,12 +173,223 @@ export function DecisionsTable({ active }: { active: boolean }) {
   const total = data?.total ?? 0
   const singleMatch = searchesEveryOrigin && total === 1 && !isPlaceholderData
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
+
+  const list = useMemo(
+    () => (data && !isPlaceholderData ? openableDecisions(data.items) : null),
+    [data, isPlaceholderData],
+  )
+  const alertById = useCrowdsecAlert(alertState?.kind === "alert" ? alertState.alertId : null)
+
+  // Set during render, so a step's mark lands in the same commit as its URL.
+  // A resolved selection keeps its decision until the selection changes, so
+  // a refresh never falls back to another of the alert's decisions.
+  const [resolution, setResolution] = useState<Resolution | null>(null)
+  if (resolution !== null && resolution.selectionKey !== selectionKey) {
+    setResolution(null)
+  } else if (resolution === null && alertState !== null && selectionKey !== null && list) {
+    const decisionId = resolveSelection(alertState, list, alertById)
+    if (decisionId !== undefined) setResolution({ selectionKey, paramsKey, decisionId })
+  } else if (
+    resolution?.decisionId != null &&
+    resolution.paramsKey === paramsKey &&
+    list &&
+    !list.some((entry) => entry.decisionId === resolution.decisionId)
+  ) {
+    setResolution({ ...resolution, decisionId: null })
+  }
+  const markDecisionId =
+    resolution !== null &&
+    resolution.selectionKey === selectionKey &&
+    resolution.paramsKey === paramsKey
+      ? resolution.decisionId
+      : null
+  const markedEntry =
+    markDecisionId === null
+      ? null
+      : (list?.find((entry) => entry.decisionId === markDecisionId) ?? null)
+
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set())
+  const [groupsFor, setGroupsFor] = useState(paramsKey)
+  const [openedSingleMatch, setOpenedSingleMatch] = useState<string | null>(null)
+  let singleOpened = openedSingleMatch
+  if (groupsFor !== paramsKey) {
+    setGroupsFor(paramsKey)
+    setOpenGroups(new Set())
+    singleOpened = null
+  }
+  const singleMatchKey =
+    singleMatch && data?.items[0] ? `${data.items[0].scope}:${data.items[0].ip}` : null
+  if (singleMatchKey !== singleOpened) {
+    setOpenedSingleMatch(singleMatchKey)
+    if (singleMatchKey !== null) setOpenGroups((current) => withKey(current, singleMatchKey))
+  } else if (singleOpened !== openedSingleMatch) {
+    setOpenedSingleMatch(singleOpened)
+  }
+  // A mark that lands on a line opens its group once, so a group collapsed
+  // by hand with the mark inside stays collapsed.
+  const markEntryKey = markedEntry
+    ? `${markedEntry.decisionId}@${markedEntry.groupKey}@${markedEntry.inGroup}`
+    : null
+  const [lastOpenedFor, setLastOpenedFor] = useState<string | null>(null)
+  if (markEntryKey !== lastOpenedFor) {
+    setLastOpenedFor(markEntryKey)
+    if (markedEntry?.inGroup) setOpenGroups((current) => withKey(current, markedEntry.groupKey))
+  }
+
+  const docked = useSyncExternalStore(subscribeInspectedRow, recordMarkIsShown)
+  const markedDecisionId = docked ? markDecisionId : null
+  const cardRef = useRef<HTMLDivElement | null>(null)
+  const markedRow = () =>
+    cardRef.current?.querySelector<HTMLElement>('tbody tr[aria-current="true"]') ?? null
+  const rowFocused = () =>
+    !!document.activeElement?.closest("tr") &&
+    !!cardRef.current?.querySelector("tbody")?.contains(document.activeElement)
+  // The dock hands focus back after the mark has left the row, so keep the
+  // last marked row.
+  const lastMarkedRow = useRef<HTMLElement | null>(null)
+  const focusLanding = useRef<number | null>(null)
+  const scrolledTo = useRef<number | null>(null)
+  // The decision a step opened, before the URL names it, so a quick second
+  // step goes on from there.
+  const steppedTo = useRef<number | null>(null)
+  // Another selection or other params start a new generation, and a walk
+  // lands only while its generation holds.
+  const generation = useRef(0)
+  const walking = useRef<number | null>(null)
+  const seen = useRef({ urlDecision, selectionKey, paramsKey })
+  useLayoutEffect(() => {
+    const last = seen.current
+    // Read before it is cleared: a step's own decision arriving is no change of mind.
+    if (
+      (selectionKey !== last.selectionKey && selectionKey !== `d:${steppedTo.current}`) ||
+      paramsKey !== last.paramsKey
+    )
+      generation.current++
+    if (urlDecision !== last.urlDecision || selectionKey !== last.selectionKey)
+      steppedTo.current = null
+    seen.current = { urlDecision, selectionKey, paramsKey }
+  })
+  // A walk that answers after the page is gone lands nowhere.
+  useLayoutEffect(
+    () => () => {
+      generation.current++
+    },
+    [],
+  )
+
+  const openAlert = useCallback(
+    (decision: DecisionRef) => {
+      generation.current++
+      steppedTo.current = null
+      setResolution(null)
+      setPicked({ decisionId: decision.id, scenario: decision.scenario })
+      recordLink.open(decisionLookupRecord({ decisionId: decision.id, ip: decision.ip }))
+    },
+    [recordLink],
+  )
+  const openStep = (target: OpenableDecision) => {
+    steppedTo.current = target.decisionId
+    setPicked({ decisionId: target.decisionId, scenario: target.scenario })
+    recordLink.open(decisionLookupRecord({ decisionId: target.decisionId, ip: target.ip }))
+  }
+  const stepFromId = () => steppedTo.current ?? markDecisionId
+  const pageExists = (step: 1 | -1) => (step === 1 ? page < pageCount : page > 1)
+  const stepper: RecordStepper = {
+    available: () => {
+      const from = stepFromId()
+      return !isPlaceholderData && !!list?.some((entry) => entry.decisionId === from)
+    },
+    can: (step) => {
+      const from = stepFromId()
+      const next = list && from !== null ? stepFrom(list, from, step) : null
+      return next !== null && (next !== "past-page" || pageExists(step))
+    },
+    step: (step) => {
+      // J and K call this with the arrows hidden too, so never step from the old page's rows.
+      if (walking.current === generation.current || isPlaceholderData || !list) return true
+      const from = stepFromId()
+      const next = from === null ? null : stepFrom(list, from, step)
+      if (next === null) return false
+      if (next !== "past-page") {
+        focusLanding.current = rowFocused() ? next.decisionId : null
+        if (next.inGroup) setOpenGroups((current) => withKey(current, next.groupKey))
+        openStep(next)
+        return true
+      }
+      if (!pageExists(step)) return true
+      const startGeneration = generation.current
+      // From the router, not the render: a fast second press can start the
+      // walk before the first step has rendered.
+      const startKey = selectionKeyOf(
+        parseDecisionAlert(router.latestLocation.search as RecordSearch),
+      )
+      const stillOwned = () =>
+        generation.current === startGeneration &&
+        selectionKeyOf(parseDecisionAlert(router.latestLocation.search as RecordSearch)) ===
+          startKey
+      walking.current = startGeneration
+      void walkPages({
+        fromPage: page,
+        step,
+        pageSize,
+        total,
+        maxPages: WALK_MAX_PAGES,
+        // Not fetchQuery: that joins a refresh in flight, which retries, and
+        // a walk stops at the first failed page.
+        fetchPage: (n) => {
+          const pageParams = { ...sameParams, currentPage: n }
+          return fetchCrowdsecDecisions(pageParams).then((answer) => {
+            queryClient.setQueryData(queryKeys.crowdsec.decisions(pageParams), answer)
+            return answer
+          })
+        },
+        stillOwned,
+      })
+        .then((result) => {
+          if (!result || !stillOwned()) return
+          // The flush unmounts the old rows, which drops focus to the body.
+          focusLanding.current = rowFocused() ? result.target.decisionId : null
+          // The page commits before the URL, or the URL resolves its mark
+          // against the old page.
+          flushSync(() => setPage(result.page))
+          openStep(result.target)
+        })
+        .finally(() => {
+          if (walking.current === startGeneration) walking.current = null
+        })
+      return true
+    },
+    rowElement: () =>
+      markedRow() ?? (lastMarkedRow.current?.isConnected ? lastMarkedRow.current : null),
+  }
+  useEffect(() => {
+    if (markedDecisionId === null) {
+      scrolledTo.current = null
+      lastMarkedRow.current = null
+      return
+    }
+    const row = markedRow()
+    lastMarkedRow.current = row
+    if (!row) return
+    if (scrolledTo.current !== markedDecisionId) row.scrollIntoView({ block: "nearest" })
+    scrolledTo.current = markedDecisionId
+    if (focusLanding.current === markedDecisionId) {
+      row.focus({ preventScroll: true })
+      focusLanding.current = null
+    }
+  }, [markedDecisionId, openGroups, data])
   const colCount = narrow ? 1 : status?.writeEnabled ? 9 : 8
   const searchHint =
     q === "" ? "" : decisionSearchHint(searchesEveryOrigin, data, isPlaceholderData)
 
   return (
-    <Card ref={layoutRef} className="py-4 max-md:gap-0 max-md:pt-3">
+    <Card
+      ref={(element) => {
+        cardRef.current = element
+        layoutRef(element)
+      }}
+      className="py-4 max-md:gap-0 max-md:pt-3"
+    >
       <CardHeader className="flex flex-row flex-wrap items-center gap-2 pb-2 max-md:pb-2.5">
         <CardTitle className="mr-auto max-md:basis-full text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
           Active decisions
@@ -155,7 +434,11 @@ export function DecisionsTable({ active }: { active: boolean }) {
               ref={searchRef}
               type="search"
               value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
+              onChange={(event) => {
+                // The search applies 300 ms later, and a walk started before then must not land.
+                generation.current++
+                setSearchInput(event.target.value)
+              }}
               placeholder="IP, range or scenario"
               aria-label="Search active decisions"
               data-page-filter=""
@@ -199,7 +482,13 @@ export function DecisionsTable({ active }: { active: boolean }) {
       </CardHeader>
       <CardContent className="px-0 pb-0">
         <div className="overflow-x-auto">
-          <Table className={narrow ? "table-fixed" : undefined}>
+          <Table
+            className={cn(
+              // The row the docked alert shows.
+              "[&_tbody_tr[data-inspected]]:bg-primary/10 [&_tbody_tr[data-inspected]>td:first-child]:shadow-[inset_2px_0_0_var(--color-primary)]",
+              narrow && "table-fixed",
+            )}
+          >
             {!narrow && (
               <TableHeader>
                 <TableRow>
@@ -235,9 +524,18 @@ export function DecisionsTable({ active }: { active: boolean }) {
                   ))
                 : data?.items.map((group) => (
                     <DecisionGroupRows
-                      // A row that becomes the single match of an IP search remounts open.
-                      key={`${group.scope}:${group.ip}:${singleMatch ? "open" : ""}`}
-                      defaultOpen={singleMatch}
+                      key={`${group.scope}:${group.ip}`}
+                      open={openGroups.has(`${group.scope}:${group.ip}`)}
+                      onOpenChange={(open) => {
+                        const key = `${group.scope}:${group.ip}`
+                        setOpenGroups((current) => {
+                          const next = new Set(current)
+                          if (open) next.add(key)
+                          else next.delete(key)
+                          return next
+                        })
+                      }}
+                      markedDecisionId={markedDecisionId}
                       group={group}
                       writeEnabled={status?.writeEnabled === true}
                       dimmed={isPlaceholderData}
@@ -282,6 +580,7 @@ export function DecisionsTable({ active }: { active: boolean }) {
       <DecisionAlertSheet
         state={alertState}
         scenarioHint={scenarioHint}
+        stepper={stepper}
         onClose={recordLink.close}
       />
     </Card>
