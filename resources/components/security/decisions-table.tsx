@@ -299,9 +299,12 @@ export function DecisionsTable({ active }: { active: boolean }) {
   // Opening the decision the URL already names resolves its mark again under
   // the current page. Another decision does that through its new key, and
   // clearing early would resolve the alert being left again, fallback included.
+  // Two steps before a render can go A, C, A. The router then names C, but the
+  // table still holds A's resolution and sees no new key.
   const urlNames = useCallback(
     (decisionId: number) =>
-      parseDecisionAlert(router.latestLocation.search as RecordSearch)?.decisionId === decisionId,
+      parseDecisionAlert(router.latestLocation.search as RecordSearch)?.decisionId === decisionId ||
+      seen.current.urlDecision === decisionId,
     [router],
   )
   const openAlert = useCallback(

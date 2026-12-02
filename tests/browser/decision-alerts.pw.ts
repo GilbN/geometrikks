@@ -522,6 +522,38 @@ test.describe("Active decisions, marked and stepped", () => {
     await expectMark(page, 5, "198.51.100.5")
   })
 
+  test("two quick steps back onto a fallback-marked link's own decision mark it", async ({
+    page,
+  }) => {
+    const fixture = await routeDecisions(page)
+    fixture.alsoLists[5] = [4]
+    await page.clock.install()
+    await page.goto("/security?decision=5&decisionIp=198.51.100.5")
+    await expect(recordDock(page)).toContainText("Alert #105")
+    await expectMark(page, 4, "198.51.100.4")
+
+    fixture.pages[1] = [
+      ...fixture.pages[1],
+      group("198.51.100.6", [{ id: 6, origin: "crowdsec" }]),
+      group("198.51.100.5", [{ id: 5, origin: "crowdsec" }]),
+    ]
+    const refreshed = page.waitForResponse(/\/crowdsec\/decisions\?/)
+    await page.clock.fastForward("01:01")
+    await refreshed
+    await expect(decisionRow(page, 5, "198.51.100.5")).toBeVisible()
+    await expectMark(page, 4, "198.51.100.4")
+
+    // One task, so the table cannot render the first step before the second.
+    await page.evaluate(() => {
+      const target = document.activeElement ?? document.body
+      for (let press = 0; press < 2; press++)
+        target.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true }))
+    })
+    await expect(page).toHaveURL(/decision=5(&|$)/)
+    await expect(recordDock(page)).toContainText("Alert #105")
+    await expectMark(page, 5, "198.51.100.5")
+  })
+
   test("a search typed or cleared during a walk ends it", async ({ page }) => {
     const fixture = await routeDecisions(page)
     await page.goto("/security")
