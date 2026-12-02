@@ -2,10 +2,13 @@ import { describe, expect, it } from "vite-plus/test"
 import { accessLogsSearchSchema } from "@/lib/access-logs-search"
 import {
   alertRecord,
+  decisionLookupRecord,
+  foundSearch,
   geoRecord,
   geoRowCountedForRecord,
   lineRecord,
   parseAlertRecord,
+  parseDecisionAlert,
   parseGeoRecord,
   parseLineRecord,
 } from "@/lib/record-search"
@@ -62,6 +65,68 @@ describe("page search", () => {
       record: "41@1.2.3.4",
     })
     expect(accessLogsSearchSchema.parse({ record: [5] })).toMatchObject({ record: undefined })
+  })
+
+  it("keeps a decision lookup and drops an empty IP", () => {
+    expect(accessLogsSearchSchema.parse({ decision: 7, decisionIp: "198.51.100.7" })).toMatchObject(
+      { decision: 7, decisionIp: "198.51.100.7" },
+    )
+    expect(accessLogsSearchSchema.parse({ decision: 7, decisionIp: "" })).toMatchObject({
+      decisionIp: undefined,
+    })
+  })
+})
+
+describe("decision alerts", () => {
+  const ip = "198.51.100.7"
+
+  it("reads a lookup, a found alert with or without its hint, and nothing else", () => {
+    expect(parseDecisionAlert({ decision: 7, decisionIp: ip })).toEqual({
+      kind: "lookup",
+      decisionId: 7,
+      ip,
+    })
+    expect(parseDecisionAlert({ record: 21, decision: 7 })).toEqual({
+      kind: "alert",
+      alertId: 21,
+      decisionId: 7,
+    })
+    expect(parseDecisionAlert({ record: 21 })).toEqual({
+      kind: "alert",
+      alertId: 21,
+      decisionId: null,
+    })
+    for (const bad of [
+      { decision: "abc", decisionIp: ip },
+      { decision: 7, decisionIp: undefined },
+      { decision: 7 },
+      { decision: 0, decisionIp: ip },
+      {},
+    ])
+      expect(parseDecisionAlert(bad)).toBeNull()
+  })
+
+  it("writes a lookup that clears any record", () => {
+    expect(decisionLookupRecord({ decisionId: 7, ip })).toEqual({
+      record: undefined,
+      at: undefined,
+      decision: 7,
+      decisionIp: ip,
+    })
+  })
+
+  it("promotes a lookup only while the URL still holds it", () => {
+    const lookup = { decisionId: 7, ip }
+    expect(foundSearch({ decision: 7, decisionIp: ip }, lookup, 21)).toEqual({
+      record: 21,
+      at: undefined,
+      decision: 7,
+      decisionIp: undefined,
+    })
+    expect(foundSearch({}, lookup, 21)).toBeNull()
+    expect(foundSearch({ decision: 8, decisionIp: "198.51.100.8" }, lookup, 21)).toBeNull()
+    expect(foundSearch({ decision: 7, decisionIp: "198.51.100.9" }, lookup, 21)).toBeNull()
+    expect(foundSearch({ record: 30, decision: 7, decisionIp: ip }, lookup, 21)).toBeNull()
   })
 })
 

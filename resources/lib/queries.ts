@@ -226,7 +226,8 @@ export const queryKeys = {
     alertScenarios: (params: Record<string, unknown>) =>
       ["crowdsec", "alert-scenarios", params] as const,
     alert: (id: number) => ["crowdsec", "alert", id] as const,
-    decisionAlert: (decisionId: number) => ["crowdsec", "decision-alert", decisionId] as const,
+    decisionAlert: (decisionId: number, ip: string) =>
+      ["crowdsec", "decision-alert", decisionId, ip] as const,
     lookup: (ip: string, refreshKey?: number) => ["crowdsec", "lookup", ip, refreshKey] as const,
     latestAlert: (ip: string, refreshKey?: number) =>
       ["crowdsec", "latest-alert", ip, refreshKey] as const,
@@ -1040,7 +1041,7 @@ export function useGeoLogRecord(key: GeoRecordKey | null, filters: GeoLogFilterP
 /** The alert behind a decision, for the sheet an Active decisions row opens. */
 export function useCrowdsecDecisionAlert(decision: { id: number; ip: string } | null) {
   return useQuery({
-    queryKey: queryKeys.crowdsec.decisionAlert(decision?.id ?? 0),
+    queryKey: queryKeys.crowdsec.decisionAlert(decision?.id ?? 0, decision?.ip ?? ""),
     queryFn: () => fetchCrowdsecDecisionAlert(decision!.id, decision!.ip),
     enabled: decision !== null,
     staleTime: 30 * 1000,

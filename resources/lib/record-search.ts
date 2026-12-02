@@ -5,6 +5,10 @@
  * lookup to one chunk. A Geo Logs row is a location and IP over a range, so
  * `at` there is an ISO 8601 interval. An alert needs only its id.
  *
+ * An alert behind a decision is looked up by `decision` and `decisionIp` until
+ * the answer names the alert. Then `record` holds the alert and `decision`
+ * stays as the row to mark.
+ *
  * An id is written as a number: the router quotes a string that reads as one.
  */
 import { z } from "zod"
@@ -12,18 +16,27 @@ import { z } from "zod"
 export const recordSearchShape = {
   record: z.union([z.number(), z.string()]).optional().catch(undefined),
   at: z.string().optional().catch(undefined),
+  decision: z.union([z.number(), z.string()]).optional().catch(undefined),
+  decisionIp: z.string().min(1).optional().catch(undefined),
 }
 
 export interface RecordSearch {
   record?: number | string
   at?: string
+  decision?: number | string
+  decisionIp?: string
 }
 
-export const NO_RECORD = { record: undefined, at: undefined } satisfies RecordSearch
+export const NO_RECORD = {
+  record: undefined,
+  at: undefined,
+  decision: undefined,
+  decisionIp: undefined,
+} satisfies RecordSearch
 
 const POSITIVE_INT = /^[1-9]\d*$/
 
-function positiveId(value: RecordSearch["record"]): number | null {
+function positiveId(value: number | string | undefined): number | null {
   if (value === undefined || !POSITIVE_INT.test(String(value))) return null
   return Number.isSafeInteger(Number(value)) ? Number(value) : null
 }
@@ -72,6 +85,42 @@ export function alertRecord(id: number): RecordSearch {
 
 export function parseAlertRecord(search: RecordSearch): number | null {
   return positiveId(search.record)
+}
+
+export interface DecisionLookup {
+  decisionId: number
+  ip: string
+}
+
+export type DecisionAlertState =
+  | { kind: "lookup"; decisionId: number; ip: string }
+  | { kind: "alert"; alertId: number; decisionId: number | null }
+  | null
+
+export function decisionLookupRecord(lookup: DecisionLookup): RecordSearch {
+  return { ...NO_RECORD, decision: lookup.decisionId, decisionIp: lookup.ip }
+}
+
+export function parseDecisionAlert(search: RecordSearch): DecisionAlertState {
+  const alertId = positiveId(search.record)
+  const decisionId = positiveId(search.decision)
+  if (alertId !== null) return { kind: "alert", alertId, decisionId }
+  if (decisionId === null || !search.decisionIp) return null
+  return { kind: "lookup", decisionId, ip: search.decisionIp }
+}
+
+/** The URL that shows a looked-up alert by id, or null when the URL no
+ *  longer holds that lookup: the answer came after a close or another pick. */
+export function foundSearch(
+  latest: RecordSearch,
+  lookup: DecisionLookup,
+  alertId: number,
+): RecordSearch | null {
+  const holds =
+    latest.record === undefined &&
+    positiveId(latest.decision) === lookup.decisionId &&
+    latest.decisionIp === lookup.ip
+  return holds ? { ...NO_RECORD, record: alertId, decision: lookup.decisionId } : null
 }
 
 interface CountWindow {

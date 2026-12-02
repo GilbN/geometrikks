@@ -373,6 +373,16 @@ describe("alertDescription", () => {
       /· 6 events$/,
     )
   })
+
+  it("leaves out the number when the alert has no id", () => {
+    const description = alertDescription({
+      id: null,
+      createdAt: "2026-09-26T12:33:42Z",
+      eventsCount: 1,
+    })
+    expect(description).toBe(`${new Date("2026-09-26T12:33:42Z").toLocaleString()} · 1 event`)
+    expect(description).not.toContain("#")
+  })
 })
 
 describe("kindBadgeClass", () => {

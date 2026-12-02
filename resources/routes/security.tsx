@@ -35,7 +35,11 @@ interface SecuritySearch extends RecordSearch {
   day?: string
 }
 
-const securityRecordSchema = z.object({ record: recordSearchShape.record })
+const securityRecordSchema = z.object({
+  record: recordSearchShape.record,
+  decision: recordSearchShape.decision,
+  decisionIp: recordSearchShape.decisionIp,
+})
 
 export const Route = createFileRoute("/security")({
   validateSearch: (search: Record<string, unknown>): SecuritySearch => ({
