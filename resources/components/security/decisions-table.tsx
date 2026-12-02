@@ -215,11 +215,14 @@ export function DecisionsTable({ active }: { active: boolean }) {
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set())
   const [groupsFor, setGroupsFor] = useState(paramsKey)
   const [openedSingleMatch, setOpenedSingleMatch] = useState<string | null>(null)
+  const [lastOpenedFor, setLastOpenedFor] = useState<string | null>(null)
   let singleOpened = openedSingleMatch
+  let openedFor = lastOpenedFor
   if (groupsFor !== paramsKey) {
     setGroupsFor(paramsKey)
     setOpenGroups(new Set())
     singleOpened = null
+    openedFor = null
   }
   const singleMatchKey =
     singleMatch && data?.items[0] ? `${data.items[0].scope}:${data.items[0].ip}` : null
@@ -230,14 +233,16 @@ export function DecisionsTable({ active }: { active: boolean }) {
     setOpenedSingleMatch(singleOpened)
   }
   // A mark that lands on a line opens its group once, so a group collapsed
-  // by hand with the mark inside stays collapsed.
+  // by hand with the mark inside stays collapsed. Other params empty the
+  // groups, so the mark opens its group again there.
   const markEntryKey = markedEntry
     ? `${markedEntry.decisionId}@${markedEntry.groupKey}@${markedEntry.inGroup}`
     : null
-  const [lastOpenedFor, setLastOpenedFor] = useState<string | null>(null)
-  if (markEntryKey !== lastOpenedFor) {
+  if (markEntryKey !== openedFor) {
     setLastOpenedFor(markEntryKey)
     if (markedEntry?.inGroup) setOpenGroups((current) => withKey(current, markedEntry.groupKey))
+  } else if (openedFor !== lastOpenedFor) {
+    setLastOpenedFor(openedFor)
   }
 
   const docked = useSyncExternalStore(subscribeInspectedRow, recordMarkIsShown)
@@ -291,20 +296,27 @@ export function DecisionsTable({ active }: { active: boolean }) {
     [],
   )
 
+  // Opening the decision the URL already names resolves its mark again under
+  // the current page. Another decision does that through its new key, and
+  // clearing early would resolve the alert being left again, fallback included.
+  const urlNames = useCallback(
+    (decisionId: number) =>
+      parseDecisionAlert(router.latestLocation.search as RecordSearch)?.decisionId === decisionId,
+    [router],
+  )
   const openAlert = useCallback(
     (decision: DecisionRef) => {
       generation.current++
       steppedTo.current = null
-      setResolution(null)
+      if (urlNames(decision.id)) setResolution(null)
       setPicked({ decisionId: decision.id, scenario: decision.scenario })
       recordLink.open(decisionLookupRecord({ decisionId: decision.id, ip: decision.ip }))
     },
-    [recordLink],
+    [recordLink, urlNames],
   )
   const openStep = (target: OpenableDecision) => {
+    if (urlNames(target.decisionId)) setResolution(null)
     steppedTo.current = target.decisionId
-    // Resolved again under the current page, even when the URL keeps its decision.
-    setResolution(null)
     setPicked({ decisionId: target.decisionId, scenario: target.scenario })
     recordLink.open(decisionLookupRecord({ decisionId: target.decisionId, ip: target.ip }))
   }
@@ -355,10 +367,13 @@ export function DecisionsTable({ active }: { active: boolean }) {
         // a walk stops at the first failed page.
         fetchPage: (n) => {
           const pageParams = { ...sameParams, currentPage: n }
-          return fetchCrowdsecDecisions(pageParams).then((answer) => {
-            // A walk that lost the page must not overwrite fresher rows.
-            if (stillOwned())
-              queryClient.setQueryData(queryKeys.crowdsec.decisions(pageParams), answer)
+          return fetchCrowdsecDecisions(pageParams).then(async (answer) => {
+            // A walk that lost the page must not overwrite fresher rows, and an
+            // older refresh of the page must not land over this answer.
+            if (!stillOwned()) return answer
+            const key = queryKeys.crowdsec.decisions(pageParams)
+            await queryClient.cancelQueries({ queryKey: key, exact: true })
+            if (stillOwned()) queryClient.setQueryData(key, answer)
             return answer
           })
         },

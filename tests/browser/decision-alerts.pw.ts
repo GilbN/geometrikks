@@ -573,6 +573,22 @@ test.describe("Active decisions, marked and stepped", () => {
     await expectMark(page, 4, "198.51.100.4")
   })
 
+  test("an origin switch with cached rows reopens the marked line's group", async ({ page }) => {
+    await routeDecisions(page)
+    await page.goto("/security")
+    const all = page.waitForResponse(/\/crowdsec\/decisions\?.*origins=/)
+    await page.getByRole("tab", { name: "All origins" }).click()
+    await all
+    await page.getByRole("tab", { name: "Local" }).click()
+    await summaryRow(page, "198.51.100.2").click()
+    await pick(page, 2, "198.51.100.2")
+    await expectMark(page, 2, "198.51.100.2")
+
+    await page.getByRole("tab", { name: "All origins" }).click()
+    await expect(summaryRow(page, "198.51.100.2")).toHaveAttribute("aria-expanded", "true")
+    await expectMark(page, 2, "198.51.100.2")
+  })
+
   test("a refresh that drops the marked decision takes the mark and arrows away, and the alert stays", async ({
     page,
   }) => {
