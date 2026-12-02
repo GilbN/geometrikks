@@ -1,6 +1,10 @@
 import { expect, test, type Page, type Route } from "@playwright/test"
 
-test.use({ serviceWorkers: "block" })
+// The map test needs WebGL, and a launch option can only be set for the whole file.
+test.use({
+  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
+  serviceWorkers: "block",
+})
 
 async function login(page: Page) {
   const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
@@ -524,5 +528,144 @@ test.describe("Active decisions, marked and stepped", () => {
     await expect(markedRow(page)).toHaveCount(0)
     await expect(recordDock(page).getByRole("button", { name: "Next record" })).toHaveCount(0)
     await expect(recordDock(page)).toContainText("Alert #104")
+  })
+})
+
+test.describe("the map", () => {
+  const IP = "198.51.100.1"
+
+  async function routeMap(page: Page) {
+    await page.addInitScript(() => {
+      localStorage.setItem("geometrikks-map-layer", "markers")
+      localStorage.setItem("geometrikks-map-live", "false")
+      localStorage.setItem("geometrikks-server-markers-enabled", "false")
+    })
+    await page.route("**/gl/*/style.json*", (route) =>
+      route.fulfill({
+        json: {
+          version: 8,
+          sources: {},
+          layers: [
+            { id: "background", type: "background", paint: { "background-color": "#111827" } },
+          ],
+        },
+      }),
+    )
+    await page.route("**/api/v1/geo-events/facets**", (route) =>
+      route.fulfill({
+        json: { servers: ["edge"], countries: [{ code: "NO", name: "Norway" }], cities: ["Oslo"] },
+      }),
+    )
+    await page.route("**/api/v1/geo-events/logs?*", (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              asOrganization: null,
+              asn: null,
+              city: "Oslo",
+              countryCode: "NO",
+              countryName: "Norway",
+              eventCount: 40,
+              ipAddress: IP,
+              lastSeen: new Date().toISOString(),
+              latitude: 59.91,
+              locationId: 131,
+              longitude: 10.75,
+              postalCode: null,
+              servers: ["edge"],
+              state: null,
+              stateCode: null,
+            },
+          ],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        },
+      }),
+    )
+    await page.route("**/api/v1/geo-locations/geojson*", (route) =>
+      route.fulfill({
+        json: {
+          type: "FeatureCollection",
+          stats: { events: 40, countries: 1, cities: 1, locations: 1 },
+          features: [
+            {
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [10.75, 59.91] },
+              properties: {
+                id: 131,
+                geohash: "u0yj",
+                city: "Oslo",
+                countryCode: "NO",
+                countryName: "Norway",
+                eventCount: 40,
+                lastHit: null,
+                topIps: [],
+              },
+            },
+          ],
+        },
+      }),
+    )
+    await page.route("**/api/v1/geo-locations/*/top-ips*", (route) =>
+      route.fulfill({
+        json: {
+          locationId: 131,
+          uniqueIps: 1,
+          topIps: [
+            { ipAddress: IP, eventCount: 40, location: null, asn: null, asOrganization: null },
+          ],
+        },
+      }),
+    )
+    await page.route("**/api/v1/crowdsec/banned-ips", (route) =>
+      route.fulfill({ json: [{ ip: IP, type: "ban" }] }),
+    )
+    await page.route("**/api/v1/crowdsec/decisions/lookup?*", (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: 1,
+            ip: IP,
+            type: "ban",
+            scope: "Ip",
+            origin: "crowdsec",
+            scenario: SCENARIO(1),
+            duration: "2h",
+            countryCode: null,
+            countryName: null,
+            city: null,
+            requestCount24h: null,
+          },
+        ],
+      }),
+    )
+  }
+
+  test("on the map, a scenario in a popup's decision list docks its alert", async ({ page }) => {
+    await routeDecisions(page)
+    await routeMap(page)
+    await page.goto(`/map?server=${encodeURIComponent('["edge"]')}&focusIp=${IP}`)
+    const popup = page.locator(".geo-popup")
+    await expect(popup).toBeVisible()
+    await expect(page).not.toHaveURL(/focusIp=/)
+    await expect(page).not.toHaveURL(/[?&]focus=/)
+
+    await popup.getByRole("button", { name: /^1\.\s198\.51\.100\.1/ }).click()
+    const why = page.getByRole("dialog", { name: `Why ${IP} is marked` })
+    await expect(why).toBeVisible()
+    const before = page.url()
+    await why.getByRole("button", { name: /scenario-1/ }).click()
+
+    await expect(recordDock(page)).toContainText("Alert #101")
+    await expect(recordDock(page).getByRole("button", { name: "Show on map" })).toHaveCount(0)
+    await expect(popup).toBeVisible()
+    const server = new URL(page.url()).searchParams.get("server")
+    expect(JSON.parse(server ?? "null")).toEqual(["edge"])
+
+    await page.goBack()
+    await expect(recordDock(page)).toHaveCount(0)
+    expect(page.url()).toBe(before)
   })
 })
