@@ -117,7 +117,7 @@ export function foundSearch(
   alertId: number,
 ): RecordSearch | null {
   const holds =
-    latest.record === undefined &&
+    positiveId(latest.record) === null &&
     positiveId(latest.decision) === lookup.decisionId &&
     latest.decisionIp === lookup.ip
   return holds ? { ...NO_RECORD, record: alertId, decision: lookup.decisionId } : null

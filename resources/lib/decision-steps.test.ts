@@ -120,9 +120,11 @@ describe("walkPages", () => {
     step: 1 | -1,
     pageCount: number,
     stillOwned = () => true,
+    fromDecisionId: number | null = null,
   ) =>
     walkPages({
       fromPage,
+      fromDecisionId,
       step,
       pageSize: 10,
       total: pageCount * 10,
@@ -162,6 +164,23 @@ describe("walkPages", () => {
       throw new Error("503")
     }
     expect(await walk(fetchPage, 1, 1, 4)).toBeNull()
+  })
+
+  it("steps past the decision it started from when that decision moved onto the next page", async () => {
+    const moved = [
+      group("192.0.2.9", [{ id: 9, origin: "crowdsec" }]),
+      group("192.0.2.10", [{ id: 10, origin: "crowdsec" }]),
+    ]
+    const { fetchPage } = pages({ 2: moved }, 3)
+    expect(await walk(fetchPage, 1, 1, 3, undefined, 9)).toMatchObject({
+      page: 2,
+      target: { decisionId: 10 },
+    })
+    const alone = pages({ 2: [moved[0]], 3: open(3) }, 3)
+    expect(await walk(alone.fetchPage, 1, 1, 3, undefined, 9)).toMatchObject({
+      page: 3,
+      target: { decisionId: 203 },
+    })
   })
 
   it("stops once the selection it started from is gone", async () => {

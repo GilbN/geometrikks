@@ -67,10 +67,13 @@ export function resolveMark(
 }
 
 /** Fetches the pages past `fromPage`, one at a time, for the next decision
- *  that opens an alert. Null when none turns up within `maxPages`, the list
- *  ends, a fetch fails, or `stillOwned` says the selection moved on. */
+ *  that opens an alert. A refresh can move the decision stepped from onto the
+ *  next page, so the walk steps past it there. Null when none turns up within
+ *  `maxPages`, the list ends, a fetch fails, or `stillOwned` says the
+ *  selection moved on. */
 export async function walkPages(options: {
   fromPage: number
+  fromDecisionId: number | null
   step: 1 | -1
   pageSize: number
   total: number
@@ -78,7 +81,7 @@ export async function walkPages(options: {
   fetchPage: (page: number) => Promise<CrowdSecDecisionsPage>
   stillOwned: () => boolean
 }): Promise<{ page: number; target: OpenableDecision } | null> {
-  const { step, pageSize, maxPages, fetchPage, stillOwned } = options
+  const { fromDecisionId, step, pageSize, maxPages, fetchPage, stillOwned } = options
   let pageCount = Math.max(1, Math.ceil(options.total / pageSize))
   let page = options.fromPage
   for (let fetched = 0; fetched < maxPages; fetched++) {
@@ -93,7 +96,8 @@ export async function walkPages(options: {
     if (!stillOwned()) return null
     pageCount = Math.max(1, Math.ceil(answer.total / pageSize))
     const list = openableDecisions(answer.items)
-    const target = step === 1 ? list[0] : list[list.length - 1]
+    const at = list.findIndex((entry) => entry.decisionId === fromDecisionId)
+    const target = at !== -1 ? list[at + step] : step === 1 ? list[0] : list[list.length - 1]
     if (target) return { page, target }
   }
   return null

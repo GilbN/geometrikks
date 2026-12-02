@@ -127,6 +127,10 @@ describe("decision alerts", () => {
     expect(foundSearch({ decision: 8, decisionIp: "198.51.100.8" }, lookup, 21)).toBeNull()
     expect(foundSearch({ decision: 7, decisionIp: "198.51.100.9" }, lookup, 21)).toBeNull()
     expect(foundSearch({ record: 30, decision: 7, decisionIp: ip }, lookup, 21)).toBeNull()
+    // A record the page can't read is no alert, so the lookup still holds.
+    expect(foundSearch({ record: "abc", decision: 7, decisionIp: ip }, lookup, 21)).toMatchObject({
+      record: 21,
+    })
   })
 })
 

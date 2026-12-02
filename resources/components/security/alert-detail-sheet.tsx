@@ -543,8 +543,16 @@ export function DecisionAlertSheet({
   const byId = useCrowdsecAlert(state?.kind === "alert" ? state.alertId : null)
   const detail = state?.kind === "alert" ? byId : looked
   const answer = looked.data
+  // Close on a phone goes Back, and an answer can arrive before Back lands,
+  // while the URL still holds the lookup.
+  const lookupKey = lookupId === null ? null : `${lookupId}@${lookupIp}`
+  const dismissed = useRef<string | null>(null)
+  useEffect(() => {
+    if (lookupKey === null) dismissed.current = null
+  }, [lookupKey])
   useEffect(() => {
     if (lookupId === null || lookupIp === null || !answer || answer.id === null) return
+    if (dismissed.current === `${lookupId}@${lookupIp}`) return
     // Cached first, so the alert read by id neither fetches again nor flashes.
     queryClient.setQueryData(queryKeys.crowdsec.alert(answer.id), answer)
     const latest = router.latestLocation.search as RecordSearch
@@ -554,7 +562,11 @@ export function DecisionAlertSheet({
   return (
     <AlertSheet
       open={state !== null}
-      onOpenChange={(open) => !open && onClose()}
+      onOpenChange={(open) => {
+        if (open) return
+        dismissed.current = lookupKey
+        onClose()
+      }}
       scenario={detail.data?.scenario ?? scenarioHint}
       description={detail.data ? alertDescription(detail.data) : undefined}
       detail={detail}

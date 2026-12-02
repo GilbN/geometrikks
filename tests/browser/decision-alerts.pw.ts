@@ -510,6 +510,69 @@ test.describe("Active decisions, marked and stepped", () => {
     await expect(recordDock(page).getByRole("button", { name: "Next record" })).toBeVisible()
   })
 
+  test("J from a fallback mark walks to the next page", async ({ page }) => {
+    const fixture = await routeDecisions(page)
+    fixture.alsoLists[5] = [4]
+    await page.goto("/security?decision=5&decisionIp=198.51.100.5")
+    await expect(recordDock(page)).toContainText("Alert #105")
+    await expectMark(page, 4, "198.51.100.4")
+
+    await page.keyboard.press("j")
+    await expect(pagination(page)).toHaveAttribute("data-page", "2")
+    await expectMark(page, 5, "198.51.100.5")
+  })
+
+  test("a search typed or cleared during a walk ends it", async ({ page }) => {
+    const fixture = await routeDecisions(page)
+    await page.goto("/security")
+    const search = page.getByRole("searchbox", { name: "Search active decisions" })
+    const searched = page.waitForResponse(/\/crowdsec\/decisions\?.*q=crowdsecurity/)
+    await search.fill("crowdsecurity")
+    await searched
+    await pick(page, 4, "198.51.100.4")
+    await expect(recordDock(page)).toContainText("Alert #104")
+    const nextPage = gate()
+    fixture.holdPage.set(2, nextPage)
+
+    await page.keyboard.press("j")
+    await expect.poll(() => laterPages(fixture)).toEqual([2])
+    await page.getByRole("button", { name: "Clear search" }).click()
+    nextPage.release()
+    await page.waitForTimeout(1000)
+    expect(params(page)).toMatchObject({ record: "104", decision: "4" })
+    await expect(pagination(page)).toHaveAttribute("data-page", "1")
+  })
+
+  test("undocking during a walk ends it", async ({ page }) => {
+    const fixture = await routeDecisions(page)
+    await page.goto("/security")
+    await pick(page, 4, "198.51.100.4")
+    await expect(recordDock(page)).toContainText("Alert #104")
+    const nextPage = gate()
+    fixture.holdPage.set(2, nextPage)
+
+    await page.keyboard.press("j")
+    await expect.poll(() => laterPages(fixture)).toEqual([2])
+    await recordDock(page).getByRole("button", { name: "Undock the record" }).click()
+    await expect(sheet(page)).toContainText("Alert #104")
+    nextPage.release()
+    await page.waitForTimeout(1000)
+    expect(params(page)).toMatchObject({ record: "104", decision: "4" })
+    await expect(pagination(page)).toHaveAttribute("data-page", "1")
+  })
+
+  test("a search that still shows the docked decision keeps its mark", async ({ page }) => {
+    await routeDecisions(page)
+    await page.goto("/security")
+    await pick(page, 4, "198.51.100.4")
+    await expectMark(page, 4, "198.51.100.4")
+
+    const searched = page.waitForResponse(/\/crowdsec\/decisions\?.*q=198/)
+    await page.getByRole("searchbox", { name: "Search active decisions" }).fill("198.51.100.4")
+    await searched
+    await expectMark(page, 4, "198.51.100.4")
+  })
+
   test("a refresh that drops the marked decision takes the mark and arrows away, and the alert stays", async ({
     page,
   }) => {

@@ -197,12 +197,16 @@ export function DecisionsTable({ active }: { active: boolean }) {
   ) {
     setResolution({ ...resolution, decisionId: null })
   }
+  // Under other params the fallback match doesn't hold, but the decision the
+  // URL names keeps its mark while its row shows.
   const markDecisionId =
-    resolution !== null &&
-    resolution.selectionKey === selectionKey &&
-    resolution.paramsKey === paramsKey
-      ? resolution.decisionId
-      : null
+    resolution === null || resolution.selectionKey !== selectionKey
+      ? null
+      : resolution.paramsKey === paramsKey
+        ? resolution.decisionId
+        : urlDecision !== null && list?.some((entry) => entry.decisionId === urlDecision)
+          ? urlDecision
+          : null
   const markedEntry =
     markDecisionId === null
       ? null
@@ -256,18 +260,28 @@ export function DecisionsTable({ active }: { active: boolean }) {
   // lands only while its generation holds.
   const generation = useRef(0)
   const walking = useRef<number | null>(null)
-  const seen = useRef({ urlDecision, selectionKey, paramsKey })
+  const seen = useRef({ urlDecision, selectionKey, paramsKey, searchInput, docked })
   useLayoutEffect(() => {
     const last = seen.current
     // Read before it is cleared: a step's own decision arriving is no change of mind.
+    // The search applies 300 ms after an edit, and a walk started before then
+    // must not land. Undocked, a landing would push a history entry.
     if (
       (selectionKey !== last.selectionKey && selectionKey !== `d:${steppedTo.current}`) ||
-      paramsKey !== last.paramsKey
+      paramsKey !== last.paramsKey ||
+      searchInput !== last.searchInput ||
+      (last.docked && !docked)
     )
       generation.current++
-    if (urlDecision !== last.urlDecision || selectionKey !== last.selectionKey)
+    // A walk can land on the decision the URL already names, so its mark
+    // arriving ends the step too.
+    if (
+      urlDecision !== last.urlDecision ||
+      selectionKey !== last.selectionKey ||
+      (steppedTo.current !== null && markDecisionId === steppedTo.current)
+    )
       steppedTo.current = null
-    seen.current = { urlDecision, selectionKey, paramsKey }
+    seen.current = { urlDecision, selectionKey, paramsKey, searchInput, docked }
   })
   // A walk that answers after the page is gone lands nowhere.
   useLayoutEffect(
@@ -289,6 +303,8 @@ export function DecisionsTable({ active }: { active: boolean }) {
   )
   const openStep = (target: OpenableDecision) => {
     steppedTo.current = target.decisionId
+    // Resolved again under the current page, even when the URL keeps its decision.
+    setResolution(null)
     setPicked({ decisionId: target.decisionId, scenario: target.scenario })
     recordLink.open(decisionLookupRecord({ decisionId: target.decisionId, ip: target.ip }))
   }
@@ -330,6 +346,7 @@ export function DecisionsTable({ active }: { active: boolean }) {
       walking.current = startGeneration
       void walkPages({
         fromPage: page,
+        fromDecisionId: from,
         step,
         pageSize,
         total,
@@ -339,7 +356,9 @@ export function DecisionsTable({ active }: { active: boolean }) {
         fetchPage: (n) => {
           const pageParams = { ...sameParams, currentPage: n }
           return fetchCrowdsecDecisions(pageParams).then((answer) => {
-            queryClient.setQueryData(queryKeys.crowdsec.decisions(pageParams), answer)
+            // A walk that lost the page must not overwrite fresher rows.
+            if (stillOwned())
+              queryClient.setQueryData(queryKeys.crowdsec.decisions(pageParams), answer)
             return answer
           })
         },
@@ -351,7 +370,10 @@ export function DecisionsTable({ active }: { active: boolean }) {
           focusLanding.current = rowFocused() ? result.target.decisionId : null
           // The page commits before the URL, or the URL resolves its mark
           // against the old page.
-          flushSync(() => setPage(result.page))
+          flushSync(() => {
+            setPage(result.page)
+            setPicked({ decisionId: result.target.decisionId, scenario: result.target.scenario })
+          })
           openStep(result.target)
         })
         .finally(() => {
@@ -434,11 +456,7 @@ export function DecisionsTable({ active }: { active: boolean }) {
               ref={searchRef}
               type="search"
               value={searchInput}
-              onChange={(event) => {
-                // The search applies 300 ms later, and a walk started before then must not land.
-                generation.current++
-                setSearchInput(event.target.value)
-              }}
+              onChange={(event) => setSearchInput(event.target.value)}
               placeholder="IP, range or scenario"
               aria-label="Search active decisions"
               data-page-filter=""
