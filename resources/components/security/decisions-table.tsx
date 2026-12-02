@@ -28,6 +28,8 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import type { CrowdSecDecisionsPage } from "@/lib/api"
 import { isValidBanTarget } from "@/lib/crowdsec"
 import { useCrowdsecDecisions, useCrowdsecStatus } from "@/lib/queries"
+import { useRecordLink } from "@/hooks/use-record-link"
+import { decisionLookupRecord, parseDecisionAlert } from "@/lib/record-search"
 import { DecisionAlertSheet, type DecisionRef } from "./alert-detail-sheet"
 import { BanIpButton } from "./ban-ip-dialog"
 import { DecisionGroupRows } from "./decision-group-rows"
@@ -49,7 +51,7 @@ const ORIGIN_SCOPES = [
 
 type OriginScopeKey = (typeof ORIGIN_SCOPES)[number]["key"]
 
-export function DecisionsTable() {
+export function DecisionsTable({ active }: { active: boolean }) {
   const { data: status } = useCrowdsecStatus()
   const isMobile = useIsMobile()
   const [scope, setScope] = useState<OriginScopeKey>("local")
@@ -82,7 +84,22 @@ export function DecisionsTable() {
     currentPage: page,
     pageSize,
   })
-  const [selected, setSelected] = useState<DecisionRef | null>(null)
+  const recordLink = useRecordLink()
+  // The endpoints need machine credentials, the same gate as Alert history.
+  const alertState =
+    active && status?.writeEnabled === true ? parseDecisionAlert(recordLink.search) : null
+  const [picked, setPicked] = useState<{ decisionId: number; scenario: string } | null>(null)
+  const openAlert = useCallback(
+    (decision: DecisionRef) => {
+      setPicked({ decisionId: decision.id, scenario: decision.scenario })
+      recordLink.open(decisionLookupRecord({ decisionId: decision.id, ip: decision.ip }))
+    },
+    [recordLink],
+  )
+  const scenarioHint =
+    alertState !== null && alertState.decisionId === picked?.decisionId
+      ? picked.scenario
+      : undefined
   const [layoutRef, narrow] = useNarrowLayout<HTMLDivElement>()
 
   const total = data?.total ?? 0
@@ -225,7 +242,7 @@ export function DecisionsTable() {
                       writeEnabled={status?.writeEnabled === true}
                       dimmed={isPlaceholderData}
                       narrow={narrow}
-                      onOpenAlert={setSelected}
+                      onOpenAlert={openAlert}
                     />
                   ))}
               {!isLoading && isError && !data && (
@@ -262,7 +279,11 @@ export function DecisionsTable() {
           }}
         />
       </CardContent>
-      <DecisionAlertSheet decision={selected} onOpenChange={(open) => !open && setSelected(null)} />
+      <DecisionAlertSheet
+        state={alertState}
+        scenarioHint={scenarioHint}
+        onClose={recordLink.close}
+      />
     </Card>
   )
 }

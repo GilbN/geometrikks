@@ -194,9 +194,13 @@ function SecurityPage() {
           .filter((tab) => tab === activeTab || openedTabs.includes(tab))
           .map((tab) => (
             <TabsContent key={tab} value={tab} forceMount className="data-[state=inactive]:hidden">
-              {tab === "decisions" && <DecisionsTable />}
+              {tab === "decisions" && <DecisionsTable active={activeTab === "decisions"} />}
               {tab === "alerts" &&
-                (status?.writeEnabled ? <AlertsTable /> : <AlertHistoryUnavailable />)}
+                (status?.writeEnabled ? (
+                  <AlertsTable active={activeTab === "alerts"} />
+                ) : (
+                  <AlertHistoryUnavailable />
+                ))}
               {tab === "drop" && <DropNetworksCard />}
               {tab === "reports" && <AbuseIpdbReportsTable />}
             </TabsContent>

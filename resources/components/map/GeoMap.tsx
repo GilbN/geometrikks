@@ -74,6 +74,8 @@ import { LivePulses } from "./LivePulses"
 import { ServerMarker } from "./ServerMarker"
 import { BannedMapPanel, BannedMapPopup } from "./BannedMapPopup"
 import { DecisionAlertSheet, type DecisionRef } from "@/components/security/alert-detail-sheet"
+import { useRecordLink } from "@/hooks/use-record-link"
+import { decisionLookupRecord, parseDecisionAlert } from "@/lib/record-search"
 import {
   bannedClusterGroupIds,
   bannedGroupMembers,
@@ -546,8 +548,14 @@ function GeoMapInner({
   // data. A refetch that unbans one IP drops it from the list, and a group
   // that disappears closes the popup, with no effect per data change.
   const [bannedPopup, setBannedPopup] = useState<BannedPopupInfo | null>(null)
-  // Outside the popup, which unmounts once an unban or expiry empties its location.
-  const [bannedAlert, setBannedAlert] = useState<DecisionRef | null>(null)
+  const recordLink = useRecordLink()
+  const openDecisionAlert = useCallback(
+    (decision: DecisionRef) =>
+      recordLink.open(decisionLookupRecord({ decisionId: decision.id, ip: decision.ip })),
+    [recordLink],
+  )
+  // The endpoints need machine credentials.
+  const decisionAlert = crowdsecStatus?.writeEnabled ? parseDecisionAlert(recordLink.search) : null
   const bannedPopupIps = useMemo(
     () => (bannedPopup ? bannedGroupMembers(bannedPopup.groupIds, bannedIndex) : []),
     [bannedPopup, bannedIndex],
@@ -1165,7 +1173,7 @@ function GeoMapInner({
               latitude={bannedPopup.latitude}
               ips={bannedPopupIps}
               onClose={closeBannedPopup}
-              onOpenAlert={setBannedAlert}
+              onOpenAlert={openDecisionAlert}
             />
           )}
 
@@ -1177,7 +1185,7 @@ function GeoMapInner({
               properties={popup.properties}
               totalEvents={geojson?.stats.events}
               onClose={closeLocation}
-              onOpenAlert={setBannedAlert}
+              onOpenAlert={openDecisionAlert}
             />
           )}
 
@@ -1186,7 +1194,7 @@ function GeoMapInner({
               key={livePopup.id}
               request={livePopup}
               onClose={() => setLivePopup(null)}
-              onOpenAlert={setBannedAlert}
+              onOpenAlert={openDecisionAlert}
             />
           )}
         </Map>
@@ -1198,7 +1206,7 @@ function GeoMapInner({
           <LiveRequestCard
             request={livePopup}
             onClose={() => setLivePopup(null)}
-            onOpenAlert={setBannedAlert}
+            onOpenAlert={openDecisionAlert}
           />
         )}
 
@@ -1209,7 +1217,7 @@ function GeoMapInner({
             latitude={bannedPopup.latitude}
             ips={bannedPopupIps}
             onClose={closeBannedPopup}
-            onOpenAlert={setBannedAlert}
+            onOpenAlert={openDecisionAlert}
           />
         )}
         {isMobile && locationOpen && (
@@ -1220,7 +1228,7 @@ function GeoMapInner({
             properties={popup.properties}
             totalEvents={geojson?.stats.events}
             onClose={closeLocation}
-            onOpenAlert={setBannedAlert}
+            onOpenAlert={openDecisionAlert}
           />
         )}
         {isMobile && livePopup && (
@@ -1228,17 +1236,13 @@ function GeoMapInner({
             key={livePopup.id}
             request={livePopup}
             onClose={() => setLivePopup(null)}
-            onOpenAlert={setBannedAlert}
+            onOpenAlert={openDecisionAlert}
           />
         )}
 
         {/* Fly to would clear the map filters and switch off the Banned IPs
           layer, only to land on the IP already in view. */}
-        <DecisionAlertSheet
-          decision={bannedAlert}
-          onOpenChange={(open) => !open && setBannedAlert(null)}
-          showFlyTo={false}
-        />
+        <DecisionAlertSheet state={decisionAlert} showFlyTo={false} onClose={recordLink.close} />
 
         {liveMode && !isMobile && liveOverlays.rail && <LiveRail onSelect={handleLiveSelect} />}
 
