@@ -17,7 +17,7 @@
  */
 import { useCallback, useSyncExternalStore } from "react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
-import { ShieldBan, ShieldOff, Undo2 } from "lucide-react"
+import { ShieldBan, ShieldOff, Undo2, X } from "lucide-react"
 import { AWAITED_CROWDSEC_QUERIES, refreshCrowdsecAfterWrite } from "@/lib/crowdsec-refresh"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -82,6 +82,13 @@ export function undoIpAction(ip: string) {
   entries.delete(ip)
   publish()
   toast.dismiss(entry.toastId)
+}
+
+/** Hides a waiting action's toast. The action still goes out when its
+ *  window ends, and the IP's ban control keeps offering Undo until then. */
+export function hideIpToast(ip: string) {
+  const entry = entries.get(ip)
+  if (entry) toast.dismiss(entry.toastId)
 }
 
 function done(action: PendingIpAction): string {
@@ -275,6 +282,15 @@ function PendingIpToast({ action, description }: { action: PendingIpAction; desc
           <Undo2 />
           Undo
         </Button>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Hide"
+          className="text-muted-foreground"
+          onClick={() => hideIpToast(action.ip)}
+        >
+          <X />
+        </Button>
       </CardContent>
     </Card>
   )
@@ -310,10 +326,8 @@ export function useIpActions() {
       toast.custom(() => <PendingIpToast action={action} description={description} />, {
         id,
         // The store's timer decides when the request goes, not the toast's,
-        // which pauses while hovered. A custom toast has no close button, and
-        // without a swipe it only goes away by Undo or by sending.
+        // which pauses while hovered.
         duration: Number.POSITIVE_INFINITY,
-        dismissible: false,
       })
       const timer = window.setTimeout(() => send(action.ip, false), UNDO_WINDOW_MS)
       entries.set(action.ip, { action, sending: false, timer, toastId: id })

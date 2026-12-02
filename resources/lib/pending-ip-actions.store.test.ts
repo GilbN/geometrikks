@@ -33,12 +33,12 @@ vi.mock("react", async (original) => ({
 }))
 
 const { toast } = await import("sonner")
-const { useIpActions, undoIpAction, flushIpActions, UNDO_WINDOW_MS } =
+const { useIpActions, undoIpAction, hideIpToast, flushIpActions, UNDO_WINDOW_MS } =
   await import("./pending-ip-actions")
 
 type CustomToast = [
   render: (id: string | number) => ReactElement,
-  options: { id: string; duration: number; dismissible: boolean },
+  options: { id: string; duration: number; dismissible?: boolean },
 ]
 
 function lastCustomToast(): CustomToast {
@@ -101,7 +101,7 @@ describe("pending IP actions", () => {
   it("shows the waiting ban in a toast that stays until the store sends or undoes it", async () => {
     useIpActions().ban("192.0.2.5", "4h", "4 hours")
     const [render, options] = lastCustomToast()
-    expect(options).toMatchObject({ duration: Number.POSITIVE_INFINITY, dismissible: false })
+    expect(options).toMatchObject({ duration: Number.POSITIVE_INFINITY })
     const markup = renderToStaticMarkup(render(options.id))
     expect(markup).toContain("192.0.2.5")
     expect(markup).toContain(" for 4 hours")
@@ -109,6 +109,17 @@ describe("pending IP actions", () => {
     expect(markup).toContain("Undo")
     await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS)
     expect(toast.dismiss).toHaveBeenCalledWith(options.id)
+  })
+
+  it("hides the waiting toast and still sends the ban", async () => {
+    useIpActions().ban("192.0.2.7", "1h", "1 hour")
+    const [render, options] = lastCustomToast()
+    expect(options.dismissible).not.toBe(false)
+    expect(renderToStaticMarkup(render(options.id))).toContain('aria-label="Hide"')
+    hideIpToast("192.0.2.7")
+    expect(toast.dismiss).toHaveBeenCalledWith(options.id)
+    await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS)
+    expect(banIp).toHaveBeenCalledWith({ ip: "192.0.2.7", duration: "1h" })
   })
 
   it("offers the AbuseIPDB report on a finished ban of a public IP while reporting is on", async () => {
