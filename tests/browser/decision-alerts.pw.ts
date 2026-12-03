@@ -310,6 +310,26 @@ test.describe("Active decisions, docked", () => {
     expect(params(page)).toMatchObject({ record: "101", decision: "1" })
   })
 
+  test("a decision picked again after its lookup went stale shows the alert as it is now", async ({
+    page,
+  }) => {
+    const fixture = await routeDecisions(page)
+    await page.clock.install()
+    await page.goto("/security")
+    await pick(page, 1, "198.51.100.1")
+    await expect(recordDock(page)).toContainText("Alert #101")
+    const decisionLines = recordDock(page).locator("li", { hasText: "crowdsec ·" })
+    await expect(decisionLines).toHaveCount(1)
+    await page.goBack()
+    await expect(recordDock(page)).toHaveCount(0)
+
+    fixture.alsoLists[1] = [4]
+    await page.clock.fastForward("00:31")
+    await pick(page, 1, "198.51.100.1")
+    await expect(recordDock(page)).toContainText("Alert #101")
+    await expect(decisionLines).toHaveCount(2)
+  })
+
   test("below 1600 px the alert opens over the page with its link", async ({ page }) => {
     await routeDecisions(page, 1440, 900)
     await page.goto("/security")

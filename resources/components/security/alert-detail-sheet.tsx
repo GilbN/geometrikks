@@ -543,6 +543,7 @@ export function DecisionAlertSheet({
   const byId = useCrowdsecAlert(state?.kind === "alert" ? state.alertId : null)
   const detail = state?.kind === "alert" ? byId : looked
   const answer = looked.data
+  const answeredAt = looked.dataUpdatedAt
   // Close on a phone goes Back, and an answer can arrive before Back lands,
   // while the URL still holds the lookup.
   const lookupKey = lookupId === null ? null : `${lookupId}@${lookupIp}`
@@ -553,12 +554,15 @@ export function DecisionAlertSheet({
   useEffect(() => {
     if (lookupId === null || lookupIp === null || !answer || answer.id === null) return
     if (dismissed.current === `${lookupId}@${lookupIp}`) return
-    // Cached first, so the alert read by id neither fetches again nor flashes.
-    queryClient.setQueryData(queryKeys.crowdsec.alert(answer.id), answer)
+    // Cached first, so the alert read by id doesn't flash. It keeps the
+    // answer's age, so an answer cached from an earlier pick is fetched again.
+    queryClient.setQueryData(queryKeys.crowdsec.alert(answer.id), answer, {
+      updatedAt: answeredAt,
+    })
     const latest = router.latestLocation.search as RecordSearch
     const next = foundSearch(latest, { decisionId: lookupId, ip: lookupIp }, answer.id)
     if (next) recordLink.replace(next)
-  }, [answer, lookupId, lookupIp, queryClient, recordLink, router])
+  }, [answer, answeredAt, lookupId, lookupIp, queryClient, recordLink, router])
   return (
     <AlertSheet
       open={state !== null}
