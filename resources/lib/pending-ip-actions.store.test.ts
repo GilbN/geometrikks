@@ -115,7 +115,7 @@ describe("pending IP actions", () => {
     useIpActions().ban("192.0.2.7", "1h", "1 hour")
     const [render, options] = lastCustomToast()
     expect(options.dismissible).not.toBe(false)
-    expect(renderToStaticMarkup(render(options.id))).toContain('aria-label="Hide"')
+    expect(renderToStaticMarkup(render(options.id))).toContain('aria-label="Close toast"')
     hideIpToast("192.0.2.7")
     expect(toast.dismiss).toHaveBeenCalledWith(options.id)
     await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS)
