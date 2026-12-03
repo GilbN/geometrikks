@@ -4,8 +4,9 @@
  * events the LAPI kept. The header renders from the table row while the
  * detail loads.
  */
-import { useRef, useState } from "react"
-import { Link } from "@tanstack/react-router"
+import { useEffect, useRef, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { Link, useRouter } from "@tanstack/react-router"
 import { Check, ChevronRight, Copy, Filter } from "lucide-react"
 import { CountryLabel } from "@/components/country-flag"
 import { DetailField, DetailSheet } from "@/components/data/detail-sheet"
@@ -41,7 +42,9 @@ import {
   timeLeftText,
 } from "@/lib/crowdsec-alerts"
 import type { UseQueryResult } from "@tanstack/react-query"
-import { useCrowdsecAlert, useCrowdsecDecisionAlert } from "@/lib/queries"
+import { useRecordLink } from "@/hooks/use-record-link"
+import { queryKeys, useCrowdsecAlert, useCrowdsecDecisionAlert } from "@/lib/queries"
+import { foundSearch, type DecisionAlertState, type RecordSearch } from "@/lib/record-search"
 import { statusBadgeClass } from "@/lib/status-badge"
 import { cn } from "@/lib/utils"
 
@@ -511,27 +514,76 @@ export function AlertDetailSheet({
 
 export type DecisionRef = { id: number; ip: string; scenario: string }
 
-/** Opened from an Active decisions row or the Banned IPs map popup. Shows
- *  the alert that produced the decision. */
+/** The alert behind an Active decisions row or a decision on the map. The
+ *  URL holds the decision while it is looked up, then the alert by id. */
 export function DecisionAlertSheet({
-  decision,
-  onOpenChange,
+  state,
+  scenarioHint,
+  stepper,
   showFlyTo,
+  onClose,
 }: {
-  decision: DecisionRef | null
-  onOpenChange: (open: boolean) => void
+  state: DecisionAlertState
+  /** The scenario of the row just picked, shown while the lookup runs. */
+  scenarioHint?: string
+  stepper?: RecordStepper
   showFlyTo?: boolean
+  onClose: () => void
 }) {
-  const detail = useCrowdsecDecisionAlert(decision)
+  const router = useRouter()
+  const queryClient = useQueryClient()
+  const recordLink = useRecordLink()
+  const lookupId = state?.kind === "lookup" ? state.decisionId : null
+  const lookupIp = state?.kind === "lookup" ? state.ip : null
+  // Off outside a lookup, so picking a decision whose answer is still cached
+  // brings the answer in fresh and the effect below runs again.
+  const looked = useCrowdsecDecisionAlert(
+    lookupId !== null && lookupIp !== null ? { id: lookupId, ip: lookupIp } : null,
+  )
+  const byId = useCrowdsecAlert(state?.kind === "alert" ? state.alertId : null)
+  const detail = state?.kind === "alert" ? byId : looked
+  const answer = looked.data
+  const answeredAt = looked.dataUpdatedAt
+  // Close on a phone goes Back, and an answer can arrive before Back lands,
+  // while the URL still holds the lookup.
+  const lookupKey = lookupId === null ? null : `${lookupId}@${lookupIp}`
+  const dismissed = useRef<string | null>(null)
+  useEffect(() => {
+    if (lookupKey === null) dismissed.current = null
+  }, [lookupKey])
+  useEffect(() => {
+    if (lookupId === null || lookupIp === null || !answer || answer.id === null) return
+    if (dismissed.current === `${lookupId}@${lookupIp}`) return
+    // Cached first, so the alert read by id doesn't flash. It keeps the
+    // answer's age, so an answer cached from an earlier pick is fetched again.
+    queryClient.setQueryData(queryKeys.crowdsec.alert(answer.id), answer, {
+      updatedAt: answeredAt,
+    })
+    const latest = router.latestLocation.search as RecordSearch
+    const next = foundSearch(latest, { decisionId: lookupId, ip: lookupIp }, answer.id)
+    if (next) recordLink.replace(next)
+  }, [answer, answeredAt, lookupId, lookupIp, queryClient, recordLink, router])
   return (
     <AlertSheet
-      open={decision !== null}
-      onOpenChange={onOpenChange}
-      scenario={detail.data?.scenario ?? decision?.scenario}
+      open={state !== null}
+      onOpenChange={(open) => {
+        if (open) return
+        dismissed.current = lookupKey
+        onClose()
+      }}
+      scenario={detail.data?.scenario ?? scenarioHint}
       description={detail.data ? alertDescription(detail.data) : undefined}
       detail={detail}
-      errorFallback="Could not load the alert behind this decision."
+      errorFallback={
+        state?.kind === "alert"
+          ? "Could not load this alert."
+          : "Could not load the alert behind this decision."
+      }
       showFlyTo={showFlyTo}
+      recordInUrl={{
+        label: state?.kind === "alert" ? `Alert #${state.alertId}` : "Alert",
+        stepper,
+      }}
     />
   )
 }

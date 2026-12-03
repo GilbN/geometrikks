@@ -501,7 +501,8 @@ export function alertDescription(
   alert: Pick<AlertView, "id" | "createdAt" | "eventsCount">,
 ): string {
   const events = `${alert.eventsCount} ${alert.eventsCount === 1 ? "event" : "events"}`
-  return `Alert #${alert.id} · ${new Date(alert.createdAt).toLocaleString()} · ${events}`
+  const when = `${new Date(alert.createdAt).toLocaleString()} · ${events}`
+  return alert.id === null ? when : `Alert #${alert.id} · ${when}`
 }
 
 /** What the alert itself did, apart from the IP's state right now. */

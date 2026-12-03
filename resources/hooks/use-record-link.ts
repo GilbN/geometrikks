@@ -32,7 +32,12 @@ export function useRecordLink() {
   const close = useCloseRecord()
   const current = useSearch({
     strict: false,
-    select: (search) => ({ record: search.record, at: search.at }),
+    select: (search) => ({
+      record: search.record,
+      at: search.at,
+      decision: search.decision,
+      decisionIp: search.decisionIp,
+    }),
     structuralSharing: true,
   })
   const { docked } = useIpInspectorDock()
@@ -63,7 +68,20 @@ export function useRecordLink() {
     [navigate, overlays, shownRecord],
   )
 
-  return useMemo(() => ({ search: current, open, close }), [current, open, close])
+  // No history state: the overlay history keeps the record's entry on a
+  // replace that still opens a record.
+  const replace = useCallback(
+    (next: RecordSearch) => {
+      void navigate({
+        to: ".",
+        search: (prev: Record<string, unknown>) => ({ ...prev, ...NO_RECORD, ...next }),
+        replace: true,
+      })
+    },
+    [navigate],
+  )
+
+  return useMemo(() => ({ search: current, open, close, replace }), [current, open, close, replace])
 }
 
 /** Registers the record's history entry for the whole app. A page's table
@@ -72,12 +90,16 @@ export function useRecordLink() {
  *  skip the record. */
 export function RecordOverlayEntry() {
   const close = useCloseRecord()
-  const open = useSearch({ strict: false, select: (search) => search.record !== undefined })
+  const open = useSearch({
+    strict: false,
+    select: (search) => search.record !== undefined || search.decision !== undefined,
+  })
   useOverlayEntry(RECORD_OVERLAY, open, close, { adopt: true, openAt: hrefOpensRecord })
   return null
 }
 
 function hrefOpensRecord(href: string): boolean {
   const query = href.split("#")[0].split("?")[1] ?? ""
-  return new URLSearchParams(query).has("record")
+  const params = new URLSearchParams(query)
+  return params.has("record") || params.has("decision")
 }

@@ -35,7 +35,11 @@ interface SecuritySearch extends RecordSearch {
   day?: string
 }
 
-const securityRecordSchema = z.object({ record: recordSearchShape.record })
+const securityRecordSchema = z.object({
+  record: recordSearchShape.record,
+  decision: recordSearchShape.decision,
+  decisionIp: recordSearchShape.decisionIp,
+})
 
 export const Route = createFileRoute("/security")({
   validateSearch: (search: Record<string, unknown>): SecuritySearch => ({
@@ -190,9 +194,13 @@ function SecurityPage() {
           .filter((tab) => tab === activeTab || openedTabs.includes(tab))
           .map((tab) => (
             <TabsContent key={tab} value={tab} forceMount className="data-[state=inactive]:hidden">
-              {tab === "decisions" && <DecisionsTable />}
+              {tab === "decisions" && <DecisionsTable active={activeTab === "decisions"} />}
               {tab === "alerts" &&
-                (status?.writeEnabled ? <AlertsTable /> : <AlertHistoryUnavailable />)}
+                (status?.writeEnabled ? (
+                  <AlertsTable active={activeTab === "alerts"} />
+                ) : (
+                  <AlertHistoryUnavailable />
+                ))}
               {tab === "drop" && <DropNetworksCard />}
               {tab === "reports" && <AbuseIpdbReportsTable />}
             </TabsContent>

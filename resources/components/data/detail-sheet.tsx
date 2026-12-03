@@ -100,7 +100,7 @@ export function DetailSheet({
   const wantsDock = dockable && shared.docked && !inspecting
   const recordKey = useSearch({
     strict: false,
-    select: (search) => `${String(search.record)} ${String(search.at)}`,
+    select: (search) => `${String(search.record)} ${String(search.at)} ${String(search.decision)}`,
   })
   const [focusDockToggle, setFocusDockToggle] = useState(false)
   useEffect(() => {

@@ -2,6 +2,7 @@
  *  route's search schema. Pure module: vitest runs without a DOM, so no
  *  router imports here. */
 import { z } from "zod"
+import { recordSearchShape, type RecordSearch } from "@/lib/record-search"
 import { arrayParam } from "@/lib/url-filters"
 
 export interface MapFilterState {
@@ -10,7 +11,7 @@ export interface MapFilterState {
   cities: string[]
 }
 
-export interface MapSearch {
+export interface MapSearch extends Pick<RecordSearch, "record" | "decision" | "decisionIp"> {
   server?: string[]
   countries?: string[]
   cities?: string[]
@@ -59,4 +60,7 @@ export const mapSearchSchema = z.object({
   demoTraffic: z.string().optional().catch(undefined),
   focus: z.coerce.number().int().positive().optional().catch(undefined),
   focusIp: z.string().min(1).optional().catch(undefined),
+  record: recordSearchShape.record,
+  decision: recordSearchShape.decision,
+  decisionIp: recordSearchShape.decisionIp,
 })

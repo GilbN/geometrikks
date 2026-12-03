@@ -193,7 +193,7 @@ export function AlertHistoryUnavailable() {
   )
 }
 
-export function AlertsTable() {
+export function AlertsTable({ active }: { active: boolean }) {
   const todayKey = useLocalDateKey()
   const daySearch = useSearch({ from: "/security", select: (search) => search.day })
   const navigate = useNavigate({ from: "/security" })
@@ -362,7 +362,8 @@ export function AlertsTable() {
     })
   }
   const recordLink = useRecordLink()
-  const selectedId = parseAlertRecord(recordLink.search)
+  // The Decisions tab reads `record` too, so only the tab on screen opens it.
+  const selectedId = active ? parseAlertRecord(recordLink.search) : null
   const selected = alerts?.find((alert) => alert.id === selectedId) ?? null
   const openAlert = useCallback(
     (alert: AlertView) => {
