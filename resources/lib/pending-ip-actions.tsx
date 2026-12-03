@@ -267,7 +267,17 @@ export function describeUnban(
 function PendingIpToast({ action, description }: { action: PendingIpAction; description: string }) {
   const Icon = action.kind === "ban" ? ShieldBan : ShieldOff
   return (
-    <Card size="sm" className="toast-surface w-full">
+    <Card size="sm" className="toast-surface relative w-full overflow-visible">
+      {/* Sonner draws its close button only on its own toasts, so this one
+          copies its markup, and main.css gives it Sonner's corner. */}
+      <button
+        type="button"
+        data-close-button=""
+        aria-label="Close toast"
+        onClick={() => hideIpToast(action.ip)}
+      >
+        <X aria-hidden="true" className="size-3" />
+      </button>
       <CardContent className="flex items-center gap-3 text-[13px]">
         <Icon aria-hidden="true" className="size-4 shrink-0 text-primary" />
         <div className="min-w-0 flex-1">
@@ -281,15 +291,6 @@ function PendingIpToast({ action, description }: { action: PendingIpAction; desc
         <Button size="sm" onClick={() => undoIpAction(action.ip)}>
           <Undo2 />
           Undo
-        </Button>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label="Hide"
-          className="text-muted-foreground"
-          onClick={() => hideIpToast(action.ip)}
-        >
-          <X />
         </Button>
       </CardContent>
     </Card>
