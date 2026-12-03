@@ -670,13 +670,38 @@
   color: var(--muted-foreground);
 }
 
-.toaster [data-sonner-toast][data-styled="true"] [data-close-button] {
+/* Sonner's close button geometry, for the custom toasts that copy it. */
+.toaster .toast-surface > [data-close-button] {
+  position: absolute;
+  top: 0;
+  left: var(--toast-close-button-start);
+  right: var(--toast-close-button-end);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid;
+  border-radius: 50%;
+  transform: var(--toast-close-button-transform);
+  cursor: pointer;
+  transition:
+    opacity 0.1s,
+    background 0.2s,
+    border-color 0.2s;
+}
+
+.toaster [data-sonner-toast][data-styled="true"] [data-close-button],
+.toaster .toast-surface > [data-close-button] {
   background: var(--card);
   border-color: var(--border);
   color: var(--muted-foreground);
 }
 
-.toaster [data-sonner-toast][data-styled="true"]:hover [data-close-button]:hover {
+.toaster [data-sonner-toast][data-styled="true"]:hover [data-close-button]:hover,
+.toaster .toast-surface > [data-close-button]:hover {
   background: var(--muted);
   color: var(--foreground);
 }
