@@ -223,3 +223,11 @@ def test_no_session_store_without_session_auth(monkeypatch) -> None:
     monkeypatch.setenv("APP_MODE", "agent")
     agent_app = create_app(settings=Settings(database=DatabaseSettings(host="127.0.0.1", port=59999)))
     assert "sessions" not in agent_app.stores._stores
+
+
+def test_spa_responses_send_no_link_preload_header() -> None:
+    from geometrikks.server.plugins import create_vite_config
+
+    runtime = create_vite_config(_hermetic_settings()).runtime
+    assert runtime.link_preload_headers is False
+    assert runtime.early_hints is False

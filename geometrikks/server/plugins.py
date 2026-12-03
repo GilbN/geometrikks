@@ -107,6 +107,10 @@ def create_vite_config(settings: Settings) -> ViteConfig:
             executor="bun",
             start_dev_server=settings.vite.use_server_lifespan,
             is_react=True,
+            # The Link header lists every preloaded chunk (~8 KB), which overflows
+            # nginx's default proxy_buffer_size and fails every page with "upstream
+            # sent too big header". index.html already has the modulepreload tags.
+            link_preload_headers=False,
             # litestar-vite 0.25 executor bug on Windows: it compares run_command[0]
             # against shutil.which("bun") case-sensitively ("bun" vs "bun.EXE"), fails,
             # and prepends the binary — running `bun.EXE bun run dev` (bun's legacy
