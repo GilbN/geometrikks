@@ -110,6 +110,8 @@ def create_vite_config(settings: Settings) -> ViteConfig:
             # The Link header lists every preloaded chunk (~8 KB), which overflows
             # nginx's default proxy_buffer_size and fails every page with "upstream
             # sent too big header". index.html already has the modulepreload tags.
+            # On by default since litestar-vite 0.33 (litestar-org/litestar-vite#390):
+            # https://github.com/litestar-org/litestar-vite/blob/v0.34.0/src/py/litestar_vite/config/_runtime.py#L232
             link_preload_headers=False,
             # litestar-vite 0.25 executor bug on Windows: it compares run_command[0]
             # against shutil.which("bun") case-sensitively ("bun" vs "bun.EXE"), fails,
