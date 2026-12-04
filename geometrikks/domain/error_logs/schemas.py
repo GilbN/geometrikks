@@ -42,7 +42,12 @@ class ErrorLogLine(msgspec.Struct, kw_only=True, rename="camel"):
     referrer: Annotated[str | None, msgspec.Meta(description="The `referrer:` value nginx wrote.")]
     context: Annotated[
         str | None,
-        msgspec.Meta(description="What nginx was doing, such as `while connecting to upstream`. Null when it said nothing."),
+        msgspec.Meta(
+            description=(
+                "The `context:` value ngx_lua wrote, the Lua phase the line came from, such as `ngx.timer` or "
+                "`rewrite_by_lua*`. nginx's own `while ...` phase stays in `message`. Null when the line has none."
+            )
+        ),
     ]
     connection: Annotated[int | None, msgspec.Meta(description="nginx's connection number, the `*N` after the pid.")]
     pid: Annotated[int, msgspec.Meta(description="The nginx worker's process id.")]

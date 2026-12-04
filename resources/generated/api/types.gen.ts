@@ -1986,7 +1986,7 @@ export type ErrorLogLine = {
    */
   connection: number | null;
   /**
-   * What nginx was doing, such as `while connecting to upstream`. Null when it said nothing.
+   * The `context:` value ngx_lua wrote, the Lua phase the line came from, such as `ngx.timer` or `rewrite_by_lua*`. nginx's own `while ...` phase stays in `message`. Null when the line has none.
    */
   context: string | null;
   /**
