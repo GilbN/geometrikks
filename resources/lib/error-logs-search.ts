@@ -16,8 +16,6 @@ export const LINE_PAGE_SIZES = ACCESS_LOGS_PAGE_SIZES
 export type ProblemSort = (typeof PROBLEM_SORTS)[number]
 export type LineSort = (typeof LINE_SORTS)[number]
 
-export { LINE_SORT_COLUMNS } from "@/lib/api"
-
 const PAGE_SIZES: ReadonlySet<number> = new Set([...PROBLEM_PAGE_SIZES, ...LINE_PAGE_SIZES])
 
 // Absent keys mean "default", so a clean state gives a clean URL. Sort and

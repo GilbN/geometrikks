@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test"
 import {
   EMPTY_ERROR_LOG_FILTERS,
   ERROR_LOGS_RESET_ON_CHANGE,
-  LINE_SORT_COLUMNS,
   LINE_SORTS,
   decodeErrorLogsSearch,
   encodeErrorLogFilters,
@@ -13,6 +12,7 @@ import {
   tabParams,
   type ErrorLogFilterState,
 } from "./error-logs-search"
+import { LINE_SORT_COLUMNS } from "@/lib/api"
 
 function parseUrl(query: string) {
   return errorLogsSearchSchema.parse(defaultParseSearch(query))
