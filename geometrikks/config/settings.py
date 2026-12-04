@@ -701,7 +701,8 @@ class LogParserSettings(LegacyEnvNamesSettings):
         unknown_formats = [f for f in self.error_log_formats if f not in ERROR_LOG_FORMATS]
         if unknown_formats:
             raise ValueError(
-                f"Unknown error log format(s) {unknown_formats}; allowed: {list(ERROR_LOG_FORMATS)}"
+                f"LOGPARSER_ERROR_LOG_FORMATS has unknown format(s) {unknown_formats}; "
+                f"allowed: {list(ERROR_LOG_FORMATS)}"
             )
         for zone_name in self.error_log_timezones:
             try:
@@ -731,6 +732,8 @@ class LogParserSettings(LegacyEnvNamesSettings):
         return bool(self.error_log_paths)
 
     def _fan_out_error_log_values(self, values: list[str], default: str) -> list[str]:
+        if not self.error_log_paths:
+            return []
         if not values:
             return [default] * len(self.error_log_paths)
         if len(values) == 1:
