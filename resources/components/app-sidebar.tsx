@@ -19,13 +19,19 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { AlertCircle } from "lucide-react"
 import { NAV_ITEMS, SETTINGS_ITEM, type NavId, type NavItem as NavItemData } from "@/lib/phone-nav"
 import { cn } from "@/lib/utils"
-import { formatNumber } from "@/lib/api"
 import { BrandMark } from "@/components/brand/brand-mark"
 import { Wordmark } from "@/components/brand/wordmark"
 import { useServiceStatus } from "@/hooks/use-service-status"
 import { useErrorLogsStatus } from "@/hooks/use-error-logs-status"
 import { useCrowdsecStats, useCrowdsecStatus, useSecurityNavStatus } from "@/lib/queries"
-import { formatNavCount, formatRequestRate, ingestionInFooter } from "@/lib/sidebar-status"
+import {
+  formatNavCount,
+  formatRequestRate,
+  ingestionInFooter,
+  navCountText,
+  newProblemsCount,
+  type NavCount,
+} from "@/lib/sidebar-status"
 import { InstallNoticeCard } from "@/components/install-notice"
 import { ReloadNoticeCard, ReloadNoticeCollapsedButton } from "@/components/reload-notice"
 import { SidebarUserMenu } from "@/components/sidebar-user-menu"
@@ -60,7 +66,7 @@ function NavItem({
   item: NavItemData
   isActive: boolean
   warning?: string
-  count?: { value: number; label: string }
+  count?: NavCount
 }) {
   const Icon = item.icon
 
@@ -79,11 +85,7 @@ function NavItem({
               {warning && (
                 <span className="text-amber-700 dark:text-amber-400 text-xs">{warning}</span>
               )}
-              {count && (
-                <span className="text-xs">
-                  {formatNumber(count.value)} {count.label}
-                </span>
-              )}
+              {count && <span className="text-xs">{navCountText(count)}</span>}
             </span>
           ),
         }}
@@ -126,11 +128,7 @@ function NavItem({
           >
             {item.title}
           </span>
-          {count && (
-            <span className="sr-only">
-              , {formatNumber(count.value)} {count.label}
-            </span>
-          )}
+          {count && <span className="sr-only">, {navCountText(count)}</span>}
         </Link>
       </SidebarMenuButton>
       {count && (
@@ -287,13 +285,7 @@ export function AppSidebar() {
       (!item.requiresSecurityFeature || securityStatus?.enabled === true) &&
       (!item.requiresErrorLogs || errorLogs.visible),
   )
-  const newProblems =
-    errorLogs.newCount !== null && errorLogs.newCount > 0
-      ? {
-          value: errorLogs.newCount,
-          label: errorLogs.newCount === 1 ? "new problem" : "new problems",
-        }
-      : undefined
+  const newProblems = newProblemsCount(errorLogs.newCount)
 
   const { variant, crowdsecDown, healthKnown } = useServiceStatus()
   const statusInFooter = ingestionInFooter(variant)

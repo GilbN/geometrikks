@@ -39,7 +39,7 @@ import {
   useSecurityNavStatus,
   useUnseenRelease,
 } from "@/lib/queries"
-import { formatNavCount } from "@/lib/sidebar-status"
+import { formatNavCount, navCountText, newProblemsCount } from "@/lib/sidebar-status"
 import { cn } from "@/lib/utils"
 import { containerRuntimeLabel, displayVersion, publicVersion } from "@/lib/version"
 
@@ -87,10 +87,7 @@ function Destinations({ compact }: { compact: boolean }) {
   return moreItems(slotFour(securityStatus, isError), errorLogs.visible).map((item) => {
     const Icon = item.icon
     const notice = item.id === "settings" && changelogUnseen
-    const newProblems =
-      item.id === "error-logs" && errorLogs.newCount !== null && errorLogs.newCount > 0
-        ? errorLogs.newCount
-        : null
+    const newProblems = item.id === "error-logs" ? newProblemsCount(errorLogs.newCount) : undefined
     return (
       <Link
         key={item.id}
@@ -115,18 +112,14 @@ function Destinations({ compact }: { compact: boolean }) {
           {notice && (
             <small className="-mt-px block text-[11.5px] text-primary">New in the changelog</small>
           )}
-          {newProblems !== null && (
-            <span className="sr-only">
-              , {newProblems} {newProblems === 1 ? "new problem" : "new problems"}
-            </span>
-          )}
+          {newProblems && <span className="sr-only">, {navCountText(newProblems)}</span>}
         </span>
-        {newProblems !== null && (
+        {newProblems && (
           <span
             aria-hidden
             className="rounded-full bg-red-500/15 px-[7px] text-[11px] leading-5 font-semibold text-red-700 dark:text-red-400"
           >
-            {formatNavCount(newProblems)}
+            {formatNavCount(newProblems.value)}
           </span>
         )}
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
