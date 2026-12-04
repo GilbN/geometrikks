@@ -88,7 +88,14 @@ const MARKER_LABEL_OFFSET_PX = 5
 /** Three characters and the ellipsis; less than that shows no text. */
 const MARKER_LABEL_MIN = 4
 
-const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" })
+let graphemeSegmenter: Intl.Segmenter | undefined
+
+/** Firefox before 125 has no Intl.Segmenter; cutting by code point there can split a skin-tone or ZWJ emoji. */
+function graphemesOf(text: string): string[] {
+  if (typeof Intl.Segmenter !== "function") return Array.from(text)
+  graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" })
+  return Array.from(graphemeSegmenter.segment(text), (part) => part.segment)
+}
 
 type Counts<K extends string> = { total: number } & Record<K, number>
 type CountRow<K extends string> = { timestamp: string } & Counts<K>
@@ -173,11 +180,11 @@ export function markerBucket(
 /**
  * Text cut to what fits in `roomPx` at MARKER_CHAR_PX a character and MARKER_LABEL_MAX at most,
  * ending in an ellipsis when cut, or "" when not even MARKER_LABEL_MIN characters fit. It cuts
- * between graphemes, so an emoji or an accented letter stays whole.
+ * between graphemes where the browser has Intl.Segmenter (see graphemesOf).
  */
 export function fitLabel(text: string, roomPx: number): string {
   const fits = Math.min(MARKER_LABEL_MAX, Math.floor(roomPx / MARKER_CHAR_PX))
-  const graphemes = Array.from(GRAPHEMES.segment(text), (part) => part.segment)
+  const graphemes = graphemesOf(text)
   if (graphemes.length <= fits) return text
   if (fits < MARKER_LABEL_MIN) return ""
   return `${graphemes

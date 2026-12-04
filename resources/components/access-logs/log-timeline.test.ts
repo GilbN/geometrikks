@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it, vi } from "vite-plus/test"
 import { ERROR_TIMELINE_CONFIG } from "@/components/error-logs/timeline-config"
 import type { AccessLogTimeline, ErrorLogTimeline } from "@/lib/api"
 import { formatTs } from "@/lib/datetime"
@@ -443,5 +443,20 @@ describe("fitLabel", () => {
 
   it("never splits a combining sequence at the cut", () => {
     expect(fitLabel("abcdefe\u0301ghij", room(8))).toBe("abcdefe\u0301\u2026")
+  })
+  it("loads and cuts by code point where Intl.Segmenter is missing", async () => {
+    const segmenter = Intl.Segmenter
+    Reflect.deleteProperty(Intl, "Segmenter")
+    try {
+      vi.resetModules()
+      const fresh = await import("./log-timeline")
+      expect(fresh.fitLabel("abcdef\u{1F6A7}ghij", room(8))).toBe("abcdef\u{1F6A7}\u2026")
+    } finally {
+      Object.defineProperty(Intl, "Segmenter", {
+        value: segmenter,
+        configurable: true,
+        writable: true,
+      })
+    }
   })
 })
