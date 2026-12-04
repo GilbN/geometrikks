@@ -934,13 +934,14 @@ class AnalyticsController(Controller):
 
     @get(
         "/ip-profile",
-        summary="Get the access log profile of one IP",
+        summary="Get the access and error log profile of one IP",
         description=(
             "Returns totals, status classes, latency, first and last seen, the top 5 hosts and paths, the top 3 "
-            "user agents and a hit series for one client IP. The series has hourly buckets for ranges up to 7 "
-            "days and daily buckets above, and `tz` sets local days at any range length. It reads the raw rows, "
-            f"{RAW_RETENTION_NOTE}. An IP without requests in the range gets zero request counts and empty lists, not "
-            "a 404."
+            "user agents and a hit series for one client IP, plus its top 5 proxy error problems and its error "
+            "line total. The series has hourly buckets for ranges up to 7 days and daily buckets above, and `tz` "
+            f"sets local days at any range length. It reads the raw rows, {RAW_RETENTION_NOTE}. An IP without "
+            "requests in the range gets zero request counts and empty request lists, not a 404; its proxy errors "
+            "are still filled."
         ),
     )
     async def get_ip_profile(

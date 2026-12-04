@@ -3200,9 +3200,10 @@ export type IpProfileProblem = {
 /**
  * IpProfileResponse
  *
- * The access log profile of one client IP for a time range.
+ * The access and error log profile of one client IP for a time range.
  *
- * An IP without requests in the range gets zero request counts and empty lists rather than a 404.
+ * An IP without requests in the range gets zero request counts and empty request lists rather than a 404,
+ * and its proxy errors are still filled.
  * Request times are in seconds over the timed requests.
  */
 export type IpProfileResponse = {

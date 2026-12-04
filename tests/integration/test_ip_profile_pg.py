@@ -198,3 +198,24 @@ async def test_ip_profile_proxy_errors_top_5_and_mapped_twin(pg_session_maker, c
     forbidden = next(p for p in profile.proxy_errors if p.signature == error_signature("access forbidden by rule"))
     assert forbidden.hosts == ["b.example.com", "c.example.com"]
     assert all(p.signature != make_error_line().signature for p in profile.proxy_errors)
+
+
+async def test_ip_profile_error_only_address_over_http(error_logs_client, seed_error_lines):
+    await seed_error_lines(
+        make_error_line(client_ip=IP, timestamp=NOW - timedelta(hours=2)),
+        make_error_line(client_ip=IP, timestamp=NOW - timedelta(hours=1)),
+    )
+
+    response = await error_logs_client.get(
+        "/api/v1/analytics/ip-profile",
+        params={
+            "ipAddress": IP,
+            "startDate": (NOW - timedelta(hours=6)).isoformat(),
+            "endDate": NOW.isoformat(),
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["totalRequests"], body["totalErrorLines"]) == (0, 2)
+    assert [(problem["lines"], problem["hosts"]) for problem in body["proxyErrors"]] == [(2, ["example.com"])]

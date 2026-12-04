@@ -113,6 +113,40 @@ async def test_stats_error_sources_failed_after_reload_failure() -> None:
     ]
 
 
+async def test_stats_error_sources_read_failed_again_after_a_good_reload() -> None:
+    service = _service(FIRST)
+    service.is_running = True
+    service.reload_failed = True
+    assert (await _error_sources(Litestar(), _settings(FIRST), service))[0].reason == "failed"
+
+    service.reload_failed = False
+
+    assert await _error_sources(Litestar(), _settings(FIRST), service) == [
+        ErrorSourceStatsView(name=str(FIRST), available=True, reason=None, lines_read=0)
+    ]
+
+
+async def test_stats_error_sources_paused_when_a_start_failed_while_the_db_is_down() -> None:
+    app = Litestar()
+    app.state.db_available = False
+    app.state.error_ingestion_failed = True
+
+    sources = await _error_sources(app, _settings(FIRST), None)
+
+    assert sources == [ErrorSourceStatsView(name=str(FIRST), available=False, reason="paused", lines_read=0)]
+
+
+async def test_stats_error_sources_failed_for_an_attached_service_that_stopped() -> None:
+    app = Litestar()
+    app.state.db_available = False
+    service = _service(FIRST)
+    service.unexpected_stop = True
+
+    sources = await _error_sources(app, _settings(FIRST), service)
+
+    assert sources == [ErrorSourceStatsView(name=str(FIRST), available=False, reason="failed", lines_read=0)]
+
+
 async def test_stats_error_sources_with_logparser_disabled() -> None:
     settings = _settings(FIRST, logparser_enabled=False)
     service = _service(FIRST)

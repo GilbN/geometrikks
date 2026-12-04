@@ -6179,7 +6179,7 @@ export const IpProfileProblemSchema = {
 
 export const IpProfileResponseSchema = {
   description:
-    "The access log profile of one client IP for a time range.\n\nAn IP without requests in the range gets zero request counts and empty lists rather than a 404.\nRequest times are in seconds over the timed requests.",
+    "The access and error log profile of one client IP for a time range.\n\nAn IP without requests in the range gets zero request counts and empty request lists rather than a 404,\nand its proxy errors are still filled.\nRequest times are in seconds over the timed requests.",
   properties: {
     asn: {
       description:

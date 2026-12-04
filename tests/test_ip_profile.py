@@ -116,12 +116,14 @@ async def test_empty_ip_skips_the_access_breakdowns():
     assert profile.malformed_requests == 3
     assert profile.series == [] and profile.hosts == [] and profile.paths == []
     assert not [sql for sql in session.statements if "FROM access_logs" in sql and "COUNT(DISTINCT url)" not in sql]
+    # Totals, malformed lines and proxy errors.
+    assert len(session.statements) == 3
 
 
 async def test_empty_ip_still_gets_its_proxy_errors():
     session = _RecordingSession()
     profile = await IpProfileRepository(cast("AsyncSession", session)).get_profile(
-        "10.0.0.1", NOW - timedelta(hours=6), NOW
+        "192.0.2.10", NOW - timedelta(hours=6), NOW
     )
     assert profile.total_error_lines == 2
     assert [(p.key, p.lines, p.hosts) for p in profile.proxy_errors] == [("k1", 2, ["example.com"])]
