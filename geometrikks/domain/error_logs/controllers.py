@@ -66,7 +66,11 @@ from geometrikks.lib.pagination import (
 )
 from geometrikks.lib.parameters import BIGINT_MAX
 from geometrikks.lib.time import ensure_utc
-from geometrikks.lib.time_ranges import LogTimeWindow, provide_log_time_window
+from geometrikks.lib.time_ranges import (
+    LogTimeWindow,
+    provide_log_time_window,
+    reject_inverted_range,
+)
 from geometrikks.lib.validation import validate_timezone
 from geometrikks.server.exceptions import ErrorEnvelope
 
@@ -120,11 +124,6 @@ def _required_start(scope: LogTimeWindow) -> datetime:
     return ensure_utc(scope.start)
 
 
-def _reject_inverted(start: datetime, end: datetime) -> None:
-    if end < start:
-        raise DomainValidationError("fromTimestamp must not be after toTimestamp.", code="invalid_range")
-
-
 @dataclass(frozen=True)
 class _BucketedRange:
     """A required range resolved against one reading of the clock, with its bucket size and zone."""
@@ -141,7 +140,7 @@ class _BucketedRange:
         zone = validate_timezone(tz) if tz is not None else "UTC"
         now = datetime.now(UTC)
         end = ensure_utc(scope.end or now)
-        _reject_inverted(start, end)
+        reject_inverted_range(start, end)
         return cls(start, end, now, zone, timeline_granularity(start, end))
 
     def kept_since(self, settings: Settings) -> datetime:
@@ -293,7 +292,7 @@ class ErrorLogController(Controller):
         """Distinct filter values in the range."""
         start = _required_start(error_log_range)
         if error_log_range.end is not None:
-            _reject_inverted(start, ensure_utc(error_log_range.end))
+            reject_inverted_range(start, ensure_utc(error_log_range.end))
         return await error_log_service.get_facets(error_log_range.start, error_log_range.end)
 
     @get(

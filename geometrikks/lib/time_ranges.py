@@ -78,6 +78,12 @@ def provide_time_range(
     return TimeRange(start_date, end_date)
 
 
+def reject_inverted_range(start: datetime, end: datetime) -> None:
+    """Answer 400 with code invalid_range when the end comes before the start."""
+    if end < start:
+        raise DomainValidationError("fromTimestamp must not be after toTimestamp.", code="invalid_range")
+
+
 def _utc_if_offset_free(value: datetime | None) -> datetime | None:
     if value is None or value.tzinfo is not None:
         return value

@@ -419,6 +419,24 @@ async def test_access_error_match_carries_problem(error_logs_client, seed_error_
     assert in_range["problemLines"] == 2
 
 
+async def test_access_error_match_rejects_an_inverted_range(
+    error_logs_client, seed_error_lines, pg_session_maker
+) -> None:
+    await seed_error_lines(make_error_line(timestamp=ERROR_AT))
+    access_id = await insert_access(pg_session_maker, at=ERROR_AT)
+
+    response = await error_logs_client.get(
+        f"/api/v1/access-logs/{access_id}/error-match",
+        params={
+            "at": ERROR_AT.isoformat(),
+            "fromTimestamp": ago(minutes=1).isoformat(),
+            "toTimestamp": ago(hours=24).replace(tzinfo=None).isoformat(),
+        },
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["code"] == "invalid_range"
+
+
 @pytest.mark.parametrize(
     "value", [value for value, _ in MATCH_HOST_CASES] + ["APP.example.com", "example.com:8080", "[2001:db8::1]"]
 )

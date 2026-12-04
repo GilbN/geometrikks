@@ -79,7 +79,11 @@ from geometrikks.lib.parameters import (
     ServerNotIn,
 )
 from geometrikks.lib.time import ensure_utc
-from geometrikks.lib.time_ranges import LogTimeWindow, provide_log_time_window
+from geometrikks.lib.time_ranges import (
+    LogTimeWindow,
+    provide_log_time_window,
+    reject_inverted_range,
+)
 from geometrikks.lib.validation import validate_timezone
 from geometrikks.server.exceptions import ErrorEnvelope
 
@@ -383,8 +387,7 @@ class AccessLogController(Controller):
         zone = validate_timezone(tz) if tz is not None else "UTC"
         now = datetime.now(UTC)
         start, end = ensure_utc(time_window.start), ensure_utc(time_window.end or now)
-        if end < start:
-            raise DomainValidationError("fromTimestamp must not be after toTimestamp.", code="invalid_range")
+        reject_inverted_range(start, end)
         # The list's aggregate `filters` would bring paging and sorting; a filter added to the service
         # config's search or sort keys has to be added here too.
         filters: list[FilterTypes] = [*time_window.filters, *in_filters]
@@ -493,16 +496,15 @@ class AccessLogController(Controller):
         ] = None,
     ) -> ErrorMatchResponse:
         """The probable error line behind one access log line, for its record."""
+        start = None if from_timestamp is None else ensure_utc(from_timestamp)
+        end = None if to_timestamp is None else ensure_utc(to_timestamp)
+        if start is not None and end is not None:
+            reject_inverted_range(start, end)
         line = await access_log_service.get_line(log_id, ensure_utc(at))
         if line is None:
             raise NotFoundException(detail=f"No access log line {log_id} at {at.isoformat()}")
         return ErrorMatchResponse(
-            match=await error_log_service.error_match_for_access_row(
-                line,
-                None if from_timestamp is None else ensure_utc(from_timestamp),
-                None if to_timestamp is None else ensure_utc(to_timestamp),
-                muted_networks,
-            )
+            match=await error_log_service.error_match_for_access_row(line, start, end, muted_networks)
         )
 
     @get(
