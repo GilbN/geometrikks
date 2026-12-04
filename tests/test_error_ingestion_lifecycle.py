@@ -535,3 +535,35 @@ async def test_missing_error_log_reads_missing_during_the_grace_and_recovers(mon
     finally:
         stop.set()
         await asyncio.gather(error_ready, access_ready, return_exceptions=True)
+
+
+async def test_readers_not_stale_with_asn_but_no_city_until_city_appears(tmp_path):
+    from geometrikks.services.ingestion.error_service import (
+        ErrorLogIngestionService,
+        ErrorLogInput,
+    )
+    from geometrikks.services.logsources import FileSource
+
+    error_log = tmp_path / "error.log"
+    error_log.touch()
+    city_path = tmp_path / "GeoLite2-City.mmdb"
+    asn_path = tmp_path / "GeoLite2-ASN.mmdb"
+    shutil.copy(Path("tests/GeoLite2-ASN-Test.mmdb"), asn_path)
+    error_input = ErrorLogInput(
+        source=FileSource(error_log, poll_interval=0.02),
+        zone=ZoneInfo("UTC"),
+        log_format="nginx",
+        server="edge",
+    )
+    service = ErrorLogIngestionService(
+        [error_input], cast("Any", MagicMock()), city_path, asn_db_path=asn_path
+    )
+    await service.start()
+    try:
+        assert service._lookups is None
+        assert not service.readers_stale()
+
+        shutil.copy(CITY_DB, city_path)
+        assert service.readers_stale()
+    finally:
+        await service.stop()

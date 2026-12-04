@@ -487,7 +487,7 @@ class ErrorLogIngestionService:
         """True when a database file on disk differs from what the readers opened."""
         if stat_fingerprint(self.geoip_path) != self._city_fingerprint:
             return True
-        if self.asn_db_path is None:
+        if self._lookups is None or self.asn_db_path is None:
             return False
         return stat_fingerprint(self.asn_db_path) != self._asn_fingerprint
 
