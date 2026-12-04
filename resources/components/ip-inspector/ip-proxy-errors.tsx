@@ -36,7 +36,7 @@ export function IpProxyErrors({ ip, profile }: { ip: string; profile: IpProfileR
                   recordLink.openOnRoute("/error-logs", errorProblemSearch(problem.key, ip))
                 }
                 className={cn(
-                  "flex w-full min-w-0 items-center gap-2 rounded-sm px-1 py-1 text-left text-xs transition-colors hover:bg-muted/40",
+                  "flex w-full min-w-0 items-center gap-2 rounded-sm px-1 py-1 text-left text-xs transition-colors hover:bg-muted/40 pointer-coarse:min-h-10 pointer-coarse:py-2 phone:items-baseline",
                   FOCUS_RING,
                 )}
               >
@@ -51,7 +51,7 @@ export function IpProxyErrors({ ip, profile }: { ip: string; profile: IpProfileR
                     {otherHosts.length > 0 && ` +${otherHosts.length}`}
                   </span>
                 )}
-                <span className="shrink-0 tabular-nums">
+                <span className="min-w-[3ch] shrink-0 text-right tabular-nums">
                   {formatNumber(problem.lines)}
                   <span className="sr-only"> {problem.lines === 1 ? "line" : "lines"}</span>
                 </span>
@@ -64,7 +64,7 @@ export function IpProxyErrors({ ip, profile }: { ip: string; profile: IpProfileR
         type="button"
         onClick={() => recordLink.openOnRoute("/error-logs", errorLinesSearch({ ip }))}
         className={cn(
-          "inline-flex items-center gap-1.5 rounded-sm text-xs text-primary underline-offset-4 hover:underline",
+          "inline-flex min-h-6 items-center gap-1.5 rounded-sm text-xs text-primary underline-offset-4 hover:underline pointer-coarse:min-h-10",
           FOCUS_RING,
         )}
       >
