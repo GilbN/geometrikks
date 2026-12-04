@@ -2777,21 +2777,27 @@ export function useErrorLogLines(options: {
 }
 
 /** The docked error line, with its problem's line count over the global range. */
-export function useErrorLogRecord(key: { id: number; at: string } | null) {
+export function useErrorLogRecord(key: { id: number; at: string } | null, muted: MutedScope) {
   const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
   return useQuery({
     queryKey: queryKeys.errorLogs.line(key?.id ?? 0, key?.at ?? "", {
       range,
       customRange,
       lastRefresh,
+      ...mutedKeyFields(muted),
     }),
     queryFn: () => {
       const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
-      return fetchErrorLogRecord(key!, { range, fromTimestamp: startDate, toTimestamp: endDate })
+      return fetchErrorLogRecord(key!, {
+        range,
+        fromTimestamp: startDate,
+        toTimestamp: endDate,
+        excludeMutedIps: muted.flag,
+      })
     },
     enabled: key !== null,
-    // A range change or a manual Refresh keeps the line on screen while its count refetches; a
-    // step to another line does not. A poll keeps the same key, so it never gets here.
+    // A range change, the mute switch or a manual Refresh keeps the line on screen while its count
+    // refetches; a step to another line does not. A poll keeps the same key, so it never gets here.
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[2] === key?.id && previousQuery?.queryKey[3] === key?.at
         ? previous
@@ -2804,21 +2810,26 @@ export function useErrorLogRecord(key: { id: number; at: string } | null) {
 
 /** The probable error line behind a docked access row, with its problem's lines over the global
  *  range. Pass null to ask for nothing (see `shouldFetchErrorMatch`). */
-export function useAccessErrorMatch(key: { id: number; at: string } | null) {
+export function useAccessErrorMatch(key: { id: number; at: string } | null, muted: MutedScope) {
   const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
   return useQuery({
     queryKey: queryKeys.records.accessErrorMatch(key?.id ?? 0, key?.at ?? "", {
       range,
       customRange,
       lastRefresh,
+      ...mutedKeyFields(muted),
     }),
     queryFn: () => {
       const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
-      return fetchAccessErrorMatch(key!, { fromTimestamp: startDate, toTimestamp: endDate })
+      return fetchAccessErrorMatch(key!, {
+        fromTimestamp: startDate,
+        toTimestamp: endDate,
+        excludeMutedIps: muted.flag,
+      })
     },
     enabled: key !== null,
-    // A range change or a manual Refresh keeps the card while its count refetches; a step to
-    // another row does not.
+    // A range change, the mute switch or a manual Refresh keeps the card while its count
+    // refetches; a step to another row does not.
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[2] === key?.id && previousQuery?.queryKey[3] === key?.at
         ? previous

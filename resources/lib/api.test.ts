@@ -205,6 +205,30 @@ describe("error log lines on the wire", () => {
     })
   })
 
+  it("asks for the problem count without muted IPs only when told to", async () => {
+    const fetch = stubFetch({ match: null })
+    const window = {
+      fromTimestamp: "2026-11-24T10:00:00.000Z",
+      toTimestamp: "2026-12-01T10:00:00.000Z",
+    }
+    await fetchAccessErrorMatch(
+      { id: 7, at: "2026-12-01T10:00:00Z" },
+      { ...window, excludeMutedIps: true },
+    )
+    await fetchAccessErrorMatch(
+      { id: 7, at: "2026-12-01T10:00:00Z" },
+      { ...window, excludeMutedIps: false },
+    )
+    await fetchErrorLogRecord(
+      { id: 42, at: "2026-12-01T10:00:00Z" },
+      { range: "7d", ...window, excludeMutedIps: true },
+    )
+    const sent = fetch.mock.calls.map((call) =>
+      new URL(call[0].url).searchParams.get("excludeMutedIps"),
+    )
+    expect(sent).toEqual(["true", null, "true"])
+  })
+
   it("asks for an access row's error line by id and time, counting over the range", async () => {
     const fetch = stubFetch({ match: null })
     const response = await fetchAccessErrorMatch(

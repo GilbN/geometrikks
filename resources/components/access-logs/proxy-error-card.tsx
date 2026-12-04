@@ -13,13 +13,19 @@ import { useErrorLogsStatus } from "@/hooks/use-error-logs-status"
 import { useRecordLink } from "@/hooks/use-record-link"
 import type { AccessLog } from "@/lib/api"
 import { errorLineSearch, errorProblemSearch, shouldFetchErrorMatch } from "@/lib/error-log-links"
+import { mutedScope, useMutedIpsHidden, useMutedVersion } from "@/lib/muted-ips"
 import { useAccessErrorMatch } from "@/lib/queries"
 import { cn } from "@/lib/utils"
 
 export function ProxyErrorCard({ entry }: { entry: AccessLog }) {
   const { visible } = useErrorLogsStatus()
   const asks = shouldFetchErrorMatch(entry.statusCode, visible)
-  const query = useAccessErrorMatch(asks ? { id: entry.id, at: entry.timestamp } : null)
+  // The count must match the problem dock the link opens, which has no IP filter, so Error
+  // Logs applies the shared mute switch.
+  const [hidden] = useMutedIpsHidden()
+  const { version, count } = useMutedVersion()
+  const muted = mutedScope({ switchOn: hidden, version, count, hasIpInclude: false })
+  const query = useAccessErrorMatch(asks ? { id: entry.id, at: entry.timestamp } : null, muted)
   const recordLink = useRecordLink()
   const titleId = useId()
 

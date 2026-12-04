@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   geo: undefined as unknown,
   fetchTopAsns: vi.fn().mockResolvedValue({}),
   fetchAccessLogs: vi.fn().mockResolvedValue({}),
+  fetchAccessErrorMatch: vi.fn().mockResolvedValue({}),
+  fetchErrorLogRecord: vi.fn().mockResolvedValue({}),
 }))
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: (typeof mocks.options)[number]) => {
@@ -40,10 +42,19 @@ vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
   fetchTopAsns: mocks.fetchTopAsns,
   fetchAccessLogs: mocks.fetchAccessLogs,
+  fetchAccessErrorMatch: mocks.fetchAccessErrorMatch,
+  fetchErrorLogRecord: mocks.fetchErrorLogRecord,
   fetchGeoLogTimeSeries: vi.fn().mockResolvedValue({}),
 }))
 import { DEFAULT_MUTED_SCOPE } from "./muted-ips"
-import { useAccessLogs, useGeoLogSparklines, useGeoLogTimeSeries, useTopAsns } from "./queries"
+import {
+  useAccessErrorMatch,
+  useAccessLogs,
+  useErrorLogRecord,
+  useGeoLogSparklines,
+  useGeoLogTimeSeries,
+  useTopAsns,
+} from "./queries"
 import { makeToggleMuted, pageToClamp } from "./use-muted-page"
 
 const flagged: MutedScope = { flag: true, version: "abc12345", count: 2, chip: "hiding" }
@@ -53,6 +64,8 @@ beforeEach(() => {
   mocks.options = []
   mocks.fetchTopAsns.mockClear()
   mocks.fetchAccessLogs.mockClear()
+  mocks.fetchAccessErrorMatch.mockClear()
+  mocks.fetchErrorLogRecord.mockClear()
   mocks.analytics = { filters, muted: flagged }
   mocks.geo = { filters, muted: flagged }
 })
@@ -90,6 +103,31 @@ it("keys and sends the flag on Access Logs only when given a flagged scope", asy
     expect.objectContaining({ excludeMutedIps: true }),
   )
   useAccessLogs()
+  expect(JSON.stringify(mocks.options.at(-1)!.queryKey)).not.toContain("excludeMutedIps")
+})
+
+it("keys and sends the flag on the error record and the access error match", async () => {
+  const key = { id: 7, at: "2026-12-01T10:00:00Z" }
+  useAccessErrorMatch(key, flagged)
+  useErrorLogRecord(key, flagged)
+  for (const options of mocks.options) {
+    expect(JSON.stringify(options.queryKey)).toContain(
+      '"excludeMutedIps":true,"mutedIpsVersion":"abc12345"',
+    )
+    await options.queryFn()
+  }
+  expect(mocks.fetchAccessErrorMatch).toHaveBeenCalledWith(
+    key,
+    expect.objectContaining({ excludeMutedIps: true }),
+  )
+  expect(mocks.fetchErrorLogRecord).toHaveBeenCalledWith(
+    key,
+    expect.objectContaining({ excludeMutedIps: true }),
+  )
+})
+
+it("keeps the flag out of the error record's key while muted IPs show", () => {
+  useErrorLogRecord({ id: 7, at: "2026-12-01T10:00:00Z" }, DEFAULT_MUTED_SCOPE)
   expect(JSON.stringify(mocks.options.at(-1)!.queryKey)).not.toContain("excludeMutedIps")
 })
 

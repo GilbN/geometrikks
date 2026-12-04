@@ -1174,14 +1174,21 @@ export interface ErrorLogLineRecord extends ErrorLogRecord {
   countedRange: TimeRangeValue
 }
 
+/** The range a problem's line count covers, and whether it leaves out the muted clients' lines. */
+interface ProblemCountWindow {
+  fromTimestamp: string
+  toTimestamp: string
+  excludeMutedIps?: boolean
+}
+
 /** One error line by id and time, with its problem's line count over the range. */
 export async function fetchErrorLogRecord(
   key: { id: number; at: string },
-  { range, ...window }: { range: TimeRangeValue; fromTimestamp: string; toTimestamp: string },
+  { range, excludeMutedIps, ...window }: ProblemCountWindow & { range: TimeRangeValue },
 ): Promise<ErrorLogLineRecord> {
   const { data } = await apiV1ErrorLogsLogIdGetErrorLog({
     path: { log_id: key.id },
-    query: { at: key.at, ...window },
+    query: { at: key.at, ...window, excludeMutedIps: excludeMutedIps || undefined },
     throwOnError: true,
   })
   return { ...data, countedRange: range }
@@ -1190,11 +1197,11 @@ export async function fetchErrorLogRecord(
 /** The probable error line behind an access row, with its problem's line count over the range. */
 export async function fetchAccessErrorMatch(
   key: { id: number; at: string },
-  window: { fromTimestamp: string; toTimestamp: string },
+  { excludeMutedIps, ...window }: ProblemCountWindow,
 ): Promise<ErrorMatchResponse> {
   const { data } = await apiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch({
     path: { log_id: key.id },
-    query: { at: key.at, ...window },
+    query: { at: key.at, ...window, excludeMutedIps: excludeMutedIps || undefined },
     throwOnError: true,
   })
   return data

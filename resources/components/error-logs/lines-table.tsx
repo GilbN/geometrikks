@@ -243,7 +243,7 @@ export function LinesTable({
   const { range, customRange } = useTimeRange()
   const recordLink = useRecordLink()
   const recordKey = useMemo(() => parseLineRecord(recordLink.search), [recordLink.search])
-  const recordQuery = useErrorLogRecord(recordKey)
+  const recordQuery = useErrorLogRecord(recordKey, muted)
   const openRecord = useCallback(
     (line: ErrorLogLine) => recordLink.open(lineRecord({ id: line.id, at: line.timestamp })),
     [recordLink],
