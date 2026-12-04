@@ -102,12 +102,13 @@ function ErrorLogsPage() {
   const tabsRef = useRef<HTMLDivElement>(null)
   const refocusTab = useRef(false)
   // The dock's button or menu item that asked for the lines unmounts with the Problems tab.
+  // It pushes, like onOpenProblem, so Back returns to the docked problem.
   const onShowLines = useCallback(
     (filter: LinesFilter) => {
       refocusTab.current = true
-      patchSearch({ ...switchTab("lines"), ...filter })
+      void navigate({ search: (prev) => ({ ...prev, ...switchTab("lines"), ...filter }) })
     },
-    [patchSearch],
+    [navigate],
   )
   // The line dock's problem link unmounts with the Lines tab. It pushes with no overlay state, as
   // openOnRoute does: Back returns to the line, and closing the problem only drops the record.
@@ -119,10 +120,14 @@ function ErrorLogsPage() {
     [navigate],
   )
   useLayoutEffect(() => {
-    if (!refocusTab.current) return
-    refocusTab.current = false
     const focusActiveTab = () =>
       tabsRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')?.focus()
+    if (!refocusTab.current) {
+      // Back and Forward change the tab without a click, and would leave the focus on the old one.
+      if (tabsRef.current?.contains(document.activeElement)) focusActiveTab()
+      return
+    }
+    refocusTab.current = false
     focusActiveTab()
     // The record's overlay sheet unmounts in the same commit, and its focus trap pulls that focus
     // back into the leaving sheet, which drops it on the body.

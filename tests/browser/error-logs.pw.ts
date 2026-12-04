@@ -316,9 +316,24 @@ test.describe("on a desktop", () => {
     expect(url.searchParams.get("problem")).toBe(JSON.stringify([PROBLEM_KEY]))
     expect(url.searchParams.get("record")).toBeNull()
     await expect(page.getByRole("row", { name: /^Error line 41, error/ })).toBeVisible()
+    await expect(tab(page, "Lines")).toBeFocused()
 
+    // Back returns to the docked problem, and the focus follows the tab Back selected.
     await page.goBack()
     await expect(tab(page, "Problems")).toHaveAttribute("aria-selected", "true")
+    await expect(recordDock(page)).toHaveAccessibleName("Problem")
+    expect(new URL(page.url()).searchParams.get("record")).toBe(PROBLEM_KEY)
+    await expect(tab(page, "Problems")).toBeFocused()
+
+    await recordDock(page).getByRole("button", { name: "More actions" }).click()
+    await page.getByRole("menuitem", { name: "Filter Lines to this host" }).click()
+    await expect(tab(page, "Lines")).toHaveAttribute("aria-selected", "true")
+    expect(new URL(page.url()).searchParams.get("host")).toBe(JSON.stringify(["app.example.com"]))
+
+    await page.goBack()
+    await expect(recordDock(page)).toHaveAccessibleName("Problem")
+    expect(new URL(page.url()).searchParams.get("record")).toBe(PROBLEM_KEY)
+    expect(new URL(page.url()).searchParams.get("host")).toBeNull()
   })
 
   test("a line shows its access log match, and its problem link keeps the Lines filters", async ({
@@ -462,6 +477,28 @@ test.describe("on a phone", () => {
     await sheet(page).getByRole("button", { name: "Close" }).click()
     await expect(sheet(page)).toHaveCount(0)
     await expect(page).toHaveURL(/\/error-logs$/)
+  })
+
+  test("a problem's Lines button pushes, so Back reopens the problem and × closes it", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await page.goto("/error-logs")
+    await page.getByRole("row", { name: /^error problem, connect\(\)/ }).click()
+    await expect(sheet(page)).toContainText("Clients got")
+    await sheet(page).getByRole("button", { name: "Show 12 lines" }).click()
+    await expect(sheet(page)).toHaveCount(0)
+    await expect(tab(page, "Lines")).toHaveAttribute("aria-selected", "true")
+
+    await page.goBack()
+    await expect(sheet(page)).toContainText("Clients got")
+    expect(new URL(page.url()).searchParams.get("record")).toBe(PROBLEM_KEY)
+
+    await sheet(page).getByRole("button", { name: "Close" }).click()
+    await expect(sheet(page)).toHaveCount(0)
+    await expect(page).toHaveURL(/\/error-logs$/)
+    await expect(tab(page, "Problems")).toHaveAttribute("aria-selected", "true")
   })
 
   test("an error line opened from Access Logs closes to Lines, and Back returns to the request", async ({
