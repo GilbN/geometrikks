@@ -22,6 +22,7 @@ from geometrikks.services.logparser.error_lines import (
     parse_error_line,
     parse_trailing_fields,
 )
+from geometrikks.services.logparser.error_signature import problem_key
 
 UTC_ZONE = ZoneInfo("UTC")
 HEAD = "2026/08/26 02:04:11 [error] 31#31: *1052 "
@@ -277,7 +278,9 @@ def test_head_parses_level_pid_tid_conn() -> None:
     )
     assert parsed.timestamp == datetime(2026, 8, 26, 2, 4, 11, tzinfo=UTC)
     assert parsed.raw_line == line
-    assert (parsed.log_format, parsed.server, parsed.signature, parsed.problem_key) == ("nginx", "", "", "")
+    assert (parsed.log_format, parsed.server) == ("nginx", "")
+    assert parsed.signature == parsed.message
+    assert parsed.problem_key == problem_key("nginx", "error", parsed.signature)
 
 
 def test_head_without_connection() -> None:

@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from geometrikks.server.logging import get_logger
+from geometrikks.services.logparser.error_signature import error_signature, problem_key
 
 logger = get_logger(__name__)
 
@@ -135,15 +136,19 @@ def parse_error_line(line: str, zone: ZoneInfo, *, log_format: str = "nginx") ->
         return None
     message, fields = parse_trailing_fields(text[head.end():], at_cap=at_cap)
     connection = head.group(10)
+    level = head.group(7)
+    signature = error_signature(message)
     error_line = ErrorLine(
         timestamp=local.astimezone(UTC),
-        level=head.group(7),
+        level=level,
         pid=int(head.group(8)),
         tid=int(head.group(9)),
         connection=int(connection) if connection is not None else None,
         message=message,
         fields=fields,
         raw_line=clip_utf8(text),
+        signature=signature,
+        problem_key=problem_key(log_format, level, signature),
         log_format=log_format,
         source_timezone=zone.key,
     )
