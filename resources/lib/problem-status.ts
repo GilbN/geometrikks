@@ -17,8 +17,9 @@ export function statusSegments(
   return byCount(matches).map((match) => ({ status: match.status, after: ` × ${match.count}` }))
 }
 
-export function statusLine(matches: AccessStatusMatch[]): string {
-  if (matches.length === 0) return `No matching request in Access Logs ${NOTE}`
+/** Null without matches: the dock then leaves its "Clients got" row out. */
+export function statusLine(matches: AccessStatusMatch[]): string | null {
+  if (matches.length === 0) return null
   const segments = statusSegments(matches).map((segment) => `${segment.status}${segment.after}`)
   return `${segments.join(", ")} ${NOTE}`
 }

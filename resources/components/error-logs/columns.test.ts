@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vite-plus/test"
 
+import { formatRowTime } from "@/lib/row-time"
 import {
   firstSeenText,
   firstWithMore,
   lastSeenText,
   PROBLEM_COLUMNS,
+  PROBLEM_VIEW_FIELDS,
   problemColumns,
   upstreamLabel,
 } from "./columns"
+
+const ALL_KEYS = PROBLEM_COLUMNS.map((column) => column.key)
 
 describe("problem columns", () => {
   it("has the spec's columns in order", () => {
@@ -32,14 +36,46 @@ describe("problem columns", () => {
     ])
   })
 
-  it("keeps problem, trend, lines and last seen beside a docked record", () => {
-    expect(problemColumns(false).map((column) => column.key)).toEqual([
+  it("shows every column by default", () => {
+    expect(PROBLEM_COLUMNS.every((column) => column.defaultVisible)).toBe(true)
+  })
+
+  it("offers every column but Problem in the View menu", () => {
+    expect(PROBLEM_VIEW_FIELDS.map((field) => field.key)).toEqual(ALL_KEYS.slice(1))
+  })
+})
+
+describe("problemColumns", () => {
+  const visible = new Set<string>(ALL_KEYS)
+  const keys = (options: Parameters<typeof problemColumns>[0]) =>
+    problemColumns(options).map((column) => column.key)
+
+  it("keeps all eight on a narrow table with nothing docked", () => {
+    expect(keys({ visible, docked: false, cramped: true })).toEqual(ALL_KEYS)
+  })
+
+  it("keeps problem, trend, lines and last seen beside a docked record on a narrow table", () => {
+    expect(keys({ visible, docked: true, cramped: true })).toEqual([
       "problem",
       "trend",
       "lines",
       "lastSeen",
     ])
-    expect(problemColumns(true)).toEqual(PROBLEM_COLUMNS)
+  })
+
+  it("keeps all eight beside a docked record when the table has the room", () => {
+    expect(keys({ visible, docked: true, cramped: false })).toEqual(ALL_KEYS)
+  })
+
+  it("leaves out the columns the user hid, but never Problem", () => {
+    const shown = new Set(["trend", "lines", "hosts", "lastSeen"])
+    expect(keys({ visible: shown, docked: false, cramped: false })).toEqual([
+      "problem",
+      "trend",
+      "lines",
+      "hosts",
+      "lastSeen",
+    ])
   })
 })
 
@@ -54,9 +90,10 @@ describe("firstSeenText", () => {
   })
 
   it("gives the day and time when the problem started inside the range", () => {
-    const text = firstSeenText("2026-12-01T06:25:00Z", rangeStart, "short24", now)
-    expect(text).not.toBe("before this range")
-    expect(text).toMatch(/Dec 1 \d\d:25/)
+    const firstSeen = "2026-12-01T06:25:00Z"
+    expect(firstSeenText(firstSeen, rangeStart, "short24", now)).toBe(
+      formatRowTime(firstSeen, { now, seconds: false, format: "short24" }),
+    )
   })
 })
 

@@ -12,7 +12,7 @@ export function levelBadgeClass(level: string): string {
 
 export function LevelBadge({ level, className }: { level: string; className?: string }) {
   return (
-    <Badge className={cn("border-transparent font-mono", levelBadgeClass(level), className)}>
+    <Badge className={cn("w-13 border-transparent px-1.5", levelBadgeClass(level), className)}>
       {level}
     </Badge>
   )

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 
-import { problemMarkers } from "./timeline-config"
+import { ERROR_TIMELINE_CONFIG, levelColor, problemMarkers } from "./timeline-config"
 
 describe("problemMarkers", () => {
   it("marks each new problem by its key, at its first line, named after its signature", () => {
@@ -24,5 +24,21 @@ describe("problemMarkers", () => {
 
   it("has none without a timeline", () => {
     expect(problemMarkers(undefined)).toEqual([])
+  })
+})
+
+describe("levelColor", () => {
+  it("reads each level's color from the timeline config", () => {
+    for (const level of ERROR_TIMELINE_CONFIG.keys)
+      expect(levelColor(level)).toBe(ERROR_TIMELINE_CONFIG.chartConfig[level].color)
+  })
+
+  it("draws notice and info apart from error", () => {
+    expect(levelColor("notice")).not.toBe(levelColor("error"))
+    expect(levelColor("info")).not.toBe(levelColor("error"))
+  })
+
+  it("falls back to the muted color for a level it does not know", () => {
+    expect(levelColor("verbose")).toBe("var(--muted-foreground)")
   })
 })

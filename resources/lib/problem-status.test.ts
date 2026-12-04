@@ -20,8 +20,8 @@ describe("statusLine", () => {
     )
   })
 
-  it("says when no request matched", () => {
-    expect(statusLine([])).toBe("No matching request in Access Logs (from up to 50 recent lines)")
+  it("has no line when no request matched, so the dock leaves the row out", () => {
+    expect(statusLine([])).toBeNull()
   })
 })
 

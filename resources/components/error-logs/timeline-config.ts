@@ -46,6 +46,13 @@ export const ERROR_TIMELINE_CONFIG: TimelineSeriesConfig<ErrorLogTimeline, Level
   markerNoun: "new problems",
 }
 
+/** A level's color on the page's charts, from the timeline config; muted for an unknown level. */
+export function levelColor(level: string): string {
+  return (LEVEL_KEYS as readonly string[]).includes(level)
+    ? levelChartConfig[level as LevelKey].color
+    : "var(--muted-foreground)"
+}
+
 /** The timeline's new-problem markers, each named after its signature. */
 export function problemMarkers(markers: ErrorTimelineMarker[] | undefined): TimelineMarker[] {
   return (markers ?? []).map((marker) => ({

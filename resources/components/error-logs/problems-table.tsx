@@ -4,7 +4,7 @@
  * which J and K step through the rows. Pairs with GET /api/v1/error-logs/problems.
  */
 import { memo, useCallback, useEffect, useMemo } from "react"
-import { useNavigate } from "@tanstack/react-router"
+import { useNavigate, useSearch } from "@tanstack/react-router"
 import { ArrowDown } from "lucide-react"
 import { DataTableFrame } from "@/components/data/data-table-frame"
 import { useFilterBarToolsSlot } from "@/components/data/filter-bar-slot"
@@ -17,14 +17,20 @@ import { VirtualTable, VirtualTableBody } from "@/components/data/virtual-table"
 import { recordStatus } from "@/components/data/detail-sheet"
 import { LogTimeline, useTimelineShown } from "@/components/access-logs/log-timeline"
 import { LevelBadge, NewBadge } from "@/components/error-logs/level-badge"
-import { ProblemDock } from "@/components/error-logs/problem-dock"
+import { ProblemDock, type LinesFilter } from "@/components/error-logs/problem-dock"
 import { SignatureText } from "@/components/error-logs/signature-text"
-import { ERROR_TIMELINE_CONFIG, problemMarkers } from "@/components/error-logs/timeline-config"
+import {
+  ERROR_TIMELINE_CONFIG,
+  levelColor,
+  problemMarkers,
+} from "@/components/error-logs/timeline-config"
 import {
   BEFORE_RANGE,
   firstSeenText,
   firstWithMore,
   lastSeenText,
+  PROBLEM_COLUMNS,
+  PROBLEM_VIEW_FIELDS,
   problemColumns,
   upstreamLabel,
   type ProblemColumn,
@@ -43,7 +49,9 @@ import { PaginationFooter } from "@/components/ui/pagination-footer"
 import { useRecordLink } from "@/hooks/use-record-link"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { formatNumber, parseTimeRange, type ProblemSummary } from "@/lib/api"
+import { useColumnVisibility } from "@/lib/column-visibility"
 import { useErrorLogFilters } from "@/lib/error-log-filters-context"
+import { useIpInspectorDock } from "@/lib/ip-inspector"
 import { PROBLEM_PAGE_SIZES, type ProblemSort } from "@/lib/error-logs-search"
 import {
   errorLogFilterFields,
@@ -58,8 +66,10 @@ import { pageToClamp } from "@/lib/use-muted-page"
 import { cn } from "@/lib/utils"
 
 export const PROBLEMS_TABLE_ID = "error-logs-problems"
-/** Beside a docked record the table drops its secondary columns, as the mockup does. */
+/** Narrower than this, the table beside a docked record drops its secondary columns. */
 const WIDE_PROBLEMS_WIDTH = 1180
+/** With the secondary columns, a narrower table scrolls sideways instead of squeezing them. */
+const WIDE_COLUMNS_MIN_WIDTH = "64rem"
 
 const SORT_LABELS: Record<ProblemSort, string> = { lastSeen: "Last seen", lines: "Lines" }
 
@@ -69,7 +79,7 @@ const noShortcutValues = () => null
 /** Lines per bucket over the range, in the problem's level color. */
 function Sparkline({ counts, level }: { counts: number[]; level: string }) {
   const max = Math.max(1, ...counts)
-  const color = level === "warn" ? "var(--chart-3)" : "var(--destructive)"
+  const color = levelColor(level)
   return (
     <svg
       aria-hidden="true"
@@ -195,7 +205,7 @@ function ProblemNarrowCell({ problem }: { problem: ProblemSummary }) {
         </span>
       </div>
       <div className="mt-1 flex min-w-0 items-center gap-2 text-xs">
-        <span className="w-16 shrink-0">
+        <span className="w-21 shrink-0">
           <Sparkline counts={problem.counts} level={problem.level} />
         </span>
         <span className="shrink-0 tabular-nums">
@@ -307,8 +317,8 @@ interface ProblemsTableProps {
   onPageChange: (page: number) => void
   onPageSizeChange: (size: number) => void
   onSortChange: (sort: ProblemSort) => void
-  /** Moves to Lines, filtered to one problem. */
-  onShowLines: (key: string) => void
+  /** Moves to Lines with a filter, such as one problem. */
+  onShowLines: (filter: LinesFilter) => void
 }
 
 export function ProblemsTable({
@@ -340,7 +350,20 @@ export function ProblemsTable({
     },
     [layoutRef, roomRef],
   )
-  const columns = problemColumns(!cramped)
+  const dock = useIpInspectorDock()
+  const inspecting = useSearch({
+    strict: false,
+    select: (search) => typeof search.inspect === "string" && search.inspect !== "",
+  })
+  const docked = dock.docked && (openedKey !== null || inspecting)
+  const { visible, toggleColumn, resetColumns, hasOverrides } = useColumnVisibility(
+    "geometrikks-columns-error-logs-problems",
+    PROBLEM_COLUMNS,
+  )
+  const columns = useMemo(
+    () => problemColumns({ visible, docked, cramped }),
+    [visible, docked, cramped],
+  )
   const isMobile = useIsMobile()
   const fill = useFilterBarToolsSlot() !== null && !narrow
   const { density, setDensity, resetView, hasViewOverrides } = useTableView(PROBLEMS_TABLE_ID)
@@ -397,6 +420,7 @@ export function ProblemsTable({
         label={label}
         active={sort === field}
         sortOrder="desc"
+        oneWay
         alignRight={column.align === "right"}
         onToggle={() => onSortChange(field)}
       />
@@ -427,8 +451,14 @@ export function ProblemsTable({
               <TableViewMenu
                 density={density}
                 onDensityChange={setDensity}
-                canReset={hasViewOverrides}
-                onReset={resetView}
+                fields={PROBLEM_VIEW_FIELDS}
+                visible={visible}
+                onToggleField={toggleColumn}
+                canReset={hasOverrides || hasViewOverrides}
+                onReset={() => {
+                  resetColumns()
+                  resetView()
+                }}
               />
             )
           }
@@ -465,6 +495,12 @@ export function ProblemsTable({
             density={density}
             columns={columns}
             rowCount={rows.length}
+            style={{
+              minWidth:
+                !narrow && columns.some((column) => column.wideOnly)
+                  ? WIDE_COLUMNS_MIN_WIDTH
+                  : undefined,
+            }}
             resetKey={JSON.stringify([
               page,
               pageSize,
@@ -499,7 +535,7 @@ export function ProblemsTable({
         open={openedKey !== null}
         problem={problemQuery.data ?? null}
         status={recordStatus(problemQuery)}
-        rangeStartMs={rangeStartMs}
+        stale={problemQuery.isPlaceholderData}
         onShowLines={onShowLines}
         onOpenChange={(open) => !open && recordLink.close()}
       />

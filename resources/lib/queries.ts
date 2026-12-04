@@ -190,7 +190,6 @@ export const ERROR_LOGS_STATUS_KEY = ["error-logs", "status"] as const
 
 export const queryKeys = {
   errorLogs: {
-    all: ["error-logs"] as const,
     status: ERROR_LOGS_STATUS_KEY,
     problems: (params: Record<string, unknown>, refreshKey?: number) =>
       ["error-logs", "problems", params, refreshKey] as const,
@@ -2697,7 +2696,8 @@ export function useErrorProblem(
       })
     },
     enabled: key !== null,
-    // A poll or a filter change keeps the problem on screen; a step to another one does not.
+    // A poll, a range change or the mute toggle keeps the problem on screen while it refetches;
+    // a step to another problem does not. A filter change closes the dock through the reset rule.
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[2] === key ? previous : undefined,
     staleTime: 15 * 1000,

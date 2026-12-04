@@ -2,6 +2,7 @@
  * Column metadata and cell text for the Error Logs Problems table. Pure, so
  * the tests read it without rendering; problems-table.tsx draws the cells.
  */
+import type { ViewMenuField } from "@/components/data/table-view-menu"
 import type { ProblemTop } from "@/generated/api/types.gen"
 import type { ProblemSort } from "@/lib/error-logs-search"
 import { formatRowTime } from "@/lib/row-time"
@@ -25,25 +26,43 @@ export interface ProblemColumn {
   width?: string
   align?: "right"
   sort?: ProblemSort
-  /** Shown only while the table has the room, not beside a docked record. */
+  defaultVisible: boolean
+  /** Left out beside a docked record when the table lacks the room, as the mockup does. */
   wideOnly?: boolean
 }
 
 export const PROBLEM_COLUMNS: readonly ProblemColumn[] = [
-  { key: "problem", label: "Problem", grow: true },
-  { key: "trend", label: "Trend", width: "9.5rem" },
-  { key: "lines", label: "Lines", align: "right", sort: "lines" },
-  { key: "clients", label: "Clients", align: "right", wideOnly: true },
-  { key: "hosts", label: "Hosts", width: "14rem", wideOnly: true },
-  { key: "upstream", label: "Upstream", width: "11rem", wideOnly: true },
-  { key: "firstSeen", label: "First seen", wideOnly: true },
-  { key: "lastSeen", label: "Last seen", sort: "lastSeen" },
+  { key: "problem", label: "Problem", grow: true, defaultVisible: true },
+  { key: "trend", label: "Trend", width: "9.5rem", defaultVisible: true },
+  { key: "lines", label: "Lines", align: "right", sort: "lines", defaultVisible: true },
+  { key: "clients", label: "Clients", align: "right", wideOnly: true, defaultVisible: true },
+  { key: "hosts", label: "Hosts", width: "14rem", wideOnly: true, defaultVisible: true },
+  { key: "upstream", label: "Upstream", width: "11rem", wideOnly: true, defaultVisible: true },
+  { key: "firstSeen", label: "First seen", wideOnly: true, defaultVisible: true },
+  { key: "lastSeen", label: "Last seen", sort: "lastSeen", defaultVisible: true },
 ]
 
-const NARROW_PROBLEM_COLUMNS = PROBLEM_COLUMNS.filter((column) => !column.wideOnly)
+/** The View menu's fields: the Problem column always shows. */
+export const PROBLEM_VIEW_FIELDS: readonly ViewMenuField[] = PROBLEM_COLUMNS.filter(
+  (column) => column.key !== "problem",
+)
 
-export function problemColumns(wide: boolean): readonly ProblemColumn[] {
-  return wide ? PROBLEM_COLUMNS : NARROW_PROBLEM_COLUMNS
+/** The columns on screen: those the user keeps, less the secondary ones beside a docked
+ *  record when the table is too narrow for them. Undocked, a narrow table scrolls instead. */
+export function problemColumns({
+  visible,
+  docked,
+  cramped,
+}: {
+  visible: ReadonlySet<string>
+  docked: boolean
+  cramped: boolean
+}): readonly ProblemColumn[] {
+  return PROBLEM_COLUMNS.filter(
+    (column) =>
+      (column.key === "problem" || visible.has(column.key)) &&
+      !(docked && cramped && column.wideOnly),
+  )
 }
 
 export const BEFORE_RANGE = "before this range"

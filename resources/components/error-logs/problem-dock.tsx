@@ -3,8 +3,10 @@
  * it says, when it started, its lines per bucket, who hit it, the status
  * their requests got in Access Logs, and the latest line as read.
  */
+import { useCallback, useState } from "react"
 import { Bar, BarChart, ReferenceLine, XAxis } from "recharts"
-import { FileText, List } from "lucide-react"
+import { EllipsisVertical, FileText, List } from "lucide-react"
+import { toast } from "sonner"
 import { CountryFlag } from "@/components/country-flag"
 import {
   DetailField,
@@ -13,18 +15,30 @@ import {
   type RecordStatus,
   useRecordWhileClosing,
 } from "@/components/data/detail-sheet"
-import { markerBucket, titleText } from "@/components/access-logs/log-timeline"
+import { titleText } from "@/components/access-logs/log-timeline"
 import { firstWithMore, lastSeenText, upstreamLabel } from "@/components/error-logs/columns"
 import { LevelBadge, NewBadge } from "@/components/error-logs/level-badge"
+import { problemMenuItems, type ProblemMenuItem } from "@/components/error-logs/problem-actions"
+import { firstSeenBucket, problemAxisTicks } from "@/components/error-logs/problem-chart"
 import { SignatureText } from "@/components/error-logs/signature-text"
+import { levelColor } from "@/components/error-logs/timeline-config"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { useRecordLink } from "@/hooks/use-record-link"
-import { formatNumber, type ProblemDetail, type ProblemTop } from "@/lib/api"
+import { formatNumber, type ErrorProblemDetail, type ProblemTop } from "@/lib/api"
+import { copyText } from "@/lib/clipboard"
 import { accessLogsForStatusSearch } from "@/lib/error-log-links"
 import { useErrorLogFilters } from "@/lib/error-log-filters-context"
-import { STATUS_LINE_NOTE, statusLine, statusSegments, topStatus } from "@/lib/problem-status"
+import type { ErrorLogsSearch } from "@/lib/error-logs-search"
+import { STATUS_LINE_NOTE, statusSegments, topStatus } from "@/lib/problem-status"
 import { formatRowTime } from "@/lib/row-time"
 import { statusBadgeClass } from "@/lib/status-badge"
 import { useTimeFormat } from "@/lib/table-view"
@@ -53,7 +67,7 @@ function BarList({
   rows: Array<{ key: string; label: React.ReactNode; lines: number }>
 }) {
   if (rows.length === 0) return null
-  const max = Math.max(...rows.map((row) => row.lines))
+  const max = Math.max(1, ...rows.map((row) => row.lines))
   return (
     <section className="space-y-1.5">
       <h3 className={SECTION_TITLE}>{title}</h3>
@@ -83,37 +97,41 @@ function joined(values: readonly ProblemTop[], label: (value: string) => string 
   return values.length > 0 ? values.map((top) => label(top.value)).join(", ") : null
 }
 
-function ProblemChart({ problem }: { problem: ProblemDetail }) {
+function ProblemChart({ problem }: { problem: ErrorProblemDetail }) {
+  const [plotWidth, setPlotWidth] = useState(0)
+  const measure = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return
+    setPlotWidth(node.clientWidth)
+    const observer = new ResizeObserver(([entry]) => setPlotWidth(entry.contentRect.width))
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
   const rows = problem.buckets.map((timestamp, index) => ({
     timestamp,
     lines: problem.counts[index] ?? 0,
   }))
-  const firstBucket = markerBucket(
-    { timestamp: problem.firstSeen, label: "" },
-    problem.buckets,
-    Date.parse(problem.buckets[0] ?? ""),
-    Date.now(),
-  )
-  const color = problem.level === "warn" ? "var(--chart-3)" : "var(--destructive)"
-  const config = { lines: { label: "Lines", color } } satisfies ChartConfig
-  // Hourly buckets tick once a day, at the browser's midnight.
-  const ticks =
-    problem.granularity === "daily"
-      ? undefined
-      : problem.buckets.filter((timestamp) => new Date(timestamp).getHours() === 0)
-  const dayTick = (value: string) =>
-    new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+  const firstBucket = firstSeenBucket(problem.firstSeen, problem.buckets, problem.sent)
+  const config = {
+    lines: { label: "Lines", color: levelColor(problem.level) },
+  } satisfies ChartConfig
+  const axis = problemAxisTicks(problem.buckets, problem.granularity, plotWidth)
   return (
     <section className="space-y-1">
       <h3 className={SECTION_TITLE}>{titleText({ other: "lines" }, problem.granularity)}</h3>
-      <ChartContainer config={config} className="aspect-auto h-24 w-full" aria-hidden="true">
+      <ChartContainer
+        ref={measure}
+        config={config}
+        className="aspect-auto h-24 w-full"
+        aria-hidden="true"
+      >
         <BarChart data={rows} margin={{ top: 2, right: 0, bottom: 0, left: 0 }} barCategoryGap={1}>
           <XAxis
             dataKey="timestamp"
-            ticks={ticks}
-            tickFormatter={dayTick}
+            ticks={axis.ticks}
+            interval={axis.ticks ? 0 : "preserveEnd"}
+            tickFormatter={axis.format}
             tickLine={false}
-            axisLine={false}
+            axisLine={{ stroke: "var(--border)" }}
             minTickGap={24}
             fontSize={10}
           />
@@ -127,11 +145,9 @@ function ProblemChart({ problem }: { problem: ProblemDetail }) {
   )
 }
 
-function ClientsGot({ problem }: { problem: ProblemDetail }) {
-  if (problem.accessMatches.length === 0)
-    return <span className="text-muted-foreground">{statusLine([])}</span>
+function ClientsGot({ problem }: { problem: ErrorProblemDetail }) {
   return (
-    <span className="leading-6" aria-label={statusLine(problem.accessMatches)}>
+    <span className="leading-6">
       {statusSegments(problem.accessMatches).map((segment, index) => (
         <span key={segment.status}>
           {index > 0 && ", "}
@@ -148,23 +164,89 @@ function ClientsGot({ problem }: { problem: ProblemDetail }) {
   )
 }
 
+/** Lines filters the dock's buttons and menu switch to. */
+export type LinesFilter = Partial<Pick<ErrorLogsSearch, "problem" | "host" | "upstream">>
+
+function ProblemMenu({
+  problem,
+  stale,
+  onShowLines,
+}: {
+  problem: ErrorProblemDetail
+  stale: boolean
+  onShowLines: (filter: LinesFilter) => void
+}) {
+  const items = problemMenuItems(problem)
+  const copies = items.filter(
+    (item) => item.kind === "copySignature" || item.kind === "copyLatestLine",
+  )
+  const filters = items.filter(
+    (item) => item.kind === "filterHost" || item.kind === "filterUpstream",
+  )
+  const run = async (item: ProblemMenuItem, source: HTMLElement) => {
+    if ("value" in item) {
+      onShowLines(item.kind === "filterHost" ? { host: [item.value] } : { upstream: [item.value] })
+      return
+    }
+    // The fallback textarea has to live inside the menu or sheet, or its
+    // focus trap steals the selection before the copy runs.
+    const container = source.closest<HTMLElement>("[role=menu], [role=dialog]")
+    if (await copyText(item.text, { container }))
+      toast.success(
+        item.kind === "copySignature" ? "Copied the signature" : "Copied the latest line",
+      )
+    else toast.error("The browser blocked the copy.")
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="icon" className="shrink-0" aria-label="More actions">
+          <EllipsisVertical />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" collisionPadding={8} className="w-auto">
+        {copies.map((item) => (
+          <DropdownMenuItem
+            key={item.kind}
+            onSelect={(event) => void run(item, event.currentTarget as HTMLElement)}
+          >
+            {item.label}
+          </DropdownMenuItem>
+        ))}
+        {filters.length > 0 && <DropdownMenuSeparator />}
+        {filters.map((item) => (
+          <DropdownMenuItem
+            key={item.kind}
+            disabled={stale}
+            onSelect={(event) => void run(item, event.currentTarget as HTMLElement)}
+          >
+            {item.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 export function ProblemDock({
   open,
   problem: liveProblem,
   status: liveStatus,
-  rangeStartMs,
+  stale: liveStale,
   onShowLines,
   onOpenChange,
 }: {
   open: boolean
-  problem: ProblemDetail | null
+  problem: ErrorProblemDetail | null
   status: RecordStatus
-  rangeStartMs: number
-  onShowLines: (key: string) => void
+  /** The detail on screen is the previous range's, kept while the new one loads. */
+  stale: boolean
+  onShowLines: (filter: LinesFilter) => void
   onOpenChange: (open: boolean) => void
 }) {
   const problem = useRecordWhileClosing(liveProblem, open)
   const status = useRecordWhileClosing(liveStatus, open)
+  const stale = useRecordWhileClosing(liveStale, open)
   const { filters } = useErrorLogFilters()
   const { range } = useTimeRange()
   const [timeFormat] = useTimeFormat()
@@ -183,7 +265,8 @@ export function ProblemDock({
       variant="outline"
       className="min-w-0 flex-1"
       aria-label={`Show ${formatNumber(problem.lines)} lines`}
-      onClick={() => onShowLines(problem.key)}
+      disabled={stale}
+      onClick={() => onShowLines({ problem: [problem.key] })}
     >
       <List />
       <span className="phone:hidden">Show {formatNumber(problem.lines)} lines</span>
@@ -195,6 +278,7 @@ export function ProblemDock({
       variant="outline"
       className="min-w-0 flex-1"
       aria-label={`${top.status}s in Access Logs`}
+      disabled={stale}
       onClick={() =>
         recordLink.openOnRoute("/access-logs", accessLogsForStatusSearch(top, filters.ips))
       }
@@ -218,6 +302,7 @@ export function ProblemDock({
           <div className="flex gap-2">
             {showLines}
             {accessLogs}
+            <ProblemMenu problem={problem} stale={stale} onShowLines={onShowLines} />
           </div>
         )
       }
@@ -234,9 +319,7 @@ export function ProblemDock({
               {problem.isNew && <NewBadge />}
               <span>
                 First seen{" "}
-                {Date.parse(problem.firstSeen) < rangeStartMs
-                  ? new Date(problem.firstSeen).toLocaleString()
-                  : formatRowTime(problem.firstSeen, { seconds: false, format: timeFormat })}
+                {formatRowTime(problem.firstSeen, { seconds: false, format: timeFormat })}
               </span>
             </div>
           </div>
@@ -261,14 +344,14 @@ export function ProblemDock({
             <DetailField label="Host" value={joined(problem.hosts)} mono />
             <DetailField label="Upstream" value={joined(problem.upstreams, upstreamLabel)} mono />
             <DetailField label="Server" value={joined(problem.servers)} mono />
-            <DetailField label="Clients got" value={<ClientsGot problem={problem} />} />
+            {top && <DetailField label="Clients got" value={<ClientsGot problem={problem} />} />}
           </dl>
 
           <BarList
             title="Paths"
             rows={problem.topPaths.map((path) => ({
               key: path.value,
-              label: <span className="truncate">{path.value}</span>,
+              label: <span className="min-w-0 break-words">{path.value}</span>,
               lines: path.lines,
             }))}
           />
@@ -289,7 +372,7 @@ export function ProblemDock({
           {problem.latestRawLine && (
             <section className="space-y-1.5">
               <h3 className={SECTION_TITLE}>Latest line</h3>
-              <pre className="rounded-md border border-border/60 bg-muted/30 p-3 font-mono text-xs break-all whitespace-pre-wrap">
+              <pre className="rounded-md border border-border/60 bg-muted/30 p-3 font-mono text-xs break-words whitespace-pre-wrap">
                 {problem.latestRawLine}
               </pre>
             </section>

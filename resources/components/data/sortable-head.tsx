@@ -9,6 +9,8 @@ interface SortableHeadProps {
   active: boolean
   sortOrder: "asc" | "desc"
   alignRight?: boolean
+  /** The column sorts one way only, so it shows that arrow instead of the two-way icon. */
+  oneWay?: boolean
   onToggle: () => void
 }
 
@@ -17,6 +19,7 @@ export function SortableHead({
   active,
   sortOrder,
   alignRight = false,
+  oneWay = false,
   onToggle,
 }: SortableHeadProps) {
   const ariaSort = active ? (sortOrder === "asc" ? "ascending" : "descending") : undefined
@@ -37,6 +40,12 @@ export function SortableHead({
             <ArrowUp className="h-3 w-3" />
           ) : (
             <ArrowDown className="h-3 w-3" />
+          )
+        ) : oneWay ? (
+          sortOrder === "asc" ? (
+            <ArrowUp className="h-3 w-3 opacity-40" />
+          ) : (
+            <ArrowDown className="h-3 w-3 opacity-40" />
           )
         ) : (
           <ChevronsUpDown className="h-3 w-3 opacity-40" />

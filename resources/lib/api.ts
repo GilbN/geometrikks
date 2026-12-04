@@ -1101,16 +1101,21 @@ export async function fetchErrorProblems(
   return { ...data, sent }
 }
 
+/** A problem with the window and filters it was fetched with, which its chart and links use. */
+export interface ErrorProblemDetail extends ProblemDetail {
+  sent: ErrorLogFilterParams
+}
+
 export async function fetchErrorProblem(
   key: string,
   params: ErrorLogFilterParams,
-): Promise<ProblemDetail> {
+): Promise<ErrorProblemDetail> {
   const { data } = await apiV1ErrorLogsProblemsKeyGetProblem({
     path: { key },
     query: errorLogFilterQuery(params),
     throwOnError: true,
   })
-  return data
+  return { ...data, sent: params }
 }
 
 export async function fetchErrorLogTimeline(

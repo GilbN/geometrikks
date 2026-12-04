@@ -6,11 +6,12 @@
 import { useCallback, useLayoutEffect, useRef } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { Layers, List } from "lucide-react"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PageHeader } from "@/components/page-header"
 import { CardChartsSwitch } from "@/components/dashboard/card-charts-switch"
 import { FilterBarToolsProvider } from "@/components/data/filter-bar-slot"
 import { ErrorLogsFilterBar } from "@/components/error-logs/error-logs-filter-bar"
+import type { LinesFilter } from "@/components/error-logs/problem-dock"
 import { ProblemsTable } from "@/components/error-logs/problems-table"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { useUrlFilters } from "@/hooks/use-url-filters"
@@ -80,7 +81,7 @@ function ErrorLogsPage() {
     [patchSearch],
   )
   const onShowLines = useCallback(
-    (key: string) => patchSearch({ ...switchTab("lines"), problem: [key] }),
+    (filter: LinesFilter) => patchSearch({ ...switchTab("lines"), ...filter }),
     [patchSearch],
   )
 
@@ -94,35 +95,38 @@ function ErrorLogsPage() {
     tabsRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')?.focus()
   }, [tab])
   const tabs = (
-    <Tabs
-      value={tab}
-      onValueChange={(value) => {
-        refocusTab.current = tabsRef.current?.contains(document.activeElement) ?? false
-        patchSearch(switchTab(value as ErrorLogsTab))
-      }}
-    >
-      <TabsList ref={tabsRef} aria-label="Error Logs views">
-        <TabsTrigger value="problems">
-          <Layers className="h-4 w-4" /> Problems
-        </TabsTrigger>
-        <TabsTrigger value="lines">
-          <List className="h-4 w-4" /> Lines
-        </TabsTrigger>
-      </TabsList>
-    </Tabs>
+    <TabsList ref={tabsRef} aria-label="Error Logs views">
+      <TabsTrigger value="problems">
+        <Layers className="h-4 w-4" /> Problems
+      </TabsTrigger>
+      <TabsTrigger value="lines">
+        <List className="h-4 w-4" /> Lines
+      </TabsTrigger>
+    </TabsList>
   )
-  const body =
-    tab === "problems" ? (
-      <ProblemsTable
-        page={page}
-        pageSize={problemPageSize}
-        sort={problemSort}
-        onPageChange={onPageChange}
-        onPageSizeChange={onPageSizeChange}
-        onSortChange={onProblemSortChange}
-        onShowLines={onShowLines}
-      />
-    ) : null
+  const body = (
+    <>
+      <TabsContent value="problems" className="flex min-h-0 flex-col text-base">
+        {tab === "problems" && (
+          <ProblemsTable
+            page={page}
+            pageSize={problemPageSize}
+            sort={problemSort}
+            onPageChange={onPageChange}
+            onPageSizeChange={onPageSizeChange}
+            onSortChange={onProblemSortChange}
+            onShowLines={onShowLines}
+          />
+        )}
+      </TabsContent>
+      <TabsContent value="lines" className="flex min-h-0 flex-col text-base" />
+    </>
+  )
+  // The panels sit below the filter bar that holds the triggers, so one Tabs root spans both.
+  const onTabChange = (value: string) => {
+    refocusTab.current = tabsRef.current?.contains(document.activeElement) ?? false
+    patchSearch(switchTab(value as ErrorLogsTab))
+  }
 
   return (
     <ErrorLogFiltersProvider
@@ -132,25 +136,29 @@ function ErrorLogsPage() {
       toggleMuted={toggleMuted}
     >
       {phone ? (
-        <div className="space-y-4 p-4">
+        <Tabs value={tab} onValueChange={onTabChange} className="block space-y-4 p-4">
           <PageHeader subtitle={SUBTITLE} />
           <div className="flex flex-wrap items-center justify-between gap-3">
             {tabs}
             <ErrorLogsFilterBar />
           </div>
           {body}
-        </div>
+        </Tabs>
       ) : (
         <FilterBarToolsProvider>
           {/* Held to the window only while the rows fill it; narrow rows scroll the page. */}
-          <div className="flex min-h-full flex-col gap-4 p-4 has-[[data-table-fill]]:h-full has-[[data-table-fill]]:min-h-[22rem]">
+          <Tabs
+            value={tab}
+            onValueChange={onTabChange}
+            className="flex min-h-full flex-col gap-4 p-4 has-[[data-table-fill]]:h-full has-[[data-table-fill]]:min-h-[22rem]"
+          >
             <PageHeader subtitle={SUBTITLE} />
             <ErrorLogsFilterBar
               leading={tabs}
               trailing={<CardChartsSwitch page="error-logs" label="Timeline" />}
             />
             {body}
-          </div>
+          </Tabs>
         </FilterBarToolsProvider>
       )}
     </ErrorLogFiltersProvider>
