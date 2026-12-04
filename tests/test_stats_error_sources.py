@@ -11,7 +11,8 @@ from litestar.di import Provide
 from litestar.testing import AsyncTestClient, RequestFactory
 
 from geometrikks.config.settings import LogParserSettings, Settings
-from geometrikks.domain.system.controllers.stats import ErrorSourceStatsView, stats
+from geometrikks.domain.system.controllers.stats import stats
+from geometrikks.domain.system.schemas import ErrorSourceStatsView
 from geometrikks.services.ingestion.error_service import (
     ErrorLogIngestionService,
     ErrorLogInput,
