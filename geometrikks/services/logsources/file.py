@@ -66,10 +66,11 @@ class FileSource:
         # in lines() starts there, so lines written while the service was
         # checking the format are not skipped. None means "start at the end".
         self._ready_position: tuple[int, int] | None = None
-        # Successful opens in lines(), the first one included. A reader that
-        # assembles multi-line records compares it before each line, so a
-        # continuation from a reopened file is not joined to a record from
-        # the file it replaced.
+        # Successful opens in lines(), the first one included. It goes up
+        # before the reopened file's first line is yielded, so a reader that
+        # assembles multi-line records reads it after each line arrives: a
+        # changed value means that line came from a new file and must not be
+        # joined to a record from the file it replaced.
         self.generation: int = 0
 
     def status(self) -> SourceStatus:

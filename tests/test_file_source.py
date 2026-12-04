@@ -226,6 +226,53 @@ async def test_generation_increments_on_rotation(tmp_path: Path) -> None:
     await gen.aclose()
 
 
+async def test_generation_counts_a_reopen_after_truncation(tmp_path: Path) -> None:
+    log = tmp_path / "error.log"
+    log.write_text("a" * 5000 + "\n", encoding="utf-8")
+    source = make_source(log, start_at_end=False, poll_interval=0.05)
+    stop = asyncio.Event()
+    gen = source.lines(stop)
+
+    await next_line(gen)
+    assert source.generation == 1
+
+    log.write_text("", encoding="utf-8")
+    await asyncio.sleep(0.2)
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write("b\n")
+    assert await next_line(gen) == "b\n"
+    assert source.generation == 2
+
+    stop.set()
+    await gen.aclose()
+
+
+async def test_generation_skips_failed_opens(tmp_path: Path, monkeypatch) -> None:
+    log = tmp_path / "error.log"
+    log.write_text("first\n", encoding="utf-8")
+    real_open = aiofiles.open
+    failures = 2
+
+    def flaky_open(*args, **kwargs):
+        nonlocal failures
+        if failures:
+            failures -= 1
+            raise PermissionError("denied")
+        return real_open(*args, **kwargs)
+
+    monkeypatch.setattr(aiofiles, "open", flaky_open)
+    source = make_source(log, start_at_end=False, poll_interval=0.01)
+    stop = asyncio.Event()
+    gen = source.lines(stop)
+
+    assert await next_line(gen) == "first\n"
+    assert failures == 0
+    assert source.generation == 1
+
+    stop.set()
+    await gen.aclose()
+
+
 async def test_is_rotated_truncation_99pct(tmp_path: Path, monkeypatch) -> None:
     """Rotation detected when size shrinks by >=99%."""
     # Create file and obtain real previous stat
