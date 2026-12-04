@@ -238,7 +238,8 @@ def _walk(text: str, start: int, end: int, *, at_cap: bool, dropped_partial: boo
         is_cut = next_marker is None and runs_off
         if name == "client":
             if is_cut:
-                if not value.startswith("unix:") and _CUT_ADDRESS.fullmatch(value) is None:
+                unix_prefix = value.startswith("unix:") or "unix:".startswith(value)
+                if not unix_prefix and _CUT_ADDRESS.fullmatch(value) is None:
                     return None
                 walk.values[name] = None
             elif _is_client(value):

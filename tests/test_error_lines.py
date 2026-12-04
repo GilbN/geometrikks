@@ -108,6 +108,22 @@ def test_trailing_cut_inside_open_path_ending_in_partial_marker() -> None:
     assert parsed.raw_line == line
 
 
+def test_failed_walk_before_partial_marker_keeps_the_marker_in_the_message() -> None:
+    line = at_cap(HEAD + 'open() "', "/var/www/a, context: bogus/, ho")
+    parsed = parse(line)
+    assert (parsed.message, parsed.fields) == (message_of(line), ErrorFields())
+    assert parsed.message.endswith(", ho")
+
+
+@pytest.mark.parametrize("cut_value", ["u", "uni", "unix"])
+def test_client_cut_inside_unix_prefix_keeps_earlier_fields(cut_value: str) -> None:
+    line = at_cap(HEAD + "upstream timed out", f", context: ngx.timer, client: {cut_value}")
+    parsed = parse(line)
+    assert parsed.fields.context == "ngx.timer"
+    assert parsed.fields.client_ip is None
+    assert parsed.fields.cut is True
+
+
 def test_trailing_cut_after_host_marker() -> None:
     line = at_cap(
         HEAD + "upstream sent too big header",
