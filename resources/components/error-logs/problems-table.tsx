@@ -4,11 +4,10 @@
  * which J and K step through the rows. Pairs with GET /api/v1/error-logs/problems.
  */
 import { memo, useCallback, useEffect, useMemo } from "react"
-import { useNavigate, useSearch } from "@tanstack/react-router"
+import { useNavigate } from "@tanstack/react-router"
 import { ArrowDown } from "lucide-react"
 import { DataTableFrame } from "@/components/data/data-table-frame"
 import { useFilterBarToolsSlot } from "@/components/data/filter-bar-slot"
-import { NARROW_TABLE_WIDTH, useNarrowLayout } from "@/components/data/narrow-layout"
 import { rowActivation } from "@/components/data/row-activation"
 import { SortableHead } from "@/components/data/sortable-head"
 import { TableViewMenu } from "@/components/data/table-view-menu"
@@ -16,6 +15,7 @@ import { dataState } from "@/components/data/types"
 import { VirtualTable, VirtualTableBody } from "@/components/data/virtual-table"
 import { recordStatus } from "@/components/data/detail-sheet"
 import { LogTimeline, useTimelineShown } from "@/components/access-logs/log-timeline"
+import { useDockedColumns } from "@/components/error-logs/use-docked-columns"
 import { LevelBadge, NewBadge } from "@/components/error-logs/level-badge"
 import { ProblemDock, type LinesFilter } from "@/components/error-logs/problem-dock"
 import { SignatureText } from "@/components/error-logs/signature-text"
@@ -52,7 +52,6 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { formatNumber, parseTimeRange, type ProblemSummary } from "@/lib/api"
 import { useColumnVisibility } from "@/lib/column-visibility"
 import { useErrorLogFilters } from "@/lib/error-log-filters-context"
-import { useIpInspectorDock } from "@/lib/ip-inspector"
 import { PROBLEM_PAGE_SIZES, type ProblemSort } from "@/lib/error-logs-search"
 import {
   errorLogFilterFields,
@@ -67,10 +66,6 @@ import { pageToClamp } from "@/lib/use-muted-page"
 import { cn } from "@/lib/utils"
 
 export const PROBLEMS_TABLE_ID = "error-logs-problems"
-
-function remPx(): number {
-  return parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
-}
 
 const SORT_LABELS: Record<ProblemSort, string> = { lastSeen: "Last seen", lines: "Lines" }
 
@@ -346,23 +341,10 @@ export function ProblemsTable({
     "geometrikks-columns-error-logs-problems",
     PROBLEM_COLUMNS,
   )
-  // Beside a docked record, a table without the room for the user's columns drops the secondary
-  // ones. The room is the scroll box's, which a classic vertical scrollbar narrows.
-  const fullWidthPx = useMemo(
-    () => tableMinRem(problemColumns({ visible, docked: false, cramped: false })) * remPx(),
-    [visible],
-  )
-  const [layoutRef, narrow] = useNarrowLayout<HTMLDivElement>(NARROW_TABLE_WIDTH)
-  const [roomRef, cramped] = useNarrowLayout<HTMLDivElement>(fullWidthPx)
-  const dock = useIpInspectorDock()
-  const inspecting = useSearch({
-    strict: false,
-    select: (search) => typeof search.inspect === "string" && search.inspect !== "",
-  })
-  const docked = dock.docked && (openedKey !== null || inspecting)
-  const columns = useMemo(
-    () => problemColumns({ visible, docked, cramped }),
-    [visible, docked, cramped],
+  const { layoutRef, roomRef, narrow, columns } = useDockedColumns(
+    problemColumns,
+    visible,
+    openedKey !== null,
   )
   const isMobile = useIsMobile()
   const fill = useFilterBarToolsSlot() !== null && !narrow
