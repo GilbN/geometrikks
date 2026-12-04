@@ -47,6 +47,8 @@ import { timeRangeName } from "@/lib/time-range-label"
 import { cn } from "@/lib/utils"
 
 const SECTION_TITLE = "text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase"
+/** A stale action keeps its focus (aria-disabled, not disabled) and ignores clicks. */
+const STALE_BUTTON = "aria-disabled:cursor-default aria-disabled:opacity-50"
 
 function Stat({ label, value, note }: { label: string; value: string; note: string }) {
   return (
@@ -263,10 +265,10 @@ export function ProblemDock({
   const showLines = problem && (
     <Button
       variant="outline"
-      className="min-w-0 flex-1"
+      className={cn("min-w-0 flex-1", STALE_BUTTON)}
       aria-label={`Show ${formatNumber(problem.lines)} lines`}
-      disabled={stale}
-      onClick={() => onShowLines({ problem: [problem.key] })}
+      aria-disabled={stale || undefined}
+      onClick={() => !stale && onShowLines({ problem: [problem.key] })}
     >
       <List />
       <span className="phone:hidden">Show {formatNumber(problem.lines)} lines</span>
@@ -276,10 +278,11 @@ export function ProblemDock({
   const accessLogs = top && (
     <Button
       variant="outline"
-      className="min-w-0 flex-1"
+      className={cn("min-w-0 flex-1", STALE_BUTTON)}
       aria-label={`${top.status}s in Access Logs`}
-      disabled={stale}
+      aria-disabled={stale || undefined}
       onClick={() =>
+        !stale &&
         recordLink.openOnRoute("/access-logs", accessLogsForStatusSearch(top, filters.ips))
       }
     >
