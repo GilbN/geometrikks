@@ -279,6 +279,49 @@ async def test_shutdown_stops_recovery_started_service(monkeypatch):
     assert not hasattr(app.state, "error_ingestion_service")
 
 
+@pytest.mark.parametrize("cancel_before_shutdown", [False, True])
+async def test_shutdown_during_error_start_unwinds_in_reverse_order(monkeypatch, cancel_before_shutdown):
+    from geometrikks.server import lifecycle as lc
+
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    ingestion, _ = _patch_startup_collaborators(
+        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
+    )
+    scheduler = cast("AsyncMock", lc.create_scheduler).return_value
+    scheduler.running = True
+    order: list[str] = []
+    entered = asyncio.Event()
+
+    async def blocked(*args, **kwargs):
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            order.append("cancelled")
+
+    error_service = _patch_error_service(monkeypatch, lc)
+    error_service.start.side_effect = blocked
+    error_service.stop = AsyncMock(side_effect=lambda timeout=None: order.append("error_ingestion"))
+    ingestion.stop = AsyncMock(side_effect=lambda timeout=None: order.append("ingestion"))
+    scheduler.shutdown.side_effect = lambda wait=True: order.append("scheduler")
+    clock = _patch_recovery(monkeypatch, lc, [True])
+
+    app = SimpleNamespace(state=SimpleNamespace())
+    async with enter_lifespan(app):
+        task = app.state.db_recovery_task
+        await clock.tick(10.0)
+        await asyncio.wait_for(entered.wait(), timeout=10.0)
+        if cancel_before_shutdown:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    assert task.cancelled()
+    assert order == ["cancelled", "error_ingestion", "ingestion", "scheduler"]
+    error_service.stop.assert_awaited_once()
+    assert not hasattr(app.state, "error_ingestion_service")
+
+
 async def test_recovery_error_service_failure_keeps_access_ingestion(monkeypatch):
     from geometrikks.lib.advisories import DATABASE_RECOVERY_FAILED
     from geometrikks.server import lifecycle as lc
@@ -309,6 +352,7 @@ async def test_recovery_error_service_failure_keeps_access_ingestion(monkeypatch
             advisory_ids = [a.id for a in runtime.get_advisories(cast("Any", app)).snapshot()]
             assert DATABASE_RECOVERY_FAILED.id not in advisory_ids
 
+    error_service.stop.assert_awaited_once()
     events = [log["event"] for log in logs]
     assert "db_recovery_failed" not in events
     assert "db_recovered" in events
