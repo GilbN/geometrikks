@@ -106,6 +106,25 @@ async def test_invalid_tz_env_warns(monkeypatch):
     assert started["sources"] == [{"source": "/logs/error.log", "zone": "UTC"}]
 
 
+async def test_invalid_tz_env_does_not_warn_when_every_source_has_a_zone(monkeypatch):
+    from geometrikks.server import lifecycle as lc
+
+    monkeypatch.setenv("TZ", "CET-1CEST")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_TIMEZONES", "Europe/Oslo")
+    _patch_startup_collaborators(monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True))
+    _patch_error_service(monkeypatch, lc)
+
+    app = SimpleNamespace(state=SimpleNamespace())
+    with capture_logs() as logs:
+        async with enter_lifespan(app):
+            pass
+
+    assert "error_log_timezone_env_invalid" not in [log["event"] for log in logs]
+    [started] = [log for log in logs if log["event"] == "error_ingestion_started"]
+    assert started["sources"] == [{"source": "/logs/error.log", "zone": "Europe/Oslo"}]
+
+
 async def test_valid_tz_env_does_not_warn(monkeypatch):
     from geometrikks.server import lifecycle as lc
 
@@ -193,7 +212,7 @@ async def test_stop_error_ingestion_noop_without_service():
     assert not hasattr(app.state, "error_ingestion_service")
 
 
-async def test_stop_disables_reloads_before_stopping(monkeypatch):
+async def test_stop_disables_reloads_before_stopping():
     from geometrikks.server import lifecycle as lc
 
     calls: list[str] = []
@@ -410,6 +429,7 @@ async def _started_error_service(tmp_path: Path):
 async def test_refresh_geoip_reloads_each_service_separately(refresh, monkeypatch, tmp_path):
     from geometrikks.config.settings import Settings
     from geometrikks.server.scheduler import refresh_geoip_job
+    from geometrikks.services.ingestion import error_service as error_service_module
     from geometrikks.services.ingestion.lookups import GeoLookups
 
     error_service = await _started_error_service(tmp_path)
@@ -453,11 +473,23 @@ async def test_refresh_geoip_reloads_each_service_separately(refresh, monkeypatc
         await refresh_geoip_job(Settings(), cast("Any", app))
         assert error_service.reload_failed is False
         assert error_service._lookups is not lookups_before
+
+        # The City database does not open: the service logs it once and the job adds nothing.
+        stat = os.stat(error_service.geoip_path)
+        os.utime(error_service.geoip_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+        monkeypatch.setattr(error_service_module, "create_reader", lambda *args, **kwargs: None)
+        lookups_before = error_service._lookups
+        with capture_logs() as logs:
+            await refresh_geoip_job(Settings(), cast("Any", app))
+        failures = [log for log in logs if log["event"] == "error_log_geoip_reload_failed"]
+        assert len(failures) == 1
+        assert error_service.reload_failed is True
+        assert error_service._lookups is lookups_before
     finally:
         await error_service.stop(timeout=5.0)
 
 
-async def test_refresh_geoip_skips_fresh_error_readers(refresh, tmp_path):
+async def test_refresh_geoip_skips_fresh_error_readers(refresh):
     from geometrikks.config.settings import Settings
     from geometrikks.server.scheduler import refresh_geoip_job
 

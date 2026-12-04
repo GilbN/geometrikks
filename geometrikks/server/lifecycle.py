@@ -713,9 +713,10 @@ async def start_error_ingestion(app: Litestar) -> None:
     if not inputs:
         return
     app.state.error_ingestion_failed = False
-    _default_zone, tz_warning = default_error_log_timezone(os.environ.get("TZ"))
-    if tz_warning is not None:
-        logger.warning("error_log_timezone_env_invalid", detail=tz_warning)
+    if not settings.logparser.error_log_timezones:
+        _default_zone, tz_warning = default_error_log_timezone(os.environ.get("TZ"))
+        if tz_warning is not None:
+            logger.warning("error_log_timezone_env_invalid", detail=tz_warning)
 
     service = ErrorLogIngestionService(
         inputs,
