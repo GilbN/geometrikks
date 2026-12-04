@@ -5,7 +5,7 @@
  * checklist body (phones, touch-friendly; from the right held sideways).
  * A phone drawer that holds several filters uses FilterListRow instead.
  */
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Combobox as ComboboxPrimitive } from "@base-ui/react"
 import { Check, ChevronsUpDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -167,27 +167,33 @@ export function FilterComboboxBody<T extends string | number>({
             )
           })
         )}
-        {status && (
-          <PickerStatusLine
-            text={pickerStatusText(status, { empty: ordered.length === 0, emptyText })}
-          />
-        )}
       </div>
+      {status && (
+        <PickerStatusLine
+          text={pickerStatusText(status, { empty: ordered.length === 0, emptyText })}
+        />
+      )}
       {atMax && <MaxSelectedNote maxSelected={maxSelected} />}
     </div>
   )
 }
 
-// Stays mounted with no text: a live region that appears already holding its text is often
-// not read out, while a change to a mounted one is.
+// A live region that appears already holding its text is often not read out, so the line
+// mounts empty and takes its text a moment later; later changes are read as they happen.
 function PickerStatusLine({ text }: { text: string }) {
+  const [live, setLive] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLive(true), 100)
+    return () => window.clearTimeout(timer)
+  }, [])
+  const shown = live ? text : ""
   return (
     <div
       role="status"
       aria-atomic="true"
-      className={cn("text-muted-foreground px-2.5 text-xs", text && "py-2")}
+      className={cn("text-muted-foreground px-2.5 text-xs", shown && "py-1.5")}
     >
-      {text}
+      {shown}
     </div>
   )
 }
