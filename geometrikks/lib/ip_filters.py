@@ -13,6 +13,7 @@ from advanced_alchemy.filters import (
     StatementTypeT,
 )
 from sqlalchemy import ColumnElement, Select, and_, bindparam, not_, or_
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -99,6 +100,13 @@ def ip_match_clause(column: InstrumentedAttribute[Any], values: Sequence[str]) -
     return terms[0] if len(terms) == 1 else or_(*terms)
 
 
+def model_column(model: type[Any], name: str) -> InstrumentedAttribute[Any]:
+    """The mapped column ``name`` on ``model``; a ValueError for anything that is not a column."""
+    if name not in sa_inspect(model).columns:
+        raise ValueError(f"{model.__name__} has no mapped column {name!r}")
+    return cast("InstrumentedAttribute[Any]", getattr(model, name))
+
+
 def exclude_match(column: InstrumentedAttribute[Any], clause: ColumnElement[bool]) -> ColumnElement[bool]:
     """``NOT (clause)``, or on a nullable column ``column IS NULL OR NOT (clause)``.
 
@@ -124,7 +132,7 @@ class IpMatchFilter(StatementFilter):
     def append_to_statement(self, statement: StatementTypeT, model: type[ModelT]) -> StatementTypeT:
         if not isinstance(statement, Select):
             return statement
-        column = cast("InstrumentedAttribute[Any]", getattr(model, self.column))
+        column = model_column(model, self.column)
         clause = ip_match_clause(column, self.values)
         return statement.where(exclude_match(column, clause) if self.exclude else clause)  # type: ignore[return-value]
 
