@@ -528,27 +528,27 @@ def _close_lookups(lookups: GeoLookups) -> None:
 
 
 def _error_log_row(error_line: ErrorLine) -> dict[str, Any]:
-    fields = error_line.fields
+    error_fields = error_line.fields
     return {
         "timestamp": error_line.timestamp,
         "level": error_line.level,
         "message": error_line.message,
         "problem_key": error_line.problem_key,
         "rules_version": RULES_VERSION,
-        "client_ip": fields.client_ip,
+        "client_ip": error_fields.client_ip,
         "country_code": error_line.country_code,
         "country_name": error_line.country_name,
         "city": error_line.city,
         "autonomous_system_number": error_line.autonomous_system_number,
         "autonomous_system_organization": error_line.autonomous_system_organization,
-        "method": fields.method,
-        "url": fields.url,
-        "http_version": fields.http_version,
-        "host": fields.host,
-        "server_name": fields.server_name,
-        "upstream": fields.upstream,
-        "referrer": fields.referrer,
-        "context": fields.context,
+        "method": error_fields.method,
+        "url": error_fields.url,
+        "http_version": error_fields.http_version,
+        "host": error_fields.host,
+        "server_name": error_fields.server_name,
+        "upstream": error_fields.upstream,
+        "referrer": error_fields.referrer,
+        "context": error_fields.context,
         "connection": error_line.connection,
         "pid": error_line.pid,
         "tid": error_line.tid,
