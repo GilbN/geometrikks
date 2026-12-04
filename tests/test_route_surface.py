@@ -92,7 +92,7 @@ def test_server_filter_params_replace_hostname_params(monkeypatch):
     operations_with_server_in = [
         operation for operation, names in params_by_operation.items() if "serverIn" in names
     ]
-    assert len(operations_with_server_in) == 14, operations_with_server_in
+    assert len(operations_with_server_in) == 16, operations_with_server_in
 
 
 def test_instances_routes_present_in_full_mode(monkeypatch):

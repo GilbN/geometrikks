@@ -17,6 +17,7 @@ from sqlalchemy import (
     select,
 )
 from sqlalchemy.ext.asyncio import AsyncSession, async_scoped_session
+from sqlalchemy.orm import QueryableAttribute
 
 from geometrikks.lib.time import ensure_utc
 
@@ -63,28 +64,74 @@ async def count_by_bucket(
     and the grid's own day rule keeps counts and quiet days on the same
     starts. Every zone offset in use is a whole number of quarter hours.
     """
+    rows = await _bucket_rows(session, model, counts, filters, granularity=granularity, group_column=None)
+    sums_by_bucket: dict[datetime, dict[str, int]] = {}
+    for row in rows:
+        _add_bucket_row(sums_by_bucket, row, counts, granularity, ZoneInfo(tz))
+    return sums_by_bucket
+
+
+async def count_by_group_and_bucket(
+    session: AsyncSession | async_scoped_session[AsyncSession],
+    model: Any,
+    group_column: ColumnElement[Any] | QueryableAttribute[Any],
+    counts: Mapping[str, ColumnElement[int]],
+    filters: Sequence[FilterTypes],
+    *,
+    granularity: TimelineGranularity,
+    tz: str,
+) -> dict[Any, dict[datetime, dict[str, int]]]:
+    """``count_by_bucket`` split by ``group_column``, in one query, on the same buckets."""
+    rows = await _bucket_rows(session, model, counts, filters, granularity=granularity, group_column=group_column)
+    zone = ZoneInfo(tz)
+    sums_by_group: dict[Any, dict[datetime, dict[str, int]]] = {}
+    for row in rows:
+        _add_bucket_row(sums_by_group.setdefault(row.group_value, {}), row, counts, granularity, zone)
+    return sums_by_group
+
+
+async def _bucket_rows(
+    session: AsyncSession | async_scoped_session[AsyncSession],
+    model: Any,
+    counts: Mapping[str, ColumnElement[int]],
+    filters: Sequence[FilterTypes],
+    *,
+    granularity: TimelineGranularity,
+    group_column: ColumnElement[Any] | QueryableAttribute[Any] | None,
+) -> Any:
+    groups = [] if group_column is None else [group_column]
     quarter = func.time_bucket(literal_column("INTERVAL '15 minutes'"), model.timestamp)
     quarters: Select[Any] = select(
-        quarter.label("quarter"), *(count.label(key) for key, count in counts.items())
-    ).group_by(quarter)
+        *(group.label("group_value") for group in groups),
+        quarter.label("quarter"),
+        *(count.label(key) for key, count in counts.items()),
+    ).group_by(*groups, quarter)
     for statement_filter in filters:
         quarters = statement_filter.append_to_statement(quarters, model)
     statement: Select[Any] = quarters
     if granularity == "hourly":
         rows = quarters.subquery("quarters")
+        hour_groups = [rows.c.group_value] if groups else []
         statement = select(
+            *hour_groups,
             func.time_bucket(literal_column("INTERVAL '1 hour'"), rows.c.quarter).label("quarter"),
             *(cast(func.sum(rows.c[key]), BigInteger).label(key) for key in counts),
-        ).group_by(literal_column("1"))
-    zone = ZoneInfo(tz)
-    sums_by_bucket: dict[datetime, dict[str, int]] = {}
-    for row in await session.execute(statement):
-        at = ensure_utc(row.quarter)
-        bucket = at if granularity == "hourly" else local_day_start(at, zone)
-        sums = sums_by_bucket.setdefault(bucket, dict.fromkeys(counts, 0))
-        for key in counts:
-            sums[key] += int(getattr(row, key))
-    return sums_by_bucket
+        ).group_by(*(literal_column(str(position)) for position in range(1, len(hour_groups) + 2)))
+    return await session.execute(statement)
+
+
+def _add_bucket_row(
+    sums_by_bucket: dict[datetime, dict[str, int]],
+    row: Any,
+    counts: Mapping[str, ColumnElement[int]],
+    granularity: TimelineGranularity,
+    zone: ZoneInfo,
+) -> None:
+    at = ensure_utc(row.quarter)
+    bucket = at if granularity == "hourly" else local_day_start(at, zone)
+    sums = sums_by_bucket.setdefault(bucket, dict.fromkeys(counts, 0))
+    for key in counts:
+        sums[key] += int(getattr(row, key))
 
 
 def _day_starts(start: datetime, end: datetime, zone: ZoneInfo) -> Iterator[datetime]:

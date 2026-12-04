@@ -877,6 +877,45 @@ export const AccessMatchRowSchema = {
   type: "object",
 } as const;
 
+export const AccessStatusMatchSchema = {
+  description:
+    "Probable access log requests behind a problem's lines, for one status.",
+  properties: {
+    count: {
+      description: "Matched access log requests with this status.",
+      type: "integer",
+    },
+    hosts: {
+      description: "Their hosts. Null when any of them has no stored host.",
+      oneOf: [
+        {
+          items: {
+            type: "string",
+          },
+          type: "array",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    servers: {
+      description: "The GeoMetrikks server names of those requests.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    status: {
+      description: "The status the clients got.",
+      type: "integer",
+    },
+  },
+  required: ["count", "hosts", "servers", "status"],
+  title: "AccessStatusMatch",
+  type: "object",
+} as const;
+
 export const AdvisorySchema = {
   description: "A problem that needs an operator's attention.",
   properties: {
@@ -7462,6 +7501,390 @@ export const PeriodSummarySchema = {
     "uniqueIps",
   ],
   title: "PeriodSummary",
+  type: "object",
+} as const;
+
+export const ProblemClientSchema = {
+  description:
+    "A client address among a problem's lines, with its place from GeoIP.",
+  properties: {
+    city: {
+      description: "The city on its latest line in scope.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    countryCode: {
+      description: "The two-letter country code on its latest line in scope.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    countryName: {
+      description: "The country name on its latest line in scope.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    ip: {
+      description: "The client address.",
+      type: "string",
+    },
+    lines: {
+      description: "The problem's lines in scope from this address.",
+      type: "integer",
+    },
+  },
+  required: ["city", "countryCode", "countryName", "ip", "lines"],
+  title: "ProblemClient",
+  type: "object",
+} as const;
+
+export const ProblemDetailSchema = {
+  description: "One problem under the list's scope, for its dock.",
+  properties: {
+    accessMatches: {
+      description:
+        "Probable access log requests behind up to 50 of the latest lines in scope, by status, most requests first.",
+      items: {
+        $ref: "#/components/schemas/AccessStatusMatch",
+      },
+      type: "array",
+    },
+    buckets: {
+      description:
+        "The bucket starts `counts` follows, oldest first, as ISO 8601 in UTC.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    clients: {
+      description: "Distinct client addresses among those lines.",
+      type: "integer",
+    },
+    counts: {
+      description: "The problem's lines per bucket, one for each of `buckets`.",
+      items: {
+        type: "integer",
+      },
+      type: "array",
+    },
+    firstSeen: {
+      description:
+        "When the problem was first seen, in UTC. Retention never removes it.",
+      format: "date-time",
+      type: "string",
+    },
+    firstSeenInScope: {
+      description:
+        "Its earliest line in scope, in UTC. Null without lines in scope.",
+      oneOf: [
+        {
+          format: "date-time",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    granularity: {
+      description:
+        "`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.",
+      enum: ["hourly", "daily"],
+      type: "string",
+    },
+    hosts: {
+      description: "Up to 10 hosts with the most lines, most first.",
+      items: {
+        $ref: "#/components/schemas/ProblemTop",
+      },
+      type: "array",
+    },
+    isNew: {
+      description: "First seen in the last 24 hours.",
+      type: "boolean",
+    },
+    key: {
+      description: "The problem's key.",
+      type: "string",
+    },
+    lastSeenInScope: {
+      description:
+        "Its latest line in scope, in UTC. Null without lines in scope.",
+      oneOf: [
+        {
+          format: "date-time",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    latestRawLine: {
+      description:
+        "The latest line in scope as read. Null without lines in scope.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    level: {
+      description: "The problem's nginx level.",
+      type: "string",
+    },
+    lines: {
+      description: "The problem's lines in scope.",
+      type: "integer",
+    },
+    logFormat: {
+      description: "The error log format its lines were read with.",
+      type: "string",
+    },
+    servers: {
+      description:
+        "Up to 10 GeoMetrikks server names with the most lines, most first.",
+      items: {
+        $ref: "#/components/schemas/ProblemTop",
+      },
+      type: "array",
+    },
+    signature: {
+      description: "The masked message every line of the problem shares.",
+      type: "string",
+    },
+    topClients: {
+      description: "Up to 10 client addresses with the most lines, most first.",
+      items: {
+        $ref: "#/components/schemas/ProblemClient",
+      },
+      type: "array",
+    },
+    topPaths: {
+      description: "Up to 10 request paths with the most lines, most first.",
+      items: {
+        $ref: "#/components/schemas/ProblemTop",
+      },
+      type: "array",
+    },
+    upstreams: {
+      description: "Up to 10 upstream origins with the most lines, most first.",
+      items: {
+        $ref: "#/components/schemas/ProblemTop",
+      },
+      type: "array",
+    },
+  },
+  required: [
+    "accessMatches",
+    "buckets",
+    "clients",
+    "counts",
+    "firstSeen",
+    "firstSeenInScope",
+    "granularity",
+    "hosts",
+    "isNew",
+    "key",
+    "lastSeenInScope",
+    "latestRawLine",
+    "level",
+    "lines",
+    "logFormat",
+    "servers",
+    "signature",
+    "topClients",
+    "topPaths",
+    "upstreams",
+  ],
+  title: "ProblemDetail",
+  type: "object",
+} as const;
+
+export const ProblemListSchema = {
+  description: "One page of the problems that have lines in scope.",
+  properties: {
+    buckets: {
+      description:
+        "The bucket starts each problem's `counts` follow, oldest first, as ISO 8601 in UTC.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    granularity: {
+      description:
+        "`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.",
+      enum: ["hourly", "daily"],
+      type: "string",
+    },
+    items: {
+      description: "The problems on this page.",
+      items: {
+        $ref: "#/components/schemas/ProblemSummary",
+      },
+      type: "array",
+    },
+    limit: {
+      description: "The page size.",
+      type: "integer",
+    },
+    offset: {
+      description: "How many problems come before this page.",
+      type: "integer",
+    },
+    totalLines: {
+      description: "Lines in scope, across every problem.",
+      type: "integer",
+    },
+    totalProblems: {
+      description: "Problems with lines in scope, on every page.",
+      type: "integer",
+    },
+  },
+  required: [
+    "buckets",
+    "granularity",
+    "items",
+    "limit",
+    "offset",
+    "totalLines",
+    "totalProblems",
+  ],
+  title: "ProblemList",
+  type: "object",
+} as const;
+
+export const ProblemSummarySchema = {
+  description:
+    "One problem with lines in scope, as the Problems table shows it.",
+  properties: {
+    clients: {
+      description: "Distinct client addresses among those lines.",
+      type: "integer",
+    },
+    counts: {
+      description:
+        "The problem's lines per bucket, one count for each entry in `buckets`.",
+      items: {
+        type: "integer",
+      },
+      type: "array",
+    },
+    firstSeen: {
+      description:
+        "When the problem was first seen, in UTC. It can be before the range, and retention never removes it.",
+      format: "date-time",
+      type: "string",
+    },
+    hostCount: {
+      description: "Distinct hosts among the lines.",
+      type: "integer",
+    },
+    isNew: {
+      description: "First seen in the last 24 hours.",
+      type: "boolean",
+    },
+    key: {
+      description: "The problem's key.",
+      type: "string",
+    },
+    lastSeen: {
+      description: "The problem's latest line in scope, in UTC.",
+      format: "date-time",
+      type: "string",
+    },
+    level: {
+      description: "The problem's nginx level.",
+      type: "string",
+    },
+    lines: {
+      description: "The problem's lines in scope.",
+      type: "integer",
+    },
+    logFormat: {
+      description: "The error log format its lines were read with.",
+      type: "string",
+    },
+    signature: {
+      description: "The masked message every line of the problem shares.",
+      type: "string",
+    },
+    topHosts: {
+      description: "Up to 3 hosts with the most lines, most first.",
+      items: {
+        $ref: "#/components/schemas/ProblemTop",
+      },
+      type: "array",
+    },
+    topUpstreams: {
+      description: "Up to 3 upstream origins with the most lines, most first.",
+      items: {
+        $ref: "#/components/schemas/ProblemTop",
+      },
+      type: "array",
+    },
+    upstreamCount: {
+      description: "Distinct upstream origins among the lines.",
+      type: "integer",
+    },
+  },
+  required: [
+    "clients",
+    "counts",
+    "firstSeen",
+    "hostCount",
+    "isNew",
+    "key",
+    "lastSeen",
+    "level",
+    "lines",
+    "logFormat",
+    "signature",
+    "topHosts",
+    "topUpstreams",
+    "upstreamCount",
+  ],
+  title: "ProblemSummary",
+  type: "object",
+} as const;
+
+export const ProblemTopSchema = {
+  description:
+    "One value among a problem's lines, with how many lines carry it.",
+  properties: {
+    lines: {
+      description: "The problem's lines in scope with this value.",
+      type: "integer",
+    },
+    value: {
+      description: "The value, such as a host or an upstream origin.",
+      type: "string",
+    },
+  },
+  required: ["lines", "value"],
+  title: "ProblemTop",
   type: "object",
 } as const;
 

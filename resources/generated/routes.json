@@ -629,6 +629,34 @@
       },
       "uri": "/api/v1/geo-locations/{location_id}/top-ips"
     },
+    "get_problem": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "parameterTypes": {
+        "key": "string"
+      },
+      "parameters": [
+        "key"
+      ],
+      "queryParameters": {
+        "clientIpIn": "string[] | undefined",
+        "clientIpNotIn": "string[] | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "fromTimestamp": "DateTime | undefined",
+        "hostIn": "string[] | undefined",
+        "levelIn": "string[] | undefined",
+        "problemKeyIn": "string[] | undefined",
+        "searchString": "string | undefined",
+        "serverIn": "string[] | undefined",
+        "toTimestamp": "DateTime | undefined",
+        "tz": "string | undefined",
+        "upstreamIn": "string[] | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/error-logs/problems/{key}"
+    },
     "get_release_check": {
       "method": "get",
       "methods": [
@@ -1076,6 +1104,31 @@
         "GET"
       ],
       "uri": "/api/v1/muted-ips"
+    },
+    "list_problems": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "clientIpIn": "string[] | undefined",
+        "clientIpNotIn": "string[] | undefined",
+        "currentPage": "number | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "fromTimestamp": "DateTime | undefined",
+        "hostIn": "string[] | undefined",
+        "levelIn": "string[] | undefined",
+        "orderBy": "\"lastSeen\" | \"lines\" | undefined",
+        "pageSize": "number | undefined",
+        "problemKeyIn": "string[] | undefined",
+        "searchString": "string | undefined",
+        "serverIn": "string[] | undefined",
+        "toTimestamp": "DateTime | undefined",
+        "tz": "string | undefined",
+        "upstreamIn": "string[] | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/error-logs/problems"
     },
     "list_report_history": {
       "method": "get",

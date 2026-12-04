@@ -168,6 +168,12 @@ import type {
   ApiV1ErrorLogsLogIdGetErrorLogData,
   ApiV1ErrorLogsLogIdGetErrorLogErrors,
   ApiV1ErrorLogsLogIdGetErrorLogResponses,
+  ApiV1ErrorLogsProblemsKeyGetProblemData,
+  ApiV1ErrorLogsProblemsKeyGetProblemErrors,
+  ApiV1ErrorLogsProblemsKeyGetProblemResponses,
+  ApiV1ErrorLogsProblemsListProblemsData,
+  ApiV1ErrorLogsProblemsListProblemsErrors,
+  ApiV1ErrorLogsProblemsListProblemsResponses,
   ApiV1ErrorLogsStatusGetErrorLogStatusData,
   ApiV1ErrorLogsStatusGetErrorLogStatusResponses,
   ApiV1ErrorLogsTimelineGetErrorLogTimelineData,
@@ -2021,6 +2027,68 @@ export const apiV1ErrorLogsFacetsGetErrorLogFacets = <
       { scheme: "bearer", type: "http" },
     ],
     url: "/api/v1/error-logs/facets",
+    ...options,
+  });
+
+/**
+ * List error log problems
+ *
+ * Returns the problems that have lines in scope, one page, with their line and client counts, top hosts and upstreams, and lines per hour or day for a sparkline. Takes the same filters as the list. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. `orderBy=lastSeen` puts problems first seen in the last 24 hours first, then the latest line. `orderBy=lines` puts the most lines first. Ties go by key, so pages never repeat or skip a problem.
+ */
+export const apiV1ErrorLogsProblemsListProblems = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<ApiV1ErrorLogsProblemsListProblemsData, ThrowOnError>,
+): RequestResult<
+  ApiV1ErrorLogsProblemsListProblemsResponses,
+  ApiV1ErrorLogsProblemsListProblemsErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1ErrorLogsProblemsListProblemsResponses,
+    ApiV1ErrorLogsProblemsListProblemsErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/problems",
+    ...options,
+  });
+
+/**
+ * Get one error log problem
+ *
+ * Returns one problem under the same scope as the problem list: its counts, lines per hour or day, top paths, clients, hosts, upstreams and servers (10 each), and its latest line in scope. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. A problem with no lines in scope still answers, with zero counts and empty lists.
+ */
+export const apiV1ErrorLogsProblemsKeyGetProblem = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<ApiV1ErrorLogsProblemsKeyGetProblemData, ThrowOnError>,
+): RequestResult<
+  ApiV1ErrorLogsProblemsKeyGetProblemResponses,
+  ApiV1ErrorLogsProblemsKeyGetProblemErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1ErrorLogsProblemsKeyGetProblemResponses,
+    ApiV1ErrorLogsProblemsKeyGetProblemErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/problems/{key}",
     ...options,
   });
 

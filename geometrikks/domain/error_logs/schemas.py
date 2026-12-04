@@ -186,3 +186,143 @@ class ErrorLogRecord(msgspec.Struct, kw_only=True, rename="camel"):
         msgspec.Meta(description="The probable access log request behind the line. Null when none matches."),
     ]
 
+
+
+class ProblemTop(msgspec.Struct, kw_only=True, rename="camel"):
+    """One value among a problem's lines, with how many lines carry it."""
+
+    value: Annotated[str, msgspec.Meta(description="The value, such as a host or an upstream origin.")]
+    lines: Annotated[int, msgspec.Meta(description="The problem's lines in scope with this value.")]
+
+
+class ProblemSummary(msgspec.Struct, kw_only=True, rename="camel"):
+    """One problem with lines in scope, as the Problems table shows it."""
+
+    key: Annotated[str, msgspec.Meta(description="The problem's key.")]
+    level: Annotated[str, msgspec.Meta(description="The problem's nginx level.")]
+    log_format: Annotated[str, msgspec.Meta(description="The error log format its lines were read with.")]
+    signature: Annotated[str, msgspec.Meta(description="The masked message every line of the problem shares.")]
+    lines: Annotated[int, msgspec.Meta(description="The problem's lines in scope.")]
+    clients: Annotated[int, msgspec.Meta(description="Distinct client addresses among those lines.")]
+    top_hosts: Annotated[
+        list[ProblemTop], msgspec.Meta(description="Up to 3 hosts with the most lines, most first.")
+    ]
+    host_count: Annotated[int, msgspec.Meta(description="Distinct hosts among the lines.")]
+    top_upstreams: Annotated[
+        list[ProblemTop], msgspec.Meta(description="Up to 3 upstream origins with the most lines, most first.")
+    ]
+    upstream_count: Annotated[int, msgspec.Meta(description="Distinct upstream origins among the lines.")]
+    first_seen: Annotated[
+        datetime,
+        msgspec.Meta(
+            description=(
+                "When the problem was first seen, in UTC. It can be before the range, and retention never "
+                "removes it."
+            )
+        ),
+    ]
+    last_seen: Annotated[datetime, msgspec.Meta(description="The problem's latest line in scope, in UTC.")]
+    is_new: Annotated[bool, msgspec.Meta(description="First seen in the last 24 hours.")]
+    counts: Annotated[
+        list[int], msgspec.Meta(description="The problem's lines per bucket, one count for each entry in `buckets`.")
+    ]
+
+
+class ProblemList(msgspec.Struct, kw_only=True, rename="camel"):
+    """One page of the problems that have lines in scope."""
+
+    granularity: Annotated[
+        TimelineGranularity,
+        msgspec.Meta(description="`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone."),
+    ]
+    buckets: Annotated[
+        list[str],
+        msgspec.Meta(
+            description="The bucket starts each problem's `counts` follow, oldest first, as ISO 8601 in UTC."
+        ),
+    ]
+    items: Annotated[list[ProblemSummary], msgspec.Meta(description="The problems on this page.")]
+    total_problems: Annotated[int, msgspec.Meta(description="Problems with lines in scope, on every page.")]
+    total_lines: Annotated[int, msgspec.Meta(description="Lines in scope, across every problem.")]
+    limit: Annotated[int, msgspec.Meta(description="The page size.")]
+    offset: Annotated[int, msgspec.Meta(description="How many problems come before this page.")]
+
+
+class ProblemClient(msgspec.Struct, kw_only=True, rename="camel"):
+    """A client address among a problem's lines, with its place from GeoIP."""
+
+    ip: Annotated[str, msgspec.Meta(description="The client address.")]
+    lines: Annotated[int, msgspec.Meta(description="The problem's lines in scope from this address.")]
+    country_code: Annotated[
+        str | None, msgspec.Meta(description="The two-letter country code on its latest line in scope.")
+    ]
+    country_name: Annotated[str | None, msgspec.Meta(description="The country name on its latest line in scope.")]
+    city: Annotated[str | None, msgspec.Meta(description="The city on its latest line in scope.")]
+
+
+class AccessStatusMatch(msgspec.Struct, kw_only=True, rename="camel"):
+    """Probable access log requests behind a problem's lines, for one status."""
+
+    status: Annotated[int, msgspec.Meta(description="The status the clients got.")]
+    count: Annotated[int, msgspec.Meta(description="Matched access log requests with this status.")]
+    servers: Annotated[list[str], msgspec.Meta(description="The GeoMetrikks server names of those requests.")]
+    hosts: Annotated[
+        list[str] | None,
+        msgspec.Meta(description="Their hosts. Null when any of them has no stored host."),
+    ]
+
+
+class ProblemDetail(msgspec.Struct, kw_only=True, rename="camel"):
+    """One problem under the list's scope, for its dock."""
+
+    key: Annotated[str, msgspec.Meta(description="The problem's key.")]
+    level: Annotated[str, msgspec.Meta(description="The problem's nginx level.")]
+    log_format: Annotated[str, msgspec.Meta(description="The error log format its lines were read with.")]
+    signature: Annotated[str, msgspec.Meta(description="The masked message every line of the problem shares.")]
+    is_new: Annotated[bool, msgspec.Meta(description="First seen in the last 24 hours.")]
+    first_seen: Annotated[
+        datetime,
+        msgspec.Meta(description="When the problem was first seen, in UTC. Retention never removes it."),
+    ]
+    first_seen_in_scope: Annotated[
+        datetime | None, msgspec.Meta(description="Its earliest line in scope, in UTC. Null without lines in scope.")
+    ]
+    last_seen_in_scope: Annotated[
+        datetime | None, msgspec.Meta(description="Its latest line in scope, in UTC. Null without lines in scope.")
+    ]
+    lines: Annotated[int, msgspec.Meta(description="The problem's lines in scope.")]
+    clients: Annotated[int, msgspec.Meta(description="Distinct client addresses among those lines.")]
+    granularity: Annotated[
+        TimelineGranularity,
+        msgspec.Meta(description="`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone."),
+    ]
+    buckets: Annotated[
+        list[str], msgspec.Meta(description="The bucket starts `counts` follows, oldest first, as ISO 8601 in UTC.")
+    ]
+    counts: Annotated[list[int], msgspec.Meta(description="The problem's lines per bucket, one for each of `buckets`.")]
+    top_paths: Annotated[
+        list[ProblemTop], msgspec.Meta(description="Up to 10 request paths with the most lines, most first.")
+    ]
+    top_clients: Annotated[
+        list[ProblemClient], msgspec.Meta(description="Up to 10 client addresses with the most lines, most first.")
+    ]
+    hosts: Annotated[list[ProblemTop], msgspec.Meta(description="Up to 10 hosts with the most lines, most first.")]
+    upstreams: Annotated[
+        list[ProblemTop], msgspec.Meta(description="Up to 10 upstream origins with the most lines, most first.")
+    ]
+    servers: Annotated[
+        list[ProblemTop],
+        msgspec.Meta(description="Up to 10 GeoMetrikks server names with the most lines, most first."),
+    ]
+    latest_raw_line: Annotated[
+        str | None, msgspec.Meta(description="The latest line in scope as read. Null without lines in scope.")
+    ]
+    access_matches: Annotated[
+        list[AccessStatusMatch],
+        msgspec.Meta(
+            description=(
+                "Probable access log requests behind up to 50 of the latest lines in scope, by status, most "
+                "requests first."
+            )
+        ),
+    ]

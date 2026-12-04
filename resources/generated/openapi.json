@@ -877,6 +877,48 @@
         "title": "AccessMatchRow",
         "type": "object"
       },
+      "AccessStatusMatch": {
+        "description": "Probable access log requests behind a problem's lines, for one status.",
+        "properties": {
+          "count": {
+            "description": "Matched access log requests with this status.",
+            "type": "integer"
+          },
+          "hosts": {
+            "description": "Their hosts. Null when any of them has no stored host.",
+            "oneOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "servers": {
+            "description": "The GeoMetrikks server names of those requests.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "The status the clients got.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "hosts",
+          "servers",
+          "status"
+        ],
+        "title": "AccessStatusMatch",
+        "type": "object"
+      },
       "Advisory": {
         "description": "A problem that needs an operator's attention.",
         "properties": {
@@ -7524,6 +7566,385 @@
           "uniqueIps"
         ],
         "title": "PeriodSummary",
+        "type": "object"
+      },
+      "ProblemClient": {
+        "description": "A client address among a problem's lines, with its place from GeoIP.",
+        "properties": {
+          "city": {
+            "description": "The city on its latest line in scope.",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "countryCode": {
+            "description": "The two-letter country code on its latest line in scope.",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "countryName": {
+            "description": "The country name on its latest line in scope.",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ip": {
+            "description": "The client address.",
+            "type": "string"
+          },
+          "lines": {
+            "description": "The problem's lines in scope from this address.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "city",
+          "countryCode",
+          "countryName",
+          "ip",
+          "lines"
+        ],
+        "title": "ProblemClient",
+        "type": "object"
+      },
+      "ProblemDetail": {
+        "description": "One problem under the list's scope, for its dock.",
+        "properties": {
+          "accessMatches": {
+            "description": "Probable access log requests behind up to 50 of the latest lines in scope, by status, most requests first.",
+            "items": {
+              "$ref": "#/components/schemas/AccessStatusMatch"
+            },
+            "type": "array"
+          },
+          "buckets": {
+            "description": "The bucket starts `counts` follows, oldest first, as ISO 8601 in UTC.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "clients": {
+            "description": "Distinct client addresses among those lines.",
+            "type": "integer"
+          },
+          "counts": {
+            "description": "The problem's lines per bucket, one for each of `buckets`.",
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "firstSeen": {
+            "description": "When the problem was first seen, in UTC. Retention never removes it.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "firstSeenInScope": {
+            "description": "Its earliest line in scope, in UTC. Null without lines in scope.",
+            "oneOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "granularity": {
+            "description": "`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.",
+            "enum": [
+              "hourly",
+              "daily"
+            ],
+            "type": "string"
+          },
+          "hosts": {
+            "description": "Up to 10 hosts with the most lines, most first.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemTop"
+            },
+            "type": "array"
+          },
+          "isNew": {
+            "description": "First seen in the last 24 hours.",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "The problem's key.",
+            "type": "string"
+          },
+          "lastSeenInScope": {
+            "description": "Its latest line in scope, in UTC. Null without lines in scope.",
+            "oneOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latestRawLine": {
+            "description": "The latest line in scope as read. Null without lines in scope.",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "level": {
+            "description": "The problem's nginx level.",
+            "type": "string"
+          },
+          "lines": {
+            "description": "The problem's lines in scope.",
+            "type": "integer"
+          },
+          "logFormat": {
+            "description": "The error log format its lines were read with.",
+            "type": "string"
+          },
+          "servers": {
+            "description": "Up to 10 GeoMetrikks server names with the most lines, most first.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemTop"
+            },
+            "type": "array"
+          },
+          "signature": {
+            "description": "The masked message every line of the problem shares.",
+            "type": "string"
+          },
+          "topClients": {
+            "description": "Up to 10 client addresses with the most lines, most first.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemClient"
+            },
+            "type": "array"
+          },
+          "topPaths": {
+            "description": "Up to 10 request paths with the most lines, most first.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemTop"
+            },
+            "type": "array"
+          },
+          "upstreams": {
+            "description": "Up to 10 upstream origins with the most lines, most first.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemTop"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "accessMatches",
+          "buckets",
+          "clients",
+          "counts",
+          "firstSeen",
+          "firstSeenInScope",
+          "granularity",
+          "hosts",
+          "isNew",
+          "key",
+          "lastSeenInScope",
+          "latestRawLine",
+          "level",
+          "lines",
+          "logFormat",
+          "servers",
+          "signature",
+          "topClients",
+          "topPaths",
+          "upstreams"
+        ],
+        "title": "ProblemDetail",
+        "type": "object"
+      },
+      "ProblemList": {
+        "description": "One page of the problems that have lines in scope.",
+        "properties": {
+          "buckets": {
+            "description": "The bucket starts each problem's `counts` follow, oldest first, as ISO 8601 in UTC.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "granularity": {
+            "description": "`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.",
+            "enum": [
+              "hourly",
+              "daily"
+            ],
+            "type": "string"
+          },
+          "items": {
+            "description": "The problems on this page.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemSummary"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "description": "The page size.",
+            "type": "integer"
+          },
+          "offset": {
+            "description": "How many problems come before this page.",
+            "type": "integer"
+          },
+          "totalLines": {
+            "description": "Lines in scope, across every problem.",
+            "type": "integer"
+          },
+          "totalProblems": {
+            "description": "Problems with lines in scope, on every page.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "buckets",
+          "granularity",
+          "items",
+          "limit",
+          "offset",
+          "totalLines",
+          "totalProblems"
+        ],
+        "title": "ProblemList",
+        "type": "object"
+      },
+      "ProblemSummary": {
+        "description": "One problem with lines in scope, as the Problems table shows it.",
+        "properties": {
+          "clients": {
+            "description": "Distinct client addresses among those lines.",
+            "type": "integer"
+          },
+          "counts": {
+            "description": "The problem's lines per bucket, one count for each entry in `buckets`.",
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "firstSeen": {
+            "description": "When the problem was first seen, in UTC. It can be before the range, and retention never removes it.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "hostCount": {
+            "description": "Distinct hosts among the lines.",
+            "type": "integer"
+          },
+          "isNew": {
+            "description": "First seen in the last 24 hours.",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "The problem's key.",
+            "type": "string"
+          },
+          "lastSeen": {
+            "description": "The problem's latest line in scope, in UTC.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "level": {
+            "description": "The problem's nginx level.",
+            "type": "string"
+          },
+          "lines": {
+            "description": "The problem's lines in scope.",
+            "type": "integer"
+          },
+          "logFormat": {
+            "description": "The error log format its lines were read with.",
+            "type": "string"
+          },
+          "signature": {
+            "description": "The masked message every line of the problem shares.",
+            "type": "string"
+          },
+          "topHosts": {
+            "description": "Up to 3 hosts with the most lines, most first.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemTop"
+            },
+            "type": "array"
+          },
+          "topUpstreams": {
+            "description": "Up to 3 upstream origins with the most lines, most first.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemTop"
+            },
+            "type": "array"
+          },
+          "upstreamCount": {
+            "description": "Distinct upstream origins among the lines.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clients",
+          "counts",
+          "firstSeen",
+          "hostCount",
+          "isNew",
+          "key",
+          "lastSeen",
+          "level",
+          "lines",
+          "logFormat",
+          "signature",
+          "topHosts",
+          "topUpstreams",
+          "upstreamCount"
+        ],
+        "title": "ProblemSummary",
+        "type": "object"
+      },
+      "ProblemTop": {
+        "description": "One value among a problem's lines, with how many lines carry it.",
+        "properties": {
+          "lines": {
+            "description": "The problem's lines in scope with this value.",
+            "type": "integer"
+          },
+          "value": {
+            "description": "The value, such as a host or an upstream origin.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lines",
+          "value"
+        ],
+        "title": "ProblemTop",
         "type": "object"
       },
       "RateLimitDTO": {
@@ -19057,6 +19478,835 @@
           }
         },
         "summary": "List the filter values in the error logs",
+        "tags": [
+          "Error Logs"
+        ]
+      }
+    },
+    "/api/v1/error-logs/problems": {
+      "get": {
+        "deprecated": false,
+        "description": "Returns the problems that have lines in scope, one page, with their line and client counts, top hosts and upstreams, and lines per hour or day for a sparkline. Takes the same filters as the list. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. `orderBy=lastSeen` puts problems first seen in the last 24 hours first, then the latest line. `orderBy=lines` puts the most lines first. Ties go by key, so pages never repeat or skip a problem.",
+        "operationId": "ApiV1ErrorLogsProblemsListProblems",
+        "parameters": [
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines logged at or after this time, as ISO 8601 with a timezone.",
+            "examples": {
+              "from_timestamp-example-1": {
+                "value": "2026-11-01T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "fromTimestamp",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines logged at or after this time, as ISO 8601 with a timezone.",
+              "examples": [
+                "2026-11-01T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines logged at or before this time, as ISO 8601 with a timezone.",
+            "examples": {
+              "to_timestamp-example-1": {
+                "value": "2026-11-02T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "toTimestamp",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines logged at or before this time, as ISO 8601 with a timezone.",
+              "examples": [
+                "2026-11-02T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
+            "in": "query",
+            "name": "excludeMutedIps",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
+              "type": "boolean"
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "problemKeyIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these nginx levels, such as `error` or `crit`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "levelIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these nginx levels, such as `error` or `crit`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines whose `host:` is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.",
+            "in": "query",
+            "name": "hostIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines whose `host:` is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "serverIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client are left out.",
+            "in": "query",
+            "name": "clientIpIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client stay in.",
+            "in": "query",
+            "name": "clientIpNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines whose upstream origin is one of these, such as `http://127.0.0.1:8051`. Repeat the parameter to pass more than one. Lines without an upstream are left out.",
+            "in": "query",
+            "name": "upstreamIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines whose upstream origin is one of these, such as `http://127.0.0.1:8051`. Repeat the parameter to pass more than one. Lines without an upstream are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+            "in": "query",
+            "name": "searchString",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "The page to return, counted from 1. Defaults to 1.",
+            "in": "query",
+            "name": "currentPage",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "The page to return, counted from 1. Defaults to 1.",
+              "minimum": 1.0,
+              "type": "integer"
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Rows per page, from 1 to 100. Defaults to 50.",
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Rows per page, from 1 to 100. Defaults to 50.",
+              "maximum": 100.0,
+              "minimum": 1.0,
+              "type": "integer"
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.",
+            "examples": {
+              "tz-example-1": {
+                "value": "Europe/Oslo"
+              }
+            },
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "description": "An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.",
+              "examples": [
+                "Europe/Oslo"
+              ],
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "`lastSeen` for new problems first, then the latest line, or `lines` for the most lines first. Defaults to `lastSeen`.",
+            "in": "query",
+            "name": "orderBy",
+            "required": false,
+            "schema": {
+              "default": "lastSeen",
+              "description": "`lastSeen` for new problems first, then the latest line, or `lines` for the most lines first. Defaults to `lastSeen`.",
+              "enum": [
+                "lastSeen",
+                "lines"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemList"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {
+              "Cache-Control": {
+                "deprecated": false,
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Validation Exception",
+                  "examples": [
+                    {
+                      "code": "validation_failed",
+                      "detail": "Bad Request",
+                      "extra": {},
+                      "status_code": 400
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "description": "A stable machine-readable error code.",
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "extra": {
+                      "additionalProperties": {},
+                      "type": [
+                        "null",
+                        "object",
+                        "array"
+                      ]
+                    },
+                    "status_code": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "detail",
+                    "status_code",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad request syntax or unsupported method"
+          }
+        },
+        "summary": "List error log problems",
+        "tags": [
+          "Error Logs"
+        ]
+      }
+    },
+    "/api/v1/error-logs/problems/{key}": {
+      "get": {
+        "deprecated": false,
+        "description": "Returns one problem under the same scope as the problem list: its counts, lines per hour or day, top paths, clients, hosts, upstreams and servers (10 each), and its latest line in scope. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. A problem with no lines in scope still answers, with zero counts and empty lists.",
+        "operationId": "ApiV1ErrorLogsProblemsKeyGetProblem",
+        "parameters": [
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines logged at or after this time, as ISO 8601 with a timezone.",
+            "examples": {
+              "from_timestamp-example-1": {
+                "value": "2026-11-01T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "fromTimestamp",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines logged at or after this time, as ISO 8601 with a timezone.",
+              "examples": [
+                "2026-11-01T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines logged at or before this time, as ISO 8601 with a timezone.",
+            "examples": {
+              "to_timestamp-example-1": {
+                "value": "2026-11-02T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "toTimestamp",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines logged at or before this time, as ISO 8601 with a timezone.",
+              "examples": [
+                "2026-11-02T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
+            "in": "query",
+            "name": "excludeMutedIps",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
+              "type": "boolean"
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "problemKeyIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these nginx levels, such as `error` or `crit`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "levelIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these nginx levels, such as `error` or `crit`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines whose `host:` is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.",
+            "in": "query",
+            "name": "hostIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines whose `host:` is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "serverIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client are left out.",
+            "in": "query",
+            "name": "clientIpIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client stay in.",
+            "in": "query",
+            "name": "clientIpNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines whose upstream origin is one of these, such as `http://127.0.0.1:8051`. Repeat the parameter to pass more than one. Lines without an upstream are left out.",
+            "in": "query",
+            "name": "upstreamIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines whose upstream origin is one of these, such as `http://127.0.0.1:8051`. Repeat the parameter to pass more than one. Lines without an upstream are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+            "in": "query",
+            "name": "searchString",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "deprecated": false,
+            "description": "The problem's `key`.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "The problem's `key`.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.",
+            "examples": {
+              "tz-example-1": {
+                "value": "Europe/Oslo"
+              }
+            },
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "description": "An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.",
+              "examples": [
+                "Europe/Oslo"
+              ],
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {
+              "Cache-Control": {
+                "deprecated": false,
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Validation Exception",
+                  "examples": [
+                    {
+                      "code": "validation_failed",
+                      "detail": "Bad Request",
+                      "extra": {},
+                      "status_code": 400
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "description": "A stable machine-readable error code.",
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "extra": {
+                      "additionalProperties": {},
+                      "type": [
+                        "null",
+                        "object",
+                        "array"
+                      ]
+                    },
+                    "status_code": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "detail",
+                    "status_code",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad request syntax or unsupported method"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No problem has this key."
+          }
+        },
+        "summary": "Get one error log problem",
         "tags": [
           "Error Logs"
         ]

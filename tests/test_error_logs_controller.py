@@ -20,6 +20,8 @@ ERROR_LOG_OPERATIONS = {
     "/api/v1/error-logs/facets",
     "/api/v1/error-logs/status",
     "/api/v1/error-logs/{log_id}",
+    "/api/v1/error-logs/problems",
+    "/api/v1/error-logs/problems/{key}",
 }
 
 
@@ -62,6 +64,25 @@ def test_facets_take_only_the_range(openapi_document: dict[str, Any]) -> None:
     assert set(_parameters(openapi_document, "/api/v1/error-logs/facets")) == {
         "fromTimestamp", "toTimestamp", "window",
     }
+
+
+def test_problems_take_the_scope_tz_order_and_100_rows(openapi_document: dict[str, Any]) -> None:
+    parameters = _parameters(openapi_document, "/api/v1/error-logs/problems")
+    expected = {
+        "fromTimestamp", "toTimestamp", "window", "problemKeyIn", "levelIn", "hostIn", "serverIn",
+        "clientIpIn", "clientIpNotIn", "upstreamIn", "searchString", "excludeMutedIps",
+        "tz", "orderBy", "currentPage", "pageSize",
+    }
+    assert set(parameters) == expected
+    assert parameters["pageSize"]["schema"]["maximum"] == 100
+    assert parameters["orderBy"]["schema"]["enum"] == ["lastSeen", "lines"]
+
+
+def test_problem_detail_takes_the_scope_and_tz(openapi_document: dict[str, Any]) -> None:
+    parameters = _parameters(openapi_document, "/api/v1/error-logs/problems/{key}")
+    assert {"key", "fromTimestamp", "window", "excludeMutedIps", "tz"} <= set(parameters)
+    assert not {"orderBy", "pageSize", "currentPage"} & set(parameters)
+    assert "404" in openapi_document["paths"]["/api/v1/error-logs/problems/{key}"]["get"]["responses"]
 
 
 def test_status_takes_no_parameters(openapi_document: dict[str, Any]) -> None:

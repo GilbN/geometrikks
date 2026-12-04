@@ -165,6 +165,12 @@ import type {
   ApiV1ErrorLogsLogIdGetErrorLogData,
   ApiV1ErrorLogsLogIdGetErrorLogErrors,
   ApiV1ErrorLogsLogIdGetErrorLogResponses,
+  ApiV1ErrorLogsProblemsKeyGetProblemData,
+  ApiV1ErrorLogsProblemsKeyGetProblemErrors,
+  ApiV1ErrorLogsProblemsKeyGetProblemResponses,
+  ApiV1ErrorLogsProblemsListProblemsData,
+  ApiV1ErrorLogsProblemsListProblemsErrors,
+  ApiV1ErrorLogsProblemsListProblemsResponses,
   ApiV1ErrorLogsStatusGetErrorLogStatusData,
   ApiV1ErrorLogsStatusGetErrorLogStatusResponses,
   ApiV1ErrorLogsTimelineGetErrorLogTimelineData,
@@ -340,6 +346,7 @@ export type OperationName =
   | "get_ip_profile"
   | "get_live_summary"
   | "get_location_top_ips"
+  | "get_problem"
   | "get_release_check"
   | "get_scheduler_jobs"
   | "get_stats"
@@ -372,6 +379,7 @@ export type OperationName =
   | "list_geo_locations"
   | "list_instances"
   | "list_muted_ips"
+  | "list_problems"
   | "list_report_history"
   | "list_reported_ips"
   | "list_reports"
@@ -445,6 +453,7 @@ export interface OperationDataTypes {
   "get_ip_profile": ApiV1AnalyticsIpProfileGetIpProfileData
   "get_live_summary": ApiV1AnalyticsLiveSummaryGetLiveSummaryData
   "get_location_top_ips": ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsData
+  "get_problem": ApiV1ErrorLogsProblemsKeyGetProblemData
   "get_release_check": ApiV1SystemReleaseCheckGetReleaseCheckData
   "get_scheduler_jobs": ApiV1SystemSchedulerJobsGetSchedulerJobsData
   "get_stats": ApiV1CrowdsecStatsGetStatsData
@@ -477,6 +486,7 @@ export interface OperationDataTypes {
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsData
   "list_instances": ApiV1InstancesListInstancesData
   "list_muted_ips": ApiV1MutedIpsListMutedIpsData
+  "list_problems": ApiV1ErrorLogsProblemsListProblemsData
   "list_report_history": ApiV1AbuseipdbReportsHistoryListReportHistoryData
   "list_reported_ips": ApiV1AbuseipdbReportedIpsListReportedIpsData
   "list_reports": ApiV1AbuseipdbReportsListReportsData
@@ -551,6 +561,7 @@ export interface OperationResponseTypes {
   "get_ip_profile": ApiV1AnalyticsIpProfileGetIpProfileResponses
   "get_live_summary": ApiV1AnalyticsLiveSummaryGetLiveSummaryResponses
   "get_location_top_ips": ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponses
+  "get_problem": ApiV1ErrorLogsProblemsKeyGetProblemResponses
   "get_release_check": ApiV1SystemReleaseCheckGetReleaseCheckResponses
   "get_scheduler_jobs": ApiV1SystemSchedulerJobsGetSchedulerJobsResponses
   "get_stats": ApiV1CrowdsecStatsGetStatsResponses
@@ -583,6 +594,7 @@ export interface OperationResponseTypes {
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsResponses
   "list_instances": ApiV1InstancesListInstancesResponses
   "list_muted_ips": ApiV1MutedIpsListMutedIpsResponses
+  "list_problems": ApiV1ErrorLogsProblemsListProblemsResponses
   "list_report_history": ApiV1AbuseipdbReportsHistoryListReportHistoryResponses
   "list_reported_ips": ApiV1AbuseipdbReportedIpsListReportedIpsResponses
   "list_reports": ApiV1AbuseipdbReportsListReportsResponses
@@ -657,6 +669,7 @@ export interface OperationErrorTypes {
   "get_ip_profile": ApiV1AnalyticsIpProfileGetIpProfileErrors
   "get_live_summary": ApiV1AnalyticsLiveSummaryGetLiveSummaryErrors
   "get_location_top_ips": ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsErrors
+  "get_problem": ApiV1ErrorLogsProblemsKeyGetProblemErrors
   "get_release_check": never
   "get_scheduler_jobs": never
   "get_stats": never
@@ -689,6 +702,7 @@ export interface OperationErrorTypes {
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsErrors
   "list_instances": ApiV1InstancesListInstancesErrors
   "list_muted_ips": never
+  "list_problems": ApiV1ErrorLogsProblemsListProblemsErrors
   "list_report_history": ApiV1AbuseipdbReportsHistoryListReportHistoryErrors
   "list_reported_ips": never
   "list_reports": ApiV1AbuseipdbReportsListReportsErrors

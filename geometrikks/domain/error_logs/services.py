@@ -2,18 +2,22 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from ipaddress import IPv4Network, IPv6Network
-from typing import Any
+from typing import Any, Literal
 
-from advanced_alchemy.filters import FilterTypes
+from advanced_alchemy.filters import CollectionFilter, FilterTypes
 from advanced_alchemy.service import SQLAlchemyAsyncRepositoryService
 from sqlalchemy import (
     ColumnElement,
     Select,
+    distinct,
     func,
     select,
+    true,
 )
+from sqlalchemy.dialects.postgresql import aggregate_order_by, array_agg
 
 from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
 from geometrikks.domain.error_logs.repositories import (
@@ -26,13 +30,21 @@ from geometrikks.domain.error_logs.schemas import (
     ErrorLogLine,
     ErrorTimelineBucket,
     ErrorTimelineMarker,
+    ProblemClient,
+    ProblemTop,
 )
-from geometrikks.domain.logs.timeline import TimelineGranularity, count_by_bucket
+from geometrikks.domain.logs.timeline import (
+    TimelineGranularity,
+    count_by_bucket,
+    count_by_group_and_bucket,
+)
 from geometrikks.domain.muted_ips.filters import MutedNetworksFilter
 from geometrikks.domain.muted_ips.service import load_muted_networks
 from geometrikks.lib.time import ensure_utc
 
 MAX_TIMELINE_MARKERS = 20
+ProblemOrder = Literal["lastSeen", "lines"]
+ProblemTopField = Literal["host", "upstream", "url", "server"]
 _LEVEL_RANK = {level: rank for rank, level in enumerate(ERROR_LEVELS)}
 
 
@@ -81,6 +93,53 @@ def _in_range(column: Any, start: datetime | None, end: datetime | None) -> list
     if end is not None:
         clauses.append(column <= end)
     return clauses
+
+
+@dataclass(frozen=True)
+class ProblemRow:
+    """One problem with its counts over the lines in scope."""
+
+    key: str
+    level: str
+    log_format: str
+    signature: str
+    first_seen: datetime
+    lines: int
+    clients: int
+    last_seen: datetime
+    is_new: bool
+
+
+@dataclass(frozen=True)
+class ProblemPage:
+    """One page of problems, with the totals over every problem in scope."""
+
+    rows: list[ProblemRow]
+    total_problems: int
+    total_lines: int
+    earliest_line: datetime | None
+
+
+@dataclass(frozen=True)
+class ProblemTops:
+    """The most common values of one column among a problem's lines, and how many distinct ones there are."""
+
+    top: list[ProblemTop]
+    distinct_values: int
+
+
+@dataclass(frozen=True)
+class ProblemScopeCounts:
+    """A problem's lines in scope: how many, from how many clients, and the earliest and latest."""
+
+    lines: int
+    clients: int
+    first_line: datetime | None
+    last_line: datetime | None
+
+
+def _problem_scope(filters: Sequence[FilterTypes], keys: Sequence[str]) -> list[FilterTypes]:
+    return [*filters, CollectionFilter(field_name="problem_key", values=list(keys))]
 
 
 class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogRepository]):
@@ -187,6 +246,194 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
             .where(ErrorProblem.first_seen >= since, recent_line.exists())
         )
         return int((await self.repository.session.execute(statement)).scalar_one())
+
+
+    async def problem_page(
+        self,
+        filters: Sequence[FilterTypes],
+        *,
+        order_by: ProblemOrder,
+        new_since: datetime,
+        limit: int,
+        offset: int,
+    ) -> ProblemPage:
+        """The problems with lines in scope, one page, with totals that hold on an empty page too."""
+        grouped = _apply(
+            select(
+                ErrorLog.problem_key.label("key"),
+                func.count().label("lines"),
+                func.count(distinct(ErrorLog.client_ip)).label("clients"),
+                func.min(ErrorLog.timestamp).label("first_line"),
+                func.max(ErrorLog.timestamp).label("last_line"),
+            ).group_by(ErrorLog.problem_key),
+            filters,
+        ).cte("grouped")
+        totals = select(
+            func.count().label("total_problems"),
+            func.coalesce(func.sum(grouped.c.lines), 0).label("total_lines"),
+            func.min(grouped.c.first_line).label("earliest_line"),
+        ).cte("totals")
+        is_new = (ErrorProblem.first_seen >= new_since).label("is_new")
+
+        def ordering(source: Any) -> list[ColumnElement[Any]]:
+            if order_by == "lines":
+                return [source.c.lines.desc(), source.c.key.asc()]
+            return [source.c.is_new.desc(), source.c.last_line.desc(), source.c.key.asc()]
+
+        ranked = (
+            select(
+                grouped,
+                ErrorProblem.level,
+                ErrorProblem.log_format,
+                ErrorProblem.signature,
+                ErrorProblem.first_seen,
+                is_new,
+            )
+            .select_from(grouped)
+            .join(ErrorProblem, ErrorProblem.key == grouped.c.key)
+            .subquery("ranked")
+        )
+        page = select(ranked).order_by(*ordering(ranked)).limit(limit).offset(offset).subquery("page")
+        statement = (
+            select(totals, page)
+            .select_from(totals)
+            .outerjoin(page, true())
+            .order_by(*ordering(page))
+        )
+        result = list(await self.repository.session.execute(statement))
+        rows = [
+            ProblemRow(
+                key=row.key,
+                level=row.level,
+                log_format=row.log_format,
+                signature=row.signature,
+                first_seen=ensure_utc(row.first_seen),
+                lines=int(row.lines),
+                clients=int(row.clients),
+                last_seen=ensure_utc(row.last_line),
+                is_new=bool(row.is_new),
+            )
+            for row in result
+            if row.key is not None
+        ]
+        totals_row = result[0]
+        return ProblemPage(
+            rows=rows,
+            total_problems=int(totals_row.total_problems),
+            total_lines=int(totals_row.total_lines),
+            earliest_line=None if totals_row.earliest_line is None else ensure_utc(totals_row.earliest_line),
+        )
+
+    async def problem_tops(
+        self, filters: Sequence[FilterTypes], keys: Sequence[str], field: ProblemTopField, *, limit: int
+    ) -> dict[str, ProblemTops]:
+        """Per problem, the ``limit`` values of ``field`` with the most lines, ties by value, and the distinct count."""
+        if not keys:
+            return {}
+        column = getattr(ErrorLog, field)
+        counted = _apply(
+            select(ErrorLog.problem_key.label("key"), column.label("value"), func.count().label("lines"))
+            .where(column.is_not(None))
+            .group_by(ErrorLog.problem_key, column),
+            _problem_scope(filters, keys),
+        ).subquery("counted")
+        ranked = select(
+            counted,
+            func.row_number()
+            .over(partition_by=counted.c.key, order_by=(counted.c.lines.desc(), counted.c.value.asc()))
+            .label("rank"),
+            func.count().over(partition_by=counted.c.key).label("distinct_values"),
+        ).subquery("ranked")
+        statement = select(ranked).where(ranked.c.rank <= limit).order_by(ranked.c.key, ranked.c.rank)
+        tops: dict[str, ProblemTops] = {}
+        for row in await self.repository.session.execute(statement):
+            entry = tops.setdefault(row.key, ProblemTops(top=[], distinct_values=int(row.distinct_values)))
+            entry.top.append(ProblemTop(value=str(row.value), lines=int(row.lines)))
+        return tops
+
+    async def problem_series(
+        self,
+        filters: Sequence[FilterTypes],
+        keys: Sequence[str],
+        *,
+        granularity: TimelineGranularity,
+        tz: str,
+    ) -> dict[str, dict[datetime, int]]:
+        """Per problem, its lines per bucket, in one grouped query."""
+        if not keys:
+            return {}
+        sums_by_key = await count_by_group_and_bucket(
+            self.repository.session,
+            ErrorLog,
+            ErrorLog.problem_key,
+            {"lines": func.count()},
+            _problem_scope(filters, keys),
+            granularity=granularity,
+            tz=tz,
+        )
+        return {
+            key: {bucket: sums["lines"] for bucket, sums in sums_by_bucket.items()}
+            for key, sums_by_bucket in sums_by_key.items()
+        }
+
+    async def problem_scope_counts(self, filters: Sequence[FilterTypes], key: str) -> ProblemScopeCounts:
+        """One problem's line and client counts in scope, with its earliest and latest line."""
+        statement = _apply(
+            select(
+                func.count().label("lines"),
+                func.count(distinct(ErrorLog.client_ip)).label("clients"),
+                func.min(ErrorLog.timestamp).label("first_line"),
+                func.max(ErrorLog.timestamp).label("last_line"),
+            ),
+            _problem_scope(filters, [key]),
+        )
+        row = (await self.repository.session.execute(statement)).one()
+        return ProblemScopeCounts(
+            lines=int(row.lines),
+            clients=int(row.clients),
+            first_line=None if row.first_line is None else ensure_utc(row.first_line),
+            last_line=None if row.last_line is None else ensure_utc(row.last_line),
+        )
+
+    async def problem_top_clients(self, filters: Sequence[FilterTypes], key: str, *, limit: int) -> list[ProblemClient]:
+        """One problem's clients with the most lines in scope, ties by address, placed by their latest line."""
+
+        def latest(column: Any) -> Any:
+            return array_agg(aggregate_order_by(column, ErrorLog.timestamp.desc(), ErrorLog.id.desc()))[1]
+
+        lines = func.count()
+        statement = _apply(
+            select(
+                ErrorLog.client_ip,
+                lines.label("lines"),
+                latest(ErrorLog.country_code).label("country_code"),
+                latest(ErrorLog.country_name).label("country_name"),
+                latest(ErrorLog.city).label("city"),
+            )
+            .where(ErrorLog.client_ip.is_not(None))
+            .group_by(ErrorLog.client_ip)
+            .order_by(lines.desc(), ErrorLog.client_ip.asc())
+            .limit(limit),
+            _problem_scope(filters, [key]),
+        )
+        return [
+            ProblemClient(
+                ip=str(row.client_ip),
+                lines=int(row.lines),
+                country_code=row.country_code,
+                country_name=row.country_name,
+                city=row.city,
+            )
+            for row in await self.repository.session.execute(statement)
+        ]
+
+    async def problem_latest_raw_line(self, filters: Sequence[FilterTypes], key: str) -> str | None:
+        """The raw text of one problem's latest line in scope."""
+        statement = _apply(
+            select(ErrorLog.raw_line).order_by(ErrorLog.timestamp.desc(), ErrorLog.id.desc()).limit(1),
+            _problem_scope(filters, [key]),
+        )
+        return (await self.repository.session.execute(statement)).scalar_one_or_none()
 
 
 class ErrorProblemService(SQLAlchemyAsyncRepositoryService[ErrorProblem, ErrorProblemRepository]):

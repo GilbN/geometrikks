@@ -1,6 +1,7 @@
 """Error log API endpoints."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, cast
 
@@ -31,15 +32,22 @@ from geometrikks.domain.error_logs.schemas import (
     ErrorLogStatus,
     ErrorLogTimeline,
     ErrorTimelineBucket,
+    ProblemDetail,
+    ProblemList,
+    ProblemSummary,
+    ProblemTop,
 )
 from geometrikks.domain.error_logs.services import (
     ErrorLogService,
     ErrorProblemService,
+    ProblemOrder,
+    ProblemTopField,
     line_from_model,
 )
 from geometrikks.domain.exceptions import DomainValidationError
 from geometrikks.domain.logs.sorting import NullsLastOrderBy
 from geometrikks.domain.logs.timeline import (
+    TimelineGranularity,
     bucket_grid,
     fill_buckets,
     timeline_granularity,
@@ -64,6 +72,21 @@ RANGE_REQUIRED_NOTE = (
     "It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without "
     "`toTimestamp` or `window` the range also ends then, and lines stamped later still count."
 )
+MAX_PROBLEM_PAGE_SIZE = 100
+LIST_TOP_VALUES = 3
+DETAIL_TOP_VALUES = 10
+
+Timezone = Annotated[
+    str | None,
+    QueryParameter(
+        description=(
+            "An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets "
+            "ignore it. An unknown zone gets a 400. Defaults to UTC."
+        ),
+        examples=[Example(value="Europe/Oslo")],
+        required=False,
+    ),
+]
 
 
 async def provide_error_log_service(db_session: NamedDependency[AsyncSession]) -> ErrorLogService:
@@ -89,6 +112,52 @@ def _sort(order_by: OrderBy) -> list[FilterTypes]:
 
 def _empty_bucket(at: datetime) -> ErrorTimelineBucket:
     return ErrorTimelineBucket(timestamp=at.isoformat(), total=0, **dict.fromkeys(ERROR_LEVELS, 0))
+
+
+def _no_lines(_: datetime) -> int:
+    return 0
+
+
+def _required_start(scope: LogTimeWindow) -> datetime:
+    if scope.start is None:
+        raise DomainValidationError("Supply fromTimestamp or window.", code="invalid_range")
+    return ensure_utc(scope.start)
+
+
+def _reject_inverted(start: datetime, end: datetime) -> None:
+    if end < start:
+        raise DomainValidationError("fromTimestamp must not be after toTimestamp.", code="invalid_range")
+
+
+@dataclass(frozen=True)
+class _BucketedRange:
+    """A required range resolved against one reading of the clock, with its bucket size and zone."""
+
+    start: datetime
+    end: datetime
+    now: datetime
+    zone: str
+    granularity: TimelineGranularity
+
+    @classmethod
+    def resolve(cls, scope: LogTimeWindow, tz: str | None) -> _BucketedRange:
+        start = _required_start(scope)
+        zone = validate_timezone(tz) if tz is not None else "UTC"
+        now = datetime.now(UTC)
+        end = ensure_utc(scope.end or now)
+        _reject_inverted(start, end)
+        return cls(start, end, now, zone, timeline_granularity(start, end))
+
+    def grid(self, settings: Settings, first_with_lines: datetime | None) -> list[datetime]:
+        return bucket_grid(
+            self.start,
+            self.end,
+            self.granularity,
+            self.zone,
+            now=self.now,
+            kept_since=self.now - timedelta(days=settings.analytics.raw_retention_days),
+            first_with_lines=first_with_lines,
+        )
 
 
 class ErrorLogController(Controller):
@@ -157,43 +226,19 @@ class ErrorLogController(Controller):
         error_log_service: NamedDependency[ErrorLogService],
         error_log_scope: NamedDependency[SkipValidation[LogTimeWindow]],
         settings: NamedDependency[SkipValidation[Settings]],
-        tz: Annotated[
-            str | None,
-            QueryParameter(
-                description=(
-                    "An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets "
-                    "ignore it. An unknown zone gets a 400. Defaults to UTC."
-                ),
-                examples=[Example(value="Europe/Oslo")],
-                required=False,
-            ),
-        ] = None,
+        tz: Timezone = None,
     ) -> ErrorLogTimeline:
         """Lines per bucket and new problems, for the timeline above the Error Logs rows."""
-        if error_log_scope.start is None:
-            raise DomainValidationError("Supply fromTimestamp or window.", code="invalid_range")
-        zone = validate_timezone(tz) if tz is not None else "UTC"
-        now = datetime.now(UTC)
-        start, end = ensure_utc(error_log_scope.start), ensure_utc(error_log_scope.end or now)
-        if end < start:
-            raise DomainValidationError("fromTimestamp must not be after toTimestamp.", code="invalid_range")
-        granularity = timeline_granularity(start, end)
-        counted = await error_log_service.count_by_bucket(error_log_scope.filters, granularity=granularity, tz=zone)
-        markers = await error_log_service.new_problem_markers(error_log_scope.filters, start, end)
-        grid = bucket_grid(
-            start,
-            end,
-            granularity,
-            zone,
-            now=now,
-            kept_since=now - timedelta(days=settings.analytics.raw_retention_days),
-            first_with_lines=min(counted, default=None),
+        bucketed = _BucketedRange.resolve(error_log_scope, tz)
+        counted = await error_log_service.count_by_bucket(
+            error_log_scope.filters, granularity=bucketed.granularity, tz=bucketed.zone
         )
+        markers = await error_log_service.new_problem_markers(error_log_scope.filters, bucketed.start, bucketed.end)
         return ErrorLogTimeline(
-            granularity=granularity,
-            start_date=start.isoformat(),
-            end_date=end.isoformat(),
-            buckets=fill_buckets(counted, grid, _empty_bucket),
+            granularity=bucketed.granularity,
+            start_date=bucketed.start.isoformat(),
+            end_date=bucketed.end.isoformat(),
+            buckets=fill_buckets(counted, bucketed.grid(settings, min(counted, default=None)), _empty_bucket),
             markers=markers,
         )
 
@@ -211,10 +256,9 @@ class ErrorLogController(Controller):
         error_log_range: NamedDependency[SkipValidation[LogTimeWindow]],
     ) -> ErrorLogFacets:
         """Distinct filter values in the range."""
-        if error_log_range.start is None:
-            raise DomainValidationError("Supply fromTimestamp or window.", code="invalid_range")
-        if error_log_range.end is not None and ensure_utc(error_log_range.end) < ensure_utc(error_log_range.start):
-            raise DomainValidationError("fromTimestamp must not be after toTimestamp.", code="invalid_range")
+        start = _required_start(error_log_range)
+        if error_log_range.end is not None:
+            _reject_inverted(start, ensure_utc(error_log_range.end))
         return await error_log_service.get_facets(error_log_range.start, error_log_range.end)
 
     @get(
@@ -304,4 +348,155 @@ class ErrorLogController(Controller):
                 lines=lines,
             ),
             access_match=None,
+        )
+
+    @get(
+        "/problems",
+        summary="List error log problems",
+        description=(
+            "Returns the problems that have lines in scope, one page, with their line and client counts, top "
+            "hosts and upstreams, and lines per hour or day for a sparkline. Takes the same filters as the list. "
+            f"{RANGE_REQUIRED_NOTE} `orderBy=lastSeen` puts problems first seen in the last 24 hours first, then "
+            "the latest line. `orderBy=lines` puts the most lines first. Ties go by key, so pages never repeat "
+            "or skip a problem."
+        ),
+        dependencies={
+            LIMIT_OFFSET_KEY: limit_offset_provider(default_size=50, max_size=MAX_PROBLEM_PAGE_SIZE),
+        },
+        response_headers=[ResponseHeader(name="Cache-Control", value="no-store")],
+    )
+    async def list_problems(
+        self,
+        error_log_service: NamedDependency[ErrorLogService],
+        error_log_scope: NamedDependency[SkipValidation[LogTimeWindow]],
+        limit_offset_filter: NamedDependency[SkipValidation[LimitOffset]],
+        settings: NamedDependency[SkipValidation[Settings]],
+        tz: Timezone = None,
+        order_by: Annotated[
+            ProblemOrder,
+            QueryParameter(
+                name="orderBy",
+                description=(
+                    "`lastSeen` for new problems first, then the latest line, or `lines` for the most lines "
+                    "first. Defaults to `lastSeen`."
+                ),
+                required=False,
+            ),
+        ] = "lastSeen",
+    ) -> ProblemList:
+        """Problems in scope, one page, for the Problems table."""
+        bucketed = _BucketedRange.resolve(error_log_scope, tz)
+        filters = error_log_scope.filters
+        page = await error_log_service.problem_page(
+            filters,
+            order_by=order_by,
+            new_since=bucketed.now - NEW_PROBLEM_WINDOW,
+            limit=limit_offset_filter.limit,
+            offset=limit_offset_filter.offset,
+        )
+        keys = [row.key for row in page.rows]
+        hosts = await error_log_service.problem_tops(filters, keys, "host", limit=LIST_TOP_VALUES)
+        upstreams = await error_log_service.problem_tops(filters, keys, "upstream", limit=LIST_TOP_VALUES)
+        series = await error_log_service.problem_series(
+            filters, keys, granularity=bucketed.granularity, tz=bucketed.zone
+        )
+        grid = bucketed.grid(settings, page.earliest_line)
+        buckets = sorted({*grid, *(bucket for counted in series.values() for bucket in counted)})
+        items = []
+        for row in page.rows:
+            problem_hosts = hosts.get(row.key)
+            problem_upstreams = upstreams.get(row.key)
+            items.append(
+                ProblemSummary(
+                    key=row.key,
+                    level=row.level,
+                    log_format=row.log_format,
+                    signature=row.signature,
+                    lines=row.lines,
+                    clients=row.clients,
+                    top_hosts=problem_hosts.top if problem_hosts else [],
+                    host_count=problem_hosts.distinct_values if problem_hosts else 0,
+                    top_upstreams=problem_upstreams.top if problem_upstreams else [],
+                    upstream_count=problem_upstreams.distinct_values if problem_upstreams else 0,
+                    first_seen=row.first_seen,
+                    last_seen=row.last_seen,
+                    is_new=row.is_new,
+                    counts=fill_buckets(series.get(row.key, {}), buckets, _no_lines),
+                )
+            )
+        return ProblemList(
+            granularity=bucketed.granularity,
+            buckets=[bucket.isoformat() for bucket in buckets],
+            items=items,
+            total_problems=page.total_problems,
+            total_lines=page.total_lines,
+            limit=limit_offset_filter.limit,
+            offset=limit_offset_filter.offset,
+        )
+
+    @get(
+        "/problems/{key:str}",
+        summary="Get one error log problem",
+        description=(
+            "Returns one problem under the same scope as the problem list: its counts, lines per hour or day, "
+            "top paths, clients, hosts, upstreams and servers (10 each), and its latest line in scope. "
+            f"{RANGE_REQUIRED_NOTE} A problem with no lines in scope still answers, with zero counts and "
+            "empty lists."
+        ),
+        responses={
+            HTTP_404_NOT_FOUND: ResponseSpec(
+                data_container=ErrorEnvelope,
+                description="No problem has this key.",
+            ),
+        },
+        response_headers=[ResponseHeader(name="Cache-Control", value="no-store")],
+    )
+    async def get_problem(
+        self,
+        error_log_service: NamedDependency[ErrorLogService],
+        error_problem_service: NamedDependency[ErrorProblemService],
+        error_log_scope: NamedDependency[SkipValidation[LogTimeWindow]],
+        settings: NamedDependency[SkipValidation[Settings]],
+        key: Annotated[str, PathParameter(description="The problem's `key`.", max_length=32)],
+        tz: Timezone = None,
+    ) -> ProblemDetail:
+        """One problem in scope, for its dock."""
+        bucketed = _BucketedRange.resolve(error_log_scope, tz)
+        problem = await error_problem_service.get_one_or_none(key=key)
+        if problem is None:
+            raise NotFoundException(detail=f"No problem {key}")
+        filters = error_log_scope.filters
+        counts = await error_log_service.problem_scope_counts(filters, key)
+        series = await error_log_service.problem_series(
+            filters, [key], granularity=bucketed.granularity, tz=bucketed.zone
+        )
+        counted = series.get(key, {})
+        buckets = sorted({*bucketed.grid(settings, counts.first_line), *counted})
+
+        async def top(field: ProblemTopField) -> list[ProblemTop]:
+            tops = await error_log_service.problem_tops(filters, [key], field, limit=DETAIL_TOP_VALUES)
+            return tops[key].top if key in tops else []
+
+        first_seen = ensure_utc(problem.first_seen)
+        return ProblemDetail(
+            key=problem.key,
+            level=problem.level,
+            log_format=problem.log_format,
+            signature=problem.signature,
+            is_new=first_seen >= bucketed.now - NEW_PROBLEM_WINDOW,
+            first_seen=first_seen,
+            first_seen_in_scope=counts.first_line,
+            last_seen_in_scope=counts.last_line,
+            lines=counts.lines,
+            clients=counts.clients,
+            granularity=bucketed.granularity,
+            buckets=[bucket.isoformat() for bucket in buckets],
+            counts=fill_buckets(counted, buckets, _no_lines),
+            top_paths=await top("url"),
+            top_clients=await error_log_service.problem_top_clients(filters, key, limit=DETAIL_TOP_VALUES),
+            hosts=await top("host"),
+            upstreams=await top("upstream"),
+            servers=await top("server"),
+            latest_raw_line=await error_log_service.problem_latest_raw_line(filters, key),
+            access_matches=[],
         )

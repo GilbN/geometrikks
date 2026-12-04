@@ -71,6 +71,7 @@ export type RouteName =
   | "get_ip_profile"
   | "get_live_summary"
   | "get_location_top_ips"
+  | "get_problem"
   | "get_release_check"
   | "get_scheduler_jobs"
   | "get_stats"
@@ -103,6 +104,7 @@ export type RouteName =
   | "list_geo_locations"
   | "list_instances"
   | "list_muted_ips"
+  | "list_problems"
   | "list_report_history"
   | "list_reported_ips"
   | "list_reports"
@@ -203,6 +205,9 @@ export interface RoutePathParams {
   "get_location_top_ips": {
     location_id: number;
   };
+  "get_problem": {
+    key: string;
+  };
   "get_release_check": Record<string, never>;
   "get_scheduler_jobs": Record<string, never>;
   "get_stats": Record<string, never>;
@@ -235,6 +240,7 @@ export interface RoutePathParams {
   "list_geo_locations": Record<string, never>;
   "list_instances": Record<string, never>;
   "list_muted_ips": Record<string, never>;
+  "list_problems": Record<string, never>;
   "list_report_history": Record<string, never>;
   "list_reported_ips": Record<string, never>;
   "list_reports": Record<string, never>;
@@ -508,6 +514,21 @@ export interface RouteQueryParams {
     limit?: number;
     toTimestamp: DateTime;
   };
+  "get_problem": {
+    clientIpIn?: string[];
+    clientIpNotIn?: string[];
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    levelIn?: string[];
+    problemKeyIn?: string[];
+    searchString?: string;
+    serverIn?: string[];
+    toTimestamp?: DateTime;
+    tz?: string;
+    upstreamIn?: string[];
+    window?: string;
+  };
   "get_release_check": Record<string, never>;
   "get_scheduler_jobs": Record<string, never>;
   "get_stats": Record<string, never>;
@@ -745,6 +766,24 @@ export interface RouteQueryParams {
   };
   "list_instances": Record<string, never>;
   "list_muted_ips": Record<string, never>;
+  "list_problems": {
+    clientIpIn?: string[];
+    clientIpNotIn?: string[];
+    currentPage?: number;
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    levelIn?: string[];
+    orderBy?: "lastSeen" | "lines";
+    pageSize?: number;
+    problemKeyIn?: string[];
+    searchString?: string;
+    serverIn?: string[];
+    toTimestamp?: DateTime;
+    tz?: string;
+    upstreamIn?: string[];
+    window?: string;
+  };
   "list_report_history": {
     categoryIn?: number[];
     currentPage?: number;
@@ -1140,6 +1179,13 @@ export const routeDefinitions = {
     pathParams: ["location_id"] as const,
     queryParams: ["fromTimestamp", "limit", "toTimestamp"] as const,
   },
+  "get_problem": {
+    path: "/api/v1/error-logs/problems/{key}",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["key"] as const,
+    queryParams: ["clientIpIn", "clientIpNotIn", "excludeMutedIps", "fromTimestamp", "hostIn", "levelIn", "problemKeyIn", "searchString", "serverIn", "toTimestamp", "tz", "upstreamIn", "window"] as const,
+  },
   "get_release_check": {
     path: "/api/v1/system/release-check",
     methods: ["GET"] as const,
@@ -1363,6 +1409,13 @@ export const routeDefinitions = {
     method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
+  },
+  "list_problems": {
+    path: "/api/v1/error-logs/problems",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["clientIpIn", "clientIpNotIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "levelIn", "orderBy", "pageSize", "problemKeyIn", "searchString", "serverIn", "toTimestamp", "tz", "upstreamIn", "window"] as const,
   },
   "list_report_history": {
     path: "/api/v1/abuseipdb/reports/history",
