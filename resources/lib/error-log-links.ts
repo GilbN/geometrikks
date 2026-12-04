@@ -1,5 +1,6 @@
-/** Searches for links between Error Logs and Access Logs. Each builds the
- *  target's search from nothing, so one page's params never leak into the
+/** Links between Error Logs and Access Logs, and the helpers that decide what
+ *  the cross-page card and the Status error source lists show. Each search
+ *  builder starts from nothing, so one page's params never leak into the
  *  other. Pure module, like the search codecs. */
 import type { LedTone } from "@/components/settings/status-led"
 import type { AccessStatusMatch, ErrorSourceStatsView } from "@/lib/api"
@@ -73,6 +74,15 @@ export function crossRouteSearch<T extends object>(
  *  instance that shows Error Logs has lines to match. */
 export function shouldFetchErrorMatch(status: number, visible: boolean): boolean {
   return visible && status >= 400 && status <= 599
+}
+
+/** The match to show, or null. A failed refetch keeps the cached match in the query, but its
+ *  count and links may be out of date, so the card goes until a refetch succeeds. */
+export function visibleErrorMatch<Match>(query: {
+  data: { match: Match | null } | undefined
+  isError: boolean
+}): Match | null {
+  return query.isError ? null : (query.data?.match ?? null)
 }
 
 type ErrorSourceState = Pick<ErrorSourceStatsView, "available" | "reason">

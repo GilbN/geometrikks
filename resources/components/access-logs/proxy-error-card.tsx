@@ -12,7 +12,12 @@ import { Button } from "@/components/ui/button"
 import { useErrorLogsStatus } from "@/hooks/use-error-logs-status"
 import { useRecordLink } from "@/hooks/use-record-link"
 import type { AccessLog } from "@/lib/api"
-import { errorLineSearch, errorProblemSearch, shouldFetchErrorMatch } from "@/lib/error-log-links"
+import {
+  errorLineSearch,
+  errorProblemSearch,
+  shouldFetchErrorMatch,
+  visibleErrorMatch,
+} from "@/lib/error-log-links"
 import { mutedScope, useMutedIpsHidden, useMutedVersion } from "@/lib/muted-ips"
 import { useAccessErrorMatch } from "@/lib/queries"
 import { cn } from "@/lib/utils"
@@ -29,7 +34,7 @@ export function ProxyErrorCard({ entry }: { entry: AccessLog }) {
   const recordLink = useRecordLink()
   const titleId = useId()
 
-  const match = asks ? (query.data?.match ?? null) : null
+  const match = asks ? visibleErrorMatch(query) : null
   if (!match) return null
   // The problem's count belongs to the previous range while the new one loads.
   const stale = query.isPlaceholderData

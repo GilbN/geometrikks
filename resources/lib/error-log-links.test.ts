@@ -13,6 +13,7 @@ import {
   errorSourceLabel,
   errorSourceTone,
   shouldFetchErrorMatch,
+  visibleErrorMatch,
 } from "./error-log-links"
 import { errorLogsSearchSchema } from "./error-logs-search"
 
@@ -146,6 +147,28 @@ describe("shouldFetchErrorMatch", () => {
   it("skips everything while error logs are hidden", () => {
     expect(shouldFetchErrorMatch(502, false)).toBe(false)
     expect(shouldFetchErrorMatch(404, false)).toBe(false)
+  })
+})
+
+describe("visibleErrorMatch", () => {
+  const match = { problemKey: "abc" }
+
+  it("shows the match a successful request returned", () => {
+    expect(visibleErrorMatch({ data: { match }, isError: false })).toBe(match)
+  })
+
+  it("hides a cached match once a refetch fails", () => {
+    expect(visibleErrorMatch({ data: { match }, isError: true })).toBeNull()
+  })
+
+  it("shows the match again after a later refetch succeeds", () => {
+    expect(visibleErrorMatch({ data: { match }, isError: true })).toBeNull()
+    expect(visibleErrorMatch({ data: { match }, isError: false })).toBe(match)
+  })
+
+  it("shows nothing without a match or before the first answer", () => {
+    expect(visibleErrorMatch({ data: { match: null }, isError: false })).toBeNull()
+    expect(visibleErrorMatch({ data: undefined, isError: false })).toBeNull()
   })
 })
 
