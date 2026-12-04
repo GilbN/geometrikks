@@ -7,15 +7,13 @@ key) the data endpoints return 404 and the frontend hides the page.
 
 from __future__ import annotations
 
-import ipaddress
-import re
 import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import reduce
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from advanced_alchemy.extensions.litestar import filters
@@ -42,13 +40,23 @@ from geometrikks.domain.security.alert_days import (
     count_by_day,
     day_window,
     since_duration,
-    window_lapi_durations,
 )
 from geometrikks.domain.security.alert_history import (
     BOT_KIND_GROUP,
     AlertFilters,
+    alert_window,
     decode_cursor,
     fetch_alert_page,
+    validate_alert_kind,
+    validate_since,
+)
+from geometrikks.domain.security.decisions import (
+    active_banned_ranges,
+    ban_duration,
+    banned_ranges_if_reachable,
+    canonical_cidr,
+    current_decisions,
+    decision_target,
 )
 from geometrikks.domain.security.dependencies import (
     provide_crowdsec_poller,
@@ -58,7 +66,6 @@ from geometrikks.domain.security.dependencies import (
     provide_security_enrichment_repo,
 )
 from geometrikks.domain.security.grouping import (
-    DecisionGroup,
     group_decisions,
     search_groups,
     search_network,
@@ -75,14 +82,10 @@ from geometrikks.domain.security.repositories import (
 )
 from geometrikks.domain.security.schemas import (
     MAX_BULK_BAN_NETWORKS,
-    AlertContextView,
     AlertDayCount,
-    AlertDecisionView,
     AlertDetailView,
-    AlertEventView,
     AlertPageView,
     AlertsPerDayView,
-    AlertView,
     BannedIp,
     BannedMapCollection,
     BannedRangeView,
@@ -97,12 +100,18 @@ from geometrikks.domain.security.schemas import (
     DecisionView,
     DropNetworksResponse,
     DropNetworkTrafficView,
-    GroupedDecisionView,
-    IpEnrichment,
     OriginCount,
     ScenarioCount,
     UnbanRequest,
     UnbanResponse,
+)
+from geometrikks.domain.security.view_builders import (
+    alert_detail_view,
+    alert_view,
+    decision_group_view,
+    decision_view,
+    enrichment_key,
+    fill_from_geoip,
 )
 from geometrikks.lib.pagination import limit_offset_provider
 from geometrikks.lib.parameters import (
@@ -112,7 +121,6 @@ from geometrikks.lib.parameters import (
     range_end_examples,
     range_start_examples,
 )
-from geometrikks.lib.time import ensure_utc
 from geometrikks.lib.validation import validate_ip_address, validate_timezone
 from geometrikks.server.api_key_auth import ApiKeyPrincipal
 from geometrikks.server.auth import AdminUser
@@ -138,9 +146,6 @@ DEFAULT_ORIGINS = "crowdsec,cscli,geometrikks"
 
 TOP_SCENARIO_LIMIT = 10
 EXPIRING_SOON = timedelta(hours=4)
-
-# Alert origins the engine stamps on ``kind`` (pkg/types/alert_kind.go).
-ALERT_KINDS = frozenset({"crowdsec", "waf", "bot-detection", "capi", "papi", "cscli"})
 
 # Each scenario is its own LAPI query, twice under an IP filter.
 MAX_ALERT_SCENARIOS = 5
@@ -188,14 +193,6 @@ MACHINE_CREDENTIALS_NOTE = (
 WRITE_NOTE = "Needs a Read/write API key or a browser session."
 
 
-# Go duration string as the LAPI accepts it, e.g. "4h", "30m", "1h30m".
-GO_DURATION_RE = re.compile(r"^(\d+h)?(\d+m)?(\d+s)?$")
-
-# Ban durations may start with days. Older LAPIs parse decision durations
-# with Go's time.ParseDuration, which has no "d" unit, so _ban_duration
-# folds days into hours.
-BAN_DURATION_RE = re.compile(r"^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$")
-
 BULK_BAN_UNREACHABLE_LIMIT = 3
 BULK_BAN_TIME_LIMIT_SECONDS = 120
 # The Security card counts these apart from failures by their "not attempted:" prefix.
@@ -208,136 +205,26 @@ _bulk_ban_clock: Callable[[], float] = time.monotonic
 logger = get_logger(__name__)
 
 
-def _fill_from_geoip(
-    enriched: dict[str, IpEnrichment], ips: list[str], geoip: GeoIpLocator | None
-) -> dict[str, IpEnrichment]:
-    """Add GeoLite2 places for IPs whose stored traffic has no country.
-
-    Bans from mail or SSH scenarios target IPs that never reached the proxy,
-    so access_logs holds no rows for them.
-    """
-    missing = [ip for ip in ips if (known := enriched.get(ip)) is None or known.country_code is None]
-    if geoip is None or not missing:
-        return enriched
-    merged = dict(enriched)
-    for ip, place in geoip.locate(missing).items():
-        known = enriched.get(ip)
-        merged[ip] = IpEnrichment(
-            country_code=place.country_code,
-            country_name=place.country_name,
-            city=place.city,
-            request_count_24h=known.request_count_24h if known else 0,
-        )
-    return merged
-
-
-def _to_view(decision: Decision, enrichment: IpEnrichment | None) -> DecisionView:
-    is_ip_scope = decision.scope == "Ip"
-    return DecisionView(
-        id=decision.id,
-        ip=decision.value,
-        type=decision.type,
-        scope=decision.scope,
-        origin=decision.origin,
-        scenario=decision.scenario,
-        duration=decision.duration,
-        country_code=enrichment.country_code if enrichment else None,
-        country_name=enrichment.country_name if enrichment else None,
-        city=enrichment.city if enrichment else None,
-        request_count_24h=(
-            enrichment.request_count_24h if enrichment else (0 if is_ip_scope else None)
-        ),
-    )
-
-
-def _to_group_view(group: DecisionGroup, enrichment: IpEnrichment | None) -> DecisionGroupView:
-    is_ip_scope = group.scope == "Ip"
-    return DecisionGroupView(
-        ip=group.value,
-        scope=group.scope,
-        type=group.type,
-        duration=group.duration,
-        origins=group.origins,
-        decision_count=len(group.decisions),
-        decisions=[
-            GroupedDecisionView(
-                id=d.id, type=d.type, origin=d.origin, scenario=d.scenario, duration=d.duration
-            )
-            for d in group.decisions
-        ],
-        country_code=enrichment.country_code if enrichment else None,
-        country_name=enrichment.country_name if enrichment else None,
-        city=enrichment.city if enrichment else None,
-        request_count_24h=(
-            enrichment.request_count_24h if enrichment else (0 if is_ip_scope else None)
-        ),
-    )
-
-
-def _enrichment_key(alert: Alert) -> str:
-    """Enrichment rows are keyed by the canonical address, which the LAPI's
-    spelling of an IPv6 source need not match."""
-    return canonical_ip(alert.source.value) or alert.source.value
-
-
-def _alert_country(alert: Alert, enrichment: IpEnrichment | None) -> tuple[str | None, str | None]:
-    if alert.source.cn is not None:
-        # The LAPI sends only a code. The name comes from our lookup, and only
-        # when its code matches.
-        same_country = enrichment is not None and enrichment.country_code == alert.source.cn
-        return alert.source.cn, enrichment.country_name if same_country else None
-    if enrichment is None:
-        return None, None
-    return enrichment.country_code, enrichment.country_name
-
-
-def _alert_summary(alert: Alert, enrichment: IpEnrichment | None) -> dict:
-    country_code, country_name = _alert_country(alert, enrichment)
-    return {
-        "id": alert.id,
-        "scenario": alert.scenario,
-        "kind": alert.kind,
-        "message": alert.message,
-        "events_count": alert.events_count,
-        "created_at": alert.created_at,
-        "machine_id": alert.machine_id,
-        "scope": alert.source.scope,
-        "value": _enrichment_key(alert) if alert.source.scope == "Ip" else alert.source.value,
-        "country_code": country_code,
-        "country_name": country_name,
-        "as_name": alert.source.as_name,
-        "decision_count": len(alert.decisions),
-        "active_decision_count": sum(not d.expired for d in alert.decisions),
-        "decision_types": list(dict.fromkeys(d.type for d in alert.decisions)),
-    }
-
-
 async def _alert_detail(
     alert: Alert, enrichment_repo: SecurityEnrichmentRepository, geoip: GeoIpLocator | None
 ) -> AlertDetailView:
     source = alert.source
     needs_geo = source.scope == "Ip" and source.cn is None
-    key = _enrichment_key(alert)
+    key = enrichment_key(alert)
     enriched = await enrichment_repo.enrich([key]) if needs_geo else {}
     if source.scope == "Ip":
-        enriched = _fill_from_geoip(enriched, [key], geoip)
-    return AlertDetailView(
-        **_alert_summary(alert, enriched.get(key)),
-        simulated=bool(alert.simulated),
-        start_at=alert.start_at,
-        stop_at=alert.stop_at,
-        as_number=source.as_number,
-        range=source.range,
-        context=[AlertContextView(key=c.key, values=c.values) for c in alert.context],
-        events=[AlertEventView(timestamp=e.timestamp, meta=e.meta) for e in alert.events],
-        decisions=[
-            AlertDecisionView(
-                id=d.id, type=d.type, scope=d.scope, value=d.value, origin=d.origin,
-                scenario=d.scenario, duration=d.duration, expired=d.expired,
-                simulated=bool(d.simulated),
-            )
-            for d in alert.decisions
-        ],
+        enriched = fill_from_geoip(enriched, [key], geoip)
+    return alert_detail_view(alert, enriched.get(key))
+
+
+def _decision_split(decisions: list[Decision]) -> DecisionSplit:
+    ranges = sum(d.scope == "Range" for d in decisions)
+    types = Counter(d.type for d in decisions if d.scope != "Range")
+    return DecisionSplit(
+        bans=types["ban"],
+        ranges=ranges,
+        captchas=types["captcha"],
+        other=len(decisions) - ranges - types["ban"] - types["captcha"],
     )
 
 
@@ -354,211 +241,6 @@ def _require_write(crowdsec: CrowdSecService | None, settings: Settings) -> Crow
             detail="Ban/unban requires CROWDSEC_MACHINE_ID and CROWDSEC_MACHINE_PASSWORD"
         )
     return service
-
-
-def _decision_split(decisions: list[Decision]) -> DecisionSplit:
-    ranges = sum(d.scope == "Range" for d in decisions)
-    types = Counter(d.type for d in decisions if d.scope != "Range")
-    return DecisionSplit(
-        bans=types["ban"],
-        ranges=ranges,
-        captchas=types["captcha"],
-        other=len(decisions) - ranges - types["ban"] - types["captcha"],
-    )
-
-
-def _ceil_second(moment: datetime) -> datetime:
-    whole = moment.replace(microsecond=0)
-    return whole if whole == moment else whole + timedelta(seconds=1)
-
-
-def _alert_window(
-    since: str | None,
-    from_timestamp: datetime | None,
-    to_timestamp: datetime | None,
-    now: datetime,
-) -> dict[str, Any] | Literal["empty"] | None:
-    """The AlertFilters fields for a fromTimestamp/toTimestamp window, "empty"
-    for a window no alert can be in, or None without one."""
-    if from_timestamp is None:
-        if to_timestamp is not None:
-            raise DomainValidationError("toTimestamp needs fromTimestamp")
-        return None
-    if since is not None:
-        raise DomainValidationError("Use either since or fromTimestamp, not both")
-    try:
-        start = ensure_utc(from_timestamp)
-        end = None if to_timestamp is None else ensure_utc(to_timestamp)
-        if end is not None and start >= end:
-            raise DomainValidationError("fromTimestamp must be before toTimestamp")
-        # The LAPI answers first-event times in whole seconds, so the window
-        # widens to whole seconds too, or an alert at 12:00:00.9 would miss a
-        # window from 12:00:00.5.
-        start = start.replace(microsecond=0)
-        end = None if end is None else _ceil_second(end)
-    except OverflowError:
-        raise DomainValidationError("fromTimestamp and toTimestamp must lie between years 1 and 9999") from None
-    durations = window_lapi_durations(now, start, end)
-    if durations is None:
-        return "empty"
-    lapi_since, until = durations
-    return {"since": lapi_since, "until": until, "window": (start, end)}
-
-
-def _validate_duration(value: str) -> str:
-    if not value or not GO_DURATION_RE.fullmatch(value):
-        raise DomainValidationError(
-            f"Invalid duration: {value!r} (expected a Go duration like 4h, 30m, 168h)"
-        )
-    return value
-
-
-def _validate_alert_kind(kind: str | None) -> None:
-    accepted_kinds = ALERT_KINDS | {BOT_KIND_GROUP}
-    if kind is not None and kind not in accepted_kinds:
-        raise DomainValidationError(
-            f"Unknown alert kind: {kind!r} (expected one of {', '.join(sorted(accepted_kinds))})"
-        )
-
-
-def _ban_duration(value: str) -> str:
-    match = BAN_DURATION_RE.fullmatch(value)
-    if match is None or not any(match.groups()):
-        raise DomainValidationError(
-            f"Invalid ban duration: {value!r} (expected a duration like 4h, 30m, 7d, 1d12h)"
-        )
-    days, hours, minutes, seconds = (int(part or 0) for part in match.groups())
-    if not (days or hours or minutes or seconds):
-        raise DomainValidationError(f"Invalid ban duration: {value!r} (must be longer than zero)")
-    hours += days * 24
-    return "".join(
-        f"{amount}{unit}"
-        for amount, unit, given in (
-            (hours, "h", match[1] or match[2]),
-            (minutes, "m", match[3]),
-            (seconds, "s", match[4]),
-        )
-        if given
-    )
-
-
-def _decision_target(value: str) -> tuple[DecisionScope, str]:
-    """Scope and canonical value for a ban or unban target.
-
-    A CIDR becomes a Range on its network address; a single-address
-    network (/32, /128) is an Ip decision.
-    """
-    if "/" not in value:
-        return "Ip", validate_ip_address(value)
-    try:
-        network = ipaddress.ip_network(value, strict=False)
-    except ValueError as exc:
-        raise DomainValidationError(f"Invalid IP range: {value!r}") from exc
-    if network.prefixlen == 0:
-        raise DomainValidationError(f"Invalid IP range: {value!r} covers every address")
-    if network.num_addresses == 1:
-        return "Ip", str(network.network_address)
-    return "Range", str(network)
-
-
-def _canonical_cidr(value: str) -> str | None:
-    try:
-        return str(ipaddress.ip_network(value, strict=False))
-    except ValueError:
-        return None
-
-
-def _host_cidr(value: str) -> str | None:
-    ip = canonical_ip(value)
-    return None if ip is None else str(ipaddress.ip_network(ip))
-
-
-def _hold_strongest(
-    banned_ranges: dict[str, BannedRangeView], cidr: str, decision_type: str, expires_at: datetime | None
-) -> None:
-    """Keep the stronger of the held decision and this one; between two of a type the later expiry wins."""
-    current = banned_ranges.get(cidr)
-    if current is not None:
-        winning_type = decision_winner(current.type, decision_type)
-        if winning_type != decision_type:
-            return
-        if winning_type == current.type and (
-            expires_at is None or (current.expires_at is not None and expires_at <= current.expires_at)
-        ):
-            return
-    banned_ranges[cidr] = BannedRangeView(value=cidr, type=decision_type, expires_at=expires_at)
-
-
-def _banned_ranges(
-    decisions: list[Decision], now: datetime, host_networks: frozenset[str] = frozenset()
-) -> dict[str, BannedRangeView]:
-    """Active Range decisions by canonical CIDR, keeping the strongest type on each.
-
-    An Ip decision counts too when its address, as a /32 or /128, is one of
-    ``host_networks``: ``_decision_target`` bans those networks as Ip
-    decisions. Between two decisions of the same type the later expiry wins.
-    """
-    banned_ranges: dict[str, BannedRangeView] = {}
-    for decision in decisions:
-        if decision.expired:
-            continue
-        if decision.scope == "Range":
-            cidr = _canonical_cidr(decision.value)
-        elif decision.scope == "Ip":
-            cidr = _host_cidr(decision.value)
-            if cidr not in host_networks:
-                continue
-        else:
-            continue
-        if cidr is None:
-            continue
-        seconds_left = go_duration_seconds(decision.duration)
-        expires_at = now + timedelta(seconds=seconds_left) if seconds_left > 0 else None
-        _hold_strongest(banned_ranges, cidr, decision.type, expires_at)
-    return banned_ranges
-
-
-async def _current_decisions(
-    service: CrowdSecService,
-    poller: CrowdSecStreamPoller | None,
-    *,
-    origins: str | None = None,
-    scopes: str | None = None,
-) -> list[Decision]:
-    """Active decisions from the poller, or from the LAPI while the poller has none.
-
-    ``origins`` and ``scopes`` are comma-separated, as the LAPI takes them.
-    """
-    tracked = (
-        poller.decisions(
-            scopes=set(scopes.split(",")) if scopes else None, origins=set(origins.split(",")) if origins else None
-        )
-        if poller is not None
-        else None
-    )
-    return tracked if tracked is not None else await service.get_decisions(origins=origins, scopes=scopes)
-
-
-async def _active_banned_ranges(
-    service: CrowdSecService, drop_snapshot: DropSnapshot, poller: CrowdSecStreamPoller | None
-) -> dict[str, BannedRangeView]:
-    """Range decisions, plus Ip decisions on the snapshot's single-address networks."""
-    host_networks = drop_snapshot.host_networks
-    # Asking the LAPI for Ip decisions means asking for every one, blocklists included.
-    scopes = "Range,Ip" if host_networks else "Range"
-    decisions = await _current_decisions(service, poller, scopes=scopes)
-    return _banned_ranges(decisions, datetime.now(UTC), host_networks)
-
-
-async def _banned_ranges_if_reachable(
-    service: CrowdSecService, drop_snapshot: DropSnapshot, poller: CrowdSecStreamPoller | None
-) -> dict[str, BannedRangeView] | None:
-    """Like ``_active_banned_ranges``, but None when the LAPI cannot be asked."""
-    try:
-        return await _active_banned_ranges(service, drop_snapshot, poller)
-    except CrowdSecError as exc:
-        logger.warning("crowdsec_range_decisions_unavailable", error=str(exc))
-        return None
 
 
 @dataclass(frozen=True)
@@ -687,9 +369,9 @@ class CrowdSecController(Controller):
             # "Is this IP banned" has the same answer on every tab, so an IP or
             # range search reads every origin; the LAPI sends them all when
             # none are named, console and cscli-import included.
-            decisions = await _current_decisions(service, crowdsec_poller)
+            decisions = await current_decisions(service, crowdsec_poller)
         else:
-            decisions = await _current_decisions(service, crowdsec_poller, origins=origins or DEFAULT_ORIGINS)
+            decisions = await current_decisions(service, crowdsec_poller, origins=origins or DEFAULT_ORIGINS)
         groups = group_decisions(decisions)
         if query:
             groups = search_groups(groups, query)
@@ -697,9 +379,9 @@ class CrowdSecController(Controller):
 
         page_ips = [group.value for group in page if group.scope == "Ip"]
         enriched = await enrichment_repo.enrich(page_ips) if page_ips else {}
-        enriched = _fill_from_geoip(enriched, page_ips, geoip)
+        enriched = fill_from_geoip(enriched, page_ips, geoip)
         return OffsetPagination(
-            items=[_to_group_view(group, enriched.get(group.value)) for group in page],
+            items=[decision_group_view(group, enriched.get(group.value)) for group in page],
             limit=limit_offset.limit,
             offset=limit_offset.offset,
             total=len(groups),
@@ -728,7 +410,7 @@ class CrowdSecController(Controller):
         service = _require_service(crowdsec)
         validate_ip_address(ip)
         decisions = await service.get_decisions_for_ip(ip)
-        return [_to_view(d, None) for d in decisions]
+        return [decision_view(d, None) for d in decisions]
 
     @get(
         "/banned-ips",
@@ -790,7 +472,7 @@ class CrowdSecController(Controller):
         listed as its /32 or /128 while that decision lasts.
         """
         service = _require_service(crowdsec)
-        return list((await _active_banned_ranges(service, drop_snapshot, crowdsec_poller)).values())
+        return list((await active_banned_ranges(service, drop_snapshot, crowdsec_poller)).values())
 
     @get(
         "/drop-networks",
@@ -839,7 +521,7 @@ class CrowdSecController(Controller):
         end = datetime.now(UTC)
         start = end - timedelta(days=days)
         all_drop_network_hits = await drop_traffic_repo.network_hits(start, end)
-        reachable_banned_ranges = await _banned_ranges_if_reachable(service, drop_snapshot, crowdsec_poller)
+        reachable_banned_ranges = await banned_ranges_if_reachable(service, drop_snapshot, crowdsec_poller)
         banned_ranges = reachable_banned_ranges or {}
         page_drop_network_hits = all_drop_network_hits[(page - 1) * page_size : page * page_size]
         origins = await drop_traffic_repo.network_origins(
@@ -1024,8 +706,8 @@ class CrowdSecController(Controller):
         if ip is not None:
             validate_ip_address(ip)
         if since is not None:
-            _validate_duration(since)
-        _validate_alert_kind(kind)
+            validate_since(since)
+        validate_alert_kind(kind)
         picked_scenarios = tuple(dict.fromkeys(scenarios or ()))
         if kind == BOT_KIND_GROUP and picked_scenarios:
             raise DomainValidationError("The bot group can't be combined with a scenario filter")
@@ -1033,7 +715,7 @@ class CrowdSecController(Controller):
             raise DomainValidationError(f"Pick at most {MAX_ALERT_SCENARIOS} scenarios")
         cursor = None if before is None else decode_cursor(before)
         now = datetime.now(UTC)
-        window = _alert_window(since, from_timestamp, to_timestamp, now)
+        window = alert_window(since, from_timestamp, to_timestamp, now)
         if window == "empty":
             return AlertPageView(alerts=[], next_cursor=None)
         page = await fetch_alert_page(
@@ -1049,15 +731,15 @@ class CrowdSecController(Controller):
         )
 
         bare_ips = [
-            _enrichment_key(a) for a in page.alerts if a.source.scope == "Ip" and a.source.cn is None
+            enrichment_key(a) for a in page.alerts if a.source.scope == "Ip" and a.source.cn is None
         ]
         enriched = await enrichment_repo.enrich(bare_ips) if bare_ips else {}
-        ip_sources = [_enrichment_key(a) for a in page.alerts if a.source.scope == "Ip"]
-        enriched = _fill_from_geoip(enriched, ip_sources, geoip)
+        ip_sources = [enrichment_key(a) for a in page.alerts if a.source.scope == "Ip"]
+        enriched = fill_from_geoip(enriched, ip_sources, geoip)
 
         return AlertPageView(
             alerts=[
-                AlertView(**_alert_summary(alert, enriched.get(_enrichment_key(alert))))
+                alert_view(alert, enriched.get(enrichment_key(alert)))
                 for alert in page.alerts
             ],
             next_cursor=page.next_cursor,
@@ -1087,10 +769,10 @@ class CrowdSecController(Controller):
         Needs machine credentials."""
         service = _require_write(crowdsec, settings)
         if since is not None:
-            _validate_duration(since)
-        _validate_alert_kind(kind)
+            validate_since(since)
+        validate_alert_kind(kind)
         now = datetime.now(UTC)
-        window = _alert_window(since, from_timestamp, to_timestamp, now)
+        window = alert_window(since, from_timestamp, to_timestamp, now)
         if window == "empty":
             return []
         page = await fetch_alert_page(
@@ -1251,8 +933,8 @@ class CrowdSecController(Controller):
         Enforcement still depends on a bouncer attached to the LAPI.
         """
         service = _require_write(crowdsec, settings)
-        scope, value = _decision_target(data.ip)
-        duration = data.duration and _ban_duration(data.duration)
+        scope, value = decision_target(data.ip)
+        duration = data.duration and ban_duration(data.duration)
         reason = data.reason or manual_reason(data.type)
         await service.ban(
             value, scope=scope, decision_type=data.type, duration=duration, reason=reason
@@ -1314,7 +996,7 @@ class CrowdSecController(Controller):
         service = _require_write(crowdsec, settings)
         if (data.networks is None) == (data.all_unbanned_days is None):
             raise DomainValidationError("Send either networks or allUnbannedDays, not both and not neither")
-        duration = _ban_duration(data.duration)
+        duration = ban_duration(data.duration)
         deadline = _bulk_ban_clock() + BULK_BAN_TIME_LIMIT_SECONDS
         mode = "networks" if data.networks is not None else "allUnbannedDays"
         ban_results: list[BanNetworkResult] = []
@@ -1325,14 +1007,14 @@ class CrowdSecController(Controller):
             if data.networks is not None:
                 requested_networks = data.networks
                 # An unreachable LAPI is reported by the bans themselves.
-                banned_ranges = await _banned_ranges_if_reachable(service, drop_snapshot, crowdsec_poller) or {}
+                banned_ranges = await banned_ranges_if_reachable(service, drop_snapshot, crowdsec_poller) or {}
             else:
                 requested_networks = []
                 banned_ranges = {}
                 if drop_snapshot.networks_loaded:
                     end = datetime.now(UTC)
                     start = end - timedelta(days=data.all_unbanned_days or 0)
-                    banned_ranges = await _active_banned_ranges(service, drop_snapshot, crowdsec_poller)
+                    banned_ranges = await active_banned_ranges(service, drop_snapshot, crowdsec_poller)
                     unbanned_networks = [
                         drop_network_hits.cidr
                         for drop_network_hits in await drop_traffic_repo.network_hits(start, end)
@@ -1345,7 +1027,7 @@ class CrowdSecController(Controller):
             seen_networks: set[str] = set()
             planned_bans: list[BanNetworkResult | _PendingNetworkBan] = []
             for requested_network in requested_networks:
-                cidr = _canonical_cidr(requested_network)
+                cidr = canonical_cidr(requested_network)
                 if cidr is None:
                     planned_bans.append(BanNetworkResult(
                         network=requested_network, ok=False, error="Not a valid network", already_banned=False
@@ -1363,7 +1045,7 @@ class CrowdSecController(Controller):
                 if cidr in banned_ranges:
                     planned_bans.append(BanNetworkResult(network=cidr, ok=True, error=None, already_banned=True))
                     continue
-                scope, value = _decision_target(cidr)
+                scope, value = decision_target(cidr)
                 planned_bans.append(_PendingNetworkBan(
                     cidr=cidr, scope=scope, value=value, reason=f"Spamhaus DROP {sbl_id}"
                 ))
@@ -1451,7 +1133,7 @@ class CrowdSecController(Controller):
         An IP keeps any wider Range decision that covers it.
         """
         service = _require_write(crowdsec, settings)
-        scope, value = _decision_target(data.ip)
+        scope, value = decision_target(data.ip)
         deleted = await service.unban(value, scope=scope)
         logger.info(
             "CrowdSec unban by %s: value=%s scope=%s deleted=%d",
@@ -1479,7 +1161,7 @@ class CrowdSecController(Controller):
     ) -> CrowdSecStatsResponse:
         """Decision counts by origin and top scenarios, across all origins."""
         service = _require_service(crowdsec)
-        decisions = await _current_decisions(service, crowdsec_poller)
+        decisions = await current_decisions(service, crowdsec_poller)
         origin_counts = Counter(d.origin for d in decisions)
         scenario_counts = Counter(d.scenario for d in decisions)
         soon_seconds = EXPIRING_SOON.total_seconds()
