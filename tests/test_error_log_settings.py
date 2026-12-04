@@ -90,7 +90,9 @@ def test_unknown_format_fails(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_length_mismatch_fails_only_with_paths(monkeypatch: pytest.MonkeyPatch) -> None:
     zones = '["UTC","Europe/Oslo","Asia/Tokyo"]'
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_TIMEZONES", zones)
-    assert LogParserSettings().error_log_timezones == ["UTC", "Europe/Oslo", "Asia/Tokyo"]
+    without_paths = LogParserSettings()
+    assert without_paths.error_log_timezones == ["UTC", "Europe/Oslo", "Asia/Tokyo"]
+    assert without_paths.resolved_error_log_timezones() == []
 
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", '["/a.log","/b.log"]')
     with pytest.raises(ValidationError, match="LOGPARSER_ERROR_LOG_TIMEZONES"):
