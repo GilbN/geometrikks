@@ -26,7 +26,7 @@ from geometrikks.domain.instances.views import (
     InstancesResponse,
     InstanceView,
 )
-from geometrikks.domain.system.controllers.health import HealthResponse
+from geometrikks.domain.system.schemas import HealthResponse
 from geometrikks.server import runtime
 from geometrikks.server.logging import get_logger
 from geometrikks.server.schema_wait import bundled_head_revision, known_revisions

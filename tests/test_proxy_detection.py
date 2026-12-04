@@ -131,14 +131,14 @@ def test_two_kinds_two_cards_multiple_sources() -> None:
 def test_collect_advisories_includes_proxy_cards(monkeypatch) -> None:
     from types import SimpleNamespace
 
-    from geometrikks.domain.system.controllers import health
+    from geometrikks.domain.system import health_report
     from geometrikks.server import runtime, timescale
 
     s = summary(private_share=0.9, private_active=True)
     service = fake_service(fake_input(summary=s))
     monkeypatch.setattr(runtime, "get_ingestion_service", lambda app: service)
     monkeypatch.setattr(timescale, "get_server_name_pollution", lambda: None)
-    monkeypatch.setattr(health, "_stale_geoip_advisories", lambda settings: [])
+    monkeypatch.setattr(health_report, "_stale_geoip_advisories", lambda settings: [])
 
     settings = SimpleNamespace(
         app=SimpleNamespace(proxy_advisory=True),
@@ -146,52 +146,51 @@ def test_collect_advisories_includes_proxy_cards(monkeypatch) -> None:
         legacy_env_names_in_use=list,
     )
     app = SimpleNamespace(state=SimpleNamespace())
-    cards = health._collect_advisories(app=cast(Any, app), settings=cast(Any, settings))
+    cards = health_report.collect_advisories(app=cast(Any, app), settings=cast(Any, settings))
     assert [c.id for c in cards] == ["proxy-peer-private"]
 
 
 def test_collect_advisories_respects_off_switch(monkeypatch) -> None:
     from types import SimpleNamespace
 
-    from geometrikks.domain.system.controllers import health
+    from geometrikks.domain.system import health_report
     from geometrikks.server import runtime, timescale
 
     monkeypatch.setattr(runtime, "get_ingestion_service", lambda app: None)
     monkeypatch.setattr(timescale, "get_server_name_pollution", lambda: None)
-    monkeypatch.setattr(health, "_stale_geoip_advisories", lambda settings: [])
+    monkeypatch.setattr(health_report, "_stale_geoip_advisories", lambda settings: [])
     settings = SimpleNamespace(
         app=SimpleNamespace(proxy_advisory=False),
         geoip=SimpleNamespace(asn_enabled=False),
         legacy_env_names_in_use=list,
     )
     app = SimpleNamespace(state=SimpleNamespace())
-    assert health._collect_advisories(app=cast(Any, app), settings=cast(Any, settings)) == []
+    assert health_report.collect_advisories(app=cast(Any, app), settings=cast(Any, settings)) == []
 
 
 def test_collect_advisories_survives_no_ingestion_service(monkeypatch) -> None:
     from types import SimpleNamespace
 
-    from geometrikks.domain.system.controllers import health
+    from geometrikks.domain.system import health_report
     from geometrikks.server import runtime, timescale
 
     monkeypatch.setattr(runtime, "get_ingestion_service", lambda app: None)
     monkeypatch.setattr(timescale, "get_server_name_pollution", lambda: None)
-    monkeypatch.setattr(health, "_stale_geoip_advisories", lambda settings: [])
+    monkeypatch.setattr(health_report, "_stale_geoip_advisories", lambda settings: [])
     settings = SimpleNamespace(
         app=SimpleNamespace(proxy_advisory=True),
         geoip=SimpleNamespace(asn_enabled=False),
         legacy_env_names_in_use=list,
     )
     app = SimpleNamespace(state=SimpleNamespace())
-    assert health._collect_advisories(app=cast(Any, app), settings=cast(Any, settings)) == []
+    assert health_report.collect_advisories(app=cast(Any, app), settings=cast(Any, settings)) == []
 
 
 def test_collect_advisories_merges_scan_findings(monkeypatch) -> None:
     from types import SimpleNamespace
     from typing import Any, cast
 
-    from geometrikks.domain.system import proxy_scan
-    from geometrikks.domain.system.controllers import health
+    from geometrikks.domain.system import health_report, proxy_scan
     from geometrikks.server import runtime, timescale
 
     s = summary(cdn_share=0.9, cdn_active=True, top_provider="Fastly")
@@ -199,7 +198,7 @@ def test_collect_advisories_merges_scan_findings(monkeypatch) -> None:
     service = fake_service(local)
     monkeypatch.setattr(runtime, "get_ingestion_service", lambda app: service)
     monkeypatch.setattr(timescale, "get_server_name_pollution", lambda: None)
-    monkeypatch.setattr(health, "_stale_geoip_advisories", lambda settings: [])
+    monkeypatch.setattr(health_report, "_stale_geoip_advisories", lambda settings: [])
     scan = [
         ProxyFinding("traefik-01", "", "traefik-json", "cdn", 0.94, 1200, "Cloudflare"),
         ProxyFinding("web-01", "", "nginx", "cdn", 0.8, 999, "Fastly"),  # deduped
@@ -212,22 +211,21 @@ def test_collect_advisories_merges_scan_findings(monkeypatch) -> None:
         legacy_env_names_in_use=list,
     )
     app = SimpleNamespace(state=SimpleNamespace())
-    [card] = health._collect_advisories(app=cast(Any, app), settings=cast(Any, settings))
+    [card] = health_report.collect_advisories(app=cast(Any, app), settings=cast(Any, settings))
     assert card.id == "proxy-peer-cdn"
     assert "web-01" in card.summary and "traefik-01" in card.summary
     assert card.summary.count("web-01") == 1
 
 
 def test_collect_advisories_dedupes_scan_findings_by_the_service_server(monkeypatch) -> None:
-    from geometrikks.domain.system import proxy_scan
-    from geometrikks.domain.system.controllers import health
+    from geometrikks.domain.system import health_report, proxy_scan
     from geometrikks.server import runtime, timescale
 
     s = summary(cdn_share=0.9, cdn_active=True, top_provider="Fastly")
     service = fake_service(fake_input(server="", summary=s), server="edge")
     monkeypatch.setattr(runtime, "get_ingestion_service", lambda app: service)
     monkeypatch.setattr(timescale, "get_server_name_pollution", lambda: None)
-    monkeypatch.setattr(health, "_stale_geoip_advisories", lambda settings: [])
+    monkeypatch.setattr(health_report, "_stale_geoip_advisories", lambda settings: [])
     scan = [ProxyFinding("edge", "", "nginx", "cdn", 0.8, 999, "Fastly")]
     monkeypatch.setattr(proxy_scan, "get_scan_findings", lambda: scan)
 
@@ -237,7 +235,7 @@ def test_collect_advisories_dedupes_scan_findings_by_the_service_server(monkeypa
         legacy_env_names_in_use=list,
     )
     app = SimpleNamespace(state=SimpleNamespace())
-    [card] = health._collect_advisories(app=cast(Any, app), settings=cast(Any, settings))
+    [card] = health_report.collect_advisories(app=cast(Any, app), settings=cast(Any, settings))
     assert "edge" in card.summary and "90%" in card.summary
     assert "80%" not in card.summary
 
@@ -246,13 +244,12 @@ def test_collect_advisories_scan_only_when_no_ingestion_service(monkeypatch) -> 
     from types import SimpleNamespace
     from typing import Any, cast
 
-    from geometrikks.domain.system import proxy_scan
-    from geometrikks.domain.system.controllers import health
+    from geometrikks.domain.system import health_report, proxy_scan
     from geometrikks.server import runtime, timescale
 
     monkeypatch.setattr(runtime, "get_ingestion_service", lambda app: None)
     monkeypatch.setattr(timescale, "get_server_name_pollution", lambda: None)
-    monkeypatch.setattr(health, "_stale_geoip_advisories", lambda settings: [])
+    monkeypatch.setattr(health_report, "_stale_geoip_advisories", lambda settings: [])
     scan = [ProxyFinding("traefik-01", "", "traefik-json", "cdn", 0.94, 1200, "Cloudflare")]
     monkeypatch.setattr(proxy_scan, "get_scan_findings", lambda: scan)
 
@@ -262,5 +259,5 @@ def test_collect_advisories_scan_only_when_no_ingestion_service(monkeypatch) -> 
         legacy_env_names_in_use=list,
     )
     app = SimpleNamespace(state=SimpleNamespace())
-    cards = health._collect_advisories(app=cast(Any, app), settings=cast(Any, settings))
+    cards = health_report.collect_advisories(app=cast(Any, app), settings=cast(Any, settings))
     assert [c.id for c in cards] == ["proxy-peer-cdn"]

@@ -5373,7 +5373,7 @@
           "ingestion": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/SummarySection_geometrikks.domain.system.controllers.health.IngestionHealth_"
+                "$ref": "#/components/schemas/SummarySection_geometrikks.domain.system.schemas.IngestionHealth_"
               }
             ],
             "description": "This head process only. Agent ingestion freshness is in instances.items[].lastParsedAt."
@@ -8673,7 +8673,7 @@
         "title": "SummarySection[TrafficSummary]",
         "type": "object"
       },
-      "SummarySection_geometrikks.domain.system.controllers.health.IngestionHealth_": {
+      "SummarySection_geometrikks.domain.system.schemas.IngestionHealth_": {
         "description": "Unavailable sections have a reason and null data; available sections may contain zero counts.",
         "properties": {
           "available": {

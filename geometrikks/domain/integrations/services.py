@@ -24,10 +24,8 @@ from geometrikks.domain.integrations.schemas import (
     SummarySection,
     TrafficSummary,
 )
-from geometrikks.domain.system.controllers.health import (
-    IngestionHealth,
-    build_ingestion_health,
-)
+from geometrikks.domain.system.health_report import build_ingestion_health
+from geometrikks.domain.system.schemas import IngestionHealth
 from geometrikks.lib.time_ranges import TimeRange
 from geometrikks.server import runtime
 from geometrikks.server.logging import get_logger

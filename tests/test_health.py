@@ -11,6 +11,7 @@ import pytest
 from litestar import Litestar
 from litestar.testing import TestClient
 
+from geometrikks.domain.system import health_report
 from geometrikks.domain.system.controllers import health as health_module
 from geometrikks.domain.system.controllers.health import health, health_ready
 from geometrikks.services.ingestion import LogIngestionService, LogInput
@@ -27,7 +28,7 @@ def isolate_computed_advisories(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(timescale, "_policy_failures", [], raising=False)
     monkeypatch.setattr(
-        health_module,
+        health_report,
         "geoip_info",
         lambda path: GeoIPInfoView(
             available=False,
@@ -684,7 +685,7 @@ def test_write_failures_are_critical_while_batches_keep_failing_and_nothing_land
     service = _failing_service(
         failed_batches_ago=[timedelta(minutes=2), timedelta(seconds=20)], written_ago=timedelta(minutes=6)
     )
-    advisory = health_module._write_failures_advisory(service, WRITE_FAILURES_AT)
+    advisory = health_report._write_failures_advisory(service, WRITE_FAILURES_AT)
     assert advisory.severity == "critical"
     assert advisory.summary == (
         "Every write in the last 5 minutes failed. 3 batches (300 records) could "
@@ -694,12 +695,12 @@ def test_write_failures_are_critical_while_batches_keep_failing_and_nothing_land
 
 def test_write_failures_are_critical_when_nothing_was_ever_written() -> None:
     service = _failing_service(failed_batches_ago=[timedelta(minutes=1), timedelta(seconds=20)], written_ago=None)
-    assert health_module._write_failures_advisory(service, WRITE_FAILURES_AT).severity == "critical"
+    assert health_report._write_failures_advisory(service, WRITE_FAILURES_AT).severity == "critical"
 
 
 def test_one_failed_batch_on_a_quiet_server_is_a_warning() -> None:
     service = _failing_service(failed_batches_ago=[timedelta(minutes=40), timedelta(seconds=20)], written_ago=None)
-    advisory = health_module._write_failures_advisory(service, WRITE_FAILURES_AT)
+    advisory = health_report._write_failures_advisory(service, WRITE_FAILURES_AT)
     assert advisory.severity == "warning"
     assert advisory.summary == "3 batches (300 records) could not be written to the database since startup."
 
@@ -708,12 +709,12 @@ def test_write_failures_stay_a_warning_while_some_writes_land() -> None:
     service = _failing_service(
         failed_batches_ago=[timedelta(minutes=2), timedelta(seconds=20)], written_ago=timedelta(minutes=1)
     )
-    assert health_module._write_failures_advisory(service, WRITE_FAILURES_AT).severity == "warning"
+    assert health_report._write_failures_advisory(service, WRITE_FAILURES_AT).severity == "warning"
 
 
 def test_write_failures_older_than_five_minutes_are_a_warning() -> None:
     service = _failing_service(failed_batches_ago=[timedelta(minutes=7), timedelta(minutes=6)], written_ago=None)
-    assert health_module._write_failures_advisory(service, WRITE_FAILURES_AT).severity == "warning"
+    assert health_report._write_failures_advisory(service, WRITE_FAILURES_AT).severity == "warning"
 
 
 def test_public_health_never_quotes_the_write_error(monkeypatch):
@@ -744,14 +745,14 @@ def test_public_health_never_quotes_the_write_error(monkeypatch):
 
 def _asn_advisories(app_state_asn: bool, asn_enabled: bool) -> list:
     from geometrikks.config.settings import Settings
-    from geometrikks.domain.system.controllers.health import _collect_advisories
+    from geometrikks.domain.system.health_report import collect_advisories
 
     settings = Settings()
     settings.geoip.asn_enabled = asn_enabled
     app = SimpleNamespace(
         state=SimpleNamespace(geoip_available=True, asn_available=app_state_asn)
     )
-    return [a for a in _collect_advisories(cast("Any", app), settings) if a.id == "asn-database-missing"]
+    return [a for a in collect_advisories(cast("Any", app), settings) if a.id == "asn-database-missing"]
 
 
 def test_asn_advisory_emitted_when_enabled_but_unavailable():
@@ -845,12 +846,12 @@ def _geoip_advisories(
     city_available: bool | None = None,
 ):
     from geometrikks.config.settings import Settings
-    from geometrikks.domain.system.controllers.health import _collect_advisories
+    from geometrikks.domain.system.health_report import collect_advisories
     from geometrikks.server import timescale
 
     monkeypatch.setattr(timescale, "_server_name_pollution", None)
     monkeypatch.setattr(
-        health_module,
+        health_report,
         "geoip_info",
         lambda path: _stale_view(
             asn_age_days if path == settings.geoip.asn_db_path else city_age_days,
@@ -860,7 +861,7 @@ def _geoip_advisories(
         ),
     )
     monkeypatch.setattr(
-        health_module,
+        health_report,
         "has_credentials",
         lambda geoip_settings: credentials,
     )
@@ -874,7 +875,7 @@ def _geoip_advisories(
     )
     return [
         advisory
-        for advisory in _collect_advisories(cast("Any", app), settings)
+        for advisory in collect_advisories(cast("Any", app), settings)
         if advisory.id.endswith("-database-stale")
     ]
 
@@ -1064,7 +1065,7 @@ def _listener_advisories(
     db_available: bool = True,
 ):
     from geometrikks.config.settings import Settings
-    from geometrikks.domain.system.controllers.health import _collect_advisories
+    from geometrikks.domain.system.health_report import collect_advisories
     from geometrikks.server import timescale
 
     monkeypatch.setattr(timescale, "_server_name_pollution", None)
@@ -1080,7 +1081,7 @@ def _listener_advisories(
     app = SimpleNamespace(state=app_state)
     return [
         advisory
-        for advisory in _collect_advisories(cast("Any", app), settings)
+        for advisory in collect_advisories(cast("Any", app), settings)
         if advisory.id == "live-feed-listener-down"
     ]
 

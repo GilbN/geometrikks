@@ -233,7 +233,7 @@ async def test_local_parser_freshness_is_separate_from_database_event_time():
 
 async def test_instance_counts_and_freshness_use_existing_evaluations():
     from geometrikks.domain.instances.views import InstanceView
-    from geometrikks.domain.system.controllers.health import build_health_response
+    from geometrikks.domain.system.health_report import build_health_response
 
     reader = service()
     health = build_health_response(reader.app, reader.settings, None, db_reachable=True)

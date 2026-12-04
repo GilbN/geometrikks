@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 from geometrikks.config.settings import Settings
-from geometrikks.domain.system.controllers.health import _collect_advisories
+from geometrikks.domain.system.health_report import collect_advisories
 from geometrikks.lib.advisories import Advisory, AdvisoryRegistry
 from geometrikks.server import timescale
 
@@ -28,7 +28,7 @@ def _advisories(monkeypatch, *, unexpected_stop: bool, registry=None):
             ),
         )
     )
-    return _collect_advisories(cast("Any", app), settings)
+    return collect_advisories(cast("Any", app), settings)
 
 
 def test_unexpected_ingestion_stop_emits_critical_advisory(monkeypatch):
