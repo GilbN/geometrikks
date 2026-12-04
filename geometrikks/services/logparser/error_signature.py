@@ -228,4 +228,3 @@ def error_signature(message: str) -> str:
 def problem_key(log_format: str, level: str, signature: str) -> str:
     """The key a problem is stored under: 32 hex characters of SHA-256."""
     return hashlib.sha256(f"{log_format}\0{level}\0{signature}".encode()).hexdigest()[:32]
-
