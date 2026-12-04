@@ -2662,6 +2662,9 @@ export function useErrorProblems(options: {
         orderBy,
         ...filters,
         ...mutedKeyFields(muted),
+        // A table page can ask for the same rows; sharing its query would let the table's
+        // polls refetch a failed picker.
+        ...(hold && { picker: true }),
       },
       lastRefresh,
     ),

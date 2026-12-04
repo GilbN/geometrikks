@@ -1,0 +1,40 @@
+import { expect, it, vi } from "vite-plus/test"
+
+const mocks = vi.hoisted(() => ({
+  options: [] as Array<{ queryKey: unknown[] }>,
+}))
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: (options: (typeof mocks.options)[number]) => {
+    mocks.options.push(options)
+    return { data: undefined }
+  },
+  useMutation: vi.fn(),
+  useQueryClient: vi.fn(),
+  keepPreviousData: (previous: unknown) => previous,
+}))
+vi.mock("./time-range-context", () => ({
+  useTimeRange: () => ({
+    range: "24h",
+    customRange: null,
+    refetchInterval: 30_000,
+    lastRefresh: 1,
+  }),
+}))
+import { DEFAULT_MUTED_SCOPE } from "./muted-ips"
+import { errorLogFilterFields, useErrorProblems } from "./queries"
+import { EMPTY_ERROR_LOG_FILTERS } from "./error-logs-search"
+
+it("keeps a picker's problems apart from a table page that asks for the same rows", () => {
+  const request = {
+    filters: errorLogFilterFields(EMPTY_ERROR_LOG_FILTERS),
+    currentPage: 1,
+    pageSize: 100,
+    orderBy: "lines" as const,
+    muted: DEFAULT_MUTED_SCOPE,
+  }
+  useErrorProblems(request)
+  const table = mocks.options.at(-1)!.queryKey
+  useErrorProblems({ ...request, holdWhenFailed: true })
+  const picker = mocks.options.at(-1)!.queryKey
+  expect(picker).not.toEqual(table)
+})
