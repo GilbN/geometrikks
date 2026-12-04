@@ -181,7 +181,7 @@ export function LineDock({
     : null
 
   const footer = line && (
-    <div className="flex gap-2">
+    <div className="flex justify-end gap-2">
       {line.clientIp && (
         <Button
           variant="outline"
