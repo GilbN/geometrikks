@@ -128,6 +128,30 @@ async def test_error_match_null_request_time_is_zero(error_logs_client, seed_err
         url: await access_error_match(error_logs_client, access_id, ERROR_AT) for url, access_id in access_ids.items()
     }
     assert {url for url, match in matched.items() if match is not None} == {"/minus-1", "/plus-1"}
+    by_url = {error_line.url: error_line for error_line in await stored_error_lines(pg_session_maker)}
+    from_error_side = {url: await record_match(error_logs_client, by_url[url]) for url in offsets}
+    assert {url for url, match in from_error_side.items() if match is not None} == {"/minus-1", "/plus-1"}
+
+
+async def test_error_match_negative_request_time_is_zero(
+    error_logs_client, seed_error_lines, pg_session_maker
+) -> None:
+    await seed_error_lines(
+        make_error_line(timestamp=ERROR_AT, url="/one-before"),
+        make_error_line(timestamp=ERROR_AT, url="/two-before"),
+    )
+    one_before = await insert_access(
+        pg_session_maker, at=ERROR_AT + timedelta(seconds=1), url="/one-before", request_time=-5
+    )
+    two_before = await insert_access(
+        pg_session_maker, at=ERROR_AT + timedelta(seconds=2), url="/two-before", request_time=-5
+    )
+
+    assert await access_error_match(error_logs_client, one_before, ERROR_AT + timedelta(seconds=1)) is not None
+    assert await access_error_match(error_logs_client, two_before, ERROR_AT + timedelta(seconds=2)) is None
+    by_url = {error_line.url: error_line for error_line in await stored_error_lines(pg_session_maker)}
+    assert await matched_access_id(error_logs_client, by_url["/one-before"]) == one_before
+    assert await record_match(error_logs_client, by_url["/two-before"]) is None
 
 
 async def test_error_match_requires_same_server_method_url(
@@ -274,6 +298,17 @@ async def test_error_match_null_client_never_matches(error_logs_client, seed_err
         assert await record_match(error_logs_client, error_line) is None
 
 
+async def test_access_row_without_method_or_url_never_matches(
+    error_logs_client, seed_error_lines, pg_session_maker
+) -> None:
+    await seed_error_lines(make_error_line(timestamp=ERROR_AT))
+    no_method = await insert_access(pg_session_maker, at=ERROR_AT, method=None)
+    no_url = await insert_access(pg_session_maker, at=ERROR_AT, url=None)
+
+    assert await access_error_match(error_logs_client, no_method, ERROR_AT) is None
+    assert await access_error_match(error_logs_client, no_url, ERROR_AT) is None
+
+
 async def test_problem_detail_one_access_row_per_line(error_logs_client, seed_error_lines, pg_session_maker) -> None:
     error_line = make_error_line(timestamp=ERROR_AT)
     await seed_error_lines(error_line)
@@ -313,17 +348,25 @@ async def test_problem_detail_dedupes_access_rows_and_hosts_null(
 async def test_problem_detail_counts_only_in_range_access_rows(
     error_logs_client, seed_error_lines, pg_session_maker
 ) -> None:
+    range_end = ago(minutes=1)
     error_line = make_error_line(timestamp=ERROR_AT, url="/before-range")
-    await seed_error_lines(error_line, make_error_line(timestamp=ERROR_AT + timedelta(seconds=10), url="/in-range"))
+    await seed_error_lines(
+        error_line,
+        make_error_line(timestamp=ERROR_AT + timedelta(seconds=10), url="/in-range"),
+        make_error_line(timestamp=range_end - timedelta(seconds=1), url="/after-range"),
+    )
     await insert_access(pg_session_maker, at=ERROR_AT - timedelta(seconds=1), url="/before-range", status=503)
     await insert_access(pg_session_maker, at=ERROR_AT + timedelta(seconds=10), url="/in-range")
+    await insert_access(
+        pg_session_maker, at=range_end + timedelta(seconds=1), url="/after-range", status=504, request_time=5
+    )
 
     detail = await get_json(
         error_logs_client,
         f"/problems/{error_line.problem_key}",
-        {"fromTimestamp": ERROR_AT.isoformat(), "toTimestamp": ago(minutes=1).isoformat()},
+        {"fromTimestamp": ERROR_AT.isoformat(), "toTimestamp": range_end.isoformat()},
     )
-    assert detail["lines"] == 2
+    assert detail["lines"] == 3
     assert detail["accessMatches"] == [{"status": 502, "count": 1, "servers": ["localhost"], "hosts": ["example.com"]}]
 
 
