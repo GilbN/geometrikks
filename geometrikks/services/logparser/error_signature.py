@@ -43,14 +43,14 @@ _WHITESPACE = re.compile(r"\s+")
 
 # Placeholders are private-use characters: no later rule matches them, and none is
 # a letter, digit or underscore, so they read as delimiters to every rule.
-_PRIVATE_USE = re.compile("[-]")
-_ALL_PLACEHOLDERS = re.compile("[-]+")
-_IP = ""
-_URL_MARK = ""
-_UUID_MARK = ""
-_HEX_MARK = ""
-_NUMBER_MARK = ""
-_STRING_MARK = ""
+_PRIVATE_USE = re.compile("[\ue000-\uf8ff]")
+_ALL_PLACEHOLDERS = re.compile("[\ue000-\uf8ff]+")
+_IP = "\ue000"
+_URL_MARK = "\ue001"
+_UUID_MARK = "\ue002"
+_HEX_MARK = "\ue003"
+_NUMBER_MARK = "\ue004"
+_STRING_MARK = "\ue005"
 _MASKS = {
     _IP: "<ip>",
     _URL_MARK: "<url>",
@@ -210,7 +210,7 @@ def _finish(signature: str) -> str:
 def error_signature(message: str) -> str:
     """The message with addresses, numbers, strings and ids masked, for grouping."""
     # A private-use character in the log would read back as a placeholder.
-    message = _PRIVATE_USE.sub("�", message)
+    message = _PRIVATE_USE.sub("\ufffd", message)
     prefix = ""
     body = message
     if lua := _LUA_PREFIX.match(message):

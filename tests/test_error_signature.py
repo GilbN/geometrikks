@@ -192,8 +192,6 @@ SIGNATURE_SHAPES: list[tuple[str, str]] = [
 
 # Unchanged mask_ips cases whose text the crude token check below would misread.
 NOT_ADDRESSES = {
-    "1.2.840.113549.1.1.11": "an OID",
-    "12:34:56": "a clock time",
     "std::bad_alloc": "a C++ name; d::bad parses as IPv6 but no client wrote it",
 }
 
@@ -335,9 +333,9 @@ def test_level_is_part_of_key() -> None:
 
 
 def test_private_use_characters_in_input_are_not_placeholders() -> None:
-    signature = error_signature("weird  text (111: Connection refused)")
-    assert "" not in signature
-    assert "" not in signature
+    signature = error_signature("weird \ue000\ue100 text (111: Connection refused)")
+    assert "\ue000" not in signature
+    assert "\ue100" not in signature
     assert signature.endswith("(111: Connection refused)")
 
 
@@ -355,8 +353,8 @@ def _signatures_in_this_file() -> list[str]:
 
 def test_no_address_survives() -> None:
     for signature in _signatures_in_this_file():
-        if any(text in signature for text in NOT_ADDRESSES):
-            continue
+        for text in NOT_ADDRESSES:
+            signature = signature.replace(text, " ")
         for token in re.findall(r"[0-9A-Fa-f:.]{2,}", signature):
             candidate = token.rstrip(".:")
             try:
