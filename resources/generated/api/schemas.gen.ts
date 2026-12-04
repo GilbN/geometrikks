@@ -1415,7 +1415,8 @@ export const AnalyticsSettingsViewSchema = {
       type: "integer",
     },
     rawRetentionDays: {
-      description: "Days to keep raw geo events and access log lines.",
+      description:
+        "Days to keep raw geo events, access log lines and error log lines.",
       type: "integer",
     },
   },

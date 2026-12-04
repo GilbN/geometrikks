@@ -949,7 +949,7 @@ class AnalyticsSettings(BaseSettings):
     raw_retention_days: int = Field(
         default=180,
         description=(
-            "Days to keep raw geo_events and access_logs data. At least 4: the "
+            "Days to keep raw geo_events, access_logs and error_logs data. At least 4: the "
             "daily aggregates refresh their last 3 days from raw rows, and a "
             "shorter retention makes each refresh erase those buckets. Startup "
             "refuses lower values."

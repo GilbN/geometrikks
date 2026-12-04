@@ -684,7 +684,7 @@ export type AnalyticsSettingsView = {
    */
   hourlyRetentionDays: number;
   /**
-   * Days to keep raw geo events and access log lines.
+   * Days to keep raw geo events, access log lines and error log lines.
    */
   rawRetentionDays: number;
 };

@@ -314,7 +314,7 @@ class LogparserSettingsView(msgspec.Struct, rename="camel"):
 class AnalyticsSettingsView(msgspec.Struct, rename="camel"):
     """How many days the database keeps each kind of data, and when it compresses it."""
 
-    raw_retention_days: Annotated[int, msgspec.Meta(description="Days to keep raw geo events and access log lines.")]
+    raw_retention_days: Annotated[int, msgspec.Meta(description="Days to keep raw geo events, access log lines and error log lines.")]
     debug_retention_days: Annotated[int, msgspec.Meta(description="Days to keep the access log debug lines.")]
     hourly_retention_days: Annotated[
         int,
