@@ -327,6 +327,21 @@ async def test_problem_detail_counts_only_in_range_access_rows(
     assert detail["accessMatches"] == [{"status": 502, "count": 1, "servers": ["localhost"], "hosts": ["example.com"]}]
 
 
+async def test_problem_detail_samples_the_latest_lines_of_any_kind(
+    error_logs_client, seed_error_lines, pg_session_maker
+) -> None:
+    older = make_error_line(timestamp=ERROR_AT - timedelta(minutes=5))
+    await seed_error_lines(
+        older,
+        *(make_error_line(timestamp=ERROR_AT + timedelta(seconds=second), client_ip=None) for second in range(50)),
+    )
+    await insert_access(pg_session_maker, at=older.timestamp)
+
+    detail = await get_json(error_logs_client, f"/problems/{older.problem_key}", {"window": "24h"})
+    assert detail["lines"] == 51
+    assert detail["accessMatches"] == []
+
+
 async def test_record_access_match(error_logs_client, seed_error_lines, pg_session_maker) -> None:
     await seed_error_lines(make_error_line(timestamp=ERROR_AT))
     access_id = await insert_access(pg_session_maker, at=ERROR_AT, host="Example.com:443", status=504, request_time=0.2)

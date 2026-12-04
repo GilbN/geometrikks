@@ -1,14 +1,28 @@
 """How an error line and an access row are normalized before they are compared."""
 from __future__ import annotations
 
-import pytest
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from geometrikks.domain.error_logs.matching import LEVEL_RANK, ip_twins, match_host
+import pytest
+from sqlalchemy.dialects import postgresql
+
+from geometrikks.domain.error_logs.matching import (
+    LEVEL_RANK,
+    _closest_access_statement,
+    access_for_error_lines,
+    ip_twins,
+    match_host,
+)
+from geometrikks.domain.error_logs.models import ErrorLog
 
 MATCH_HOST_CASES = [
     ("Example.com.:443", "example.com"),
+    ("WWW.Example.COM", "www.example.com"),
     ("[2001:db8::1]:443", "2001:db8::1"),
     ("2001:db8::1", "2001:db8::1"),
+    # Only ASCII letters fold: Python and PostgreSQL lowercase this one differently.
+    ("\u0130.example:443", "\u0130.example"),
 ]
 
 
@@ -31,3 +45,40 @@ def test_level_rank_puts_emerg_first() -> None:
     assert LEVEL_RANK["emerg"] == 0
     assert LEVEL_RANK["debug"] == 7
     assert sorted(LEVEL_RANK, key=LEVEL_RANK.__getitem__)[:3] == ["emerg", "alert", "crit"]
+
+
+def error_line_at(timestamp: datetime, **overrides: Any) -> ErrorLog:
+    fields: dict[str, Any] = {
+        "id": 1,
+        "timestamp": timestamp,
+        "client_ip": "192.0.2.10",
+        "method": "GET",
+        "url": "/api/health",
+        "host": "example.com",
+        "server": "localhost",
+    }
+    return ErrorLog(**{**fields, **overrides})
+
+
+def test_closest_access_statement_bounds_the_window_with_constants() -> None:
+    earliest = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+    latest = earliest + timedelta(hours=1)
+    statement = _closest_access_statement([error_line_at(latest), error_line_at(earliest, id=2)])
+
+    compiled = statement.compile(dialect=postgresql.dialect())
+    sql = str(compiled)
+    assert "access_logs.timestamp >= %(window_start)s" in sql
+    assert "access_logs.timestamp <= %(window_end)s" in sql
+    assert compiled.params["window_start"] == earliest - timedelta(seconds=1)
+    assert compiled.params["window_end"] == latest + timedelta(seconds=301)
+
+
+class NoQuerySession:
+    async def execute(self, *_: object) -> None:
+        raise AssertionError("no line can match, so nothing should be queried")
+
+
+@pytest.mark.anyio
+async def test_lines_without_a_server_are_not_queried() -> None:
+    lines = [error_line_at(datetime(2026, 12, 1, tzinfo=UTC), server=None)]
+    assert await access_for_error_lines(NoQuerySession(), lines) == {}  # ty: ignore[invalid-argument-type]

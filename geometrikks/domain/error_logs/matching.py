@@ -1,6 +1,7 @@
 """Probable matches between access log rows and error lines, in both directions."""
 from __future__ import annotations
 
+import string
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
@@ -10,6 +11,7 @@ from sqlalchemy import (
     ColumnElement,
     DateTime,
     Interval,
+    Select,
     Text,
     and_,
     bindparam,
@@ -44,18 +46,20 @@ __all__ = (
 
 MAX_REACH = timedelta(seconds=300)
 SLACK = timedelta(seconds=1)
+# Python and PostgreSQL lowercase some non-ASCII letters differently (İ), so both sides fold only A-Z.
+_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 
 
 def match_host(value: str | None) -> str | None:
-    """The host lowercased, without a port (only from ``[v6]:port`` or a single colon) and one trailing dot."""
+    """The host with A-Z lowercased, without a port (only from ``[v6]:port`` or a single colon) and one trailing dot."""
     if value is None:
         return None
-    return host_from_addr(value.lower()).removesuffix(".")
+    return host_from_addr(value.translate(_ASCII_LOWER)).removesuffix(".")
 
 
 def match_host_sql(host: ColumnElement[str | None] | InstrumentedAttribute[str | None]) -> ColumnElement[str]:
     """:func:`match_host` in SQL."""
-    lowered = func.lower(host)
+    lowered = func.translate(host, string.ascii_uppercase, string.ascii_lowercase)
     closing_bracket = func.strpos(lowered, "]")
     colons = func.length(lowered) - func.length(func.replace(lowered, ":", ""))
     without_port = case(
@@ -71,7 +75,7 @@ def ip_twins(ip: str) -> list[str]:
     return list(parse_ip_filter([ip]).addresses)
 
 
-def _reach(request_time: Any) -> Any:
+def _reach(request_time: InstrumentedAttribute[float | None]) -> ColumnElement[float]:
     """How far before the access time its error lines can be: the request time, 0 when null, at most 300 s."""
     return func.least(func.greatest(func.coalesce(request_time, 0.0), 0.0), MAX_REACH.total_seconds())
 
@@ -80,7 +84,9 @@ def _interval(delta: timedelta) -> ColumnElement[timedelta]:
     return literal(delta, type_=Interval())
 
 
-def _seconds_apart(first: Any, second: Any) -> ColumnElement[Any]:
+def _seconds_apart(
+    first: ColumnElement[datetime] | InstrumentedAttribute[datetime], second: ColumnElement[datetime] | datetime
+) -> ColumnElement[float]:
     return func.abs(extract("epoch", first - second))
 
 
@@ -127,22 +133,36 @@ async def access_for_error_lines(
     """Per error line, keyed by (id, timestamp), the access row that probably wrote it, in one query.
 
     Each line looks up its own window in a LATERAL with LIMIT 1, so chunks between
-    the lines are not read. Lines without a client, method or URL get no match.
+    the lines are not read. Lines without a client, method, URL or server get no match.
     """
     matchable = [
         error_line
         for error_line in lines
-        if error_line.client_ip is not None and error_line.method is not None and error_line.url is not None
+        if error_line.client_ip is not None
+        and error_line.method is not None
+        and error_line.url is not None
+        and error_line.server is not None
     ]
     if not matchable:
         return {}
+    return {
+        (int(row.id), row.ts): row[2]
+        for row in await session.execute(_closest_access_statement(matchable))
+    }
+
+
+def _closest_access_statement(matchable: Sequence[ErrorLog]) -> Select[tuple[int, datetime, AccessLog]]:
+    line_times = [error_line.timestamp for error_line in matchable]
+    # Constant bounds let TimescaleDB exclude chunks, which the per-line bounds from sampled cannot.
+    window_start = bindparam("window_start", min(line_times) - SLACK, type_=DateTime(timezone=True))
+    window_end = bindparam("window_end", max(line_times) + MAX_REACH + SLACK, type_=DateTime(timezone=True))
     twins = [ip_twins(str(error_line.client_ip)) for error_line in matchable]
     # One flat array per field, unnested together: a nested inet[][] fails on rows of unequal
     # length (native IPv6 has no twin), and unnest would flatten it into one address per row.
     sampled = (
         func.unnest(
             _array("line_ids", [error_line.id for error_line in matchable], BigInteger),
-            _array("line_times", [error_line.timestamp for error_line in matchable], DateTime(timezone=True)),
+            _array("line_times", line_times, DateTime(timezone=True)),
             cast(_array("line_ips", [addresses[0] for addresses in twins], Text), postgresql.ARRAY(postgresql.INET)),
             cast(
                 _array("line_twins", [addresses[1] if len(addresses) > 1 else None for addresses in twins], Text),
@@ -174,19 +194,16 @@ async def access_for_error_lines(
             AccessLog.method == sampled.c.method,
             AccessLog.url == sampled.c.url,
             or_(sampled.c.host.is_(None), AccessLog.host.is_(None), match_host_sql(AccessLog.host) == sampled.c.host),
+            AccessLog.timestamp >= window_start,
+            AccessLog.timestamp <= window_end,
             AccessLog.timestamp >= sampled.c.ts - _interval(SLACK),
             AccessLog.timestamp <= sampled.c.ts + _interval(MAX_REACH + SLACK),
             sampled.c.ts
             >= AccessLog.timestamp - func.make_interval(0, 0, 0, 0, 0, 0, reach_seconds) - _interval(SLACK),
-            sampled.c.ts <= AccessLog.timestamp + _interval(SLACK),
         )
         .order_by(_seconds_apart(AccessLog.timestamp, sampled.c.ts), AccessLog.timestamp, AccessLog.id)
         .limit(1)
         .lateral("closest")
     )
     matched_access = aliased(AccessLog, closest)
-    statement = select(sampled.c.id, sampled.c.ts, matched_access).select_from(sampled).join(closest, true())
-    return {
-        (int(row.id), row.ts): row[2]
-        for row in await session.execute(statement)
-    }
+    return select(sampled.c.id, sampled.c.ts, matched_access).select_from(sampled).join(closest, true())

@@ -224,14 +224,13 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
     async def problem_access_matches(
         self, filters: Sequence[FilterTypes], key: str, start: datetime | None, end: datetime | None
     ) -> list[AccessStatusMatch]:
-        """Probable access rows behind the problem's latest matchable lines in scope, by status.
+        """Probable access rows behind the problem's latest lines in scope, by status.
 
-        Each line takes one access row. Rows matched by several lines count once, and only rows
-        inside [start, end] count.
+        Each line takes at most one access row, and a line without a request takes none. Rows
+        matched by several lines count once, and only rows inside [start, end] count.
         """
         statement = _apply(
             select(ErrorLog)
-            .where(ErrorLog.client_ip.is_not(None), ErrorLog.method.is_not(None), ErrorLog.url.is_not(None))
             .order_by(ErrorLog.timestamp.desc(), ErrorLog.id.desc())
             .limit(ACCESS_MATCH_SAMPLE),
             _problem_scope(filters, [key]),
