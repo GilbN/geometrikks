@@ -13346,13 +13346,13 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
+            "description": "Leave the muted clients' lines out of the problem's line count. The line or match itself still shows.",
             "in": "query",
             "name": "excludeMutedIps",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
+              "description": "Leave the muted clients' lines out of the problem's line count. The line or match itself still shows.",
               "type": "boolean"
             }
           },

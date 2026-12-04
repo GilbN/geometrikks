@@ -6295,7 +6295,7 @@ export type ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchData = {
   };
   query: {
     /**
-     * Leave out the muted IPs. An IP include filter on the same request wins.
+     * Leave the muted clients' lines out of the problem's line count. The line or match itself still shows.
      */
     excludeMutedIps?: boolean;
     /**

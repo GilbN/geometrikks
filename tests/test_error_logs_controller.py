@@ -131,6 +131,9 @@ def test_error_match_lives_on_access_logs(openapi_document: dict[str, Any]) -> N
         "toTimestamp",
         "excludeMutedIps",
     }
+    exclude_muted = _parameters(openapi_document, "/api/v1/access-logs/{log_id}/error-match")["excludeMutedIps"]
+    assert "IP include" not in exclude_muted["description"]
+    assert "line count" in exclude_muted["description"]
     schemas = openapi_document["components"]["schemas"]
     assert schemas["ErrorMatchResponse"]["required"] == ["match"]
     assert set(schemas["ErrorMatch"]["required"]) == {"line", "problemKey", "level", "signature", "problemLines"}

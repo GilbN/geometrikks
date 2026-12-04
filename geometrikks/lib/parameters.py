@@ -175,6 +175,17 @@ ExcludeMutedIps = Annotated[
     ),
 ]
 
+ExcludeMutedIpsFromCount = Annotated[
+    bool,
+    QueryParameter(
+        name="excludeMutedIps",
+        description=(
+            "Leave the muted clients' lines out of the problem's line count. The line or match itself still shows."
+        ),
+        required=False,
+    ),
+]
+
 # camelCase-named variants used by the geo endpoints.
 IpAddressIn = Annotated[
     list[str] | None,

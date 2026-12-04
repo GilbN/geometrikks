@@ -49,7 +49,10 @@ from geometrikks.domain.logs.window_headers import (
     RANGE_HEADERS_STATE_KEY,
     AccessLogRangeHeaders,
 )
-from geometrikks.domain.muted_ips.dependencies import provide_muted_networks
+from geometrikks.domain.muted_ips.dependencies import (
+    provide_muted_networks,
+    provide_muted_networks_for_count,
+)
 from geometrikks.domain.muted_ips.filters import MutedNetworksFilter
 from geometrikks.lib.ip_filters import (
     IpMatchFilter,
@@ -449,7 +452,10 @@ class AccessLogController(Controller):
             "from the match. `problemLines` counts the problem's lines from `fromTimestamp` to `toTimestamp`, or "
             "every retained line without them, and `excludeMutedIps` leaves the muted clients' lines out of it."
         ),
-        dependencies={"error_log_service": Provide(provide_error_log_service)},
+        dependencies={
+            "error_log_service": Provide(provide_error_log_service),
+            "muted_networks": Provide(provide_muted_networks_for_count),
+        },
         responses={
             HTTP_404_NOT_FOUND: ResponseSpec(
                 data_container=ErrorEnvelope,
