@@ -1,10 +1,22 @@
-"""Bucket rules for the access log timeline: which buckets a range gets, and the empty ones put back."""
+"""Bucket rules for the log timelines: which buckets a range gets, their counts, and the empty ones put back."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, time, timedelta
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
+
+from advanced_alchemy.filters import FilterTypes
+from sqlalchemy import (
+    BigInteger,
+    ColumnElement,
+    Select,
+    cast,
+    func,
+    literal_column,
+    select,
+)
+from sqlalchemy.ext.asyncio import AsyncSession, async_scoped_session
 
 from geometrikks.lib.time import ensure_utc
 
@@ -32,6 +44,47 @@ def _hour_starts(start: datetime, end: datetime) -> Iterator[datetime]:
 def local_day_start(at: datetime, zone: ZoneInfo) -> datetime:
     """The UTC start of the local day holding ``at``, the one rule for both the grid and the counts."""
     return datetime.combine(at.astimezone(zone).date(), time(), zone).astimezone(UTC)
+
+
+async def count_by_bucket(
+    session: AsyncSession | async_scoped_session[AsyncSession],
+    model: Any,
+    counts: Mapping[str, ColumnElement[int]],
+    filters: Sequence[FilterTypes],
+    *,
+    granularity: TimelineGranularity,
+    tz: str,
+) -> dict[datetime, dict[str, int]]:
+    """Each labelled count per bucket of ``model`` rows, under the same filters a list query takes.
+
+    Rows group into UTC quarter hours, and the quarters into hours in SQL or
+    into local days here. Days are not left to ``time_bucket`` with a
+    timezone: it misplaces a repeated midnight (timescale/timescaledb#10885),
+    and the grid's own day rule keeps counts and quiet days on the same
+    starts. Every zone offset in use is a whole number of quarter hours.
+    """
+    quarter = func.time_bucket(literal_column("INTERVAL '15 minutes'"), model.timestamp)
+    quarters: Select[Any] = select(
+        quarter.label("quarter"), *(count.label(key) for key, count in counts.items())
+    ).group_by(quarter)
+    for statement_filter in filters:
+        quarters = statement_filter.append_to_statement(quarters, model)
+    statement: Select[Any] = quarters
+    if granularity == "hourly":
+        rows = quarters.subquery("quarters")
+        statement = select(
+            func.time_bucket(literal_column("INTERVAL '1 hour'"), rows.c.quarter).label("quarter"),
+            *(cast(func.sum(rows.c[key]), BigInteger).label(key) for key in counts),
+        ).group_by(literal_column("1"))
+    zone = ZoneInfo(tz)
+    sums_by_bucket: dict[datetime, dict[str, int]] = {}
+    for row in await session.execute(statement):
+        at = ensure_utc(row.quarter)
+        bucket = at if granularity == "hourly" else local_day_start(at, zone)
+        sums = sums_by_bucket.setdefault(bucket, dict.fromkeys(counts, 0))
+        for key in counts:
+            sums[key] += int(getattr(row, key))
+    return sums_by_bucket
 
 
 def _day_starts(start: datetime, end: datetime, zone: ZoneInfo) -> Iterator[datetime]:

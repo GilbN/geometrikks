@@ -3,19 +3,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
-from ipaddress import IPv4Network, IPv6Network, ip_network
+from ipaddress import IPv4Network, IPv6Network
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from advanced_alchemy.filters import FilterTypes
 from advanced_alchemy.service import SQLAlchemyAsyncRepositoryService
 from sqlalchemy import (
-    BigInteger,
     ColumnElement,
     Select,
-    cast,
     func,
-    literal_column,
     select,
 )
 
@@ -31,10 +27,9 @@ from geometrikks.domain.error_logs.schemas import (
     ErrorTimelineBucket,
     ErrorTimelineMarker,
 )
-from geometrikks.domain.logs.timeline import TimelineGranularity, local_day_start
+from geometrikks.domain.logs.timeline import TimelineGranularity, count_by_bucket
 from geometrikks.domain.muted_ips.filters import MutedNetworksFilter
-from geometrikks.domain.muted_ips.models import MutedIp
-from geometrikks.domain.muted_ips.networks import with_mapped_twins
+from geometrikks.domain.muted_ips.service import load_muted_networks
 from geometrikks.lib.time import ensure_utc
 
 MAX_TIMELINE_MARKERS = 20
@@ -114,36 +109,17 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         granularity: TimelineGranularity,
         tz: str,
     ) -> dict[datetime, ErrorTimelineBucket]:
-        """Lines per bucket by level, under the filters the list takes.
-
-        Rows group into UTC quarter hours in SQL, then into hours or local days
-        here, on the same day rule as the access log timeline.
-        """
-        quarter = func.time_bucket(literal_column("INTERVAL '15 minutes'"), ErrorLog.timestamp)
-        statement = _apply(
-            select(
-                quarter.label("quarter"),
-                func.count().label("total"),
-                *(func.count().filter(ErrorLog.level == level).label(level) for level in ERROR_LEVELS),
-            ).group_by(quarter),
-            filters,
+        """Lines per bucket by level, under the filters the list takes."""
+        counts = {
+            "total": func.count(),
+            **{level: func.count().filter(ErrorLog.level == level) for level in ERROR_LEVELS},
+        }
+        sums_by_bucket = await count_by_bucket(
+            self.repository.session, ErrorLog, counts, filters, granularity=granularity, tz=tz
         )
-        if granularity == "hourly":
-            quarters = statement.subquery("quarters")
-            statement = select(
-                func.time_bucket(literal_column("INTERVAL '1 hour'"), quarters.c.quarter).label("quarter"),
-                *(cast(func.sum(quarters.c[key]), BigInteger).label(key) for key in ("total", *ERROR_LEVELS)),
-            ).group_by(literal_column("1"))
-        zone = ZoneInfo(tz)
-        counts: dict[datetime, dict[str, int]] = {}
-        for row in await self.repository.session.execute(statement):
-            at = ensure_utc(row.quarter)
-            bucket = at if granularity == "hourly" else local_day_start(at, zone)
-            sums = counts.setdefault(bucket, dict.fromkeys(("total", *ERROR_LEVELS), 0))
-            for key in sums:
-                sums[key] += int(getattr(row, key))
         return {
-            bucket: ErrorTimelineBucket(timestamp=bucket.isoformat(), **sums) for bucket, sums in counts.items()
+            bucket: ErrorTimelineBucket(timestamp=bucket.isoformat(), **sums)
+            for bucket, sums in sums_by_bucket.items()
         }
 
     async def new_problem_markers(
@@ -194,8 +170,7 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
 
     async def muted_networks(self) -> list[IPv4Network | IPv6Network]:
         """The saved muted list with IPv4-mapped twins, whatever the request asks."""
-        values = (await self.repository.session.execute(select(MutedIp.network))).scalars().all()
-        return with_mapped_twins([ip_network(str(value)) for value in values])
+        return await load_muted_networks(self.repository.session)
 
     async def count_new_problems(self, since: datetime, muted: Sequence[IPv4Network | IPv6Network]) -> int:
         """Problems first seen since ``since`` with a line since then that the muted list does not hide."""
