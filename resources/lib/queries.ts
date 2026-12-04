@@ -91,6 +91,7 @@ import {
   fetchErrorLogFacets,
   fetchErrorLogTimeline,
   fetchErrorLogLines,
+  fetchAccessErrorMatch,
   fetchErrorLogRecord,
   fetchErrorProblem,
   fetchErrorProblems,
@@ -210,6 +211,8 @@ export const queryKeys = {
   },
   records: {
     accessLog: (id: number, at: string) => ["records", "access-log", id, at] as const,
+    accessErrorMatch: (id: number, at: string, params: Record<string, unknown>) =>
+      ["records", "access-error-match", id, at, params] as const,
     debugLine: (id: number, at: string) => ["records", "debug-line", id, at] as const,
     geoLog: (key: GeoRecordKey, filters: GeoLogFilterParams) =>
       ["records", "geo-log", key.locationId, key.ip, key.from, key.to, filters] as const,
@@ -2789,6 +2792,33 @@ export function useErrorLogRecord(key: { id: number; at: string } | null) {
     enabled: key !== null,
     // A range change or a manual Refresh keeps the line on screen while its count refetches; a
     // step to another line does not. A poll keeps the same key, so it never gets here.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === key?.id && previousQuery?.queryKey[3] === key?.at
+        ? previous
+        : undefined,
+    staleTime: 15 * 1000,
+    refetchInterval,
+    retry: (failureCount, error) => !isClientError(error) && failureCount < 1,
+  })
+}
+
+/** The probable error line behind a docked access row, with its problem's lines over the global
+ *  range. Pass null to ask for nothing (see `shouldFetchErrorMatch`). */
+export function useAccessErrorMatch(key: { id: number; at: string } | null) {
+  const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
+  return useQuery({
+    queryKey: queryKeys.records.accessErrorMatch(key?.id ?? 0, key?.at ?? "", {
+      range,
+      customRange,
+      lastRefresh,
+    }),
+    queryFn: () => {
+      const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
+      return fetchAccessErrorMatch(key!, { fromTimestamp: startDate, toTimestamp: endDate })
+    },
+    enabled: key !== null,
+    // A range change or a manual Refresh keeps the card while its count refetches; a step to
+    // another row does not.
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[2] === key?.id && previousQuery?.queryKey[3] === key?.at
         ? previous

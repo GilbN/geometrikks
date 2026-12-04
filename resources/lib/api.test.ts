@@ -9,6 +9,7 @@ import {
   fetchCrowdsecAlertScenarios,
   fetchCrowdsecAlerts,
   fetchErrorLogLines,
+  fetchAccessErrorMatch,
   fetchErrorLogRecord,
 } from "./api"
 
@@ -197,6 +198,25 @@ describe("error log lines on the wire", () => {
     expect(record.countedRange).toBe("7d")
     const url = new URL(fetch.mock.calls[0][0].url)
     expect(url.pathname).toBe("/api/v1/error-logs/42")
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      at: "2026-12-01T10:00:00Z",
+      fromTimestamp: "2026-11-24T10:00:00.000Z",
+      toTimestamp: "2026-12-01T10:00:00.000Z",
+    })
+  })
+
+  it("asks for an access row's error line by id and time, counting over the range", async () => {
+    const fetch = stubFetch({ match: null })
+    const response = await fetchAccessErrorMatch(
+      { id: 7, at: "2026-12-01T10:00:00Z" },
+      {
+        fromTimestamp: "2026-11-24T10:00:00.000Z",
+        toTimestamp: "2026-12-01T10:00:00.000Z",
+      },
+    )
+    expect(response).toEqual({ match: null })
+    const url = new URL(fetch.mock.calls[0][0].url)
+    expect(url.pathname).toBe("/api/v1/access-logs/7/error-match")
     expect(Object.fromEntries(url.searchParams)).toEqual({
       at: "2026-12-01T10:00:00Z",
       fromTimestamp: "2026-11-24T10:00:00.000Z",

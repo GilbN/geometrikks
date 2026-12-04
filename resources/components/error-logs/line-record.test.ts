@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 
-import { clientPlace, rangeLinesText, requestText } from "./line-record"
+import { clientPlace, linesText, rangeLinesText, requestText } from "./line-record"
 
 describe("rangeLinesText", () => {
   it("names a rolling range by its length", () => {
@@ -18,6 +18,14 @@ describe("rangeLinesText", () => {
 
   it("says in range for a custom range", () => {
     expect(rangeLinesText(1200, "custom")).toBe("1,200 lines in range")
+  })
+})
+
+describe("linesText", () => {
+  it("counts lines with a plural", () => {
+    expect(linesText(1)).toBe("1 line")
+    expect(linesText(0)).toBe("0 lines")
+    expect(linesText(1234)).toBe("1,234 lines")
   })
 })
 

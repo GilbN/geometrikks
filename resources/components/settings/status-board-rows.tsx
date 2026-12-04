@@ -40,6 +40,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { MonoChip } from "@/components/settings/status-led"
+import { errorSourceLabel, errorSourceTone } from "@/lib/error-log-links"
 import { cn } from "@/lib/utils"
 import { RemoveLocationAlert } from "@/components/settings/status-remove-location"
 import {
@@ -222,6 +223,7 @@ function ingestionRow(data: StatusData): BoardRowSpec {
   const state = ingestionState(health, data.healthError)
   const disabled = health?.ingestion.status === "disabled"
   const lokiSources = stats?.lokiSources ?? []
+  const errorSources = stats?.errorSources ?? []
   const total = data.accessFiles.length + lokiSources.length
   const lastRecordAt = health?.ingestion.lastRecordAt
   const unavailable = unavailableSourceCount(health)
@@ -339,6 +341,34 @@ function ingestionRow(data: StatusData): BoardRowSpec {
               ))}
             </PanelTable>
           )}
+        </>
+      )}
+      {/* Error sources are read whether access tailing is on or not. */}
+      {errorSources.length > 0 && (
+        <>
+          <PanelSeparator />
+          <PanelCaption>Error log sources</PanelCaption>
+          <PanelTable
+            columns={[
+              ["File", 2],
+              ["State", 3],
+              ["Lines read", 1],
+            ]}
+          >
+            {errorSources.map((source) => (
+              <TableRow key={source.name} className={ROW}>
+                <TableCell className={cn(CELL, "font-mono text-[12.5px]")} title={source.name}>
+                  {source.name}
+                </TableCell>
+                <TableCell className={CELL} title={capitalize(errorSourceLabel(source))}>
+                  <ToneLabel tone={errorSourceTone(source, "board")}>
+                    {capitalize(errorSourceLabel(source))}
+                  </ToneLabel>
+                </TableCell>
+                <TableCell className={CELL}>{source.linesRead.toLocaleString()}</TableCell>
+              </TableRow>
+            ))}
+          </PanelTable>
         </>
       )}
     </BoardPanel>

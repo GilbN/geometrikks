@@ -10,6 +10,13 @@ export function levelBadgeClass(level: string): string {
   return "bg-muted text-muted-foreground"
 }
 
+/** Border and fill for a card about one error line, in its level's tone. */
+export function levelCardClass(level: string): string {
+  if (SEVERE.has(level)) return "border-red-500/30 bg-red-500/5"
+  if (level === "warn") return "border-amber-500/30 bg-amber-500/5"
+  return ""
+}
+
 export function LevelBadge({ level, className }: { level: string; className?: string }) {
   return (
     <Badge className={cn("w-13 border-transparent px-1.5", levelBadgeClass(level), className)}>

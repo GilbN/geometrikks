@@ -29,6 +29,7 @@ import {
   useStats,
 } from "@/lib/queries"
 import { useLiveEvents, useLiveFeedStatus } from "@/lib/live-feed-context"
+import { errorSourceLabel, errorSourceTone } from "@/lib/error-log-links"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -295,6 +296,7 @@ export function StatusOverview() {
   const now = Date.now()
   const access = accessLogFiles(files)
   const lokiSources = stats?.lokiSources ?? []
+  const errorSources = stats?.errorSources ?? []
   const uptime = formatUptime(health?.startedAt, now)
   const geoipRefreshJob = jobs?.find((j) => j.id === "geoip-refresh")
   const recentErrors = filterErrorRecords(logRecords, 5)
@@ -415,6 +417,25 @@ export function StatusOverview() {
                   </span>
                 )}
               </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {/* Error sources are read whether access tailing is on or not. */}
+      {errorSources.length > 0 && (
+        <div className="space-y-2 border-t pt-3">
+          <p className="text-xs font-medium text-muted-foreground">Error log sources</p>
+          {errorSources.map((source) => (
+            <div key={source.name} className="flex items-center gap-2 text-xs">
+              <StatusLed tone={errorSourceTone(source, "drawer")} />
+              <MonoChip className="min-w-0 break-all">{source.name}</MonoChip>
+              {source.available ? (
+                <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
+                  {source.linesRead.toLocaleString()} lines
+                </span>
+              ) : (
+                <span className="ml-auto shrink-0 text-red-500">{errorSourceLabel(source)}</span>
+              )}
             </div>
           ))}
         </div>

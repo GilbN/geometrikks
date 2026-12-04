@@ -2,9 +2,14 @@
 import { formatNumber, type TimeRangeValue } from "@/lib/api"
 import { timeRangeName } from "@/lib/time-range-label"
 
+/** "1 line", "1,234 lines". */
+export function linesText(lines: number): string {
+  return `${formatNumber(lines)} ${lines === 1 ? "line" : "lines"}`
+}
+
 /** "214 lines in 7 days", "1 line in the last hour", "3 lines today", "5 lines in range". */
 export function rangeLinesText(lines: number, range: TimeRangeValue): string {
-  const count = `${formatNumber(lines)} ${lines === 1 ? "line" : "lines"}`
+  const count = linesText(lines)
   if (range === "custom") return `${count} in range`
   const name = timeRangeName(range)
   if (!/^\d+[mhd]$/.test(range)) return `${count} ${name.toLowerCase()}`

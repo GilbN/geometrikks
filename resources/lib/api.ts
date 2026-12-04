@@ -42,6 +42,7 @@ import {
   apiV1ErrorLogsTimelineGetErrorLogTimeline,
   apiV1ErrorLogsListErrorLogs,
   apiV1ErrorLogsLogIdGetErrorLog,
+  apiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch,
   apiV1AuthApiKeysListApiKeys,
   apiV1AuthApiKeysCreateApiKey,
   apiV1AuthApiKeysKeyIdRevokeApiKey,
@@ -96,6 +97,9 @@ import type {
   ErrorLogLine,
   ErrorLogRecord,
   ErrorLogStatus,
+  ErrorMatch,
+  ErrorMatchResponse,
+  IpProfileProblem,
   ErrorLogTimeline,
   ErrorSourceStatsView,
   ProblemClient,
@@ -119,6 +123,9 @@ export type {
   ErrorLogLine,
   ErrorLogRecord,
   ErrorLogStatus,
+  ErrorMatch,
+  ErrorMatchResponse,
+  IpProfileProblem,
   ProblemClient,
   ProblemDetail,
   ProblemList,
@@ -1178,6 +1185,19 @@ export async function fetchErrorLogRecord(
     throwOnError: true,
   })
   return { ...data, countedRange: range }
+}
+
+/** The probable error line behind an access row, with its problem's line count over the range. */
+export async function fetchAccessErrorMatch(
+  key: { id: number; at: string },
+  window: { fromTimestamp: string; toTimestamp: string },
+): Promise<ErrorMatchResponse> {
+  const { data } = await apiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch({
+    path: { log_id: key.id },
+    query: { at: key.at, ...window },
+    throwOnError: true,
+  })
+  return data
 }
 
 export async function fetchErrorLogTimeline(

@@ -10,6 +10,9 @@ import {
   errorLineSearch,
   errorLinesSearch,
   errorProblemSearch,
+  errorSourceLabel,
+  errorSourceTone,
+  shouldFetchErrorMatch,
 } from "./error-log-links"
 import { errorLogsSearchSchema } from "./error-logs-search"
 
@@ -122,6 +125,70 @@ describe("crossRouteSearch", () => {
       at: LINE_AT,
       inspect: undefined,
     })
+  })
+})
+
+describe("shouldFetchErrorMatch", () => {
+  it("asks for a 4xx or 5xx row while error logs show", () => {
+    expect(shouldFetchErrorMatch(400, true)).toBe(true)
+    expect(shouldFetchErrorMatch(502, true)).toBe(true)
+    expect(shouldFetchErrorMatch(599, true)).toBe(true)
+  })
+
+  it("skips every other status", () => {
+    expect(shouldFetchErrorMatch(0, true)).toBe(false)
+    expect(shouldFetchErrorMatch(200, true)).toBe(false)
+    expect(shouldFetchErrorMatch(304, true)).toBe(false)
+    expect(shouldFetchErrorMatch(399, true)).toBe(false)
+    expect(shouldFetchErrorMatch(600, true)).toBe(false)
+  })
+
+  it("skips everything while error logs are hidden", () => {
+    expect(shouldFetchErrorMatch(502, false)).toBe(false)
+    expect(shouldFetchErrorMatch(404, false)).toBe(false)
+  })
+})
+
+describe("errorSourceTone", () => {
+  const available = { available: true, reason: null }
+  const missing = { available: false, reason: "missing" }
+
+  it("is green while the file is available, on both surfaces", () => {
+    expect(errorSourceTone(available, "board")).toBe("emerald")
+    expect(errorSourceTone(available, "drawer")).toBe("emerald")
+  })
+
+  it("uses the access sources' tone for an unavailable file", () => {
+    expect(errorSourceTone(missing, "board")).toBe("amber")
+    expect(errorSourceTone(missing, "drawer")).toBe("red")
+  })
+})
+
+describe("errorSourceLabel", () => {
+  it("says a file is missing or unreadable plainly", () => {
+    expect(errorSourceLabel({ available: false, reason: "missing" })).toBe("missing")
+    expect(errorSourceLabel({ available: false, reason: "unreadable" })).toBe("not readable")
+  })
+
+  it("says paused ingestion waits for the database", () => {
+    expect(errorSourceLabel({ available: false, reason: "paused" })).toBe(
+      "waiting for the database",
+    )
+  })
+
+  it("points a failure at the server log without saying ingestion stopped", () => {
+    const label = errorSourceLabel({ available: false, reason: "failed" })
+    expect(label).toBe("failed, see the server log")
+    expect(label).not.toMatch(/stop/)
+  })
+
+  it("falls back to unavailable for a reason it does not know", () => {
+    expect(errorSourceLabel({ available: false, reason: null })).toBe("unavailable")
+    expect(errorSourceLabel({ available: false, reason: "other" })).toBe("unavailable")
+  })
+
+  it("reads available for an available file", () => {
+    expect(errorSourceLabel({ available: true, reason: null })).toBe("available")
   })
 })
 
