@@ -156,6 +156,20 @@ import type {
   ApiV1CrowdsecUnbanUnbanResponses,
   ApiV1DropListsGetDropListsData,
   ApiV1DropListsGetDropListsResponses,
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsData,
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsErrors,
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses,
+  ApiV1ErrorLogsListErrorLogsData,
+  ApiV1ErrorLogsListErrorLogsErrors,
+  ApiV1ErrorLogsListErrorLogsResponses,
+  ApiV1ErrorLogsLogIdGetErrorLogData,
+  ApiV1ErrorLogsLogIdGetErrorLogErrors,
+  ApiV1ErrorLogsLogIdGetErrorLogResponses,
+  ApiV1ErrorLogsStatusGetErrorLogStatusData,
+  ApiV1ErrorLogsStatusGetErrorLogStatusResponses,
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineData,
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors,
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses,
   ApiV1GeoEventsFacetsGetGeoLogFacetsData,
   ApiV1GeoEventsFacetsGetGeoLogFacetsResponses,
   ApiV1GeoEventsListGeoEventsData,
@@ -308,6 +322,10 @@ export type OperationName =
   | "get_database_info"
   | "get_decision_alert"
   | "get_drop_lists"
+  | "get_error_log"
+  | "get_error_log_facets"
+  | "get_error_log_status"
+  | "get_error_log_timeline"
   | "get_geo_log_facets"
   | "get_geo_log_summary"
   | "get_geo_log_time_series"
@@ -348,6 +366,7 @@ export type OperationName =
   | "list_banned_ranges"
   | "list_decisions"
   | "list_drop_networks"
+  | "list_error_logs"
   | "list_files"
   | "list_geo_events"
   | "list_geo_locations"
@@ -408,6 +427,10 @@ export interface OperationDataTypes {
   "get_database_info": ApiV1SystemDatabaseGetDatabaseInfoData
   "get_decision_alert": ApiV1CrowdsecDecisionsDecisionIdAlertGetDecisionAlertData
   "get_drop_lists": ApiV1DropListsGetDropListsData
+  "get_error_log": ApiV1ErrorLogsLogIdGetErrorLogData
+  "get_error_log_facets": ApiV1ErrorLogsFacetsGetErrorLogFacetsData
+  "get_error_log_status": ApiV1ErrorLogsStatusGetErrorLogStatusData
+  "get_error_log_timeline": ApiV1ErrorLogsTimelineGetErrorLogTimelineData
   "get_geo_log_facets": ApiV1GeoEventsFacetsGetGeoLogFacetsData
   "get_geo_log_summary": ApiV1GeoEventsSummaryGetGeoLogSummaryData
   "get_geo_log_time_series": ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeriesData
@@ -448,6 +471,7 @@ export interface OperationDataTypes {
   "list_banned_ranges": ApiV1CrowdsecBannedRangesListBannedRangesData
   "list_decisions": ApiV1CrowdsecDecisionsListDecisionsData
   "list_drop_networks": ApiV1CrowdsecDropNetworksListDropNetworksData
+  "list_error_logs": ApiV1ErrorLogsListErrorLogsData
   "list_files": ApiV1LogsFilesListFilesData
   "list_geo_events": ApiV1GeoEventsListGeoEventsData
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsData
@@ -509,6 +533,10 @@ export interface OperationResponseTypes {
   "get_database_info": ApiV1SystemDatabaseGetDatabaseInfoResponses
   "get_decision_alert": ApiV1CrowdsecDecisionsDecisionIdAlertGetDecisionAlertResponses
   "get_drop_lists": ApiV1DropListsGetDropListsResponses
+  "get_error_log": ApiV1ErrorLogsLogIdGetErrorLogResponses
+  "get_error_log_facets": ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses
+  "get_error_log_status": ApiV1ErrorLogsStatusGetErrorLogStatusResponses
+  "get_error_log_timeline": ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses
   "get_geo_log_facets": ApiV1GeoEventsFacetsGetGeoLogFacetsResponses
   "get_geo_log_summary": ApiV1GeoEventsSummaryGetGeoLogSummaryResponses
   "get_geo_log_time_series": ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeriesResponses
@@ -549,6 +577,7 @@ export interface OperationResponseTypes {
   "list_banned_ranges": ApiV1CrowdsecBannedRangesListBannedRangesResponses
   "list_decisions": ApiV1CrowdsecDecisionsListDecisionsResponses
   "list_drop_networks": ApiV1CrowdsecDropNetworksListDropNetworksResponses
+  "list_error_logs": ApiV1ErrorLogsListErrorLogsResponses
   "list_files": ApiV1LogsFilesListFilesResponses
   "list_geo_events": ApiV1GeoEventsListGeoEventsResponses
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsResponses
@@ -610,6 +639,10 @@ export interface OperationErrorTypes {
   "get_database_info": never
   "get_decision_alert": ApiV1CrowdsecDecisionsDecisionIdAlertGetDecisionAlertErrors
   "get_drop_lists": never
+  "get_error_log": ApiV1ErrorLogsLogIdGetErrorLogErrors
+  "get_error_log_facets": ApiV1ErrorLogsFacetsGetErrorLogFacetsErrors
+  "get_error_log_status": never
+  "get_error_log_timeline": ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors
   "get_geo_log_facets": never
   "get_geo_log_summary": ApiV1GeoEventsSummaryGetGeoLogSummaryErrors
   "get_geo_log_time_series": ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeriesErrors
@@ -650,6 +683,7 @@ export interface OperationErrorTypes {
   "list_banned_ranges": never
   "list_decisions": ApiV1CrowdsecDecisionsListDecisionsErrors
   "list_drop_networks": ApiV1CrowdsecDropNetworksListDropNetworksErrors
+  "list_error_logs": ApiV1ErrorLogsListErrorLogsErrors
   "list_files": never
   "list_geo_events": ApiV1GeoEventsListGeoEventsErrors
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsErrors

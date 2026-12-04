@@ -390,6 +390,34 @@ export type AccessLogTimeline = {
 };
 
 /**
+ * AccessMatchRow
+ *
+ * The access log request that probably wrote an error line.
+ */
+export type AccessMatchRow = {
+  /**
+   * The Host header value the access line carries.
+   */
+  host: string | null;
+  /**
+   * The access log line's id.
+   */
+  id: number;
+  /**
+   * The GeoMetrikks server name that read it.
+   */
+  server: string | null;
+  /**
+   * The status the client got.
+   */
+  statusCode: number;
+  /**
+   * The access log line's timestamp, as ISO 8601 in UTC.
+   */
+  timestamp: string;
+};
+
+/**
  * Advisory
  *
  * A problem that needs an operator's attention.
@@ -1881,6 +1909,280 @@ export type ErrorEnvelope = {
   code: string;
   detail: string;
   status_code: number;
+};
+
+/**
+ * ErrorLogFacets
+ *
+ * The filter values that have error lines in the range.
+ */
+export type ErrorLogFacets = {
+  /**
+   * `host:` values, sorted.
+   */
+  hosts: Array<string>;
+  /**
+   * nginx levels, most severe first.
+   */
+  levels: Array<string>;
+  /**
+   * GeoMetrikks server names, sorted.
+   */
+  servers: Array<string>;
+  /**
+   * Upstream origins, sorted.
+   */
+  upstreams: Array<string>;
+};
+
+/**
+ * ErrorLogLine
+ *
+ * One proxy error log line with the request fields nginx wrote after the message.
+ */
+export type ErrorLogLine = {
+  /**
+   * The client's autonomous system number from GeoLite2 ASN.
+   */
+  autonomousSystemNumber: number | null;
+  /**
+   * The client's network name from GeoLite2 ASN.
+   */
+  autonomousSystemOrganization: string | null;
+  /**
+   * The client's city from GeoIP.
+   */
+  city: string | null;
+  /**
+   * The `client:` address. Null when nginx wrote none.
+   */
+  clientIp: string | null;
+  /**
+   * nginx's connection number, the `*N` after the pid.
+   */
+  connection: number | null;
+  /**
+   * What nginx was doing, such as `while connecting to upstream`. Null when it said nothing.
+   */
+  context: string | null;
+  /**
+   * The client's two-letter country code from GeoIP.
+   */
+  countryCode: string | null;
+  /**
+   * The client's country name from GeoIP.
+   */
+  countryName: string | null;
+  /**
+   * The `host:` value nginx wrote.
+   */
+  host: string | null;
+  /**
+   * The HTTP version from `request:`.
+   */
+  httpVersion: string | null;
+  /**
+   * The line's id. Pass it with `timestamp` as `at` to read it again.
+   */
+  id: number;
+  /**
+   * The nginx level, such as `error` or `crit`.
+   */
+  level: string;
+  /**
+   * The error log format the line was read with, such as `nginx`.
+   */
+  logFormat: string;
+  /**
+   * The message as written, without the request fields.
+   */
+  message: string;
+  /**
+   * The request method from `request:`.
+   */
+  method: string | null;
+  /**
+   * The nginx worker's process id.
+   */
+  pid: number;
+  /**
+   * The key of the problem the line belongs to.
+   */
+  problemKey: string;
+  /**
+   * The line as read, clipped at 2,048 bytes.
+   */
+  rawLine: string;
+  /**
+   * The `referrer:` value nginx wrote.
+   */
+  referrer: string | null;
+  /**
+   * The GeoMetrikks server name that read the line.
+   */
+  server: string | null;
+  /**
+   * nginx's `server:` value, the matched server block.
+   */
+  serverName: string | null;
+  /**
+   * The IANA zone the source's local timestamps were read in.
+   */
+  sourceTimezone: string;
+  /**
+   * The nginx worker's thread id.
+   */
+  tid: number;
+  /**
+   * When nginx wrote the line, in UTC.
+   */
+  timestamp: string;
+  /**
+   * The upstream's origin, such as `http://127.0.0.1:8051`, without a path.
+   */
+  upstream: string | null;
+  /**
+   * The request path and query from `request:`.
+   */
+  url: string | null;
+};
+
+/**
+ * ErrorLogRecord
+ *
+ * One error line with its problem and its probable access log request.
+ */
+export type ErrorLogRecord = {
+  /**
+   * The probable access log request behind the line. Null when none matches.
+   */
+  accessMatch?: AccessMatchRow | null;
+  line: ErrorLogLine;
+  problem: ErrorLogRecordProblem;
+};
+
+/**
+ * ErrorLogRecordProblem
+ *
+ * The problem a line belongs to.
+ */
+export type ErrorLogRecordProblem = {
+  /**
+   * When the problem was first seen, in UTC. Kept after retention drops its lines.
+   */
+  firstSeen: string;
+  /**
+   * The problem's key.
+   */
+  key: string;
+  /**
+   * The problem's nginx level.
+   */
+  level: string;
+  /**
+   * The problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line when neither is given.
+   */
+  lines: number;
+  /**
+   * The masked message every line of the problem shares.
+   */
+  signature: string;
+};
+
+/**
+ * ErrorLogStatus
+ *
+ * Whether error logs are set up or have lines, and how many problems are new.
+ */
+export type ErrorLogStatus = {
+  /**
+   * This instance has LOGPARSER_ERROR_LOG_PATHS set.
+   */
+  enabled: boolean;
+  /**
+   * The database holds at least one error line.
+   */
+  hasLines: boolean;
+  /**
+   * Problems first seen in the last 24 hours that have a line in the last 24 hours from a client that is not muted, or from no client.
+   */
+  newCount: number;
+};
+
+/**
+ * ErrorLogTimeline
+ *
+ * Error lines per hour or day over a range, oldest first, with markers for new problems.
+ */
+export type ErrorLogTimeline = {
+  /**
+   * Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that cutoff, or earlier at the first bucket with lines that retention has not removed yet.
+   */
+  buckets: Array<ErrorTimelineBucket>;
+  /**
+   * The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is now.
+   */
+  endDate: string;
+  /**
+   * `hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.
+   */
+  granularity: "hourly" | "daily";
+  /**
+   * Problems first seen inside the range that have lines in scope, the 20 with the most lines, most lines first.
+   */
+  markers: Array<ErrorTimelineMarker>;
+  /**
+   * The range's resolved start, as ISO 8601.
+   */
+  startDate: string;
+};
+
+/**
+ * ErrorTimelineBucket
+ *
+ * The error lines logged in one hour or day, by nginx level.
+ */
+export type ErrorTimelineBucket = {
+  alert: number;
+  crit: number;
+  debug: number;
+  emerg: number;
+  error: number;
+  info: number;
+  notice: number;
+  /**
+   * The bucket start, as ISO 8601 in UTC.
+   */
+  timestamp: string;
+  /**
+   * Lines in the bucket, whatever their level.
+   */
+  total: number;
+  warn: number;
+};
+
+/**
+ * ErrorTimelineMarker
+ *
+ * A problem first seen inside the range.
+ */
+export type ErrorTimelineMarker = {
+  /**
+   * The problem's lines in scope.
+   */
+  lines: number;
+  /**
+   * The problem's key.
+   */
+  problemKey: string;
+  /**
+   * The problem's masked message.
+   */
+  signature: string;
+  /**
+   * When the problem was first seen, as ISO 8601 in UTC.
+   */
+  timestamp: string;
 };
 
 /**
@@ -7589,6 +7891,350 @@ export type ApiV1DropListsGetDropListsResponses = {
 
 export type ApiV1DropListsGetDropListsResponse =
   ApiV1DropListsGetDropListsResponses[keyof ApiV1DropListsGetDropListsResponses];
+
+export type ApiV1ErrorLogsListErrorLogsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Keep only lines logged at or after this time, as ISO 8601 with a timezone.
+     */
+    fromTimestamp?: string | null;
+    /**
+     * Keep only lines logged at or before this time, as ISO 8601 with a timezone.
+     */
+    toTimestamp?: string | null;
+    /**
+     * A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.
+     */
+    window?: string | null;
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
+    /**
+     * Keep only lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.
+     */
+    problemKeyIn?: Array<string> | null;
+    /**
+     * Keep only these nginx levels, such as `error` or `crit`. Repeat the parameter to pass more than one.
+     */
+    levelIn?: Array<string> | null;
+    /**
+     * Keep only lines whose `host:` is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
+     */
+    hostIn?: Array<string> | null;
+    /**
+     * Keep only rows recorded under these server names. Repeat the parameter to pass more than one.
+     */
+    serverIn?: Array<string> | null;
+    /**
+     * Keep only lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client are left out.
+     */
+    clientIpIn?: Array<string> | null;
+    /**
+     * Leave out lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client stay in.
+     */
+    clientIpNotIn?: Array<string> | null;
+    /**
+     * Keep only lines whose upstream origin is one of these, such as `http://127.0.0.1:8051`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
+     */
+    upstreamIn?: Array<string> | null;
+    /**
+     * Keep only lines whose message, URL or upstream holds this text, ignoring case.
+     */
+    searchString?: string | null;
+    /**
+     * The page to return, counted from 1. Defaults to 1.
+     */
+    currentPage?: number;
+    /**
+     * Rows per page, from 1 to 1000. Defaults to 50.
+     */
+    pageSize?: number;
+    /**
+     * The field to sort by, one of `timestamp`, `level`, `host`, `client_ip`, `upstream`, `server`. Defaults to `timestamp`, and any other value gets a 400. A sort by `host`, `client_ip`, `upstream` or `server` puts lines without one last.
+     */
+    orderBy?: string;
+    /**
+     * `asc` or `desc`. Defaults to `desc`.
+     */
+    sortOrder?: "asc" | "desc";
+  };
+  url: "/api/v1/error-logs";
+};
+
+export type ApiV1ErrorLogsListErrorLogsErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1ErrorLogsListErrorLogsError =
+  ApiV1ErrorLogsListErrorLogsErrors[keyof ApiV1ErrorLogsListErrorLogsErrors];
+
+export type ApiV1ErrorLogsListErrorLogsResponses = {
+  /**
+   * One page of results. `total` counts the matches on every page, `limit` is the page size and `offset` is how many matches come before this page.
+   */
+  200: {
+    items?: Array<ErrorLogLine>;
+    /**
+     * Maximal number of items to send.
+     */
+    limit?: number;
+    /**
+     * Offset from the beginning of the query.
+     */
+    offset?: number;
+    /**
+     * Total number of items.
+     */
+    total?: number;
+  };
+};
+
+export type ApiV1ErrorLogsListErrorLogsResponse =
+  ApiV1ErrorLogsListErrorLogsResponses[keyof ApiV1ErrorLogsListErrorLogsResponses];
+
+export type ApiV1ErrorLogsFacetsGetErrorLogFacetsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Keep only lines logged at or after this time, as ISO 8601 with a timezone.
+     */
+    fromTimestamp?: string | null;
+    /**
+     * Keep only lines logged at or before this time, as ISO 8601 with a timezone.
+     */
+    toTimestamp?: string | null;
+    /**
+     * A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.
+     */
+    window?: string | null;
+  };
+  url: "/api/v1/error-logs/facets";
+};
+
+export type ApiV1ErrorLogsFacetsGetErrorLogFacetsErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1ErrorLogsFacetsGetErrorLogFacetsError =
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsErrors[keyof ApiV1ErrorLogsFacetsGetErrorLogFacetsErrors];
+
+export type ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: ErrorLogFacets;
+};
+
+export type ApiV1ErrorLogsFacetsGetErrorLogFacetsResponse =
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses[keyof ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses];
+
+export type ApiV1ErrorLogsStatusGetErrorLogStatusData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/error-logs/status";
+};
+
+export type ApiV1ErrorLogsStatusGetErrorLogStatusResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: ErrorLogStatus;
+};
+
+export type ApiV1ErrorLogsStatusGetErrorLogStatusResponse =
+  ApiV1ErrorLogsStatusGetErrorLogStatusResponses[keyof ApiV1ErrorLogsStatusGetErrorLogStatusResponses];
+
+export type ApiV1ErrorLogsTimelineGetErrorLogTimelineData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Keep only lines logged at or after this time, as ISO 8601 with a timezone.
+     */
+    fromTimestamp?: string | null;
+    /**
+     * Keep only lines logged at or before this time, as ISO 8601 with a timezone.
+     */
+    toTimestamp?: string | null;
+    /**
+     * A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.
+     */
+    window?: string | null;
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
+    /**
+     * Keep only lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.
+     */
+    problemKeyIn?: Array<string> | null;
+    /**
+     * Keep only these nginx levels, such as `error` or `crit`. Repeat the parameter to pass more than one.
+     */
+    levelIn?: Array<string> | null;
+    /**
+     * Keep only lines whose `host:` is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
+     */
+    hostIn?: Array<string> | null;
+    /**
+     * Keep only rows recorded under these server names. Repeat the parameter to pass more than one.
+     */
+    serverIn?: Array<string> | null;
+    /**
+     * Keep only lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client are left out.
+     */
+    clientIpIn?: Array<string> | null;
+    /**
+     * Leave out lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client stay in.
+     */
+    clientIpNotIn?: Array<string> | null;
+    /**
+     * Keep only lines whose upstream origin is one of these, such as `http://127.0.0.1:8051`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
+     */
+    upstreamIn?: Array<string> | null;
+    /**
+     * Keep only lines whose message, URL or upstream holds this text, ignoring case.
+     */
+    searchString?: string | null;
+    /**
+     * An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.
+     */
+    tz?: string | null;
+  };
+  url: "/api/v1/error-logs/timeline";
+};
+
+export type ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1ErrorLogsTimelineGetErrorLogTimelineError =
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors[keyof ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors];
+
+export type ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: ErrorLogTimeline;
+};
+
+export type ApiV1ErrorLogsTimelineGetErrorLogTimelineResponse =
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses[keyof ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses];
+
+export type ApiV1ErrorLogsLogIdGetErrorLogData = {
+  body?: never;
+  path: {
+    /**
+     * The line's `id`.
+     */
+    log_id: number;
+  };
+  query: {
+    /**
+     * The line's `timestamp`, as ISO 8601. A time without a timezone is UTC.
+     */
+    at: string;
+    /**
+     * Count the problem's lines from this time, as ISO 8601 with a timezone.
+     */
+    fromTimestamp?: string | null;
+    /**
+     * Count the problem's lines up to this time, as ISO 8601 with a timezone.
+     */
+    toTimestamp?: string | null;
+  };
+  url: "/api/v1/error-logs/{log_id}";
+};
+
+export type ApiV1ErrorLogsLogIdGetErrorLogErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+  /**
+   * No line has this id at this time, or retention removed it.
+   */
+  404: ErrorEnvelope;
+};
+
+export type ApiV1ErrorLogsLogIdGetErrorLogError =
+  ApiV1ErrorLogsLogIdGetErrorLogErrors[keyof ApiV1ErrorLogsLogIdGetErrorLogErrors];
+
+export type ApiV1ErrorLogsLogIdGetErrorLogResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: ErrorLogRecord;
+};
+
+export type ApiV1ErrorLogsLogIdGetErrorLogResponse =
+  ApiV1ErrorLogsLogIdGetErrorLogResponses[keyof ApiV1ErrorLogsLogIdGetErrorLogResponses];
 
 export type ApiV1GeoEventsListGeoEventsData = {
   body?: never;

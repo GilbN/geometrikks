@@ -159,6 +159,20 @@ import type {
   ApiV1CrowdsecUnbanUnbanResponses,
   ApiV1DropListsGetDropListsData,
   ApiV1DropListsGetDropListsResponses,
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsData,
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsErrors,
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses,
+  ApiV1ErrorLogsListErrorLogsData,
+  ApiV1ErrorLogsListErrorLogsErrors,
+  ApiV1ErrorLogsListErrorLogsResponses,
+  ApiV1ErrorLogsLogIdGetErrorLogData,
+  ApiV1ErrorLogsLogIdGetErrorLogErrors,
+  ApiV1ErrorLogsLogIdGetErrorLogResponses,
+  ApiV1ErrorLogsStatusGetErrorLogStatusData,
+  ApiV1ErrorLogsStatusGetErrorLogStatusResponses,
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineData,
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors,
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses,
   ApiV1GeoEventsFacetsGetGeoLogFacetsData,
   ApiV1GeoEventsFacetsGetGeoLogFacetsResponses,
   ApiV1GeoEventsListGeoEventsData,
@@ -1945,6 +1959,164 @@ export const apiV1DropListsGetDropLists = <
       { scheme: "bearer", type: "http" },
     ],
     url: "/api/v1/drop/lists",
+    ...options,
+  });
+
+/**
+ * List error log lines
+ *
+ * Returns parsed proxy error log lines, newest first, paged with `currentPage` and `pageSize` and sorted with `orderBy` and `sortOrder`. Every filter is optional. Lines go back ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.
+ */
+export const apiV1ErrorLogsListErrorLogs = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<ApiV1ErrorLogsListErrorLogsData, ThrowOnError>,
+): RequestResult<
+  ApiV1ErrorLogsListErrorLogsResponses,
+  ApiV1ErrorLogsListErrorLogsErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1ErrorLogsListErrorLogsResponses,
+    ApiV1ErrorLogsListErrorLogsErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs",
+    ...options,
+  });
+
+/**
+ * List the filter values in the error logs
+ *
+ * Returns the levels, hosts, server names and upstreams that have error lines in the range, to fill the filter bar. It needs a start: `fromTimestamp` or `window`, and without `toTimestamp` it runs to now.
+ */
+export const apiV1ErrorLogsFacetsGetErrorLogFacets = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<ApiV1ErrorLogsFacetsGetErrorLogFacetsData, ThrowOnError>,
+): RequestResult<
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses,
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses,
+    ApiV1ErrorLogsFacetsGetErrorLogFacetsErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/facets",
+    ...options,
+  });
+
+/**
+ * Get the error logs status
+ *
+ * Returns whether this instance reads error logs, whether any error line is stored, and how many problems are new: first seen in the last 24 hours, with a line in the last 24 hours that muted IPs do not hide.
+ */
+export const apiV1ErrorLogsStatusGetErrorLogStatus = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<ApiV1ErrorLogsStatusGetErrorLogStatusData, ThrowOnError>,
+): RequestResult<
+  ApiV1ErrorLogsStatusGetErrorLogStatusResponses,
+  unknown,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1ErrorLogsStatusGetErrorLogStatusResponses,
+    unknown,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/status",
+    ...options,
+  });
+
+/**
+ * Count error log lines per hour or day
+ *
+ * Returns how many lines each hour or day of the range holds, split by nginx level, under the same filters as the list, so the buckets add up to its total. It needs a start: `fromTimestamp` or `window`, and without `toTimestamp` it runs to now. Ranges up to 7 days and 1 hour get hours, longer ones get days that start at midnight in `tz`. `markers` lists the problems first seen inside the range that have lines in scope, the 20 with the most lines.
+ */
+export const apiV1ErrorLogsTimelineGetErrorLogTimeline = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<
+    ApiV1ErrorLogsTimelineGetErrorLogTimelineData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses,
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses,
+    ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/timeline",
+    ...options,
+  });
+
+/**
+ * Get one error log line
+ *
+ * Returns one error line by its `id` and its `timestamp`, as the list returns them, with its problem and the access log request that probably wrote it. The problem's `lines` counts its lines from `fromTimestamp` to `toTimestamp`, or every retained line without them. Muted IPs are not hidden here.
+ */
+export const apiV1ErrorLogsLogIdGetErrorLog = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<ApiV1ErrorLogsLogIdGetErrorLogData, ThrowOnError>,
+): RequestResult<
+  ApiV1ErrorLogsLogIdGetErrorLogResponses,
+  ApiV1ErrorLogsLogIdGetErrorLogErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1ErrorLogsLogIdGetErrorLogResponses,
+    ApiV1ErrorLogsLogIdGetErrorLogErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/{log_id}",
     ...options,
   });
 

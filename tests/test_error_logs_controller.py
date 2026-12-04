@@ -1,0 +1,69 @@
+"""The error logs routes and their OpenAPI shape, without a database."""
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from litestar.dto._backend import DTOBackend
+
+from geometrikks.server.openapi_docs import API_TAGS
+
+ERROR_LOG_OPERATIONS = {
+    "/api/v1/error-logs",
+    "/api/v1/error-logs/timeline",
+    "/api/v1/error-logs/facets",
+    "/api/v1/error-logs/status",
+    "/api/v1/error-logs/{log_id}",
+}
+
+
+@pytest.fixture()
+def openapi_document(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    monkeypatch.setenv("APP_ADMIN_PASSWORD", "openapi-docs-test")
+    monkeypatch.setattr(DTOBackend, "_seen_model_names", set())
+    from geometrikks.server.core import create_app
+
+    return create_app().openapi_schema.to_schema()
+
+
+def _parameters(document: dict[str, Any], path: str) -> dict[str, dict[str, Any]]:
+    return {parameter["name"]: parameter for parameter in document["paths"][path]["get"].get("parameters", [])}
+
+
+def test_error_logs_tag_in_api_tags() -> None:
+    assert "Error Logs" in {tag.name for tag in API_TAGS}
+
+
+def test_error_log_routes_carry_the_tag(openapi_document: dict[str, Any]) -> None:
+    for path in ERROR_LOG_OPERATIONS:
+        assert openapi_document["paths"][path]["get"]["tags"] == ["Error Logs"], path
+
+
+def test_list_declares_the_shared_filters(openapi_document: dict[str, Any]) -> None:
+    parameters = _parameters(openapi_document, "/api/v1/error-logs")
+    expected = {
+        "fromTimestamp", "toTimestamp", "window", "problemKeyIn", "levelIn", "hostIn", "serverIn",
+        "clientIpIn", "clientIpNotIn", "upstreamIn", "searchString", "excludeMutedIps",
+        "currentPage", "pageSize", "orderBy", "sortOrder",
+    }
+    assert expected <= set(parameters)
+    assert parameters["searchString"]["description"]
+    assert parameters["pageSize"]["schema"]["maximum"] == 1000
+    assert "column" not in {name.lower() for name in parameters}
+
+
+def test_facets_take_only_the_range(openapi_document: dict[str, Any]) -> None:
+    assert set(_parameters(openapi_document, "/api/v1/error-logs/facets")) == {
+        "fromTimestamp", "toTimestamp", "window",
+    }
+
+
+def test_status_takes_no_parameters(openapi_document: dict[str, Any]) -> None:
+    assert _parameters(openapi_document, "/api/v1/error-logs/status") == {}
+
+
+def test_record_takes_at_and_an_optional_range(openapi_document: dict[str, Any]) -> None:
+    parameters = _parameters(openapi_document, "/api/v1/error-logs/{log_id}")
+    assert parameters["at"]["required"] is True
+    assert {"fromTimestamp", "toTimestamp"} <= set(parameters)
+    assert not parameters["fromTimestamp"].get("required", False)

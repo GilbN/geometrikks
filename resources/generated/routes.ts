@@ -53,6 +53,10 @@ export type RouteName =
   | "get_database_info"
   | "get_decision_alert"
   | "get_drop_lists"
+  | "get_error_log"
+  | "get_error_log_facets"
+  | "get_error_log_status"
+  | "get_error_log_timeline"
   | "get_geo_log_facets"
   | "get_geo_log_summary"
   | "get_geo_log_time_series"
@@ -93,6 +97,7 @@ export type RouteName =
   | "list_banned_ranges"
   | "list_decisions"
   | "list_drop_networks"
+  | "list_error_logs"
   | "list_files"
   | "list_geo_events"
   | "list_geo_locations"
@@ -176,6 +181,12 @@ export interface RoutePathParams {
     decision_id: number;
   };
   "get_drop_lists": Record<string, never>;
+  "get_error_log": {
+    log_id: number;
+  };
+  "get_error_log_facets": Record<string, never>;
+  "get_error_log_status": Record<string, never>;
+  "get_error_log_timeline": Record<string, never>;
   "get_geo_log_facets": Record<string, never>;
   "get_geo_log_summary": Record<string, never>;
   "get_geo_log_time_series": Record<string, never>;
@@ -218,6 +229,7 @@ export interface RoutePathParams {
   "list_banned_ranges": Record<string, never>;
   "list_decisions": Record<string, never>;
   "list_drop_networks": Record<string, never>;
+  "list_error_logs": Record<string, never>;
   "list_files": Record<string, never>;
   "list_geo_events": Record<string, never>;
   "list_geo_locations": Record<string, never>;
@@ -332,6 +344,32 @@ export interface RouteQueryParams {
     ip: string;
   };
   "get_drop_lists": Record<string, never>;
+  "get_error_log": {
+    at: DateTime;
+    fromTimestamp?: DateTime;
+    toTimestamp?: DateTime;
+  };
+  "get_error_log_facets": {
+    fromTimestamp?: DateTime;
+    toTimestamp?: DateTime;
+    window?: string;
+  };
+  "get_error_log_status": Record<string, never>;
+  "get_error_log_timeline": {
+    clientIpIn?: string[];
+    clientIpNotIn?: string[];
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    levelIn?: string[];
+    problemKeyIn?: string[];
+    searchString?: string;
+    serverIn?: string[];
+    toTimestamp?: DateTime;
+    tz?: string;
+    upstreamIn?: string[];
+    window?: string;
+  };
   "get_geo_log_facets": Record<string, never>;
   "get_geo_log_summary": {
     asnIn?: number[];
@@ -671,6 +709,24 @@ export interface RouteQueryParams {
     page?: number;
     pageSize?: number;
   };
+  "list_error_logs": {
+    clientIpIn?: string[];
+    clientIpNotIn?: string[];
+    currentPage?: number;
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    levelIn?: string[];
+    orderBy?: string;
+    pageSize?: number;
+    problemKeyIn?: string[];
+    searchString?: string;
+    serverIn?: string[];
+    sortOrder?: "asc" | "desc";
+    toTimestamp?: DateTime;
+    upstreamIn?: string[];
+    window?: string;
+  };
   "list_files": Record<string, never>;
   "list_geo_events": {
     currentPage?: number;
@@ -958,6 +1014,34 @@ export const routeDefinitions = {
     pathParams: [] as const,
     queryParams: [] as const,
   },
+  "get_error_log": {
+    path: "/api/v1/error-logs/{log_id}",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["log_id"] as const,
+    queryParams: ["at", "fromTimestamp", "toTimestamp"] as const,
+  },
+  "get_error_log_facets": {
+    path: "/api/v1/error-logs/facets",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["fromTimestamp", "toTimestamp", "window"] as const,
+  },
+  "get_error_log_status": {
+    path: "/api/v1/error-logs/status",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: [] as const,
+  },
+  "get_error_log_timeline": {
+    path: "/api/v1/error-logs/timeline",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["clientIpIn", "clientIpNotIn", "excludeMutedIps", "fromTimestamp", "hostIn", "levelIn", "problemKeyIn", "searchString", "serverIn", "toTimestamp", "tz", "upstreamIn", "window"] as const,
+  },
   "get_geo_log_facets": {
     path: "/api/v1/geo-events/facets",
     methods: ["GET"] as const,
@@ -1237,6 +1321,13 @@ export const routeDefinitions = {
     method: "get",
     pathParams: [] as const,
     queryParams: ["days", "page", "pageSize"] as const,
+  },
+  "list_error_logs": {
+    path: "/api/v1/error-logs",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["clientIpIn", "clientIpNotIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "levelIn", "orderBy", "pageSize", "problemKeyIn", "searchString", "serverIn", "sortOrder", "toTimestamp", "upstreamIn", "window"] as const,
   },
   "list_files": {
     path: "/api/v1/logs/files",

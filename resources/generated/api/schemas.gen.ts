@@ -834,6 +834,49 @@ export const AccessLogTimelineSchema = {
   type: "object",
 } as const;
 
+export const AccessMatchRowSchema = {
+  description: "The access log request that probably wrote an error line.",
+  properties: {
+    host: {
+      description: "The Host header value the access line carries.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    id: {
+      description: "The access log line's id.",
+      type: "integer",
+    },
+    server: {
+      description: "The GeoMetrikks server name that read it.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    statusCode: {
+      description: "The status the client got.",
+      type: "integer",
+    },
+    timestamp: {
+      description: "The access log line's timestamp, as ISO 8601 in UTC.",
+      type: "string",
+    },
+  },
+  required: ["host", "id", "server", "statusCode", "timestamp"],
+  title: "AccessMatchRow",
+  type: "object",
+} as const;
+
 export const AdvisorySchema = {
   description: "A problem that needs an operator's attention.",
   properties: {
@@ -3605,6 +3648,502 @@ export const ErrorEnvelopeSchema = {
   },
   required: ["code", "detail", "status_code"],
   title: "ErrorEnvelope",
+  type: "object",
+} as const;
+
+export const ErrorLogFacetsSchema = {
+  description: "The filter values that have error lines in the range.",
+  properties: {
+    hosts: {
+      description: "`host:` values, sorted.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    levels: {
+      description: "nginx levels, most severe first.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    servers: {
+      description: "GeoMetrikks server names, sorted.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    upstreams: {
+      description: "Upstream origins, sorted.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+  },
+  required: ["hosts", "levels", "servers", "upstreams"],
+  title: "ErrorLogFacets",
+  type: "object",
+} as const;
+
+export const ErrorLogLineSchema = {
+  description:
+    "One proxy error log line with the request fields nginx wrote after the message.",
+  properties: {
+    autonomousSystemNumber: {
+      description: "The client's autonomous system number from GeoLite2 ASN.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    autonomousSystemOrganization: {
+      description: "The client's network name from GeoLite2 ASN.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    city: {
+      description: "The client's city from GeoIP.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    clientIp: {
+      description: "The `client:` address. Null when nginx wrote none.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    connection: {
+      description: "nginx's connection number, the `*N` after the pid.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    context: {
+      description:
+        "What nginx was doing, such as `while connecting to upstream`. Null when it said nothing.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    countryCode: {
+      description: "The client's two-letter country code from GeoIP.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    countryName: {
+      description: "The client's country name from GeoIP.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    host: {
+      description: "The `host:` value nginx wrote.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    httpVersion: {
+      description: "The HTTP version from `request:`.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    id: {
+      description:
+        "The line's id. Pass it with `timestamp` as `at` to read it again.",
+      type: "integer",
+    },
+    level: {
+      description: "The nginx level, such as `error` or `crit`.",
+      type: "string",
+    },
+    logFormat: {
+      description:
+        "The error log format the line was read with, such as `nginx`.",
+      type: "string",
+    },
+    message: {
+      description: "The message as written, without the request fields.",
+      type: "string",
+    },
+    method: {
+      description: "The request method from `request:`.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    pid: {
+      description: "The nginx worker's process id.",
+      type: "integer",
+    },
+    problemKey: {
+      description: "The key of the problem the line belongs to.",
+      type: "string",
+    },
+    rawLine: {
+      description: "The line as read, clipped at 2,048 bytes.",
+      type: "string",
+    },
+    referrer: {
+      description: "The `referrer:` value nginx wrote.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    server: {
+      description: "The GeoMetrikks server name that read the line.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    serverName: {
+      description: "nginx's `server:` value, the matched server block.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    sourceTimezone: {
+      description: "The IANA zone the source's local timestamps were read in.",
+      type: "string",
+    },
+    tid: {
+      description: "The nginx worker's thread id.",
+      type: "integer",
+    },
+    timestamp: {
+      description: "When nginx wrote the line, in UTC.",
+      format: "date-time",
+      type: "string",
+    },
+    upstream: {
+      description:
+        "The upstream's origin, such as `http://127.0.0.1:8051`, without a path.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    url: {
+      description: "The request path and query from `request:`.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+  },
+  required: [
+    "autonomousSystemNumber",
+    "autonomousSystemOrganization",
+    "city",
+    "clientIp",
+    "connection",
+    "context",
+    "countryCode",
+    "countryName",
+    "host",
+    "httpVersion",
+    "id",
+    "level",
+    "logFormat",
+    "message",
+    "method",
+    "pid",
+    "problemKey",
+    "rawLine",
+    "referrer",
+    "server",
+    "serverName",
+    "sourceTimezone",
+    "tid",
+    "timestamp",
+    "upstream",
+    "url",
+  ],
+  title: "ErrorLogLine",
+  type: "object",
+} as const;
+
+export const ErrorLogRecordSchema = {
+  description:
+    "One error line with its problem and its probable access log request.",
+  properties: {
+    accessMatch: {
+      description:
+        "The probable access log request behind the line. Null when none matches.",
+      oneOf: [
+        {
+          $ref: "#/components/schemas/AccessMatchRow",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    line: {
+      $ref: "#/components/schemas/ErrorLogLine",
+    },
+    problem: {
+      $ref: "#/components/schemas/ErrorLogRecordProblem",
+    },
+  },
+  required: ["line", "problem"],
+  title: "ErrorLogRecord",
+  type: "object",
+} as const;
+
+export const ErrorLogRecordProblemSchema = {
+  description: "The problem a line belongs to.",
+  properties: {
+    firstSeen: {
+      description:
+        "When the problem was first seen, in UTC. Kept after retention drops its lines.",
+      format: "date-time",
+      type: "string",
+    },
+    key: {
+      description: "The problem's key.",
+      type: "string",
+    },
+    level: {
+      description: "The problem's nginx level.",
+      type: "string",
+    },
+    lines: {
+      description:
+        "The problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line when neither is given.",
+      type: "integer",
+    },
+    signature: {
+      description: "The masked message every line of the problem shares.",
+      type: "string",
+    },
+  },
+  required: ["firstSeen", "key", "level", "lines", "signature"],
+  title: "ErrorLogRecordProblem",
+  type: "object",
+} as const;
+
+export const ErrorLogStatusSchema = {
+  description:
+    "Whether error logs are set up or have lines, and how many problems are new.",
+  properties: {
+    enabled: {
+      description: "This instance has LOGPARSER_ERROR_LOG_PATHS set.",
+      type: "boolean",
+    },
+    hasLines: {
+      description: "The database holds at least one error line.",
+      type: "boolean",
+    },
+    newCount: {
+      description:
+        "Problems first seen in the last 24 hours that have a line in the last 24 hours from a client that is not muted, or from no client.",
+      type: "integer",
+    },
+  },
+  required: ["enabled", "hasLines", "newCount"],
+  title: "ErrorLogStatus",
+  type: "object",
+} as const;
+
+export const ErrorLogTimelineSchema = {
+  description:
+    "Error lines per hour or day over a range, oldest first, with markers for new problems.",
+  properties: {
+    buckets: {
+      description:
+        "Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that cutoff, or earlier at the first bucket with lines that retention has not removed yet.",
+      items: {
+        $ref: "#/components/schemas/ErrorTimelineBucket",
+      },
+      type: "array",
+    },
+    endDate: {
+      description:
+        "The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is now.",
+      type: "string",
+    },
+    granularity: {
+      description:
+        "`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.",
+      enum: ["hourly", "daily"],
+      type: "string",
+    },
+    markers: {
+      description:
+        "Problems first seen inside the range that have lines in scope, the 20 with the most lines, most lines first.",
+      items: {
+        $ref: "#/components/schemas/ErrorTimelineMarker",
+      },
+      type: "array",
+    },
+    startDate: {
+      description: "The range's resolved start, as ISO 8601.",
+      type: "string",
+    },
+  },
+  required: ["buckets", "endDate", "granularity", "markers", "startDate"],
+  title: "ErrorLogTimeline",
+  type: "object",
+} as const;
+
+export const ErrorTimelineBucketSchema = {
+  description: "The error lines logged in one hour or day, by nginx level.",
+  properties: {
+    alert: {
+      type: "integer",
+    },
+    crit: {
+      type: "integer",
+    },
+    debug: {
+      type: "integer",
+    },
+    emerg: {
+      type: "integer",
+    },
+    error: {
+      type: "integer",
+    },
+    info: {
+      type: "integer",
+    },
+    notice: {
+      type: "integer",
+    },
+    timestamp: {
+      description: "The bucket start, as ISO 8601 in UTC.",
+      type: "string",
+    },
+    total: {
+      description: "Lines in the bucket, whatever their level.",
+      type: "integer",
+    },
+    warn: {
+      type: "integer",
+    },
+  },
+  required: [
+    "alert",
+    "crit",
+    "debug",
+    "emerg",
+    "error",
+    "info",
+    "notice",
+    "timestamp",
+    "total",
+    "warn",
+  ],
+  title: "ErrorTimelineBucket",
+  type: "object",
+} as const;
+
+export const ErrorTimelineMarkerSchema = {
+  description: "A problem first seen inside the range.",
+  properties: {
+    lines: {
+      description: "The problem's lines in scope.",
+      type: "integer",
+    },
+    problemKey: {
+      description: "The problem's key.",
+      type: "string",
+    },
+    signature: {
+      description: "The problem's masked message.",
+      type: "string",
+    },
+    timestamp: {
+      description: "When the problem was first seen, as ISO 8601 in UTC.",
+      type: "string",
+    },
+  },
+  required: ["lines", "problemKey", "signature", "timestamp"],
+  title: "ErrorTimelineMarker",
   type: "object",
 } as const;
 

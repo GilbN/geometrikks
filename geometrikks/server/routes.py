@@ -15,6 +15,7 @@ from geometrikks.domain.analytics.controllers import AnalyticsController
 from geometrikks.domain.auth.api_key_controllers import ApiKeyController
 from geometrikks.domain.auth.controllers import AuthController
 from geometrikks.domain.drop.controllers import DropController
+from geometrikks.domain.error_logs.controllers import ErrorLogController
 from geometrikks.domain.geo.controllers.events import GeoEventController
 from geometrikks.domain.geo.controllers.locations import GeoLocationController
 from geometrikks.domain.instances.controllers import InstanceController
@@ -76,6 +77,7 @@ def get_route_handlers() -> list[ControllerRouterHandler]:
         IntegrationController,
         AccessLogController,
         AccessLogDebugController,
+        ErrorLogController,
         AnalyticsController,
         CrowdSecController,
         DropController,
