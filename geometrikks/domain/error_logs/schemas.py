@@ -187,7 +187,6 @@ class ErrorLogRecord(msgspec.Struct, kw_only=True, rename="camel"):
     ]
 
 
-
 class ProblemTop(msgspec.Struct, kw_only=True, rename="camel"):
     """One value among a problem's lines, with how many lines carry it."""
 

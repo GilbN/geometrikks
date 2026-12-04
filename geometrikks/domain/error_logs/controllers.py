@@ -1,7 +1,7 @@
 """Error log API endpoints."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, cast
 
@@ -32,6 +32,7 @@ from geometrikks.domain.error_logs.schemas import (
     ErrorLogStatus,
     ErrorLogTimeline,
     ErrorTimelineBucket,
+    ProblemClient,
     ProblemDetail,
     ProblemList,
     ProblemSummary,
@@ -148,6 +149,9 @@ class _BucketedRange:
         _reject_inverted(start, end)
         return cls(start, end, now, zone, timeline_granularity(start, end))
 
+    def kept_since(self, settings: Settings) -> datetime:
+        return self.now - timedelta(days=settings.analytics.raw_retention_days)
+
     def grid(self, settings: Settings, first_with_lines: datetime | None) -> list[datetime]:
         return bucket_grid(
             self.start,
@@ -155,9 +159,44 @@ class _BucketedRange:
             self.granularity,
             self.zone,
             now=self.now,
-            kept_since=self.now - timedelta(days=settings.analytics.raw_retention_days),
+            kept_since=self.kept_since(settings),
             first_with_lines=first_with_lines,
         )
+
+
+@dataclass(frozen=True)
+class _ProblemLines:
+    """What a problem's lines in scope add to its detail. Empty when it has none."""
+
+    counted: dict[datetime, int] = field(default_factory=dict)
+    top_paths: list[ProblemTop] = field(default_factory=list)
+    top_clients: list[ProblemClient] = field(default_factory=list)
+    hosts: list[ProblemTop] = field(default_factory=list)
+    upstreams: list[ProblemTop] = field(default_factory=list)
+    servers: list[ProblemTop] = field(default_factory=list)
+    latest_raw_line: str | None = None
+
+
+async def _problem_lines(
+    error_log_service: ErrorLogService, filters: list[FilterTypes], key: str, bucketed: _BucketedRange
+) -> _ProblemLines:
+    series = await error_log_service.problem_series(
+        filters, [key], granularity=bucketed.granularity, tz=bucketed.zone
+    )
+
+    async def top(column: ProblemTopField) -> list[ProblemTop]:
+        tops = await error_log_service.problem_tops(filters, [key], column, limit=DETAIL_TOP_VALUES)
+        return tops[key].top if key in tops else []
+
+    return _ProblemLines(
+        counted=series.get(key, {}),
+        top_paths=await top("url"),
+        top_clients=await error_log_service.problem_top_clients(filters, key, limit=DETAIL_TOP_VALUES),
+        hosts=await top("host"),
+        upstreams=await top("upstream"),
+        servers=await top("server"),
+        latest_raw_line=await error_log_service.problem_latest_raw_line(filters, key),
+    )
 
 
 class ErrorLogController(Controller):
@@ -357,8 +396,7 @@ class ErrorLogController(Controller):
             "Returns the problems that have lines in scope, one page, with their line and client counts, top "
             "hosts and upstreams, and lines per hour or day for a sparkline. Takes the same filters as the list. "
             f"{RANGE_REQUIRED_NOTE} `orderBy=lastSeen` puts problems first seen in the last 24 hours first, then "
-            "the latest line. `orderBy=lines` puts the most lines first. Ties go by key, so pages never repeat "
-            "or skip a problem."
+            "the latest line. `orderBy=lines` puts the most lines first. Ties go by key."
         ),
         dependencies={
             LIMIT_OFFSET_KEY: limit_offset_provider(default_size=50, max_size=MAX_PROBLEM_PAGE_SIZE),
@@ -386,6 +424,7 @@ class ErrorLogController(Controller):
     ) -> ProblemList:
         """Problems in scope, one page, for the Problems table."""
         bucketed = _BucketedRange.resolve(error_log_scope, tz)
+        await error_log_service.begin_snapshot()
         filters = error_log_scope.filters
         page = await error_log_service.problem_page(
             filters,
@@ -395,6 +434,7 @@ class ErrorLogController(Controller):
             offset=limit_offset_filter.offset,
         )
         keys = [row.key for row in page.rows]
+        clients = await error_log_service.problem_clients(filters, keys)
         hosts = await error_log_service.problem_tops(filters, keys, "host", limit=LIST_TOP_VALUES)
         upstreams = await error_log_service.problem_tops(filters, keys, "upstream", limit=LIST_TOP_VALUES)
         series = await error_log_service.problem_series(
@@ -413,7 +453,7 @@ class ErrorLogController(Controller):
                     log_format=row.log_format,
                     signature=row.signature,
                     lines=row.lines,
-                    clients=row.clients,
+                    clients=clients.get(row.key, 0),
                     top_hosts=problem_hosts.top if problem_hosts else [],
                     host_count=problem_hosts.distinct_values if problem_hosts else 0,
                     top_upstreams=problem_upstreams.top if problem_upstreams else [],
@@ -462,21 +502,21 @@ class ErrorLogController(Controller):
     ) -> ProblemDetail:
         """One problem in scope, for its dock."""
         bucketed = _BucketedRange.resolve(error_log_scope, tz)
+        await error_log_service.begin_snapshot()
         problem = await error_problem_service.get_one_or_none(key=key)
         if problem is None:
             raise NotFoundException(detail=f"No problem {key}")
         filters = error_log_scope.filters
         counts = await error_log_service.problem_scope_counts(filters, key)
-        series = await error_log_service.problem_series(
-            filters, [key], granularity=bucketed.granularity, tz=bucketed.zone
+        first_with_lines = (
+            await error_log_service.earliest_line(filters)
+            if bucketed.start < bucketed.kept_since(settings)
+            else None
         )
-        counted = series.get(key, {})
-        buckets = sorted({*bucketed.grid(settings, counts.first_line), *counted})
-
-        async def top(field: ProblemTopField) -> list[ProblemTop]:
-            tops = await error_log_service.problem_tops(filters, [key], field, limit=DETAIL_TOP_VALUES)
-            return tops[key].top if key in tops else []
-
+        in_scope = (
+            await _problem_lines(error_log_service, filters, key, bucketed) if counts.lines else _ProblemLines()
+        )
+        buckets = sorted({*bucketed.grid(settings, first_with_lines), *in_scope.counted})
         first_seen = ensure_utc(problem.first_seen)
         return ProblemDetail(
             key=problem.key,
@@ -491,12 +531,12 @@ class ErrorLogController(Controller):
             clients=counts.clients,
             granularity=bucketed.granularity,
             buckets=[bucket.isoformat() for bucket in buckets],
-            counts=fill_buckets(counted, buckets, _no_lines),
-            top_paths=await top("url"),
-            top_clients=await error_log_service.problem_top_clients(filters, key, limit=DETAIL_TOP_VALUES),
-            hosts=await top("host"),
-            upstreams=await top("upstream"),
-            servers=await top("server"),
-            latest_raw_line=await error_log_service.problem_latest_raw_line(filters, key),
+            counts=fill_buckets(in_scope.counted, buckets, _no_lines),
+            top_paths=in_scope.top_paths,
+            top_clients=in_scope.top_clients,
+            hosts=in_scope.hosts,
+            upstreams=in_scope.upstreams,
+            servers=in_scope.servers,
+            latest_raw_line=in_scope.latest_raw_line,
             access_matches=[],
         )

@@ -17,7 +17,6 @@ from sqlalchemy import (
     select,
     true,
 )
-from sqlalchemy.dialects.postgresql import aggregate_order_by, array_agg
 
 from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
 from geometrikks.domain.error_logs.repositories import (
@@ -105,7 +104,6 @@ class ProblemRow:
     signature: str
     first_seen: datetime
     lines: int
-    clients: int
     last_seen: datetime
     is_new: bool
 
@@ -143,12 +141,17 @@ def _problem_scope(filters: Sequence[FilterTypes], keys: Sequence[str]) -> list[
 
 
 class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogRepository]):
-    """Reads error lines: the list, one line, buckets, markers, facets and status."""
+    """Reads error lines: the list, one line, buckets, markers, facets, status and the problems they group into."""
 
     repository_type = ErrorLogRepository
     # Page and count(*) as two queries, as on access logs: the window function
     # would sort every matching row of the compressed hypertable before LIMIT.
     count_with_window_function = False
+
+    async def begin_snapshot(self) -> None:
+        """Start the session's transaction at REPEATABLE READ. Call it before the first statement."""
+        # One response's counts, series and tops are separate statements, and they must count the same lines.
+        await self.repository.session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
 
     async def get_line(self, log_id: int, timestamp: datetime) -> ErrorLog | None:
         """One line by its primary key. The timestamp keeps the read to one chunk."""
@@ -247,7 +250,6 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         )
         return int((await self.repository.session.execute(statement)).scalar_one())
 
-
     async def problem_page(
         self,
         filters: Sequence[FilterTypes],
@@ -262,7 +264,6 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
             select(
                 ErrorLog.problem_key.label("key"),
                 func.count().label("lines"),
-                func.count(distinct(ErrorLog.client_ip)).label("clients"),
                 func.min(ErrorLog.timestamp).label("first_line"),
                 func.max(ErrorLog.timestamp).label("last_line"),
             ).group_by(ErrorLog.problem_key),
@@ -309,7 +310,6 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
                 signature=row.signature,
                 first_seen=ensure_utc(row.first_seen),
                 lines=int(row.lines),
-                clients=int(row.clients),
                 last_seen=ensure_utc(row.last_line),
                 is_new=bool(row.is_new),
             )
@@ -323,6 +323,24 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
             total_lines=int(totals_row.total_lines),
             earliest_line=None if totals_row.earliest_line is None else ensure_utc(totals_row.earliest_line),
         )
+
+    async def problem_clients(self, filters: Sequence[FilterTypes], keys: Sequence[str]) -> dict[str, int]:
+        """Per problem, how many distinct client addresses its lines in scope come from."""
+        if not keys:
+            return {}
+        statement = _apply(
+            select(ErrorLog.problem_key, func.count(distinct(ErrorLog.client_ip)).label("clients")).group_by(
+                ErrorLog.problem_key
+            ),
+            _problem_scope(filters, keys),
+        )
+        return {row.problem_key: int(row.clients) for row in await self.repository.session.execute(statement)}
+
+    async def earliest_line(self, filters: Sequence[FilterTypes]) -> datetime | None:
+        """The time of the earliest line in scope."""
+        statement = _apply(select(func.min(ErrorLog.timestamp)), filters)
+        earliest = (await self.repository.session.execute(statement)).scalar_one()
+        return None if earliest is None else ensure_utc(earliest)
 
     async def problem_tops(
         self, filters: Sequence[FilterTypes], keys: Sequence[str], field: ProblemTopField, *, limit: int
@@ -397,24 +415,27 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
 
     async def problem_top_clients(self, filters: Sequence[FilterTypes], key: str, *, limit: int) -> list[ProblemClient]:
         """One problem's clients with the most lines in scope, ties by address, placed by their latest line."""
-
-        def latest(column: Any) -> Any:
-            return array_agg(aggregate_order_by(column, ErrorLog.timestamp.desc(), ErrorLog.id.desc()))[1]
-
         lines = func.count()
-        statement = _apply(
-            select(
-                ErrorLog.client_ip,
-                lines.label("lines"),
-                latest(ErrorLog.country_code).label("country_code"),
-                latest(ErrorLog.country_name).label("country_name"),
-                latest(ErrorLog.city).label("city"),
-            )
+        picked = _apply(
+            select(ErrorLog.client_ip, lines.label("lines"))
             .where(ErrorLog.client_ip.is_not(None))
             .group_by(ErrorLog.client_ip)
             .order_by(lines.desc(), ErrorLog.client_ip.asc())
             .limit(limit),
             _problem_scope(filters, [key]),
+        ).subquery("picked")
+        latest = _apply(
+            select(ErrorLog.country_code, ErrorLog.country_name, ErrorLog.city)
+            .where(ErrorLog.client_ip == picked.c.client_ip)
+            .order_by(ErrorLog.timestamp.desc(), ErrorLog.id.desc())
+            .limit(1),
+            _problem_scope(filters, [key]),
+        ).lateral("latest")
+        statement = (
+            select(picked, latest)
+            .select_from(picked)
+            .outerjoin(latest, true())
+            .order_by(picked.c.lines.desc(), picked.c.client_ip.asc())
         )
         return [
             ProblemClient(

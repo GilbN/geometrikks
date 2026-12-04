@@ -65,9 +65,10 @@ async def count_by_bucket(
     starts. Every zone offset in use is a whole number of quarter hours.
     """
     rows = await _bucket_rows(session, model, counts, filters, granularity=granularity, group_column=None)
+    zone = ZoneInfo(tz)
     sums_by_bucket: dict[datetime, dict[str, int]] = {}
     for row in rows:
-        _add_bucket_row(sums_by_bucket, row, counts, granularity, ZoneInfo(tz))
+        _add_bucket_row(sums_by_bucket, row, counts, granularity, zone)
     return sums_by_bucket
 
 

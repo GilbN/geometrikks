@@ -2033,7 +2033,7 @@ export const apiV1ErrorLogsFacetsGetErrorLogFacets = <
 /**
  * List error log problems
  *
- * Returns the problems that have lines in scope, one page, with their line and client counts, top hosts and upstreams, and lines per hour or day for a sparkline. Takes the same filters as the list. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. `orderBy=lastSeen` puts problems first seen in the last 24 hours first, then the latest line. `orderBy=lines` puts the most lines first. Ties go by key, so pages never repeat or skip a problem.
+ * Returns the problems that have lines in scope, one page, with their line and client counts, top hosts and upstreams, and lines per hour or day for a sparkline. Takes the same filters as the list. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. `orderBy=lastSeen` puts problems first seen in the last 24 hours first, then the latest line. `orderBy=lines` puts the most lines first. Ties go by key.
  */
 export const apiV1ErrorLogsProblemsListProblems = <
   ThrowOnError extends boolean = false,

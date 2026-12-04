@@ -1,10 +1,15 @@
 """The error problems API on real TimescaleDB: the Problems list and one problem for the dock."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from geometrikks.domain.error_logs.services import ErrorLogService
+from geometrikks.services.ingestion.error_service import ErrorLogIngestionService
+from geometrikks.services.logparser.error_lines import ErrorLine
 from tests.integration.error_logs_support import NOW, ago, get_json, mute
 from tests.support import make_error_line
 
@@ -68,9 +73,10 @@ async def test_problems_counts_and_tops(client, seed) -> None:
 
 
 async def test_problems_sparkline_parallel_to_buckets(client, seed) -> None:
+    hour_start = NOW.replace(minute=0, second=0) - timedelta(hours=20)
     await seed(
-        make_error_line(timestamp=ago(hours=20)),
-        make_error_line(timestamp=ago(hours=20, minutes=5)),
+        make_error_line(timestamp=hour_start + timedelta(minutes=10)),
+        make_error_line(timestamp=hour_start + timedelta(minutes=20)),
         make_error_line(timestamp=ago(hours=3)),
         make_error_line(timestamp=ago(minutes=10), message="another failure"),
     )
@@ -247,3 +253,102 @@ async def test_problem_detail_latest_raw_line(client, seed) -> None:
     assert detail["lines"] == 2
     unbounded = await get_json(client, f"/problems/{latest.problem_key}", DAY)
     assert unbounded["latestRawLine"] == "after the range"
+
+
+async def test_problem_detail_no_lines_skips_the_detail_queries(client, seed, monkeypatch) -> None:
+    error_line = make_error_line(timestamp=ago(days=3))
+    await seed(error_line)
+
+    async def must_not_run(*args, **kwargs):
+        raise AssertionError("queried the lines of a problem with none in scope")
+
+    for name in ("problem_series", "problem_tops", "problem_top_clients", "problem_latest_raw_line"):
+        monkeypatch.setattr(ErrorLogService, name, must_not_run)
+    detail = await get_json(client, f"/problems/{error_line.problem_key}", DAY)
+    assert (detail["lines"], detail["topClients"], detail["latestRawLine"]) == (0, [], None)
+
+
+async def test_problem_detail_client_geo_from_latest_line_in_scope(client, seed) -> None:
+    def from_client(minutes: int, client_ip: str, country_code: str, country_name: str, city: str):
+        return make_error_line(
+            timestamp=ago(minutes=minutes),
+            client_ip=client_ip,
+            country_code=country_code,
+            country_name=country_name,
+            city=city,
+        )
+
+    await seed(from_client(30, "192.0.2.10", "SE", "Sweden", "Stockholm"))
+    await seed(from_client(20, "192.0.2.10", "NO", "Norway", "Oslo"))
+    await seed(from_client(2, "192.0.2.10", "IS", "Iceland", "Reykjavik"))
+    await seed(from_client(10, "198.51.100.4", "DK", "Denmark", "Copenhagen"))
+    tied = from_client(10, "198.51.100.4", "FI", "Finland", "Helsinki")
+    await seed(tied)
+
+    params = {"fromTimestamp": ago(hours=1).isoformat(), "toTimestamp": ago(minutes=5).isoformat()}
+    detail = await get_json(client, f"/problems/{tied.problem_key}", params)
+    assert detail["topClients"] == [
+        {"ip": "192.0.2.10", "lines": 2, "countryCode": "NO", "countryName": "Norway", "city": "Oslo"},
+        {"ip": "198.51.100.4", "lines": 2, "countryCode": "FI", "countryName": "Finland", "city": "Helsinki"},
+    ]
+
+
+async def test_problem_detail_axis_matches_list_before_retention(client, seed) -> None:
+    await seed(make_error_line(timestamp=ago(days=190), message="a failure older than retention"))
+    recent = make_error_line(timestamp=ago(hours=1))
+    await seed(recent)
+
+    params = {"fromTimestamp": ago(days=200).isoformat(), "toTimestamp": NOW.isoformat()}
+    listed = await get_json(client, "/problems", params)
+    detail = await get_json(client, f"/problems/{recent.problem_key}", params)
+    assert datetime.fromisoformat(listed["buckets"][0]) <= ago(days=190)
+    assert detail["buckets"] == listed["buckets"]
+    assert detail["counts"] == next(item for item in listed["items"] if item["key"] == recent.problem_key)["counts"]
+
+
+async def commit_on_another_connection(service: ErrorLogService, error_line: ErrorLine) -> None:
+    """Writes a line through the app's own engine, which lives on the app's event loop."""
+    session_maker = async_sessionmaker(service.repository.session.bind, expire_on_commit=False)
+    await ErrorLogIngestionService([], session_maker, "does-not-exist.mmdb").flush_lines([error_line])
+
+
+async def test_problems_read_one_snapshot(client, seed, monkeypatch) -> None:
+    error_line = make_error_line(timestamp=ago(minutes=30))
+    await seed(error_line)
+    page_query = ErrorLogService.problem_page
+    count_query = ErrorLogService.problem_scope_counts
+
+    async def page_then_commit_a_line(self, *args, **kwargs):
+        page = await page_query(self, *args, **kwargs)
+        await commit_on_another_connection(self, make_error_line(timestamp=ago(minutes=20)))
+        return page
+
+    async def count_then_commit_a_line(self, *args, **kwargs):
+        counts = await count_query(self, *args, **kwargs)
+        await commit_on_another_connection(self, make_error_line(timestamp=ago(minutes=10)))
+        return counts
+
+    monkeypatch.setattr(ErrorLogService, "problem_page", page_then_commit_a_line)
+    item = (await problems(client))["items"][0]
+    assert (item["lines"], sum(item["counts"])) == (1, 1)
+    assert item["topHosts"] == [{"value": "example.com", "lines": 1}]
+
+    monkeypatch.setattr(ErrorLogService, "problem_scope_counts", count_then_commit_a_line)
+    detail = await get_json(client, f"/problems/{error_line.problem_key}", DAY)
+    assert (detail["lines"], sum(detail["counts"])) == (2, 2)
+    assert detail["hosts"] == [{"value": "example.com", "lines": 2}]
+    assert detail["topPaths"] == [{"value": "/api/health", "lines": 2}]
+
+
+async def test_snapshot_level_does_not_outlive_the_session(migrated_database_url: str) -> None:
+    engine = create_async_engine(migrated_database_url, pool_size=1, max_overflow=0)
+    state = text("SELECT pg_backend_pid(), current_setting('transaction_isolation')")
+    try:
+        async with AsyncSession(engine) as session:
+            await ErrorLogService(session=session, wrap_exceptions=False).begin_snapshot()
+            pid, level = (await session.execute(state)).one()
+            assert level == "repeatable read"
+        async with AsyncSession(engine) as session:
+            assert tuple((await session.execute(state)).one()) == (pid, "read committed")
+    finally:
+        await engine.dispose()
