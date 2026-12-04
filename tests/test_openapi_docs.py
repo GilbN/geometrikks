@@ -17,8 +17,8 @@ from litestar.openapi import OpenAPIConfig
 from litestar.openapi.spec import Schema
 from litestar.typing import FieldDefinition
 
-from geometrikks.domain.auth.api_key_controllers import ApiKeyView
 from geometrikks.domain.auth.controllers import AuthController
+from geometrikks.domain.auth.schemas import ApiKeyView
 from geometrikks.domain.system.controllers.settings import DefaultMapView
 from geometrikks.server.api_key_auth import NO_CREDENTIALS_SECURITY
 from geometrikks.server.openapi_docs import API_TAGS
