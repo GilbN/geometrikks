@@ -597,15 +597,14 @@ async def test_unavailable_source_is_reported_once() -> None:
     with capture_logs() as logs:
         await service.start()
         await asyncio.sleep(0.6)
+        stats = service.source_stats()
         await service.stop(timeout=5.0)
 
     events = [log for log in logs if log["event"] == "error_log_source_unavailable"]
     assert len(events) == 1
     assert events[0]["source"] == "memory#0"
     assert events[0]["reason"] == "missing"
-    assert service.source_stats() == [
-        ErrorSourceStats(name="memory#0", available=False, reason="missing", lines_read=0)
-    ]
+    assert stats == [ErrorSourceStats(name="memory#0", available=False, reason="missing", lines_read=0)]
 
 
 async def test_source_stats_count_lines(tmp_path: Path) -> None:

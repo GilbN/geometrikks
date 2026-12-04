@@ -43,38 +43,21 @@ def _loki_sources(service: LogIngestionService) -> list[LokiSourceStats]:
     return sources
 
 
-def _unavailable_error_reason(request: Request, service: ErrorLogIngestionService | None) -> str:
-    if service is not None and (service.unexpected_stop or service.reload_failed):
-        return "failed"
-    if not runtime.is_db_available(request.app):
-        return "paused"
-    if runtime.is_error_ingestion_failed(request.app):
-        return "failed"
-    return "paused"
-
-
 def _error_sources(
     request: Request, settings: Settings, service: ErrorLogIngestionService | None
 ) -> list[ErrorSourceStatsView]:
     if not settings.logparser.error_log_paths:
         return []
-    if service is not None and service.is_running and not service.reload_failed:
+    if service is not None:
         return [
             ErrorSourceStatsView(
                 name=source.name, available=source.available, reason=source.reason, lines_read=source.lines_read
             )
             for source in service.source_stats()
         ]
-    reason = _unavailable_error_reason(request, service)
-    if service is not None:
-        return [
-            ErrorSourceStatsView(
-                name=error_input.source.label, available=False, reason=reason, lines_read=error_input.lines_read
-            )
-            for error_input in service.inputs
-        ]
+    failed = runtime.is_db_available(request.app) and runtime.is_error_ingestion_failed(request.app)
     return [
-        ErrorSourceStatsView(name=str(path), available=False, reason=reason, lines_read=0)
+        ErrorSourceStatsView(name=str(path), available=False, reason="failed" if failed else "paused", lines_read=0)
         for path in settings.logparser.error_log_paths
     ]
 

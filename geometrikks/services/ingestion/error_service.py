@@ -519,14 +519,23 @@ class ErrorLogIngestionService:
         logger.info("error_log_geoip_readers_reloaded", path=str(self.geoip_path))
 
     def source_stats(self) -> list[ErrorSourceStats]:
-        """Availability and lines read for each source, in input order."""
+        """Availability and lines read for each source, in input order.
+
+        Every source reads ``failed`` after the service stopped on its own or
+        its last reader reload failed, and ``paused`` while it is not running.
+        """
         stats: list[ErrorSourceStats] = []
         for index, error_input in enumerate(self.inputs):
-            status = error_input.source.status()
-            available, reason = status.available, status.reason
-            tail = self._tail_tasks[index] if index < len(self._tail_tasks) else None
-            if tail is not None and tail.done() and not tail.cancelled() and tail.exception() is not None:
+            if self.unexpected_stop or self.reload_failed:
                 available, reason = False, "failed"
+            elif not self.is_running:
+                available, reason = False, "paused"
+            else:
+                status = error_input.source.status()
+                available, reason = status.available, status.reason
+                tail = self._tail_tasks[index] if index < len(self._tail_tasks) else None
+                if tail is not None and tail.done() and not tail.cancelled() and tail.exception() is not None:
+                    available, reason = False, "failed"
             stats.append(
                 ErrorSourceStats(
                     name=error_input.source.label,

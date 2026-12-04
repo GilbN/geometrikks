@@ -174,3 +174,39 @@ async def test_stats_error_sources_empty_without_paths() -> None:
     sources = await _error_sources(Litestar(), _settings(), None)
 
     assert sources == []
+
+
+def _source_states(service: ErrorLogIngestionService) -> list[tuple[bool, str | None, int]]:
+    return [(source.available, source.reason, source.lines_read) for source in service.source_stats()]
+
+
+def test_source_stats_while_running() -> None:
+    service = _service(FIRST, SECOND)
+    service.is_running = True
+    service.inputs[0].lines_read = 4
+    cast("FileSource", service.inputs[1].source)._unavailable_reason = "missing"
+
+    assert _source_states(service) == [(True, None, 4), (False, "missing", 0)]
+
+
+def test_source_stats_paused_when_not_running() -> None:
+    service = _service(FIRST)
+    service.inputs[0].lines_read = 3
+
+    assert _source_states(service) == [(False, "paused", 3)]
+
+
+def test_source_stats_failed_after_stopping_on_its_own() -> None:
+    service = _service(FIRST, SECOND)
+    service.unexpected_stop = True
+    service.inputs[1].lines_read = 5
+
+    assert _source_states(service) == [(False, "failed", 0), (False, "failed", 5)]
+
+
+def test_source_stats_failed_after_a_reload_failure_while_running() -> None:
+    service = _service(FIRST)
+    service.is_running = True
+    service.reload_failed = True
+
+    assert _source_states(service) == [(False, "failed", 0)]
