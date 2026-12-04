@@ -8,6 +8,7 @@ import {
   decodeErrorLogsSearch,
   encodeErrorLogFilters,
   errorLogsSearchSchema,
+  problemRecordKey,
   switchTab,
   tabParams,
   type ErrorLogFilterState,
@@ -146,6 +147,22 @@ describe("switchTab", () => {
       decision: undefined,
       decisionIp: undefined,
     })
+  })
+})
+
+describe("problemRecordKey", () => {
+  it("reads the docked problem on the Problems tab", () => {
+    expect(problemRecordKey({ record: "23842f7056146b4d0a3a6f05bdcf137d" })).toBe(
+      "23842f7056146b4d0a3a6f05bdcf137d",
+    )
+  })
+
+  it("reads nothing on the Lines tab, where the record is a line", () => {
+    expect(problemRecordKey({ tab: "lines", record: 58 })).toBeNull()
+  })
+
+  it("reads nothing without a record", () => {
+    expect(problemRecordKey({})).toBeNull()
   })
 })
 

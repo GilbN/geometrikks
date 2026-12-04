@@ -4,7 +4,7 @@
  * which J and K step through the rows. Pairs with GET /api/v1/error-logs/problems.
  */
 import { memo, useCallback, useEffect, useMemo } from "react"
-import { useNavigate } from "@tanstack/react-router"
+import { useNavigate, useSearch } from "@tanstack/react-router"
 import { ArrowDown } from "lucide-react"
 import { DataTableFrame } from "@/components/data/data-table-frame"
 import { useFilterBarToolsSlot } from "@/components/data/filter-bar-slot"
@@ -52,7 +52,7 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { formatNumber, parseTimeRange, type ProblemSummary } from "@/lib/api"
 import { useColumnVisibility } from "@/lib/column-visibility"
 import { useErrorLogFilters } from "@/lib/error-log-filters-context"
-import { PROBLEM_PAGE_SIZES, type ProblemSort } from "@/lib/error-logs-search"
+import { PROBLEM_PAGE_SIZES, problemRecordKey, type ProblemSort } from "@/lib/error-logs-search"
 import {
   errorLogFilterFields,
   useErrorLogTimeline,
@@ -330,7 +330,8 @@ export function ProblemsTable({
   const filterFields = useMemo(() => errorLogFilterFields(filters), [filters])
   const { range, customRange } = useTimeRange()
   const recordLink = useRecordLink()
-  const openedKey = recordLink.search.record === undefined ? null : String(recordLink.search.record)
+  const tab = useSearch({ strict: false, select: (search) => search.tab })
+  const openedKey = problemRecordKey({ tab, record: recordLink.search.record })
   const problemQuery = useErrorProblem(openedKey, filterFields, muted)
   const openRecord = useCallback(
     (problem: ProblemSummary) => recordLink.open({ record: problem.key, at: undefined }),

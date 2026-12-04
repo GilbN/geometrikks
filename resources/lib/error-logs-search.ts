@@ -134,3 +134,13 @@ export function switchTab(tab: ErrorLogsTab): Partial<ErrorLogsSearch> {
     ...NO_RECORD,
   }
 }
+
+/** The docked problem's key. On Lines the record is a line, which the Problems panel can still
+ *  read while it unmounts after a tab change. */
+export function problemRecordKey(search: {
+  tab?: unknown
+  record?: number | string
+}): string | null {
+  if (search.tab === "lines" || search.record === undefined) return null
+  return String(search.record)
+}
