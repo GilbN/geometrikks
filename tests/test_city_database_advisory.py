@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 from geometrikks.config.settings import Settings
-from geometrikks.domain.system.controllers import health
+from geometrikks.domain.system import health_report
 from geometrikks.lib.utils import GeoIPInfoView
 from geometrikks.server import timescale
 
@@ -13,7 +13,7 @@ from geometrikks.server import timescale
 def _city_advisories(monkeypatch, *, available: bool, ingestion_enabled: bool):
     monkeypatch.setattr(timescale, "_server_name_pollution", None)
     monkeypatch.setattr(
-        health,
+        health_report,
         "geoip_info",
         lambda path: GeoIPInfoView(
             available=available,
@@ -31,7 +31,7 @@ def _city_advisories(monkeypatch, *, available: bool, ingestion_enabled: bool):
             asn_available=False,
         )
     )
-    return health._collect_advisories(cast("Any", app), settings)
+    return health_report.collect_advisories(cast("Any", app), settings)
 
 
 def test_missing_city_database_emits_advisory_when_ingestion_is_enabled(monkeypatch):
@@ -72,7 +72,7 @@ def test_city_database_advisory_is_distinct_from_stale_database(monkeypatch):
     """A usable but old file keeps the stale advisory path instead."""
     monkeypatch.setattr(timescale, "_server_name_pollution", None)
     monkeypatch.setattr(
-        health,
+        health_report,
         "geoip_info",
         lambda path: GeoIPInfoView(
             available=True,
@@ -81,7 +81,7 @@ def test_city_database_advisory_is_distinct_from_stale_database(monkeypatch):
             age_days=31,
         ),
     )
-    monkeypatch.setattr(health, "has_credentials", lambda settings: False)
+    monkeypatch.setattr(health_report, "has_credentials", lambda settings: False)
     settings = Settings()
     settings.app.proxy_advisory = False
     settings.logparser.enabled = True
@@ -89,7 +89,7 @@ def test_city_database_advisory_is_distinct_from_stale_database(monkeypatch):
         state=SimpleNamespace(geoip_available=True, asn_available=False)
     )
 
-    advisories = health._collect_advisories(cast("Any", app), settings)
+    advisories = health_report.collect_advisories(cast("Any", app), settings)
     ids = [item.id for item in advisories]
     assert "geoip-database-stale" in ids
     assert "geoip-database-missing" not in ids

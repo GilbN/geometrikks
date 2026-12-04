@@ -5335,7 +5335,7 @@ export const IntegrationSummarySchema = {
     ingestion: {
       allOf: [
         {
-          $ref: "#/components/schemas/SummarySection_geometrikks.domain.system.controllers.health.IngestionHealth_",
+          $ref: "#/components/schemas/SummarySection_geometrikks.domain.system.schemas.IngestionHealth_",
         },
       ],
       description:
@@ -8555,7 +8555,7 @@ export const SummarySection_geometrikks_domain_integrations_schemas_TrafficSumma
     type: "object",
   } as const;
 
-export const SummarySection_geometrikks_domain_system_controllers_health_IngestionHealth_Schema =
+export const SummarySection_geometrikks_domain_system_schemas_IngestionHealth_Schema =
   {
     description:
       "Unavailable sections have a reason and null data; available sections may contain zero counts.",

@@ -14,7 +14,7 @@ from geometrikks.domain.instances.schemas import (
     LastErrorReport,
     SourceReport,
 )
-from geometrikks.domain.system.controllers.health import build_health_response
+from geometrikks.domain.system.health_report import build_health_response
 from geometrikks.server import runtime
 from geometrikks.services.logsources import LokiSource
 

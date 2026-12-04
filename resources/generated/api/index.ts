@@ -705,7 +705,7 @@ export type {
   SummarySectionGeometrikksDomainIntegrationsSchemasCrowdSecSummary,
   SummarySectionGeometrikksDomainIntegrationsSchemasInstancesSummary,
   SummarySectionGeometrikksDomainIntegrationsSchemasTrafficSummary,
-  SummarySectionGeometrikksDomainSystemControllersHealthIngestionHealth,
+  SummarySectionGeometrikksDomainSystemSchemasIngestionHealth,
   SystemSettingsResponse,
   TimelineBucket,
   TimeSeriesDataPoint,

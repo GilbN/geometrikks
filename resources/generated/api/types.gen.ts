@@ -2684,7 +2684,7 @@ export type IntegrationSummary = {
   /**
    * This head process only. Agent ingestion freshness is in instances.items[].lastParsedAt.
    */
-  ingestion: SummarySectionGeometrikksDomainSystemControllersHealthIngestionHealth;
+  ingestion: SummarySectionGeometrikksDomainSystemSchemasIngestionHealth;
   instances: SummarySectionGeometrikksDomainIntegrationsSchemasInstancesSummary;
   startDate: string;
   traffic: SummarySectionGeometrikksDomainIntegrationsSchemasTrafficSummary;
@@ -4191,22 +4191,21 @@ export type SummarySectionGeometrikksDomainIntegrationsSchemasTrafficSummary = {
  *
  * Unavailable sections have a reason and null data; available sections may contain zero counts.
  */
-export type SummarySectionGeometrikksDomainSystemControllersHealthIngestionHealth =
-  {
-    available: boolean;
-    data?: IngestionHealth | null;
-    reason?:
-      | "disabled"
-      | "not_running"
-      | "not_started"
-      | "services_inactive"
-      | "database_unavailable"
-      | "crowdsec_unreachable"
-      | "crowdsec_timeout"
-      | "crowdsec_credentials_rejected"
-      | "invalid_response"
-      | null;
-  };
+export type SummarySectionGeometrikksDomainSystemSchemasIngestionHealth = {
+  available: boolean;
+  data?: IngestionHealth | null;
+  reason?:
+    | "disabled"
+    | "not_running"
+    | "not_started"
+    | "services_inactive"
+    | "database_unavailable"
+    | "crowdsec_unreachable"
+    | "crowdsec_timeout"
+    | "crowdsec_credentials_rejected"
+    | "invalid_response"
+    | null;
+};
 
 /**
  * SystemSettingsResponse

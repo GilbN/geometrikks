@@ -1,73 +1,16 @@
 """Stats API endpoint for log parser statistics."""
 from __future__ import annotations
 
-from typing import Annotated
-
-import msgspec
 from litestar import get
 from litestar.di import NamedDependency, Provide
 
 from geometrikks.domain.system.dependencies import provide_ingestion_service as pis
+from geometrikks.domain.system.schemas import (
+    IngestionStatsResponse,
+    LokiSourceStats,
+)
 from geometrikks.services.ingestion import LogIngestionService
 from geometrikks.services.logsources import LokiSource
-
-
-# The selector and the server name describe the operator's log setup, so
-# they are served here, behind auth, and never on /health.
-class LokiSourceStats(msgspec.Struct, rename="camel"):
-    """One query from LOKI_QUERIES and how ingestion is reading it."""
-
-    query: Annotated[str, msgspec.Meta(description="The LogQL selector as configured.")]
-    label: Annotated[
-        str,
-        msgspec.Meta(
-            description=(
-                "`loki:` and the query's position in LOKI_QUERIES, counted from 1. `/health` names an "
-                "unavailable source by this label."
-            )
-        ),
-    ]
-    server: Annotated[str, msgspec.Meta(description="The server name GeoMetrikks stores this query's lines under.")]
-    available: Annotated[
-        bool, msgspec.Meta(description="False while GeoMetrikks cannot reach Loki or Loki rejects the query.")
-    ]
-    reason: Annotated[
-        str | None,
-        msgspec.Meta(description="`unreachable` or `rejected` while the source is unavailable, otherwise null."),
-    ]
-    log_format: Annotated[
-        str | None,
-        msgspec.Meta(
-            description=(
-                "The log format in use, such as `traefik-json`, either configured or detected from the lines. "
-                "Null while a detected format has not been found yet."
-            )
-        ),
-    ]
-    parsed_lines: Annotated[int, msgspec.Meta(description="Lines from this query that parsed.")]
-
-
-class IngestionStatsResponse(msgspec.Struct, rename="camel"):
-    """The log ingestion counters of this process. They start at zero when the process starts."""
-
-    total_parsed_lines: Annotated[int, msgspec.Meta(description="Log lines that parsed, across all sources.")]
-    total_skipped_lines: Annotated[int, msgspec.Meta(description="Log lines that did not match the log format.")]
-    total_pending_records: Annotated[
-        int, msgspec.Meta(description="Parsed records held in memory until the next database write.")
-    ]
-    total_ignored_lines: Annotated[
-        int, msgspec.Meta(description="Log lines GeoMetrikks dropped because the client IP is in LOGPARSER_IGNORE_IPS.")
-    ]
-    total_processed: Annotated[
-        int, msgspec.Meta(description="Parsed records that ingestion has passed to a database write.")
-    ]
-    is_running: Annotated[
-        bool,
-        msgspec.Meta(
-            description="False when LOGPARSER_ENABLED is false, or when ingestion failed to start or stopped."
-        ),
-    ]
-    loki_sources: list[LokiSourceStats] = msgspec.field(default_factory=list)
 
 
 def _loki_sources(service: LogIngestionService) -> list[LokiSourceStats]:
