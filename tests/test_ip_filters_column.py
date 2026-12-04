@@ -71,3 +71,12 @@ def test_null_arm_stays_grouped_beside_other_filters() -> None:
 def test_unknown_column_is_rejected(column: str) -> None:
     with pytest.raises(ValueError, match="no mapped column"):
         _compile(ip_match_filter(["192.0.2.7"], column=column), ErrorLog)
+
+
+def test_client_ip_match_includes_the_mapped_twin() -> None:
+    statement_filter = ip_match_filter(["192.0.2.7"], column="client_ip")
+    assert isinstance(statement_filter, StatementFilter)
+    statement = statement_filter.append_to_statement(select(ErrorLog.id), ErrorLog)
+    bound = statement.compile(dialect=postgresql.dialect()).params
+    addresses = {str(address) for param in bound.values() for address in (param if isinstance(param, list) else [param])}
+    assert {"192.0.2.7", "::ffff:192.0.2.7"} <= addresses
