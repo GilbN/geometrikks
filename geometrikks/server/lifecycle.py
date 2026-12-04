@@ -687,7 +687,9 @@ def build_error_log_inputs(settings: Settings) -> list[ErrorLogInput]:
     logparser = settings.logparser
     return [
         ErrorLogInput(
-            source=FileSource(path, poll_interval=logparser.poll_interval, server=server_name),
+            source=FileSource(
+                path, poll_interval=logparser.poll_interval, server=server_name, missing_during_grace=True
+            ),
             zone=ZoneInfo(zone_name),
             log_format=log_format,
             server=server_name,

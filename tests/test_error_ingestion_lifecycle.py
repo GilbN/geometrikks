@@ -501,3 +501,36 @@ async def test_refresh_geoip_skips_fresh_error_readers(refresh):
     await refresh_geoip_job(Settings(), cast("Any", app))
 
     error_service.reload_readers.assert_not_awaited()
+
+
+async def test_missing_error_log_reads_missing_during_the_grace_and_recovers(monkeypatch, tmp_path):
+    from geometrikks.config.settings import LogParserSettings, Settings
+    from geometrikks.server.lifecycle import build_error_log_inputs, build_log_inputs
+    from geometrikks.services.logsources import SourceStatus
+
+    monkeypatch.setenv("DISABLE_WAIT", "false")
+    access_log, error_log = tmp_path / "access.log", tmp_path / "error.log"
+    settings = Settings(
+        _env_file=None,
+        logparser=LogParserSettings(
+            _env_file=None, log_paths=[access_log], error_log_paths=[error_log], server_name=["head"]
+        ),
+    )
+    error_source = build_error_log_inputs(settings)[0].source
+    access_source = build_log_inputs(settings)[0].source
+    stop = asyncio.Event()
+    error_ready = asyncio.ensure_future(error_source.wait_ready(stop))
+    access_ready = asyncio.ensure_future(access_source.wait_ready(stop))
+    try:
+        await asyncio.sleep(0.2)
+        assert error_source.status() == SourceStatus(available=False, reason="missing")
+        assert access_source.status() == SourceStatus(available=True)
+
+        error_log.write_text("", encoding="utf-8")
+        access_log.write_text("", encoding="utf-8")
+        assert await asyncio.wait_for(error_ready, timeout=10.0) is True
+        assert error_source.status() == SourceStatus(available=True)
+        assert await asyncio.wait_for(access_ready, timeout=10.0) is True
+    finally:
+        stop.set()
+        await asyncio.gather(error_ready, access_ready, return_exceptions=True)

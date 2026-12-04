@@ -42,6 +42,7 @@ class FileSource:
         *,
         server: str = "",
         start_at_end: bool = True,
+        missing_during_grace: bool = False,
     ) -> None:
         """Set up the source.
 
@@ -52,12 +53,16 @@ class FileSource:
             start_at_end: If True, reading starts at the position recorded by
                 wait_ready, or at the current end when lines() is called
                 without it. If False, read from the beginning.
+            missing_during_grace: Report a missing file as missing while
+                wait_ready still gives it time to appear, instead of only
+                once the grace ends.
         """
         self.path: Path = path
         self.label: str = str(path)
         self.server: str = server
         self.poll_interval: int | float = poll_interval
         self.start_at_end: bool = start_at_end
+        self.missing_during_grace: bool = missing_during_grace
         # "missing" or "unreadable" while the configured file cannot be
         # tailed, None while it can. This is surfaced through
         # LogIngestionService.unavailable_sources into /health.
@@ -137,6 +142,8 @@ class FileSource:
         # directory the service cannot search would be reported as absent.
         err = await self._stat_error()
         if _unavailable_reason(err) == "missing":
+            if self.missing_during_grace and err is not None:
+                self._mark_unavailable(err, at_start=True)
             if await wait_for_path(
                 self.path,
                 timeout_seconds=MISSING_FILE_GRACE_SECONDS,
