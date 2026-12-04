@@ -19,6 +19,7 @@ import { titleText } from "@/components/access-logs/log-timeline"
 import { firstWithMore, lastSeenText, upstreamLabel } from "@/components/error-logs/columns"
 import { LevelBadge, NewBadge } from "@/components/error-logs/level-badge"
 import { problemMenuItems, type ProblemMenuItem } from "@/components/error-logs/problem-actions"
+import { linesText } from "@/components/error-logs/line-record"
 import { firstSeenBucket, problemAxisTicks } from "@/components/error-logs/problem-chart"
 import { SignatureText } from "@/components/error-logs/signature-text"
 import { SECTION_TITLE, STALE_BUTTON } from "@/components/error-logs/record-styles"
@@ -34,7 +35,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useRecordLink } from "@/hooks/use-record-link"
-import { formatNumber, type ErrorProblemDetail, type ProblemTop } from "@/lib/api"
+import {
+  formatNumber,
+  type ErrorProblemDetail,
+  type ProblemTop,
+  type TimeRangeValue,
+} from "@/lib/api"
 import { copyText } from "@/lib/clipboard"
 import { accessLogsForStatusSearch } from "@/lib/error-log-links"
 import { useErrorLogFilters } from "@/lib/error-log-filters-context"
@@ -43,7 +49,6 @@ import { STATUS_LINE_NOTE, statusSegments, topStatus } from "@/lib/problem-statu
 import { formatRowTime } from "@/lib/row-time"
 import { statusBadgeClass } from "@/lib/status-badge"
 import { useTimeFormat } from "@/lib/table-view"
-import { useTimeRange } from "@/lib/time-range-context"
 import { timeRangeName } from "@/lib/time-range-label"
 import { cn } from "@/lib/utils"
 
@@ -227,6 +232,9 @@ function ProblemMenu({
   )
 }
 
+/** A problem as the dock query returns it, with the range its line count covers. */
+export type DockedProblem = ErrorProblemDetail & { countedRange: TimeRangeValue }
+
 export function ProblemDock({
   open,
   problem: liveProblem,
@@ -236,7 +244,7 @@ export function ProblemDock({
   onOpenChange,
 }: {
   open: boolean
-  problem: ErrorProblemDetail | null
+  problem: DockedProblem | null
   status: RecordStatus
   /** The detail on screen is the previous range's, kept while the new one loads. */
   stale: boolean
@@ -247,15 +255,18 @@ export function ProblemDock({
   const status = useRecordWhileClosing(liveStatus, open)
   const stale = useRecordWhileClosing(liveStale, open)
   const { filters } = useErrorLogFilters()
-  const { range } = useTimeRange()
   const [timeFormat] = useTimeFormat()
   const recordLink = useRecordLink()
+  // The count's own range: a range change keeps the old count on screen until the new one loads.
+  const countedRange = problem?.countedRange
   const rangeNoun =
-    range === "custom"
-      ? "in range"
-      : timeRangeName(range)
-          .replace(/^Last /, "")
-          .toLowerCase()
+    countedRange === undefined
+      ? ""
+      : countedRange === "custom"
+        ? "in range"
+        : timeRangeName(countedRange)
+            .replace(/^Last /, "")
+            .toLowerCase()
 
   const topHost = problem ? firstWithMore(problem.hosts, problem.hosts.length).first : null
   const top = problem ? topStatus(problem.accessMatches) : null
@@ -263,12 +274,12 @@ export function ProblemDock({
     <Button
       variant="outline"
       className={cn("min-w-0 flex-1", STALE_BUTTON)}
-      aria-label={`Show ${formatNumber(problem.lines)} lines`}
+      aria-label={`Show ${linesText(problem.lines)}`}
       aria-disabled={stale || undefined}
       onClick={() => !stale && onShowLines({ problem: [problem.key] })}
     >
       <List />
-      <span className="phone:hidden">Show {formatNumber(problem.lines)} lines</span>
+      <span className="phone:hidden">Show {linesText(problem.lines)}</span>
       <span className="hidden phone:inline">Lines</span>
     </Button>
   )

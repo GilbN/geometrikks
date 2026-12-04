@@ -2,7 +2,9 @@ import { describe, expect, it } from "vite-plus/test"
 
 import {
   clientPlace,
+  lineWord,
   linesText,
+  problemRowLabel,
   rangeLinesText,
   requestText,
   dockedProblemKey,
@@ -33,6 +35,25 @@ describe("linesText", () => {
     expect(linesText(1)).toBe("1 line")
     expect(linesText(0)).toBe("0 lines")
     expect(linesText(1234)).toBe("1,234 lines")
+  })
+})
+
+describe("lineWord", () => {
+  it("is singular only for one line", () => {
+    expect(lineWord(1)).toBe("line")
+    expect(lineWord(0)).toBe("lines")
+    expect(lineWord(2)).toBe("lines")
+  })
+})
+
+describe("problemRowLabel", () => {
+  it("names the level, the signature and the line count", () => {
+    expect(problemRowLabel({ level: "error", signature: "upstream timed out", lines: 1 })).toBe(
+      "error problem, upstream timed out, 1 line",
+    )
+    expect(problemRowLabel({ level: "crit", signature: "x", lines: 1200 })).toBe(
+      "crit problem, x, 1,200 lines",
+    )
   })
 })
 

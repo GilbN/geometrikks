@@ -2,9 +2,23 @@
 import { formatNumber, type TimeRangeValue } from "@/lib/api"
 import { timeRangeName } from "@/lib/time-range-label"
 
+/** "line" for one line, else "lines". */
+export function lineWord(lines: number): string {
+  return lines === 1 ? "line" : "lines"
+}
+
 /** "1 line", "1,234 lines". */
 export function linesText(lines: number): string {
-  return `${formatNumber(lines)} ${lines === 1 ? "line" : "lines"}`
+  return `${formatNumber(lines)} ${lineWord(lines)}`
+}
+
+/** A Problems row's accessible name: "error problem, <signature>, 12 lines". */
+export function problemRowLabel(problem: {
+  level: string
+  signature: string
+  lines: number
+}): string {
+  return `${problem.level} problem, ${problem.signature}, ${linesText(problem.lines)}`
 }
 
 /** "214 lines in 7 days", "1 line in the last hour", "3 lines today", "5 lines in range". */

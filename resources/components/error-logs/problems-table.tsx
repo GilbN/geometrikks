@@ -17,6 +17,7 @@ import { recordStatus } from "@/components/data/detail-sheet"
 import { LogTimeline, useTimelineShown } from "@/components/access-logs/log-timeline"
 import { useDockedColumns } from "@/components/error-logs/use-docked-columns"
 import { LevelBadge, NewBadge } from "@/components/error-logs/level-badge"
+import { lineWord, problemRowLabel } from "@/components/error-logs/line-record"
 import { ProblemDock, type LinesFilter } from "@/components/error-logs/problem-dock"
 import { SignatureText } from "@/components/error-logs/signature-text"
 import {
@@ -205,7 +206,8 @@ function ProblemNarrowCell({ problem }: { problem: ProblemSummary }) {
           <Sparkline counts={problem.counts} level={problem.level} />
         </span>
         <span className="shrink-0 tabular-nums">
-          {formatNumber(problem.lines)} <span className="text-muted-foreground">lines</span>
+          {formatNumber(problem.lines)}{" "}
+          <span className="text-muted-foreground">{lineWord(problem.lines)}</span>
         </span>
         <span className="ml-auto flex min-w-0 gap-1 font-mono text-muted-foreground">
           {host.first && <span className="min-w-0 truncate">{host.first}</span>}
@@ -248,7 +250,7 @@ const ProblemsTableBody = memo(function ProblemsTableBody({
       {(problem) => (
         <TableRow
           key={problem.key}
-          aria-label={`${problem.level} problem, ${problem.signature}, ${formatNumber(problem.lines)} lines`}
+          aria-label={problemRowLabel(problem)}
           {...rowActivation<HTMLTableRowElement>(() => onSelect(problem))}
         >
           {narrow ? (
