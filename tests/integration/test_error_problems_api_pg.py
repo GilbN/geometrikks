@@ -22,6 +22,18 @@ async def problems(error_logs_client, params: dict | None = None) -> dict:
     return await get_json(error_logs_client, "/problems", {**DAY, **(params or {})})
 
 
+async def test_problem_dock_counts_under_the_lines_filters(error_logs_client, seed_error_lines) -> None:
+    error_line = make_error_line(timestamp=ago(hours=1), client_ip="192.0.2.10")
+    await seed_error_lines(error_line, make_error_line(timestamp=ago(hours=2), client_ip="198.51.100.20"))
+    one_client = {**DAY, "clientIpIn": "192.0.2.10"}
+
+    lines = await get_json(error_logs_client, "/", one_client)
+    detail = await get_json(error_logs_client, f"/problems/{error_line.problem_key}", one_client)
+    assert [line["problemKey"] for line in lines["items"]] == [error_line.problem_key]
+    assert detail["lines"] == 1
+    assert (await get_json(error_logs_client, f"/problems/{error_line.problem_key}", DAY))["lines"] == 2
+
+
 async def test_problems_requires_range(error_logs_client, seed_error_lines) -> None:
     error_line = make_error_line()
     await seed_error_lines(error_line)

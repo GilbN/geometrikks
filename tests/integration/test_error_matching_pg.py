@@ -428,7 +428,7 @@ async def test_match_host_sql_agrees_with_python(pg_session_maker, value: str) -
     assert normalized == match_host(value)
 
 
-async def test_problem_counts_on_links_drop_muted_lines_like_the_dock(
+async def test_card_problem_count_drops_muted_lines_like_the_dock(
     error_logs_client, seed_error_lines, pg_session_maker
 ) -> None:
     error_line = make_error_line(timestamp=ERROR_AT)
@@ -439,16 +439,11 @@ async def test_problem_counts_on_links_drop_muted_lines_like_the_dock(
     )
     access_id = await insert_access(pg_session_maker, at=ERROR_AT)
     await mute(error_logs_client, "203.0.113.0/24")
-    stored = next(line for line in await stored_error_lines(pg_session_maker) if line.timestamp == ERROR_AT)
     window = {"fromTimestamp": ago(hours=24).isoformat(), "toTimestamp": ago(minutes=1).isoformat()}
     hiding = {**window, "excludeMutedIps": "true"}
 
     dock = await get_json(error_logs_client, f"/problems/{error_line.problem_key}", hiding)
     card = await matched_error(error_logs_client, access_id, ERROR_AT, hiding)
-    record = await get_json(error_logs_client, f"/{stored.id}", {"at": stored.timestamp.isoformat(), **hiding})
     assert dock["lines"] == 2
     assert card["problemLines"] == 2
-    assert record["problem"]["lines"] == 2
     assert (await matched_error(error_logs_client, access_id, ERROR_AT, window))["problemLines"] == 3
-    shown = await get_json(error_logs_client, f"/{stored.id}", {"at": stored.timestamp.isoformat(), **window})
-    assert shown["problem"]["lines"] == 3

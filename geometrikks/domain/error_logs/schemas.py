@@ -154,15 +154,6 @@ class ErrorLogRecordProblem(msgspec.Struct, kw_only=True, rename="camel"):
         datetime,
         msgspec.Meta(description="When the problem was first seen, in UTC. Kept after retention drops its lines."),
     ]
-    lines: Annotated[
-        int,
-        msgspec.Meta(
-            description=(
-                "The problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line when neither "
-                "is given."
-            )
-        ),
-    ]
 
 
 class AccessMatchRow(msgspec.Struct, kw_only=True, rename="camel"):
@@ -180,7 +171,7 @@ class ErrorLogRecord(msgspec.Struct, kw_only=True, rename="camel"):
 
     line: Annotated[ErrorLogLine, msgspec.Meta(description="The line, as the list returns it.")]
     problem: Annotated[
-        ErrorLogRecordProblem, msgspec.Meta(description="The problem the line belongs to, with its line count.")
+        ErrorLogRecordProblem, msgspec.Meta(description="The problem the line belongs to.")
     ]
     access_match: Annotated[
         AccessMatchRow | None,

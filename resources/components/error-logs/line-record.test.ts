@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test"
 
-import { clientPlace, linesText, rangeLinesText, requestText } from "./line-record"
+import {
+  clientPlace,
+  linesText,
+  rangeLinesText,
+  requestText,
+  visibleProblemCount,
+} from "./line-record"
 
 describe("rangeLinesText", () => {
   it("names a rolling range by its length", () => {
@@ -70,5 +76,21 @@ describe("clientPlace", () => {
 
   it("has nothing without any of them", () => {
     expect(clientPlace(none)).toBeNull()
+  })
+})
+
+describe("visibleProblemCount", () => {
+  const detail = { lines: 4, countedRange: "24h" as const, signature: "ignored" }
+
+  it("shows the count once the problem answers", () => {
+    expect(visibleProblemCount({ data: detail, isError: false })).toEqual({
+      lines: 4,
+      countedRange: "24h",
+    })
+  })
+
+  it("shows nothing before an answer or while the request fails, even with a cached count", () => {
+    expect(visibleProblemCount({ data: undefined, isError: false })).toBeNull()
+    expect(visibleProblemCount({ data: detail, isError: true })).toBeNull()
   })
 })

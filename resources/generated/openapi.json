@@ -4041,7 +4041,7 @@
                 "$ref": "#/components/schemas/ErrorLogRecordProblem"
               }
             ],
-            "description": "The problem the line belongs to, with its line count."
+            "description": "The problem the line belongs to."
           }
         },
         "required": [
@@ -4068,10 +4068,6 @@
             "description": "The problem's nginx level.",
             "type": "string"
           },
-          "lines": {
-            "description": "The problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line when neither is given.",
-            "type": "integer"
-          },
           "signature": {
             "description": "The masked message every line of the problem shares.",
             "type": "string"
@@ -4081,7 +4077,6 @@
           "firstSeen",
           "key",
           "level",
-          "lines",
           "signature"
         ],
         "title": "ErrorLogRecordProblem",
@@ -21041,23 +21036,9 @@
     "/api/v1/error-logs/{log_id}": {
       "get": {
         "deprecated": false,
-        "description": "Returns one error line by its `id` and its `timestamp`, as the list returns them, with its problem and the access log request that probably wrote it. The problem's `lines` counts its lines from `fromTimestamp` to `toTimestamp`, or every retained line without them. The line itself shows even when its client is muted; `excludeMutedIps` leaves the muted clients' lines out of `lines`.",
+        "description": "Returns one error line by its `id` and its `timestamp`, as the list returns them, with its problem and the access log request that probably wrote it. The line shows even when its client is muted. The problem's line count under a range and filters comes from `GET /api/v1/error-logs/problems/{key}`.",
         "operationId": "ApiV1ErrorLogsLogIdGetErrorLog",
         "parameters": [
-          {
-            "allowEmptyValue": false,
-            "allowReserved": false,
-            "deprecated": false,
-            "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
-            "in": "query",
-            "name": "excludeMutedIps",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
-              "type": "boolean"
-            }
-          },
           {
             "deprecated": false,
             "description": "The line's `id`.",
@@ -21083,48 +21064,6 @@
               "description": "The line's `timestamp`, as ISO 8601. A time without a timezone is UTC.",
               "format": "date-time",
               "type": "string"
-            }
-          },
-          {
-            "allowEmptyValue": false,
-            "allowReserved": false,
-            "deprecated": false,
-            "description": "Count the problem's lines from this time, as ISO 8601 with a timezone.",
-            "in": "query",
-            "name": "fromTimestamp",
-            "required": false,
-            "schema": {
-              "description": "Count the problem's lines from this time, as ISO 8601 with a timezone.",
-              "oneOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          {
-            "allowEmptyValue": false,
-            "allowReserved": false,
-            "deprecated": false,
-            "description": "Count the problem's lines up to this time, as ISO 8601 with a timezone.",
-            "in": "query",
-            "name": "toTimestamp",
-            "required": false,
-            "schema": {
-              "description": "Count the problem's lines up to this time, as ISO 8601 with a timezone.",
-              "oneOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
             }
           }
         ],

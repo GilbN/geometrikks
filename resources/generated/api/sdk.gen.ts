@@ -2197,7 +2197,7 @@ export const apiV1ErrorLogsTimelineGetErrorLogTimeline = <
 /**
  * Get one error log line
  *
- * Returns one error line by its `id` and its `timestamp`, as the list returns them, with its problem and the access log request that probably wrote it. The problem's `lines` counts its lines from `fromTimestamp` to `toTimestamp`, or every retained line without them. The line itself shows even when its client is muted; `excludeMutedIps` leaves the muted clients' lines out of `lines`.
+ * Returns one error line by its `id` and its `timestamp`, as the list returns them, with its problem and the access log request that probably wrote it. The line shows even when its client is muted. The problem's line count under a range and filters comes from `GET /api/v1/error-logs/problems/{key}`.
  */
 export const apiV1ErrorLogsLogIdGetErrorLog = <
   ThrowOnError extends boolean = false,

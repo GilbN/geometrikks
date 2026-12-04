@@ -4015,7 +4015,7 @@ export const ErrorLogRecordSchema = {
           $ref: "#/components/schemas/ErrorLogRecordProblem",
         },
       ],
-      description: "The problem the line belongs to, with its line count.",
+      description: "The problem the line belongs to.",
     },
   },
   required: ["accessMatch", "line", "problem"],
@@ -4040,17 +4040,12 @@ export const ErrorLogRecordProblemSchema = {
       description: "The problem's nginx level.",
       type: "string",
     },
-    lines: {
-      description:
-        "The problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line when neither is given.",
-      type: "integer",
-    },
     signature: {
       description: "The masked message every line of the problem shares.",
       type: "string",
     },
   },
-  required: ["firstSeen", "key", "level", "lines", "signature"],
+  required: ["firstSeen", "key", "level", "signature"],
   title: "ErrorLogRecordProblem",
   type: "object",
 } as const;

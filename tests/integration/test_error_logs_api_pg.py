@@ -206,23 +206,20 @@ async def test_record_requires_at_and_404(error_logs_client, seed_error_lines) -
     assert record["accessMatch"] is None
 
 
-async def test_record_has_problem_with_range_count(error_logs_client, seed_error_lines) -> None:
+async def test_record_has_its_problem_without_a_count(error_logs_client, seed_error_lines) -> None:
     target = make_error_line(timestamp=ago(minutes=10))
     await seed_error_lines(
         make_error_line(timestamp=ago(days=2)),
-        make_error_line(timestamp=ago(hours=5)),
         target,
         make_error_line(timestamp=ago(minutes=5), message="another failure"),
     )
     line = (await get_json(error_logs_client, "/", {"problemKeyIn": target.problem_key}))["items"][0]
 
-    record = await get_json(error_logs_client, f"/{line['id']}", {"at": line["timestamp"], **DAY_RANGE})
+    record = await get_json(error_logs_client, f"/{line['id']}", {"at": line["timestamp"]})
     problem = record["problem"]
-    assert (problem["key"], problem["level"], problem["lines"]) == (target.problem_key, "error", 2)
-    assert problem["signature"] == target.signature
+    assert set(problem) == {"key", "level", "signature", "firstSeen"}
+    assert (problem["key"], problem["level"], problem["signature"]) == (target.problem_key, "error", target.signature)
     assert datetime.fromisoformat(problem["firstSeen"]) == ago(days=2)
-    unranged = await get_json(error_logs_client, f"/{line['id']}", {"at": line["timestamp"]})
-    assert unranged["problem"]["lines"] == 3
 
 
 async def test_facets_in_range(error_logs_client, seed_error_lines) -> None:

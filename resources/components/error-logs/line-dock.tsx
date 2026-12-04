@@ -28,7 +28,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useRecordLink } from "@/hooks/use-record-link"
-import type { AccessMatchRow, ErrorLogLine, ErrorLogLineRecord } from "@/lib/api"
+import type { AccessMatchRow, ErrorLogLine, ErrorLogRecord, TimeRangeValue } from "@/lib/api"
 import { copyText } from "@/lib/clipboard"
 import { accessRecordSearch } from "@/lib/error-log-links"
 import { useIpInspectorActions } from "@/lib/ip-inspector"
@@ -152,20 +152,24 @@ export function LineDock({
   open,
   record: liveRecord,
   status: liveStatus,
+  problemCount: liveProblemCount,
   stale: liveStale,
   onOpenProblem,
   onOpenChange,
 }: {
   open: boolean
-  record: ErrorLogLineRecord | null
+  record: ErrorLogRecord | null
   status: RecordStatus
-  /** The record on screen counts the previous range's lines, kept while the new count loads. */
+  /** The problem's lines under the page's range and filters, as the Problems dock counts them. */
+  problemCount: { lines: number; countedRange: TimeRangeValue } | null
+  /** The count on screen is the previous scope's, kept while the new count loads. */
   stale: boolean
   onOpenProblem: (key: string) => void
   onOpenChange: (open: boolean) => void
 }) {
   const record = useRecordWhileClosing(liveRecord, open)
   const status = useRecordWhileClosing(liveStatus, open)
+  const problemCount = useRecordWhileClosing(liveProblemCount, open)
   const stale = useRecordWhileClosing(liveStale, open)
   const [timeFormat] = useTimeFormat()
   const recordLink = useRecordLink()
@@ -254,7 +258,9 @@ export function LineDock({
                     <SignatureText signature={record.problem.signature} />
                   </button>
                   <Note>
-                    {rangeLinesText(record.problem.lines, record.countedRange)} · first seen{" "}
+                    {problemCount
+                      ? `${rangeLinesText(problemCount.lines, problemCount.countedRange)} · first seen `
+                      : "First seen "}
                     {formatRowTime(record.problem.firstSeen, {
                       seconds: false,
                       format: timeFormat,

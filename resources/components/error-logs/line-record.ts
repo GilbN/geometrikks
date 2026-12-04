@@ -17,6 +17,15 @@ export function rangeLinesText(lines: number, range: TimeRangeValue): string {
   return /^\d/.test(rolling) ? `${count} in ${rolling}` : `${count} in the last ${rolling}`
 }
 
+/** The problem's line count for the dock, or null before an answer and while its request fails. */
+export function visibleProblemCount(query: {
+  data: { lines: number; countedRange: TimeRangeValue } | undefined
+  isError: boolean
+}): { lines: number; countedRange: TimeRangeValue } | null {
+  if (query.isError || !query.data) return null
+  return { lines: query.data.lines, countedRange: query.data.countedRange }
+}
+
 /** The method and path from nginx's `request:`, whichever it wrote. */
 export function requestText(line: { method: string | null; url: string | null }): string | null {
   return [line.method, line.url].filter(Boolean).join(" ") || null

@@ -170,6 +170,7 @@ import { useTimeRange } from "./time-range-context"
 import { hasUnseenChanges, pageBuildKey, saveSeenBuild, useSeenBuild } from "./changelog-seen"
 import { useAnalyticsFilters } from "./analytics-filters-context"
 import { useGeoLogFilters } from "./geo-log-filters-context"
+import { useErrorLogFilters } from "./error-log-filters-context"
 import { CLOSE_TRY_AGAIN_LATER } from "./websocket"
 import { nextAlertPageParam, type AlertPageParam, type AlertWindowParams } from "./crowdsec-alerts"
 import { refreshCrowdsecAfterWrite } from "./crowdsec-refresh"
@@ -2699,12 +2700,16 @@ export function useErrorProblems(options: {
   })
 }
 
-/** The docked problem under the same range and filters as the list. */
-export function useErrorProblem(
-  key: string | null,
-  filters: ErrorLogFilterFields,
-  muted: MutedScope,
-) {
+/**
+ * A problem under the Error Logs page's range, filters and mute switch: the Problems dock, and the
+ * line dock's count, which must equal what that dock shows when the line's problem link opens it.
+ */
+export function useDockedErrorProblem(key: string | null) {
+  const { filters, muted } = useErrorLogFilters()
+  return useErrorProblem(key, errorLogFilterFields(filters), muted)
+}
+
+function useErrorProblem(key: string | null, filters: ErrorLogFilterFields, muted: MutedScope) {
   const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
   return useQuery({
     queryKey: queryKeys.errorLogs.problem(
@@ -2712,14 +2717,16 @@ export function useErrorProblem(
       { range, customRange, ...filters, ...mutedKeyFields(muted) },
       lastRefresh,
     ),
-    queryFn: () => {
+    queryFn: async () => {
       const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
-      return fetchErrorProblem(key!, {
+      const detail = await fetchErrorProblem(key!, {
         ...filters,
         fromTimestamp: startDate,
         toTimestamp: endDate,
         excludeMutedIps: muted.flag || undefined,
       })
+      // A placeholder kept through a range change names the range its count is for.
+      return { ...detail, countedRange: range }
     },
     enabled: key !== null,
     // A poll, a range change or the mute toggle keeps the problem on screen while it refetches;
@@ -2776,28 +2783,14 @@ export function useErrorLogLines(options: {
   })
 }
 
-/** The docked error line, with its problem's line count over the global range. */
-export function useErrorLogRecord(key: { id: number; at: string } | null, muted: MutedScope) {
-  const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
+/** The docked error line, with its problem and its probable access request. */
+export function useErrorLogRecord(key: { id: number; at: string } | null) {
+  const { refetchInterval, lastRefresh } = useTimeRange()
   return useQuery({
-    queryKey: queryKeys.errorLogs.line(key?.id ?? 0, key?.at ?? "", {
-      range,
-      customRange,
-      lastRefresh,
-      ...mutedKeyFields(muted),
-    }),
-    queryFn: () => {
-      const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
-      return fetchErrorLogRecord(key!, {
-        range,
-        fromTimestamp: startDate,
-        toTimestamp: endDate,
-        excludeMutedIps: muted.flag,
-      })
-    },
+    queryKey: queryKeys.errorLogs.line(key?.id ?? 0, key?.at ?? "", { lastRefresh }),
+    queryFn: () => fetchErrorLogRecord(key!),
     enabled: key !== null,
-    // A range change, the mute switch or a manual Refresh keeps the line on screen while its count
-    // refetches; a step to another line does not. A poll keeps the same key, so it never gets here.
+    // A manual Refresh keeps the line on screen while it refetches; a step to another line does not.
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[2] === key?.id && previousQuery?.queryKey[3] === key?.at
         ? previous

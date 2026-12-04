@@ -56,7 +56,7 @@ import { PROBLEM_PAGE_SIZES, problemRecordKey, type ProblemSort } from "@/lib/er
 import {
   errorLogFilterFields,
   useErrorLogTimeline,
-  useErrorProblem,
+  useDockedErrorProblem,
   useErrorProblems,
 } from "@/lib/queries"
 import { useTableView, useTimeFormat, type TimeFormat } from "@/lib/table-view"
@@ -332,7 +332,7 @@ export function ProblemsTable({
   const recordLink = useRecordLink()
   const tab = useSearch({ strict: false, select: (search) => search.tab })
   const openedKey = problemRecordKey({ tab, record: recordLink.search.record })
-  const problemQuery = useErrorProblem(openedKey, filterFields, muted)
+  const problemQuery = useDockedErrorProblem(openedKey)
   const openRecord = useCallback(
     (problem: ProblemSummary) => recordLink.open({ record: problem.key, at: undefined }),
     [recordLink],

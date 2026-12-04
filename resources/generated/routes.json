@@ -360,10 +360,7 @@
         "log_id"
       ],
       "queryParameters": {
-        "at": "DateTime",
-        "excludeMutedIps": "boolean | undefined",
-        "fromTimestamp": "DateTime | undefined",
-        "toTimestamp": "DateTime | undefined"
+        "at": "DateTime"
       },
       "uri": "/api/v1/error-logs/{log_id}"
     },

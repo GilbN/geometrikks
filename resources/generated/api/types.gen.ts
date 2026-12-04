@@ -2086,7 +2086,7 @@ export type ErrorLogRecord = {
    */
   line: ErrorLogLine;
   /**
-   * The problem the line belongs to, with its line count.
+   * The problem the line belongs to.
    */
   problem: ErrorLogRecordProblem;
 };
@@ -2109,10 +2109,6 @@ export type ErrorLogRecordProblem = {
    * The problem's nginx level.
    */
   level: string;
-  /**
-   * The problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line when neither is given.
-   */
-  lines: number;
   /**
    * The masked message every line of the problem shares.
    */
@@ -8848,21 +8844,9 @@ export type ApiV1ErrorLogsLogIdGetErrorLogData = {
   };
   query: {
     /**
-     * Leave out the muted IPs. An IP include filter on the same request wins.
-     */
-    excludeMutedIps?: boolean;
-    /**
      * The line's `timestamp`, as ISO 8601. A time without a timezone is UTC.
      */
     at: string;
-    /**
-     * Count the problem's lines from this time, as ISO 8601 with a timezone.
-     */
-    fromTimestamp?: string | null;
-    /**
-     * Count the problem's lines up to this time, as ISO 8601 with a timezone.
-     */
-    toTimestamp?: string | null;
   };
   url: "/api/v1/error-logs/{log_id}";
 };

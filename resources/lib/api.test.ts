@@ -184,25 +184,12 @@ describe("error log lines on the wire", () => {
     })
   })
 
-  it("asks for a line by id and time, counting its problem over the range", async () => {
+  it("asks for a line by id and time alone", async () => {
     const fetch = stubFetch({ line: {}, problem: {}, accessMatch: null })
-    const record = await fetchErrorLogRecord(
-      { id: 42, at: "2026-12-01T10:00:00Z" },
-      {
-        range: "7d",
-        fromTimestamp: "2026-11-24T10:00:00.000Z",
-        toTimestamp: "2026-12-01T10:00:00.000Z",
-      },
-    )
-    // The dock names the range the count is for, which can lag the picker while a new one loads.
-    expect(record.countedRange).toBe("7d")
+    await fetchErrorLogRecord({ id: 42, at: "2026-12-01T10:00:00Z" })
     const url = new URL(fetch.mock.calls[0][0].url)
     expect(url.pathname).toBe("/api/v1/error-logs/42")
-    expect(Object.fromEntries(url.searchParams)).toEqual({
-      at: "2026-12-01T10:00:00Z",
-      fromTimestamp: "2026-11-24T10:00:00.000Z",
-      toTimestamp: "2026-12-01T10:00:00.000Z",
-    })
+    expect(Object.fromEntries(url.searchParams)).toEqual({ at: "2026-12-01T10:00:00Z" })
   })
 
   it("asks for the problem count without muted IPs only when told to", async () => {
@@ -219,14 +206,10 @@ describe("error log lines on the wire", () => {
       { id: 7, at: "2026-12-01T10:00:00Z" },
       { ...window, excludeMutedIps: false },
     )
-    await fetchErrorLogRecord(
-      { id: 42, at: "2026-12-01T10:00:00Z" },
-      { range: "7d", ...window, excludeMutedIps: true },
-    )
     const sent = fetch.mock.calls.map((call) =>
       new URL(call[0].url).searchParams.get("excludeMutedIps"),
     )
-    expect(sent).toEqual(["true", null, "true"])
+    expect(sent).toEqual(["true", null])
   })
 
   it("asks for an access row's error line by id and time, counting over the range", async () => {

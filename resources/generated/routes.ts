@@ -362,9 +362,6 @@ export interface RouteQueryParams {
   "get_drop_lists": Record<string, never>;
   "get_error_log": {
     at: DateTime;
-    excludeMutedIps?: boolean;
-    fromTimestamp?: DateTime;
-    toTimestamp?: DateTime;
   };
   "get_error_log_facets": {
     fromTimestamp?: DateTime;
@@ -1076,7 +1073,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: ["log_id"] as const,
-    queryParams: ["at", "excludeMutedIps", "fromTimestamp", "toTimestamp"] as const,
+    queryParams: ["at"] as const,
   },
   "get_error_log_facets": {
     path: "/api/v1/error-logs/facets",

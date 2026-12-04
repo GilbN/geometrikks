@@ -98,11 +98,12 @@ def test_range_note_limits_later_lines_to_an_open_end(openapi_document: dict[str
     assert "Without `toTimestamp` or `window`" in description
 
 
-def test_record_takes_at_and_an_optional_range(openapi_document: dict[str, Any]) -> None:
+def test_record_takes_only_at_and_carries_no_problem_count(openapi_document: dict[str, Any]) -> None:
     parameters = _parameters(openapi_document, "/api/v1/error-logs/{log_id}")
+    assert set(parameters) == {"log_id", "at"}
     assert parameters["at"]["required"] is True
-    assert {"fromTimestamp", "toTimestamp", "excludeMutedIps"} <= set(parameters)
-    assert not parameters["fromTimestamp"].get("required", False)
+    problem = openapi_document["components"]["schemas"]["ErrorLogRecordProblem"]
+    assert "lines" not in problem["properties"]
 
 
 def test_error_logs_need_a_session_or_key() -> None:
