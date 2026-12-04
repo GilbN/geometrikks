@@ -386,7 +386,7 @@ class ErrorLogController(Controller):
                 first_seen=ensure_utc(problem.first_seen),
                 lines=lines,
             ),
-            access_match=None,
+            access_match=await error_log_service.access_match_for_line(error_log),
         )
 
     @get(
@@ -479,7 +479,8 @@ class ErrorLogController(Controller):
         summary="Get one error log problem",
         description=(
             "Returns one problem under the same scope as the problem list: its counts, lines per hour or day, "
-            "top paths, clients, hosts, upstreams and servers (10 each), and its latest line in scope. "
+            "top paths, clients, hosts, upstreams and servers (10 each), its latest line in scope, and the "
+            "probable access log requests behind up to 50 of its latest lines, counting only requests in the range. "
             f"{RANGE_REQUIRED_NOTE} A problem with no lines in scope still answers, with zero counts and "
             "empty lists."
         ),
@@ -517,6 +518,16 @@ class ErrorLogController(Controller):
             await _problem_lines(error_log_service, filters, key, bucketed) if counts.lines else _ProblemLines()
         )
         buckets = sorted({*bucketed.grid(settings, first_with_lines), *in_scope.counted})
+        access_matches = (
+            await error_log_service.problem_access_matches(
+                filters,
+                key,
+                bucketed.start,
+                None if error_log_scope.end is None else ensure_utc(error_log_scope.end),
+            )
+            if counts.lines
+            else []
+        )
         first_seen = ensure_utc(problem.first_seen)
         return ProblemDetail(
             key=problem.key,
@@ -538,5 +549,5 @@ class ErrorLogController(Controller):
             upstreams=in_scope.upstreams,
             servers=in_scope.servers,
             latest_raw_line=in_scope.latest_raw_line,
-            access_matches=[],
+            access_matches=access_matches,
         )

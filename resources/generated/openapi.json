@@ -4155,6 +4155,65 @@
         "title": "ErrorLogTimeline",
         "type": "object"
       },
+      "ErrorMatch": {
+        "description": "The error line an access log request probably wrote, with its problem.",
+        "properties": {
+          "level": {
+            "description": "The problem's nginx level.",
+            "type": "string"
+          },
+          "line": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorLogLine"
+              }
+            ],
+            "description": "The error line, as the error logs list returns it."
+          },
+          "problemKey": {
+            "description": "The key of the problem the line belongs to.",
+            "type": "string"
+          },
+          "problemLines": {
+            "description": "The problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line when neither is given.",
+            "type": "integer"
+          },
+          "signature": {
+            "description": "The masked message every line of the problem shares.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "line",
+          "problemKey",
+          "problemLines",
+          "signature"
+        ],
+        "title": "ErrorMatch",
+        "type": "object"
+      },
+      "ErrorMatchResponse": {
+        "description": "The probable error line behind an access log request.",
+        "properties": {
+          "match": {
+            "description": "The probable error line with its problem. Null when none matches.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorMatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "match"
+        ],
+        "title": "ErrorMatchResponse",
+        "type": "object"
+      },
       "ErrorTimelineBucket": {
         "description": "The error lines logged in one hour or day, by nginx level.",
         "properties": {
@@ -13184,6 +13243,155 @@
         ]
       }
     },
+    "/api/v1/access-logs/{log_id}/error-match": {
+      "get": {
+        "deprecated": false,
+        "description": "Returns the proxy error line that the access log line with this `id` and `timestamp` probably wrote, or null. A line matches when it has the same server, client address, method and URL, and the same host when both have one. Its time falls between 1 second before the request started and 1 second after the access time, where the request started its request time before the access time, counting at most 300 seconds. The closest line wins, then the most severe, then the earliest. `problemLines` counts the problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line without them.",
+        "operationId": "ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch",
+        "parameters": [
+          {
+            "deprecated": false,
+            "description": "The access log line's `id`.",
+            "in": "path",
+            "name": "log_id",
+            "required": true,
+            "schema": {
+              "description": "The access log line's `id`.",
+              "maximum": 9.223372036854776e18,
+              "minimum": 1.0,
+              "type": "integer"
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "The access log line's `timestamp`, as ISO 8601. A time without a timezone is UTC.",
+            "in": "query",
+            "name": "at",
+            "required": true,
+            "schema": {
+              "description": "The access log line's `timestamp`, as ISO 8601. A time without a timezone is UTC.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Count the problem's lines from this time, as ISO 8601 with a timezone.",
+            "in": "query",
+            "name": "fromTimestamp",
+            "required": false,
+            "schema": {
+              "description": "Count the problem's lines from this time, as ISO 8601 with a timezone.",
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Count the problem's lines up to this time, as ISO 8601 with a timezone.",
+            "in": "query",
+            "name": "toTimestamp",
+            "required": false,
+            "schema": {
+              "description": "Count the problem's lines up to this time, as ISO 8601 with a timezone.",
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMatchResponse"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {}
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Validation Exception",
+                  "examples": [
+                    {
+                      "code": "validation_failed",
+                      "detail": "Bad Request",
+                      "extra": {},
+                      "status_code": 400
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "description": "A stable machine-readable error code.",
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "extra": {
+                      "additionalProperties": {},
+                      "type": [
+                        "null",
+                        "object",
+                        "array"
+                      ]
+                    },
+                    "status_code": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "detail",
+                    "status_code",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad request syntax or unsupported method"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No access log line has this id at this time, or retention removed it."
+          }
+        },
+        "summary": "Get the error line behind an access log line",
+        "tags": [
+          "Access Logs"
+        ]
+      }
+    },
     "/api/v1/analytics/geo-time-series": {
       "get": {
         "deprecated": false,
@@ -19914,7 +20122,7 @@
     "/api/v1/error-logs/problems/{key}": {
       "get": {
         "deprecated": false,
-        "description": "Returns one problem under the same scope as the problem list: its counts, lines per hour or day, top paths, clients, hosts, upstreams and servers (10 each), and its latest line in scope. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. A problem with no lines in scope still answers, with zero counts and empty lists.",
+        "description": "Returns one problem under the same scope as the problem list: its counts, lines per hour or day, top paths, clients, hosts, upstreams and servers (10 each), its latest line in scope, and the probable access log requests behind up to 50 of its latest lines, counting only requests in the range. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. A problem with no lines in scope still answers, with zero counts and empty lists.",
         "operationId": "ApiV1ErrorLogsProblemsKeyGetProblem",
         "parameters": [
           {

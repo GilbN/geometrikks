@@ -210,6 +210,24 @@
       },
       "uri": "/api/v1/access-log-debug/stats"
     },
+    "get_access_log_error_match": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "parameterTypes": {
+        "log_id": "number"
+      },
+      "parameters": [
+        "log_id"
+      ],
+      "queryParameters": {
+        "at": "DateTime",
+        "fromTimestamp": "DateTime | undefined",
+        "toTimestamp": "DateTime | undefined"
+      },
+      "uri": "/api/v1/access-logs/{log_id}/error-match"
+    },
     "get_access_log_facets": {
       "method": "get",
       "methods": [

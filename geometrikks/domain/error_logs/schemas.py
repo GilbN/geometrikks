@@ -10,6 +10,7 @@ from geometrikks.domain.logs.timeline import TimelineGranularity
 
 # nginx's levels, most severe first.
 ERROR_LEVELS = ("emerg", "alert", "crit", "error", "warn", "notice", "info", "debug")
+LEVEL_RANK = {level: rank for rank, level in enumerate(ERROR_LEVELS)}
 
 
 class ErrorLogLine(msgspec.Struct, kw_only=True, rename="camel"):
@@ -324,4 +325,31 @@ class ProblemDetail(msgspec.Struct, kw_only=True, rename="camel"):
                 "requests first."
             )
         ),
+    ]
+
+
+class ErrorMatch(msgspec.Struct, kw_only=True, rename="camel"):
+    """The error line an access log request probably wrote, with its problem."""
+
+    line: Annotated[ErrorLogLine, msgspec.Meta(description="The error line, as the error logs list returns it.")]
+    problem_key: Annotated[str, msgspec.Meta(description="The key of the problem the line belongs to.")]
+    level: Annotated[str, msgspec.Meta(description="The problem's nginx level.")]
+    signature: Annotated[str, msgspec.Meta(description="The masked message every line of the problem shares.")]
+    problem_lines: Annotated[
+        int,
+        msgspec.Meta(
+            description=(
+                "The problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line when neither "
+                "is given."
+            )
+        ),
+    ]
+
+
+class ErrorMatchResponse(msgspec.Struct, kw_only=True, rename="camel"):
+    """The probable error line behind an access log request."""
+
+    match: Annotated[
+        ErrorMatch | None,
+        msgspec.Meta(description="The probable error line with its problem. Null when none matches."),
     ]

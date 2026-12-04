@@ -42,6 +42,9 @@ import type {
   ApiV1AccessLogsListAccessLogsData,
   ApiV1AccessLogsListAccessLogsErrors,
   ApiV1AccessLogsListAccessLogsResponses,
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchData,
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchErrors,
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses,
   ApiV1AccessLogsLogIdGetAccessLogData,
   ApiV1AccessLogsLogIdGetAccessLogErrors,
   ApiV1AccessLogsLogIdGetAccessLogResponses,
@@ -317,6 +320,7 @@ export type OperationName =
   | "get_access_log"
   | "get_access_log_debug"
   | "get_access_log_debug_stats"
+  | "get_access_log_error_match"
   | "get_access_log_facets"
   | "get_access_log_timeline"
   | "get_alert"
@@ -424,6 +428,7 @@ export interface OperationDataTypes {
   "get_access_log": ApiV1AccessLogsLogIdGetAccessLogData
   "get_access_log_debug": ApiV1AccessLogDebugLineIdGetAccessLogDebugData
   "get_access_log_debug_stats": ApiV1AccessLogDebugStatsGetAccessLogDebugStatsData
+  "get_access_log_error_match": ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchData
   "get_access_log_facets": ApiV1AccessLogsFacetsGetAccessLogFacetsData
   "get_access_log_timeline": ApiV1AccessLogsTimelineGetAccessLogTimelineData
   "get_alert": ApiV1CrowdsecAlertsAlertIdGetAlertData
@@ -532,6 +537,7 @@ export interface OperationResponseTypes {
   "get_access_log": ApiV1AccessLogsLogIdGetAccessLogResponses
   "get_access_log_debug": ApiV1AccessLogDebugLineIdGetAccessLogDebugResponses
   "get_access_log_debug_stats": ApiV1AccessLogDebugStatsGetAccessLogDebugStatsResponses
+  "get_access_log_error_match": ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses
   "get_access_log_facets": ApiV1AccessLogsFacetsGetAccessLogFacetsResponses
   "get_access_log_timeline": ApiV1AccessLogsTimelineGetAccessLogTimelineResponses
   "get_alert": ApiV1CrowdsecAlertsAlertIdGetAlertResponses
@@ -640,6 +646,7 @@ export interface OperationErrorTypes {
   "get_access_log": ApiV1AccessLogsLogIdGetAccessLogErrors
   "get_access_log_debug": ApiV1AccessLogDebugLineIdGetAccessLogDebugErrors
   "get_access_log_debug_stats": ApiV1AccessLogDebugStatsGetAccessLogDebugStatsErrors
+  "get_access_log_error_match": ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchErrors
   "get_access_log_facets": never
   "get_access_log_timeline": ApiV1AccessLogsTimelineGetAccessLogTimelineErrors
   "get_alert": ApiV1CrowdsecAlertsAlertIdGetAlertErrors

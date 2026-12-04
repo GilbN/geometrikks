@@ -18,7 +18,7 @@ from litestar.params import QueryParameter, SkipValidation
 from sqlalchemy import Select, case
 
 from geometrikks.domain.error_logs.models import ErrorLog
-from geometrikks.domain.error_logs.schemas import ERROR_LEVELS
+from geometrikks.domain.error_logs.schemas import LEVEL_RANK
 from geometrikks.domain.muted_ips.filters import MutedNetworksFilter
 from geometrikks.lib.ip_filters import (
     IpMatchFilter,
@@ -34,7 +34,6 @@ from geometrikks.lib.time_ranges import LogTimeWindow
 
 ERROR_LOG_SORT_FIELDS = ("timestamp", "level", "host", "client_ip", "upstream", "server")
 SEARCH_FIELDS = {"message", "url", "upstream"}
-_SEVERITY = {level: len(ERROR_LEVELS) - rank for rank, level in enumerate(ERROR_LEVELS)}
 
 
 @dataclass
@@ -46,8 +45,8 @@ class LevelSeverityOrderBy(StatementFilter):
     def append_to_statement(self, statement: StatementTypeT, model: type[ModelT]) -> StatementTypeT:
         if not isinstance(statement, Select):
             return statement
-        severity = case(_SEVERITY, value=ErrorLog.level)
-        direction = severity.desc() if self.sort_order == "desc" else severity.asc()
+        rank = case(LEVEL_RANK, value=ErrorLog.level)
+        direction = rank.asc() if self.sort_order == "desc" else rank.desc()
         return statement.order_by(direction.nulls_last())  # type: ignore[return-value]
 
 

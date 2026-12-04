@@ -45,6 +45,9 @@ import type {
   ApiV1AccessLogsListAccessLogsData,
   ApiV1AccessLogsListAccessLogsErrors,
   ApiV1AccessLogsListAccessLogsResponses,
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchData,
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchErrors,
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses,
   ApiV1AccessLogsLogIdGetAccessLogData,
   ApiV1AccessLogsLogIdGetAccessLogErrors,
   ApiV1AccessLogsLogIdGetAccessLogResponses,
@@ -787,6 +790,40 @@ export const apiV1AccessLogsLogIdGetAccessLog = <
       { scheme: "bearer", type: "http" },
     ],
     url: "/api/v1/access-logs/{log_id}",
+    ...options,
+  });
+
+/**
+ * Get the error line behind an access log line
+ *
+ * Returns the proxy error line that the access log line with this `id` and `timestamp` probably wrote, or null. A line matches when it has the same server, client address, method and URL, and the same host when both have one. Its time falls between 1 second before the request started and 1 second after the access time, where the request started its request time before the access time, counting at most 300 seconds. The closest line wins, then the most severe, then the earliest. `problemLines` counts the problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line without them.
+ */
+export const apiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<
+    ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses,
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses,
+    ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/access-logs/{log_id}/error-match",
     ...options,
   });
 
@@ -2064,7 +2101,7 @@ export const apiV1ErrorLogsProblemsListProblems = <
 /**
  * Get one error log problem
  *
- * Returns one problem under the same scope as the problem list: its counts, lines per hour or day, top paths, clients, hosts, upstreams and servers (10 each), and its latest line in scope. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. A problem with no lines in scope still answers, with zero counts and empty lists.
+ * Returns one problem under the same scope as the problem list: its counts, lines per hour or day, top paths, clients, hosts, upstreams and servers (10 each), its latest line in scope, and the probable access log requests behind up to 50 of its latest lines, counting only requests in the range. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. A problem with no lines in scope still answers, with zero counts and empty lists.
  */
 export const apiV1ErrorLogsProblemsKeyGetProblem = <
   ThrowOnError extends boolean = false,

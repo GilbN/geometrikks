@@ -18,6 +18,10 @@ from sqlalchemy import (
     true,
 )
 
+from geometrikks.domain.error_logs.matching import (
+    access_for_error_lines,
+    error_for_access_row,
+)
 from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
 from geometrikks.domain.error_logs.repositories import (
     ErrorLogRepository,
@@ -25,13 +29,18 @@ from geometrikks.domain.error_logs.repositories import (
 )
 from geometrikks.domain.error_logs.schemas import (
     ERROR_LEVELS,
+    LEVEL_RANK,
+    AccessMatchRow,
+    AccessStatusMatch,
     ErrorLogFacets,
     ErrorLogLine,
+    ErrorMatch,
     ErrorTimelineBucket,
     ErrorTimelineMarker,
     ProblemClient,
     ProblemTop,
 )
+from geometrikks.domain.logs.models import AccessLog
 from geometrikks.domain.logs.timeline import (
     TimelineGranularity,
     count_by_bucket,
@@ -42,9 +51,9 @@ from geometrikks.domain.muted_ips.service import load_muted_networks
 from geometrikks.lib.time import ensure_utc
 
 MAX_TIMELINE_MARKERS = 20
+ACCESS_MATCH_SAMPLE = 50
 ProblemOrder = Literal["lastSeen", "lines"]
 ProblemTopField = Literal["host", "upstream", "url", "server"]
-_LEVEL_RANK = {level: rank for rank, level in enumerate(ERROR_LEVELS)}
 
 
 def line_from_model(error_log: ErrorLog) -> ErrorLogLine:
@@ -140,6 +149,37 @@ def _problem_scope(filters: Sequence[FilterTypes], keys: Sequence[str]) -> list[
     return [*filters, CollectionFilter(field_name="problem_key", values=list(keys))]
 
 
+def _access_match_row(access_log: AccessLog) -> AccessMatchRow:
+    return AccessMatchRow(
+        id=access_log.id,
+        timestamp=ensure_utc(access_log.timestamp).isoformat(),
+        status_code=access_log.status_code,
+        server=access_log.server,
+        host=access_log.host,
+    )
+
+
+def _status_matches(access_logs: Sequence[AccessLog]) -> list[AccessStatusMatch]:
+    """Access rows by status, most rows first, ties by status."""
+    by_status: dict[int, list[AccessLog]] = {}
+    for access_log in access_logs:
+        by_status.setdefault(access_log.status_code, []).append(access_log)
+    matches = [
+        AccessStatusMatch(
+            status=status,
+            count=len(status_rows),
+            servers=sorted({access_log.server for access_log in status_rows if access_log.server is not None}),
+            hosts=(
+                None
+                if any(access_log.host is None for access_log in status_rows)
+                else sorted({access_log.host for access_log in status_rows if access_log.host is not None})
+            ),
+        )
+        for status, status_rows in by_status.items()
+    ]
+    return sorted(matches, key=lambda match: (-match.count, match.status))
+
+
 class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogRepository]):
     """Reads error lines: the list, one line, buckets, markers, facets, status and the problems they group into."""
 
@@ -156,6 +196,55 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
     async def get_line(self, log_id: int, timestamp: datetime) -> ErrorLog | None:
         """One line by its primary key. The timestamp keeps the read to one chunk."""
         return await self.get_one_or_none(ErrorLog.id == log_id, ErrorLog.timestamp == timestamp)
+
+    async def access_match_for_line(self, error_log: ErrorLog) -> AccessMatchRow | None:
+        """The access log request that probably wrote one line."""
+        matched = await access_for_error_lines(self.repository.session, [error_log])
+        access_log = matched.get((error_log.id, error_log.timestamp))
+        return None if access_log is None else _access_match_row(access_log)
+
+    async def error_match_for_access_row(
+        self, access_log: AccessLog, start: datetime | None, end: datetime | None
+    ) -> ErrorMatch | None:
+        """The error line one access row probably wrote, with its problem and that problem's lines in the range."""
+        error_log = await error_for_access_row(self.repository.session, access_log)
+        if error_log is None:
+            return None
+        problem = await self.repository.session.get(ErrorProblem, error_log.problem_key)
+        if problem is None:
+            return None
+        return ErrorMatch(
+            line=line_from_model(error_log),
+            problem_key=problem.key,
+            level=problem.level,
+            signature=problem.signature,
+            problem_lines=await self.count_problem_lines(problem.key, start, end),
+        )
+
+    async def problem_access_matches(
+        self, filters: Sequence[FilterTypes], key: str, start: datetime | None, end: datetime | None
+    ) -> list[AccessStatusMatch]:
+        """Probable access rows behind the problem's latest matchable lines in scope, by status.
+
+        Each line takes one access row. Rows matched by several lines count once, and only rows
+        inside [start, end] count.
+        """
+        statement = _apply(
+            select(ErrorLog)
+            .where(ErrorLog.client_ip.is_not(None), ErrorLog.method.is_not(None), ErrorLog.url.is_not(None))
+            .order_by(ErrorLog.timestamp.desc(), ErrorLog.id.desc())
+            .limit(ACCESS_MATCH_SAMPLE),
+            _problem_scope(filters, [key]),
+        )
+        sampled = list((await self.repository.session.execute(statement)).scalars())
+        matched = await access_for_error_lines(self.repository.session, sampled)
+        unique = {(access_log.id, ensure_utc(access_log.timestamp)): access_log for access_log in matched.values()}
+        in_range = [
+            access_log
+            for (_, timestamp), access_log in unique.items()
+            if (start is None or timestamp >= start) and (end is None or timestamp <= end)
+        ]
+        return _status_matches(in_range)
 
     async def count_problem_lines(self, key: str, start: datetime | None, end: datetime | None) -> int:
         """A problem's retained lines, held to the range when one is given."""
@@ -219,7 +308,7 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
 
         levels = await distinct(ErrorLog.level)
         return ErrorLogFacets(
-            levels=sorted(levels, key=lambda level: (_LEVEL_RANK.get(level, len(_LEVEL_RANK)), level)),
+            levels=sorted(levels, key=lambda level: (LEVEL_RANK.get(level, len(LEVEL_RANK)), level)),
             hosts=await distinct(ErrorLog.host),
             servers=await distinct(ErrorLog.server),
             upstreams=await distinct(ErrorLog.upstream),

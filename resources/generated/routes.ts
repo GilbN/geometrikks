@@ -42,6 +42,7 @@ export type RouteName =
   | "get_access_log"
   | "get_access_log_debug"
   | "get_access_log_debug_stats"
+  | "get_access_log_error_match"
   | "get_access_log_facets"
   | "get_access_log_timeline"
   | "get_alert"
@@ -168,6 +169,9 @@ export interface RoutePathParams {
     line_id: number;
   };
   "get_access_log_debug_stats": Record<string, never>;
+  "get_access_log_error_match": {
+    log_id: number;
+  };
   "get_access_log_facets": Record<string, never>;
   "get_access_log_timeline": Record<string, never>;
   "get_alert": {
@@ -309,6 +313,11 @@ export interface RouteQueryParams {
     at: DateTime;
   };
   "get_access_log_debug_stats": {
+    fromTimestamp?: DateTime;
+    toTimestamp?: DateTime;
+  };
+  "get_access_log_error_match": {
+    at: DateTime;
     fromTimestamp?: DateTime;
     toTimestamp?: DateTime;
   };
@@ -975,6 +984,13 @@ export const routeDefinitions = {
     method: "get",
     pathParams: [] as const,
     queryParams: ["fromTimestamp", "toTimestamp"] as const,
+  },
+  "get_access_log_error_match": {
+    path: "/api/v1/access-logs/{log_id}/error-match",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["log_id"] as const,
+    queryParams: ["at", "fromTimestamp", "toTimestamp"] as const,
   },
   "get_access_log_facets": {
     path: "/api/v1/access-logs/facets",

@@ -2168,6 +2168,46 @@ export type ErrorLogTimeline = {
 };
 
 /**
+ * ErrorMatch
+ *
+ * The error line an access log request probably wrote, with its problem.
+ */
+export type ErrorMatch = {
+  /**
+   * The problem's nginx level.
+   */
+  level: string;
+  /**
+   * The error line, as the error logs list returns it.
+   */
+  line: ErrorLogLine;
+  /**
+   * The key of the problem the line belongs to.
+   */
+  problemKey: string;
+  /**
+   * The problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line when neither is given.
+   */
+  problemLines: number;
+  /**
+   * The masked message every line of the problem shares.
+   */
+  signature: string;
+};
+
+/**
+ * ErrorMatchResponse
+ *
+ * The probable error line behind an access log request.
+ */
+export type ErrorMatchResponse = {
+  /**
+   * The probable error line with its problem. Null when none matches.
+   */
+  match: ErrorMatch | null;
+};
+
+/**
  * ErrorTimelineBucket
  *
  * The error lines logged in one hour or day, by nginx level.
@@ -6179,6 +6219,68 @@ export type ApiV1AccessLogsLogIdGetAccessLogResponses = {
 
 export type ApiV1AccessLogsLogIdGetAccessLogResponse =
   ApiV1AccessLogsLogIdGetAccessLogResponses[keyof ApiV1AccessLogsLogIdGetAccessLogResponses];
+
+export type ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchData = {
+  body?: never;
+  path: {
+    /**
+     * The access log line's `id`.
+     */
+    log_id: number;
+  };
+  query: {
+    /**
+     * The access log line's `timestamp`, as ISO 8601. A time without a timezone is UTC.
+     */
+    at: string;
+    /**
+     * Count the problem's lines from this time, as ISO 8601 with a timezone.
+     */
+    fromTimestamp?: string | null;
+    /**
+     * Count the problem's lines up to this time, as ISO 8601 with a timezone.
+     */
+    toTimestamp?: string | null;
+  };
+  url: "/api/v1/access-logs/{log_id}/error-match";
+};
+
+export type ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+  /**
+   * No access log line has this id at this time, or retention removed it.
+   */
+  404: ErrorEnvelope;
+};
+
+export type ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchError =
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchErrors[keyof ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchErrors];
+
+export type ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: ErrorMatchResponse;
+};
+
+export type ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponse =
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses[keyof ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses];
 
 export type ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesData = {
   body?: never;

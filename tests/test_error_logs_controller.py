@@ -119,3 +119,17 @@ def test_error_logs_need_a_session_or_key() -> None:
     app = make_app(extra_handlers=[Router(path=API_V1_PREFIX, route_handlers=[ErrorLogController], dependencies=stubs)])
     with TestClient(app=app) as client:
         assert client.get("/api/v1/error-logs").status_code == 401
+
+
+def test_error_match_lives_on_access_logs(openapi_document: dict[str, Any]) -> None:
+    operation = openapi_document["paths"]["/api/v1/access-logs/{log_id}/error-match"]["get"]
+    assert operation["tags"] == ["Access Logs"]
+    assert set(_parameters(openapi_document, "/api/v1/access-logs/{log_id}/error-match")) == {
+        "log_id",
+        "at",
+        "fromTimestamp",
+        "toTimestamp",
+    }
+    schemas = openapi_document["components"]["schemas"]
+    assert schemas["ErrorMatchResponse"]["required"] == ["match"]
+    assert set(schemas["ErrorMatch"]["required"]) == {"line", "problemKey", "level", "signature", "problemLines"}

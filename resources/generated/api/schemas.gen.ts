@@ -4119,6 +4119,62 @@ export const ErrorLogTimelineSchema = {
   type: "object",
 } as const;
 
+export const ErrorMatchSchema = {
+  description:
+    "The error line an access log request probably wrote, with its problem.",
+  properties: {
+    level: {
+      description: "The problem's nginx level.",
+      type: "string",
+    },
+    line: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/ErrorLogLine",
+        },
+      ],
+      description: "The error line, as the error logs list returns it.",
+    },
+    problemKey: {
+      description: "The key of the problem the line belongs to.",
+      type: "string",
+    },
+    problemLines: {
+      description:
+        "The problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line when neither is given.",
+      type: "integer",
+    },
+    signature: {
+      description: "The masked message every line of the problem shares.",
+      type: "string",
+    },
+  },
+  required: ["level", "line", "problemKey", "problemLines", "signature"],
+  title: "ErrorMatch",
+  type: "object",
+} as const;
+
+export const ErrorMatchResponseSchema = {
+  description: "The probable error line behind an access log request.",
+  properties: {
+    match: {
+      description:
+        "The probable error line with its problem. Null when none matches.",
+      oneOf: [
+        {
+          $ref: "#/components/schemas/ErrorMatch",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+  },
+  required: ["match"],
+  title: "ErrorMatchResponse",
+  type: "object",
+} as const;
+
 export const ErrorTimelineBucketSchema = {
   description: "The error lines logged in one hour or day, by nginx level.",
   properties: {
