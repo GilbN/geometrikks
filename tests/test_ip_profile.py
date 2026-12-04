@@ -19,6 +19,7 @@ from geometrikks.domain.analytics.ip_profile import (
     IpProfileBucket,
     IpProfileHost,
     IpProfilePath,
+    IpProfileProblemRow,
     IpProfileRepository,
     IpProfileUserAgent,
     profile_bucket_width,
@@ -84,6 +85,7 @@ class _RecordingSession:
 
     def __init__(self):
         self.statements: list[str] = []
+        self.error_params: dict | None = None
 
     async def execute(self, stmt, params=None):
         sql = str(stmt)
@@ -96,10 +98,16 @@ class _RecordingSession:
             )])
         if "access_log_debug" in sql:
             return _Result([3])
+        if "error_logs" in sql:
+            self.error_params = params
+            return _Result([_Row(
+                key="k1", level="error", signature="access forbidden by rule", lines=2,
+                hosts=["example.com"], total_lines=2,
+            )])
         return _Result([])
 
 
-async def test_empty_ip_stops_after_totals_and_malformed():
+async def test_empty_ip_skips_the_access_breakdowns():
     session = _RecordingSession()
     profile = await IpProfileRepository(cast("AsyncSession", session)).get_profile(
         "10.0.0.1", NOW - timedelta(hours=6), NOW
@@ -107,7 +115,25 @@ async def test_empty_ip_stops_after_totals_and_malformed():
     assert profile.total_requests == 0
     assert profile.malformed_requests == 3
     assert profile.series == [] and profile.hosts == [] and profile.paths == []
-    assert len(session.statements) == 2
+    assert not [sql for sql in session.statements if "FROM access_logs" in sql and "COUNT(DISTINCT url)" not in sql]
+
+
+async def test_empty_ip_still_gets_its_proxy_errors():
+    session = _RecordingSession()
+    profile = await IpProfileRepository(cast("AsyncSession", session)).get_profile(
+        "10.0.0.1", NOW - timedelta(hours=6), NOW
+    )
+    assert profile.total_error_lines == 2
+    assert [(p.key, p.lines, p.hosts) for p in profile.proxy_errors] == [("k1", 2, ["example.com"])]
+
+
+async def test_proxy_error_query_binds_the_mapped_twin():
+    session = _RecordingSession()
+    await IpProfileRepository(cast("AsyncSession", session)).get_profile(
+        "192.0.2.10", NOW - timedelta(hours=6), NOW
+    )
+    assert session.error_params is not None
+    assert session.error_params["error_ip"] == ["192.0.2.10", "::ffff:192.0.2.10"]
 
 
 async def test_every_statement_binds_the_ip_as_inet():
@@ -116,7 +142,7 @@ async def test_every_statement_binds_the_ip_as_inet():
         "10.0.0.1", NOW - timedelta(hours=6), NOW
     )
     for sql in session.statements:
-        assert "CAST(:ip AS inet)" in sql
+        assert "CAST(:ip AS inet)" in sql or "CAST(:error_ip AS inet[])" in sql
 
 
 START = NOW - timedelta(hours=6)
@@ -130,6 +156,20 @@ def test_mapper_zero_profile_has_no_peak_and_no_category():
     assert resp.asn_category is None
     assert resp.series == [] and resp.hosts == []
     assert resp.error_rate == 0.0
+
+
+def test_mapper_maps_proxy_errors():
+    profile = IpProfile(
+        total_error_lines=4,
+        proxy_errors=[
+            IpProfileProblemRow(key="k1", level="error", signature="access forbidden by rule", lines=4, hosts=["example.com"])
+        ],
+    )
+    resp = _to_ip_profile_response("192.0.2.10", START, NOW, profile)
+    assert resp.total_error_lines == 4
+    assert [(p.key, p.level, p.signature, p.lines, p.hosts) for p in resp.proxy_errors] == [
+        ("k1", "error", "access forbidden by rule", 4, ["example.com"])
+    ]
 
 
 def test_mapper_classifies_asn_and_derives_error_rate():

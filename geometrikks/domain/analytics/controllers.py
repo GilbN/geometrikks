@@ -25,6 +25,7 @@ from geometrikks.domain.analytics.dtos import (
     IpProfileBucketDTO,
     IpProfileHostDTO,
     IpProfilePathDTO,
+    IpProfileProblem,
     IpProfileResponse,
     IpProfileUserAgentDTO,
     PercentChange,
@@ -172,6 +173,17 @@ def _to_ip_profile_response(
         hosts=[IpProfileHostDTO(host=h.host, hits=h.hits, error_hits=h.error_hits) for h in profile.hosts],
         paths=[IpProfilePathDTO(host=p.host, url=p.url, hits=p.hits, error_hits=p.error_hits) for p in profile.paths],
         user_agents=[IpProfileUserAgentDTO(user_agent=u.user_agent, hits=u.hits) for u in profile.user_agents],
+        proxy_errors=[
+            IpProfileProblem(
+                key=problem.key,
+                level=problem.level,
+                signature=problem.signature,
+                lines=problem.lines,
+                hosts=problem.hosts,
+            )
+            for problem in profile.proxy_errors
+        ],
+        total_error_lines=profile.total_error_lines,
     )
 
 

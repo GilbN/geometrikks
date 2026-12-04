@@ -44,6 +44,11 @@ def get_error_ingestion_service(app: Litestar) -> ErrorLogIngestionService | Non
     return getattr(app.state, "error_ingestion_service", None)
 
 
+def is_error_ingestion_failed(app: Litestar) -> bool:
+    """Whether the last start of error ingestion raised. The next start clears it."""
+    return bool(getattr(app.state, "error_ingestion_failed", False))
+
+
 def is_ingestion_starting(app: Litestar) -> bool:
     """Whether startup has yet to reach the point where it starts ingestion.
 

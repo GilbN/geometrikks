@@ -477,6 +477,26 @@ class LokiSourceStats(msgspec.Struct, rename="camel"):
     parsed_lines: Annotated[int, msgspec.Meta(description="Lines from this query that parsed.")]
 
 
+class ErrorSourceStatsView(msgspec.Struct, kw_only=True, rename="camel"):
+    """One path from LOGPARSER_ERROR_LOG_PATHS and how error ingestion is reading it."""
+
+    name: Annotated[str, msgspec.Meta(description="The error log path as configured.")]
+    available: Annotated[bool, msgspec.Meta(description="False while GeoMetrikks cannot read this error log.")]
+    reason: Annotated[
+        str | None,
+        msgspec.Meta(
+            description=(
+                "`missing` or `unreadable` while the file cannot be read, `paused` while error ingestion waits "
+                "for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP "
+                "reload. Null while the source is available."
+            )
+        ),
+    ]
+    lines_read: Annotated[
+        int, msgspec.Meta(description="Lines read from this file since error ingestion last started.")
+    ]
+
+
 class IngestionStatsResponse(msgspec.Struct, rename="camel"):
     """The log ingestion counters of this process. They start at zero when the process starts."""
 
@@ -498,6 +518,10 @@ class IngestionStatsResponse(msgspec.Struct, rename="camel"):
         ),
     ]
     loki_sources: list[LokiSourceStats] = msgspec.field(default_factory=list)
+    error_sources: Annotated[
+        list[ErrorSourceStatsView],
+        msgspec.Meta(description="Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set."),
+    ] = msgspec.field(default_factory=list)
 
 
 class UnavailableSourceHealth(msgspec.Struct, rename="camel"):

@@ -2208,6 +2208,30 @@ export type ErrorMatchResponse = {
 };
 
 /**
+ * ErrorSourceStatsView
+ *
+ * One path from LOGPARSER_ERROR_LOG_PATHS and how error ingestion is reading it.
+ */
+export type ErrorSourceStatsView = {
+  /**
+   * False while GeoMetrikks cannot read this error log.
+   */
+  available: boolean;
+  /**
+   * Lines read from this file since error ingestion last started.
+   */
+  linesRead: number;
+  /**
+   * The error log path as configured.
+   */
+  name: string;
+  /**
+   * `missing` or `unreadable` while the file cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.
+   */
+  reason: string | null;
+};
+
+/**
  * ErrorTimelineBucket
  *
  * The error lines logged in one hour or day, by nginx level.
@@ -2922,6 +2946,10 @@ export type IngestionHealth = {
  */
 export type IngestionStatsResponse = {
   /**
+   * Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set.
+   */
+  errorSources?: Array<ErrorSourceStatsView>;
+  /**
    * False when LOGPARSER_ENABLED is false, or when ingestion failed to start or stopped.
    */
   isRunning: boolean;
@@ -3142,6 +3170,34 @@ export type IpProfilePathDto = {
 };
 
 /**
+ * IpProfileProblem
+ *
+ * One error log problem with lines from this IP.
+ */
+export type IpProfileProblem = {
+  /**
+   * Up to 3 hosts of those lines, most lines first. Lines without a host are left out.
+   */
+  hosts: Array<string>;
+  /**
+   * The problem's key.
+   */
+  key: string;
+  /**
+   * The problem's nginx level.
+   */
+  level: string;
+  /**
+   * The problem's lines from this IP in the range.
+   */
+  lines: number;
+  /**
+   * The masked message every line of the problem shares.
+   */
+  signature: string;
+};
+
+/**
  * IpProfileResponse
  *
  * The access log profile of one client IP for a time range.
@@ -3206,6 +3262,10 @@ export type IpProfileResponse = {
    */
   peak: IpProfileBucketDto | null;
   /**
+   * Up to 5 error log problems with lines from this IP in the range, most lines first. Filled even when the IP has no requests.
+   */
+  proxyErrors: Array<IpProfileProblem>;
+  /**
    * Hits per bucket, oldest first. Buckets without hits are left out.
    */
   series: Array<IpProfileBucketDto>;
@@ -3222,6 +3282,10 @@ export type IpProfileResponse = {
    */
   timedRequests: number;
   totalBytes: number;
+  /**
+   * Error log lines from this IP in the range, across every problem.
+   */
+  totalErrorLines: number;
   totalRequests: number;
   /**
    * Up to 3 user agents, most hits first.

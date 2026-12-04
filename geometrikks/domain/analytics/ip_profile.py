@@ -1,9 +1,9 @@
 """Per-IP access-log profile for the IP inspector sheet.
 
 Raw-only on purpose: the CAGGs carry no IP dimension, so this always goes
-straight to ``access_logs``. Six sequential statements per profile, each
-filtered on ``ip_address``. Chunks still on the recent, uncompressed side
-get an indexed lookup; ``server/timescale.py`` compresses ``access_logs``
+straight to ``access_logs`` and ``error_logs``. Up to eight sequential
+statements per profile, each filtered on the client address. Chunks still
+on the recent, uncompressed side get an indexed lookup; ``server/timescale.py`` compresses ``access_logs``
 past ``ANALYTICS_COMPRESSION_AFTER_DAYS`` with ``compress_orderby =
 'timestamp DESC'`` and no ``compress_segmentby``, so older chunks are
 decompressed and filtered row by row instead. That is why this lives
@@ -19,6 +19,7 @@ from typing import Literal
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from geometrikks.lib.ip_filters import ip_match_sql
 from geometrikks.server.timescale import LATENCY_FILTER
 
 BucketWidth = Literal["hourly", "daily"]
@@ -29,6 +30,8 @@ HOURLY_MAX_SPAN = timedelta(days=7)
 HOST_LIMIT = 5
 PATH_LIMIT = 5
 USER_AGENT_LIMIT = 3
+PROXY_ERROR_LIMIT = 5
+PROXY_ERROR_HOST_LIMIT = 3
 
 _BUCKET_INTERVAL: dict[BucketWidth, str] = {"hourly": "1 hour", "daily": "1 day"}
 
@@ -66,9 +69,18 @@ class IpProfileUserAgent:
     hits: int
 
 
+@dataclass(frozen=True)
+class IpProfileProblemRow:
+    key: str
+    level: str
+    signature: str
+    lines: int
+    hosts: list[str]
+
+
 @dataclass
 class IpProfile:
-    """Everything the sheet shows from access_logs for one IP and range."""
+    """Everything the sheet shows from access_logs and error_logs for one IP and range."""
 
     total_requests: int = 0
     status_2xx: int = 0
@@ -90,6 +102,8 @@ class IpProfile:
     hosts: list[IpProfileHost] = field(default_factory=list)
     paths: list[IpProfilePath] = field(default_factory=list)
     user_agents: list[IpProfileUserAgent] = field(default_factory=list)
+    proxy_errors: list[IpProfileProblemRow] = field(default_factory=list)
+    total_error_lines: int = 0
 
     @property
     def peak(self) -> IpProfileBucket | None:
@@ -179,6 +193,40 @@ _USER_AGENTS = text(f"""
 """)
 
 
+def _proxy_errors_stmt(ip: str):
+    """Top problems by lines for the address and its IPv4-mapped twin, with every problem's lines in the window."""
+    match, params = ip_match_sql("client_ip", [ip], "error_ip")
+    stmt = text(f"""
+        WITH per_host AS (
+            SELECT problem_key, host, COUNT(*) AS host_lines
+            FROM error_logs
+            WHERE {match}
+              AND timestamp >= :start AND timestamp < :end
+            GROUP BY problem_key, host
+        ),
+        per_problem AS (
+            SELECT problem_key,
+                   SUM(host_lines) AS lines,
+                   (ARRAY_AGG(host ORDER BY host_lines DESC, host)
+                       FILTER (WHERE host IS NOT NULL))[1:{PROXY_ERROR_HOST_LIMIT}] AS hosts,
+                   SUM(SUM(host_lines)) OVER () AS total_lines
+            FROM per_host
+            GROUP BY problem_key
+        )
+        SELECT error_problems.key,
+               error_problems.level,
+               error_problems.signature,
+               per_problem.lines,
+               per_problem.hosts,
+               per_problem.total_lines
+        FROM per_problem
+        JOIN error_problems ON error_problems.key = per_problem.problem_key
+        ORDER BY per_problem.lines DESC, error_problems.signature, error_problems.key
+        LIMIT :limit
+    """)
+    return stmt, {**params, "limit": PROXY_ERROR_LIMIT}
+
+
 def _series_stmt(width: BucketWidth):
     # The interval comes from a two-entry map, never from the request. Daily
     # buckets are local days in the caller's zone, like the analytics charts;
@@ -200,7 +248,7 @@ def _series_stmt(width: BucketWidth):
 
 
 class IpProfileRepository:
-    """Seven statements per profile, each bounded to one indexed IP."""
+    """Up to eight statements per profile, each bounded to one indexed IP."""
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -214,6 +262,7 @@ class IpProfileRepository:
         totals = (await self.session.execute(_TOTALS, params)).one()
         malformed = (await self.session.execute(_MALFORMED, params)).scalar_one()
         profile.malformed_requests = int(malformed)
+        await self._load_proxy_errors(profile, ip, start, end)
         if not totals.total_requests:
             return profile
 
@@ -264,3 +313,18 @@ class IpProfileRepository:
             for r in agents.fetchall()
         ]
         return profile
+
+    async def _load_proxy_errors(self, profile: IpProfile, ip: str, start: datetime, end: datetime) -> None:
+        stmt, params = _proxy_errors_stmt(ip)
+        rows = (await self.session.execute(stmt, {**params, "start": start, "end": end})).fetchall()
+        profile.proxy_errors = [
+            IpProfileProblemRow(
+                key=row.key,
+                level=row.level,
+                signature=row.signature,
+                lines=int(row.lines),
+                hosts=list(row.hosts or []),
+            )
+            for row in rows
+        ]
+        profile.total_error_lines = int(rows[0].total_lines) if rows else 0

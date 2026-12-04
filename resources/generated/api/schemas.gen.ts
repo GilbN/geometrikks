@@ -4175,6 +4175,41 @@ export const ErrorMatchResponseSchema = {
   type: "object",
 } as const;
 
+export const ErrorSourceStatsViewSchema = {
+  description:
+    "One path from LOGPARSER_ERROR_LOG_PATHS and how error ingestion is reading it.",
+  properties: {
+    available: {
+      description: "False while GeoMetrikks cannot read this error log.",
+      type: "boolean",
+    },
+    linesRead: {
+      description:
+        "Lines read from this file since error ingestion last started.",
+      type: "integer",
+    },
+    name: {
+      description: "The error log path as configured.",
+      type: "string",
+    },
+    reason: {
+      description:
+        "`missing` or `unreadable` while the file cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+  },
+  required: ["available", "linesRead", "name", "reason"],
+  title: "ErrorSourceStatsView",
+  type: "object",
+} as const;
+
 export const ErrorTimelineBucketSchema = {
   description: "The error lines logged in one hour or day, by nginx level.",
   properties: {
@@ -5679,6 +5714,14 @@ export const IngestionStatsResponseSchema = {
   description:
     "The log ingestion counters of this process. They start at zero when the process starts.",
   properties: {
+    errorSources: {
+      description:
+        "Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set.",
+      items: {
+        $ref: "#/components/schemas/ErrorSourceStatsView",
+      },
+      type: "array",
+    },
     isRunning: {
       description:
         "False when LOGPARSER_ENABLED is false, or when ingestion failed to start or stopped.",
@@ -6101,6 +6144,39 @@ export const IpProfilePathDTOSchema = {
   type: "object",
 } as const;
 
+export const IpProfileProblemSchema = {
+  description: "One error log problem with lines from this IP.",
+  properties: {
+    hosts: {
+      description:
+        "Up to 3 hosts of those lines, most lines first. Lines without a host are left out.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    key: {
+      description: "The problem's key.",
+      type: "string",
+    },
+    level: {
+      description: "The problem's nginx level.",
+      type: "string",
+    },
+    lines: {
+      description: "The problem's lines from this IP in the range.",
+      type: "integer",
+    },
+    signature: {
+      description: "The masked message every line of the problem shares.",
+      type: "string",
+    },
+  },
+  required: ["hosts", "key", "level", "lines", "signature"],
+  title: "IpProfileProblem",
+  type: "object",
+} as const;
+
 export const IpProfileResponseSchema = {
   description:
     "The access log profile of one client IP for a time range.\n\nAn IP without requests in the range gets zero request counts and empty lists rather than a 404.\nRequest times are in seconds over the timed requests.",
@@ -6228,6 +6304,14 @@ export const IpProfileResponseSchema = {
         },
       ],
     },
+    proxyErrors: {
+      description:
+        "Up to 5 error log problems with lines from this IP in the range, most lines first. Filled even when the IP has no requests.",
+      items: {
+        $ref: "#/components/schemas/IpProfileProblem",
+      },
+      type: "array",
+    },
     series: {
       description:
         "Hits per bucket, oldest first. Buckets without hits are left out.",
@@ -6260,6 +6344,11 @@ export const IpProfileResponseSchema = {
     totalBytes: {
       type: "integer",
     },
+    totalErrorLines: {
+      description:
+        "Error log lines from this IP in the range, across every problem.",
+      type: "integer",
+    },
     totalRequests: {
       type: "integer",
     },
@@ -6288,6 +6377,7 @@ export const IpProfileResponseSchema = {
     "p95RequestTime",
     "paths",
     "peak",
+    "proxyErrors",
     "series",
     "startDate",
     "status2xx",
@@ -6296,6 +6386,7 @@ export const IpProfileResponseSchema = {
     "status5xx",
     "timedRequests",
     "totalBytes",
+    "totalErrorLines",
     "totalRequests",
     "userAgents",
   ],

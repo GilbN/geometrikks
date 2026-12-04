@@ -82,6 +82,7 @@ import type {
   LogoutResponse,
   ServerLocationsResponse,
   LokiSourceStats,
+  ErrorSourceStatsView,
   InstancesResponse,
   RawLineFields,
   DropListsResponse,
@@ -92,6 +93,7 @@ import type {
 } from "@/generated/api/types.gen"
 
 export type {
+  ErrorSourceStatsView,
   FilterValueMatches,
   CrowdSecStatusResponse,
   CrowdSecStatsResponse,
@@ -372,6 +374,7 @@ export interface StatsResponse {
   totalProcessed: number
   isRunning: boolean
   lokiSources?: LokiSourceStats[]
+  errorSources?: ErrorSourceStatsView[]
 }
 
 export async function fetchStats(): Promise<StatsResponse> {

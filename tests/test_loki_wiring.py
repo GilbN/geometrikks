@@ -7,7 +7,7 @@ from typing import Any, cast
 import httpx2
 import pytest
 from litestar import Litestar
-from litestar.testing import TestClient
+from litestar.testing import RequestFactory, TestClient
 
 from geometrikks.config.settings import LogParserSettings, LokiSettings, Settings
 from geometrikks.domain.system.controllers import health as health_module
@@ -103,9 +103,18 @@ def _service_with_loki(reason: str | None) -> LogIngestionService:
     return service
 
 
+async def _stats(ingestion_service: LogIngestionService | None):
+    return await stats.fn(
+        request=RequestFactory(app=Litestar()).get("/api/v1/stats"),
+        settings=Settings(_env_file=None, logparser=LogParserSettings(_env_file=None)),
+        ingestion_service=ingestion_service,
+        error_ingestion_service=None,
+    )
+
+
 @pytest.mark.anyio
 async def test_stats_lists_loki_sources() -> None:
-    response = await stats.fn(ingestion_service=_service_with_loki("rejected"))
+    response = await _stats(_service_with_loki("rejected"))
     assert response.loki_sources == [
         LokiSourceStats(
             query=QUERY,
@@ -121,7 +130,7 @@ async def test_stats_lists_loki_sources() -> None:
 
 @pytest.mark.anyio
 async def test_stats_without_a_service_has_no_loki_sources() -> None:
-    response = await stats.fn(ingestion_service=None)
+    response = await _stats(None)
     assert response.loki_sources == []
 
 

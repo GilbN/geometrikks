@@ -485,6 +485,19 @@ class IpProfileUserAgentDTO(msgspec.Struct, rename="camel"):
     hits: int
 
 
+class IpProfileProblem(msgspec.Struct, kw_only=True, rename="camel"):
+    """One error log problem with lines from this IP."""
+
+    key: Annotated[str, msgspec.Meta(description="The problem's key.")]
+    level: Annotated[str, msgspec.Meta(description="The problem's nginx level.")]
+    signature: Annotated[str, msgspec.Meta(description="The masked message every line of the problem shares.")]
+    lines: Annotated[int, msgspec.Meta(description="The problem's lines from this IP in the range.")]
+    hosts: Annotated[
+        list[str],
+        msgspec.Meta(description="Up to 3 hosts of those lines, most lines first. Lines without a host are left out."),
+    ]
+
+
 # A zeroed profile instead of a 404 lets the IP inspector sheet still show
 # the ban state and the other locations.
 class IpProfileResponse(msgspec.Struct, rename="camel"):
@@ -551,4 +564,16 @@ class IpProfileResponse(msgspec.Struct, rename="camel"):
     ]
     user_agents: Annotated[
         list[IpProfileUserAgentDTO], msgspec.Meta(description="Up to 3 user agents, most hits first.")
+    ]
+    proxy_errors: Annotated[
+        list[IpProfileProblem],
+        msgspec.Meta(
+            description=(
+                "Up to 5 error log problems with lines from this IP in the range, most lines first. Filled even "
+                "when the IP has no requests."
+            )
+        ),
+    ]
+    total_error_lines: Annotated[
+        int, msgspec.Meta(description="Error log lines from this IP in the range, across every problem.")
     ]
