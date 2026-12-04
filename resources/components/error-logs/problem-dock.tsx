@@ -48,7 +48,8 @@ import { cn } from "@/lib/utils"
 
 const SECTION_TITLE = "text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase"
 /** A stale action keeps its focus (aria-disabled, not disabled) and ignores clicks. */
-const STALE_BUTTON = "aria-disabled:cursor-default aria-disabled:opacity-50"
+const STALE_BUTTON =
+  "aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-background dark:aria-disabled:hover:bg-input/30"
 
 function Stat({ label, value, note }: { label: string; value: string; note: string }) {
   return (
