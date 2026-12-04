@@ -404,6 +404,8 @@ def test_upstream_values(value: str, expected: str | None) -> None:
         ("[2001:db8::1]", "2001:db8::1"),
         ("2001:db8::1", "2001:db8::1"),
         ("example.com.", "example.com."),
+        ("CAF\u00c9.Example", "caf\u00c9.example"),
+        ("\u0130.example:443", "\u0130.example"),
         ("bad host", None),
         ("tab\thost", None),
         ("", None),

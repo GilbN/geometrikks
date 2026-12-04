@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from geometrikks.server.logging import get_logger
 from geometrikks.services.logparser.error_signature import error_signature, problem_key
+from geometrikks.services.logparser.formats.base import ascii_lower
 
 logger = get_logger(__name__)
 
@@ -347,10 +348,10 @@ def normalize_upstream(value: str) -> str | None:
 
 
 def normalize_host(value: str) -> str | None:
-    """The host lowercased with its port removed, or None when it is not a host."""
+    """The host with A-Z lowercased and its port removed, or None when it is not a host."""
     if not value or _SPACE_OR_CONTROL.search(value):
         return None
-    host = value.lower()
+    host = ascii_lower(value)
     if host.startswith("["):
         close = host.find("]")
         if close == -1:

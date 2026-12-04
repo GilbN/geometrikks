@@ -33,7 +33,7 @@ from geometrikks.domain.error_logs.models import ErrorLog
 from geometrikks.domain.error_logs.schemas import LEVEL_RANK
 from geometrikks.domain.logs.models import AccessLog
 from geometrikks.lib.ip_filters import parse_ip_filter
-from geometrikks.services.logparser.formats.base import host_from_addr
+from geometrikks.services.logparser.formats.base import ascii_lower, host_from_addr
 
 __all__ = (
     "LEVEL_RANK",
@@ -46,15 +46,13 @@ __all__ = (
 
 MAX_REACH = timedelta(seconds=300)
 SLACK = timedelta(seconds=1)
-# Python and PostgreSQL lowercase some non-ASCII letters differently (İ), so both sides fold only A-Z.
-_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 
 
 def match_host(value: str | None) -> str | None:
     """The host with A-Z lowercased, without a port (only from ``[v6]:port`` or a single colon) and one trailing dot."""
     if value is None:
         return None
-    return host_from_addr(value.translate(_ASCII_LOWER)).removesuffix(".")
+    return host_from_addr(ascii_lower(value)).removesuffix(".")
 
 
 def match_host_sql(host: ColumnElement[str | None] | InstrumentedAttribute[str | None]) -> ColumnElement[str]:

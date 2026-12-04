@@ -31,6 +31,13 @@ def test_match_host_cases(value: str, expected: str) -> None:
     assert match_host(value) == expected
 
 
+@pytest.mark.parametrize("value", ["CAF\u00c9.Example", "\u0130.Example:443", "Stra\u00dfe.EXAMPLE"])
+def test_stored_host_matches_the_access_host(value: str) -> None:
+    from geometrikks.services.logparser.error_lines import normalize_host
+
+    assert match_host(normalize_host(value)) == match_host(value)
+
+
 def test_match_host_keeps_none() -> None:
     assert match_host(None) is None
 
