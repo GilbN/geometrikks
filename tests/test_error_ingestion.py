@@ -1,0 +1,573 @@
+"""ErrorLogIngestionService: tailing, multi-line entries, sealing, GeoIP and batching."""
+from __future__ import annotations
+
+import asyncio
+import os
+import shutil
+import time
+from collections.abc import AsyncIterator
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
+from zoneinfo import ZoneInfo
+
+import pytest
+from structlog.testing import capture_logs
+
+from geometrikks.services.ingestion.error_service import (
+    ErrorLineSource,
+    ErrorLogIngestionService,
+    ErrorLogInput,
+    ErrorSourceStats,
+)
+from geometrikks.services.ingestion.lookups import GeoLookups
+from geometrikks.services.logparser.error_lines import ErrorLine
+from geometrikks.services.logparser.error_signature import error_signature
+from geometrikks.services.logsources import FileSource
+from geometrikks.services.logsources.base import SourceStatus
+
+pytestmark = pytest.mark.anyio
+
+CITY_DB = Path("tests/GeoLite2-City-Test.mmdb")
+UTC_ZONE = ZoneInfo("UTC")
+HEAD = "2026/12/04 10:00:00 [error] 12#12: *5 "
+LUA_HEAD = HEAD + "lua entry thread aborted: runtime error: /etc/nginx/lua/check.lua:3: boom"
+TRACEBACK = "stack traceback:"
+LUA_TAIL = "\t[C]: in function 'error', client: 192.0.2.9, server: _, request: \"GET / HTTP/1.1\""
+
+
+def head_line(client: str = "198.51.100.7", message: str = "upstream timed out") -> str:
+    return f'{HEAD}{message}, client: {client}, server: _, request: "GET / HTTP/1.1"'
+
+
+def no_session():
+    raise AssertionError("flush_lines is faked in unit tests")
+
+
+def make_service(
+    inputs: list[ErrorLogInput], **overrides: Any
+) -> tuple[ErrorLogIngestionService, list[list[ErrorLine]]]:
+    options: dict[str, Any] = {"geoip_path": "does-not-exist.mmdb", **overrides}
+    geoip_path = options.pop("geoip_path")
+    service = ErrorLogIngestionService(inputs, cast(Any, no_session), geoip_path, **options)
+    flushed: list[list[ErrorLine]] = []
+
+    async def capture(lines: list[ErrorLine]) -> None:
+        flushed.append(list(lines))
+
+    service.flush_lines = capture  # type: ignore[method-assign]
+    return service, flushed
+
+
+def file_input(path: Path, *, server: str = "edge") -> ErrorLogInput:
+    source = FileSource(path, poll_interval=0.02, start_at_end=False)
+    return ErrorLogInput(source=source, zone=UTC_ZONE, log_format="nginx", server=server)
+
+
+def write_lines(path: Path, *lines: str) -> None:
+    with open(path, "a", encoding="utf-8") as log_file:
+        log_file.writelines(line + "\n" for line in lines)
+
+
+async def wait_until(predicate, timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("condition not met within timeout")
+
+
+def all_lines(flushed: list[list[ErrorLine]]) -> list[ErrorLine]:
+    return [error_line for batch in flushed for error_line in batch]
+
+
+class MemorySource:
+    """An in-memory error log: yields its lines with no await between them, then waits for stop."""
+
+    def __init__(self, lines: list[str], label: str = "memory#0") -> None:
+        self.label = label
+        self.generation = 1
+        self._lines = lines
+        self.exhausted = asyncio.Event()
+        self.available = True
+
+    def status(self) -> SourceStatus:
+        return SourceStatus(self.available, None if self.available else "missing")
+
+    async def wait_ready(self, stop: asyncio.Event) -> bool:
+        return True
+
+    async def lines(self, stop: asyncio.Event) -> AsyncIterator[str]:
+        for line in self._lines:
+            if stop.is_set():
+                return
+            yield line
+        self.exhausted.set()
+        await stop.wait()
+
+
+class RotatingMemorySource(MemorySource):
+    """Bumps its generation inside the iterator, just before yielding the rotated file's first line."""
+
+    def __init__(self, before: list[str], after: list[str]) -> None:
+        super().__init__(before)
+        self._after = after
+
+    async def lines(self, stop: asyncio.Event) -> AsyncIterator[str]:
+        for line in self._lines:
+            yield line
+        self.generation += 1
+        for line in self._after:
+            yield line
+        self.exhausted.set()
+        await stop.wait()
+
+
+def memory_input(source: MemorySource, server: str = "edge") -> ErrorLogInput:
+    return ErrorLogInput(source=source, zone=UTC_ZONE, log_format="nginx", server=server)
+
+
+def test_file_source_satisfies_the_protocol(tmp_path: Path) -> None:
+    source: ErrorLineSource = FileSource(tmp_path / "error.log")
+    assert source.generation == 0
+
+
+async def test_head_and_continuation_join(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    write_lines(path, LUA_HEAD, TRACEBACK, LUA_TAIL)
+    error_input = file_input(path)
+    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
+
+    await service.start()
+    await wait_until(lambda: error_input.lines_read == 3)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.raw_line == f"{LUA_HEAD}\n{TRACEBACK}\n{LUA_TAIL}"
+    assert record.fields.client_ip == "192.0.2.9"
+    assert record.fields.method == "GET"
+    assert record.message == LUA_HEAD.removeprefix(HEAD)
+    assert record.signature == error_signature(record.message)
+    assert record.server == "edge"
+    assert record.sealed
+    assert error_input.skipped == 0
+
+
+async def test_continuation_fields_clipped(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    long_host = "a" * 290 + ".example.com"
+    write_lines(path, LUA_HEAD, f'\t[C]: in ?, client: 192.0.2.9, host: "{long_host}"')
+    error_input = file_input(path)
+    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
+
+    await service.start()
+    await wait_until(lambda: error_input.lines_read == 2)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.fields.host == long_host[:255]
+
+
+async def test_continuation_after_seal_is_skipped(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    write_lines(path, LUA_HEAD)
+    error_input = file_input(path)
+    service, flushed = make_service([error_input], batch_size=1, commit_interval=3600)
+
+    await service.start()
+    await wait_until(lambda: len(flushed) == 1)
+    assert error_input.last_record is None
+    write_lines(path, TRACEBACK)
+    await wait_until(lambda: error_input.lines_read == 2)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.raw_line == LUA_HEAD
+    assert error_input.skipped == 1
+
+
+async def test_continuation_after_rotation_is_skipped(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    write_lines(path, LUA_HEAD)
+    error_input = file_input(path)
+    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
+
+    await service.start()
+    await wait_until(lambda: error_input.lines_read == 1)
+    os.rename(path, tmp_path / "error.log.1")
+    write_lines(path, LUA_TAIL)
+    await wait_until(lambda: error_input.lines_read == 2)
+    assert error_input.last_record is None
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.raw_line == LUA_HEAD
+    assert record.fields.client_ip is None
+    assert error_input.skipped == 1
+    assert error_input.generation == 2
+
+
+async def test_generation_is_read_after_the_line_arrives() -> None:
+    """The rotated file's first line must not join a record when the source bumps
+    its generation inside the iterator, after the tail already asked for the line."""
+    source = RotatingMemorySource([LUA_HEAD], [LUA_TAIL])
+    error_input = memory_input(source)
+    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
+
+    await service.start()
+    await asyncio.wait_for(source.exhausted.wait(), 5.0)
+    await wait_until(lambda: error_input.lines_read == 2)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.raw_line == LUA_HEAD
+    assert error_input.skipped == 1
+
+
+async def test_bad_head_clears_the_open_record(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    write_lines(path, LUA_HEAD, "2026/13/45 10:00:00 [error] 12#12: not a date", LUA_TAIL)
+    error_input = file_input(path)
+    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
+
+    await service.start()
+    await wait_until(lambda: error_input.lines_read == 3)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.raw_line == LUA_HEAD
+    assert error_input.skipped == 2
+
+
+async def test_ignored_ip_dropped_at_seal(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    write_lines(path, LUA_HEAD, LUA_TAIL, head_line(client="198.51.100.7"))
+    error_input = file_input(path)
+    service, flushed = make_service(
+        [error_input], batch_size=10_000, commit_interval=3600, ignore_ips=["192.0.2.0/24"]
+    )
+
+    await service.start()
+    await wait_until(lambda: error_input.lines_read == 3)
+    await service.stop(timeout=5.0)
+
+    assert [record.fields.client_ip for record in all_lines(flushed)] == ["198.51.100.7"]
+    assert service.ignored_lines == 1
+
+
+async def test_private_clients_kept(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    write_lines(path, head_line(client="10.0.0.5"))
+    error_input = file_input(path)
+    service, flushed = make_service(
+        [error_input], geoip_path=CITY_DB, batch_size=10_000, commit_interval=3600
+    )
+
+    await service.start()
+    await wait_until(lambda: error_input.lines_read == 1)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.fields.client_ip == "10.0.0.5"
+    assert record.country_code is None
+    assert record.city is None
+
+
+async def test_geoip_fills_geo_fields(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    write_lines(path, head_line(client="81.2.69.142"))
+    error_input = file_input(path)
+    service, flushed = make_service(
+        [error_input], geoip_path=CITY_DB, batch_size=10_000, commit_interval=3600
+    )
+
+    await service.start()
+    await wait_until(lambda: error_input.lines_read == 1)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.country_code == "GB"
+    assert record.city == "London"
+
+
+async def test_runs_without_geoip(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    write_lines(path, head_line())
+    error_input = file_input(path)
+    service, flushed = make_service(
+        [error_input], geoip_path=tmp_path / "missing.mmdb", batch_size=10_000, commit_interval=3600
+    )
+
+    await service.start()
+    assert service.is_running
+    assert service.start_failure is None
+    assert not service.readers_stale()
+    await wait_until(lambda: error_input.lines_read == 1)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.fields.client_ip == "198.51.100.7"
+    assert record.country_code is None
+
+
+async def test_reload_swaps_lookups_without_restart(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "error.log"
+    path.touch()
+    city_path = tmp_path / "GeoLite2-City.mmdb"
+    error_input = file_input(path)
+    service, flushed = make_service(
+        [error_input], geoip_path=city_path, batch_size=1, commit_interval=3600
+    )
+
+    def stub_city(ip: str) -> Any:
+        if ip != "192.0.2.9":
+            return None
+        return SimpleNamespace(
+            country=SimpleNamespace(iso_code="NO", name="Norway"),
+            city=SimpleNamespace(name="Oslo"),
+        )
+
+    def stub_build(cls, reader, asn_reader) -> GeoLookups:
+        return GeoLookups(reader=reader, asn_reader=asn_reader, city=stub_city, asn=None)
+
+    await service.start()
+    tails_before = list(service._tail_tasks)
+    shutil.copy(CITY_DB, city_path)
+    monkeypatch.setattr(GeoLookups, "build", classmethod(stub_build))
+    assert service.readers_stale()
+
+    await service.reload_readers()
+
+    assert not service.readers_stale()
+    assert not service.reload_failed
+    assert service._tail_tasks == tails_before
+    assert all(not task.done() for task in service._tail_tasks)
+    write_lines(path, head_line(client="192.0.2.9"))
+    await wait_until(lambda: len(flushed) == 1)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert (record.country_code, record.country_name, record.city) == ("NO", "Norway", "Oslo")
+
+
+async def test_reload_unreadable_city_sets_failed(tmp_path: Path, monkeypatch) -> None:
+    from geometrikks.services.ingestion import error_service
+
+    path = tmp_path / "error.log"
+    path.touch()
+    service, _flushed = make_service([file_input(path)], geoip_path=CITY_DB)
+    await service.start()
+    old_lookups = service._lookups
+    assert old_lookups is not None
+
+    monkeypatch.setattr(error_service, "create_reader", lambda *_args, **_kwargs: None)
+    with capture_logs() as logs:
+        await service.reload_readers()
+    assert service.reload_failed
+    assert service._lookups is old_lookups
+    assert any(log["event"] == "error_log_geoip_reload_failed" for log in logs)
+
+    monkeypatch.undo()
+    await service.reload_readers()
+    assert not service.reload_failed
+    assert service._lookups is not old_lookups
+    await service.stop(timeout=5.0)
+
+
+async def test_reload_that_raises_sets_failed_and_reraises(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "error.log"
+    path.touch()
+    service, _flushed = make_service([file_input(path)], geoip_path=CITY_DB)
+    await service.start()
+    old_lookups = service._lookups
+
+    def broken_build(cls, reader, asn_reader) -> GeoLookups:
+        raise RuntimeError("bad database")
+
+    monkeypatch.setattr(GeoLookups, "build", classmethod(broken_build))
+    with capture_logs() as logs, pytest.raises(RuntimeError, match="bad database"):
+        await service.reload_readers()
+    assert service.reload_failed
+    assert service._lookups is old_lookups
+    assert any(log["event"] == "error_log_geoip_reload_failed" for log in logs)
+    await service.stop(timeout=5.0)
+
+
+async def test_error_flood_does_not_starve_access_tail() -> None:
+    source = MemorySource([head_line(message=f"flood {index}") for index in range(5_000)])
+    service, _flushed = make_service([memory_input(source)])
+    turns = 0
+
+    async def access_tail() -> None:
+        nonlocal turns
+        while not source.exhausted.is_set():
+            turns += 1
+            await asyncio.sleep(0)
+
+    await service.start()
+    await asyncio.wait_for(access_tail(), 30.0)
+    await service.stop(timeout=5.0)
+
+    assert turns >= 4_000
+
+
+async def test_error_flood_parks_on_full_queue() -> None:
+    source = MemorySource([head_line(message=f"flood {index}") for index in range(5_000)])
+    error_input = memory_input(source)
+    service, flushed = make_service([error_input], queue_maxsize=100, batch_size=100)
+    release = asyncio.Event()
+
+    async def stalled_flush(lines: list[ErrorLine]) -> None:
+        await release.wait()
+        flushed.append(list(lines))
+
+    service.flush_lines = stalled_flush  # type: ignore[method-assign]
+
+    await service.start()
+    for _turn in range(500):
+        await asyncio.sleep(0)
+
+    assert error_input.lines_read <= 100 + 100 + 1
+    assert not source.exhausted.is_set()
+    release.set()
+    await service.stop(timeout=5.0)
+    assert not service.is_running
+    assert not service.unexpected_stop
+    assert service.dropped_lines == 0
+
+
+async def test_failed_flush_drops_batch() -> None:
+    lines = [head_line(message=f"batch {index}") for index in range(6)]
+    source = MemorySource(lines)
+    error_input = memory_input(source)
+    service, flushed = make_service([error_input], batch_size=3, commit_interval=3600)
+    calls = 0
+
+    async def failing_once(lines: list[ErrorLine]) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("db down")
+        flushed.append(list(lines))
+
+    service.flush_lines = failing_once  # type: ignore[method-assign]
+
+    with capture_logs() as logs:
+        await service.start()
+        await wait_until(lambda: calls == 2)
+        await service.stop(timeout=5.0)
+
+    assert service.failed_batches == 1
+    assert service.dropped_lines == 3
+    [failure] = [log for log in logs if log["event"] == "error_log_flush_failed"]
+    assert failure["dropped"] == 3
+    assert [record.message for record in all_lines(flushed)] == ["batch 3", "batch 4", "batch 5"]
+
+
+async def test_stop_when_not_started_is_noop() -> None:
+    service, flushed = make_service([memory_input(MemorySource([]))])
+    with capture_logs() as logs:
+        await service.stop()
+    assert flushed == []
+    assert logs == []
+    assert not service.is_running
+
+
+async def test_stop_flushes_queued_lines() -> None:
+    source = MemorySource([head_line(message=f"queued {index}") for index in range(50)])
+    service, flushed = make_service(
+        [memory_input(source)], batch_size=10_000, commit_interval=3600
+    )
+
+    await service.start()
+    await asyncio.wait_for(source.exhausted.wait(), 5.0)
+    with capture_logs() as logs:
+        await service.stop(timeout=5.0)
+
+    assert len(all_lines(flushed)) == 50
+    assert not service.unexpected_stop
+    assert any(log["event"] == "error_ingestion_stopped" for log in logs)
+
+
+async def test_consumer_exit_without_stop_is_unexpected() -> None:
+    class EndingSource(MemorySource):
+        async def lines(self, stop: asyncio.Event) -> AsyncIterator[str]:
+            for line in self._lines:
+                yield line
+
+    service, flushed = make_service(
+        [memory_input(EndingSource([head_line()]))], batch_size=10_000, commit_interval=3600
+    )
+    await service.start()
+    await wait_until(lambda: not service.is_running)
+
+    assert service.unexpected_stop
+    assert len(all_lines(flushed)) == 1
+    await service.stop(timeout=5.0)
+
+
+async def test_unavailable_source_is_reported_once() -> None:
+    source = MemorySource([])
+    source.available = False
+    service, _flushed = make_service([memory_input(source)])
+
+    with capture_logs() as logs:
+        await service.start()
+        await asyncio.sleep(0.6)
+        await service.stop(timeout=5.0)
+
+    events = [log for log in logs if log["event"] == "error_log_source_unavailable"]
+    assert len(events) == 1
+    assert events[0]["source"] == "memory#0"
+    assert events[0]["reason"] == "missing"
+    assert service.source_stats() == [
+        ErrorSourceStats(name="memory#0", available=False, reason="missing", lines_read=0)
+    ]
+
+
+async def test_source_stats_count_lines(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    write_lines(path, head_line(), TRACEBACK)
+    error_input = file_input(path)
+    service, _flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
+
+    await service.start()
+    await wait_until(lambda: error_input.lines_read == 2)
+    stats = service.source_stats()
+    await service.stop(timeout=5.0)
+
+    assert stats == [ErrorSourceStats(name=str(path), available=True, reason=None, lines_read=2)]
+
+
+async def test_empty_server_is_kept_empty_on_the_record(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    write_lines(path, head_line())
+    error_input = file_input(path, server="")
+    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
+
+    await service.start()
+    await wait_until(lambda: error_input.lines_read == 1)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.server == ""
+    assert record.source_timezone == "UTC"
+
+
+async def test_geoip_open_error_does_not_fail_start(tmp_path: Path, monkeypatch) -> None:
+    def broken_build(cls, reader, asn_reader) -> GeoLookups:
+        raise RuntimeError("bad database")
+
+    monkeypatch.setattr(GeoLookups, "build", classmethod(broken_build))
+    path = tmp_path / "error.log"
+    path.touch()
+    service, _flushed = make_service([file_input(path)], geoip_path=CITY_DB)
+
+    with capture_logs() as logs:
+        await service.start()
+    assert service.is_running
+    assert service._lookups is None
+    assert service.readers_stale()
+    assert any(log["event"] == "error_log_geoip_open_failed" for log in logs)
+    await service.stop(timeout=5.0)

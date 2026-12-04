@@ -2,11 +2,20 @@
 from __future__ import annotations
 
 from contextlib import AsyncExitStack, asynccontextmanager
-from typing import TYPE_CHECKING
+from dataclasses import fields
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo
 
 from litestar.di import Provide
 
 from geometrikks.config.settings import get_settings
+from geometrikks.services.logparser.error_lines import (
+    ErrorFields,
+    ErrorLine,
+    parse_error_line,
+)
+from geometrikks.services.logparser.error_signature import error_signature, problem_key
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -37,3 +46,37 @@ async def enter_lifespan(app) -> AsyncGenerator[None]:
         for manager in lifecycle.LIFESPAN:
             await stack.enter_async_context(manager(app))
         yield
+
+
+_ERROR_FIELD_NAMES = frozenset(field.name for field in fields(ErrorFields))
+
+
+def make_error_line(**overrides: Any) -> ErrorLine:
+    """A parsed nginx error line from a documentation address, an hour old.
+
+    Any ErrorLine attribute or ErrorFields field (client_ip, host, ...) can be
+    overridden. A new message gets its own signature and a new level or
+    signature its own problem key, unless those are overridden too.
+    """
+    logged_at = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=1)
+    raw = (
+        f"{logged_at:%Y/%m/%d %H:%M:%S} [error] 31#31: *1052 connect() failed "
+        "(111: Connection refused) while connecting to upstream, client: 192.0.2.10, "
+        'server: example.com, request: "GET /api/health HTTP/1.1", '
+        'upstream: "http://127.0.0.1:8051/api/health", host: "example.com"'
+    )
+    error_line = parse_error_line(raw, ZoneInfo("UTC"))
+    assert error_line is not None
+    error_line.server = "localhost"
+    for name, value in overrides.items():
+        if name in _ERROR_FIELD_NAMES:
+            setattr(error_line.fields, name, value)
+        else:
+            setattr(error_line, name, value)
+    if "message" in overrides and "signature" not in overrides:
+        error_line.signature = error_signature(error_line.message)
+    if "problem_key" not in overrides and overrides.keys() & {"message", "signature", "level", "log_format"}:
+        error_line.problem_key = problem_key(
+            error_line.log_format, error_line.level, error_line.signature
+        )
+    return error_line

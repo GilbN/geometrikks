@@ -122,7 +122,7 @@ class IngestionRepos:
         )
 
 
-def _stat_fingerprint(path: Path | str | None) -> tuple[int, int, int] | None:
+def stat_fingerprint(path: Path | str | None) -> tuple[int, int, int] | None:
     """(st_ino, st_mtime_ns, st_size) of path; None when absent or unreadable.
 
     The downloader replaces the mmdb atomically (tmp.replace), so a refreshed
@@ -549,11 +549,11 @@ class LogIngestionService:
         an external geoipupdate), and the recovery case where a reader failed
         to open but a usable file has since appeared.
         """
-        if _stat_fingerprint(self.geoip_path) != self._city_fingerprint:
+        if stat_fingerprint(self.geoip_path) != self._city_fingerprint:
             return True
         if self.asn_db_path is None:
             return False
-        return _stat_fingerprint(self.asn_db_path) != self._asn_fingerprint
+        return stat_fingerprint(self.asn_db_path) != self._asn_fingerprint
 
     def disable_reloads(self) -> None:
         """Called by lifecycle teardown before stop(): a mid-flight
@@ -599,9 +599,9 @@ class LogIngestionService:
                 )
         old = self._lookups
         self._lookups = GeoLookups.build(reader, asn_reader)
-        self._city_fingerprint = _stat_fingerprint(self.geoip_path)
+        self._city_fingerprint = stat_fingerprint(self.geoip_path)
         self._asn_fingerprint = (
-            _stat_fingerprint(self.asn_db_path) if asn_reader is not None else None
+            stat_fingerprint(self.asn_db_path) if asn_reader is not None else None
         )
         return old
 

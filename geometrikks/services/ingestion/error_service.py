@@ -1,0 +1,553 @@
+"""Error log ingestion: tail proxy error logs into error_logs and error_problems.
+
+Runs beside LogIngestionService with its own queue, GeoIP lookups and tasks,
+so a flood of error lines never slows access ingestion and a failure here
+never stops it.
+"""
+from __future__ import annotations
+
+import asyncio
+import time
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+from zoneinfo import ZoneInfo
+
+from geoip2.database import Reader
+from sqlalchemy import DateTime, func, insert, literal, literal_column
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
+from geometrikks.server.logging import get_logger
+from geometrikks.services.logparser.error_lines import (
+    ErrorLine,
+    clip_columns,
+    clip_utf8,
+    is_at_cap,
+    looks_like_head,
+    parse_error_line,
+    parse_trailing_fields,
+)
+from geometrikks.services.logparser.error_signature import RULES_VERSION
+from geometrikks.services.logparser.logparser import make_cached_ignore_check
+from geometrikks.services.logsources.base import SourceStatus
+
+from .lookups import GeoLookups
+from .service import create_reader, stat_fingerprint
+
+logger = get_logger(__name__)
+
+_STATUS_CHECK_INTERVAL = 0.25
+
+# Fields a continuation line may fill on its head's record, when still null.
+_CONTINUATION_FIELDS = (
+    "client_ip", "server_name", "method", "url", "http_version",
+    "upstream", "host", "referrer", "context",
+)
+
+
+class ErrorLineSource(Protocol):
+    """Where an error log's raw lines come from. FileSource satisfies it."""
+
+    label: str
+    # Goes up each time the source opens a new file, before that file's first
+    # line is yielded. Read it after a line arrives, never before asking for one.
+    generation: int
+
+    def status(self) -> SourceStatus: ...
+
+    async def wait_ready(self, stop: asyncio.Event) -> bool: ...
+
+    def lines(self, stop: asyncio.Event) -> AsyncIterator[str]: ...
+
+
+@dataclass(slots=True)
+class ErrorLogInput:
+    """One error log source and how to read its lines."""
+
+    source: ErrorLineSource
+    zone: ZoneInfo
+    log_format: str
+    server: str
+    last_record: ErrorLine | None = None
+    generation: int = 0
+    lines_read: int = 0
+    skipped: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class ErrorSourceStats:
+    name: str
+    available: bool
+    reason: str | None
+    lines_read: int
+
+
+class ErrorLogIngestionService:
+    """Tails error logs, assembles multi-line entries and writes them in batches."""
+
+    def __init__(
+        self,
+        inputs: list[ErrorLogInput],
+        session_maker: Callable[[], AsyncSession],
+        geoip_path: Path | str,
+        locales: list[str] | None = None,
+        asn_db_path: Path | str | None = None,
+        *,
+        ignore_ips: list[str] | None = None,
+        batch_size: int = 100,
+        commit_interval: float = 5.0,
+        queue_maxsize: int = 10_000,
+    ) -> None:
+        """Initialize the service.
+
+        Args:
+            inputs: One ErrorLogInput per error log source.
+            session_maker: Callable producing a fresh AsyncSession per flush.
+            geoip_path: GeoLite2-City database path. A missing or unreadable
+                file means lines are stored without geo fields.
+            locales: GeoIP2 locales to use for lookups.
+            asn_db_path: Optional GeoLite2-ASN database path.
+            ignore_ips: IPs and CIDRs whose lines are dropped when sealed.
+            batch_size: Maximum lines before a flush.
+            commit_interval: Maximum seconds between flushes.
+            queue_maxsize: Maximum lines waiting between the tails and the consumer.
+        """
+        self.inputs: list[ErrorLogInput] = inputs
+        self._session_maker = session_maker
+        self.geoip_path: Path | str = geoip_path
+        self.locales: list[str] | None = locales
+        self.asn_db_path: Path | str | None = asn_db_path
+        self.batch_size: int = batch_size
+        self.commit_interval: float = commit_interval
+        self._queue_maxsize: int = queue_maxsize
+        self._is_ignored: Callable[[str], bool] = make_cached_ignore_check(ignore_ips or [])
+
+        self._lookups: GeoLookups | None = None
+        self._city_fingerprint: tuple[int, int, int] | None = None
+        self._asn_fingerprint: tuple[int, int, int] | None = None
+        self._reloads_enabled: bool = True
+        self.reload_failed: bool = False
+
+        self._stop_event: asyncio.Event | None = None
+        self._queue: asyncio.Queue[ErrorLine] | None = None
+        self._tail_tasks: list[asyncio.Task[None]] = []
+        self._consumer_task: asyncio.Task[None] | None = None
+        self._pending: list[ErrorLine] = []
+        self._reported_unavailable: dict[int, str | None] = {}
+
+        self.is_running: bool = False
+        self.unexpected_stop: bool = False
+        self.start_failure: str | None = None
+        self.failed_batches: int = 0
+        self.dropped_lines: int = 0
+        self.ignored_lines: int = 0
+        self.written_lines: int = 0
+
+    async def start(self) -> None:
+        """Start one tail task per source and the consumer. GeoIP is optional."""
+        if self.is_running:
+            logger.warning("error_ingestion_already_running")
+            return
+        self.unexpected_stop = False
+        self.start_failure = None
+        self.reload_failed = False
+        self._reloads_enabled = True
+        try:
+            lookups = self._open_lookups()
+        except Exception:
+            # Lines are stored without geo fields; the refresh job retries the open.
+            logger.exception("error_log_geoip_open_failed", path=str(self.geoip_path))
+            lookups = None
+        self._install_lookups(lookups)
+
+        # Set before any await so a second start() right after this one returns early.
+        self.is_running = True
+        self._stop_event = asyncio.Event()
+        self._queue = asyncio.Queue(maxsize=self._queue_maxsize)
+        self._reported_unavailable = {}
+        self._tail_tasks = [
+            asyncio.create_task(
+                self._run_input(error_input), name=f"error-log-tail:{error_input.source.label}"
+            )
+            for error_input in self.inputs
+        ]
+        self._consumer_task = asyncio.create_task(self._run_consumer(), name="error-log-ingestion")
+
+    def _open_lookups(self) -> GeoLookups | None:
+        """Open the City reader and the optional ASN reader, or None without a City file."""
+        if stat_fingerprint(self.geoip_path) is None:
+            return None
+        reader = create_reader(self.geoip_path, self.locales)
+        if reader is None:
+            return None
+        asn_reader: Reader | None = None
+        try:
+            if self.asn_db_path and stat_fingerprint(self.asn_db_path) is not None:
+                asn_reader = create_reader(self.asn_db_path)
+            return GeoLookups.build(reader, asn_reader)
+        except BaseException:
+            reader.close()
+            if asn_reader is not None:
+                asn_reader.close()
+            raise
+
+    def _install_lookups(self, lookups: GeoLookups | None) -> GeoLookups | None:
+        """Make the lookups current and record what they have open. Returns the old ones."""
+        old = self._lookups
+        self._lookups = lookups
+        self._city_fingerprint = stat_fingerprint(self.geoip_path) if lookups is not None else None
+        self._asn_fingerprint = (
+            stat_fingerprint(self.asn_db_path)
+            if lookups is not None and lookups.asn_reader is not None and self.asn_db_path
+            else None
+        )
+        return old
+
+    async def _run_input(self, error_input: ErrorLogInput) -> None:
+        """Read one source, putting each head line's record on the queue."""
+        assert self._queue is not None and self._stop_event is not None
+        stop = self._stop_event
+        source = error_input.source
+        try:
+            if not await source.wait_ready(stop):
+                return
+            async for line in source.lines(stop):
+                error_input.lines_read += 1
+                if source.generation != error_input.generation:
+                    error_input.last_record = None
+                    error_input.generation = source.generation
+                record = self._read_line(error_input, line)
+                if record is not None:
+                    await self._queue.put(record)
+                # Lets access ingestion's tasks run between error lines during a flood.
+                await asyncio.sleep(0)
+                if stop.is_set():
+                    break
+        except Exception:
+            logger.exception("error_log_source_unavailable", source=source.label, reason="failed")
+            raise
+
+    def _read_line(self, error_input: ErrorLogInput, line: str) -> ErrorLine | None:
+        """A new record for a head line; None for a continuation or a skipped line."""
+        if looks_like_head(line):
+            record = parse_error_line(line, error_input.zone, log_format=error_input.log_format)
+            if record is None:
+                error_input.last_record = None
+                error_input.skipped += 1
+                return None
+            record.server = error_input.server
+            error_input.last_record = record
+            return record
+        record = error_input.last_record
+        text = line.replace("\x00", "").rstrip("\r\n")
+        if record is None or record.sealed or not text:
+            error_input.skipped += 1
+            return None
+        record.raw_line = clip_utf8(f"{record.raw_line}\n{text}")
+        _message, fields = parse_trailing_fields(text, at_cap=is_at_cap(line))
+        for name in _CONTINUATION_FIELDS:
+            if getattr(record.fields, name) is None:
+                setattr(record.fields, name, getattr(fields, name))
+        clip_columns(record)
+        return None
+
+    async def _run_consumer(self) -> None:
+        """Batch records from the queue and flush them."""
+        assert self._queue is not None and self._stop_event is not None
+        queue = self._queue
+        last_flush = last_status_check = time.monotonic()
+        try:
+            while True:
+                if queue.empty() and all(task.done() for task in self._tail_tasks):
+                    break
+                if time.monotonic() - last_status_check >= _STATUS_CHECK_INTERVAL:
+                    self._report_unavailable_sources()
+                    last_status_check = time.monotonic()
+                timeout = max(0.05, self.commit_interval - (time.monotonic() - last_flush))
+                try:
+                    record = await asyncio.wait_for(queue.get(), timeout=min(timeout, 0.25))
+                except TimeoutError:
+                    record = None
+                if record is not None:
+                    self._pending.append(record)
+                now = time.monotonic()
+                if len(self._pending) >= self.batch_size or (
+                    self._pending and now - last_flush >= self.commit_interval
+                ):
+                    await self._flush_pending()
+                    last_flush = now
+        finally:
+            if self._pending:
+                await self._flush_pending()
+            if not self._stop_event.is_set():
+                self.unexpected_stop = True
+                logger.error("error_ingestion_stopped", unexpected=True)
+            self.is_running = False
+
+    def _report_unavailable_sources(self) -> None:
+        for index, error_input in enumerate(self.inputs):
+            status = error_input.source.status()
+            reason = None if status.available else status.reason or "unavailable"
+            if reason == self._reported_unavailable.get(index):
+                continue
+            self._reported_unavailable[index] = reason
+            if reason is not None:
+                logger.warning(
+                    "error_log_source_unavailable", source=error_input.source.label, reason=reason
+                )
+
+    async def _flush_pending(self) -> None:
+        """Seal the pending batch and write it; a failed write drops the batch."""
+        batch, self._pending = self._pending, []
+        lines = self._seal(batch)
+        if not lines:
+            return
+        try:
+            await self.flush_lines(lines)
+        except Exception as e:
+            self.failed_batches += 1
+            self.dropped_lines += len(lines)
+            logger.error("error_log_flush_failed", dropped=len(lines), error=str(e) or type(e).__name__)
+
+    def _seal(self, batch: list[ErrorLine]) -> list[ErrorLine]:
+        """Seal the records, drop ignored clients and add geo fields.
+
+        Synchronous on purpose: a reader reload swaps and closes readers between
+        awaits, so no lookup may span one.
+        """
+        for record in batch:
+            record.sealed = True
+        for error_input in self.inputs:
+            if error_input.last_record is not None and error_input.last_record.sealed:
+                error_input.last_record = None
+        lookups = self._lookups
+        kept: list[ErrorLine] = []
+        for record in batch:
+            client_ip = record.fields.client_ip
+            if client_ip is not None and self._is_ignored(client_ip):
+                self.ignored_lines += 1
+                continue
+            if client_ip is not None and lookups is not None:
+                self._add_geo(record, client_ip, lookups)
+            kept.append(record)
+        return kept
+
+    @staticmethod
+    def _add_geo(record: ErrorLine, client_ip: str, lookups: GeoLookups) -> None:
+        if (city := lookups.city(client_ip)) is not None:
+            record.country_code = city.country.iso_code
+            record.country_name = _clip(city.country.name, 100)
+            record.city = _clip(city.city.name, 100)
+        if lookups.asn is not None and (asn := lookups.asn(client_ip)) is not None:
+            record.autonomous_system_number = asn.autonomous_system_number
+            record.autonomous_system_organization = _clip(asn.autonomous_system_organization, 255)
+
+    async def flush_lines(self, lines: list[ErrorLine]) -> None:
+        """Upsert the lines' problems and insert the lines in one transaction.
+
+        Raises on failure; nothing is written then.
+        """
+        if not lines:
+            return
+        earliest: dict[str, ErrorLine] = {}
+        for error_line in lines:
+            current = earliest.get(error_line.problem_key)
+            if current is None or error_line.timestamp < current.timestamp:
+                earliest[error_line.problem_key] = error_line
+
+        async with self._session_maker() as session:
+            inserted_keys = await self._upsert_problems(session, earliest)
+            await session.execute(insert(ErrorLog), [_error_log_row(error_line) for error_line in lines])
+            await session.commit()
+
+        self.written_lines += len(lines)
+        for key in inserted_keys:
+            problem = earliest[key]
+            logger.info("error_problem_new", key=key, level=problem.level, signature=problem.signature)
+
+    @staticmethod
+    async def _upsert_problems(session: AsyncSession, earliest: dict[str, ErrorLine]) -> list[str]:
+        """Insert new problems and move first_seen back; returns the inserted keys."""
+        # Sorted keys make two writers lock the same rows in the same order.
+        rows = [
+            {
+                "key": key,
+                "log_format": earliest[key].log_format,
+                "level": earliest[key].level,
+                "signature": earliest[key].signature,
+                "rules_version": RULES_VERSION,
+                "first_seen": func.least(
+                    literal(earliest[key].timestamp, DateTime(timezone=True)), func.now()
+                ),
+            }
+            for key in sorted(earliest)
+        ]
+        statement = pg_insert(ErrorProblem).values(rows)
+        statement = statement.on_conflict_do_update(
+            index_elements=[ErrorProblem.key],
+            set_={"first_seen": func.least(ErrorProblem.first_seen, statement.excluded.first_seen)},
+            where=statement.excluded.first_seen < ErrorProblem.first_seen,
+        ).returning(ErrorProblem.key, literal_column("xmax = 0").label("inserted"))
+        result = await session.execute(statement)
+        return [key for key, inserted in result.all() if inserted]
+
+    async def stop(self, timeout: float = 10.0) -> None:
+        """Stop the tails, let the consumer drain the queue and flush, then close the readers.
+
+        Args:
+            timeout: Seconds to wait for each stage before cancelling it.
+        """
+        if self._stop_event is None or self._consumer_task is None:
+            return
+        self._stop_event.set()
+
+        if self._tail_tasks:
+            _done, pending = await asyncio.wait(self._tail_tasks, timeout=timeout)
+            for task in pending:
+                logger.warning("error_log_tail_cancelled", task=task.get_name())
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+
+        consumer_task = self._consumer_task
+        _done, pending = await asyncio.wait({consumer_task}, timeout=timeout)
+        if pending:
+            logger.warning("error_ingestion_consumer_cancelled")
+            consumer_task.cancel()
+        consumer_failure: BaseException | None = None
+        try:
+            await consumer_task
+        except asyncio.CancelledError:
+            pass
+        except BaseException as e:
+            consumer_failure = e
+            logger.error("error_ingestion_consumer_failed", error=str(e), error_type=type(e).__name__)
+        finally:
+            self.is_running = False
+            self._consumer_task = None
+            self._tail_tasks = []
+
+        old = self._install_lookups(None)
+        if old is not None:
+            _close_lookups(old)
+        logger.info(
+            "error_ingestion_stopped",
+            written_lines=self.written_lines,
+            dropped_lines=self.dropped_lines,
+        )
+        if consumer_failure is not None:
+            raise consumer_failure
+
+    def readers_stale(self) -> bool:
+        """True when a database file on disk differs from what the readers opened."""
+        if stat_fingerprint(self.geoip_path) != self._city_fingerprint:
+            return True
+        if self.asn_db_path is None:
+            return False
+        return stat_fingerprint(self.asn_db_path) != self._asn_fingerprint
+
+    def disable_reloads(self) -> None:
+        """Called by teardown before stop(), so a running refresh job swaps nothing in."""
+        self._reloads_enabled = False
+
+    async def reload_readers(self) -> None:
+        """Open fresh readers and swap them in. The tails keep running."""
+        if not self._reloads_enabled or not self.is_running:
+            return
+        try:
+            reader = create_reader(self.geoip_path, self.locales)
+            if reader is None:
+                self.reload_failed = True
+                logger.error("error_log_geoip_reload_failed", path=str(self.geoip_path))
+                return
+            asn_reader: Reader | None = None
+            try:
+                if self.asn_db_path and stat_fingerprint(self.asn_db_path) is not None:
+                    asn_reader = create_reader(self.asn_db_path)
+                lookups = GeoLookups.build(reader, asn_reader)
+            except BaseException:
+                reader.close()
+                if asn_reader is not None:
+                    asn_reader.close()
+                raise
+        except Exception as e:
+            self.reload_failed = True
+            logger.error(
+                "error_log_geoip_reload_failed", path=str(self.geoip_path), error=str(e) or type(e).__name__
+            )
+            raise
+        # No await between the swap and the close: the seal step is synchronous,
+        # so no lookup can be running on the old readers here.
+        old = self._install_lookups(lookups)
+        if old is not None:
+            _close_lookups(old)
+        self.reload_failed = False
+        logger.info("error_log_geoip_readers_reloaded", path=str(self.geoip_path))
+
+    def source_stats(self) -> list[ErrorSourceStats]:
+        """Availability and lines read for each source, in input order."""
+        stats: list[ErrorSourceStats] = []
+        for index, error_input in enumerate(self.inputs):
+            status = error_input.source.status()
+            available, reason = status.available, status.reason
+            tail = self._tail_tasks[index] if index < len(self._tail_tasks) else None
+            if tail is not None and tail.done() and not tail.cancelled() and tail.exception() is not None:
+                available, reason = False, "failed"
+            stats.append(
+                ErrorSourceStats(
+                    name=error_input.source.label,
+                    available=available,
+                    reason=reason,
+                    lines_read=error_input.lines_read,
+                )
+            )
+        return stats
+
+
+def _clip(value: str | None, width: int) -> str | None:
+    return value[:width] if value is not None else None
+
+
+def _close_lookups(lookups: GeoLookups) -> None:
+    for reader in (lookups.reader, lookups.asn_reader):
+        if reader is None:
+            continue
+        try:
+            reader.close()
+        except Exception:
+            logger.exception("error_log_reader_close_failed")
+
+
+def _error_log_row(error_line: ErrorLine) -> dict[str, Any]:
+    fields = error_line.fields
+    return {
+        "timestamp": error_line.timestamp,
+        "level": error_line.level,
+        "message": error_line.message,
+        "problem_key": error_line.problem_key,
+        "rules_version": RULES_VERSION,
+        "client_ip": fields.client_ip,
+        "country_code": error_line.country_code,
+        "country_name": error_line.country_name,
+        "city": error_line.city,
+        "autonomous_system_number": error_line.autonomous_system_number,
+        "autonomous_system_organization": error_line.autonomous_system_organization,
+        "method": fields.method,
+        "url": fields.url,
+        "http_version": fields.http_version,
+        "host": fields.host,
+        "server_name": fields.server_name,
+        "upstream": fields.upstream,
+        "referrer": fields.referrer,
+        "context": fields.context,
+        "connection": error_line.connection,
+        "pid": error_line.pid,
+        "tid": error_line.tid,
+        # An empty server would never match an access row.
+        "server": error_line.server or None,
+        "log_format": error_line.log_format,
+        "source_timezone": error_line.source_timezone,
+        "raw_line": error_line.raw_line,
+    }
