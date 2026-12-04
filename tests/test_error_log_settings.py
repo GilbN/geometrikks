@@ -1,0 +1,167 @@
+"""LOGPARSER_ERROR_LOG_* settings: parsing, defaults and validation."""
+
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from geometrikks.config.settings import (
+    LogParserSettings,
+    Settings,
+    default_error_log_timezone,
+)
+
+
+@pytest.fixture(autouse=True)
+def _no_tz(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TZ", raising=False)
+
+
+def test_error_log_paths_single_and_json_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    assert LogParserSettings().error_log_paths == [Path("/logs/error.log")]
+
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", '["/a.log","/b.log"]')
+    assert LogParserSettings().error_log_paths == [Path("/a.log"), Path("/b.log")]
+
+
+def test_error_logs_off_by_default() -> None:
+    settings = LogParserSettings()
+    assert settings.error_log_paths == []
+    assert settings.error_logs_enabled is False
+
+
+def test_blank_error_log_paths_disable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "")
+    settings = LogParserSettings()
+    assert settings.error_log_paths == []
+    assert settings.error_logs_enabled is False
+
+
+def test_error_logs_enabled_with_a_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    assert LogParserSettings().error_logs_enabled is True
+
+
+@pytest.mark.parametrize("paths", ['["/a.log",""]', '["/a.log","  "]'])
+def test_blank_entry_in_paths_list_fails(monkeypatch: pytest.MonkeyPatch, paths: str) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", paths)
+    with pytest.raises(ValidationError, match="LOGPARSER_ERROR_LOG_PATHS"):
+        LogParserSettings()
+
+
+def test_formats_default_nginx(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", '["/a.log","/b.log"]')
+    assert LogParserSettings().resolved_error_log_formats() == ["nginx", "nginx"]
+
+
+def test_blank_formats_and_zones_fall_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_FORMATS", "")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_TIMEZONES", "")
+    settings = LogParserSettings()
+    assert settings.error_log_formats == []
+    assert settings.error_log_timezones == []
+    assert settings.resolved_error_log_formats() == ["nginx"]
+    assert settings.resolved_error_log_timezones() == ["UTC"]
+
+    monkeypatch.setenv("TZ", "Europe/Oslo")
+    assert LogParserSettings().resolved_error_log_timezones() == ["Europe/Oslo"]
+
+
+def test_single_values_fan_out_and_lists_map_by_position(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", '["/a.log","/b.log"]')
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_FORMATS", "nginx")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_TIMEZONES", '["Europe/Oslo","America/New_York"]')
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_SERVER_NAMES", "edge")
+    settings = LogParserSettings()
+    assert settings.resolved_error_log_formats() == ["nginx", "nginx"]
+    assert settings.resolved_error_log_timezones() == ["Europe/Oslo", "America/New_York"]
+    assert settings.resolved_error_log_server_names() == ["edge", "edge"]
+
+
+def test_unknown_format_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_FORMATS", "traefik")
+    with pytest.raises(ValidationError, match="traefik"):
+        LogParserSettings()
+
+
+def test_length_mismatch_fails_only_with_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    zones = '["UTC","Europe/Oslo","Asia/Tokyo"]'
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_TIMEZONES", zones)
+    assert LogParserSettings().error_log_timezones == ["UTC", "Europe/Oslo", "Asia/Tokyo"]
+
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", '["/a.log","/b.log"]')
+    with pytest.raises(ValidationError, match="LOGPARSER_ERROR_LOG_TIMEZONES"):
+        LogParserSettings()
+
+
+@pytest.mark.parametrize(
+    ("env_name", "value"),
+    [
+        ("LOGPARSER_ERROR_LOG_FORMATS", '["nginx","nginx","nginx"]'),
+        ("LOGPARSER_ERROR_LOG_SERVER_NAMES", '["a","b","c"]'),
+    ],
+)
+def test_other_length_mismatches_fail(monkeypatch: pytest.MonkeyPatch, env_name: str, value: str) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", '["/a.log","/b.log"]')
+    monkeypatch.setenv(env_name, value)
+    with pytest.raises(ValidationError, match=env_name):
+        LogParserSettings()
+
+
+@pytest.mark.parametrize(
+    ("tz_env", "expected_zone", "warns"),
+    [
+        (":Europe/Oslo", "Europe/Oslo", False),
+        ("Europe/Oslo", "Europe/Oslo", False),
+        ("CET-1CEST", "UTC", True),
+        ("/etc/localtime", "UTC", True),
+        (None, "UTC", False),
+    ],
+)
+def test_timezone_default_from_tz(
+    monkeypatch: pytest.MonkeyPatch, tz_env: str | None, expected_zone: str, warns: bool
+) -> None:
+    zone, warning = default_error_log_timezone(tz_env)
+    assert zone == expected_zone
+    assert (warning is not None) is warns
+
+    if tz_env is not None:
+        monkeypatch.setenv("TZ", tz_env)
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    assert LogParserSettings().resolved_error_log_timezones() == [expected_zone]
+
+
+def test_unknown_timezone_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_TIMEZONES", "Mars/Base")
+    with pytest.raises(ValidationError, match="Mars/Base"):
+        LogParserSettings()
+
+
+def test_server_names_fallback_after_legacy_merge(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_HOST_NAME", "edge")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    assert LogParserSettings().resolved_error_log_server_names() == ["edge"]
+
+
+def test_blank_entry_in_server_names_list_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_SERVER_NAME", "web")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", '["/a.log","/b.log"]')
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_SERVER_NAMES", '["edge"," "]')
+    with pytest.raises(ValidationError, match="LOGPARSER_ERROR_LOG_SERVER_NAMES"):
+        LogParserSettings()
+
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_SERVER_NAMES", " ")
+    assert LogParserSettings().resolved_error_log_server_names() == ["web", "web"]
+
+
+def test_agent_with_only_error_logs_is_valid(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_MODE", "agent")
+    monkeypatch.setenv("LOGPARSER_ENABLED", "false")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    settings = Settings()
+    assert settings.is_agent is True
+    assert settings.logparser.error_logs_enabled is True

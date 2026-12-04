@@ -459,15 +459,16 @@ async def database_lifespan(app: Litestar) -> AsyncGenerator[None]:
             )
         else:
             app.state.db_available = True
-            session_maker = get_app_db_config(app).create_session_maker()
-            try:
-                await upsert_auto_server_locations(
-                    session_maker,
-                    settings.ingest_server_names(),
-                    runtime.get_self_location(app),
-                )
-            except Exception:
-                logger.warning("server_locations_startup_write_failed", exc_info=True)
+            if settings.logparser.enabled:
+                session_maker = get_app_db_config(app).create_session_maker()
+                try:
+                    await upsert_auto_server_locations(
+                        session_maker,
+                        settings.ingest_server_names(),
+                        runtime.get_self_location(app),
+                    )
+                except Exception:
+                    logger.warning("server_locations_startup_write_failed", exc_info=True)
         yield
         return
 

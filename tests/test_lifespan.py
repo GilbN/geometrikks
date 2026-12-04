@@ -571,6 +571,31 @@ async def test_agent_schema_ready_triggers_server_location_upsert(monkeypatch):
     assert server_names == Settings().ingest_server_names()
 
 
+async def test_error_only_agent_skips_server_location_upsert(monkeypatch):
+    """An agent that reads only error logs adds no map beacon: its server has
+    no traffic to show."""
+    from geometrikks.config.settings import Settings
+    from geometrikks.server import lifecycle as lc
+
+    monkeypatch.setenv("APP_MODE", "agent")
+    monkeypatch.setenv("LOGPARSER_ENABLED", "false")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    _patch_startup_collaborators(
+        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
+    )
+    monkeypatch.setattr(lc, "wait_for_schema", AsyncMock(return_value="ready"))
+    upsert = AsyncMock()
+    monkeypatch.setattr(lc, "upsert_auto_server_locations", upsert)
+
+    app = SimpleNamespace(state=SimpleNamespace())
+    app.state.settings = Settings()
+    async with enter_lifespan(app):
+        pass
+
+    assert app.state.db_available is True
+    upsert.assert_not_awaited()
+
+
 async def test_agent_schema_timeout_skips_server_location_upsert(monkeypatch):
     """A timed-out schema wait leaves server_locations untouched: the agent is
     already going degraded, there is nothing trustworthy to record."""
