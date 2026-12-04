@@ -2057,7 +2057,13 @@ export type ErrorLogRecord = {
    * The probable access log request behind the line. Null when none matches.
    */
   accessMatch?: AccessMatchRow | null;
+  /**
+   * The line, as the list returns it.
+   */
   line: ErrorLogLine;
+  /**
+   * The problem the line belongs to, with its line count.
+   */
   problem: ErrorLogRecordProblem;
 };
 
@@ -2120,7 +2126,7 @@ export type ErrorLogTimeline = {
    */
   buckets: Array<ErrorTimelineBucket>;
   /**
-   * The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is now.
+   * The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is the time of the count, and lines stamped later still count, as on the list.
    */
   endDate: string;
   /**
@@ -2143,12 +2149,33 @@ export type ErrorLogTimeline = {
  * The error lines logged in one hour or day, by nginx level.
  */
 export type ErrorTimelineBucket = {
+  /**
+   * Lines at level `alert`, such as the CrowdSec bouncer's block notices.
+   */
   alert: number;
+  /**
+   * Lines at level `crit`, such as TLS handshake failures.
+   */
   crit: number;
+  /**
+   * Lines at level `debug`.
+   */
   debug: number;
+  /**
+   * Lines at level `emerg`, the most severe.
+   */
   emerg: number;
+  /**
+   * Lines at level `error`, such as failed upstream connections.
+   */
   error: number;
+  /**
+   * Lines at level `info`, such as clients closing the connection.
+   */
   info: number;
+  /**
+   * Lines at level `notice`.
+   */
   notice: number;
   /**
    * The bucket start, as ISO 8601 in UTC.
@@ -2158,6 +2185,9 @@ export type ErrorTimelineBucket = {
    * Lines in the bucket, whatever their level.
    */
   total: number;
+  /**
+   * Lines at level `warn`, such as buffered request bodies.
+   */
   warn: number;
 };
 
@@ -7941,7 +7971,7 @@ export type ApiV1ErrorLogsListErrorLogsData = {
      */
     upstreamIn?: Array<string> | null;
     /**
-     * Keep only lines whose message, URL or upstream holds this text, ignoring case.
+     * Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.
      */
     searchString?: string | null;
     /**
@@ -7953,7 +7983,7 @@ export type ApiV1ErrorLogsListErrorLogsData = {
      */
     pageSize?: number;
     /**
-     * The field to sort by, one of `timestamp`, `level`, `host`, `client_ip`, `upstream`, `server`. Defaults to `timestamp`, and any other value gets a 400. A sort by `host`, `client_ip`, `upstream` or `server` puts lines without one last.
+     * The field to sort by, one of `timestamp`, `level`, `host`, `client_ip`, `upstream`, `server`. Defaults to `timestamp`, and any other value gets a 400. `level` sorts by severity, so `desc` puts `emerg` first. A sort by `host`, `client_ip`, `upstream` or `server` puts lines without one last.
      */
     orderBy?: string;
     /**
@@ -8130,7 +8160,7 @@ export type ApiV1ErrorLogsTimelineGetErrorLogTimelineData = {
      */
     upstreamIn?: Array<string> | null;
     /**
-     * Keep only lines whose message, URL or upstream holds this text, ignoring case.
+     * Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.
      */
     searchString?: string | null;
     /**

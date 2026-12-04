@@ -129,7 +129,7 @@ async def test_null_client_passes_exclusions_and_mutes(client, seed) -> None:
     assert await clients({"clientIpIn": "203.0.113.0/24", "excludeMutedIps": "true"}) == ["203.0.113.7"]
 
 
-async def test_list_page_size_cap_1000(client, seed) -> None:
+async def test_list_page_size_cap_1000(client) -> None:
     assert (await client.get("/api/v1/error-logs/", params={"pageSize": 1000})).status_code == 200
     assert (await client.get("/api/v1/error-logs/", params={"pageSize": 1001})).status_code == 400
 
@@ -146,6 +146,40 @@ async def test_list_sort_fields(client, seed) -> None:
     assert by_upstream["items"][-1]["upstream"] is None
     response = await client.get("/api/v1/error-logs/", params={"orderBy": "lastSeen"})
     assert response.status_code == 400
+
+    await seed(*(make_error_line(timestamp=ago(minutes=10), level=level) for level in ("warn", "debug", "crit")))
+    by_level_desc = await get_json(client, "/", {"orderBy": "level", "sortOrder": "desc"})
+    assert [item["level"] for item in by_level_desc["items"]] == ["crit", "error", "error", "warn", "debug"]
+    by_level_asc = await get_json(client, "/", {"orderBy": "level", "sortOrder": "asc"})
+    assert [item["level"] for item in by_level_asc["items"]] == ["debug", "warn", "error", "error", "crit"]
+
+
+@pytest.mark.parametrize("order_by", ["timestamp", "level"])
+@pytest.mark.parametrize("sort_order", ["asc", "desc"])
+async def test_list_pages_tied_rows_once_by_id(client, seed, order_by: str, sort_order: str) -> None:
+    await seed(*(make_error_line(timestamp=ago(minutes=10)) for _ in range(7)))
+
+    paged_ids: list[int] = []
+    for page in (1, 2, 3):
+        listed = await get_json(
+            client, "/", {"orderBy": order_by, "sortOrder": sort_order, "pageSize": 3, "currentPage": page}
+        )
+        paged_ids.extend(item["id"] for item in listed["items"])
+    assert len(paged_ids) == len(set(paged_ids)) == 7
+    assert paged_ids == sorted(paged_ids, reverse=sort_order == "desc")
+
+
+async def test_offset_free_timestamps_are_utc(client, seed) -> None:
+    await seed(make_error_line(timestamp=ago(minutes=50)), make_error_line(timestamp=ago(minutes=10)))
+    start = ago(minutes=30)
+    offset_free = {"fromTimestamp": start.replace(tzinfo=None).isoformat()}
+    with_z = {"fromTimestamp": start.isoformat().replace("+00:00", "Z")}
+
+    for path in ("/", "/timeline"):
+        bare = await get_json(client, path, {**offset_free, "toTimestamp": NOW.isoformat()})
+        zulu = await get_json(client, path, {**with_z, "toTimestamp": NOW.isoformat()})
+        assert bare == zulu, path
+    assert (await get_json(client, "/", offset_free))["total"] == 1
 
 
 async def test_timeline_requires_range(client) -> None:

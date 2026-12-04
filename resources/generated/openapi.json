@@ -3986,10 +3986,20 @@
             ]
           },
           "line": {
-            "$ref": "#/components/schemas/ErrorLogLine"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorLogLine"
+              }
+            ],
+            "description": "The line, as the list returns it."
           },
           "problem": {
-            "$ref": "#/components/schemas/ErrorLogRecordProblem"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorLogRecordProblem"
+              }
+            ],
+            "description": "The problem the line belongs to, with its line count."
           }
         },
         "required": [
@@ -4069,7 +4079,7 @@
             "type": "array"
           },
           "endDate": {
-            "description": "The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is now.",
+            "description": "The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is the time of the count, and lines stamped later still count, as on the list.",
             "type": "string"
           },
           "granularity": {
@@ -4106,24 +4116,31 @@
         "description": "The error lines logged in one hour or day, by nginx level.",
         "properties": {
           "alert": {
+            "description": "Lines at level `alert`, such as the CrowdSec bouncer's block notices.",
             "type": "integer"
           },
           "crit": {
+            "description": "Lines at level `crit`, such as TLS handshake failures.",
             "type": "integer"
           },
           "debug": {
+            "description": "Lines at level `debug`.",
             "type": "integer"
           },
           "emerg": {
+            "description": "Lines at level `emerg`, the most severe.",
             "type": "integer"
           },
           "error": {
+            "description": "Lines at level `error`, such as failed upstream connections.",
             "type": "integer"
           },
           "info": {
+            "description": "Lines at level `info`, such as clients closing the connection.",
             "type": "integer"
           },
           "notice": {
+            "description": "Lines at level `notice`.",
             "type": "integer"
           },
           "timestamp": {
@@ -4135,6 +4152,7 @@
             "type": "integer"
           },
           "warn": {
+            "description": "Lines at level `warn`, such as buffered request bodies.",
             "type": "integer"
           }
         },
@@ -18723,12 +18741,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case.",
+            "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
             "in": "query",
             "name": "searchString",
             "required": false,
             "schema": {
-              "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case.",
+              "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
               "oneOf": [
                 {
                   "type": "string"
@@ -18774,13 +18792,13 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "The field to sort by, one of `timestamp`, `level`, `host`, `client_ip`, `upstream`, `server`. Defaults to `timestamp`, and any other value gets a 400. A sort by `host`, `client_ip`, `upstream` or `server` puts lines without one last.",
+            "description": "The field to sort by, one of `timestamp`, `level`, `host`, `client_ip`, `upstream`, `server`. Defaults to `timestamp`, and any other value gets a 400. `level` sorts by severity, so `desc` puts `emerg` first. A sort by `host`, `client_ip`, `upstream` or `server` puts lines without one last.",
             "in": "query",
             "name": "orderBy",
             "required": false,
             "schema": {
               "default": "timestamp",
-              "description": "The field to sort by, one of `timestamp`, `level`, `host`, `client_ip`, `upstream`, `server`. Defaults to `timestamp`, and any other value gets a 400. A sort by `host`, `client_ip`, `upstream` or `server` puts lines without one last.",
+              "description": "The field to sort by, one of `timestamp`, `level`, `host`, `client_ip`, `upstream`, `server`. Defaults to `timestamp`, and any other value gets a 400. `level` sorts by severity, so `desc` puts `emerg` first. A sort by `host`, `client_ip`, `upstream` or `server` puts lines without one last.",
               "type": "string"
             }
           },
@@ -18898,7 +18916,7 @@
     "/api/v1/error-logs/facets": {
       "get": {
         "deprecated": false,
-        "description": "Returns the levels, hosts, server names and upstreams that have error lines in the range, to fill the filter bar. It needs a start: `fromTimestamp` or `window`, and without `toTimestamp` it runs to now.",
+        "description": "Returns the levels, hosts, server names and upstreams that have error lines in the range, to fill the filter bar. It needs a start: `fromTimestamp` or `window`. Without `toTimestamp` the range ends at the time of the request, and lines stamped later still count.",
         "operationId": "ApiV1ErrorLogsFacetsGetErrorLogFacets",
         "parameters": [
           {
@@ -19078,7 +19096,7 @@
     "/api/v1/error-logs/timeline": {
       "get": {
         "deprecated": false,
-        "description": "Returns how many lines each hour or day of the range holds, split by nginx level, under the same filters as the list, so the buckets add up to its total. It needs a start: `fromTimestamp` or `window`, and without `toTimestamp` it runs to now. Ranges up to 7 days and 1 hour get hours, longer ones get days that start at midnight in `tz`. `markers` lists the problems first seen inside the range that have lines in scope, the 20 with the most lines.",
+        "description": "Returns how many lines each hour or day of the range holds, split by nginx level, under the same filters as the list, so the buckets add up to its total. It needs a start: `fromTimestamp` or `window`. Without `toTimestamp` the range ends at the time of the request, and lines stamped later still count. Ranges up to 7 days and 1 hour get hours, longer ones get days that start at midnight in `tz`. `markers` lists the problems first seen inside the range that have lines in scope, the 20 with the most lines.",
         "operationId": "ApiV1ErrorLogsTimelineGetErrorLogTimeline",
         "parameters": [
           {
@@ -19338,12 +19356,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case.",
+            "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
             "in": "query",
             "name": "searchString",
             "required": false,
             "schema": {
-              "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case.",
+              "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
               "oneOf": [
                 {
                   "type": "string"

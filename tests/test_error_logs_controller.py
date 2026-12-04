@@ -4,9 +4,15 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from litestar import Router
+from litestar.di import Provide
 from litestar.dto._backend import DTOBackend
+from litestar.testing import TestClient
 
+from geometrikks.domain.error_logs.controllers import ErrorLogController
 from geometrikks.server.openapi_docs import API_TAGS
+from geometrikks.server.routes import API_V1_PREFIX
+from tests.test_auth_endpoints import make_app
 
 ERROR_LOG_OPERATIONS = {
     "/api/v1/error-logs",
@@ -67,3 +73,19 @@ def test_record_takes_at_and_an_optional_range(openapi_document: dict[str, Any])
     assert parameters["at"]["required"] is True
     assert {"fromTimestamp", "toTimestamp"} <= set(parameters)
     assert not parameters["fromTimestamp"].get("required", False)
+
+
+def test_error_logs_need_a_session_or_key() -> None:
+    def no_session() -> None:
+        raise AssertionError("auth must reject the request before dependencies resolve")
+
+    def no_engine() -> None:
+        raise AssertionError("auth must reject the request before dependencies resolve")
+
+    stubs = {
+        "db_session": Provide(no_session, sync_to_thread=False),
+        "db_engine": Provide(no_engine, sync_to_thread=False),
+    }
+    app = make_app(extra_handlers=[Router(path=API_V1_PREFIX, route_handlers=[ErrorLogController], dependencies=stubs)])
+    with TestClient(app=app) as client:
+        assert client.get("/api/v1/error-logs").status_code == 401

@@ -59,14 +59,16 @@ class ErrorTimelineBucket(msgspec.Struct, kw_only=True, rename="camel"):
 
     timestamp: Annotated[str, msgspec.Meta(description="The bucket start, as ISO 8601 in UTC.")]
     total: Annotated[int, msgspec.Meta(description="Lines in the bucket, whatever their level.")]
-    emerg: int
-    alert: int
-    crit: int
-    error: int
-    warn: int
-    notice: int
-    info: int
-    debug: int
+    emerg: Annotated[int, msgspec.Meta(description="Lines at level `emerg`, the most severe.")]
+    alert: Annotated[
+        int, msgspec.Meta(description="Lines at level `alert`, such as the CrowdSec bouncer's block notices.")
+    ]
+    crit: Annotated[int, msgspec.Meta(description="Lines at level `crit`, such as TLS handshake failures.")]
+    error: Annotated[int, msgspec.Meta(description="Lines at level `error`, such as failed upstream connections.")]
+    warn: Annotated[int, msgspec.Meta(description="Lines at level `warn`, such as buffered request bodies.")]
+    notice: Annotated[int, msgspec.Meta(description="Lines at level `notice`.")]
+    info: Annotated[int, msgspec.Meta(description="Lines at level `info`, such as clients closing the connection.")]
+    debug: Annotated[int, msgspec.Meta(description="Lines at level `debug`.")]
 
 
 class ErrorTimelineMarker(msgspec.Struct, kw_only=True, rename="camel"):
@@ -88,7 +90,12 @@ class ErrorLogTimeline(msgspec.Struct, kw_only=True, rename="camel"):
     start_date: Annotated[str, msgspec.Meta(description="The range's resolved start, as ISO 8601.")]
     end_date: Annotated[
         str,
-        msgspec.Meta(description="The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is now."),
+        msgspec.Meta(
+            description=(
+                "The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is the time of the "
+                "count, and lines stamped later still count, as on the list."
+            )
+        ),
     ]
     buckets: Annotated[
         list[ErrorTimelineBucket],
@@ -170,8 +177,10 @@ class AccessMatchRow(msgspec.Struct, kw_only=True, rename="camel"):
 class ErrorLogRecord(msgspec.Struct, kw_only=True, rename="camel"):
     """One error line with its problem and its probable access log request."""
 
-    line: ErrorLogLine
-    problem: ErrorLogRecordProblem
+    line: Annotated[ErrorLogLine, msgspec.Meta(description="The line, as the list returns it.")]
+    problem: Annotated[
+        ErrorLogRecordProblem, msgspec.Meta(description="The problem the line belongs to, with its line count.")
+    ]
     access_match: Annotated[
         AccessMatchRow | None,
         msgspec.Meta(description="The probable access log request behind the line. Null when none matches."),

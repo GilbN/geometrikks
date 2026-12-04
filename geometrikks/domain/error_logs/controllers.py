@@ -19,10 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from geometrikks.config.settings import Settings
 from geometrikks.domain.error_logs.filters import (
     ERROR_LOG_SORT_FIELDS,
-    ErrorLogRange,
-    ErrorLogScope,
+    LevelSeverityOrderBy,
     provide_error_log_filters,
-    provide_error_log_range,
 )
 from geometrikks.domain.error_logs.schemas import (
     ERROR_LEVELS,
@@ -56,12 +54,16 @@ from geometrikks.lib.pagination import (
 )
 from geometrikks.lib.parameters import BIGINT_MAX
 from geometrikks.lib.time import ensure_utc
+from geometrikks.lib.time_ranges import LogTimeWindow, provide_log_time_window
 from geometrikks.lib.validation import validate_timezone
 from geometrikks.server.exceptions import ErrorEnvelope
 
 NULLABLE_SORT_FIELDS = frozenset({"host", "client_ip", "upstream", "server"})
 NEW_PROBLEM_WINDOW = timedelta(hours=24)
-RANGE_REQUIRED_NOTE = "It needs a start: `fromTimestamp` or `window`, and without `toTimestamp` it runs to now."
+RANGE_REQUIRED_NOTE = (
+    "It needs a start: `fromTimestamp` or `window`. Without `toTimestamp` the range ends at the time of the "
+    "request, and lines stamped later still count."
+)
 
 
 async def provide_error_log_service(db_session: NamedDependency[AsyncSession]) -> ErrorLogService:
@@ -72,11 +74,17 @@ async def provide_error_problem_service(db_session: NamedDependency[AsyncSession
     return ErrorProblemService(session=db_session, wrap_exceptions=False)
 
 
-def _sort(order_by: OrderBy) -> FilterTypes:
-    """Lines without the sorted field go last either way, as Postgres puts NULLs first on DESC."""
+def _sort(order_by: OrderBy) -> list[FilterTypes]:
+    """The requested order, then ``id`` the same way so tied rows page in one fixed order.
+
+    Lines without the sorted field go last either way, as Postgres puts NULLs first on DESC.
+    """
+    tie_breaker = OrderBy(field_name="id", sort_order=order_by.sort_order)
+    if order_by.field_name == "level":
+        return [cast("FilterTypes", LevelSeverityOrderBy(order_by.sort_order)), tie_breaker]
     if isinstance(order_by.field_name, str) and order_by.field_name in NULLABLE_SORT_FIELDS:
-        return cast("FilterTypes", NullsLastOrderBy(order_by.field_name, order_by.sort_order))
-    return order_by
+        return [cast("FilterTypes", NullsLastOrderBy(order_by.field_name, order_by.sort_order)), tie_breaker]
+    return [order_by, tie_breaker]
 
 
 def _empty_bucket(at: datetime) -> ErrorTimelineBucket:
@@ -95,9 +103,12 @@ class ErrorLogController(Controller):
         ORDER_BY_KEY: order_by_provider(
             fields=ERROR_LOG_SORT_FIELDS,
             default="timestamp",
-            note="A sort by `host`, `client_ip`, `upstream` or `server` puts lines without one last.",
+            note=(
+                "`level` sorts by severity, so `desc` puts `emerg` first. A sort by `host`, `client_ip`, "
+                "`upstream` or `server` puts lines without one last."
+            ),
         ),
-        "error_log_range": Provide(provide_error_log_range, sync_to_thread=False),
+        "error_log_range": Provide(provide_log_time_window, sync_to_thread=False),
         "error_log_scope": Provide(provide_error_log_filters, sync_to_thread=False),
         "muted_networks": Provide(provide_muted_networks),
     }
@@ -115,13 +126,13 @@ class ErrorLogController(Controller):
     async def list_error_logs(
         self,
         error_log_service: NamedDependency[ErrorLogService],
-        error_log_scope: NamedDependency[SkipValidation[ErrorLogScope]],
+        error_log_scope: NamedDependency[SkipValidation[LogTimeWindow]],
         limit_offset_filter: NamedDependency[SkipValidation[LimitOffset]],
         order_by_filter: NamedDependency[SkipValidation[OrderBy]],
     ) -> OffsetPagination[ErrorLogLine]:
         """Error lines under the shared filters, one page."""
         results, total = await error_log_service.get_many_and_count(
-            *error_log_scope.filters, _sort(order_by_filter), limit_offset_filter
+            *error_log_scope.filters, *_sort(order_by_filter), limit_offset_filter
         )
         return OffsetPagination(
             items=[line_from_model(error_log) for error_log in results],
@@ -144,7 +155,7 @@ class ErrorLogController(Controller):
     async def get_error_log_timeline(
         self,
         error_log_service: NamedDependency[ErrorLogService],
-        error_log_scope: NamedDependency[SkipValidation[ErrorLogScope]],
+        error_log_scope: NamedDependency[SkipValidation[LogTimeWindow]],
         settings: NamedDependency[SkipValidation[Settings]],
         tz: Annotated[
             str | None,
@@ -197,7 +208,7 @@ class ErrorLogController(Controller):
     async def get_error_log_facets(
         self,
         error_log_service: NamedDependency[ErrorLogService],
-        error_log_range: NamedDependency[SkipValidation[ErrorLogRange]],
+        error_log_range: NamedDependency[SkipValidation[LogTimeWindow]],
     ) -> ErrorLogFacets:
         """Distinct filter values in the range."""
         if error_log_range.start is None:

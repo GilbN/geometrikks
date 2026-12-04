@@ -2,20 +2,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 from ipaddress import IPv4Network, IPv6Network
-from typing import Annotated, cast
+from typing import Annotated, Literal, cast
 
 from advanced_alchemy.filters import (
     CollectionFilter,
     FilterTypes,
-    OnBeforeAfter,
+    ModelT,
     SearchFilter,
+    StatementFilter,
+    StatementTypeT,
 )
 from litestar.di import NamedDependency
 from litestar.params import QueryParameter, SkipValidation
+from sqlalchemy import Select, case
 
-from geometrikks.domain.exceptions import DomainValidationError
+from geometrikks.domain.error_logs.models import ErrorLog
+from geometrikks.domain.error_logs.schemas import ERROR_LEVELS
 from geometrikks.domain.muted_ips.filters import MutedNetworksFilter
 from geometrikks.lib.ip_filters import (
     IpMatchFilter,
@@ -26,71 +29,30 @@ from geometrikks.lib.parameters import (
     IP_FILTER_NOTE,
     REPEAT_NOTE,
     ServerIn,
-    range_end_examples,
-    range_start_examples,
 )
-from geometrikks.lib.time_ranges import Window, relative_range
+from geometrikks.lib.time_ranges import LogTimeWindow
 
 ERROR_LOG_SORT_FIELDS = ("timestamp", "level", "host", "client_ip", "upstream", "server")
 SEARCH_FIELDS = {"message", "url", "upstream"}
+_SEVERITY = {level: len(ERROR_LEVELS) - rank for rank, level in enumerate(ERROR_LEVELS)}
 
 
-@dataclass(frozen=True)
-class ErrorLogRange:
-    """The resolved inclusive bounds and the filter that holds lines to them."""
+@dataclass
+class LevelSeverityOrderBy(StatementFilter):
+    """ORDER BY the nginx level's severity, so `desc` puts `emerg` first, not the level's spelling."""
 
-    filters: list[FilterTypes]
-    start: datetime | None
-    end: datetime | None
+    sort_order: Literal["asc", "desc"] = "desc"
 
-
-@dataclass(frozen=True)
-class ErrorLogScope:
-    """Every filter a request puts on error lines, with the range they sit in."""
-
-    filters: list[FilterTypes]
-    start: datetime | None
-    end: datetime | None
-
-
-def provide_error_log_range(
-    from_timestamp: Annotated[
-        datetime | None,
-        QueryParameter(
-            name="fromTimestamp",
-            description="Keep only lines logged at or after this time, as ISO 8601 with a timezone.",
-            required=False,
-            examples=range_start_examples(),
-        ),
-    ] = None,
-    to_timestamp: Annotated[
-        datetime | None,
-        QueryParameter(
-            name="toTimestamp",
-            description="Keep only lines logged at or before this time, as ISO 8601 with a timezone.",
-            required=False,
-            examples=range_end_examples(),
-        ),
-    ] = None,
-    window: Window = None,
-) -> ErrorLogRange:
-    """An optional inclusive window on ``timestamp``, from explicit bounds or a rolling window."""
-    if window is not None:
-        if from_timestamp is not None or to_timestamp is not None:
-            raise DomainValidationError("Use window or explicit timestamp bounds, not both.", code="invalid_range")
-        resolved = relative_range(window)
-        from_timestamp, to_timestamp = resolved.start, resolved.end
-    if from_timestamp is None and to_timestamp is None:
-        return ErrorLogRange([], None, None)
-    return ErrorLogRange(
-        [OnBeforeAfter(field_name="timestamp", on_or_after=from_timestamp, on_or_before=to_timestamp)],
-        from_timestamp,
-        to_timestamp,
-    )
+    def append_to_statement(self, statement: StatementTypeT, model: type[ModelT]) -> StatementTypeT:
+        if not isinstance(statement, Select):
+            return statement
+        severity = case(_SEVERITY, value=ErrorLog.level)
+        direction = severity.desc() if self.sort_order == "desc" else severity.asc()
+        return statement.order_by(direction.nulls_last())  # type: ignore[return-value]
 
 
 def provide_error_log_filters(
-    error_log_range: NamedDependency[SkipValidation[ErrorLogRange]],
+    error_log_range: NamedDependency[SkipValidation[LogTimeWindow]],
     muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
     problem_key_in: Annotated[
         list[str] | None,
@@ -157,11 +119,14 @@ def provide_error_log_filters(
         str | None,
         QueryParameter(
             name="searchString",
-            description="Keep only lines whose message, URL or upstream holds this text, ignoring case.",
+            description=(
+                "Keep only lines whose message, URL or upstream holds this text, ignoring case. "
+                "`%` matches any run of characters and `_` any one character."
+            ),
             required=False,
         ),
     ] = None,
-) -> ErrorLogScope:
+) -> LogTimeWindow:
     """The range plus the include, exclude and search filters, with the muted list.
 
     Muted networks join like on Access Logs: dropped when the request names a
@@ -196,4 +161,4 @@ def provide_error_log_filters(
     )
     if muted_networks is not None and not includes_client:
         filters.append(cast("FilterTypes", MutedNetworksFilter(muted_networks, column="client_ip")))
-    return ErrorLogScope(filters, error_log_range.start, error_log_range.end)
+    return LogTimeWindow(filters, error_log_range.start, error_log_range.end)

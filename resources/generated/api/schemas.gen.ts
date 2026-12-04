@@ -3963,10 +3963,20 @@ export const ErrorLogRecordSchema = {
       ],
     },
     line: {
-      $ref: "#/components/schemas/ErrorLogLine",
+      allOf: [
+        {
+          $ref: "#/components/schemas/ErrorLogLine",
+        },
+      ],
+      description: "The line, as the list returns it.",
     },
     problem: {
-      $ref: "#/components/schemas/ErrorLogRecordProblem",
+      allOf: [
+        {
+          $ref: "#/components/schemas/ErrorLogRecordProblem",
+        },
+      ],
+      description: "The problem the line belongs to, with its line count.",
     },
   },
   required: ["line", "problem"],
@@ -4043,7 +4053,7 @@ export const ErrorLogTimelineSchema = {
     },
     endDate: {
       description:
-        "The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is now.",
+        "The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is the time of the count, and lines stamped later still count, as on the list.",
       type: "string",
     },
     granularity: {
@@ -4074,24 +4084,34 @@ export const ErrorTimelineBucketSchema = {
   description: "The error lines logged in one hour or day, by nginx level.",
   properties: {
     alert: {
+      description:
+        "Lines at level `alert`, such as the CrowdSec bouncer's block notices.",
       type: "integer",
     },
     crit: {
+      description: "Lines at level `crit`, such as TLS handshake failures.",
       type: "integer",
     },
     debug: {
+      description: "Lines at level `debug`.",
       type: "integer",
     },
     emerg: {
+      description: "Lines at level `emerg`, the most severe.",
       type: "integer",
     },
     error: {
+      description:
+        "Lines at level `error`, such as failed upstream connections.",
       type: "integer",
     },
     info: {
+      description:
+        "Lines at level `info`, such as clients closing the connection.",
       type: "integer",
     },
     notice: {
+      description: "Lines at level `notice`.",
       type: "integer",
     },
     timestamp: {
@@ -4103,6 +4123,7 @@ export const ErrorTimelineBucketSchema = {
       type: "integer",
     },
     warn: {
+      description: "Lines at level `warn`, such as buffered request bodies.",
       type: "integer",
     },
   },

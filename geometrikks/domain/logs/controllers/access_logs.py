@@ -1,7 +1,6 @@
 """AccessLog API endpoints."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from ipaddress import IPv4Network, IPv6Network
 from typing import Annotated, cast
@@ -13,7 +12,6 @@ from advanced_alchemy.filters import (
     FilterTypes,
     NotInCollectionFilter,
     NullFilter,
-    OnBeforeAfter,
     SearchFilter,
 )
 from advanced_alchemy.service import OffsetPagination
@@ -73,11 +71,9 @@ from geometrikks.lib.parameters import (
     IpAddressNotIn,
     ServerIn,
     ServerNotIn,
-    range_end_examples,
-    range_start_examples,
 )
 from geometrikks.lib.time import ensure_utc
-from geometrikks.lib.time_ranges import Window, relative_range
+from geometrikks.lib.time_ranges import LogTimeWindow, provide_log_time_window
 from geometrikks.lib.validation import validate_timezone
 from geometrikks.server.exceptions import ErrorEnvelope
 
@@ -104,57 +100,6 @@ ACCESS_LOG_SORT_FIELDS = (
     "server",
     "log_format",
 )
-
-
-@dataclass(frozen=True)
-class AccessLogTimeWindow:
-    """The existing inclusive log filters and their resolved bounds."""
-
-    filters: list[FilterTypes]
-    start: datetime | None
-    end: datetime | None
-
-
-def provide_access_log_time_window(
-    from_timestamp: Annotated[
-        datetime | None,
-        QueryParameter(
-            name="fromTimestamp",
-            description="Keep only lines logged at or after this time, as ISO 8601 with a timezone.",
-            required=False,
-            examples=range_start_examples(),
-        ),
-    ] = None,
-    to_timestamp: Annotated[
-        datetime | None,
-        QueryParameter(
-            name="toTimestamp",
-            description="Keep only lines logged at or before this time, as ISO 8601 with a timezone.",
-            required=False,
-            examples=range_end_examples(),
-        ),
-    ] = None,
-    window: Window = None,
-) -> AccessLogTimeWindow:
-    """Optional inclusive [from, to] window on the ``timestamp`` column.
-
-    The built-in ``created_at`` / ``updated_at`` filter config targets those
-    audit columns; access logs carry the event time on ``timestamp`` instead.
-    """
-    if window is not None:
-        if from_timestamp is not None or to_timestamp is not None:
-            raise DomainValidationError("Use window or explicit timestamp bounds, not both.", code="invalid_range")
-        resolved = relative_range(window)
-        from_timestamp, to_timestamp = resolved.start, resolved.end
-    if from_timestamp is None and to_timestamp is None:
-        return AccessLogTimeWindow([], None, None)
-    return AccessLogTimeWindow([
-        OnBeforeAfter(
-            field_name="timestamp",
-            on_or_after=from_timestamp,
-            on_or_before=to_timestamp,
-        )
-    ], from_timestamp, to_timestamp)
 
 
 def provide_access_log_in_filters(
@@ -343,7 +288,7 @@ class AccessLogController(Controller):
             default="timestamp",
             note="A sort by `request_time` or `upstream_response_time` puts lines without a timing last.",
         ),
-        "time_window": Provide(provide_access_log_time_window, sync_to_thread=False),
+        "time_window": Provide(provide_log_time_window, sync_to_thread=False),
         "base_in_filters": Provide(provide_access_log_in_filters, sync_to_thread=False),
         "in_filters": Provide(provide_in_filters),
         "muted_networks": Provide(provide_muted_networks),
@@ -380,7 +325,7 @@ class AccessLogController(Controller):
         request: Request,
         access_log_service: NamedDependency[AccessLogService],
         filters: NamedDependency[SkipValidation[list[FilterTypes]]],
-        time_window: NamedDependency[SkipValidation[AccessLogTimeWindow]],
+        time_window: NamedDependency[SkipValidation[LogTimeWindow]],
         in_filters: NamedDependency[SkipValidation[list[FilterTypes]]],
     ) -> OffsetPagination[AccessLog]:
         """List access logs newest-first, with optional search/filter/sort."""
@@ -411,7 +356,7 @@ class AccessLogController(Controller):
         self,
         access_log_service: NamedDependency[AccessLogService],
         search_filter: NamedDependency[SkipValidation[SearchFilter]],
-        time_window: NamedDependency[SkipValidation[AccessLogTimeWindow]],
+        time_window: NamedDependency[SkipValidation[LogTimeWindow]],
         in_filters: NamedDependency[SkipValidation[list[FilterTypes]]],
         settings: NamedDependency[SkipValidation[Settings]],
         tz: Annotated[

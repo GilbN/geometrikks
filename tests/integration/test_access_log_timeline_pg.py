@@ -181,3 +181,14 @@ async def test_it_needs_a_start(client) -> None:
 async def test_an_unknown_zone_is_a_400(client) -> None:
     response = await client.get("/api/v1/access-logs/timeline", params={"window": "1d", "tz": "Mars/Base"})
     assert response.status_code == 400
+
+
+async def test_list_reads_an_offset_free_from_timestamp_as_utc(client, lines) -> None:
+    offset_free = await client.get(
+        "/api/v1/access-logs", params={"fromTimestamp": START.replace(tzinfo=None).isoformat()}
+    )
+    with_z = await client.get(
+        "/api/v1/access-logs", params={"fromTimestamp": START.isoformat().replace("+00:00", "Z")}
+    )
+    assert offset_free.status_code == 200, offset_free.text
+    assert offset_free.json()["total"] == with_z.json()["total"] > 0
