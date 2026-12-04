@@ -141,6 +141,7 @@ import {
   type OverviewSparklines,
 } from "./sparklines"
 import { canonicalIp } from "./abuseipdb"
+import { holdWhenFailed } from "./options-state"
 import { securityNavStatus } from "./security-tabs"
 import {
   buildDropIndex,
@@ -2638,8 +2639,18 @@ export function useErrorProblems(options: {
   orderBy: "lastSeen" | "lines"
   muted: MutedScope
   enabled?: boolean
+  /** For a picker's options: see `holdWhenFailed`. */
+  holdWhenFailed?: boolean
 }) {
-  const { filters, currentPage, pageSize, orderBy, muted, enabled = true } = options
+  const {
+    filters,
+    currentPage,
+    pageSize,
+    orderBy,
+    muted,
+    enabled = true,
+    holdWhenFailed: hold = false,
+  } = options
   const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
   return useQuery<ErrorProblemsPage>({
     queryKey: queryKeys.errorLogs.problems(
@@ -2669,7 +2680,7 @@ export function useErrorProblems(options: {
     enabled,
     placeholderData: keepIfSameMuted(mutedKeyFields(muted)),
     staleTime: 15 * 1000,
-    refetchInterval,
+    ...(hold ? holdWhenFailed(refetchInterval) : { refetchInterval }),
   })
 }
 
@@ -2735,6 +2746,7 @@ export function useErrorLogFacets({ enabled = true }: { enabled?: boolean } = {}
     },
     enabled,
     staleTime: 60 * 1000,
+    ...holdWhenFailed(false),
   })
 }
 

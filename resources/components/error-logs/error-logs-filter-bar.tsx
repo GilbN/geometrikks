@@ -41,18 +41,19 @@ const OPTIONS_FAILED = "Could not load the options."
 /** The problems a Problem filter can pick, busiest first, with their signatures as labels. */
 function useProblemOptions(enabled: boolean) {
   const { filters, muted } = useErrorLogFilters()
-  const { data, isError, isFetching, errorUpdatedAt, refetch } = useErrorProblems({
+  const { data, isError, isFetching, isPaused, errorUpdatedAt, refetch } = useErrorProblems({
     filters: errorLogFilterFields({ ...filters, problems: [] }),
     currentPage: 1,
     pageSize: 100,
     orderBy: "lines",
     muted,
     enabled,
+    holdWhenFailed: true,
   })
   return useMemo(() => {
     const signatures = new Map(data?.items.map((problem) => [problem.key, problem.signature]))
     const status: PickerStatus = {
-      state: optionsState({ hasData: !!data, isError, isFetching, errorUpdatedAt }),
+      state: optionsState({ hasData: !!data, isError, isFetching, isPaused, errorUpdatedAt }),
       errorText: OPTIONS_FAILED,
     }
     return {
@@ -61,7 +62,7 @@ function useProblemOptions(enabled: boolean) {
       status,
       retry: () => void refetch(),
     }
-  }, [data, isError, isFetching, errorUpdatedAt, refetch])
+  }, [data, isError, isFetching, isPaused, errorUpdatedAt, refetch])
 }
 
 /** `leading` goes first in the desktop bar, such as the page's tabs, and `trailing` at its right end. */
@@ -82,6 +83,7 @@ export function ErrorLogsFilterBar({
       hasData: !!facets,
       isError: facetsQuery.isError,
       isFetching: facetsQuery.isFetching,
+      isPaused: facetsQuery.isPaused,
       errorUpdatedAt: facetsQuery.errorUpdatedAt,
     }),
     errorText: OPTIONS_FAILED,

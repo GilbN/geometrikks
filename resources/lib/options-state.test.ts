@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test"
 
 import {
+  holdWhenFailed,
   nativeListDisabled,
   optionsState,
   pickerStatusText,
@@ -29,6 +30,19 @@ describe("optionsState", () => {
     expect(
       optionsState({ hasData: false, isError: true, isFetching: true, errorUpdatedAt: 5 }),
     ).toBe("retrying")
+  })
+
+  it("retries while an offline try after a failure is paused, and loads while a first one is", () => {
+    expect(
+      optionsState({
+        hasData: false,
+        isError: false,
+        isFetching: false,
+        isPaused: true,
+        errorUpdatedAt: 5,
+      }),
+    ).toBe("retrying")
+    expect(optionsState({ ...settled, hasData: false, isPaused: true })).toBe("loading")
   })
 
   it("fails only once a try has failed and none is running", () => {
@@ -92,5 +106,23 @@ describe("nativeListDisabled", () => {
 
   it("stays disabled when the row is", () => {
     expect(nativeListDisabled({ disabled: true, status: status("ready"), listed: 2 })).toBe(true)
+  })
+})
+
+describe("holdWhenFailed", () => {
+  const query = (status: string) => ({ state: { status } })
+
+  it("stops polls and focus refetches once the options failed, until the user retries", () => {
+    const options = holdWhenFailed(30_000)
+    expect(options.refetchInterval(query("error"))).toBe(false)
+    expect(options.refetchOnWindowFocus(query("error"))).toBe(false)
+  })
+
+  it("keeps the page's polling and focus refetches otherwise", () => {
+    const options = holdWhenFailed(30_000)
+    expect(options.refetchInterval(query("success"))).toBe(30_000)
+    expect(options.refetchInterval(query("pending"))).toBe(30_000)
+    expect(options.refetchOnWindowFocus(query("success"))).toBe(true)
+    expect(holdWhenFailed(false).refetchInterval(query("success"))).toBe(false)
   })
 })
