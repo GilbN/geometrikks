@@ -21,6 +21,7 @@ from geometrikks.domain.drop.snapshot import (
     DropSnapshot,
     FeedState,
 )
+from geometrikks.domain.security import bulk_ban
 from geometrikks.domain.security import controllers as security_controllers
 from geometrikks.domain.security.controllers import CrowdSecController
 from geometrikks.domain.security.repositories import (
@@ -2284,7 +2285,7 @@ async def test_ban_networks_does_not_stop_on_lapi_error_responses(monkeypatch):
 
 async def test_ban_networks_stops_at_the_time_limit(monkeypatch):
     fake_now = [1000.0]
-    monkeypatch.setattr(security_controllers, "_bulk_ban_clock", lambda: fake_now[0])
+    monkeypatch.setattr(bulk_ban, "_bulk_ban_clock", lambda: fake_now[0])
 
     class FiftySecondBanCrowdSec(WritableFakeCrowdSec):
         async def ban(self, value, **kwargs):

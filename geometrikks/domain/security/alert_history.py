@@ -27,12 +27,17 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import re
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from geometrikks.domain.exceptions import DomainConflictError, DomainValidationError
-from geometrikks.domain.security.alert_days import alert_started_at
+from geometrikks.domain.security.alert_days import (
+    alert_started_at,
+    window_lapi_durations,
+)
+from geometrikks.lib.time import ensure_utc
 from geometrikks.lib.validation import canonical_ip
 from geometrikks.server.logging import get_logger
 from geometrikks.services.crowdsec import Alert, CrowdSecService
@@ -66,6 +71,12 @@ BOT_CHALLENGE_SCENARIOS = (
 FLOOD_CONFLICT = "Too many alerts at the same moment to page past; filter by IP or scenario."
 # The bot group takes no scenario filter.
 BOT_FLOOD_CONFLICT = "Too many alerts at the same moment to page past; filter by IP."
+
+# Alert origins the engine stamps on ``kind`` (pkg/types/alert_kind.go).
+ALERT_KINDS = frozenset({"crowdsec", "waf", "bot-detection", "capi", "papi", "cscli"})
+
+# Go duration string as the LAPI accepts it, e.g. "4h", "30m", "1h30m".
+GO_DURATION_RE = re.compile(r"^(\d+h)?(\d+m)?(\d+s)?$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -454,3 +465,57 @@ def _source_filters(filters: AlertFilters) -> list[dict[str, Any]]:
             {**source, "ip": filters.ip},
         )
     ]
+
+
+def _ceil_second(moment: datetime) -> datetime:
+    whole = moment.replace(microsecond=0)
+    return whole if whole == moment else whole + timedelta(seconds=1)
+
+
+def alert_window(
+    since: str | None,
+    from_timestamp: datetime | None,
+    to_timestamp: datetime | None,
+    now: datetime,
+) -> dict[str, Any] | Literal["empty"] | None:
+    """The AlertFilters fields for a fromTimestamp/toTimestamp window, "empty"
+    for a window no alert can be in, or None without one."""
+    if from_timestamp is None:
+        if to_timestamp is not None:
+            raise DomainValidationError("toTimestamp needs fromTimestamp")
+        return None
+    if since is not None:
+        raise DomainValidationError("Use either since or fromTimestamp, not both")
+    try:
+        start = ensure_utc(from_timestamp)
+        end = None if to_timestamp is None else ensure_utc(to_timestamp)
+        if end is not None and start >= end:
+            raise DomainValidationError("fromTimestamp must be before toTimestamp")
+        # The LAPI answers first-event times in whole seconds, so the window
+        # widens to whole seconds too, or an alert at 12:00:00.9 would miss a
+        # window from 12:00:00.5.
+        start = start.replace(microsecond=0)
+        end = None if end is None else _ceil_second(end)
+    except OverflowError:
+        raise DomainValidationError("fromTimestamp and toTimestamp must lie between years 1 and 9999") from None
+    durations = window_lapi_durations(now, start, end)
+    if durations is None:
+        return "empty"
+    lapi_since, until = durations
+    return {"since": lapi_since, "until": until, "window": (start, end)}
+
+
+def validate_since(value: str) -> str:
+    if not value or not GO_DURATION_RE.fullmatch(value):
+        raise DomainValidationError(
+            f"Invalid duration: {value!r} (expected a Go duration like 4h, 30m, 168h)"
+        )
+    return value
+
+
+def validate_alert_kind(kind: str | None) -> None:
+    accepted_kinds = ALERT_KINDS | {BOT_KIND_GROUP}
+    if kind is not None and kind not in accepted_kinds:
+        raise DomainValidationError(
+            f"Unknown alert kind: {kind!r} (expected one of {', '.join(sorted(accepted_kinds))})"
+        )
