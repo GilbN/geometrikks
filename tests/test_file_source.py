@@ -206,6 +206,26 @@ async def test_a_rotation_while_old_lines_are_unread_is_still_detected(tmp_path:
     await gen.aclose()
 
 
+async def test_generation_increments_on_rotation(tmp_path: Path) -> None:
+    log = tmp_path / "access.log"
+    log.write_text("first\n", encoding="utf-8")
+    source = make_source(log, start_at_end=False, poll_interval=0.05)
+    stop = asyncio.Event()
+    assert source.generation == 0
+    gen = source.lines(stop)
+
+    assert await next_line(gen) == "first\n"
+    assert source.generation == 1
+
+    os.rename(log, tmp_path / "access.log.1")
+    log.write_text("second\n", encoding="utf-8")
+    assert await next_line(gen) == "second\n"
+    assert source.generation == 2
+
+    stop.set()
+    await gen.aclose()
+
+
 async def test_is_rotated_truncation_99pct(tmp_path: Path, monkeypatch) -> None:
     """Rotation detected when size shrinks by >=99%."""
     # Create file and obtain real previous stat

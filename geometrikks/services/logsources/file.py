@@ -66,6 +66,11 @@ class FileSource:
         # in lines() starts there, so lines written while the service was
         # checking the format are not skipped. None means "start at the end".
         self._ready_position: tuple[int, int] | None = None
+        # Successful opens in lines(), the first one included. A reader that
+        # assembles multi-line records compares it before each line, so a
+        # continuation from a reopened file is not joined to a record from
+        # the file it replaced.
+        self.generation: int = 0
 
     def status(self) -> SourceStatus:
         if self._unavailable_reason is not None:
@@ -272,6 +277,7 @@ class FileSource:
                 self._mark_unavailable(e)
                 await sleep_unless_stopped(self.poll_interval, stop)
                 continue
+            self.generation += 1
             self._mark_present()
 
             try:
