@@ -17,13 +17,24 @@ export function rangeLinesText(lines: number, range: TimeRangeValue): string {
   return /^\d/.test(rolling) ? `${count} in ${rolling}` : `${count} in the last ${rolling}`
 }
 
-/** The problem's line count for the dock, or null before an answer and while its request fails. */
-export function visibleProblemCount(query: {
-  data: { lines: number; countedRange: TimeRangeValue } | undefined
-  isError: boolean
-}): { lines: number; countedRange: TimeRangeValue } | null {
-  if (query.isError || !query.data) return null
-  return { lines: query.data.lines, countedRange: query.data.countedRange }
+/** The problem link waits while its count is on the way or from the previous range. */
+export function problemLinkStale(query: {
+  data: unknown
+  isFetching: boolean
+  isPlaceholderData: boolean
+}): boolean {
+  return query.isPlaceholderData || (query.data === undefined && query.isFetching)
+}
+
+/** The docked line's problem: the record's once it answers, else the table row's, so both load at once. */
+export function dockedProblemKey(
+  record: { problem: { key: string } } | undefined,
+  rows: readonly { id: number; problemKey: string }[],
+  lineId: number | null,
+): string | null {
+  if (record) return record.problem.key
+  if (lineId === null) return null
+  return rows.find((row) => row.id === lineId)?.problemKey ?? null
 }
 
 /** The method and path from nginx's `request:`, whichever it wrote. */

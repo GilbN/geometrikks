@@ -5,7 +5,8 @@ import {
   linesText,
   rangeLinesText,
   requestText,
-  visibleProblemCount,
+  dockedProblemKey,
+  problemLinkStale,
 } from "./line-record"
 
 describe("rangeLinesText", () => {
@@ -79,18 +80,48 @@ describe("clientPlace", () => {
   })
 })
 
-describe("visibleProblemCount", () => {
-  const detail = { lines: 4, countedRange: "24h" as const, signature: "ignored" }
-
-  it("shows the count once the problem answers", () => {
-    expect(visibleProblemCount({ data: detail, isError: false })).toEqual({
-      lines: 4,
-      countedRange: "24h",
-    })
+describe("problemLinkStale", () => {
+  it("holds the link while the first count is on its way", () => {
+    expect(problemLinkStale({ data: undefined, isFetching: true, isPlaceholderData: false })).toBe(
+      true,
+    )
   })
 
-  it("shows nothing before an answer or while the request fails, even with a cached count", () => {
-    expect(visibleProblemCount({ data: undefined, isError: false })).toBeNull()
-    expect(visibleProblemCount({ data: detail, isError: true })).toBeNull()
+  it("holds the link while the count is from the previous range", () => {
+    expect(
+      problemLinkStale({ data: { lines: 4 }, isFetching: true, isPlaceholderData: true }),
+    ).toBe(true)
+  })
+
+  it("frees the link once a count answers, or when the request gave up", () => {
+    expect(
+      problemLinkStale({ data: { lines: 4 }, isFetching: false, isPlaceholderData: false }),
+    ).toBe(false)
+    expect(
+      problemLinkStale({ data: { lines: 4 }, isFetching: true, isPlaceholderData: false }),
+    ).toBe(false)
+    expect(problemLinkStale({ data: undefined, isFetching: false, isPlaceholderData: false })).toBe(
+      false,
+    )
+  })
+})
+
+describe("dockedProblemKey", () => {
+  const rows = [
+    { id: 7, problemKey: "p-seven" },
+    { id: 8, problemKey: "p-eight" },
+  ]
+
+  it("takes the key from the table row before the record answers", () => {
+    expect(dockedProblemKey(undefined, rows, 8)).toBe("p-eight")
+  })
+
+  it("prefers the record's key once it answers", () => {
+    expect(dockedProblemKey({ problem: { key: "p-record" } }, rows, 8)).toBe("p-record")
+  })
+
+  it("has no key for a line off the page or with nothing docked", () => {
+    expect(dockedProblemKey(undefined, rows, 9)).toBeNull()
+    expect(dockedProblemKey(undefined, rows, null)).toBeNull()
   })
 })

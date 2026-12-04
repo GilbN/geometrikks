@@ -29,7 +29,7 @@ import {
 import { useDockedColumns } from "@/components/error-logs/use-docked-columns"
 import { LevelBadge } from "@/components/error-logs/level-badge"
 import { LineDock } from "@/components/error-logs/line-dock"
-import { visibleProblemCount } from "@/components/error-logs/line-record"
+import { dockedProblemKey, problemLinkStale } from "@/components/error-logs/line-record"
 import { ERROR_TIMELINE_CONFIG } from "@/components/error-logs/timeline-config"
 import { IpLabel } from "@/components/ip-actions/ip-label"
 import { PaginationFooter } from "@/components/ui/pagination-footer"
@@ -246,7 +246,6 @@ export function LinesTable({
   const recordLink = useRecordLink()
   const recordKey = useMemo(() => parseLineRecord(recordLink.search), [recordLink.search])
   const recordQuery = useErrorLogRecord(recordKey)
-  const problemQuery = useDockedErrorProblem(recordQuery.data?.problem.key ?? null)
   const openRecord = useCallback(
     (line: ErrorLogLine) => recordLink.open(lineRecord({ id: line.id, at: line.timestamp })),
     [recordLink],
@@ -279,6 +278,9 @@ export function LinesTable({
     enabled: timelineShown,
   })
   const rows = data?.items ?? []
+  const problemQuery = useDockedErrorProblem(
+    dockedProblemKey(recordQuery.data, rows, recordKey?.id ?? null),
+  )
   const total = data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
 
@@ -425,8 +427,8 @@ export function LinesTable({
         open={recordKey !== null}
         record={recordQuery.data ?? null}
         status={recordStatus(recordQuery)}
-        problemCount={visibleProblemCount(problemQuery)}
-        stale={problemQuery.isPlaceholderData}
+        problemCount={problemQuery.data ?? null}
+        stale={problemLinkStale(problemQuery)}
         onOpenProblem={onOpenProblem}
         onOpenChange={(open) => !open && recordLink.close()}
       />
