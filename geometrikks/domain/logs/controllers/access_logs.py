@@ -444,7 +444,7 @@ class AccessLogController(Controller):
             "the same host when both have one. Its time falls between 1 second before the request started and 1 "
             "second after the access time, where the request started its request time before the access time, "
             "counting at most 300 seconds; a missing or negative request time counts as 0. An IPv4 client also "
-            "matches its IPv4-mapped IPv6 form, and hosts compare without case, port or trailing dot. The closest "
+            "matches its IPv4-mapped IPv6 form, and hosts compare without ASCII case, port or trailing dot. The closest "
             "line wins, then the most severe, then the earliest, then the lowest `id`. Muted IPs are not hidden "
             "here. `problemLines` counts the problem's lines from `fromTimestamp` to `toTimestamp`, or every "
             "retained line without them."

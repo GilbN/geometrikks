@@ -153,7 +153,8 @@ async def access_for_error_lines(
 
 def _closest_access_statement(matchable: Sequence[ErrorLog]) -> Select[tuple[int, datetime, AccessLog]]:
     line_times = [error_line.timestamp for error_line in matchable]
-    # Constant bounds let TimescaleDB exclude chunks, which the per-line bounds from sampled cannot.
+    # Constant bounds keep chunks outside the lines' span out of the plan; the per-line bounds only
+    # exclude them at run time, once per line.
     window_start = bindparam("window_start", min(line_times) - SLACK, type_=DateTime(timezone=True))
     window_end = bindparam("window_end", max(line_times) + MAX_REACH + SLACK, type_=DateTime(timezone=True))
     twins = [ip_twins(str(error_line.client_ip)) for error_line in matchable]
