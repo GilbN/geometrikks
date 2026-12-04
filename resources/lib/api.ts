@@ -1530,7 +1530,12 @@ export async function fetchFilterValueMatches(
 // ============================================================================
 
 export type { RawLineField, RawLineFields } from "@/generated/api/types.gen"
-export type { AccessLogTimeline, TimelineBucket } from "@/generated/api/types.gen"
+export type {
+  AccessLogTimeline,
+  ErrorLogTimeline,
+  ErrorTimelineMarker,
+  TimelineBucket,
+} from "@/generated/api/types.gen"
 
 export interface AccessLogDebugEntry {
   id: number

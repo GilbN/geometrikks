@@ -45,7 +45,11 @@ import {
 import { useRecordLink } from "@/hooks/use-record-link"
 import { lineRecord, NO_RECORD, parseLineRecord } from "@/lib/record-search"
 import { useNavigate } from "@tanstack/react-router"
-import { LogTimeline, useTimelineShown } from "@/components/access-logs/log-timeline"
+import {
+  ACCESS_TIMELINE_CONFIG,
+  LogTimeline,
+  useTimelineShown,
+} from "@/components/access-logs/log-timeline"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel } from "@/components/ip-actions/ip-label"
 import { accessLogFilterTargets, type IpRowValues } from "@/lib/ip-filter-targets"
@@ -474,7 +478,7 @@ export function AccessLogsTable({
     muted,
   })
 
-  const [timelineShown] = useTimelineShown()
+  const [timelineShown] = useTimelineShown("access-logs")
   const timeline = useAccessLogTimeline(isPlaceholderData ? undefined : data?.sent, dataUpdatedAt, {
     enabled: timelineShown,
   })
@@ -621,7 +625,11 @@ export function AccessLogsTable({
           empty="No access logs match these filters."
           beforeBody={
             isError && !data ? undefined : (
-              <LogTimeline query={timeline} onRangeChange={onTimelineRange} />
+              <LogTimeline
+                query={timeline}
+                onRangeChange={onTimelineRange}
+                config={ACCESS_TIMELINE_CONFIG}
+              />
             )
           }
           footer={

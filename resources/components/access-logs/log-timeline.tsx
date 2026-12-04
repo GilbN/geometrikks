@@ -1,13 +1,14 @@
 /**
- * The timeline above the Access Logs rows: requests per hour (or per day on
- * ranges over a week) by status class, under the page's filters and over the
- * window the rows were fetched with, so its total is the pager's. With a
+ * The timeline above a log page's rows: requests or lines per hour (or per day
+ * on ranges over a week) by the page's series, under the page's filters and
+ * over the window the rows were fetched with, so its total is the pager's. With a
  * mouse a drag or a click zooms, through the zoom stack the Analytics charts
  * use. On a phone a drag marks a span, two handles adjust it, and Show these
  * zooms to it.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Bar } from "recharts"
+import { Bar, ReferenceLine } from "recharts"
+import type { UseQueryResult } from "@tanstack/react-query"
 import { ChevronDown, ChevronUp, RotateCw, Search, ZoomOut } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -28,65 +29,121 @@ import { selectionText, TimeChart, type Geometry } from "@/components/analytics/
 import { chartRangeText, dragSelection } from "@/components/analytics/traffic-series"
 import { ZoomOutButton } from "@/components/analytics/zoom-out-button"
 import { formatNumber, parseTimeRange, type AccessLogTimeline } from "@/lib/api"
-import { useCardCharts } from "@/lib/card-charts"
+import { useCardCharts, type CardChartsPage } from "@/lib/card-charts"
 import { useChartZoomStack } from "@/lib/chart-zoom"
 import { useTimeRange } from "@/lib/time-range-context"
 import { scaleSeries } from "@/lib/chart-scale"
 import { formatTs } from "@/lib/datetime"
-import type { useAccessLogTimeline } from "@/lib/queries"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { cn } from "@/lib/utils"
 
 const ID = "log-timeline"
 const HOUR_MS = 3_600_000
-const COUNT_CONFIG = { ...statusChartConfig, ...otherChartConfig } satisfies ChartConfig
-const COUNT_KEYS = [...STATUS_KEYS, "statusOther"] as const
-type CountKey = (typeof COUNT_KEYS)[number]
-const SHORT_LABELS: Record<CountKey, string> = {
-  status2xx: "2xx",
-  status3xx: "3xx",
-  status4xx: "4xx",
-  status5xx: "5xx",
-  statusOther: "Other",
+
+/** What a page's timeline counts and how it names it. */
+export interface TimelineSeriesConfig<D, K extends string> {
+  /** Keeps the page's own shown or hidden choice. */
+  page: CardChartsPage
+  /** What the stacks split by, as the screen-reader summary names it. */
+  seriesLabel: string
+  /** What one count is, as every count and title in the strip names it. */
+  unit: { one: string; other: string }
+  /** The stacked series, bottom first. */
+  keys: readonly K[]
+  /** The series shown with zeros on a range with no counts at all. Others show only when they have some. */
+  emptyKeys: readonly K[]
+  chartConfig: ChartConfig & Record<K, { label: string; color: string }>
+  shortLabels: Record<K, string>
+  toRows: (data: D) => Array<CountRow<K>>
 }
 
-type Row = {
+export interface TimelineResponse {
+  granularity: string
+  startDate: string
+  endDate: string
+  buckets: Array<{ timestamp: string }>
+}
+
+export interface TimelineMarker {
   timestamp: string
-  totalRequests: number
-  status2xx: number
-  status3xx: number
-  status4xx: number
-  status5xx: number
-  statusOther: number
+  label: string
 }
 
-function toRows(data: AccessLogTimeline): Row[] {
-  return data.buckets.map((bucket) => ({
-    ...bucket,
-    statusOther: Math.max(
-      0,
-      bucket.totalRequests -
-        bucket.status2xx -
-        bucket.status3xx -
-        bucket.status4xx -
-        bucket.status5xx,
-    ),
-  }))
+type Counts<K extends string> = { total: number } & Record<K, number>
+type CountRow<K extends string> = { timestamp: string } & Counts<K>
+
+const STATUS_COUNT_KEYS = [...STATUS_KEYS, "statusOther"] as const
+
+export const ACCESS_TIMELINE_CONFIG: TimelineSeriesConfig<
+  AccessLogTimeline,
+  (typeof STATUS_COUNT_KEYS)[number]
+> = {
+  page: "access-logs",
+  seriesLabel: "status class",
+  unit: { one: "request", other: "requests" },
+  keys: STATUS_COUNT_KEYS,
+  emptyKeys: STATUS_KEYS,
+  chartConfig: { ...statusChartConfig, ...otherChartConfig },
+  shortLabels: {
+    status2xx: "2xx",
+    status3xx: "3xx",
+    status4xx: "4xx",
+    status5xx: "5xx",
+    statusOther: "Other",
+  },
+  toRows: (data) =>
+    data.buckets.map((bucket) => ({
+      timestamp: bucket.timestamp,
+      total: bucket.totalRequests,
+      status2xx: bucket.status2xx,
+      status3xx: bucket.status3xx,
+      status4xx: bucket.status4xx,
+      status5xx: bucket.status5xx,
+      statusOther: Math.max(
+        0,
+        bucket.totalRequests -
+          bucket.status2xx -
+          bucket.status3xx -
+          bucket.status4xx -
+          bucket.status5xx,
+      ),
+    })),
 }
 
-function sum(rows: readonly Row[]): Omit<Row, "timestamp"> {
-  const totals = {
-    totalRequests: 0,
-    status2xx: 0,
-    status3xx: 0,
-    status4xx: 0,
-    status5xx: 0,
-    statusOther: 0,
-  }
+function sum<K extends string>(rows: readonly Counts<K>[], keys: readonly K[]): Counts<K> {
+  const totals = { total: 0 } as Counts<K>
+  for (const key of keys) (totals as Record<K, number>)[key] = 0
   for (const row of rows) {
-    for (const key of Object.keys(totals) as (keyof typeof totals)[]) totals[key] += row[key]
+    totals.total += row.total
+    for (const key of keys) (totals as Record<K, number>)[key] += row[key]
   }
   return totals
+}
+
+/**
+ * The row timestamp of the bucket that holds a marker, or null when the marker falls outside the
+ * range or before the first bucket. It returns the row's own string because the band XAxis draws a
+ * ReferenceLine only when its x equals a row's key exactly, so a "Z" form of a "+00:00" key never
+ * shows.
+ */
+export function markerBucket(
+  marker: TimelineMarker,
+  bucketTimestamps: readonly string[],
+  rangeStartMs: number,
+  rangeEndMs: number,
+): string | null {
+  const at = Date.parse(marker.timestamp)
+  if (!(at >= rangeStartMs && at <= rangeEndMs)) return null
+  let holding: string | null = null
+  for (const timestamp of bucketTimestamps) {
+    if (Date.parse(timestamp) > at) break
+    holding = timestamp
+  }
+  return holding
+}
+
+function capitalized(word: string): string {
+  return word.charAt(0).toUpperCase() + word.slice(1)
 }
 
 /**
@@ -113,26 +170,31 @@ const SHORT_HOUR = new Intl.DateTimeFormat(undefined, {
 })
 const SHORT_DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" })
 
-/** Whether the strip is shown. The table reads it too, to fetch the counts only for a shown strip. */
-export function useTimelineShown() {
-  return useCardCharts("access-logs")
+/** Whether a page's strip is shown. The table reads it too, to fetch the counts only for a shown strip. */
+export function useTimelineShown(page: CardChartsPage) {
+  return useCardCharts(page)
 }
 
-export function LogTimeline({
+export function LogTimeline<D extends TimelineResponse, K extends string>({
   query,
   onRangeChange,
+  config,
+  markers,
 }: {
   /** The counts, fetched by the table with the window and filters of its rows. */
-  query: ReturnType<typeof useAccessLogTimeline>
+  query: UseQueryResult<D>
   /** Runs before a zoom or Zoom out sets the range, with its bounds. */
   onRangeChange: (startMs: number, endMs: number) => void
+  config: TimelineSeriesConfig<D, K>
+  /** Moments to mark on the strip, each with a short label. */
+  markers?: TimelineMarker[]
 }) {
   const phone = usePhoneLayout()
-  const [shown, setShown] = useTimelineShown()
+  const [shown, setShown] = useTimelineShown(config.page)
   const { zoomTo, zoomOut, back, depth } = useChartZoomStack()
   const { range, customRange } = useTimeRange()
   // The bars on screen, which a drag holds while newer counts arrive. A zoom reads its edges from these.
-  const drawn = useRef<AccessLogTimeline | undefined>(undefined)
+  const drawn = useRef<D | undefined>(undefined)
   const zoom = useMemo<ChartZoom>(
     () => ({
       // The strip only draws buckets the rows still hold, so any of them can be zoomed to.
@@ -173,7 +235,7 @@ export function LogTimeline({
     return phone ? (
       <div data-slot="log-timeline" className="border-b border-border/50 px-4 py-2.5">
         <div className="flex items-center gap-2">
-          <Title granularity={query.data?.granularity} />
+          <Title granularity={query.data?.granularity} unit={config.unit} />
           <Button
             type="button"
             variant="ghost"
@@ -193,6 +255,8 @@ export function LogTimeline({
   return (
     <ChartCursorProvider zoom={zoom}>
       <TimelineBody
+        config={config}
+        markers={markers}
         data={query.data}
         drawn={drawn}
         loading={query.isLoading}
@@ -209,15 +273,27 @@ export function LogTimeline({
   )
 }
 
-function Title({ granularity }: { granularity: string | undefined }) {
+function titleText(granularity: string | undefined, unit: { other: string }): string {
+  return `${capitalized(unit.other)} per ${granularity === "daily" ? "day" : "hour"}`
+}
+
+function Title({
+  granularity,
+  unit,
+}: {
+  granularity: string | undefined
+  unit: { other: string }
+}) {
   return (
     <h3 className="shrink-0 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-      {granularity === "daily" ? "Requests per day" : "Requests per hour"}
+      {titleText(granularity, unit)}
     </h3>
   )
 }
 
-function TimelineBody({
+function TimelineBody<D extends TimelineResponse, K extends string>({
+  config,
+  markers,
   data,
   drawn,
   loading,
@@ -230,8 +306,10 @@ function TimelineBody({
   zoomOut,
   fold,
 }: {
-  data: AccessLogTimeline | undefined
-  drawn: React.RefObject<AccessLogTimeline | undefined>
+  config: TimelineSeriesConfig<D, K>
+  markers: TimelineMarker[] | undefined
+  data: D | undefined
+  drawn: React.RefObject<D | undefined>
   loading: boolean
   error: boolean
   stale: boolean
@@ -255,7 +333,8 @@ function TimelineBody({
   useLayoutEffect(() => {
     drawn.current = shown
   })
-  const rows = useMemo(() => (shown ? toRows(shown) : []), [shown])
+  const { keys: countKeys, emptyKeys, toRows } = config
+  const rows = useMemo(() => (shown ? toRows(shown) : []), [shown, toRows])
   const granularity = shown?.granularity
   const range = useMemo(
     () =>
@@ -264,24 +343,27 @@ function TimelineBody({
         : { startMs: 0, endMs: 0 },
     [shown],
   )
-  const totals = useMemo(() => sum(rows), [rows])
+  const totals = useMemo(() => sum(rows, countKeys), [rows, countKeys])
   const keys = useMemo(
     () =>
-      COUNT_KEYS.filter((key) =>
-        key === "statusOther"
-          ? totals.statusOther > 0
-          : totals[key] > 0 || totals.totalRequests === 0,
-      ),
-    [totals],
+      countKeys.filter((key) => totals[key] > 0 || (totals.total === 0 && emptyKeys.includes(key))),
+    [totals, countKeys, emptyKeys],
   )
   const scaled = useMemo(
     () =>
-      scaleSeries(rows, [...COUNT_KEYS], "clip", {
+      scaleSeries<CountRow<K>, K>(rows, countKeys, "clip", {
         integer: true,
-        clipValues: rows.map((row) => row.totalRequests),
+        clipValues: rows.map((row) => row.total),
       }),
-    [rows],
+    [rows, countKeys],
   )
+  const marked = useMemo(() => {
+    const timestamps = rows.map((row) => row.timestamp)
+    return (markers ?? []).flatMap((marker) => {
+      const x = markerBucket(marker, timestamps, range.startMs, range.endMs)
+      return x == null ? [] : [{ x, marker }]
+    })
+  }, [markers, rows, range])
   const byTime = useMemo(() => new Map(rows.map((row) => [Date.parse(row.timestamp), row])), [rows])
   const geometry = useRef<Geometry | null>(null)
   const [span, setSpan] = useState<{ from: number; to: number } | null>(null)
@@ -319,6 +401,7 @@ function TimelineBody({
 
   const header = (
     <Header
+      config={config}
       cursor={cursor}
       rows={rows}
       totals={totals}
@@ -369,30 +452,32 @@ function TimelineBody({
         >
           <TimeChart
             id={ID}
-            label={granularity === "daily" ? "Requests per day" : "Requests per hour"}
-            summary={`Requests by status class, ${chartRangeText(rows, shown.granularity)}.`}
+            label={titleText(granularity, config.unit)}
+            summary={`${capitalized(config.unit.other)} by ${config.seriesLabel}, ${chartRangeText(rows, shown.granularity)}.${marked
+              .map(({ marker }) => ` ${marker.label}, ${formatTs(marker.timestamp, "hourly")}.`)
+              .join("")}`}
             describe={(bucket) => {
               const row = byTime.get(bucket)
               const stamp = formatTs(bucket, shown.granularity)
               return row
                 ? spokenReadout(
                     stamp,
-                    readoutItems(row, keys),
-                    `${formatNumber(row.totalRequests)} requests`,
+                    readoutItems(config, row, keys),
+                    `${formatNumber(row.total)} ${config.unit.other}`,
                   )
                 : stamp
             }}
-            config={COUNT_CONFIG}
+            config={config.chartConfig}
             rows={scaled.rows}
             granularity={shown.granularity}
             range={range}
             cursor={cursor}
-            marks={{ kind: "bar", top: (row) => (row as Row).totalRequests }}
+            marks={{ kind: "bar", top: (row) => (row as CountRow<K>).total }}
             // The tallest bar, or the clip line over a spike, reaches the top of the strip.
             yAxis={{
               width: 0,
               hide: true,
-              domain: [0, scaled.clipMax ?? Math.max(1, ...rows.map((row) => row.totalRequests))],
+              domain: [0, scaled.clipMax ?? Math.max(1, ...rows.map((row) => row.total))],
               allowDataOverflow: scaled.clipMax != null,
               niceTicks: "none",
             }}
@@ -417,6 +502,20 @@ function TimelineBody({
                 radius={index === keys.length - 1 ? [2, 2, 0, 0] : undefined}
               />
             ))}
+            {marked.map(({ x, marker }) => (
+              <ReferenceLine
+                key={`${marker.timestamp}-${marker.label}`}
+                x={x}
+                stroke="var(--primary)"
+                strokeDasharray="2 2"
+                label={{
+                  value: marker.label,
+                  position: "insideTopLeft",
+                  fill: "var(--foreground)",
+                  fontSize: 10,
+                }}
+              />
+            ))}
           </TimeChart>
           {phone && (
             <SpanPicker
@@ -432,6 +531,7 @@ function TimelineBody({
       )}
       {phone && span && shown && (
         <SpanLine
+          unit={config.unit}
           rows={rows}
           span={span}
           granularity={shown.granularity}
@@ -447,16 +547,21 @@ function TimelineBody({
   )
 }
 
-function readoutItems(source: Omit<Row, "timestamp">, keys: readonly CountKey[]) {
+function readoutItems<K extends string>(
+  config: Pick<TimelineSeriesConfig<unknown, K>, "chartConfig" | "shortLabels">,
+  source: Counts<K>,
+  keys: readonly K[],
+) {
   return keys.map((key) => ({
     key,
-    label: SHORT_LABELS[key],
-    color: COUNT_CONFIG[key].color,
+    label: config.shortLabels[key],
+    color: config.chartConfig[key].color,
     value: formatNumber(source[key]),
   }))
 }
 
-function Header({
+function Header<D, K extends string>({
+  config,
   cursor,
   rows,
   totals,
@@ -473,12 +578,13 @@ function Header({
   retry,
   clearSpan,
 }: {
+  config: TimelineSeriesConfig<D, K>
   failed: boolean
   retry: () => void
   cursor: ChartCursor
-  rows: readonly Row[]
-  totals: Omit<Row, "timestamp">
-  keys: readonly CountKey[]
+  rows: readonly CountRow<K>[]
+  totals: Counts<K>
+  keys: readonly K[]
   granularity: string | undefined
   range: { startMs: number; endMs: number }
   phone: boolean
@@ -500,7 +606,7 @@ function Header({
   if (phone) {
     return (
       <div className="flex min-h-5 items-center gap-2 text-[12.5px] text-muted-foreground">
-        <Title granularity={granularity} />
+        <Title granularity={granularity} unit={config.unit} />
         {failed && (
           <Button
             type="button"
@@ -555,8 +661,8 @@ function Header({
     )
   }
 
-  const source = dragged ? sum(dragged) : failed ? totals : (hovered ?? totals)
-  const items = readoutItems(source, keys)
+  const source = dragged ? sum(dragged, config.keys) : failed ? totals : (hovered ?? totals)
+  const items = readoutItems(config, source, keys)
   const span_ = selection ? selectionText(selection, times, granularity) : null
   return (
     // The class counts give way to a refresh error, and on a narrow strip to a time at the right, so the line never wraps.
@@ -565,10 +671,10 @@ function Header({
       data-failed={failed || undefined}
       className="group/head flex min-h-6 items-center gap-4 overflow-hidden text-[12.5px] whitespace-nowrap text-muted-foreground tabular-nums"
     >
-      <Title granularity={granularity} />
+      <Title granularity={granularity} unit={config.unit} />
       <span>
-        <b className="font-semibold text-foreground">{formatNumber(source.totalRequests)}</b>{" "}
-        requests
+        <b className="font-semibold text-foreground">{formatNumber(source.total)}</b>{" "}
+        {config.unit.other}
       </span>
       {items.map((item) => (
         <span
@@ -655,7 +761,7 @@ function SpanPicker({
   setTouching,
 }: {
   cursor: ChartCursor
-  rows: readonly Row[]
+  rows: readonly { timestamp: string }[]
   geometry: React.RefObject<Geometry | null>
   span: { from: number; to: number } | null
   setSpan: (span: { from: number; to: number } | null) => void
@@ -782,6 +888,7 @@ function SpanPicker({
 }
 
 function SpanLine({
+  unit,
   rows,
   span,
   granularity,
@@ -789,7 +896,8 @@ function SpanLine({
   disabled,
   onShow,
 }: {
-  rows: readonly Row[]
+  unit: { one: string; other: string }
+  rows: readonly { timestamp: string; total: number }[]
   span: { from: number; to: number }
   granularity: string
   range: { startMs: number; endMs: number }
@@ -803,7 +911,7 @@ function SpanLine({
   const zoom = useChartZoom()
   if (!selection) return null
   const picked = rows.slice(selection.first, selection.last + 1)
-  const requests = sum(picked).totalRequests
+  const counted = picked.reduce((total, row) => total + row.total, 0)
   const { length } = selectionText(selection, times, granularity)
   const format = granularity === "daily" && !selection.clipped ? SHORT_DAY : SHORT_HOUR
   const end = format === SHORT_DAY ? times[selection.last] : selection.endMs
@@ -817,7 +925,7 @@ function SpanLine({
       <div className="min-w-0">
         <div className="truncate text-[13px] font-semibold tabular-nums">{when}</div>
         <div className="truncate text-xs text-muted-foreground tabular-nums">
-          {formatNumber(requests)} {requests === 1 ? "request" : "requests"} in {length}
+          {formatNumber(counted)} {counted === 1 ? unit.one : unit.other} in {length}
         </div>
       </div>
       <Button

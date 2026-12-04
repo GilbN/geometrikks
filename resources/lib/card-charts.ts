@@ -1,13 +1,14 @@
 import { useSyncExternalStore } from "react"
 
-/** The pages whose stat cards draw charts, and Access Logs' timeline. Each keeps its own choice. */
-export type CardChartsPage = "overview" | "geo-logs" | "access-logs"
+/** The pages whose stat cards draw charts, and the log pages' timelines. Each keeps its own choice. */
+export type CardChartsPage = "overview" | "geo-logs" | "access-logs" | "error-logs"
 
 /** Whether a page's cards draw their charts. On unless switched off. */
 export const CARD_CHARTS_STORAGE_KEYS: Record<CardChartsPage, string> = {
   overview: "geometrikks-overview-charts",
   "geo-logs": "geometrikks-geo-logs-charts",
   "access-logs": "geometrikks-access-logs-timeline",
+  "error-logs": "geometrikks-error-logs-timeline",
 }
 
 export function loadCardChartsPreference(page: CardChartsPage): boolean {
