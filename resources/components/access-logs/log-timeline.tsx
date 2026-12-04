@@ -751,8 +751,9 @@ function Header<D, K extends string>({
           </Button>
         ) : failed ? null : (
           <span className="ml-auto truncate">
-            <span className="@max-[18rem]:hidden">Drag across to pick a span</span>
-            <span className="hidden @max-[18rem]:inline">Drag to pick</span>
+            {/* 22rem fits the long hint beside the widest title, "Requests per hour". */}
+            <span className="@max-[22rem]:hidden">Drag across to pick a span</span>
+            <span className="hidden @max-[22rem]:inline">Drag to pick</span>
           </span>
         )}
         <Button
