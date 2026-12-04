@@ -15,6 +15,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from tests.support import enter_lifespan
+from tests.test_file_source import wait_until
 from tests.test_lifecycle_geoip import _patch_startup_collaborators
 from tests.test_lifespan import _patch_recovery
 
@@ -522,7 +523,7 @@ async def test_missing_error_log_reads_missing_during_the_grace_and_recovers(mon
     error_ready = asyncio.ensure_future(error_source.wait_ready(stop))
     access_ready = asyncio.ensure_future(access_source.wait_ready(stop))
     try:
-        await asyncio.sleep(0.2)
+        await wait_until(lambda: not error_source.status().available, timeout=5.0)
         assert error_source.status() == SourceStatus(available=False, reason="missing")
         assert access_source.status() == SourceStatus(available=True)
 

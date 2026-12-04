@@ -142,8 +142,13 @@ class FileSource:
         # directory the service cannot search would be reported as absent.
         err = await self._stat_error()
         if _unavailable_reason(err) == "missing":
-            if self.missing_during_grace and err is not None:
-                self._mark_unavailable(err, at_start=True)
+            if self.missing_during_grace:
+                logger.warning(
+                    "Log file does not exist yet: %s - waiting up to %.0f seconds for it to appear",
+                    self.path,
+                    MISSING_FILE_GRACE_SECONDS,
+                )
+                self._unavailable_reason = "missing"
             if await wait_for_path(
                 self.path,
                 timeout_seconds=MISSING_FILE_GRACE_SECONDS,
@@ -154,6 +159,10 @@ class FileSource:
                 return False  # shutting down, not a missing-file problem
             else:
                 err = await self._stat_error()
+            if self.missing_during_grace:
+                # Cleared with no await before the marks below, so status() never reads available
+                # in between, and a file still missing logs its error now that the grace is over.
+                self._unavailable_reason = None
         while err is not None:
             self._mark_unavailable(err, at_start=True)
             if await sleep_unless_stopped(self.poll_interval, stop):

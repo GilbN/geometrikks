@@ -759,3 +759,49 @@ async def test_a_file_that_vanished_at_readiness_is_read_from_the_start(tmp_path
 
     assert await next_line(gen) == "fresh\n"
     await gen.aclose()
+
+
+async def test_grace_wait_warns_and_a_late_file_logs_no_error(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("DISABLE_WAIT", "false")
+    log = tmp_path / "error.log"
+    source = make_source(log, missing_during_grace=True)
+    stop = asyncio.Event()
+
+    with capture_logs() as logs:
+        ready = asyncio.ensure_future(source.wait_ready(stop))
+        await wait_until(lambda: not source.status().available)
+        assert source.status() == SourceStatus(available=False, reason="missing")
+        log.write_text("", encoding="utf-8")
+        assert await asyncio.wait_for(ready, timeout=10.0) is True
+
+    assert source.status() == SourceStatus(available=True)
+    assert [entry for entry in logs if entry["log_level"] == "error"] == []
+    warnings = [entry["event"] for entry in logs if entry["log_level"] == "warning"]
+    assert len(warnings) == 1
+    assert warnings[0].startswith("Log file does not exist yet:")
+    assert not any(entry["event"].startswith("Log file available again") for entry in logs)
+
+
+async def test_grace_wait_logs_the_error_once_the_grace_runs_out(tmp_path: Path, monkeypatch) -> None:
+    from geometrikks.services.logsources import file as file_module
+
+    monkeypatch.setenv("DISABLE_WAIT", "false")
+    monkeypatch.setattr(file_module, "MISSING_FILE_GRACE_SECONDS", 0.05)
+    log = tmp_path / "error.log"
+    source = make_source(log, missing_during_grace=True)
+    stop = asyncio.Event()
+
+    with capture_logs() as logs:
+        ready = asyncio.ensure_future(source.wait_ready(stop))
+        await wait_until(
+            lambda: any(entry["event"].startswith("Log file does not exist:") for entry in logs)
+        )
+    assert source.status() == SourceStatus(available=False, reason="missing")
+    missing_errors = [
+        entry for entry in logs if entry["log_level"] == "error" and entry["event"].startswith("Log file does")
+    ]
+    assert len(missing_errors) == 1
+
+    log.write_text("", encoding="utf-8")
+    assert await asyncio.wait_for(ready, timeout=10.0) is True
+    assert source.status() == SourceStatus(available=True)
