@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test"
 
+import type { useRecordLink } from "@/hooks/use-record-link"
+
 import { accessLogsSearchSchema } from "./access-logs-search"
 import {
   accessLogsForStatusSearch,
@@ -8,7 +10,6 @@ import {
   errorLineSearch,
   errorLinesSearch,
   errorProblemSearch,
-  type OpenOnRoute,
 } from "./error-log-links"
 import { errorLogsSearchSchema } from "./error-logs-search"
 
@@ -125,7 +126,7 @@ describe("crossRouteSearch", () => {
 })
 
 // Compiled by `bun run typecheck`, never called: each route takes its own search.
-export function openOnRouteTypes(open: OpenOnRoute) {
+export function openOnRouteTypes(open: ReturnType<typeof useRecordLink>["openOnRoute"]) {
   const errorSearch = errorLineSearch({ id: 1, timestamp: LINE_AT })
   const accessSearch = accessLogsForStatusSearch({
     status: 502,
@@ -134,11 +135,21 @@ export function openOnRouteTypes(open: OpenOnRoute) {
     hosts: null,
   })
   open("/error-logs", errorSearch)
+  open("/error-logs", errorProblemSearch("9f2c41ab", "192.0.2.7"))
+  open("/error-logs", errorLinesSearch({ problem: "9f2c41ab" }))
   open("/access-logs", accessSearch)
+  open("/access-logs", accessRecordSearch({ id: 7, timestamp: LINE_AT }))
   // @ts-expect-error Access Logs does not take an Error Logs search.
   open("/access-logs", errorSearch)
   // @ts-expect-error Error Logs does not take an Access Logs search.
   open("/error-logs", accessSearch)
   // @ts-expect-error Only the two log pages take a cross link.
   open("/geo-logs", {})
+
+  const sharedAndStatus = { host: ["a.example"], status: [502] }
+  // @ts-expect-error Error Logs has no status filter, so it would drop it.
+  open("/error-logs", sharedAndStatus)
+  const linesTabRecord = { tab: "lines" as const, record: 5 }
+  // @ts-expect-error Access Logs has no tabs.
+  open("/access-logs", linesTabRecord)
 }

@@ -49,10 +49,14 @@ export function accessRecordSearch(row: { id: number; timestamp: string }): Acce
   return { ...lineRecord({ id: row.id, at: row.timestamp }) }
 }
 
+// Without the `never` keys, a search held in a variable with the other page's
+// filters still fits structurally, and the target page ignores those filters.
+type OnlyKeysOf<Own, Other> = Own & { [K in Exclude<keyof Other, keyof Own>]?: never }
+
 /** Each cross link opens one of the two log pages with that page's search. */
 export interface OpenOnRoute {
-  (to: "/error-logs", search: ErrorLogsSearch): void
-  (to: "/access-logs", search: AccessLogsSearch): void
+  (to: "/error-logs", search: OnlyKeysOf<ErrorLogsSearch, AccessLogsSearch>): void
+  (to: "/access-logs", search: OnlyKeysOf<AccessLogsSearch, ErrorLogsSearch>): void
 }
 
 /** The search a cross link navigates with. The inspector always closes, even
