@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 import {
+  GO_TO_PATHS,
   SHORTCUTS,
   isPaletteKey,
   keyLabel,
@@ -41,6 +42,7 @@ describe("matchKey", () => {
     expect(matched("g", "g")).toBe("go-geo-logs")
     expect(matched(",", "g")).toBe("go-settings")
     expect(matched("d", "g")).toBe("go-debug-logs")
+    expect(matched("e", "g")).toBe("go-error-logs")
   })
 
   it("keeps waiting while the first key of a sequence is held", () => {
@@ -117,5 +119,11 @@ describe("isPaletteKey", () => {
     expect(isPaletteKey(press("л", { ctrlKey: true, code: "KeyK" }), false)).toBe(true)
     expect(isPaletteKey(press("e", { ctrlKey: true, code: "KeyK" }), false)).toBe(false)
     expect(isPaletteKey(press("î", { ctrlKey: true, code: "KeyK" }), false)).toBe(false)
+  })
+})
+
+describe("GO_TO_PATHS", () => {
+  it("sends G then E to Error Logs", () => {
+    expect(GO_TO_PATHS["go-error-logs"]).toBe("/error-logs")
   })
 })

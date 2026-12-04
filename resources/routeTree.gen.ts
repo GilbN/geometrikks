@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccessLogsRouteImport } from './routes/access-logs'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
 import { Route as DebugLogsRouteImport } from './routes/debug-logs'
+import { Route as ErrorLogsRouteImport } from './routes/error-logs'
 import { Route as GeoLogsRouteImport } from './routes/geo-logs'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as LogoutRouteImport } from './routes/logout'
@@ -50,6 +51,11 @@ const AnalyticsRoute = AnalyticsRouteImport.update({
 const DebugLogsRoute = DebugLogsRouteImport.update({
   id: '/debug-logs',
   path: '/debug-logs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ErrorLogsRoute = ErrorLogsRouteImport.update({
+  id: '/error-logs',
+  path: '/error-logs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GeoLogsRoute = GeoLogsRouteImport.update({
@@ -148,6 +154,7 @@ export interface FileRoutesByFullPath {
   '/access-logs': typeof AccessLogsRoute
   '/analytics': typeof AnalyticsRoute
   '/debug-logs': typeof DebugLogsRoute
+  '/error-logs': typeof ErrorLogsRoute
   '/geo-logs': typeof GeoLogsRoute
   '/login': typeof LoginRoute
   '/logout': typeof LogoutRoute
@@ -172,6 +179,7 @@ export interface FileRoutesByTo {
   '/access-logs': typeof AccessLogsRoute
   '/analytics': typeof AnalyticsRoute
   '/debug-logs': typeof DebugLogsRoute
+  '/error-logs': typeof ErrorLogsRoute
   '/geo-logs': typeof GeoLogsRoute
   '/login': typeof LoginRoute
   '/logout': typeof LogoutRoute
@@ -196,6 +204,7 @@ export interface FileRoutesById {
   '/access-logs': typeof AccessLogsRoute
   '/analytics': typeof AnalyticsRoute
   '/debug-logs': typeof DebugLogsRoute
+  '/error-logs': typeof ErrorLogsRoute
   '/geo-logs': typeof GeoLogsRoute
   '/login': typeof LoginRoute
   '/logout': typeof LogoutRoute
@@ -222,6 +231,7 @@ export interface FileRouteTypes {
     | '/access-logs'
     | '/analytics'
     | '/debug-logs'
+    | '/error-logs'
     | '/geo-logs'
     | '/login'
     | '/logout'
@@ -246,6 +256,7 @@ export interface FileRouteTypes {
     | '/access-logs'
     | '/analytics'
     | '/debug-logs'
+    | '/error-logs'
     | '/geo-logs'
     | '/login'
     | '/logout'
@@ -269,6 +280,7 @@ export interface FileRouteTypes {
     | '/access-logs'
     | '/analytics'
     | '/debug-logs'
+    | '/error-logs'
     | '/geo-logs'
     | '/login'
     | '/logout'
@@ -294,6 +306,7 @@ export interface RootRouteChildren {
   AccessLogsRoute: typeof AccessLogsRoute
   AnalyticsRoute: typeof AnalyticsRoute
   DebugLogsRoute: typeof DebugLogsRoute
+  ErrorLogsRoute: typeof ErrorLogsRoute
   GeoLogsRoute: typeof GeoLogsRoute
   LoginRoute: typeof LoginRoute
   LogoutRoute: typeof LogoutRoute
@@ -331,6 +344,13 @@ declare module '@tanstack/react-router' {
       path: '/debug-logs'
       fullPath: '/debug-logs'
       preLoaderRoute: typeof DebugLogsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/error-logs': {
+      id: '/error-logs'
+      path: '/error-logs'
+      fullPath: '/error-logs'
+      preLoaderRoute: typeof ErrorLogsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/geo-logs': {
@@ -499,6 +519,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccessLogsRoute: AccessLogsRoute,
   AnalyticsRoute: AnalyticsRoute,
   DebugLogsRoute: DebugLogsRoute,
+  ErrorLogsRoute: ErrorLogsRoute,
   GeoLogsRoute: GeoLogsRoute,
   LoginRoute: LoginRoute,
   LogoutRoute: LogoutRoute,

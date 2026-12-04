@@ -23,6 +23,7 @@ import { formatNumber } from "@/lib/api"
 import { BrandMark } from "@/components/brand/brand-mark"
 import { Wordmark } from "@/components/brand/wordmark"
 import { useServiceStatus } from "@/hooks/use-service-status"
+import { useErrorLogsStatus } from "@/hooks/use-error-logs-status"
 import { useCrowdsecStats, useCrowdsecStatus, useSecurityNavStatus } from "@/lib/queries"
 import { formatNavCount, formatRequestRate, ingestionInFooter } from "@/lib/sidebar-status"
 import { InstallNoticeCard } from "@/components/install-notice"
@@ -280,9 +281,19 @@ export function AppSidebar() {
   const routerState = useRouterState()
   const currentPath = routerState.location.pathname
   const { status: securityStatus } = useSecurityNavStatus()
+  const errorLogs = useErrorLogsStatus()
   const visibleNavigationItems = NAV_ITEMS.filter(
-    (item) => !item.requiresSecurityFeature || securityStatus?.enabled === true,
+    (item) =>
+      (!item.requiresSecurityFeature || securityStatus?.enabled === true) &&
+      (!item.requiresErrorLogs || errorLogs.visible),
   )
+  const newProblems =
+    errorLogs.newCount !== null && errorLogs.newCount > 0
+      ? {
+          value: errorLogs.newCount,
+          label: errorLogs.newCount === 1 ? "new problem" : "new problems",
+        }
+      : undefined
 
   const { variant, crowdsecDown, healthKnown } = useServiceStatus()
   const statusInFooter = ingestionInFooter(variant)
@@ -339,7 +350,13 @@ export function AppSidebar() {
                           ? "CrowdSec LAPI unreachable"
                           : undefined
                       }
-                      count={item.id === "security" ? activeDecisions : undefined}
+                      count={
+                        item.id === "security"
+                          ? activeDecisions
+                          : item.id === "error-logs"
+                            ? newProblems
+                            : undefined
+                      }
                     />
                   ))}
                 </SidebarMenu>

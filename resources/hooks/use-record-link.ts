@@ -81,7 +81,21 @@ export function useRecordLink() {
     [navigate],
   )
 
-  return useMemo(() => ({ search: current, open, close, replace }), [current, open, close, replace])
+  /** Opens a record or filtered view on another log page. The search starts
+   *  from nothing, so this page's params never leak there and `inspect`
+   *  closes. It always pushes with no record overlay state, so Back returns
+   *  here and closing the record there only drops the record. */
+  const openOnRoute = useCallback(
+    (to: "/error-logs" | "/access-logs", search: Record<string, unknown>) => {
+      void navigate({ to, search: { ...search } as never })
+    },
+    [navigate],
+  )
+
+  return useMemo(
+    () => ({ search: current, open, close, replace, openOnRoute }),
+    [current, open, close, replace, openOnRoute],
+  )
 }
 
 /** Registers the record's history entry for the whole app. A page's table

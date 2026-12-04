@@ -87,6 +87,7 @@ import {
   fetchAbuseContact,
   fetchAbuseIpdbBlacklist,
   fetchAbuseIpdbStatus,
+  fetchErrorLogStatus,
   fetchReportedIps,
   fetchAbuseIpdbReportHistory,
   fetchAbuseIpdbReports,
@@ -179,7 +180,12 @@ import type { CreateMutedIpPayload } from "@/generated/api/types.gen"
 // Query Keys
 // ============================================================================
 
+export const ERROR_LOGS_STATUS_KEY = ["error-logs", "status"] as const
+
 export const queryKeys = {
+  errorLogs: {
+    status: ERROR_LOGS_STATUS_KEY,
+  },
   records: {
     accessLog: (id: number, at: string) => ["records", "access-log", id, at] as const,
     debugLine: (id: number, at: string) => ["records", "debug-line", id, at] as const,
@@ -2576,6 +2582,15 @@ export function useAbuseIpdbReportHistory(
     queryKey: queryKeys.abuseipdb.reportHistory(params),
     queryFn: () => fetchAbuseIpdbReportHistory(params),
     placeholderData: (previous) => previous,
+    refetchInterval: 60_000,
+  })
+}
+
+export function useErrorLogStatusQuery() {
+  return useQuery({
+    queryKey: queryKeys.errorLogs.status,
+    queryFn: fetchErrorLogStatus,
+    staleTime: 60_000,
     refetchInterval: 60_000,
   })
 }

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vite-plus/test"
-import { activeTab, barItems, moreBadge, moreItems, slotFour } from "./phone-nav"
+import {
+  activeTab,
+  barItems,
+  errorLogsNavState,
+  errorLogsVisible,
+  moreBadge,
+  moreItems,
+  slotFour,
+} from "./phone-nav"
 
 const ids = (items: { id: string }[]) => items.map((item) => item.id)
 
@@ -30,13 +38,58 @@ describe("barItems", () => {
 
 describe("moreItems", () => {
   it("lists Analytics first when the slot is Security", () => {
-    expect(ids(moreItems("security"))).toEqual(["analytics", "geo-logs", "debug-logs", "settings"])
+    expect(ids(moreItems("security", false))).toEqual([
+      "analytics",
+      "geo-logs",
+      "debug-logs",
+      "settings",
+    ])
   })
   it("omits Analytics when it is the slot", () => {
-    expect(ids(moreItems("analytics"))).toEqual(["geo-logs", "debug-logs", "settings"])
+    expect(ids(moreItems("analytics", false))).toEqual(["geo-logs", "debug-logs", "settings"])
   })
   it("lists Analytics while the slot is unknown", () => {
-    expect(ids(moreItems(null))).toEqual(["analytics", "geo-logs", "debug-logs", "settings"])
+    expect(ids(moreItems(null, false))).toEqual(["analytics", "geo-logs", "debug-logs", "settings"])
+  })
+  it("lists Error Logs first while it is visible", () => {
+    expect(moreItems(null, true)[0].id).toBe("error-logs")
+    expect(ids(moreItems("security", true))).toEqual([
+      "error-logs",
+      "analytics",
+      "geo-logs",
+      "debug-logs",
+      "settings",
+    ])
+  })
+  it("leaves Error Logs out while it is hidden", () => {
+    expect(ids(moreItems(null, false))).not.toContain("error-logs")
+  })
+})
+
+describe("errorLogsVisible", () => {
+  it("navVisibleWithLinesOnly: shows the entry for lines from agents with no local paths", () => {
+    expect(errorLogsVisible({ enabled: false, hasLines: true })).toBe(true)
+  })
+  it("shows the entry once error log paths are set", () => {
+    expect(errorLogsVisible({ enabled: true, hasLines: false })).toBe(true)
+  })
+  it("hides the entry with no paths and no lines, or no status yet", () => {
+    expect(errorLogsVisible({ enabled: false, hasLines: false })).toBe(false)
+    expect(errorLogsVisible(undefined)).toBe(false)
+  })
+})
+
+describe("errorLogsNavState", () => {
+  const status = { enabled: true, hasLines: true, newCount: 3 }
+  it("counts new problems from a fresh answer", () => {
+    expect(errorLogsNavState(status, false)).toEqual({ visible: true, newCount: 3 })
+  })
+  it("keeps the entry but drops the count while the poll fails", () => {
+    expect(errorLogsNavState(status, true)).toEqual({ visible: true, newCount: null })
+  })
+  it("has no entry and no count before the first answer", () => {
+    expect(errorLogsNavState(undefined, false)).toEqual({ visible: false, newCount: null })
+    expect(errorLogsNavState(undefined, true)).toEqual({ visible: false, newCount: null })
   })
 })
 
@@ -49,6 +102,9 @@ describe("activeTab", () => {
     expect(activeTab("/map", null)).toBe("map")
     expect(activeTab("/access-logs/123", null)).toBe("access-logs")
     expect(activeTab("/mapx", null)).toBe("more")
+  })
+  it("sends Error Logs to more", () => {
+    expect(activeTab("/error-logs", null)).toBe("more")
   })
   it("sends nested settings routes to more", () => {
     expect(activeTab("/settings/about", "security")).toBe("more")

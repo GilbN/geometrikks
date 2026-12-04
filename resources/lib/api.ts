@@ -35,6 +35,7 @@ import {
   apiV1AbuseipdbReportsListReports,
   apiV1AbuseipdbBlacklistGetBlacklist,
   apiV1AbuseipdbStatusGetAbuseipdbStatus,
+  apiV1ErrorLogsStatusGetErrorLogStatus,
   apiV1AuthApiKeysListApiKeys,
   apiV1AuthApiKeysCreateApiKey,
   apiV1AuthApiKeysKeyIdRevokeApiKey,
@@ -82,6 +83,8 @@ import type {
   LogoutResponse,
   ServerLocationsResponse,
   LokiSourceStats,
+  AccessStatusMatch,
+  ErrorLogStatus,
   ErrorSourceStatsView,
   InstancesResponse,
   RawLineFields,
@@ -93,6 +96,8 @@ import type {
 } from "@/generated/api/types.gen"
 
 export type {
+  AccessStatusMatch,
+  ErrorLogStatus,
   ErrorSourceStatsView,
   FilterValueMatches,
   CrowdSecStatusResponse,
@@ -1017,6 +1022,11 @@ export async function fetchAbuseContact(target: AbuseReportTarget) {
 
 export async function fetchAbuseIpdbStatus() {
   const { data } = await apiV1AbuseipdbStatusGetAbuseipdbStatus({ throwOnError: true })
+  return data
+}
+
+export async function fetchErrorLogStatus() {
+  const { data } = await apiV1ErrorLogsStatusGetErrorLogStatus({ throwOnError: true })
   return data
 }
 

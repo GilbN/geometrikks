@@ -1,0 +1,129 @@
+import { defaultParseSearch, defaultStringifySearch } from "@tanstack/react-router"
+import { describe, expect, it } from "vite-plus/test"
+
+import {
+  EMPTY_ERROR_LOG_FILTERS,
+  LINE_SORT_COLUMNS,
+  LINE_SORTS,
+  decodeErrorLogsSearch,
+  encodeErrorLogFilters,
+  errorLogsSearchSchema,
+  switchTab,
+  tabParams,
+  type ErrorLogFilterState,
+} from "./error-logs-search"
+
+function parseUrl(query: string) {
+  return errorLogsSearchSchema.parse(defaultParseSearch(query))
+}
+
+const FILTERS: ErrorLogFilterState = {
+  search: "upstream timed out",
+  levels: ["error", "warn"],
+  hosts: ["app.example.com"],
+  servers: ["edge 01"],
+  ips: ["192.0.2.7"],
+  ipsExclude: ["198.51.100.0/24"],
+  upstreams: ["http://203.0.113.5:8080"],
+  problems: ["a1b2c3"],
+}
+
+describe("error-logs search codec", () => {
+  it("round-trips every filter through the URL", () => {
+    const encoded = encodeErrorLogFilters(FILTERS)
+    expect(encoded).toEqual({
+      q: "upstream timed out",
+      level: ["error", "warn"],
+      host: ["app.example.com"],
+      server: ["edge 01"],
+      ip: ["192.0.2.7"],
+      ipx: ["198.51.100.0/24"],
+      upstream: ["http://203.0.113.5:8080"],
+      problem: ["a1b2c3"],
+    })
+    expect(decodeErrorLogsSearch(parseUrl(defaultStringifySearch(encoded)))).toEqual(FILTERS)
+  })
+
+  it("writes nothing for empty filters", () => {
+    const encoded = encodeErrorLogFilters(EMPTY_ERROR_LOG_FILTERS)
+    expect(Object.values(encoded).every((value) => value === undefined)).toBe(true)
+    expect(decodeErrorLogsSearch({})).toEqual(EMPTY_ERROR_LOG_FILTERS)
+  })
+})
+
+describe("errorLogsSearchSchema", () => {
+  it("reads an unknown tab as Problems", () => {
+    expect(parseUrl("?tab=foo").tab).toBeUndefined()
+    expect(parseUrl("?tab=lines").tab).toBe("lines")
+  })
+
+  it("keeps a problem key as a string record", () => {
+    expect(parseUrl(defaultStringifySearch({ record: "9f2c41ab" })).record).toBe("9f2c41ab")
+  })
+
+  it("drops a mangled sort or page size instead of failing", () => {
+    const parsed = parseUrl("?sort=bogus&pageSize=7&order=up")
+    expect(parsed.sort).toBeUndefined()
+    expect(parsed.pageSize).toBeUndefined()
+    expect(parsed.order).toBeUndefined()
+  })
+})
+
+describe("tabParams", () => {
+  it("keeps a Lines page size and drops a Problems sort on Lines", () => {
+    expect(tabParams({ tab: "lines", sort: "lines", pageSize: 1000 })).toEqual({
+      sort: undefined,
+      order: undefined,
+      pageSize: 1000,
+    })
+  })
+
+  it("drops a Lines page size on Problems", () => {
+    expect(tabParams({ tab: undefined, pageSize: 1000 }).pageSize).toBeUndefined()
+    expect(tabParams({ pageSize: 50 }).pageSize).toBe(50)
+  })
+
+  it("keeps a sort the tab allows, with its order", () => {
+    expect(tabParams({ sort: "lines", order: "asc" })).toEqual({
+      sort: "lines",
+      order: "asc",
+      pageSize: undefined,
+    })
+    expect(tabParams({ tab: "lines", sort: "clientIp", order: "desc" }).sort).toBe("clientIp")
+    expect(tabParams({ sort: "clientIp" }).sort).toBeUndefined()
+  })
+})
+
+describe("switchTab", () => {
+  it("writes no tab for Problems", () => {
+    expect(switchTab("problems").tab).toBeUndefined()
+  })
+
+  it("clears sort, order, page, page size and the record, and leaves filters alone", () => {
+    const patch = switchTab("lines")
+    expect(patch).toEqual({
+      tab: "lines",
+      sort: undefined,
+      order: undefined,
+      page: undefined,
+      pageSize: undefined,
+      record: undefined,
+      at: undefined,
+      decision: undefined,
+      decisionIp: undefined,
+    })
+  })
+})
+
+describe("LINE_SORT_COLUMNS", () => {
+  it("names the API column for every Lines sort", () => {
+    expect(LINE_SORTS.map((sort) => LINE_SORT_COLUMNS[sort])).toEqual([
+      "timestamp",
+      "level",
+      "host",
+      "client_ip",
+      "upstream",
+      "server",
+    ])
+  })
+})
