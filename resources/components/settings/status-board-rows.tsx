@@ -57,6 +57,7 @@ import {
   ToneLabel,
 } from "@/components/settings/status-board"
 import type { AgentSummary } from "@/components/settings/agents-logic"
+import { splitPath } from "@/components/settings/about-logic"
 import {
   accessLogUnavailableLabel,
   ageLabel,
@@ -350,17 +351,17 @@ function ingestionRow(data: StatusData): BoardRowSpec {
           <PanelCaption>Error log sources</PanelCaption>
           <PanelTable
             columns={[
-              ["File", 2],
-              ["State", 3],
+              ["File", 3],
+              ["State", 2],
               ["Lines read", 1],
             ]}
           >
             {errorSources.map((source) => (
               <TableRow key={source.name} className={ROW}>
                 <TableCell className={cn(CELL, "font-mono text-[12.5px]")} title={source.name}>
-                  {source.name}
+                  <PathText path={source.name} />
                 </TableCell>
-                <TableCell className={CELL} title={capitalize(errorSourceLabel(source))}>
+                <TableCell className={CELL}>
                   <ToneLabel tone={errorSourceTone(source, "board")}>
                     {capitalize(errorSourceLabel(source))}
                   </ToneLabel>
@@ -895,6 +896,19 @@ function recentErrorsRow({ recentErrors, logsError, logsLoaded }: StatusData): B
 // border-t! beats TableBody's rule that clears the last row's borders.
 const ROW = "border-t! border-b-0 border-border/70 hover:bg-transparent"
 const CELL = "h-9 truncate py-0 pr-4 pl-0 tabular-nums"
+
+/** A path that keeps its file name whole and lets the folder before it truncate, so paths in
+ *  one folder stay apart. */
+function PathText({ path }: { path: string }) {
+  const { fileName } = splitPath(path)
+  const folder = path.slice(0, path.length - fileName.length)
+  return (
+    <span className="flex min-w-0">
+      {folder && <span className="min-w-0 truncate">{folder}</span>}
+      <span className="shrink-0">{fileName}</span>
+    </span>
+  )
+}
 
 /** A table on the panel's six-column grid; each column spans some of the six. */
 function PanelTable({

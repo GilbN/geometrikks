@@ -29,6 +29,7 @@ import {
   useStats,
 } from "@/lib/queries"
 import { useLiveEvents, useLiveFeedStatus } from "@/lib/live-feed-context"
+import { linesText } from "@/components/error-logs/line-record"
 import { errorSourceLabel, errorSourceTone } from "@/lib/error-log-links"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
@@ -431,7 +432,7 @@ export function StatusOverview() {
               <MonoChip className="min-w-0 break-all">{source.name}</MonoChip>
               {source.available ? (
                 <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-                  {source.linesRead.toLocaleString()} lines
+                  {linesText(source.linesRead)}
                 </span>
               ) : (
                 <span className="ml-auto shrink-0 text-red-500">{errorSourceLabel(source)}</span>
