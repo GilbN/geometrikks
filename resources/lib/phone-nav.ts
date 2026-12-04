@@ -72,7 +72,7 @@ export const NAV_ITEMS: NavItem[] = [
     title: "Error Logs",
     url: "/error-logs",
     icon: FileWarning,
-    description: "Proxy errors grouped into problems",
+    description: "Proxy errors",
     requiresErrorLogs: true,
   },
   {

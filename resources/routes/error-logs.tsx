@@ -1,5 +1,5 @@
 /**
- * Error Logs route: nginx error log lines grouped into problems, with a
+ * Error Logs route: proxy error log lines grouped into problems, with a
  * Problems tab and a Lines tab. The tab, the filters and the docked record
  * live in the URL; the time range stays global, as on Access Logs.
  */
@@ -17,7 +17,7 @@ export const Route = createFileRoute("/error-logs")({
 function ErrorLogsPage() {
   return (
     <div className="flex min-h-full flex-col gap-4 p-4">
-      <PageHeader subtitle="Proxy errors from nginx error logs, grouped into problems." />
+      <PageHeader subtitle="Review proxy errors grouped into problems, and the lines behind them." />
     </div>
   )
 }
