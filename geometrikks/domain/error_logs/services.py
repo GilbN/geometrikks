@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from ipaddress import IPv4Network, IPv6Network
-from typing import Any, Literal
+from typing import Any, Literal, overload
 
 from advanced_alchemy.filters import CollectionFilter, FilterTypes
 from advanced_alchemy.service import SQLAlchemyAsyncRepositoryService
@@ -17,6 +17,7 @@ from sqlalchemy import (
     true,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
 from geometrikks.domain.error_logs.matching import (
     access_for_error_lines,
@@ -51,9 +52,21 @@ from geometrikks.domain.muted_ips.service import load_muted_networks
 from geometrikks.lib.time import ensure_utc
 
 MAX_TIMELINE_MARKERS = 20
+NEW_PROBLEM_WINDOW = timedelta(hours=24)
 ACCESS_MATCH_SAMPLE = 50
 ProblemOrder = Literal["lastSeen", "lines"]
 ProblemTopField = Literal["host", "upstream", "url", "server"]
+
+
+@overload
+def is_new(first_seen: datetime, now: datetime) -> bool: ...
+@overload
+def is_new(first_seen: InstrumentedAttribute[datetime], now: datetime) -> ColumnElement[bool]: ...
+def is_new(
+    first_seen: datetime | InstrumentedAttribute[datetime], now: datetime
+) -> bool | ColumnElement[bool]:
+    """Whether a problem first seen then is new at ``now``: first seen within the last 24 hours."""
+    return first_seen >= now - NEW_PROBLEM_WINDOW
 
 
 def line_from_model(error_log: ErrorLog) -> ErrorLogLine:
@@ -343,19 +356,19 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         """The saved muted list with IPv4-mapped twins, whatever the request asks."""
         return await load_muted_networks(self.repository.session)
 
-    async def count_new_problems(
-        self, since: datetime, until: datetime, muted: Sequence[IPv4Network | IPv6Network]
-    ) -> int:
-        """Problems first seen since ``since`` with a line between ``since`` and ``until`` that the muted list does not hide."""
+    async def count_new_problems(self, now: datetime, muted: Sequence[IPv4Network | IPv6Network]) -> int:
+        """New problems at ``now`` with a line in the new-problem window that the muted list does not hide."""
         recent_line: Select[Any] = select(ErrorLog.id).where(
-            ErrorLog.problem_key == ErrorProblem.key, ErrorLog.timestamp >= since, ErrorLog.timestamp <= until
+            ErrorLog.problem_key == ErrorProblem.key,
+            ErrorLog.timestamp >= now - NEW_PROBLEM_WINDOW,
+            ErrorLog.timestamp <= now,
         )
         if muted:
             recent_line = MutedNetworksFilter(muted, column="client_ip").append_to_statement(recent_line, ErrorLog)
         statement = (
             select(func.count())
             .select_from(ErrorProblem)
-            .where(ErrorProblem.first_seen >= since, recent_line.exists())
+            .where(is_new(ErrorProblem.first_seen, now), recent_line.exists())
         )
         return int((await self.repository.session.execute(statement)).scalar_one())
 
@@ -364,7 +377,7 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         filters: Sequence[FilterTypes],
         *,
         order_by: ProblemOrder,
-        new_since: datetime,
+        now: datetime,
         limit: int,
         offset: int,
     ) -> ProblemPage:
@@ -383,7 +396,7 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
             func.coalesce(func.sum(grouped.c.lines), 0).label("total_lines"),
             func.min(grouped.c.first_line).label("earliest_line"),
         ).cte("totals")
-        is_new = (ErrorProblem.first_seen >= new_since).label("is_new")
+        new_problem = is_new(ErrorProblem.first_seen, now).label("is_new")
 
         def ordering(source: Any) -> list[ColumnElement[Any]]:
             if order_by == "lines":
@@ -397,7 +410,7 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
                 ErrorProblem.log_format,
                 ErrorProblem.signature,
                 ErrorProblem.first_seen,
-                is_new,
+                new_problem,
             )
             .select_from(grouped)
             .join(ErrorProblem, ErrorProblem.key == grouped.c.key)

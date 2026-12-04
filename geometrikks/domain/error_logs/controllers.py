@@ -46,6 +46,7 @@ from geometrikks.domain.error_logs.services import (
     ErrorProblemService,
     ProblemOrder,
     ProblemTopField,
+    is_new,
     line_from_model,
 )
 from geometrikks.domain.exceptions import DomainValidationError
@@ -75,7 +76,6 @@ from geometrikks.lib.validation import validate_timezone
 from geometrikks.server.exceptions import ErrorEnvelope
 
 NULLABLE_SORT_FIELDS = frozenset({"host", "client_ip", "upstream", "server"})
-NEW_PROBLEM_WINDOW = timedelta(hours=24)
 RANGE_REQUIRED_NOTE = (
     "It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without "
     "`toTimestamp` or `window` the range also ends then, and lines stamped later still count."
@@ -316,7 +316,7 @@ class ErrorLogController(Controller):
         return ErrorLogStatus(
             enabled=settings.logparser.error_logs_enabled,
             has_lines=await error_log_service.has_lines(),
-            new_count=await error_log_service.count_new_problems(now - NEW_PROBLEM_WINDOW, now, muted),
+            new_count=await error_log_service.count_new_problems(now, muted),
         )
 
     @get(
@@ -402,7 +402,7 @@ class ErrorLogController(Controller):
         page = await error_log_service.problem_page(
             filters,
             order_by=order_by,
-            new_since=bucketed.now - NEW_PROBLEM_WINDOW,
+            now=bucketed.now,
             limit=limit_offset_filter.limit,
             offset=limit_offset_filter.offset,
         )
@@ -507,7 +507,7 @@ class ErrorLogController(Controller):
             level=problem.level,
             log_format=problem.log_format,
             signature=problem.signature,
-            is_new=first_seen >= bucketed.now - NEW_PROBLEM_WINDOW,
+            is_new=is_new(first_seen, bucketed.now),
             first_seen=first_seen,
             first_seen_in_scope=counts.first_line,
             last_seen_in_scope=counts.last_line,
