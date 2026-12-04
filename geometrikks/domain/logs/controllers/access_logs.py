@@ -26,7 +26,7 @@ from litestar.status_codes import HTTP_404_NOT_FOUND
 from sqlalchemy import or_
 
 from geometrikks.config.settings import Settings
-from geometrikks.domain.error_logs.controllers import provide_error_log_service
+from geometrikks.domain.error_logs.dependencies import provide_error_log_service
 from geometrikks.domain.error_logs.schemas import ErrorMatchResponse
 from geometrikks.domain.error_logs.services import ErrorLogService
 from geometrikks.domain.exceptions import DomainValidationError

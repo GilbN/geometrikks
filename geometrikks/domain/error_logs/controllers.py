@@ -15,9 +15,12 @@ from litestar.openapi.datastructures import ResponseSpec
 from litestar.openapi.spec import Example
 from litestar.params import PathParameter, QueryParameter, SkipValidation
 from litestar.status_codes import HTTP_404_NOT_FOUND
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from geometrikks.config.settings import Settings
+from geometrikks.domain.error_logs.dependencies import (
+    provide_error_log_service,
+    provide_error_problem_service,
+)
 from geometrikks.domain.error_logs.filters import (
     ERROR_LOG_SORT_FIELDS,
     LevelSeverityOrderBy,
@@ -88,14 +91,6 @@ Timezone = Annotated[
         required=False,
     ),
 ]
-
-
-async def provide_error_log_service(db_session: NamedDependency[AsyncSession]) -> ErrorLogService:
-    return ErrorLogService(session=db_session, wrap_exceptions=False)
-
-
-async def provide_error_problem_service(db_session: NamedDependency[AsyncSession]) -> ErrorProblemService:
-    return ErrorProblemService(session=db_session, wrap_exceptions=False)
 
 
 def _sort(order_by: OrderBy) -> list[FilterTypes]:
