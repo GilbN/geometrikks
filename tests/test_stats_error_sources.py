@@ -113,7 +113,7 @@ async def test_stats_error_sources_failed_after_reload_failure() -> None:
     ]
 
 
-async def test_stats_error_sources_read_failed_again_after_a_good_reload() -> None:
+async def test_stats_error_sources_clears_failure_after_a_good_reload() -> None:
     service = _service(FIRST)
     service.is_running = True
     service.reload_failed = True
