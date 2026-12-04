@@ -55,6 +55,8 @@ export interface TimelineSeriesConfig<D, K extends string> {
   chartConfig: ChartConfig & Record<K, { label: string; color: string }>
   shortLabels: Record<K, string>
   toRows: (data: D) => Array<CountRow<K>>
+  /** What several markers in one bucket are called, as in "3 new problems". */
+  markerNoun?: string
 }
 
 export interface TimelineResponse {
@@ -67,7 +69,19 @@ export interface TimelineResponse {
 export interface TimelineMarker {
   timestamp: string
   label: string
+  id?: string
 }
+
+export interface PlacedMarker {
+  x: string
+  /** Right-half labels end at their line, so they never run off the strip's right edge. */
+  side: "insideTopLeft" | "insideTopRight"
+  text: string
+  markers: TimelineMarker[]
+}
+
+/** The longest marker label, ellipsis included; about half a phone-width strip at 10px. */
+export const MARKER_LABEL_MAX = 24
 
 type Counts<K extends string> = { total: number } & Record<K, number>
 type CountRow<K extends string> = { timestamp: string } & Counts<K>
@@ -111,13 +125,20 @@ export const ACCESS_TIMELINE_CONFIG: TimelineSeriesConfig<
 }
 
 function sum<K extends string>(rows: readonly Counts<K>[], keys: readonly K[]): Counts<K> {
-  const totals = { total: 0 } as Counts<K>
-  for (const key of keys) (totals as Record<K, number>)[key] = 0
-  for (const row of rows) {
-    totals.total += row.total
-    for (const key of keys) (totals as Record<K, number>)[key] += row[key]
-  }
-  return totals
+  const counts = Object.fromEntries(
+    keys.map((key) => [key, rows.reduce((total, row) => total + row[key], 0)]),
+  ) as Record<K, number>
+  return { ...counts, total: rows.reduce((total, row) => total + row.total, 0) }
+}
+
+/** The series the strip draws: those with counts, or the config's empty-range series when nothing counted. */
+export function visibleKeys<K extends string>(
+  totals: Counts<K>,
+  config: Pick<TimelineSeriesConfig<unknown, K>, "keys" | "emptyKeys">,
+): K[] {
+  return config.keys.filter(
+    (key) => totals[key] > 0 || (totals.total === 0 && config.emptyKeys.includes(key)),
+  )
 }
 
 /**
@@ -140,6 +161,54 @@ export function markerBucket(
     holding = timestamp
   }
   return holding
+}
+
+/**
+ * One entry per bucket that holds markers, in bucket order. A bucket with one marker shows its label,
+ * capped at MARKER_LABEL_MAX; one with several counts them.
+ */
+export function placeMarkers(
+  markers: readonly TimelineMarker[],
+  rows: readonly { timestamp: string }[],
+  rangeStartMs: number,
+  rangeEndMs: number,
+  noun = "markers",
+): PlacedMarker[] {
+  const timestamps = rows.map((row) => row.timestamp)
+  const byBucket = new Map<string, TimelineMarker[]>()
+  for (const marker of markers) {
+    const x = markerBucket(marker, timestamps, rangeStartMs, rangeEndMs)
+    if (x == null) continue
+    const held = byBucket.get(x)
+    if (held) held.push(marker)
+    else byBucket.set(x, [marker])
+  }
+  return timestamps.flatMap((x, index) => {
+    const held = byBucket.get(x)
+    if (!held) return []
+    const text =
+      held.length > 1
+        ? `${formatNumber(held.length)} ${noun}`
+        : held[0].label.length > MARKER_LABEL_MAX
+          ? `${held[0].label.slice(0, MARKER_LABEL_MAX - 1).trimEnd()}\u2026`
+          : held[0].label
+    const side = index * 2 >= timestamps.length ? "insideTopRight" : "insideTopLeft"
+    return [{ x, side, text, markers: held }]
+  })
+}
+
+/** The strip's screen-reader summary, which names every marker since the chart itself is hidden from them. */
+export function summaryText(
+  config: Pick<TimelineSeriesConfig<unknown, string>, "unit" | "seriesLabel">,
+  rows: readonly { timestamp: string }[],
+  granularity: string,
+  placed: readonly PlacedMarker[],
+): string {
+  const marked = placed
+    .flatMap((entry) => entry.markers)
+    .map((marker) => ` ${marker.label}, ${formatTs(marker.timestamp, granularity)}.`)
+    .join("")
+  return `${capitalized(config.unit.other)} by ${config.seriesLabel}, ${chartRangeText(rows, granularity)}.${marked}`
 }
 
 function capitalized(word: string): string {
@@ -273,7 +342,7 @@ export function LogTimeline<D extends TimelineResponse, K extends string>({
   )
 }
 
-function titleText(granularity: string | undefined, unit: { other: string }): string {
+export function titleText(unit: { other: string }, granularity: string | undefined): string {
   return `${capitalized(unit.other)} per ${granularity === "daily" ? "day" : "hour"}`
 }
 
@@ -286,7 +355,7 @@ function Title({
 }) {
   return (
     <h3 className="shrink-0 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-      {titleText(granularity, unit)}
+      {titleText(unit, granularity)}
     </h3>
   )
 }
@@ -345,8 +414,7 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
   )
   const totals = useMemo(() => sum(rows, countKeys), [rows, countKeys])
   const keys = useMemo(
-    () =>
-      countKeys.filter((key) => totals[key] > 0 || (totals.total === 0 && emptyKeys.includes(key))),
+    () => visibleKeys(totals, { keys: countKeys, emptyKeys }),
     [totals, countKeys, emptyKeys],
   )
   const scaled = useMemo(
@@ -357,13 +425,10 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
       }),
     [rows, countKeys],
   )
-  const marked = useMemo(() => {
-    const timestamps = rows.map((row) => row.timestamp)
-    return (markers ?? []).flatMap((marker) => {
-      const x = markerBucket(marker, timestamps, range.startMs, range.endMs)
-      return x == null ? [] : [{ x, marker }]
-    })
-  }, [markers, rows, range])
+  const placed = useMemo(
+    () => placeMarkers(markers ?? [], rows, range.startMs, range.endMs, config.markerNoun),
+    [markers, rows, range, config.markerNoun],
+  )
   const byTime = useMemo(() => new Map(rows.map((row) => [Date.parse(row.timestamp), row])), [rows])
   const geometry = useRef<Geometry | null>(null)
   const [span, setSpan] = useState<{ from: number; to: number } | null>(null)
@@ -452,10 +517,8 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
         >
           <TimeChart
             id={ID}
-            label={titleText(granularity, config.unit)}
-            summary={`${capitalized(config.unit.other)} by ${config.seriesLabel}, ${chartRangeText(rows, shown.granularity)}.${marked
-              .map(({ marker }) => ` ${marker.label}, ${formatTs(marker.timestamp, "hourly")}.`)
-              .join("")}`}
+            label={titleText(config.unit, granularity)}
+            summary={summaryText(config, rows, shown.granularity, placed)}
             describe={(bucket) => {
               const row = byTime.get(bucket)
               const stamp = formatTs(bucket, shown.granularity)
@@ -472,7 +535,10 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
             granularity={shown.granularity}
             range={range}
             cursor={cursor}
-            marks={{ kind: "bar", top: (row) => (row as CountRow<K>).total }}
+            marks={{
+              kind: "bar",
+              top: (row) => byTime.get(Date.parse(row.timestamp))?.total ?? null,
+            }}
             // The tallest bar, or the clip line over a spike, reaches the top of the strip.
             yAxis={{
               width: 0,
@@ -502,15 +568,15 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
                 radius={index === keys.length - 1 ? [2, 2, 0, 0] : undefined}
               />
             ))}
-            {marked.map(({ x, marker }) => (
+            {placed.map(({ x, side, text }) => (
               <ReferenceLine
-                key={`${marker.timestamp}-${marker.label}`}
+                key={x}
                 x={x}
                 stroke="var(--primary)"
                 strokeDasharray="2 2"
                 label={{
-                  value: marker.label,
-                  position: "insideTopLeft",
+                  value: text,
+                  position: side,
                   fill: "var(--foreground)",
                   fontSize: 10,
                 }}
@@ -665,7 +731,7 @@ function Header<D, K extends string>({
   const items = readoutItems(config, source, keys)
   const span_ = selection ? selectionText(selection, times, granularity) : null
   return (
-    // The class counts give way to a refresh error, and on a narrow strip to a time at the right, so the line never wraps.
+    // The series counts give way to a refresh error, and on a narrow strip to a time at the right, so the line never wraps.
     <div
       data-reading={span_ != null || (bucket != null && hovered != null) || undefined}
       data-failed={failed || undefined}

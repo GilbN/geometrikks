@@ -43,4 +43,5 @@ export const ERROR_TIMELINE_CONFIG: TimelineSeriesConfig<ErrorLogTimeline, Level
     debug: "debug",
   },
   toRows: (data) => data.buckets.map((bucket) => ({ ...bucket })),
+  markerNoun: "new problems",
 }
