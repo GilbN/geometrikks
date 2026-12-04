@@ -117,6 +117,7 @@ import {
   useMutedVersion,
 } from "@/lib/muted-ips"
 import { undoIpAction, useIpActions, usePendingIpAction } from "@/lib/pending-ip-actions"
+import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
 
 type FilterTargetsFor = (values: IpRowValues) => FilterTarget[]
@@ -803,6 +804,11 @@ export function IpActionsMenu({
                   {leading.map((action) => (
                     <DrawerActionRow key={action.key} action={action} onSelect={select} />
                   ))}
+                </div>
+              )}
+              {leading.length > 0 && (
+                <div className="px-2">
+                  <Separator />
                 </div>
               )}
               {showOnMapItem && (
