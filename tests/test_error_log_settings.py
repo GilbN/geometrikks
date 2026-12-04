@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from geometrikks.config.settings import (
+    ERROR_LOG_SERVER_NAME_MAX_LENGTH,
     LogParserSettings,
     Settings,
     default_error_log_timezone,
@@ -175,3 +176,48 @@ def test_agent_with_no_sources_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "")
     with pytest.raises(ValidationError, match="LOGPARSER_ERROR_LOG_PATHS"):
         Settings()
+
+
+def test_duplicate_error_log_paths_fail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    error_log = tmp_path / "error.log"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", f'["{error_log}", "./error.log"]')
+    with pytest.raises(ValidationError, match="LOGPARSER_ERROR_LOG_PATHS"):
+        LogParserSettings()
+
+
+def test_distinct_error_log_paths_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", '["/a/error.log", "/b/error.log"]')
+    assert len(LogParserSettings().error_log_paths) == 2
+
+
+def test_server_name_length_matches_the_error_log_columns() -> None:
+    from geometrikks.domain.error_logs.models import ErrorLog
+
+    assert ErrorLog.__table__.c.server.type.length == ERROR_LOG_SERVER_NAME_MAX_LENGTH
+
+
+def test_error_log_server_name_too_long_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_SERVER_NAMES", "e" * (ERROR_LOG_SERVER_NAME_MAX_LENGTH + 1))
+    with pytest.raises(ValidationError, match="LOGPARSER_ERROR_LOG_SERVER_NAMES"):
+        LogParserSettings()
+
+
+def test_default_error_log_server_name_too_long_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    monkeypatch.setenv("LOGPARSER_SERVER_NAME", "e" * (ERROR_LOG_SERVER_NAME_MAX_LENGTH + 1))
+    with pytest.raises(ValidationError, match="LOGPARSER_SERVER_NAME"):
+        LogParserSettings()
+
+
+def test_long_server_name_passes_without_error_logs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_SERVER_NAME", "e" * (ERROR_LOG_SERVER_NAME_MAX_LENGTH + 1))
+    assert LogParserSettings().error_log_paths == []
+
+
+def test_error_log_server_name_at_the_limit_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_SERVER_NAMES", "e" * ERROR_LOG_SERVER_NAME_MAX_LENGTH)
+    assert LogParserSettings().resolved_error_log_server_names() == ["e" * ERROR_LOG_SERVER_NAME_MAX_LENGTH]
+

@@ -388,6 +388,7 @@ class LogSettings(BaseSettings):
 
 
 ERROR_LOG_FORMATS: tuple[str, ...] = ("nginx",)
+ERROR_LOG_SERVER_NAME_MAX_LENGTH = 255
 
 
 def default_error_log_timezone(tz_env: str | None) -> tuple[str, str | None]:
@@ -723,6 +724,23 @@ class LogParserSettings(LegacyEnvNamesSettings):
                 raise ValueError(
                     f"{env_var} must be one value or match "
                     f"LOGPARSER_ERROR_LOG_PATHS in length ({path_count})"
+                )
+        seen_paths: set[Path] = set()
+        for error_log_path in self.error_log_paths:
+            resolved_path = error_log_path.expanduser().resolve()
+            if resolved_path in seen_paths:
+                raise ValueError(
+                    f"LOGPARSER_ERROR_LOG_PATHS lists {str(resolved_path)!r} more than once"
+                )
+            seen_paths.add(resolved_path)
+        server_names_env = (
+            "LOGPARSER_ERROR_LOG_SERVER_NAMES" if self.error_log_server_names else "LOGPARSER_SERVER_NAME"
+        )
+        for server_name in self.resolved_error_log_server_names():
+            if len(server_name) > ERROR_LOG_SERVER_NAME_MAX_LENGTH:
+                raise ValueError(
+                    f"{server_names_env} has a name of {len(server_name)} characters; "
+                    f"error logs store at most {ERROR_LOG_SERVER_NAME_MAX_LENGTH}"
                 )
         return self
 
