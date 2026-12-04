@@ -138,3 +138,20 @@ def test_error_match_lives_on_access_logs(openapi_document: dict[str, Any]) -> N
     schemas = openapi_document["components"]["schemas"]
     assert schemas["ErrorMatchResponse"]["required"] == ["match"]
     assert set(schemas["ErrorMatch"]["required"]) == {"line", "problemKey", "level", "signature", "problemLines"}
+
+
+def test_error_match_keeps_its_operation_id(openapi_document: dict[str, Any]) -> None:
+    operation = openapi_document["paths"]["/api/v1/access-logs/{log_id}/error-match"]["get"]
+    assert operation["operationId"] == "ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch"
+
+
+def test_logs_domain_does_not_import_error_logs() -> None:
+    import ast
+    from pathlib import Path
+
+    importers = []
+    for module_path in sorted(Path("geometrikks/domain/logs").rglob("*.py")):
+        for node in ast.walk(ast.parse(module_path.read_text())):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("geometrikks.domain.error_logs"):
+                importers.append(str(module_path))
+    assert importers == []

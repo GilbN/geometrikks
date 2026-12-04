@@ -26,9 +26,6 @@ from litestar.status_codes import HTTP_404_NOT_FOUND
 from sqlalchemy import or_
 
 from geometrikks.config.settings import Settings
-from geometrikks.domain.error_logs.dependencies import provide_error_log_service
-from geometrikks.domain.error_logs.schemas import ErrorMatchResponse
-from geometrikks.domain.error_logs.services import ErrorLogService
 from geometrikks.domain.exceptions import DomainValidationError
 from geometrikks.domain.logs.dtos import AccessLogDTO
 from geometrikks.domain.logs.models import AccessLog
@@ -49,10 +46,7 @@ from geometrikks.domain.logs.window_headers import (
     RANGE_HEADERS_STATE_KEY,
     AccessLogRangeHeaders,
 )
-from geometrikks.domain.muted_ips.dependencies import (
-    provide_muted_networks,
-    provide_muted_networks_for_count,
-)
+from geometrikks.domain.muted_ips.dependencies import provide_muted_networks
 from geometrikks.domain.muted_ips.filters import MutedNetworksFilter
 from geometrikks.lib.ip_filters import (
     IpMatchFilter,
@@ -439,73 +433,6 @@ class AccessLogController(Controller):
         if line is None:
             raise NotFoundException(detail=f"No access log line {log_id} at {at.isoformat()}")
         return line
-
-    @get(
-        "/{log_id:int}/error-match",
-        return_dto=None,
-        summary="Get the error line behind an access log line",
-        description=(
-            "Returns the proxy error line that the access log line with this `id` and `timestamp` probably "
-            "wrote, or null. A line matches when it has the same server, client address, method and URL, and "
-            "the same host when both have one. Its time falls between 1 second before the request started and 1 "
-            "second after the access time, where the request started its request time before the access time, "
-            "counting at most 300 seconds; a missing or negative request time counts as 0. An IPv4 client also "
-            "matches its IPv4-mapped IPv6 form, and hosts compare without ASCII case, port or trailing dot. The closest "
-            "line wins, then the most severe, then the earliest, then the lowest `id`. Muted IPs are not hidden "
-            "from the match. `problemLines` counts the problem's lines from `fromTimestamp` to `toTimestamp`, or "
-            "every retained line without them, and `excludeMutedIps` leaves the muted clients' lines out of it."
-        ),
-        dependencies={
-            "error_log_service": Provide(provide_error_log_service),
-            "muted_networks": Provide(provide_muted_networks_for_count),
-        },
-        responses={
-            HTTP_404_NOT_FOUND: ResponseSpec(
-                data_container=ErrorEnvelope,
-                description="No access log line has this id at this time, or retention removed it.",
-            ),
-        },
-    )
-    async def get_access_log_error_match(
-        self,
-        access_log_service: NamedDependency[AccessLogService],
-        error_log_service: NamedDependency[ErrorLogService],
-        muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
-        log_id: Annotated[int, PathParameter(description="The access log line's `id`.", ge=1, le=BIGINT_MAX)],
-        at: Annotated[
-            datetime,
-            QueryParameter(
-                description="The access log line's `timestamp`, as ISO 8601. A time without a timezone is UTC."
-            ),
-        ],
-        from_timestamp: Annotated[
-            datetime | None,
-            QueryParameter(
-                name="fromTimestamp",
-                description="Count the problem's lines from this time, as ISO 8601 with a timezone.",
-                required=False,
-            ),
-        ] = None,
-        to_timestamp: Annotated[
-            datetime | None,
-            QueryParameter(
-                name="toTimestamp",
-                description="Count the problem's lines up to this time, as ISO 8601 with a timezone.",
-                required=False,
-            ),
-        ] = None,
-    ) -> ErrorMatchResponse:
-        """The probable error line behind one access log line, for its record."""
-        start = None if from_timestamp is None else ensure_utc(from_timestamp)
-        end = None if to_timestamp is None else ensure_utc(to_timestamp)
-        if start is not None and end is not None:
-            reject_inverted_range(start, end)
-        line = await access_log_service.get_line(log_id, ensure_utc(at))
-        if line is None:
-            raise NotFoundException(detail=f"No access log line {log_id} at {at.isoformat()}")
-        return ErrorMatchResponse(
-            match=await error_log_service.error_match_for_access_row(line, start, end, muted_networks)
-        )
 
     @get(
         "/facets",
