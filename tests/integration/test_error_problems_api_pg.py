@@ -5,12 +5,16 @@ from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from geometrikks.domain.error_logs.services import ErrorLogService
-from geometrikks.services.ingestion.error_service import ErrorLogIngestionService
-from geometrikks.services.logparser.error_lines import ErrorLine
-from tests.integration.error_logs_support import NOW, ago, get_json, mute
+from tests.integration.error_logs_support import (
+    NOW,
+    ago,
+    commit_on_another_connection,
+    get_json,
+    mute,
+)
 from tests.support import make_error_line
 
 pytestmark = pytest.mark.anyio
@@ -334,12 +338,6 @@ async def test_problem_detail_axis_matches_list_before_retention(error_logs_clie
     assert detail["counts"] == next(item for item in listed["items"] if item["key"] == recent.problem_key)["counts"]
 
 
-async def commit_on_another_connection(service: ErrorLogService, error_line: ErrorLine) -> None:
-    """Writes a line through the app's own engine, which lives on the app's event loop."""
-    session_maker = async_sessionmaker(service.repository.session.bind, expire_on_commit=False)
-    await ErrorLogIngestionService([], session_maker, "does-not-exist.mmdb").flush_lines([error_line])
-
-
 async def test_problems_read_one_snapshot(error_logs_client, seed_error_lines, monkeypatch) -> None:
     error_line = make_error_line(timestamp=ago(minutes=30))
     await seed_error_lines(error_line)
@@ -378,5 +376,16 @@ async def test_snapshot_level_does_not_outlive_the_session(migrated_database_url
             assert level == "repeatable read"
         async with AsyncSession(engine) as session:
             assert tuple((await session.execute(state)).one()) == (pid, "read committed")
+    finally:
+        await engine.dispose()
+
+
+async def test_snapshot_after_a_statement_raises(migrated_database_url: str) -> None:
+    engine = create_async_engine(migrated_database_url, pool_size=1, max_overflow=0)
+    try:
+        async with AsyncSession(engine) as session:
+            await session.execute(text("SELECT 1"))
+            with pytest.raises(RuntimeError, match="before the session's first statement"):
+                await ErrorLogService(session=session, wrap_exceptions=False).begin_snapshot()
     finally:
         await engine.dispose()

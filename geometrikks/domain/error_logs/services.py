@@ -16,6 +16,7 @@ from sqlalchemy import (
     select,
     true,
 )
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from geometrikks.domain.error_logs.matching import (
     access_for_error_lines,
@@ -188,8 +189,17 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
     count_with_window_function = False
 
     async def begin_snapshot(self) -> None:
-        """Start the session's transaction at REPEATABLE READ. Call it before the first statement."""
+        """Start the session's transaction at REPEATABLE READ. Call it before the first statement.
+
+        Raises:
+            RuntimeError: The session already began a transaction, so the level cannot change.
+        """
         # One response's counts, series and tops are separate statements, and they must count the same lines.
+        session = self.repository.session
+        current = session if isinstance(session, AsyncSession) else session()
+        if current.in_transaction():
+            # SQLAlchemy would only warn and run the rest at READ COMMITTED.
+            raise RuntimeError("begin_snapshot() must run before the session's first statement")
         await self.repository.session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
 
     async def get_line(self, log_id: int, timestamp: datetime) -> ErrorLog | None:
