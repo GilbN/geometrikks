@@ -1,10 +1,11 @@
 /**
- * Column metadata and cell text for the Error Logs Problems table. Pure, so
- * the tests read it without rendering; problems-table.tsx draws the cells.
+ * Column metadata and cell text for the Error Logs tables. Pure, so the tests
+ * read it without rendering; problems-table.tsx and lines-table.tsx draw the cells.
  */
+import { sortOptions, type SortKind } from "@/components/data/sort-options"
 import type { ViewMenuField } from "@/components/data/table-view-menu"
 import type { ProblemTop } from "@/generated/api/types.gen"
-import type { ProblemSort } from "@/lib/error-logs-search"
+import type { LineSort, ProblemSort } from "@/lib/error-logs-search"
 import { formatRowTime } from "@/lib/row-time"
 import type { TimeFormat } from "@/lib/table-view"
 
@@ -77,28 +78,103 @@ export const PROBLEM_VIEW_FIELDS: readonly ViewMenuField[] = PROBLEM_COLUMNS.fil
   (column) => column.key !== "problem",
 )
 
-/** The columns on screen: those the user keeps, less the secondary ones beside a docked
- *  record when the table is too narrow for them. Undocked, a narrow table scrolls instead. */
-export function problemColumns({
-  visible,
-  docked,
-  cramped,
-}: {
+interface LayoutColumn {
+  key: string
+  wideOnly?: boolean
+  minRem: number
+}
+
+export interface ColumnLayout {
   visible: ReadonlySet<string>
   docked: boolean
   cramped: boolean
-}): readonly ProblemColumn[] {
-  return PROBLEM_COLUMNS.filter(
+}
+
+/** The columns on screen: the one that always shows, those the user keeps, less the
+ *  secondary ones beside a docked record when the table is too narrow for them. Undocked, a
+ *  narrow table scrolls instead. */
+function shownColumns<C extends LayoutColumn>(
+  columns: readonly C[],
+  always: C["key"],
+  { visible, docked, cramped }: ColumnLayout,
+): readonly C[] {
+  return columns.filter(
     (column) =>
-      (column.key === "problem" || visible.has(column.key)) &&
-      !(docked && cramped && column.wideOnly),
+      (column.key === always || visible.has(column.key)) && !(docked && cramped && column.wideOnly),
   )
 }
 
-/** The width the table needs for these columns before it scrolls sideways: the Problem
+export function problemColumns(layout: ColumnLayout): readonly ProblemColumn[] {
+  return shownColumns(PROBLEM_COLUMNS, "problem", layout)
+}
+
+/** The width a table needs for these columns before it scrolls sideways: the main text
  *  column's minimum plus every other column on screen. */
-export function problemTableMinRem(columns: readonly ProblemColumn[]): number {
+export function tableMinRem(columns: readonly { minRem: number }[]): number {
   return columns.reduce((total, column) => total + column.minRem, 0)
+}
+
+export type LineColumnKey =
+  | "time"
+  | "level"
+  | "message"
+  | "request"
+  | "client"
+  | "upstream"
+  | "server"
+
+export interface LineColumn {
+  key: LineColumnKey
+  label: string
+  grow?: boolean
+  sortField?: LineSort
+  sortKind?: SortKind
+  defaultVisible: boolean
+  wideOnly?: boolean
+  /** The room the column needs, padding included. */
+  minRem: number
+}
+
+export const LINE_COLUMNS: readonly LineColumn[] = [
+  {
+    key: "time",
+    label: "Time",
+    sortField: "timestamp",
+    sortKind: "time",
+    defaultVisible: true,
+    minRem: 9,
+  },
+  { key: "level", label: "Level", sortField: "level", defaultVisible: true, minRem: 4.5 },
+  { key: "message", label: "Message", grow: true, defaultVisible: true, minRem: 17 },
+  {
+    key: "request",
+    label: "Request",
+    grow: true,
+    sortField: "host",
+    defaultVisible: true,
+    minRem: 15.5,
+  },
+  { key: "client", label: "Client", sortField: "clientIp", defaultVisible: true, minRem: 11 },
+  { key: "upstream", label: "Upstream", sortField: "upstream", defaultVisible: true, minRem: 9 },
+  {
+    key: "server",
+    label: "Server",
+    sortField: "server",
+    wideOnly: true,
+    defaultVisible: true,
+    minRem: 6,
+  },
+]
+
+/** The View menu's fields: the Message column always shows. */
+export const LINE_VIEW_FIELDS: readonly ViewMenuField[] = LINE_COLUMNS.filter(
+  (column) => column.key !== "message",
+)
+
+export const LINE_SORT_OPTIONS = sortOptions(LINE_COLUMNS)
+
+export function lineColumns(layout: ColumnLayout): readonly LineColumn[] {
+  return shownColumns(LINE_COLUMNS, "message", layout)
 }
 
 export const BEFORE_RANGE = "before this range"

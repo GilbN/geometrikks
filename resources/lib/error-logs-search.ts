@@ -16,14 +16,7 @@ export const LINE_PAGE_SIZES = ACCESS_LOGS_PAGE_SIZES
 export type ProblemSort = (typeof PROBLEM_SORTS)[number]
 export type LineSort = (typeof LINE_SORTS)[number]
 
-export const LINE_SORT_COLUMNS: Record<LineSort, string> = {
-  timestamp: "timestamp",
-  level: "level",
-  host: "host",
-  clientIp: "client_ip",
-  upstream: "upstream",
-  server: "server",
-}
+export { LINE_SORT_COLUMNS } from "@/lib/api"
 
 const PAGE_SIZES: ReadonlySet<number> = new Set([...PROBLEM_PAGE_SIZES, ...LINE_PAGE_SIZES])
 

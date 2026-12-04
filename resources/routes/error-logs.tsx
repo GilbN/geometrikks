@@ -12,6 +12,7 @@ import { CardChartsSwitch } from "@/components/dashboard/card-charts-switch"
 import { FilterBarToolsProvider } from "@/components/data/filter-bar-slot"
 import { ErrorLogsFilterBar } from "@/components/error-logs/error-logs-filter-bar"
 import type { LinesFilter } from "@/components/error-logs/problem-dock"
+import { LinesTable } from "@/components/error-logs/lines-table"
 import { ProblemsTable } from "@/components/error-logs/problems-table"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { useUrlFilters } from "@/hooks/use-url-filters"
@@ -25,13 +26,17 @@ import {
   tabParams,
   type ErrorLogsSearch,
   type ErrorLogsTab,
+  type LineSort,
   type ProblemSort,
 } from "@/lib/error-logs-search"
+import type { SortOrder } from "@/lib/api"
 import { dropDefault } from "@/lib/url-filters"
 import { useMutedPage } from "@/lib/use-muted-page"
 
 const DEFAULT_PROBLEM_SORT: ProblemSort = "lastSeen"
-const DEFAULT_PROBLEM_PAGE_SIZE = 50
+const DEFAULT_LINE_SORT: LineSort = "timestamp"
+const DEFAULT_LINE_ORDER: SortOrder = "desc"
+const DEFAULT_PAGE_SIZE = 50
 const SUBTITLE = "Review proxy errors grouped into problems, and the lines behind them."
 
 export const Route = createFileRoute("/error-logs")({
@@ -64,7 +69,9 @@ function ErrorLogsPage() {
   const params = tabParams(search)
   const page = search.page ?? 1
   const problemSort = (params.sort as ProblemSort | undefined) ?? DEFAULT_PROBLEM_SORT
-  const problemPageSize = params.pageSize ?? DEFAULT_PROBLEM_PAGE_SIZE
+  const pageSize = params.pageSize ?? DEFAULT_PAGE_SIZE
+  const lineSort = (params.sort as LineSort | undefined) ?? DEFAULT_LINE_SORT
+  const lineOrder = params.order ?? DEFAULT_LINE_ORDER
 
   const onPageChange = useCallback(
     (next: number) => patchSearch({ page: dropDefault(next, 1) }),
@@ -72,12 +79,21 @@ function ErrorLogsPage() {
   )
   const onPageSizeChange = useCallback(
     (next: number) =>
-      patchSearch({ pageSize: dropDefault(next, DEFAULT_PROBLEM_PAGE_SIZE), page: undefined }),
+      patchSearch({ pageSize: dropDefault(next, DEFAULT_PAGE_SIZE), page: undefined }),
     [patchSearch],
   )
   const onProblemSortChange = useCallback(
     (next: ProblemSort) =>
       patchSearch({ sort: dropDefault(next, DEFAULT_PROBLEM_SORT), page: undefined }),
+    [patchSearch],
+  )
+  const onLineSortChange = useCallback(
+    (next: LineSort, order: SortOrder) =>
+      patchSearch({
+        sort: dropDefault(next, DEFAULT_LINE_SORT),
+        order: dropDefault(order, DEFAULT_LINE_ORDER),
+        page: undefined,
+      }),
     [patchSearch],
   )
 
@@ -92,6 +108,18 @@ function ErrorLogsPage() {
       patchSearch({ ...switchTab("lines"), ...filter })
     },
     [patchSearch],
+  )
+  // The line dock's problem link unmounts with the Lines tab.
+  const onOpenProblem = useCallback(
+    (key: string) => {
+      refocusTab.current = true
+      // patchSearch's type leaves out the record, which the route does not select.
+      void navigate({
+        search: (prev) => ({ ...prev, ...switchTab("problems"), record: key }),
+        replace: true,
+      })
+    },
+    [navigate],
   )
   useLayoutEffect(() => {
     if (!refocusTab.current) return
@@ -121,7 +149,7 @@ function ErrorLogsPage() {
       <TabsContent value="problems" tabIndex={-1} className="flex min-h-0 flex-col text-base">
         <ProblemsTable
           page={page}
-          pageSize={problemPageSize}
+          pageSize={pageSize}
           sort={problemSort}
           onPageChange={onPageChange}
           onPageSizeChange={onPageSizeChange}
@@ -129,7 +157,18 @@ function ErrorLogsPage() {
           onShowLines={onShowLines}
         />
       </TabsContent>
-      <TabsContent value="lines" className="flex min-h-0 flex-col text-base" />
+      <TabsContent value="lines" tabIndex={-1} className="flex min-h-0 flex-col text-base">
+        <LinesTable
+          page={page}
+          pageSize={pageSize}
+          sort={lineSort}
+          order={lineOrder}
+          onPageChange={onPageChange}
+          onPageSizeChange={onPageSizeChange}
+          onSortChange={onLineSortChange}
+          onOpenProblem={onOpenProblem}
+        />
+      </TabsContent>
     </>
   )
   // The panels sit below the filter bar that holds the triggers, so one Tabs root spans both.

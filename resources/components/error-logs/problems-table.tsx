@@ -32,7 +32,7 @@ import {
   PROBLEM_COLUMNS,
   PROBLEM_VIEW_FIELDS,
   problemColumns,
-  problemTableMinRem,
+  tableMinRem,
   upstreamLabel,
   type ProblemColumn,
 } from "@/components/error-logs/columns"
@@ -349,7 +349,7 @@ export function ProblemsTable({
   // Beside a docked record, a table without the room for the user's columns drops the secondary
   // ones. The room is the scroll box's, which a classic vertical scrollbar narrows.
   const fullWidthPx = useMemo(
-    () => problemTableMinRem(problemColumns({ visible, docked: false, cramped: false })) * remPx(),
+    () => tableMinRem(problemColumns({ visible, docked: false, cramped: false })) * remPx(),
     [visible],
   )
   const [layoutRef, narrow] = useNarrowLayout<HTMLDivElement>(NARROW_TABLE_WIDTH)
@@ -496,7 +496,7 @@ export function ProblemsTable({
             columns={columns}
             rowCount={rows.length}
             onScrollElement={roomRef}
-            style={{ minWidth: narrow ? undefined : `${problemTableMinRem(columns)}rem` }}
+            style={{ minWidth: narrow ? undefined : `${tableMinRem(columns)}rem` }}
             resetKey={JSON.stringify([
               page,
               pageSize,

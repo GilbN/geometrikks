@@ -1,0 +1,35 @@
+/** Field text for a docked error line. Pure, so the tests read it without rendering. */
+import { formatNumber, type TimeRangeValue } from "@/lib/api"
+import { timeRangeName } from "@/lib/time-range-label"
+
+/** "214 lines in 7 days", "1 line in the last hour", "3 lines today", "5 lines in range". */
+export function rangeLinesText(lines: number, range: TimeRangeValue): string {
+  const count = `${formatNumber(lines)} ${lines === 1 ? "line" : "lines"}`
+  if (range === "custom") return `${count} in range`
+  const name = timeRangeName(range)
+  if (!/^\d+[mhd]$/.test(range)) return `${count} ${name.toLowerCase()}`
+  const rolling = name.replace(/^Last /, "")
+  return /^\d/.test(rolling) ? `${count} in ${rolling}` : `${count} in the last ${rolling}`
+}
+
+/** The method and path from nginx's `request:`, whichever it wrote. */
+export function requestText(line: { method: string | null; url: string | null }): string | null {
+  return [line.method, line.url].filter(Boolean).join(" ") || null
+}
+
+/** Where GeoIP puts the client: "City, Country · AS64500 Network". */
+export function clientPlace(line: {
+  city: string | null
+  countryName: string | null
+  autonomousSystemNumber: number | null
+  autonomousSystemOrganization: string | null
+}): string | null {
+  const place = [line.city, line.countryName].filter(Boolean).join(", ")
+  const network =
+    line.autonomousSystemNumber == null
+      ? ""
+      : [`AS${line.autonomousSystemNumber}`, line.autonomousSystemOrganization]
+          .filter(Boolean)
+          .join(" ")
+  return [place, network].filter(Boolean).join(" · ") || null
+}

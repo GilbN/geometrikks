@@ -5,10 +5,14 @@ import {
   firstSeenText,
   firstWithMore,
   lastSeenText,
+  LINE_COLUMNS,
+  LINE_SORT_OPTIONS,
+  LINE_VIEW_FIELDS,
+  lineColumns,
   PROBLEM_COLUMNS,
   PROBLEM_VIEW_FIELDS,
   problemColumns,
-  problemTableMinRem,
+  tableMinRem,
   upstreamLabel,
 } from "./columns"
 
@@ -80,28 +84,26 @@ describe("problemColumns", () => {
   })
 })
 
-describe("problemTableMinRem", () => {
+describe("tableMinRem on Problems", () => {
   const visible = new Set<string>(ALL_KEYS)
 
   it("keeps the Problem column readable with all eight columns", () => {
-    expect(problemTableMinRem(problemColumns({ visible, docked: false, cramped: false }))).toBe(
-      88.5,
-    )
+    expect(tableMinRem(problemColumns({ visible, docked: false, cramped: false }))).toBe(88.5)
   })
 
   it("shrinks when the user hides secondary columns", () => {
     const shown = new Set(["trend", "lines", "lastSeen"])
-    expect(
-      problemTableMinRem(problemColumns({ visible: shown, docked: false, cramped: false })),
-    ).toBe(53.5)
+    expect(tableMinRem(problemColumns({ visible: shown, docked: false, cramped: false }))).toBe(
+      53.5,
+    )
     const withoutHosts = new Set(ALL_KEYS.filter((key) => key !== "hosts"))
     expect(
-      problemTableMinRem(problemColumns({ visible: withoutHosts, docked: false, cramped: false })),
+      tableMinRem(problemColumns({ visible: withoutHosts, docked: false, cramped: false })),
     ).toBe(76.5)
   })
 
   it("fits the four columns beside a docked record", () => {
-    expect(problemTableMinRem(problemColumns({ visible, docked: true, cramped: true }))).toBe(53.5)
+    expect(tableMinRem(problemColumns({ visible, docked: true, cramped: true }))).toBe(53.5)
   })
 
   it("gives the Problem column the most room", () => {
@@ -174,5 +176,93 @@ describe("upstreamLabel", () => {
 
   it("keeps a value without a scheme", () => {
     expect(upstreamLabel("nextcloud")).toBe("nextcloud")
+  })
+})
+
+const LINE_KEYS = LINE_COLUMNS.map((column) => column.key)
+
+describe("line columns", () => {
+  it("has the spec's columns in order", () => {
+    expect(LINE_KEYS).toEqual([
+      "time",
+      "level",
+      "message",
+      "request",
+      "client",
+      "upstream",
+      "server",
+    ])
+  })
+
+  it("sorts each column but Message by its API field", () => {
+    expect(
+      LINE_COLUMNS.filter((column) => column.sortField).map((column) => [
+        column.key,
+        column.sortField,
+      ]),
+    ).toEqual([
+      ["time", "timestamp"],
+      ["level", "level"],
+      ["request", "host"],
+      ["client", "clientIp"],
+      ["upstream", "upstream"],
+      ["server", "server"],
+    ])
+  })
+
+  it("offers the sortable columns to the phone sort, time first", () => {
+    expect(LINE_SORT_OPTIONS.map((option) => [option.field, option.kind])).toEqual([
+      ["timestamp", "time"],
+      ["level", "text"],
+      ["host", "text"],
+      ["clientIp", "text"],
+      ["upstream", "text"],
+      ["server", "text"],
+    ])
+  })
+
+  it("offers every column but Message in the View menu", () => {
+    expect(LINE_VIEW_FIELDS.map((field) => field.key)).toEqual(
+      LINE_KEYS.filter((key) => key !== "message"),
+    )
+  })
+})
+
+describe("lineColumns", () => {
+  const visible = new Set<string>(LINE_KEYS)
+  const keys = (options: Parameters<typeof lineColumns>[0]) =>
+    lineColumns(options).map((column) => column.key)
+
+  it("keeps every column with nothing docked, even when the table is narrow", () => {
+    expect(keys({ visible, docked: false, cramped: true })).toEqual(LINE_KEYS)
+  })
+
+  it("drops Server beside a docked record on a narrow table, as the mockup does", () => {
+    expect(keys({ visible, docked: true, cramped: true })).toEqual(
+      LINE_KEYS.filter((key) => key !== "server"),
+    )
+  })
+
+  it("never drops Message, even when the user hid it", () => {
+    expect(keys({ visible: new Set(["time"]), docked: false, cramped: false })).toEqual([
+      "time",
+      "message",
+    ])
+  })
+})
+
+describe("tableMinRem on Lines", () => {
+  const visible = new Set<string>(LINE_KEYS)
+
+  it("sums the columns on screen", () => {
+    const all = lineColumns({ visible, docked: false, cramped: false })
+    const docked = lineColumns({ visible, docked: true, cramped: true })
+    const server = LINE_COLUMNS.find((column) => column.key === "server")!
+    expect(tableMinRem(all) - tableMinRem(docked)).toBe(server.minRem)
+  })
+
+  it("keeps the Message column readable", () => {
+    const message = LINE_COLUMNS.find((column) => column.key === "message")!
+    expect(message.minRem).toBeGreaterThanOrEqual(16)
   })
 })

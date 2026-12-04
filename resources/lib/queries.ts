@@ -90,9 +90,13 @@ import {
   fetchErrorLogStatus,
   fetchErrorLogFacets,
   fetchErrorLogTimeline,
+  fetchErrorLogLines,
+  fetchErrorLogRecord,
   fetchErrorProblem,
   fetchErrorProblems,
   type ErrorLogFilterParams,
+  type ErrorLogLinesPage,
+  LINE_SORT_COLUMNS,
   type ErrorProblemsPage,
   fetchReportedIps,
   fetchAbuseIpdbReportHistory,
@@ -170,6 +174,7 @@ import { nextAlertPageParam, type AlertPageParam, type AlertWindowParams } from 
 import { refreshCrowdsecAfterWrite } from "./crowdsec-refresh"
 import { isClientError } from "./crowdsec-errors"
 import type { GeoRecordKey } from "./record-search"
+import type { LineSort } from "./error-logs-search"
 import {
   DEFAULT_MUTED_SCOPE,
   currentWriteSequence,
@@ -196,6 +201,10 @@ export const queryKeys = {
       ["error-logs", "problems", params, refreshKey] as const,
     problem: (key: string, params: Record<string, unknown>, refreshKey?: number) =>
       ["error-logs", "problem", key, params, refreshKey] as const,
+    lines: (params: Record<string, unknown>, refreshKey?: number) =>
+      ["error-logs", "lines", params, refreshKey] as const,
+    line: (id: number, at: string, params: Record<string, unknown>) =>
+      ["error-logs", "line", id, at, params] as const,
     timeline: (params: Record<string, unknown>) => ["error-logs", "timeline", params] as const,
     facets: (params: Record<string, unknown>) => ["error-logs", "facets", params] as const,
   },
@@ -2714,6 +2723,76 @@ export function useErrorProblem(
     // a step to another problem does not. A filter change closes the dock through the reset rule.
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[2] === key ? previous : undefined,
+    staleTime: 15 * 1000,
+    refetchInterval,
+    retry: (failureCount, error) => !isClientError(error) && failureCount < 1,
+  })
+}
+
+/** One page of error lines in the global range, under the page's filters. */
+export function useErrorLogLines(options: {
+  filters: ErrorLogFilterFields
+  currentPage: number
+  pageSize: number
+  sort: LineSort
+  order: SortOrder
+  muted: MutedScope
+}) {
+  const { filters, currentPage, pageSize, sort, order, muted } = options
+  const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
+  return useQuery<ErrorLogLinesPage>({
+    queryKey: queryKeys.errorLogs.lines(
+      {
+        range,
+        customRange,
+        currentPage,
+        pageSize,
+        sort,
+        order,
+        ...filters,
+        ...mutedKeyFields(muted),
+      },
+      lastRefresh,
+    ),
+    queryFn: () => {
+      const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
+      return fetchErrorLogLines({
+        ...filters,
+        fromTimestamp: startDate,
+        toTimestamp: endDate,
+        excludeMutedIps: muted.flag || undefined,
+        currentPage,
+        pageSize,
+        orderBy: LINE_SORT_COLUMNS[sort],
+        sortOrder: order,
+      })
+    },
+    placeholderData: keepIfSameMuted(mutedKeyFields(muted)),
+    staleTime: 15 * 1000,
+    refetchInterval,
+  })
+}
+
+/** The docked error line, with its problem's line count over the global range. */
+export function useErrorLogRecord(key: { id: number; at: string } | null) {
+  const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
+  return useQuery({
+    queryKey: queryKeys.errorLogs.line(key?.id ?? 0, key?.at ?? "", {
+      range,
+      customRange,
+      lastRefresh,
+    }),
+    queryFn: () => {
+      const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
+      return fetchErrorLogRecord(key!, { range, fromTimestamp: startDate, toTimestamp: endDate })
+    },
+    enabled: key !== null,
+    // A poll or a range change keeps the line on screen while its count refetches; a step to
+    // another line does not.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === key?.id && previousQuery?.queryKey[3] === key?.at
+        ? previous
+        : undefined,
     staleTime: 15 * 1000,
     refetchInterval,
     retry: (failureCount, error) => !isClientError(error) && failureCount < 1,

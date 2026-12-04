@@ -8,6 +8,8 @@ import {
   fetchHealthWithin,
   fetchCrowdsecAlertScenarios,
   fetchCrowdsecAlerts,
+  fetchErrorLogLines,
+  fetchErrorLogRecord,
 } from "./api"
 
 afterEach(() => vi.restoreAllMocks())
@@ -131,5 +133,74 @@ describe("fetchHealthWithin", () => {
     const get = vi.spyOn(axios, "get").mockResolvedValue({ data: { status: "healthy" } })
     await fetchHealthWithin(3000)
     expect(get).toHaveBeenCalledExactlyOnceWith("/health", { timeout: 3000 })
+  })
+})
+
+describe("error log lines on the wire", () => {
+  afterEach(() => {
+    client.setConfig({ baseUrl: "" })
+    vi.unstubAllGlobals()
+  })
+
+  function stubFetch(body: unknown) {
+    client.setConfig({ baseUrl: "http://geometrikks.test" })
+    const fetch = vi.fn(
+      async (_request: Request) =>
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    )
+    vi.stubGlobal("fetch", fetch)
+    return fetch
+  }
+
+  it("sends the page and sort, and keeps the window and filters it sent", async () => {
+    const fetch = stubFetch({ items: [], total: 0, limit: 50, offset: 0 })
+    const page = await fetchErrorLogLines({
+      fromTimestamp: "2026-12-01T00:00:00.000Z",
+      toTimestamp: "2026-12-02T00:00:00.000Z",
+      problemKeyIn: ["abc"],
+      levelIn: [],
+      currentPage: 2,
+      pageSize: 100,
+      orderBy: "client_ip",
+      sortOrder: "asc",
+    })
+    const url = new URL(fetch.mock.calls[0][0].url)
+    expect(url.pathname).toBe("/api/v1/error-logs")
+    expect(url.searchParams.get("orderBy")).toBe("client_ip")
+    expect(url.searchParams.get("sortOrder")).toBe("asc")
+    expect(url.searchParams.get("currentPage")).toBe("2")
+    expect(url.searchParams.get("pageSize")).toBe("100")
+    expect(url.searchParams.getAll("problemKeyIn")).toEqual(["abc"])
+    expect(url.searchParams.has("levelIn")).toBe(false)
+    expect(page.sent).toEqual({
+      fromTimestamp: "2026-12-01T00:00:00.000Z",
+      toTimestamp: "2026-12-02T00:00:00.000Z",
+      problemKeyIn: ["abc"],
+      levelIn: [],
+    })
+  })
+
+  it("asks for a line by id and time, counting its problem over the range", async () => {
+    const fetch = stubFetch({ line: {}, problem: {}, accessMatch: null })
+    const record = await fetchErrorLogRecord(
+      { id: 42, at: "2026-12-01T10:00:00Z" },
+      {
+        range: "7d",
+        fromTimestamp: "2026-11-24T10:00:00.000Z",
+        toTimestamp: "2026-12-01T10:00:00.000Z",
+      },
+    )
+    // The dock names the range the count is for, which can lag the picker while a new one loads.
+    expect(record.countedRange).toBe("7d")
+    const url = new URL(fetch.mock.calls[0][0].url)
+    expect(url.pathname).toBe("/api/v1/error-logs/42")
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      at: "2026-12-01T10:00:00Z",
+      fromTimestamp: "2026-11-24T10:00:00.000Z",
+      toTimestamp: "2026-12-01T10:00:00.000Z",
+    })
   })
 })

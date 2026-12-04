@@ -40,6 +40,8 @@ import {
   apiV1ErrorLogsProblemsKeyGetProblem,
   apiV1ErrorLogsFacetsGetErrorLogFacets,
   apiV1ErrorLogsTimelineGetErrorLogTimeline,
+  apiV1ErrorLogsListErrorLogs,
+  apiV1ErrorLogsLogIdGetErrorLog,
   apiV1AuthApiKeysListApiKeys,
   apiV1AuthApiKeysCreateApiKey,
   apiV1AuthApiKeysKeyIdRevokeApiKey,
@@ -50,6 +52,7 @@ import {
 import { BROWSER_TZ } from "@/lib/datetime"
 import { autoChartGranularity } from "@/lib/sparklines"
 import type { BanDecisionType } from "@/lib/crowdsec"
+import type { LineSort } from "@/lib/error-logs-search"
 import type {
   AsnFacet,
   FilterValueMatches,
@@ -87,8 +90,11 @@ import type {
   LogoutResponse,
   ServerLocationsResponse,
   LokiSourceStats,
+  AccessMatchRow,
   AccessStatusMatch,
   ErrorLogFacets,
+  ErrorLogLine,
+  ErrorLogRecord,
   ErrorLogStatus,
   ErrorLogTimeline,
   ErrorSourceStatsView,
@@ -107,8 +113,11 @@ import type {
 } from "@/generated/api/types.gen"
 
 export type {
+  AccessMatchRow,
   AccessStatusMatch,
   ErrorLogFacets,
+  ErrorLogLine,
+  ErrorLogRecord,
   ErrorLogStatus,
   ProblemClient,
   ProblemDetail,
@@ -1116,6 +1125,59 @@ export async function fetchErrorProblem(
     throwOnError: true,
   })
   return { ...data, sent: params }
+}
+
+/** The API's column for each Lines sort. */
+export const LINE_SORT_COLUMNS: Record<LineSort, string> = {
+  timestamp: "timestamp",
+  level: "level",
+  host: "host",
+  clientIp: "client_ip",
+  upstream: "upstream",
+  server: "server",
+}
+
+/** One page of error lines, with the window and filters it was fetched with for the timeline. */
+export interface ErrorLogLinesPage {
+  items: ErrorLogLine[]
+  total: number
+  sent: ErrorLogFilterParams
+}
+
+export async function fetchErrorLogLines(
+  params: ErrorLogFilterParams & {
+    currentPage?: number
+    pageSize?: number
+    /** The API's column, such as `client_ip`. */
+    orderBy?: string
+    sortOrder?: SortOrder
+  },
+): Promise<ErrorLogLinesPage> {
+  const { currentPage, pageSize, orderBy, sortOrder, ...sent } = params
+  const { tz: _tz, ...filters } = errorLogFilterQuery(sent)
+  const { data } = await apiV1ErrorLogsListErrorLogs({
+    query: { ...filters, currentPage, pageSize, orderBy, sortOrder },
+    throwOnError: true,
+  })
+  return { items: data.items ?? [], total: data.total ?? 0, sent }
+}
+
+/** An error line with the range pick its problem's line count covers. */
+export interface ErrorLogLineRecord extends ErrorLogRecord {
+  countedRange: TimeRangeValue
+}
+
+/** One error line by id and time, with its problem's line count over the range. */
+export async function fetchErrorLogRecord(
+  key: { id: number; at: string },
+  { range, ...window }: { range: TimeRangeValue; fromTimestamp: string; toTimestamp: string },
+): Promise<ErrorLogLineRecord> {
+  const { data } = await apiV1ErrorLogsLogIdGetErrorLog({
+    path: { log_id: key.id },
+    query: { at: key.at, ...window },
+    throwOnError: true,
+  })
+  return { ...data, countedRange: range }
 }
 
 export async function fetchErrorLogTimeline(

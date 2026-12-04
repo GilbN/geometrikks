@@ -453,7 +453,7 @@ export function IpActionsMenu({
   footer?: boolean
   /** Runs after a filter action, so a sheet can close over the filtered table. */
   onFilter?: () => void
-  /** Offers Mute IP or Unmute IP. Only the three pages that can hide muted IPs set it. */
+  /** Offers Mute IP or Unmute IP. Only the pages that can hide muted IPs set it. */
   muteToggle?: boolean
 }) {
   const { ip } = values
