@@ -264,6 +264,7 @@ class ErrorLogController(Controller):
     ) -> ErrorLogTimeline:
         """Lines per bucket and new problems, for the timeline above the Error Logs rows."""
         bucketed = _BucketedRange.resolve(error_log_scope, tz)
+        await error_log_service.begin_snapshot()
         counted = await error_log_service.count_by_bucket(
             error_log_scope.filters, granularity=bucketed.granularity, tz=bucketed.zone
         )

@@ -10,8 +10,15 @@ from litestar.testing import AsyncTestClient
 from sqlalchemy import text
 
 from geometrikks.config.settings import LogParserSettings
+from geometrikks.domain.error_logs.services import ErrorLogService
 from geometrikks.server.core import create_app
-from tests.integration.error_logs_support import NOW, ago, get_json, mute
+from tests.integration.error_logs_support import (
+    NOW,
+    ago,
+    commit_on_another_connection,
+    get_json,
+    mute,
+)
 from tests.integration.test_drop_snapshot_pg import build_settings
 from tests.support import make_error_line
 
@@ -192,6 +199,24 @@ async def test_timeline_markers_top_20(error_logs_client, seed_error_lines) -> N
     assert markers[0]["signature"] == f"problem {names[21]} failed"
     assert old_problem.problem_key not in {marker["problemKey"] for marker in markers}
     assert all(marker["timestamp"] for marker in markers)
+
+
+async def test_timeline_reads_one_snapshot(error_logs_client, seed_error_lines, monkeypatch) -> None:
+    seeded = make_error_line(timestamp=ago(minutes=30))
+    await seed_error_lines(seeded)
+    bucket_query = ErrorLogService.count_by_bucket
+
+    async def count_then_commit_a_new_problem(self, *args, **kwargs):
+        counted = await bucket_query(self, *args, **kwargs)
+        await commit_on_another_connection(
+            self, make_error_line(timestamp=ago(minutes=20), message="a problem committed mid-request")
+        )
+        return counted
+
+    monkeypatch.setattr(ErrorLogService, "count_by_bucket", count_then_commit_a_new_problem)
+    timeline = await get_json(error_logs_client, "/timeline", {"window": "24h"})
+    assert sum(bucket["total"] for bucket in timeline["buckets"]) == 1
+    assert [(marker["problemKey"], marker["lines"]) for marker in timeline["markers"]] == [(seeded.problem_key, 1)]
 
 
 async def test_record_requires_at_and_404(error_logs_client, seed_error_lines) -> None:
