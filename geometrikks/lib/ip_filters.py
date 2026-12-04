@@ -99,21 +99,36 @@ def ip_match_clause(column: InstrumentedAttribute[Any], values: Sequence[str]) -
     return terms[0] if len(terms) == 1 else or_(*terms)
 
 
+def exclude_match(column: InstrumentedAttribute[Any], clause: ColumnElement[bool]) -> ColumnElement[bool]:
+    """``NOT (clause)``, or on a nullable column ``column IS NULL OR NOT (clause)``.
+
+    ``NOT`` of a comparison with NULL is NULL, so without the ``IS NULL`` arm
+    an exclusion would also drop every row that has no address.
+    """
+    if column.expression.nullable:
+        return or_(column.is_(None), not_(clause))
+    return not_(clause)
+
+
 @dataclass
 class IpMatchFilter(StatementFilter):
-    """Keep (or with ``exclude``, leave out) rows whose ``ip_address`` matches an address or range."""
+    """Keep (or with ``exclude``, leave out) rows whose ``column`` matches an address or range.
+
+    A NULL address never matches an inclusion and always passes an exclusion.
+    """
 
     values: Sequence[str]
     exclude: bool = False
+    column: str = "ip_address"
 
     def append_to_statement(self, statement: StatementTypeT, model: type[ModelT]) -> StatementTypeT:
         if not isinstance(statement, Select):
             return statement
-        column = cast("InstrumentedAttribute[Any]", getattr(model, "ip_address"))  # noqa: B009
+        column = cast("InstrumentedAttribute[Any]", getattr(model, self.column))
         clause = ip_match_clause(column, self.values)
-        return statement.where(not_(clause) if self.exclude else clause)  # type: ignore[return-value]
+        return statement.where(exclude_match(column, clause) if self.exclude else clause)  # type: ignore[return-value]
 
 
-def ip_match_filter(values: Sequence[str], *, exclude: bool = False) -> FilterTypes:
+def ip_match_filter(values: Sequence[str], *, exclude: bool = False, column: str = "ip_address") -> FilterTypes:
     """An :class:`IpMatchFilter` typed for advanced-alchemy's filter lists, whose union it is not part of."""
-    return cast("FilterTypes", IpMatchFilter(values, exclude))
+    return cast("FilterTypes", IpMatchFilter(values, exclude, column))

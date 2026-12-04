@@ -1,0 +1,47 @@
+"""IP match and muted-network filters on a column other than ``access_logs.ip_address``."""
+from __future__ import annotations
+
+from ipaddress import ip_network
+
+from advanced_alchemy.filters import FilterTypes, StatementFilter
+from sqlalchemy import select
+from sqlalchemy.dialects import postgresql
+
+from geometrikks.domain.error_logs.models import ErrorLog
+from geometrikks.domain.logs.models import AccessLog
+from geometrikks.domain.muted_ips.filters import MutedNetworksFilter
+from geometrikks.lib.ip_filters import ip_match_filter
+
+MUTED = [ip_network("198.51.100.0/24")]
+
+
+def _compile(statement_filter: FilterTypes | StatementFilter, model: type[ErrorLog | AccessLog]) -> str:
+    assert isinstance(statement_filter, StatementFilter)
+    statement = statement_filter.append_to_statement(select(model.id), model)
+    return str(statement.compile(dialect=postgresql.dialect()))
+
+
+def test_ip_include_on_client_ip() -> None:
+    sql = _compile(ip_match_filter(["192.0.2.0/24"], column="client_ip"), ErrorLog)
+    assert "error_logs.client_ip >= " in sql and "error_logs.client_ip <= " in sql
+    assert "IS NULL" not in sql
+
+
+def test_ip_exclude_keeps_null_clients() -> None:
+    sql = _compile(ip_match_filter(["192.0.2.0/24"], exclude=True, column="client_ip"), ErrorLog)
+    assert "error_logs.client_ip IS NULL OR NOT (" in sql
+
+
+def test_muted_filter_keeps_null_clients() -> None:
+    sql = _compile(MutedNetworksFilter(MUTED, column="client_ip"), ErrorLog)
+    assert "error_logs.client_ip IS NULL OR NOT (error_logs.client_ip <<= ANY (" in sql
+
+
+def test_access_log_sql_unchanged() -> None:
+    include = _compile(ip_match_filter(["192.0.2.0/24"]), AccessLog)
+    exclude = _compile(ip_match_filter(["192.0.2.0/24"], exclude=True), AccessLog)
+    muted = _compile(MutedNetworksFilter(MUTED), AccessLog)
+    assert "access_logs.ip_address >= " in include
+    assert "WHERE NOT (access_logs.ip_address >= " in exclude
+    assert "WHERE NOT (access_logs.ip_address <<= ANY (" in muted
+    assert all("IS NULL" not in sql for sql in (include, exclude, muted))
