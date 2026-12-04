@@ -28,12 +28,13 @@ describe("firstSeenBucket", () => {
     )
   })
 
-  it("marks the range's own last moment when the range has no end", () => {
-    expect(
-      firstSeenBucket("2026-12-03T15:30:00.000Z", buckets, {
-        fromTimestamp: window.fromTimestamp,
-      }),
-    ).toBe("2026-12-03T15:00:00.000Z")
+  it("runs a range without an end to now", () => {
+    const open = { fromTimestamp: window.fromTimestamp }
+    const now = Date.parse("2026-12-03T15:45:00.000Z")
+    expect(firstSeenBucket("2026-12-03T15:30:00.000Z", buckets, open, now)).toBe(
+      "2026-12-03T15:00:00.000Z",
+    )
+    expect(firstSeenBucket("2026-12-03T15:50:00.000Z", buckets, open, now)).toBeNull()
   })
 })
 

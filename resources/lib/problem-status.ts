@@ -2,8 +2,6 @@
  *  matches of its latest lines. Pure module, like the search codecs. */
 import type { AccessStatusMatch } from "@/lib/api"
 
-const NOTE = "(from up to 50 recent lines)"
-
 function byCount(matches: readonly AccessStatusMatch[]): AccessStatusMatch[] {
   return [...matches].sort((a, b) => b.count - a.count)
 }
@@ -17,14 +15,7 @@ export function statusSegments(
   return byCount(matches).map((match) => ({ status: match.status, after: ` × ${match.count}` }))
 }
 
-/** Null without matches: the dock then leaves its "Clients got" row out. */
-export function statusLine(matches: AccessStatusMatch[]): string | null {
-  if (matches.length === 0) return null
-  const segments = statusSegments(matches).map((segment) => `${segment.status}${segment.after}`)
-  return `${segments.join(", ")} ${NOTE}`
-}
-
-export const STATUS_LINE_NOTE = NOTE
+export const STATUS_LINE_NOTE = "(from up to 50 recent lines)"
 
 /** The status most matched requests got: the one "<status>s in Access Logs" opens. */
 export function topStatus(matches: AccessStatusMatch[]): AccessStatusMatch | null {

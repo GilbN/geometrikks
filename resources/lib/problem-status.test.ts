@@ -1,29 +1,11 @@
 import { describe, expect, it } from "vite-plus/test"
 
 import type { AccessStatusMatch } from "@/lib/api"
-import { statusLine, statusSegments, topStatus } from "./problem-status"
+import { statusSegments, topStatus } from "./problem-status"
 
 function match(status: number, count: number): AccessStatusMatch {
   return { status, count, servers: ["edge"], hosts: ["app.example.com"] }
 }
-
-describe("statusLine", () => {
-  it("says every matching request got the one status", () => {
-    expect(statusLine([match(502, 12)])).toBe(
-      "502 on every matching request (from up to 50 recent lines)",
-    )
-  })
-
-  it("lists each status with its count, most requests first", () => {
-    expect(statusLine([match(504, 3), match(502, 12)])).toBe(
-      "502 × 12, 504 × 3 (from up to 50 recent lines)",
-    )
-  })
-
-  it("has no line when no request matched, so the dock leaves the row out", () => {
-    expect(statusLine([])).toBeNull()
-  })
-})
 
 describe("statusSegments", () => {
   it("splits the line into each status and the text after it", () => {
