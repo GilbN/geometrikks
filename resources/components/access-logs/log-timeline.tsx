@@ -81,7 +81,9 @@ export interface PlacedMarker {
 }
 
 /** The gap between a marker's line and its label. */
-const MARKER_LABEL_OFFSET_PX = 5
+export const MARKER_LABEL_OFFSET_PX = 5
+/** The widest a label grows, so a long one never covers half the strip. */
+export const MARKER_LABEL_MAX = "16rem"
 /** Room for the label's icon and a few characters; less shows no label. */
 export const MARKER_LABEL_MIN_PX = 48
 
@@ -621,19 +623,28 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
   )
 }
 
-/** A marker's label over the strip, beside its line. The summary names it for screen readers. */
-function MarkerLabel({ label }: { label: NonNullable<PlacedMarker["label"]> }) {
+/** Where a marker's label sits over the strip: beside its line, no wider than the room on that
+ *  side or the label maximum. CSS cuts the text to that width. */
+export function markerLabelStyle(label: NonNullable<PlacedMarker["label"]>): {
+  left?: string
+  right?: string
+  maxWidth: string
+} {
   const line = label.at * 100
   const offset = `${MARKER_LABEL_OFFSET_PX}px`
-  const place =
-    label.side === "insideTopLeft"
-      ? { left: `calc(${line}% + ${offset})`, maxWidth: `calc(${100 - line}% - ${offset})` }
-      : { right: `calc(${100 - line}% + ${offset})`, maxWidth: `calc(${line}% - ${offset})` }
+  const room = (percent: number) => `min(calc(${percent}% - ${offset}), ${MARKER_LABEL_MAX})`
+  return label.side === "insideTopLeft"
+    ? { left: `calc(${line}% + ${offset})`, maxWidth: room(100 - line) }
+    : { right: `calc(${100 - line}% + ${offset})`, maxWidth: room(line) }
+}
+
+/** A marker's label over the strip, beside its line. The summary names it for screen readers. */
+function MarkerLabel({ label }: { label: NonNullable<PlacedMarker["label"]> }) {
   return (
     <span
       aria-hidden="true"
       data-slot="timeline-marker-label"
-      style={place}
+      style={markerLabelStyle(label)}
       className="pointer-events-none absolute top-0.5 flex items-center gap-1 rounded-full border border-primary/40 bg-card/90 px-1.5 text-[10px] leading-4 text-foreground"
     >
       <Sparkles className="size-2.5 shrink-0 text-primary" />
@@ -739,7 +750,10 @@ function Header<D, K extends string>({
             <span className="@max-[20rem]:sr-only">Zoom out</span>
           </Button>
         ) : failed ? null : (
-          <span className="ml-auto truncate">Drag across to pick a span</span>
+          <span className="ml-auto truncate">
+            <span className="@max-[18rem]:hidden">Drag across to pick a span</span>
+            <span className="hidden @max-[18rem]:inline">Drag to pick</span>
+          </span>
         )}
         <Button
           type="button"

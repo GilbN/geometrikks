@@ -4,8 +4,11 @@ import type { AccessLogTimeline, ErrorLogTimeline } from "@/lib/api"
 import { formatTs } from "@/lib/datetime"
 import {
   ACCESS_TIMELINE_CONFIG,
+  MARKER_LABEL_MAX,
   MARKER_LABEL_MIN_PX,
+  MARKER_LABEL_OFFSET_PX,
   markerBucket,
+  markerLabelStyle,
   placeMarkers,
   summaryText,
   titleText,
@@ -356,20 +359,32 @@ describe("placeMarkers", () => {
   })
 
   it("gives no text when not even a few characters fit", () => {
-    // Line at 15px of 40px: 20px to its right past the 5px offset.
+    const plot = 40
+    const line = (1.5 / rows.length) * plot
     const [placed] = placeMarkers(
       [{ timestamp: "2026-11-30T11:30:00Z", label: "New: upstream timed out" }],
       rows,
       start,
       end,
-      40,
+      plot,
     )
-    expect(20).toBeLessThan(MARKER_LABEL_MIN_PX)
+    expect(Math.max(line, plot - line) - MARKER_LABEL_OFFSET_PX).toBeLessThan(MARKER_LABEL_MIN_PX)
     expect(placed).toEqual({
       x: "2026-11-30T11:00:00+00:00",
       label: null,
       markers: [{ timestamp: "2026-11-30T11:30:00Z", label: "New: upstream timed out" }],
     })
+  })
+
+  it("labels from exactly the minimum room on", () => {
+    // One bucket: the line sits in the middle, with half the plot less the offset on each side.
+    const single = [{ timestamp: "2026-11-30T10:00:00+00:00" }]
+    const marker = { timestamp: "2026-11-30T10:10:00Z", label: "New: a" }
+    const plotFor = (room: number) => 2 * (room + MARKER_LABEL_OFFSET_PX)
+    const labelAt = (room: number) =>
+      placeMarkers([marker], single, start, end, plotFor(room))[0].label
+    expect(labelAt(MARKER_LABEL_MIN_PX - 1)).toBeNull()
+    expect(labelAt(MARKER_LABEL_MIN_PX)?.text).toBe("New: a")
   })
 
   it("drops a marker outside the range", () => {
@@ -394,5 +409,25 @@ describe("placeMarkers", () => {
     expect(
       placeMarkers([{ timestamp: "2026-11-30T11:00:00Z", label: "New: a" }], [], start, end, wide),
     ).toEqual([])
+  })
+})
+
+describe("markerLabelStyle", () => {
+  it("grows right from a line on the left, capped at the room and at the label maximum", () => {
+    expect(markerLabelStyle({ text: "New: a", side: "insideTopLeft", at: 0.375 })).toEqual({
+      left: `calc(37.5% + ${MARKER_LABEL_OFFSET_PX}px)`,
+      maxWidth: `min(calc(62.5% - ${MARKER_LABEL_OFFSET_PX}px), ${MARKER_LABEL_MAX})`,
+    })
+  })
+
+  it("grows left from a line on the right", () => {
+    expect(markerLabelStyle({ text: "New: a", side: "insideTopRight", at: 0.75 })).toEqual({
+      right: `calc(25% + ${MARKER_LABEL_OFFSET_PX}px)`,
+      maxWidth: `min(calc(75% - ${MARKER_LABEL_OFFSET_PX}px), ${MARKER_LABEL_MAX})`,
+    })
+  })
+
+  it("caps the label at 16rem", () => {
+    expect(MARKER_LABEL_MAX).toBe("16rem")
   })
 })
