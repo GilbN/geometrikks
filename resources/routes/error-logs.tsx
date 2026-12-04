@@ -109,15 +109,12 @@ function ErrorLogsPage() {
     },
     [patchSearch],
   )
-  // The line dock's problem link unmounts with the Lines tab.
+  // The line dock's problem link unmounts with the Lines tab. It pushes with no overlay state, as
+  // openOnRoute does: Back returns to the line, and closing the problem only drops the record.
   const onOpenProblem = useCallback(
     (key: string) => {
       refocusTab.current = true
-      // patchSearch's type leaves out the record, which the route does not select.
-      void navigate({
-        search: (prev) => ({ ...prev, ...switchTab("problems"), record: key }),
-        replace: true,
-      })
+      void navigate({ search: (prev) => ({ ...prev, ...switchTab("problems"), record: key }) })
     },
     [navigate],
   )
