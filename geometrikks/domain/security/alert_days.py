@@ -13,6 +13,9 @@ from geometrikks.services.crowdsec import Alert
 # clocks agree to within the margin; count_by_day drops the extra alerts.
 SINCE_MARGIN = timedelta(minutes=5)
 
+# One LAPI request for the per-day counts, and the most alerts it reads.
+DAILY_ALERT_LIMIT = 2000
+
 
 def _parse(value: str | None) -> datetime | None:
     if not value:
