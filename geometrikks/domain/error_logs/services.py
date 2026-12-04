@@ -12,7 +12,6 @@ from advanced_alchemy.service import SQLAlchemyAsyncRepositoryService
 from sqlalchemy import (
     ColumnElement,
     Select,
-    distinct,
     func,
     select,
     true,
@@ -428,11 +427,12 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         """Per problem, how many distinct client addresses its lines in scope come from."""
         if not keys:
             return {}
-        statement = _apply(
-            select(ErrorLog.problem_key, func.count(distinct(ErrorLog.client_ip)).label("clients")).group_by(
-                ErrorLog.problem_key
-            ),
-            _problem_scope(filters, keys),
+        pairs = _apply(
+            select(ErrorLog.problem_key, ErrorLog.client_ip).distinct(), _problem_scope(filters, keys)
+        ).subquery("pairs")
+        # count(client_ip), not count(): the pair with a NULL client is lines without one.
+        statement = select(pairs.c.problem_key, func.count(pairs.c.client_ip).label("clients")).group_by(
+            pairs.c.problem_key
         )
         return {row.problem_key: int(row.clients) for row in await self.repository.session.execute(statement)}
 
@@ -496,14 +496,21 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
 
     async def problem_scope_counts(self, filters: Sequence[FilterTypes], key: str) -> ProblemScopeCounts:
         """One problem's line and client counts in scope, with its earliest and latest line."""
-        statement = _apply(
+        per_client = _apply(
             select(
+                ErrorLog.client_ip,
                 func.count().label("lines"),
-                func.count(distinct(ErrorLog.client_ip)).label("clients"),
                 func.min(ErrorLog.timestamp).label("first_line"),
                 func.max(ErrorLog.timestamp).label("last_line"),
-            ),
+            ).group_by(ErrorLog.client_ip),
             _problem_scope(filters, [key]),
+        ).subquery("per_client")
+        statement = select(
+            func.coalesce(func.sum(per_client.c.lines), 0).label("lines"),
+            # count(client_ip), not count(): the NULL group is lines without a client.
+            func.count(per_client.c.client_ip).label("clients"),
+            func.min(per_client.c.first_line).label("first_line"),
+            func.max(per_client.c.last_line).label("last_line"),
         )
         row = (await self.repository.session.execute(statement)).one()
         return ProblemScopeCounts(

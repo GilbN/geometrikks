@@ -210,6 +210,22 @@ async def test_problem_detail_known_key_no_lines_200_zeros(error_logs_client, se
         assert detail[list_field] == [], list_field
 
 
+async def test_problem_clients_leave_out_lines_without_a_client(error_logs_client, seed_error_lines) -> None:
+    clients = ["192.0.2.10", None, "198.51.100.4", None, "192.0.2.10"]
+    error_lines = [
+        make_error_line(timestamp=ago(minutes=30 - index), client_ip=client_ip)
+        for index, client_ip in enumerate(clients)
+    ]
+    no_client = make_error_line(timestamp=ago(minutes=5), message="worker process exited", client_ip=None)
+    await seed_error_lines(*error_lines, no_client)
+
+    listed = {item["key"]: (item["lines"], item["clients"]) for item in (await problems(error_logs_client))["items"]}
+    assert listed == {error_lines[0].problem_key: (5, 2), no_client.problem_key: (1, 0)}
+    for key, expected in listed.items():
+        detail = await get_json(error_logs_client, f"/problems/{key}", DAY)
+        assert (detail["lines"], detail["clients"]) == expected, key
+
+
 async def test_problem_detail_unknown_key_404(error_logs_client) -> None:
     response = await error_logs_client.get("/api/v1/error-logs/problems/0123456789abcdef", params=DAY)
     assert response.status_code == 404
