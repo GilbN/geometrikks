@@ -24,10 +24,11 @@ async def test_error_logs_is_hypertable(pg_engine):
             "SELECT 1 FROM timescaledb_information.hypertables WHERE hypertable_name = 'error_logs'"
         ))).scalar()
         pk_columns = (await conn.execute(text("""
-            SELECT array_agg(a.attname ORDER BY a.attname)
+            SELECT array_agg(a.attname ORDER BY k.position)
             FROM pg_constraint c
-            JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
-            WHERE c.conname = 'pk_error_logs' AND c.contype = 'p'
+            CROSS JOIN unnest(c.conkey) WITH ORDINALITY AS k(attnum, position)
+            JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+            WHERE c.conrelid = 'error_logs'::regclass AND c.conname = 'pk_error_logs' AND c.contype = 'p'
         """))).scalar()
     assert is_hypertable == 1
     assert pk_columns == ["id", "timestamp"]
@@ -84,6 +85,30 @@ async def test_insert_error_log_with_null_client(pg_session_maker, clean_tables)
     assert stored.connection is None
     assert stored.timestamp == logged_at
     assert stored.problem_key == "0" * 32
+
+
+async def test_error_problem_repository_reads_by_key(pg_session_maker, clean_tables):
+    from geometrikks.domain.error_logs.models import ErrorProblem
+    from geometrikks.domain.error_logs.repositories import ErrorProblemRepository
+
+    key = "b" * 32
+    async with pg_session_maker() as session:
+        repository = ErrorProblemRepository(session=session, wrap_exceptions=False)
+        await repository.add(ErrorProblem(
+            key=key,
+            log_format="nginx",
+            level="error",
+            signature="no live upstreams while connecting to upstream",
+            rules_version=1,
+            first_seen=datetime(2026, 12, 4, 10, 30, tzinfo=UTC),
+        ))
+        await session.commit()
+
+    async with pg_session_maker() as session:
+        repository = ErrorProblemRepository(session=session, wrap_exceptions=False)
+        stored = await repository.get(key)
+
+    assert stored.signature == "no live upstreams while connecting to upstream"
 
 
 async def test_clean_tables_empties_error_tables(pg_engine):
