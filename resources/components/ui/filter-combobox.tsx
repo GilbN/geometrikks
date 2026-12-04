@@ -41,6 +41,8 @@ interface FilterComboboxProps<T extends string | number> {
   /** Options are still being fetched (e.g. lazy-loaded facets). */
   loading?: boolean
   emptyText?: string
+  /** Shown with the options, selected ones included, when they failed to load. */
+  errorText?: string
   className?: string
   contentClassName?: string
   /** Fired when the popup/drawer opens or closes (e.g. to lazy-load facets). */
@@ -58,6 +60,7 @@ export function FilterComboboxBody<T extends string | number>({
   iconFor,
   loading,
   emptyText,
+  errorText,
   label,
   maxSelected,
   fill = false,
@@ -71,6 +74,7 @@ export function FilterComboboxBody<T extends string | number>({
   | "iconFor"
   | "loading"
   | "emptyText"
+  | "errorText"
   | "label"
   | "maxSelected"
 > & {
@@ -114,7 +118,7 @@ export function FilterComboboxBody<T extends string | number>({
           <div className="text-muted-foreground px-2.5 py-2 text-xs">Loading…</div>
         ) : ordered.length === 0 ? (
           <div className="text-muted-foreground px-2.5 py-2 text-xs">
-            {emptyText ?? "No matches"}
+            {errorText ?? emptyText ?? "No matches"}
           </div>
         ) : (
           ordered.map((o) => {
@@ -157,8 +161,17 @@ export function FilterComboboxBody<T extends string | number>({
             )
           })
         )}
+        {errorText && !loading && ordered.length > 0 && <OptionsError text={errorText} />}
       </div>
       {atMax && <MaxSelectedNote maxSelected={maxSelected} />}
+    </div>
+  )
+}
+
+function OptionsError({ text }: { text: string }) {
+  return (
+    <div role="status" className="text-muted-foreground px-2.5 py-1.5 text-xs">
+      {text}
     </div>
   )
 }
@@ -182,12 +195,13 @@ export function FilterComboboxOptions<T extends string | number>({
   iconFor,
   loading = false,
   emptyText,
+  errorText,
   maxSelected,
   textClassName = "text-xs",
   listClassName,
 }: Pick<
   FilterComboboxProps<T>,
-  "label" | "selected" | "iconFor" | "loading" | "emptyText" | "maxSelected"
+  "label" | "selected" | "iconFor" | "loading" | "emptyText" | "errorText" | "maxSelected"
 > & {
   labelFor: (value: T) => string
   textClassName?: string
@@ -214,7 +228,11 @@ export function FilterComboboxOptions<T extends string | number>({
           </ComboboxItem>
         )}
       </ComboboxList>
-      <ComboboxEmpty>{loading ? "Loading…" : (emptyText ?? "No matches")}</ComboboxEmpty>
+      {errorText && !loading ? (
+        <OptionsError text={errorText} />
+      ) : (
+        <ComboboxEmpty>{loading ? "Loading…" : (emptyText ?? "No matches")}</ComboboxEmpty>
+      )}
       {atMax && <MaxSelectedNote maxSelected={maxSelected} />}
     </>
   )

@@ -36,6 +36,8 @@ export interface ListFilterBarField<T extends FilterValue> extends FilterBarFiel
   iconFor?: (value: T) => React.ReactNode
   loading?: boolean
   emptyText?: string
+  /** Shown with the options, selected ones included, when they failed to load. */
+  errorText?: string
   /** Fired when the field's picker opens, to load its options. */
   onOpen?: () => void
 }

@@ -95,6 +95,8 @@ interface FilterListRowProps<T extends string | number> {
   loading?: boolean
   disabled?: boolean
   emptyText?: string
+  /** Shown with the options, selected ones included, when they failed to load. */
+  errorText?: string
   maxSelected?: number
   onOpen?: () => void
 }
@@ -113,6 +115,7 @@ export function FilterListRow<T extends string | number>({
   loading = false,
   disabled = false,
   emptyText,
+  errorText,
   maxSelected,
   onOpen,
 }: FilterListRowProps<T>) {
@@ -152,6 +155,11 @@ export function FilterListRow<T extends string | number>({
           }}
           className="absolute inset-0 size-full opacity-0"
         >
+          {errorText && (
+            <option disabled value="">
+              {errorText}
+            </option>
+          )}
           {all.map((value) => (
             <option key={value} value={String(value)} disabled={atMax && !selected.includes(value)}>
               {labelFor(value)}
@@ -195,6 +203,7 @@ export function FilterListRow<T extends string | number>({
             iconFor={iconFor}
             loading={loading}
             emptyText={emptyText}
+            errorText={errorText}
             maxSelected={maxSelected}
           />,
           pages.host,
