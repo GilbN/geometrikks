@@ -2787,8 +2787,8 @@ export function useErrorLogRecord(key: { id: number; at: string } | null) {
       return fetchErrorLogRecord(key!, { range, fromTimestamp: startDate, toTimestamp: endDate })
     },
     enabled: key !== null,
-    // A poll or a range change keeps the line on screen while its count refetches; a step to
-    // another line does not.
+    // A range change or a manual Refresh keeps the line on screen while its count refetches; a
+    // step to another line does not. A poll keeps the same key, so it never gets here.
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[2] === key?.id && previousQuery?.queryKey[3] === key?.at
         ? previous
