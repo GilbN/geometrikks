@@ -221,3 +221,25 @@ def test_error_log_server_name_at_the_limit_passes(monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_SERVER_NAMES", "e" * ERROR_LOG_SERVER_NAME_MAX_LENGTH)
     assert LogParserSettings().resolved_error_log_server_names() == ["e" * ERROR_LOG_SERVER_NAME_MAX_LENGTH]
 
+
+@pytest.mark.parametrize(
+    ("tz_env", "zones", "expected"),
+    [
+        ("CET-1CEST", None, ("UTC", True)),
+        ("CET-1CEST", "Europe/Oslo", ("UTC", False)),
+        (":Europe/Oslo", None, ("Europe/Oslo", False)),
+        (None, None, ("UTC", False)),
+    ],
+)
+def test_error_log_timezone_default_returns_the_tz_warning(
+    monkeypatch: pytest.MonkeyPatch, tz_env: str | None, zones: str | None, expected: tuple[str, bool]
+) -> None:
+    if tz_env is not None:
+        monkeypatch.setenv("TZ", tz_env)
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    if zones is not None:
+        monkeypatch.setenv("LOGPARSER_ERROR_LOG_TIMEZONES", zones)
+    zone, warning = LogParserSettings().error_log_timezone_default()
+    assert (zone, warning is not None) == expected
+    if warning is not None:
+        assert "CET-1CEST" in warning

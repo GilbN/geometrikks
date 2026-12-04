@@ -762,9 +762,21 @@ class LogParserSettings(LegacyEnvNamesSettings):
         """Return one format per error log path; none configured means ``nginx``."""
         return self._fan_out_error_log_values(self.error_log_formats, ERROR_LOG_FORMATS[0])
 
+    def error_log_timezone_default(self) -> tuple[str, str | None]:
+        """The zone error logs without a configured zone use, from ``TZ``, else UTC.
+
+        Returns:
+            The zone name, and a warning when ``TZ`` is set but not usable and
+            some error log path has no zone of its own.
+        """
+        default_zone, tz_warning = default_error_log_timezone(os.environ.get("TZ"))
+        if self.error_log_timezones or not self.error_log_paths:
+            tz_warning = None
+        return default_zone, tz_warning
+
     def resolved_error_log_timezones(self) -> list[str]:
         """Return one IANA zone per error log path, defaulting to ``TZ``, else UTC."""
-        default_zone, _ = default_error_log_timezone(os.environ.get("TZ"))
+        default_zone, _ = self.error_log_timezone_default()
         return self._fan_out_error_log_values(self.error_log_timezones, default_zone)
 
     def resolved_error_log_server_names(self) -> list[str]:

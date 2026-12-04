@@ -40,7 +40,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from litestar.plugins import InitPlugin
 from sqlalchemy import text
 
-from geometrikks.config.settings import default_error_log_timezone, get_settings
+from geometrikks.config.settings import get_settings
 from geometrikks.domain.instances.heartbeat import HeartbeatWriter
 from geometrikks.lib.advisories import (
     DATABASE_RECOVERY_FAILED,
@@ -715,10 +715,9 @@ async def start_error_ingestion(app: Litestar) -> None:
     if not inputs:
         return
     app.state.error_ingestion_failed = False
-    if not settings.logparser.error_log_timezones:
-        _default_zone, tz_warning = default_error_log_timezone(os.environ.get("TZ"))
-        if tz_warning is not None:
-            logger.warning("error_log_timezone_env_invalid", detail=tz_warning)
+    _default_zone, tz_warning = settings.logparser.error_log_timezone_default()
+    if tz_warning is not None:
+        logger.warning("error_log_timezone_env_invalid", detail=tz_warning)
 
     service = ErrorLogIngestionService(
         inputs,
