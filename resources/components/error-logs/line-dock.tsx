@@ -16,6 +16,7 @@ import {
 import { LevelBadge } from "@/components/error-logs/level-badge"
 import { lineMenuItems, type LineMenuItem } from "@/components/error-logs/line-actions"
 import { clientPlace, rangeLinesText, requestText } from "@/components/error-logs/line-record"
+import { FOCUS_RING, MATCH_CARD, SECTION_TITLE } from "@/components/error-logs/record-styles"
 import { SignatureText } from "@/components/error-logs/signature-text"
 import { CopyIpButton, IpActionsMenu, type IpAction } from "@/components/ip-actions/ip-actions-menu"
 import { Badge } from "@/components/ui/badge"
@@ -36,9 +37,6 @@ import { statusBadgeClass } from "@/lib/status-badge"
 import { useTimeFormat } from "@/lib/table-view"
 import { cn } from "@/lib/utils"
 
-const SECTION_TITLE = "text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase"
-const FOCUS_RING =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 const MENU_LABEL = "More actions"
 
 type CopyItem = Extract<LineMenuItem, { text: string }>
@@ -125,7 +123,8 @@ function AccessMatch({
         type="button"
         onClick={onOpen}
         className={cn(
-          "flex w-full min-w-0 items-center gap-2.5 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 text-left transition-colors hover:bg-muted/40",
+          MATCH_CARD,
+          "flex w-full min-w-0 items-center gap-2.5 text-left transition-colors hover:bg-muted/40",
           FOCUS_RING,
         )}
       >

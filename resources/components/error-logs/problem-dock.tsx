@@ -21,6 +21,7 @@ import { LevelBadge, NewBadge } from "@/components/error-logs/level-badge"
 import { problemMenuItems, type ProblemMenuItem } from "@/components/error-logs/problem-actions"
 import { firstSeenBucket, problemAxisTicks } from "@/components/error-logs/problem-chart"
 import { SignatureText } from "@/components/error-logs/signature-text"
+import { SECTION_TITLE, STALE_BUTTON } from "@/components/error-logs/record-styles"
 import { levelColor } from "@/components/error-logs/timeline-config"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -45,11 +46,6 @@ import { useTimeFormat } from "@/lib/table-view"
 import { useTimeRange } from "@/lib/time-range-context"
 import { timeRangeName } from "@/lib/time-range-label"
 import { cn } from "@/lib/utils"
-
-const SECTION_TITLE = "text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase"
-/** A stale action keeps its focus (aria-disabled, not disabled) and ignores clicks. */
-const STALE_BUTTON =
-  "aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-background dark:aria-disabled:hover:bg-input/30"
 
 function Stat({ label, value, note }: { label: string; value: string; note: string }) {
   return (
