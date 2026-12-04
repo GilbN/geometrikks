@@ -61,8 +61,8 @@ from geometrikks.server.exceptions import ErrorEnvelope
 NULLABLE_SORT_FIELDS = frozenset({"host", "client_ip", "upstream", "server"})
 NEW_PROBLEM_WINDOW = timedelta(hours=24)
 RANGE_REQUIRED_NOTE = (
-    "It needs a start: `fromTimestamp` or `window`. Without `toTimestamp` the range ends at the time of the "
-    "request, and lines stamped later still count."
+    "It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without "
+    "`toTimestamp` or `window` the range also ends then, and lines stamped later still count."
 )
 
 
@@ -213,6 +213,8 @@ class ErrorLogController(Controller):
         """Distinct filter values in the range."""
         if error_log_range.start is None:
             raise DomainValidationError("Supply fromTimestamp or window.", code="invalid_range")
+        if error_log_range.end is not None and ensure_utc(error_log_range.end) < ensure_utc(error_log_range.start):
+            raise DomainValidationError("fromTimestamp must not be after toTimestamp.", code="invalid_range")
         return await error_log_service.get_facets(error_log_range.start, error_log_range.end)
 
     @get(
@@ -231,12 +233,12 @@ class ErrorLogController(Controller):
         settings: NamedDependency[SkipValidation[Settings]],
     ) -> ErrorLogStatus:
         """Whether to show the Error Logs page, and its new problem count."""
-        since = datetime.now(UTC) - NEW_PROBLEM_WINDOW
+        now = datetime.now(UTC)
         muted = await error_log_service.muted_networks()
         return ErrorLogStatus(
             enabled=settings.logparser.error_logs_enabled,
             has_lines=await error_log_service.has_lines(),
-            new_count=await error_log_service.count_new_problems(since, muted),
+            new_count=await error_log_service.count_new_problems(now - NEW_PROBLEM_WINDOW, now, muted),
         )
 
     @get(

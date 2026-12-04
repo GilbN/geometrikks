@@ -274,6 +274,12 @@ async def test_facets_in_range(client, seed) -> None:
     )
 
     assert (await client.get("/api/v1/error-logs/facets")).status_code == 400
+    inverted = await client.get(
+        "/api/v1/error-logs/facets",
+        params={"fromTimestamp": ago(hours=1).isoformat(), "toTimestamp": ago(hours=2).isoformat()},
+    )
+    assert inverted.status_code == 400
+    assert inverted.json()["code"] == "invalid_range"
     facets = await get_json(client, "/facets", DAY_RANGE)
     assert facets == {
         "levels": ["crit", "error", "warn"],
@@ -319,3 +325,9 @@ async def test_status_new_count_respects_mutes(client, seed, pg_session_maker) -
         await session.execute(text("DELETE FROM muted_ips"))
         await session.commit()
     assert (await get_json(client, "/status"))["newCount"] == 3
+
+
+async def test_status_new_count_ignores_lines_stamped_after_the_request(client, seed) -> None:
+    await seed(make_error_line(timestamp=ago(hours=-2), message="stamped by a clock that runs ahead"))
+
+    assert (await get_json(client, "/status"))["newCount"] == 0

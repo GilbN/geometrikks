@@ -2056,7 +2056,7 @@ export type ErrorLogRecord = {
   /**
    * The probable access log request behind the line. Null when none matches.
    */
-  accessMatch?: AccessMatchRow | null;
+  accessMatch: AccessMatchRow | null;
   /**
    * The line, as the list returns it.
    */
@@ -2126,7 +2126,7 @@ export type ErrorLogTimeline = {
    */
   buckets: Array<ErrorTimelineBucket>;
   /**
-   * The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is the time of the count, and lines stamped later still count, as on the list.
+   * The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is the time of the count. Without `window` either, lines stamped later still count, as on the list.
    */
   endDate: string;
   /**

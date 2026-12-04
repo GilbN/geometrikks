@@ -68,6 +68,15 @@ def test_status_takes_no_parameters(openapi_document: dict[str, Any]) -> None:
     assert _parameters(openapi_document, "/api/v1/error-logs/status") == {}
 
 
+def test_record_always_carries_access_match(openapi_document: dict[str, Any]) -> None:
+    assert "accessMatch" in openapi_document["components"]["schemas"]["ErrorLogRecord"]["required"]
+
+
+def test_range_note_limits_later_lines_to_an_open_end(openapi_document: dict[str, Any]) -> None:
+    description = openapi_document["paths"]["/api/v1/error-logs/facets"]["get"]["description"]
+    assert "Without `toTimestamp` or `window`" in description
+
+
 def test_record_takes_at_and_an_optional_range(openapi_document: dict[str, Any]) -> None:
     parameters = _parameters(openapi_document, "/api/v1/error-logs/{log_id}")
     assert parameters["at"]["required"] is True

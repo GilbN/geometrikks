@@ -172,10 +172,12 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         """The saved muted list with IPv4-mapped twins, whatever the request asks."""
         return await load_muted_networks(self.repository.session)
 
-    async def count_new_problems(self, since: datetime, muted: Sequence[IPv4Network | IPv6Network]) -> int:
-        """Problems first seen since ``since`` with a line since then that the muted list does not hide."""
+    async def count_new_problems(
+        self, since: datetime, until: datetime, muted: Sequence[IPv4Network | IPv6Network]
+    ) -> int:
+        """Problems first seen since ``since`` with a line between ``since`` and ``until`` that the muted list does not hide."""
         recent_line: Select[Any] = select(ErrorLog.id).where(
-            ErrorLog.problem_key == ErrorProblem.key, ErrorLog.timestamp >= since
+            ErrorLog.problem_key == ErrorProblem.key, ErrorLog.timestamp >= since, ErrorLog.timestamp <= until
         )
         if muted:
             recent_line = MutedNetworksFilter(muted, column="client_ip").append_to_statement(recent_line, ErrorLog)

@@ -1996,7 +1996,7 @@ export const apiV1ErrorLogsListErrorLogs = <
 /**
  * List the filter values in the error logs
  *
- * Returns the levels, hosts, server names and upstreams that have error lines in the range, to fill the filter bar. It needs a start: `fromTimestamp` or `window`. Without `toTimestamp` the range ends at the time of the request, and lines stamped later still count.
+ * Returns the levels, hosts, server names and upstreams that have error lines in the range, to fill the filter bar. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count.
  */
 export const apiV1ErrorLogsFacetsGetErrorLogFacets = <
   ThrowOnError extends boolean = false,
@@ -2058,7 +2058,7 @@ export const apiV1ErrorLogsStatusGetErrorLogStatus = <
 /**
  * Count error log lines per hour or day
  *
- * Returns how many lines each hour or day of the range holds, split by nginx level, under the same filters as the list, so the buckets add up to its total. It needs a start: `fromTimestamp` or `window`. Without `toTimestamp` the range ends at the time of the request, and lines stamped later still count. Ranges up to 7 days and 1 hour get hours, longer ones get days that start at midnight in `tz`. `markers` lists the problems first seen inside the range that have lines in scope, the 20 with the most lines.
+ * Returns how many lines each hour or day of the range holds, split by nginx level, under the same filters as the list, so the buckets add up to its total. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. Ranges up to 7 days and 1 hour get hours, longer ones get days that start at midnight in `tz`. `markers` lists the problems first seen inside the range that have lines in scope, the 20 with the most lines.
  */
 export const apiV1ErrorLogsTimelineGetErrorLogTimeline = <
   ThrowOnError extends boolean = false,

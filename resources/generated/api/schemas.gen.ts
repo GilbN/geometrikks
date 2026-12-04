@@ -3979,7 +3979,7 @@ export const ErrorLogRecordSchema = {
       description: "The problem the line belongs to, with its line count.",
     },
   },
-  required: ["line", "problem"],
+  required: ["accessMatch", "line", "problem"],
   title: "ErrorLogRecord",
   type: "object",
 } as const;
@@ -4053,7 +4053,7 @@ export const ErrorLogTimelineSchema = {
     },
     endDate: {
       description:
-        "The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is the time of the count, and lines stamped later still count, as on the list.",
+        "The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is the time of the count. Without `window` either, lines stamped later still count, as on the list.",
       type: "string",
     },
     granularity: {

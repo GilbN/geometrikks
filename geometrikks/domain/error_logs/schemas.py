@@ -93,7 +93,7 @@ class ErrorLogTimeline(msgspec.Struct, kw_only=True, rename="camel"):
         msgspec.Meta(
             description=(
                 "The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is the time of the "
-                "count, and lines stamped later still count, as on the list."
+                "count. Without `window` either, lines stamped later still count, as on the list."
             )
         ),
     ]
@@ -184,5 +184,5 @@ class ErrorLogRecord(msgspec.Struct, kw_only=True, rename="camel"):
     access_match: Annotated[
         AccessMatchRow | None,
         msgspec.Meta(description="The probable access log request behind the line. Null when none matches."),
-    ] = None
+    ]
 
