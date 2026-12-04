@@ -192,9 +192,13 @@ def test_distinct_error_log_paths_pass(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_server_name_length_matches_the_error_log_columns() -> None:
+    from sqlalchemy import String
+
     from geometrikks.domain.error_logs.models import ErrorLog
 
-    assert ErrorLog.__table__.c.server.type.length == ERROR_LOG_SERVER_NAME_MAX_LENGTH
+    column_type = ErrorLog.__table__.c.server.type
+    assert isinstance(column_type, String)
+    assert column_type.length == ERROR_LOG_SERVER_NAME_MAX_LENGTH
 
 
 def test_error_log_server_name_too_long_fails(monkeypatch: pytest.MonkeyPatch) -> None:
