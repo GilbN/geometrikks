@@ -80,17 +80,32 @@ describe("tabParams", () => {
 
   it("drops a Lines page size on Problems", () => {
     expect(tabParams({ tab: undefined, pageSize: 1000 }).pageSize).toBeUndefined()
+    expect(tabParams({ tab: "problems", pageSize: 1000 }).pageSize).toBeUndefined()
     expect(tabParams({ pageSize: 50 }).pageSize).toBe(50)
+    expect(tabParams({ tab: "problems", pageSize: 50 }).pageSize).toBe(50)
   })
 
-  it("keeps a sort the tab allows, with its order", () => {
+  it("keeps a Problems sort but never an order, which the Problems API lacks", () => {
     expect(tabParams({ sort: "lines", order: "asc" })).toEqual({
       sort: "lines",
-      order: "asc",
+      order: undefined,
       pageSize: undefined,
     })
-    expect(tabParams({ tab: "lines", sort: "clientIp", order: "desc" }).sort).toBe("clientIp")
+    expect(tabParams({ tab: "problems", sort: "lastSeen", order: "desc" })).toEqual({
+      sort: "lastSeen",
+      order: undefined,
+      pageSize: undefined,
+    })
+  })
+
+  it("keeps a Lines sort with its order", () => {
+    expect(tabParams({ tab: "lines", sort: "clientIp", order: "desc" })).toEqual({
+      sort: "clientIp",
+      order: "desc",
+      pageSize: undefined,
+    })
     expect(tabParams({ sort: "clientIp" }).sort).toBeUndefined()
+    expect(tabParams({ tab: "problems", sort: "clientIp" }).sort).toBeUndefined()
   })
 })
 

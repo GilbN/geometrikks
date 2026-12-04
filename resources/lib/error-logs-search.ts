@@ -107,7 +107,8 @@ function includes<T extends string | number>(allowed: readonly T[], value: unkno
   return (allowed as readonly unknown[]).includes(value)
 }
 
-/** The sort, order and page size that apply on the URL's tab. */
+/** The sort, order and page size that apply on the URL's tab. Problems sort
+ *  one way only, so an order applies on Lines alone. */
 export function tabParams(search: ErrorLogsSearch): {
   sort?: string
   order?: "asc" | "desc"
@@ -119,7 +120,7 @@ export function tabParams(search: ErrorLogsSearch): {
   const sortAllowed = search.sort === undefined || includes(sorts, search.sort)
   return {
     sort: sortAllowed ? search.sort : undefined,
-    order: sortAllowed ? search.order : undefined,
+    order: lines && sortAllowed ? search.order : undefined,
     pageSize: includes(pageSizes, search.pageSize) ? search.pageSize : undefined,
   }
 }
