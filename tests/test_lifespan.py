@@ -31,16 +31,23 @@ def _patch_crowdsec_service(monkeypatch, lc) -> MagicMock:
 
 
 async def test_teardown_runs_in_reverse_startup_order(monkeypatch):
-    """Ingestion stops before the scheduler, which stops before the CrowdSec
-    client closes: nothing keeps writing or polling during teardown."""
+    """Error ingestion stops before ingestion, which stops before the scheduler,
+    which stops before the CrowdSec client closes: nothing keeps writing or
+    polling during teardown."""
     from geometrikks.server import lifecycle as lc
 
     _enable_crowdsec(monkeypatch)
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
     ingestion, _ = _patch_startup_collaborators(
         monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
     )
 
     order: list[str] = []
+    error_ingestion = MagicMock()
+    error_ingestion.start = AsyncMock(side_effect=lambda: order.append("start_error_ingestion"))
+    error_ingestion.stop = AsyncMock(side_effect=lambda timeout=None: order.append("error_ingestion"))
+    monkeypatch.setattr(lc, "ErrorLogIngestionService", MagicMock(return_value=error_ingestion))
+    ingestion.start = AsyncMock(side_effect=lambda **_kwargs: order.append("start_ingestion"))
     service = _patch_crowdsec_service(monkeypatch, lc)
     service.aclose = AsyncMock(side_effect=lambda: order.append("crowdsec"))
     scheduler = cast("AsyncMock", lc.create_scheduler).return_value
@@ -50,9 +57,10 @@ async def test_teardown_runs_in_reverse_startup_order(monkeypatch):
 
     app = SimpleNamespace(state=SimpleNamespace())
     async with enter_lifespan(app):
-        assert order == []
+        assert order == ["start_ingestion", "start_error_ingestion"]
+        order.clear()
 
-    assert order == ["ingestion", "scheduler", "crowdsec"]
+    assert order == ["error_ingestion", "ingestion", "scheduler", "crowdsec"]
 
 
 async def test_core_state_lifespan_initializes_advisory_registry():

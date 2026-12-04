@@ -316,9 +316,29 @@ async def refresh_geoip_job(settings: Settings, app: Litestar | None) -> None:
         if settings.geoip.asn_enabled:
             app.state.asn_available = geoip_info(settings.geoip.asn_db_path).available
 
+        # Each service reloads on its own, so one failed reload never blocks the
+        # other. An access failure still fails the job; an error log failure is
+        # only logged, since error sources stay out of /health and the advisories.
+        access_failure: Exception | None = None
         service = runtime.get_ingestion_service(app)
-        if service is not None and service.readers_stale():
-            await service.reload_readers()
+        try:
+            if service is not None and service.readers_stale():
+                await service.reload_readers()
+        except Exception as exc:
+            access_failure = exc
+
+        error_service = runtime.get_error_ingestion_service(app)
+        if error_service is not None:
+            try:
+                if error_service.readers_stale():
+                    await error_service.reload_readers()
+            except Exception as exc:
+                logger.exception(
+                    "error_log_geoip_reload_failed", path=str(error_service.geoip_path), error=str(exc)
+                )
+
+        if access_failure is not None:
+            raise access_failure
 
     if result.errors:
         raise RuntimeError("GeoLite2 refresh failed: " + "; ".join(result.errors))
