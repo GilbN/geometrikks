@@ -11,6 +11,8 @@ from geometrikks.domain.abuseipdb.schemas import AbuseIpdbBlacklistAboutView
 from geometrikks.domain.drop.schemas import DropListsAboutView
 from geometrikks.lib.utils import GeoIPInfoView
 from geometrikks.server.scheduler_tracking import JobStatus
+from geometrikks.services.geoip.self_location import SelfLocationSource
+from geometrikks.services.logfiles import LogFileKind, LogTailRecord
 
 
 class SchedulerJobView(msgspec.Struct, rename="camel"):
@@ -282,3 +284,216 @@ class DatabaseInfoResponse(msgspec.Struct, rename="camel"):
     hypertables: Annotated[
         list[HypertableStatsView], msgspec.Meta(description="Empty when the database is unreachable.")
     ]
+
+
+# The settings views are a whitelist: only the fields listed in them reach
+# the frontend, so add new fields consciously.
+class LogparserSettingsView(msgspec.Struct, rename="camel"):
+    """The log ingestion settings."""
+
+    log_paths: Annotated[
+        list[str],
+        msgspec.Meta(description="The access log files this server tails, from LOGPARSER_LOG_PATHS."),
+    ]
+    send_logs: Annotated[
+        bool,
+        msgspec.Meta(
+            description=(
+                "Whether ingestion parses each line in full and stores an access log row with its HTTP fields. "
+                "When false, GeoMetrikks still stores geo events but no access log rows."
+            )
+        ),
+    ]
+    store_debug_lines: Annotated[
+        bool,
+        msgspec.Meta(description="Whether every raw line goes to the debug table. When false, only malformed ones do."),
+    ]
+
+
+class AnalyticsSettingsView(msgspec.Struct, rename="camel"):
+    """How many days the database keeps each kind of data, and when it compresses it."""
+
+    raw_retention_days: Annotated[int, msgspec.Meta(description="Days to keep raw geo events and access log lines.")]
+    debug_retention_days: Annotated[int, msgspec.Meta(description="Days to keep the access log debug lines.")]
+    hourly_retention_days: Annotated[
+        int,
+        msgspec.Meta(description="Days to keep the hourly aggregates. GeoMetrikks keeps the daily aggregates forever."),
+    ]
+    compression_after_days: Annotated[
+        int, msgspec.Meta(description="The age in days at which TimescaleDB compresses stored data.")
+    ]
+
+
+class DefaultMapView(msgspec.Struct, rename="camel"):
+    """Where the map opens, from MAP_DEFAULT_VIEW."""
+
+    latitude: float
+    longitude: float
+    zoom: Annotated[float, msgspec.Meta(description="The zoom level, from 0 to 22.")]
+
+
+class MapSettingsView(msgspec.Struct, rename="camel"):
+    """The map setup."""
+
+    server_latitude: Annotated[
+        float | None, msgspec.Meta(description="Where this server sits, in decimal degrees. Null when unknown.")
+    ]
+    server_longitude: Annotated[
+        float | None, msgspec.Meta(description="Where this server sits, in decimal degrees. Null when unknown.")
+    ]
+    server_location_source: Annotated[
+        SelfLocationSource | None,
+        msgspec.Meta(
+            description=(
+                "`configured` when MAP_SERVER_LATITUDE and MAP_SERVER_LONGITUDE set the location, `external_ip` "
+                "when GeoMetrikks looked up its own public IP."
+            )
+        ),
+    ]
+    carto_api_key: Annotated[
+        str | None,
+        msgspec.Meta(
+            description=(
+                "The CARTO basemap key from MAP_CARTO_API_KEY, or null. It is no secret, since the browser sends "
+                "it with every map tile request."
+            )
+        ),
+    ]
+    esri_api_key: Annotated[
+        str | None,
+        msgspec.Meta(
+            description=(
+                "The Esri imagery key from MAP_ESRI_API_KEY, or null. Null turns the map's Satellite view off. It "
+                "is no secret, since the browser sends it with every satellite tile request."
+            )
+        ),
+    ]
+    default_view: Annotated[
+        DefaultMapView | None,
+        msgspec.Meta(description="Null means the map opens on the server locations, or on the whole world."),
+    ]
+
+
+class RuntimeSettingsView(msgspec.Struct, rename="camel"):
+    """Where the app runs."""
+
+    container: Annotated[bool, msgspec.Meta(description="Whether the app runs from the GeoMetrikks container image.")]
+    image_tag: Annotated[str | None, msgspec.Meta(description="The container image tag. Null outside a container.")]
+
+
+class SafeSettingsResponse(msgspec.Struct, rename="camel"):
+    """The settings the web app reads to set itself up. No credentials appear here."""
+
+    name: str
+    version: str
+    environment: Annotated[
+        str, msgspec.Meta(description="APP_ENVIRONMENT, one of `development`, `staging` or `production`.")
+    ]
+    runtime: RuntimeSettingsView
+    logparser: LogparserSettingsView
+    analytics: AnalyticsSettingsView
+    map: MapSettingsView
+
+
+class LogFileView(msgspec.Struct, rename="camel"):
+    """A log file on this server."""
+
+    name: Annotated[
+        str,
+        msgspec.Meta(
+            description=(
+                "The file name the download endpoint takes. A second access log with the same file name "
+                "gets a `.2` suffix, a third `.3`."
+            )
+        ),
+    ]
+    kind: Annotated[
+        LogFileKind,
+        msgspec.Meta(description="`app` for geometrikks.log, `login` for login.log, `access` for a tailed access log."),
+    ]
+    size_bytes: Annotated[int, msgspec.Meta(description="The file size in bytes. Zero when the file is missing.")]
+    modified_at: Annotated[datetime | None, msgspec.Meta(description="Null when the file is missing.")]
+    available: Annotated[
+        bool,
+        msgspec.Meta(
+            description="Whether the file exists and is readable. The download endpoint serves only available files."
+        ),
+    ]
+
+
+class LogFilesResponse(msgspec.Struct, rename="camel"):
+    """The log files on this server."""
+
+    files: list[LogFileView]
+
+
+class LogTailResponse(msgspec.Struct, rename="camel"):
+    """The newest records of one log, oldest first."""
+
+    # LogTailRecord is a TypedDict: app-log records keep their extra
+    # structlog context keys on the wire; the schema documents the stable ones.
+    records: list[LogTailRecord]
+
+
+class LogRotateResponse(msgspec.Struct, rename="camel"):
+    """The log files that rotated."""
+
+    rotated: Annotated[list[str], msgspec.Meta(description="Their file names, such as `geometrikks.log`.")]
+
+
+# The selector and the server name describe the operator's log setup, so
+# they are served on /stats, behind auth, and never on /health.
+class LokiSourceStats(msgspec.Struct, rename="camel"):
+    """One query from LOKI_QUERIES and how ingestion is reading it."""
+
+    query: Annotated[str, msgspec.Meta(description="The LogQL selector as configured.")]
+    label: Annotated[
+        str,
+        msgspec.Meta(
+            description=(
+                "`loki:` and the query's position in LOKI_QUERIES, counted from 1. `/health` names an "
+                "unavailable source by this label."
+            )
+        ),
+    ]
+    server: Annotated[str, msgspec.Meta(description="The server name GeoMetrikks stores this query's lines under.")]
+    available: Annotated[
+        bool, msgspec.Meta(description="False while GeoMetrikks cannot reach Loki or Loki rejects the query.")
+    ]
+    reason: Annotated[
+        str | None,
+        msgspec.Meta(description="`unreachable` or `rejected` while the source is unavailable, otherwise null."),
+    ]
+    log_format: Annotated[
+        str | None,
+        msgspec.Meta(
+            description=(
+                "The log format in use, such as `traefik-json`, either configured or detected from the lines. "
+                "Null while a detected format has not been found yet."
+            )
+        ),
+    ]
+    parsed_lines: Annotated[int, msgspec.Meta(description="Lines from this query that parsed.")]
+
+
+class IngestionStatsResponse(msgspec.Struct, rename="camel"):
+    """The log ingestion counters of this process. They start at zero when the process starts."""
+
+    total_parsed_lines: Annotated[int, msgspec.Meta(description="Log lines that parsed, across all sources.")]
+    total_skipped_lines: Annotated[int, msgspec.Meta(description="Log lines that did not match the log format.")]
+    total_pending_records: Annotated[
+        int, msgspec.Meta(description="Parsed records held in memory until the next database write.")
+    ]
+    total_ignored_lines: Annotated[
+        int, msgspec.Meta(description="Log lines GeoMetrikks dropped because the client IP is in LOGPARSER_IGNORE_IPS.")
+    ]
+    total_processed: Annotated[
+        int, msgspec.Meta(description="Parsed records that ingestion has passed to a database write.")
+    ]
+    is_running: Annotated[
+        bool,
+        msgspec.Meta(
+            description="False when LOGPARSER_ENABLED is false, or when ingestion failed to start or stopped."
+        ),
+    ]
+    loki_sources: list[LokiSourceStats] = msgspec.field(default_factory=list)

@@ -12,7 +12,8 @@ from litestar.testing import TestClient
 from geometrikks.config.settings import LogParserSettings, LokiSettings, Settings
 from geometrikks.domain.system.controllers import health as health_module
 from geometrikks.domain.system.controllers.health import health, health_ready
-from geometrikks.domain.system.controllers.stats import LokiSourceStats, stats
+from geometrikks.domain.system.controllers.stats import stats
+from geometrikks.domain.system.schemas import LokiSourceStats
 from geometrikks.server.lifecycle import build_log_inputs
 from geometrikks.services.ingestion import LogIngestionService, LogInput
 from geometrikks.services.logparser.logparser import LogParser
