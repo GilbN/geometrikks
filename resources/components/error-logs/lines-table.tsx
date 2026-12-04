@@ -114,7 +114,7 @@ function renderCell(column: LineColumn, line: ErrorLogLine, timeFormat: TimeForm
     case "upstream":
       return line.upstream ? (
         <span
-          className="whitespace-nowrap font-mono text-xs text-muted-foreground"
+          className="block truncate font-mono text-xs text-muted-foreground"
           title={line.upstream}
         >
           {upstreamLabel(line.upstream)}
@@ -124,7 +124,10 @@ function renderCell(column: LineColumn, line: ErrorLogLine, timeFormat: TimeForm
       )
     case "server":
       return line.server ? (
-        <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+        <span
+          className="block truncate font-mono text-xs text-muted-foreground"
+          title={line.server}
+        >
           {line.server}
         </span>
       ) : (
@@ -200,7 +203,7 @@ const LinesTableBody = memo(function LinesTableBody({
             columns.map((column) => (
               <TableCell
                 key={column.key}
-                className={cn(column.grow && "max-w-0")}
+                className={cn((column.grow || column.width) && "max-w-0")}
                 style={column.grow ? { minWidth: `${column.minRem}rem` } : undefined}
               >
                 {renderCell(column, line, timeFormat)}

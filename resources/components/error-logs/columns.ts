@@ -127,6 +127,8 @@ export interface LineColumn {
   key: LineColumnKey
   label: string
   grow?: boolean
+  /** A fixed width, so a long value truncates instead of widening the table. */
+  width?: string
   sortField?: LineSort
   sortKind?: SortKind
   defaultVisible: boolean
@@ -152,13 +154,21 @@ export const LINE_COLUMNS: readonly LineColumn[] = [
     grow: true,
     sortField: "host",
     defaultVisible: true,
-    minRem: 15.5,
+    minRem: 14,
   },
   { key: "client", label: "Client", sortField: "clientIp", defaultVisible: true, minRem: 11 },
-  { key: "upstream", label: "Upstream", sortField: "upstream", defaultVisible: true, minRem: 9 },
+  {
+    key: "upstream",
+    label: "Upstream",
+    width: "9rem",
+    sortField: "upstream",
+    defaultVisible: true,
+    minRem: 9,
+  },
   {
     key: "server",
     label: "Server",
+    width: "6rem",
     sortField: "server",
     wideOnly: true,
     defaultVisible: true,

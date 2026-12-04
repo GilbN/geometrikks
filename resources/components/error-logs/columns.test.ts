@@ -265,4 +265,17 @@ describe("tableMinRem on Lines", () => {
     const message = LINE_COLUMNS.find((column) => column.key === "message")!
     expect(message.minRem).toBeGreaterThanOrEqual(16)
   })
+
+  it("fits a 1440px window with the sidebar open and a classic scrollbar", () => {
+    // The scroll box is 1152px there; a classic vertical scrollbar takes up to 17px.
+    const all = lineColumns({ visible, docked: false, cramped: false })
+    expect(tableMinRem(all) * 16).toBeLessThanOrEqual(1152 - 17)
+  })
+
+  it("gives Upstream and Server fixed widths, so a long value truncates instead of widening the table", () => {
+    for (const key of ["upstream", "server"] as const) {
+      const column = LINE_COLUMNS.find((candidate) => candidate.key === key)!
+      expect(column.width).toBe(`${column.minRem}rem`)
+    }
+  })
 })
