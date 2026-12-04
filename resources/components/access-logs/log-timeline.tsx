@@ -6,7 +6,7 @@
  * use. On a phone a drag marks a span, two handles adjust it, and Show these
  * zooms to it.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Bar, ReferenceLine } from "recharts"
 import type { UseQueryResult } from "@tanstack/react-query"
 import { ChevronDown, ChevronUp, RotateCw, Search, ZoomOut } from "lucide-react"
@@ -74,14 +74,21 @@ export interface TimelineMarker {
 
 export interface PlacedMarker {
   x: string
-  /** Right-half labels end at their line, so they never run off the strip's right edge. */
-  side: "insideTopLeft" | "insideTopRight"
-  text: string
+  /** `insideTopLeft` grows right from the line, `insideTopRight` grows left. */
+  label: { text: string; side: "insideTopLeft" | "insideTopRight" } | null
   markers: TimelineMarker[]
 }
 
-/** The longest marker label, ellipsis included; about half a phone-width strip at 10px. */
+/** The longest marker label, ellipsis included. */
 export const MARKER_LABEL_MAX = 24
+/** Per character of the 10px label font, a little over the 6.75px an all-caps signature measures. */
+export const MARKER_CHAR_PX = 7
+/** Recharts' gap between a ReferenceLine and its inside label. */
+const MARKER_LABEL_OFFSET_PX = 5
+/** Three characters and the ellipsis; less than that shows no text. */
+const MARKER_LABEL_MIN = 4
+
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" })
 
 type Counts<K extends string> = { total: number } & Record<K, number>
 type CountRow<K extends string> = { timestamp: string } & Counts<K>
@@ -164,36 +171,59 @@ export function markerBucket(
 }
 
 /**
- * One entry per bucket that holds markers, in bucket order. A bucket with one marker shows its label,
- * capped at MARKER_LABEL_MAX; one with several counts them.
+ * Text cut to what fits in `roomPx` at MARKER_CHAR_PX a character and MARKER_LABEL_MAX at most,
+ * ending in an ellipsis when cut, or "" when not even MARKER_LABEL_MIN characters fit. It cuts
+ * between graphemes, so an emoji or an accented letter stays whole.
+ */
+export function fitLabel(text: string, roomPx: number): string {
+  const fits = Math.min(MARKER_LABEL_MAX, Math.floor(roomPx / MARKER_CHAR_PX))
+  const graphemes = Array.from(GRAPHEMES.segment(text), (part) => part.segment)
+  if (graphemes.length <= fits) return text
+  if (fits < MARKER_LABEL_MIN) return ""
+  return `${graphemes
+    .slice(0, fits - 1)
+    .join("")
+    .trimEnd()}\u2026`
+}
+
+/**
+ * One entry per bucket that holds markers, in bucket order, for a plot `plotWidthPx` wide. Only the
+ * bucket of the first marker in the range gets text, since labels side by side collide on a phone.
+ * The text sits on the side of its line with more room and is fitted to it. One marker shows its
+ * label; several are counted.
  */
 export function placeMarkers(
   markers: readonly TimelineMarker[],
   rows: readonly { timestamp: string }[],
   rangeStartMs: number,
   rangeEndMs: number,
+  plotWidthPx: number,
   noun = "markers",
 ): PlacedMarker[] {
   const timestamps = rows.map((row) => row.timestamp)
   const byBucket = new Map<string, TimelineMarker[]>()
+  let labelled: string | null = null
   for (const marker of markers) {
     const x = markerBucket(marker, timestamps, rangeStartMs, rangeEndMs)
     if (x == null) continue
+    labelled ??= x
     const held = byBucket.get(x)
     if (held) held.push(marker)
     else byBucket.set(x, [marker])
   }
-  return timestamps.flatMap((x, index) => {
+  return timestamps.flatMap((x, index): PlacedMarker[] => {
     const held = byBucket.get(x)
     if (!held) return []
-    const text =
-      held.length > 1
-        ? `${formatNumber(held.length)} ${noun}`
-        : held[0].label.length > MARKER_LABEL_MAX
-          ? `${held[0].label.slice(0, MARKER_LABEL_MAX - 1).trimEnd()}\u2026`
-          : held[0].label
-    const side = index * 2 >= timestamps.length ? "insideTopRight" : "insideTopLeft"
-    return [{ x, side, text, markers: held }]
+    if (x !== labelled) return [{ x, label: null, markers: held }]
+    const lineX = ((index + 0.5) * plotWidthPx) / timestamps.length
+    const left = lineX - MARKER_LABEL_OFFSET_PX
+    const right = plotWidthPx - lineX - MARKER_LABEL_OFFSET_PX
+    const text = fitLabel(
+      held.length > 1 ? `${formatNumber(held.length)} ${noun}` : held[0].label,
+      Math.max(left, right),
+    )
+    const side = right >= left ? "insideTopLeft" : "insideTopRight"
+    return [{ x, label: text ? { text, side } : null, markers: held }]
   })
 }
 
@@ -425,9 +455,19 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
       }),
     [rows, countKeys],
   )
+  // The strip has no margins and a hidden Y axis of no width, so the plot is as wide as its wrapper.
+  const [plotWidth, setPlotWidth] = useState(0)
+  const measurePlot = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return
+    setPlotWidth(node.clientWidth)
+    const observer = new ResizeObserver(([entry]) => setPlotWidth(entry.contentRect.width))
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
   const placed = useMemo(
-    () => placeMarkers(markers ?? [], rows, range.startMs, range.endMs, config.markerNoun),
-    [markers, rows, range, config.markerNoun],
+    () =>
+      placeMarkers(markers ?? [], rows, range.startMs, range.endMs, plotWidth, config.markerNoun),
+    [markers, rows, range, plotWidth, config.markerNoun],
   )
   const byTime = useMemo(() => new Map(rows.map((row) => [Date.parse(row.timestamp), row])), [rows])
   const geometry = useRef<Geometry | null>(null)
@@ -509,6 +549,7 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
       ) : (
         // After a failed refresh the bars may be another range's, so they only show, they don't zoom.
         <div
+          ref={measurePlot}
           className={cn(
             "relative mt-2 transition-opacity",
             stale && "opacity-60",
@@ -568,18 +609,22 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
                 radius={index === keys.length - 1 ? [2, 2, 0, 0] : undefined}
               />
             ))}
-            {placed.map(({ x, side, text }) => (
+            {placed.map(({ x, label }) => (
               <ReferenceLine
                 key={x}
                 x={x}
                 stroke="var(--primary)"
                 strokeDasharray="2 2"
-                label={{
-                  value: text,
-                  position: side,
-                  fill: "var(--foreground)",
-                  fontSize: 10,
-                }}
+                label={
+                  label
+                    ? {
+                        value: label.text,
+                        position: label.side,
+                        fill: "var(--foreground)",
+                        fontSize: 10,
+                      }
+                    : undefined
+                }
               />
             ))}
           </TimeChart>

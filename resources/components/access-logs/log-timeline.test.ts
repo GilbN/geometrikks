@@ -4,6 +4,8 @@ import type { AccessLogTimeline, ErrorLogTimeline } from "@/lib/api"
 import { formatTs } from "@/lib/datetime"
 import {
   ACCESS_TIMELINE_CONFIG,
+  fitLabel,
+  MARKER_CHAR_PX,
   MARKER_LABEL_MAX,
   markerBucket,
   placeMarkers,
@@ -210,11 +212,25 @@ describe("summaryText", () => {
       rows,
       Date.parse(rows[0].timestamp),
       Date.parse("2026-11-30T23:59:59Z"),
+      320,
     )
     const text = summaryText(ERROR_TIMELINE_CONFIG, rows, "daily", placed)
     expect(text).toContain(` ${first.label}, ${formatTs(first.timestamp, "daily")}.`)
     expect(text).toContain(` ${second.label}, ${formatTs(second.timestamp, "daily")}.`)
     expect(formatTs(first.timestamp, "daily")).not.toBe(formatTs(first.timestamp, "hourly"))
+  })
+
+  it("names markers whose lines carry no text", () => {
+    const hourly = ["10:00", "11:00", "12:00", "13:00"].map((time) => ({
+      timestamp: `2026-11-30T${time}:00+00:00`,
+    }))
+    const first = { timestamp: "2026-11-30T12:15:00Z", label: "New: upstream timed out" }
+    const second = { timestamp: "2026-11-30T10:45:00Z", label: "New: no live upstreams" }
+    const placed = placeMarkers([first, second], hourly, at("10:00:00"), at("13:59:59.999"), 400)
+    expect(placed.find((entry) => entry.markers.includes(second))?.label).toBeNull()
+    const text = summaryText(ERROR_TIMELINE_CONFIG, hourly, "hourly", placed)
+    expect(text).toContain(` ${first.label}, ${formatTs(first.timestamp, "hourly")}.`)
+    expect(text).toContain(` ${second.label}, ${formatTs(second.timestamp, "hourly")}.`)
   })
 })
 
@@ -281,52 +297,151 @@ describe("placeMarkers", () => {
   ].map((timestamp) => ({ timestamp }))
   const start = at("10:00:00")
   const end = at("13:59:59.999")
+  // Four buckets on a 400px plot: lines at 50, 150, 250 and 350px.
+  const wide = 400
 
-  it("labels a left-half bucket to the right of its line and a right-half bucket to the left", () => {
-    const left = { timestamp: "2026-11-30T11:10:00Z", label: "New: a", id: "a" }
-    const right = { timestamp: "2026-11-30T12:10:00Z", label: "New: b", id: "b" }
-    expect(placeMarkers([right, left], rows, start, end)).toEqual([
-      { x: "2026-11-30T11:00:00+00:00", side: "insideTopLeft", text: "New: a", markers: [left] },
-      { x: "2026-11-30T12:00:00+00:00", side: "insideTopRight", text: "New: b", markers: [right] },
+  it("labels only the first marker's bucket, even when it is not the leftmost", () => {
+    const biggest = { timestamp: "2026-11-30T12:10:00Z", label: "New: b", id: "b" }
+    const other = { timestamp: "2026-11-30T10:10:00Z", label: "New: a", id: "a" }
+    const another = { timestamp: "2026-11-30T13:10:00Z", label: "New: c", id: "c" }
+    expect(placeMarkers([biggest, other, another], rows, start, end, wide)).toEqual([
+      { x: "2026-11-30T10:00:00+00:00", label: null, markers: [other] },
+      {
+        x: "2026-11-30T12:00:00+00:00",
+        label: { text: "New: b", side: "insideTopRight" },
+        markers: [biggest],
+      },
+      { x: "2026-11-30T13:00:00+00:00", label: null, markers: [another] },
     ])
   })
 
-  it("gives two markers in one bucket one entry that counts them", () => {
+  it("puts the text right of the line when the right has more room", () => {
+    const marker = { timestamp: "2026-11-30T11:10:00Z", label: "New: a" }
+    expect(placeMarkers([marker], rows, start, end, wide)[0].label).toEqual({
+      text: "New: a",
+      side: "insideTopLeft",
+    })
+  })
+
+  it("puts the text left of the line when the left has more room", () => {
+    const marker = { timestamp: "2026-11-30T12:10:00Z", label: "New: a" }
+    expect(placeMarkers([marker], rows, start, end, wide)[0].label).toEqual({
+      text: "New: a",
+      side: "insideTopRight",
+    })
+  })
+
+  it("counts several markers in the labelled bucket", () => {
     const first = { timestamp: "2026-11-30T13:05:00Z", label: "New: a" }
     const second = { timestamp: "2026-11-30T13:40:00Z", label: "New: b" }
-    expect(placeMarkers([first, second], rows, start, end, "new problems")).toEqual([
+    expect(placeMarkers([first, second], rows, start, end, wide, "new problems")).toEqual([
       {
         x: "2026-11-30T13:00:00+00:00",
-        side: "insideTopRight",
-        text: "2 new problems",
+        label: { text: "2 new problems", side: "insideTopRight" },
         markers: [first, second],
       },
     ])
   })
 
-  it("caps a long label with an ellipsis", () => {
+  it("shortens the text to the room beside the line", () => {
+    // Line at 12.5px of 100px, so 82.5px to its right past the 5px offset.
+    const label = "New: upstream timed out"
+    const [placed] = placeMarkers(
+      [{ timestamp: "2026-11-30T10:30:00Z", label }],
+      rows,
+      start,
+      end,
+      100,
+    )
+    const room = 100 - 12.5 - 5
+    expect(placed.label?.side).toBe("insideTopLeft")
+    expect(placed.label?.text.endsWith("\u2026")).toBe(true)
+    expect(placed.label!.text.length * MARKER_CHAR_PX).toBeLessThanOrEqual(room)
+    expect(label.startsWith(placed.label!.text.slice(0, -1))).toBe(true)
+  })
+
+  it("gives no text when not even a few characters fit", () => {
+    const [placed] = placeMarkers(
+      [{ timestamp: "2026-11-30T11:30:00Z", label: "New: upstream timed out" }],
+      rows,
+      start,
+      end,
+      40,
+    )
+    expect(placed).toEqual({
+      x: "2026-11-30T11:00:00+00:00",
+      label: null,
+      markers: [{ timestamp: "2026-11-30T11:30:00Z", label: "New: upstream timed out" }],
+    })
+  })
+
+  it("caps a long label with an ellipsis however wide the strip", () => {
     const label = "New: upstream timed out (110: Connection timed out)"
-    const [placed] = placeMarkers([{ timestamp: "2026-11-30T10:30:00Z", label }], rows, start, end)
-    expect(placed.text).toHaveLength(MARKER_LABEL_MAX)
-    expect(placed.text).toBe(`${label.slice(0, MARKER_LABEL_MAX - 1)}\u2026`)
+    const [placed] = placeMarkers(
+      [{ timestamp: "2026-11-30T10:30:00Z", label }],
+      rows,
+      start,
+      end,
+      4000,
+    )
+    expect(placed.label?.text).toHaveLength(MARKER_LABEL_MAX)
+    expect(placed.label?.text).toBe(`${label.slice(0, MARKER_LABEL_MAX - 1)}\u2026`)
   })
 
   it("keeps a label at the cap whole", () => {
     const label = "x".repeat(MARKER_LABEL_MAX)
     expect(
-      placeMarkers([{ timestamp: "2026-11-30T10:30:00Z", label }], rows, start, end)[0].text,
+      placeMarkers([{ timestamp: "2026-11-30T10:30:00Z", label }], rows, start, end, 4000)[0].label
+        ?.text,
     ).toBe(label)
   })
 
   it("drops a marker outside the range", () => {
     expect(
-      placeMarkers([{ timestamp: "2026-11-30T09:59:00Z", label: "New: a" }], rows, start, end),
+      placeMarkers(
+        [{ timestamp: "2026-11-30T09:59:00Z", label: "New: a" }],
+        rows,
+        start,
+        end,
+        wide,
+      ),
     ).toEqual([])
+  })
+
+  it("labels the first marker inside the range when the first one falls outside it", () => {
+    const outside = { timestamp: "2026-11-30T09:59:00Z", label: "New: gone" }
+    const inside = { timestamp: "2026-11-30T11:10:00Z", label: "New: a" }
+    expect(placeMarkers([outside, inside], rows, start, end, wide)[0].label?.text).toBe("New: a")
   })
 
   it("places nothing without buckets", () => {
     expect(
-      placeMarkers([{ timestamp: "2026-11-30T11:00:00Z", label: "New: a" }], [], start, end),
+      placeMarkers([{ timestamp: "2026-11-30T11:00:00Z", label: "New: a" }], [], start, end, wide),
     ).toEqual([])
+  })
+})
+
+describe("fitLabel", () => {
+  const room = (characters: number) => characters * MARKER_CHAR_PX
+
+  it("keeps text that fits", () => {
+    expect(fitLabel("New: a", room(6))).toBe("New: a")
+  })
+
+  it("cuts to the room with an ellipsis", () => {
+    expect(fitLabel("abcdefghij", room(5))).toBe("abcd\u2026")
+  })
+
+  it("gives nothing when fewer than four characters fit", () => {
+    expect(fitLabel("abcdefghij", room(4) - 1)).toBe("")
+    expect(fitLabel("abcdefghij", room(4))).toBe("abc\u2026")
+  })
+
+  it("never splits an emoji at the cut", () => {
+    expect(fitLabel("abcdef\u{1F44D}\u{1F3FD}ghij", room(8))).toBe("abcdef\u{1F44D}\u{1F3FD}\u2026")
+  })
+
+  it("never splits a combining sequence at the cut", () => {
+    expect(fitLabel("abcdefe\u0301ghij", room(8))).toBe("abcdefe\u0301\u2026")
   })
 })
