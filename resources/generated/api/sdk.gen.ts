@@ -796,7 +796,7 @@ export const apiV1AccessLogsLogIdGetAccessLog = <
 /**
  * Get the error line behind an access log line
  *
- * Returns the proxy error line that the access log line with this `id` and `timestamp` probably wrote, or null. A line matches when it has the same server, client address, method and URL, and the same host when both have one. Its time falls between 1 second before the request started and 1 second after the access time, where the request started its request time before the access time, counting at most 300 seconds; a missing or negative request time counts as 0. An IPv4 client also matches its IPv4-mapped IPv6 form, and hosts compare without ASCII case, port or trailing dot. The closest line wins, then the most severe, then the earliest, then the lowest `id`. Muted IPs are not hidden here. `problemLines` counts the problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line without them.
+ * Returns the proxy error line that the access log line with this `id` and `timestamp` probably wrote, or null. A line matches when it has the same server, client address, method and URL, and the same host when both have one. Its time falls between 1 second before the request started and 1 second after the access time, where the request started its request time before the access time, counting at most 300 seconds; a missing or negative request time counts as 0. An IPv4 client also matches its IPv4-mapped IPv6 form, and hosts compare without ASCII case, port or trailing dot. The closest line wins, then the most severe, then the earliest, then the lowest `id`. Muted IPs are not hidden from the match. `problemLines` counts the problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line without them, and `excludeMutedIps` leaves the muted clients' lines out of it.
  */
 export const apiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch = <
   ThrowOnError extends boolean = false,
@@ -2197,7 +2197,7 @@ export const apiV1ErrorLogsTimelineGetErrorLogTimeline = <
 /**
  * Get one error log line
  *
- * Returns one error line by its `id` and its `timestamp`, as the list returns them, with its problem and the access log request that probably wrote it. The problem's `lines` counts its lines from `fromTimestamp` to `toTimestamp`, or every retained line without them. Muted IPs are not hidden here.
+ * Returns one error line by its `id` and its `timestamp`, as the list returns them, with its problem and the access log request that probably wrote it. The problem's `lines` counts its lines from `fromTimestamp` to `toTimestamp`, or every retained line without them. The line itself shows even when its client is muted; `excludeMutedIps` leaves the muted clients' lines out of `lines`.
  */
 export const apiV1ErrorLogsLogIdGetErrorLog = <
   ThrowOnError extends boolean = false,

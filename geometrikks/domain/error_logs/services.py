@@ -204,7 +204,11 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         return None if access_log is None else _access_match_row(access_log)
 
     async def error_match_for_access_row(
-        self, access_log: AccessLog, start: datetime | None, end: datetime | None
+        self,
+        access_log: AccessLog,
+        start: datetime | None,
+        end: datetime | None,
+        muted: Sequence[IPv4Network | IPv6Network] | None = None,
     ) -> ErrorMatch | None:
         """The error line one access row probably wrote, with its problem and that problem's lines in the range."""
         error_log = await error_for_access_row(self.repository.session, access_log)
@@ -218,7 +222,7 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
             problem_key=problem.key,
             level=problem.level,
             signature=problem.signature,
-            problem_lines=await self.count_problem_lines(problem.key, start, end),
+            problem_lines=await self.count_problem_lines(problem.key, start, end, muted),
         )
 
     async def problem_access_matches(
@@ -245,11 +249,19 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         ]
         return _status_matches(in_range)
 
-    async def count_problem_lines(self, key: str, start: datetime | None, end: datetime | None) -> int:
-        """A problem's retained lines, held to the range when one is given."""
-        statement = select(func.count()).select_from(ErrorLog).where(
+    async def count_problem_lines(
+        self,
+        key: str,
+        start: datetime | None,
+        end: datetime | None,
+        muted: Sequence[IPv4Network | IPv6Network] | None = None,
+    ) -> int:
+        """A problem's retained lines, held to the range when one is given, without the muted clients' lines."""
+        statement: Select[Any] = select(func.count()).select_from(ErrorLog).where(
             ErrorLog.problem_key == key, *_in_range(ErrorLog.timestamp, start, end)
         )
+        if muted:
+            statement = MutedNetworksFilter(muted, column="client_ip").append_to_statement(statement, ErrorLog)
         return int((await self.repository.session.execute(statement)).scalar_one())
 
     async def count_by_bucket(

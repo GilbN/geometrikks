@@ -446,8 +446,8 @@ class AccessLogController(Controller):
             "counting at most 300 seconds; a missing or negative request time counts as 0. An IPv4 client also "
             "matches its IPv4-mapped IPv6 form, and hosts compare without ASCII case, port or trailing dot. The closest "
             "line wins, then the most severe, then the earliest, then the lowest `id`. Muted IPs are not hidden "
-            "here. `problemLines` counts the problem's lines from `fromTimestamp` to `toTimestamp`, or every "
-            "retained line without them."
+            "from the match. `problemLines` counts the problem's lines from `fromTimestamp` to `toTimestamp`, or "
+            "every retained line without them, and `excludeMutedIps` leaves the muted clients' lines out of it."
         ),
         dependencies={"error_log_service": Provide(provide_error_log_service)},
         responses={
@@ -461,6 +461,7 @@ class AccessLogController(Controller):
         self,
         access_log_service: NamedDependency[AccessLogService],
         error_log_service: NamedDependency[ErrorLogService],
+        muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
         log_id: Annotated[int, PathParameter(description="The access log line's `id`.", ge=1, le=BIGINT_MAX)],
         at: Annotated[
             datetime,
@@ -494,6 +495,7 @@ class AccessLogController(Controller):
                 line,
                 None if from_timestamp is None else ensure_utc(from_timestamp),
                 None if to_timestamp is None else ensure_utc(to_timestamp),
+                muted_networks,
             )
         )
 

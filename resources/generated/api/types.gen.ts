@@ -6295,6 +6295,10 @@ export type ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchData = {
   };
   query: {
     /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
+    /**
      * The access log line's `timestamp`, as ISO 8601. A time without a timezone is UTC.
      */
     at: string;
@@ -8843,6 +8847,10 @@ export type ApiV1ErrorLogsLogIdGetErrorLogData = {
     log_id: number;
   };
   query: {
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
     /**
      * The line's `timestamp`, as ISO 8601. A time without a timezone is UTC.
      */

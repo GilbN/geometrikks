@@ -101,7 +101,7 @@ def test_range_note_limits_later_lines_to_an_open_end(openapi_document: dict[str
 def test_record_takes_at_and_an_optional_range(openapi_document: dict[str, Any]) -> None:
     parameters = _parameters(openapi_document, "/api/v1/error-logs/{log_id}")
     assert parameters["at"]["required"] is True
-    assert {"fromTimestamp", "toTimestamp"} <= set(parameters)
+    assert {"fromTimestamp", "toTimestamp", "excludeMutedIps"} <= set(parameters)
     assert not parameters["fromTimestamp"].get("required", False)
 
 
@@ -129,6 +129,7 @@ def test_error_match_lives_on_access_logs(openapi_document: dict[str, Any]) -> N
         "at",
         "fromTimestamp",
         "toTimestamp",
+        "excludeMutedIps",
     }
     schemas = openapi_document["components"]["schemas"]
     assert schemas["ErrorMatchResponse"]["required"] == ["match"]

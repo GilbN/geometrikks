@@ -223,6 +223,7 @@
       ],
       "queryParameters": {
         "at": "DateTime",
+        "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime | undefined",
         "toTimestamp": "DateTime | undefined"
       },
@@ -360,6 +361,7 @@
       ],
       "queryParameters": {
         "at": "DateTime",
+        "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime | undefined",
         "toTimestamp": "DateTime | undefined"
       },

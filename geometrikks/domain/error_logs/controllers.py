@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from ipaddress import IPv4Network, IPv6Network
 from typing import Annotated, cast
 
 from advanced_alchemy.filters import FilterTypes, LimitOffset, OrderBy
@@ -325,7 +326,8 @@ class ErrorLogController(Controller):
         description=(
             "Returns one error line by its `id` and its `timestamp`, as the list returns them, with its problem "
             "and the access log request that probably wrote it. The problem's `lines` counts its lines from "
-            "`fromTimestamp` to `toTimestamp`, or every retained line without them. Muted IPs are not hidden here."
+            "`fromTimestamp` to `toTimestamp`, or every retained line without them. The line itself shows even "
+            "when its client is muted; `excludeMutedIps` leaves the muted clients' lines out of `lines`."
         ),
         responses={
             HTTP_404_NOT_FOUND: ResponseSpec(
@@ -338,6 +340,7 @@ class ErrorLogController(Controller):
         self,
         error_log_service: NamedDependency[ErrorLogService],
         error_problem_service: NamedDependency[ErrorProblemService],
+        muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
         log_id: Annotated[int, PathParameter(description="The line's `id`.", ge=1, le=BIGINT_MAX)],
         at: Annotated[
             datetime,
@@ -371,6 +374,7 @@ class ErrorLogController(Controller):
             problem.key,
             None if from_timestamp is None else ensure_utc(from_timestamp),
             None if to_timestamp is None else ensure_utc(to_timestamp),
+            muted_networks,
         )
         return ErrorLogRecord(
             line=line_from_model(error_log),

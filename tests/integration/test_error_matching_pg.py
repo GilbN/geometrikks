@@ -14,7 +14,7 @@ from geometrikks.domain.error_logs.matching import (
 )
 from geometrikks.domain.error_logs.models import ErrorLog
 from geometrikks.domain.logs.models import AccessLog
-from tests.integration.error_logs_support import ago, get_json
+from tests.integration.error_logs_support import ago, get_json, mute
 from tests.support import make_error_line
 from tests.test_error_matching import MATCH_HOST_CASES
 
@@ -426,3 +426,29 @@ async def test_match_host_sql_agrees_with_python(pg_session_maker, value: str) -
     async with pg_session_maker() as session:
         normalized = (await session.execute(select(match_host_sql(literal(value))))).scalar_one()
     assert normalized == match_host(value)
+
+
+async def test_problem_counts_on_links_drop_muted_lines_like_the_dock(
+    error_logs_client, seed_error_lines, pg_session_maker
+) -> None:
+    error_line = make_error_line(timestamp=ERROR_AT)
+    await seed_error_lines(
+        error_line,
+        make_error_line(timestamp=ago(hours=2)),
+        make_error_line(timestamp=ago(hours=3), client_ip="203.0.113.7"),
+    )
+    access_id = await insert_access(pg_session_maker, at=ERROR_AT)
+    await mute(error_logs_client, "203.0.113.0/24")
+    stored = next(line for line in await stored_error_lines(pg_session_maker) if line.timestamp == ERROR_AT)
+    window = {"fromTimestamp": ago(hours=24).isoformat(), "toTimestamp": ago(minutes=1).isoformat()}
+    hiding = {**window, "excludeMutedIps": "true"}
+
+    dock = await get_json(error_logs_client, f"/problems/{error_line.problem_key}", hiding)
+    card = await matched_error(error_logs_client, access_id, ERROR_AT, hiding)
+    record = await get_json(error_logs_client, f"/{stored.id}", {"at": stored.timestamp.isoformat(), **hiding})
+    assert dock["lines"] == 2
+    assert card["problemLines"] == 2
+    assert record["problem"]["lines"] == 2
+    assert (await matched_error(error_logs_client, access_id, ERROR_AT, window))["problemLines"] == 3
+    shown = await get_json(error_logs_client, f"/{stored.id}", {"at": stored.timestamp.isoformat(), **window})
+    assert shown["problem"]["lines"] == 3
