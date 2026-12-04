@@ -1441,7 +1441,7 @@ export type DatabaseInfoResponse = {
   postgresVersion: string | null;
   reachable: boolean;
   /**
-   * Days to keep raw geo events and access log lines.
+   * Days to keep raw geo events, access log lines and error log lines.
    */
   retentionDays: number;
   /**
@@ -2465,7 +2465,7 @@ export type HypertableStatsView = {
    */
   beforeCompressionBytes: number | null;
   /**
-   * `geo_events`, `access_logs` or `access_log_debug`.
+   * `geo_events`, `access_logs`, `access_log_debug` or `error_logs`.
    */
   name: string;
   /**

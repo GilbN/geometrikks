@@ -253,7 +253,7 @@ class ReleaseCheckResponse(msgspec.Struct, rename="camel"):
 class HypertableStatsView(msgspec.Struct, rename="camel"):
     """Size and row estimates for one of the large time series tables."""
 
-    name: Annotated[str, msgspec.Meta(description="`geo_events`, `access_logs` or `access_log_debug`.")]
+    name: Annotated[str, msgspec.Meta(description="`geo_events`, `access_logs`, `access_log_debug` or `error_logs`.")]
     approx_rows: Annotated[int | None, msgspec.Meta(description="TimescaleDB's estimate of the row count.")]
     total_bytes: Annotated[
         int | None,
@@ -280,7 +280,7 @@ class DatabaseInfoResponse(msgspec.Struct, rename="camel"):
     size_bytes: Annotated[int | None, msgspec.Meta(description="The whole database on disk, in bytes.")]
     postgres_version: str | None
     timescaledb_version: str | None
-    retention_days: Annotated[int, msgspec.Meta(description="Days to keep raw geo events and access log lines.")]
+    retention_days: Annotated[int, msgspec.Meta(description="Days to keep raw geo events, access log lines and error log lines.")]
     debug_retention_days: Annotated[int, msgspec.Meta(description="Days to keep the access log debug lines.")]
     hypertables: Annotated[
         list[HypertableStatsView], msgspec.Meta(description="Empty when the database is unreachable.")

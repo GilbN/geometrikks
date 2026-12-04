@@ -185,8 +185,8 @@ def pg_session_maker(pg_engine: AsyncEngine):
 async def clean_tables(pg_engine: AsyncEngine):
     """Clear data tables before each test that requests this fixture.
 
-    The raw hypertables (access_logs, geo_events) are cleared with DELETE and
-    the continuous aggregates with TRUNCATE. A materialized bucket outlives
+    DELETE clears the raw hypertables (access_logs, geo_events, error_logs)
+    and TRUNCATE clears the continuous aggregates. A materialized bucket outlives
     the raw rows it came from and leaves the aggregate's watermark past it.
     Real-time aggregation only reads raw rows above the watermark, so without
     the TRUNCATE the next test's older rows would be invisible. TRUNCATE on a
@@ -195,6 +195,7 @@ async def clean_tables(pg_engine: AsyncEngine):
     async with pg_engine.begin() as conn:
         await conn.execute(text("DELETE FROM geo_events"))
         await conn.execute(text("DELETE FROM access_logs"))
+        await conn.execute(text("DELETE FROM error_logs"))
         caggs = (await conn.execute(text(
             "SELECT format('%I.%I', view_schema, view_name) "
             "FROM timescaledb_information.continuous_aggregates"
@@ -204,7 +205,7 @@ async def clean_tables(pg_engine: AsyncEngine):
         await conn.execute(
             text(
                 "TRUNCATE access_log_debug, geo_locations, import_jobs, loki_imports, "
-                "drop_networks, drop_asns, drop_list_state "
+                "drop_networks, drop_asns, drop_list_state, error_problems "
                 "RESTART IDENTITY CASCADE"
             )
         )

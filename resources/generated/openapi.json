@@ -2736,7 +2736,7 @@
             "type": "boolean"
           },
           "retentionDays": {
-            "description": "Days to keep raw geo events and access log lines.",
+            "description": "Days to keep raw geo events, access log lines and error log lines.",
             "type": "integer"
           },
           "sizeBytes": {
@@ -4959,7 +4959,7 @@
             ]
           },
           "name": {
-            "description": "`geo_events`, `access_logs` or `access_log_debug`.",
+            "description": "`geo_events`, `access_logs`, `access_log_debug` or `error_logs`.",
             "type": "string"
           },
           "totalBytes": {
@@ -22497,7 +22497,7 @@
     "/api/v1/system/database": {
       "get": {
         "deprecated": false,
-        "description": "Returns the database size, the PostgreSQL and TimescaleDB versions, the retention days, and row and size estimates for the geo_events, access_logs and access_log_debug tables. With the database unreachable it still answers 200, with `reachable` false and the stats null or empty.",
+        "description": "Returns the database size, the PostgreSQL and TimescaleDB versions, the retention days, and row and size estimates for the geo_events, access_logs, access_log_debug and error_logs tables. With the database unreachable it still answers 200, with `reachable` false and the stats null or empty.",
         "operationId": "ApiV1SystemDatabaseGetDatabaseInfo",
         "responses": {
           "200": {

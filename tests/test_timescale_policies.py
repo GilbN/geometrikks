@@ -187,6 +187,7 @@ async def test_policy_failures_do_not_abort_later_policy_updates() -> None:
         "geo_events",
         "access_logs",
         "access_log_debug",
+        "error_logs",
         *timescale.HOURLY_CAGGS,
     ]
     conn = _PolicyTransactionConn(targets, fail_sync_target="access_logs")
@@ -214,6 +215,7 @@ async def test_missing_policy_add_failure_is_recorded_and_later_targets_continue
         "geo_events",
         "access_logs",
         "access_log_debug",
+        "error_logs",
         *timescale.HOURLY_CAGGS,
     ]
     conn = _PolicyTransactionConn(
@@ -281,6 +283,7 @@ async def test_retention_policy_update_failures_are_recorded(
         "geo_events",
         "access_logs",
         "access_log_debug",
+        "error_logs",
         *timescale.HOURLY_CAGGS,
     ]
     failures = timescale.get_policy_failures()
@@ -305,7 +308,7 @@ async def test_compression_policy_update_failures_are_recorded(
     failures = timescale.get_policy_failures()
     assert [(failure.policy, failure.target, failure.error) for failure in failures] == [
         ("compression", table, "compression update denied")
-        for table in ("geo_events", "access_logs", "access_log_debug")
+        for table in ("geo_events", "access_logs", "access_log_debug", "error_logs")
     ]
 
 

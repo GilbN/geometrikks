@@ -353,7 +353,7 @@ class SystemController(Controller):
         summary="Get the database size, retention and table stats",
         description=(
             "Returns the database size, the PostgreSQL and TimescaleDB versions, the retention days, and row "
-            "and size estimates for the geo_events, access_logs and access_log_debug tables. With the "
+            "and size estimates for the geo_events, access_logs, access_log_debug and error_logs tables. With the "
             "database unreachable it still answers 200, with `reachable` false and the stats null or empty."
         ),
     )

@@ -58,7 +58,7 @@ async def _migration_revision(conn: AsyncConnection) -> str | None:
     return (await conn.execute(text("SELECT version_num FROM alembic_versions"))).scalar_one_or_none()
 
 
-HYPERTABLE_NAMES = ("geo_events", "access_logs", "access_log_debug")
+HYPERTABLE_NAMES = ("geo_events", "access_logs", "access_log_debug", "error_logs")
 
 
 async def database_stats(engine: AsyncEngine) -> tuple[int | None, list[HypertableStatsView]]:

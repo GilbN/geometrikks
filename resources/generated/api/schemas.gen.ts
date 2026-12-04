@@ -2695,7 +2695,8 @@ export const DatabaseInfoResponseSchema = {
       type: "boolean",
     },
     retentionDays: {
-      description: "Days to keep raw geo events and access log lines.",
+      description:
+        "Days to keep raw geo events, access log lines and error log lines.",
       type: "integer",
     },
     sizeBytes: {
@@ -4911,7 +4912,8 @@ export const HypertableStatsViewSchema = {
       ],
     },
     name: {
-      description: "`geo_events`, `access_logs` or `access_log_debug`.",
+      description:
+        "`geo_events`, `access_logs`, `access_log_debug` or `error_logs`.",
       type: "string",
     },
     totalBytes: {
