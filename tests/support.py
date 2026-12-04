@@ -57,6 +57,7 @@ def make_error_line(**overrides: Any) -> ErrorLine:
     Any ErrorLine attribute or ErrorFields field (client_ip, host, ...) can be
     overridden. A new message gets its own signature and a new level or
     signature its own problem key, unless those are overridden too.
+    raw_line stays the base line's when timestamp, client_ip or message change.
     """
     logged_at = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=1)
     raw = (

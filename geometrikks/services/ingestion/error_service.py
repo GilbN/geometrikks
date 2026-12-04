@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
 from geometrikks.server.logging import get_logger
 from geometrikks.services.logparser.error_lines import (
+    ErrorFields,
     ErrorLine,
     clip_columns,
     clip_utf8,
@@ -41,11 +42,7 @@ logger = get_logger(__name__)
 
 _STATUS_CHECK_INTERVAL = 0.25
 
-# Fields a continuation line may fill on its head's record, when still null.
-_CONTINUATION_FIELDS = (
-    "client_ip", "server_name", "method", "url", "http_version",
-    "upstream", "host", "referrer", "context",
-)
+_CONTINUATION_FIELDS = tuple(field.name for field in fields(ErrorFields) if field.name != "cut")
 
 
 class ErrorLineSource(Protocol):
@@ -140,7 +137,6 @@ class ErrorLogIngestionService:
 
         self.is_running: bool = False
         self.unexpected_stop: bool = False
-        self.start_failure: str | None = None
         self.failed_batches: int = 0
         self.dropped_lines: int = 0
         self.ignored_lines: int = 0
@@ -152,7 +148,6 @@ class ErrorLogIngestionService:
             logger.warning("error_ingestion_already_running")
             return
         self.unexpected_stop = False
-        self.start_failure = None
         self.reload_failed = False
         self._reloads_enabled = True
         try:
@@ -163,7 +158,6 @@ class ErrorLogIngestionService:
             lookups = None
         self._install_lookups(lookups)
 
-        # Set before any await so a second start() right after this one returns early.
         self.is_running = True
         self._stop_event = asyncio.Event()
         self._queue = asyncio.Queue(maxsize=self._queue_maxsize)
@@ -183,6 +177,10 @@ class ErrorLogIngestionService:
         reader = create_reader(self.geoip_path, self.locales)
         if reader is None:
             return None
+        return self._build_lookups(reader)
+
+    def _build_lookups(self, reader: Reader) -> GeoLookups:
+        """Open the optional ASN reader and build lookups on both; closes them on failure."""
         asn_reader: Reader | None = None
         try:
             if self.asn_db_path and stat_fingerprint(self.asn_db_path) is not None:
@@ -242,15 +240,17 @@ class ErrorLogIngestionService:
             error_input.last_record = record
             return record
         record = error_input.last_record
-        text = line.replace("\x00", "").rstrip("\r\n")
-        if record is None or record.sealed or not text:
+        if record is None or record.sealed:
             error_input.skipped += 1
             return None
+        text = line.replace("\x00", "").rstrip("\r\n")
         record.raw_line = clip_utf8(f"{record.raw_line}\n{text}")
-        _message, fields = parse_trailing_fields(text, at_cap=is_at_cap(line))
+        if not text:
+            return None
+        _message, trailing = parse_trailing_fields(text, at_cap=is_at_cap(line))
         for name in _CONTINUATION_FIELDS:
             if getattr(record.fields, name) is None:
-                setattr(record.fields, name, getattr(fields, name))
+                setattr(record.fields, name, getattr(trailing, name))
         clip_columns(record)
         return None
 
@@ -258,7 +258,11 @@ class ErrorLogIngestionService:
         """Batch records from the queue and flush them."""
         assert self._queue is not None and self._stop_event is not None
         queue = self._queue
-        last_flush = last_status_check = time.monotonic()
+        last_status_check = time.monotonic()
+        # Counts from the batch's first record. Counting from the last flush would
+        # seal a record that arrives after an idle spell as soon as it arrives,
+        # before the tail reads its continuation lines.
+        batch_started = last_status_check
         try:
             while True:
                 if queue.empty() and all(task.done() for task in self._tail_tasks):
@@ -266,25 +270,38 @@ class ErrorLogIngestionService:
                 if time.monotonic() - last_status_check >= _STATUS_CHECK_INTERVAL:
                     self._report_unavailable_sources()
                     last_status_check = time.monotonic()
-                timeout = max(0.05, self.commit_interval - (time.monotonic() - last_flush))
+                timeout = _STATUS_CHECK_INTERVAL
+                if self._pending:
+                    remaining = self.commit_interval - (time.monotonic() - batch_started)
+                    timeout = max(0.05, min(remaining, timeout))
                 try:
-                    record = await asyncio.wait_for(queue.get(), timeout=min(timeout, 0.25))
+                    record = await asyncio.wait_for(queue.get(), timeout=timeout)
                 except TimeoutError:
                     record = None
                 if record is not None:
+                    if not self._pending:
+                        batch_started = time.monotonic()
                     self._pending.append(record)
-                now = time.monotonic()
                 if len(self._pending) >= self.batch_size or (
-                    self._pending and now - last_flush >= self.commit_interval
+                    self._pending and time.monotonic() - batch_started >= self.commit_interval
                 ):
                     await self._flush_pending()
-                    last_flush = now
+        except Exception:
+            logger.exception("error_ingestion_consumer_failed")
+            raise
         finally:
             if self._pending:
-                await self._flush_pending()
+                try:
+                    await self._flush_pending()
+                except Exception:
+                    logger.exception("error_ingestion_final_flush_failed")
             if not self._stop_event.is_set():
                 self.unexpected_stop = True
-                logger.error("error_ingestion_stopped", unexpected=True)
+                logger.error(
+                    "error_ingestion_stopped_unexpectedly",
+                    written_lines=self.written_lines,
+                    dropped_lines=self.dropped_lines,
+                )
             self.is_running = False
 
     def _report_unavailable_sources(self) -> None:
@@ -409,7 +426,9 @@ class ErrorLogIngestionService:
             for task in pending:
                 logger.warning("error_log_tail_cancelled", task=task.get_name())
                 task.cancel()
-            await asyncio.gather(*pending, return_exceptions=True)
+            # Gathers the tails that died earlier too, so asyncio never reports
+            # their exceptions as unretrieved once the list is dropped.
+            await asyncio.gather(*self._tail_tasks, return_exceptions=True)
 
         consumer_task = self._consumer_task
         _done, pending = await asyncio.wait({consumer_task}, timeout=timeout)
@@ -423,7 +442,6 @@ class ErrorLogIngestionService:
             pass
         except BaseException as e:
             consumer_failure = e
-            logger.error("error_ingestion_consumer_failed", error=str(e), error_type=type(e).__name__)
         finally:
             self.is_running = False
             self._consumer_task = None
@@ -462,21 +480,10 @@ class ErrorLogIngestionService:
                 self.reload_failed = True
                 logger.error("error_log_geoip_reload_failed", path=str(self.geoip_path))
                 return
-            asn_reader: Reader | None = None
-            try:
-                if self.asn_db_path and stat_fingerprint(self.asn_db_path) is not None:
-                    asn_reader = create_reader(self.asn_db_path)
-                lookups = GeoLookups.build(reader, asn_reader)
-            except BaseException:
-                reader.close()
-                if asn_reader is not None:
-                    asn_reader.close()
-                raise
-        except Exception as e:
+            lookups = self._build_lookups(reader)
+        except Exception:
+            # Not logged here: the refresh job logs the exception it catches.
             self.reload_failed = True
-            logger.error(
-                "error_log_geoip_reload_failed", path=str(self.geoip_path), error=str(e) or type(e).__name__
-            )
             raise
         # No await between the swap and the close: the seal step is synchronous,
         # so no lookup can be running on the old readers here.

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import os
 import shutil
 import time
@@ -29,6 +30,7 @@ from geometrikks.services.logsources.base import SourceStatus
 pytestmark = pytest.mark.anyio
 
 CITY_DB = Path("tests/GeoLite2-City-Test.mmdb")
+ASN_DB = Path("tests/GeoLite2-ASN-Test.mmdb")
 UTC_ZONE = ZoneInfo("UTC")
 HEAD = "2026/12/04 10:00:00 [error] 12#12: *5 "
 LUA_HEAD = HEAD + "lua entry thread aborted: runtime error: /etc/nginx/lua/check.lua:3: boom"
@@ -301,7 +303,6 @@ async def test_runs_without_geoip(tmp_path: Path) -> None:
 
     await service.start()
     assert service.is_running
-    assert service.start_failure is None
     assert not service.readers_stale()
     await wait_until(lambda: error_input.lines_read == 1)
     await service.stop(timeout=5.0)
@@ -390,7 +391,8 @@ async def test_reload_that_raises_sets_failed_and_reraises(tmp_path: Path, monke
         await service.reload_readers()
     assert service.reload_failed
     assert service._lookups is old_lookups
-    assert any(log["event"] == "error_log_geoip_reload_failed" for log in logs)
+    # The caller logs the raised exception, so the event appears once per failure.
+    assert [log for log in logs if log["event"] == "error_log_geoip_reload_failed"] == []
     await service.stop(timeout=5.0)
 
 
@@ -487,7 +489,8 @@ async def test_stop_flushes_queued_lines() -> None:
 
     assert len(all_lines(flushed)) == 50
     assert not service.unexpected_stop
-    assert any(log["event"] == "error_ingestion_stopped" for log in logs)
+    assert len([log for log in logs if log["event"] == "error_ingestion_stopped"]) == 1
+    assert [log for log in logs if log["event"] == "error_ingestion_stopped_unexpectedly"] == []
 
 
 async def test_consumer_exit_without_stop_is_unexpected() -> None:
@@ -499,12 +502,19 @@ async def test_consumer_exit_without_stop_is_unexpected() -> None:
     service, flushed = make_service(
         [memory_input(EndingSource([head_line()]))], batch_size=10_000, commit_interval=3600
     )
-    await service.start()
-    await wait_until(lambda: not service.is_running)
+    with capture_logs() as logs:
+        await service.start()
+        await wait_until(lambda: not service.is_running)
+        assert service.unexpected_stop
+        assert len(all_lines(flushed)) == 1
+        await service.stop(timeout=5.0)
 
-    assert service.unexpected_stop
-    assert len(all_lines(flushed)) == 1
-    await service.stop(timeout=5.0)
+    [unexpected] = [log for log in logs if log["event"] == "error_ingestion_stopped_unexpectedly"]
+    assert unexpected["log_level"] == "error"
+    assert (unexpected["written_lines"], unexpected["dropped_lines"]) == (service.written_lines, 0)
+    stopped = [log for log in logs if log["event"] == "error_ingestion_stopped"]
+    assert len(stopped) == 1
+    assert "unexpected" not in stopped[0]
 
 
 async def test_unavailable_source_is_reported_once() -> None:
@@ -571,3 +581,183 @@ async def test_geoip_open_error_does_not_fail_start(tmp_path: Path, monkeypatch)
     assert service.readers_stale()
     assert any(log["event"] == "error_log_geoip_open_failed" for log in logs)
     await service.stop(timeout=5.0)
+
+
+async def test_idle_period_does_not_seal_the_next_entry_early(tmp_path: Path) -> None:
+    """The commit interval counts from a batch's first record, not from the last flush."""
+    path = tmp_path / "error.log"
+    path.touch()
+    error_input = file_input(path)
+    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=0.2)
+
+    await service.start()
+    await asyncio.sleep(0.5)
+    tail = "\t[C]: in function 'error', client: 192.0.2.7, server: _, request: \"GET / HTTP/1.1\""
+    write_lines(path, LUA_HEAD, TRACEBACK, tail)
+    await wait_until(lambda: len(flushed) == 1)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.raw_line == f"{LUA_HEAD}\n{TRACEBACK}\n{tail}"
+    assert record.fields.client_ip == "192.0.2.7"
+    assert error_input.skipped == 0
+
+
+async def test_consumer_crash_is_logged_and_marks_unexpected_stop() -> None:
+    class BrokenStatusSource(MemorySource):
+        def status(self) -> SourceStatus:
+            raise RuntimeError("status broke")
+
+    service, _flushed = make_service([memory_input(BrokenStatusSource([]))])
+
+    with capture_logs() as logs:
+        await service.start()
+        await wait_until(lambda: not service.is_running)
+        with pytest.raises(RuntimeError, match="status broke"):
+            await service.stop(timeout=5.0)
+
+    assert service.unexpected_stop
+    failures = [log for log in logs if log["event"] == "error_ingestion_consumer_failed"]
+    assert len(failures) == 1
+    assert failures[0]["log_level"] == "error"
+    assert failures[0].get("exc_info")
+    assert len([log for log in logs if log["event"] == "error_ingestion_stopped_unexpectedly"]) == 1
+
+
+async def test_failed_final_flush_still_clears_running(monkeypatch) -> None:
+    class EndingSource(MemorySource):
+        async def lines(self, stop: asyncio.Event) -> AsyncIterator[str]:
+            for line in self._lines:
+                yield line
+
+    service, _flushed = make_service(
+        [memory_input(EndingSource([head_line()]))], batch_size=10_000, commit_interval=3600
+    )
+
+    def broken_seal(batch: list[ErrorLine]) -> list[ErrorLine]:
+        raise RuntimeError("seal broke")
+
+    monkeypatch.setattr(service, "_seal", broken_seal)
+
+    with capture_logs() as logs:
+        await service.start()
+        await wait_until(lambda: not service.is_running)
+        await service.stop(timeout=5.0)
+
+    assert service.unexpected_stop
+    [failure] = [log for log in logs if log["event"] == "error_ingestion_final_flush_failed"]
+    assert failure["log_level"] == "error"
+    assert failure.get("exc_info")
+    assert len([log for log in logs if log["event"] == "error_ingestion_stopped_unexpectedly"]) == 1
+
+
+async def test_stop_retrieves_a_failed_tail_exception() -> None:
+    class FailingSource(MemorySource):
+        async def lines(self, stop: asyncio.Event) -> AsyncIterator[str]:
+            raise RuntimeError("tail broke")
+            yield ""
+
+    loop = asyncio.get_running_loop()
+    unhandled: list[dict[str, Any]] = []
+    previous_handler = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, context: unhandled.append(context))
+    try:
+        service, _flushed = make_service([memory_input(FailingSource([]))])
+        await service.start()
+        await wait_until(lambda: all(task.done() for task in service._tail_tasks))
+        await service.stop(timeout=5.0)
+        gc.collect()
+        await asyncio.sleep(0)
+    finally:
+        loop.set_exception_handler(previous_handler)
+
+    assert [context["message"] for context in unhandled] == []
+
+
+async def test_empty_continuation_is_appended_to_an_open_record() -> None:
+    source = MemorySource([LUA_HEAD + "\n", "\x00\r\n", LUA_TAIL + "\n"])
+    error_input = memory_input(source)
+    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
+
+    await service.start()
+    await asyncio.wait_for(source.exhausted.wait(), 5.0)
+    await wait_until(lambda: error_input.lines_read == 3)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.raw_line == f"{LUA_HEAD}\n\n{LUA_TAIL}"
+    assert record.fields.client_ip == "192.0.2.9"
+    assert error_input.skipped == 0
+
+
+async def test_empty_line_without_an_open_record_is_skipped() -> None:
+    source = MemorySource(["\n", head_line() + "\n"])
+    error_input = memory_input(source)
+    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
+
+    await service.start()
+    await asyncio.wait_for(source.exhausted.wait(), 5.0)
+    await wait_until(lambda: error_input.lines_read == 2)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.raw_line == head_line()
+    assert error_input.skipped == 1
+
+
+async def test_disabled_reloads_leave_the_readers_alone(tmp_path: Path, monkeypatch) -> None:
+    from geometrikks.services.ingestion import error_service
+
+    path = tmp_path / "error.log"
+    path.touch()
+    service, _flushed = make_service([file_input(path)], geoip_path=CITY_DB)
+    await service.start()
+    old_lookups = service._lookups
+    opened: list[object] = []
+    monkeypatch.setattr(error_service, "create_reader", lambda *args, **_kwargs: opened.append(args))
+
+    service.disable_reloads()
+    await service.reload_readers()
+
+    assert opened == []
+    assert service._lookups is old_lookups
+    assert not service.reload_failed
+    await service.stop(timeout=5.0)
+
+
+async def test_failed_reload_stays_stale(tmp_path: Path, monkeypatch) -> None:
+    from geometrikks.services.ingestion import error_service
+
+    path = tmp_path / "error.log"
+    path.touch()
+    city_path = tmp_path / "GeoLite2-City.mmdb"
+    shutil.copy(CITY_DB, city_path)
+    service, _flushed = make_service([file_input(path)], geoip_path=city_path)
+    await service.start()
+    assert not service.readers_stale()
+
+    stat = city_path.stat()
+    os.utime(city_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+    monkeypatch.setattr(error_service, "create_reader", lambda *_args, **_kwargs: None)
+    await service.reload_readers()
+
+    assert service.reload_failed
+    assert service.readers_stale()
+    await service.stop(timeout=5.0)
+
+
+async def test_asn_fields_filled_from_the_asn_database(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    write_lines(path, head_line(client="1.128.0.0"))
+    error_input = file_input(path)
+    service, flushed = make_service(
+        [error_input], geoip_path=CITY_DB, asn_db_path=ASN_DB, batch_size=10_000, commit_interval=3600
+    )
+
+    await service.start()
+    await wait_until(lambda: error_input.lines_read == 1)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.autonomous_system_number == 1221
+    assert record.autonomous_system_organization == "Telstra Pty Ltd"

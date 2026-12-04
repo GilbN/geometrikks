@@ -4,7 +4,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import DBAPIError
 from structlog.testing import capture_logs
 
 from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
@@ -113,3 +114,47 @@ async def test_flush_groups_one_key_in_a_batch(pg_session_maker, clean_tables) -
     problems = await problems_by_key(pg_session_maker)
     assert problems[later.problem_key].first_seen == earlier.timestamp
     assert len([log for log in logs if log["event"] == "error_problem_new"]) == 1
+
+
+async def test_unchanged_problem_row_is_not_rewritten(pg_session_maker, clean_tables) -> None:
+    service = make_service(pg_session_maker)
+    seen_at = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=2)
+    first = make_error_line(timestamp=seen_at)
+    xmin_sql = text("SELECT xmin::text FROM error_problems WHERE key = :key")
+
+    await service.flush_lines([first])
+    async with pg_session_maker() as session:
+        xmin_before = (await session.execute(xmin_sql, {"key": first.problem_key})).scalar_one()
+    await service.flush_lines([make_error_line(timestamp=seen_at + timedelta(minutes=30))])
+    async with pg_session_maker() as session:
+        xmin_after = (await session.execute(xmin_sql, {"key": first.problem_key})).scalar_one()
+
+    assert xmin_after == xmin_before
+
+
+async def test_failed_line_insert_rolls_back_and_logs_nothing(pg_session_maker, clean_tables) -> None:
+    service = make_service(pg_session_maker)
+
+    with capture_logs() as logs, pytest.raises(DBAPIError):
+        await service.flush_lines([make_error_line(client_ip="not-an-ip")])
+
+    assert [log for log in logs if log["event"] == "error_problem_new"] == []
+    async with pg_session_maker() as session:
+        problems = (await session.execute(select(func.count()).select_from(ErrorProblem))).scalar_one()
+        lines = (await session.execute(select(func.count()).select_from(ErrorLog))).scalar_one()
+    assert (problems, lines) == (0, 0)
+    assert service.written_lines == 0
+
+
+async def test_earlier_first_seen_logs_no_new_problem(pg_session_maker, clean_tables) -> None:
+    service = make_service(pg_session_maker)
+    seen_at = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=2)
+    first = make_error_line(timestamp=seen_at)
+    await service.flush_lines([first])
+
+    with capture_logs() as logs:
+        await service.flush_lines([make_error_line(timestamp=seen_at - timedelta(hours=1))])
+
+    problems = await problems_by_key(pg_session_maker)
+    assert problems[first.problem_key].first_seen == seen_at - timedelta(hours=1)
+    assert [log for log in logs if log["event"] == "error_problem_new"] == []
