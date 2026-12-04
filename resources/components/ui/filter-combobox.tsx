@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/drawer"
 import { SideDrawerClose } from "@/components/map/SideDrawer"
 import { usePhoneDrawer } from "@/hooks/use-phone-drawer"
+import { pickerStatusText, type PickerStatus } from "@/lib/options-state"
 import { cn } from "@/lib/utils"
 
 interface FilterComboboxProps<T extends string | number> {
@@ -41,8 +42,6 @@ interface FilterComboboxProps<T extends string | number> {
   /** Options are still being fetched (e.g. lazy-loaded facets). */
   loading?: boolean
   emptyText?: string
-  /** Shown with the options, selected ones included, when they failed to load. */
-  errorText?: string
   className?: string
   contentClassName?: string
   /** Fired when the popup/drawer opens or closes (e.g. to lazy-load facets). */
@@ -52,15 +51,21 @@ interface FilterComboboxProps<T extends string | number> {
   maxSelected?: number
 }
 
+/** Set on a field that reports failed options. Its picker keeps one status line mounted while
+ *  open and lists the options it has while a retry runs; other pickers render as before. */
+interface PickerStatusProps {
+  status?: PickerStatus
+}
+
 export function FilterComboboxBody<T extends string | number>({
   options,
   selected,
   onChange,
   labelFor,
   iconFor,
-  loading,
+  loading: loadingProp,
   emptyText,
-  errorText,
+  status,
   label,
   maxSelected,
   fill = false,
@@ -74,16 +79,16 @@ export function FilterComboboxBody<T extends string | number>({
   | "iconFor"
   | "loading"
   | "emptyText"
-  | "errorText"
   | "label"
   | "maxSelected"
-> & {
-  labelFor: (value: T) => string
-  /** Stretch the checklist to the height of the parent. */
-  fill?: boolean
-  /** Mute everything after a label's first word, such as an ASN's network name. */
-  splitLabel?: boolean
-}) {
+> &
+  PickerStatusProps & {
+    labelFor: (value: T) => string
+    /** Stretch the checklist to the height of the parent. */
+    fill?: boolean
+    /** Mute everything after a label's first word, such as an ASN's network name. */
+    splitLabel?: boolean
+  }) {
   // ASN stays in capitals.
   const searchName = label === label.toUpperCase() ? label : label.toLowerCase()
   const [query, setQuery] = useState("")
@@ -95,6 +100,7 @@ export function FilterComboboxBody<T extends string | number>({
   const toggle = (o: T) =>
     onChange(selected.includes(o) ? selected.filter((v) => v !== o) : [...selected, o])
   const atMax = maxSelected !== undefined && selected.length >= maxSelected
+  const loading = status ? false : loadingProp
 
   return (
     <div className={cn("flex flex-col gap-1.5", fill && "min-h-0 flex-1")}>
@@ -116,9 +122,9 @@ export function FilterComboboxBody<T extends string | number>({
       >
         {loading ? (
           <div className="text-muted-foreground px-2.5 py-2 text-xs">Loading…</div>
-        ) : ordered.length === 0 ? (
+        ) : !status && ordered.length === 0 ? (
           <div className="text-muted-foreground px-2.5 py-2 text-xs">
-            {errorText ?? emptyText ?? "No matches"}
+            {emptyText ?? "No matches"}
           </div>
         ) : (
           ordered.map((o) => {
@@ -161,16 +167,26 @@ export function FilterComboboxBody<T extends string | number>({
             )
           })
         )}
-        {errorText && !loading && ordered.length > 0 && <OptionsError text={errorText} />}
+        {status && (
+          <PickerStatusLine
+            text={pickerStatusText(status, { empty: ordered.length === 0, emptyText })}
+          />
+        )}
       </div>
       {atMax && <MaxSelectedNote maxSelected={maxSelected} />}
     </div>
   )
 }
 
-function OptionsError({ text }: { text: string }) {
+// Stays mounted with no text: a live region that appears already holding its text is often
+// not read out, while a change to a mounted one is.
+function PickerStatusLine({ text }: { text: string }) {
   return (
-    <div role="status" className="text-muted-foreground px-2.5 py-1.5 text-xs">
+    <div
+      role="status"
+      aria-atomic="true"
+      className={cn("text-muted-foreground px-2.5 text-xs", text && "py-2")}
+    >
       {text}
     </div>
   )
@@ -195,19 +211,22 @@ export function FilterComboboxOptions<T extends string | number>({
   iconFor,
   loading = false,
   emptyText,
-  errorText,
+  status,
   maxSelected,
   textClassName = "text-xs",
   listClassName,
 }: Pick<
   FilterComboboxProps<T>,
-  "label" | "selected" | "iconFor" | "loading" | "emptyText" | "errorText" | "maxSelected"
-> & {
-  labelFor: (value: T) => string
-  textClassName?: string
-  listClassName?: string
-}) {
+  "label" | "selected" | "iconFor" | "loading" | "emptyText" | "maxSelected"
+> &
+  PickerStatusProps & {
+    labelFor: (value: T) => string
+    textClassName?: string
+    listClassName?: string
+  }) {
   const atMax = maxSelected !== undefined && selected.length >= maxSelected
+  const listedCount = ComboboxPrimitive.useFilteredItems<T>().length
+  const statusText = status ? pickerStatusText(status, { empty: listedCount === 0, emptyText }) : ""
   return (
     <>
       <ComboboxInput
@@ -228,8 +247,17 @@ export function FilterComboboxOptions<T extends string | number>({
           </ComboboxItem>
         )}
       </ComboboxList>
-      {errorText && !loading ? (
-        <OptionsError text={errorText} />
+      {status ? (
+        <>
+          {/* Base UI lets Escape on an empty list close a parent popup too unless an Empty part
+              is mounted, so a hidden one stays. */}
+          <ComboboxPrimitive.Empty hidden />
+          <ComboboxPrimitive.Status
+            className={cn("text-muted-foreground px-2.5", textClassName, statusText && "py-2")}
+          >
+            {statusText}
+          </ComboboxPrimitive.Status>
+        </>
       ) : (
         <ComboboxEmpty>{loading ? "Loading…" : (emptyText ?? "No matches")}</ComboboxEmpty>
       )}

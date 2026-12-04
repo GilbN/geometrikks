@@ -29,7 +29,7 @@ import {
 } from "@/lib/error-log-filters-context"
 import { ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"
 import { mutedDrawerCounts } from "@/lib/muted-ips"
-import { optionsState } from "@/lib/options-state"
+import { optionsState, type PickerStatus } from "@/lib/options-state"
 import { errorLogFilterFields, useErrorLogFacets, useErrorProblems } from "@/lib/queries"
 
 type ListKey = "ips" | "ipsExclude"
@@ -41,7 +41,7 @@ const OPTIONS_FAILED = "Could not load the options."
 /** The problems a Problem filter can pick, busiest first, with their signatures as labels. */
 function useProblemOptions(enabled: boolean) {
   const { filters, muted } = useErrorLogFilters()
-  const { data, isError, isFetching, refetch } = useErrorProblems({
+  const { data, isError, isFetching, errorUpdatedAt, refetch } = useErrorProblems({
     filters: errorLogFilterFields({ ...filters, problems: [] }),
     currentPage: 1,
     pageSize: 100,
@@ -51,15 +51,17 @@ function useProblemOptions(enabled: boolean) {
   })
   return useMemo(() => {
     const signatures = new Map(data?.items.map((problem) => [problem.key, problem.signature]))
-    const state = optionsState({ hasData: !!data, isError, isFetching })
+    const status: PickerStatus = {
+      state: optionsState({ hasData: !!data, isError, isFetching, errorUpdatedAt }),
+      errorText: OPTIONS_FAILED,
+    }
     return {
       keys: data?.items.map((problem) => problem.key) ?? [],
       label: (key: string) => signatures.get(key) ?? key,
-      loading: state === "loading",
-      failed: state === "failed",
+      status,
       retry: () => void refetch(),
     }
-  }, [data, isError, isFetching, refetch])
+  }, [data, isError, isFetching, errorUpdatedAt, refetch])
 }
 
 /** `leading` goes first in the desktop bar, such as the page's tabs, and `trailing` at its right end. */
@@ -75,13 +77,15 @@ export function ErrorLogsFilterBar({
   const [optionsWanted, setOptionsWanted] = useState(false)
   const facetsQuery = useErrorLogFacets({ enabled: optionsWanted })
   const facets = facetsQuery.data
-  const facetsState = optionsState({
-    hasData: !!facets,
-    isError: facetsQuery.isError,
-    isFetching: facetsQuery.isFetching,
-  })
-  const facetsFailed = facetsState === "failed"
-  const facetsLoading = facetsState === "loading"
+  const facetsStatus: PickerStatus = {
+    state: optionsState({
+      hasData: !!facets,
+      isError: facetsQuery.isError,
+      isFetching: facetsQuery.isFetching,
+      errorUpdatedAt: facetsQuery.errorUpdatedAt,
+    }),
+    errorText: OPTIONS_FAILED,
+  }
   const problems = useProblemOptions(optionsWanted || filters.problems.length > 0)
 
   // Typing is debounced into the URL; see access-logs-filter-bar.tsx for the two effects.
@@ -119,11 +123,9 @@ export function ErrorLogsFilterBar({
   }
   const loadOptions = () => {
     setOptionsWanted(true)
-    if (facetsFailed) void facetsQuery.refetch()
-    if (problems.failed) problems.retry()
+    if (facetsStatus.state === "failed") void facetsQuery.refetch()
+    if (problems.status.state === "failed") problems.retry()
   }
-  const facetsError = facetsFailed ? OPTIONS_FAILED : undefined
-  const problemsError = problems.failed ? OPTIONS_FAILED : undefined
 
   if (phone) {
     return (
@@ -159,9 +161,8 @@ export function ErrorLogsFilterBar({
               options={facets?.levels ?? []}
               selected={filters.levels}
               onChange={(levels) => setFilters((prev) => ({ ...prev, levels }))}
-              loading={facetsLoading}
               emptyText="No levels"
-              errorText={facetsError}
+              status={facetsStatus}
             />
             <FilterListRow
               label="Problem"
@@ -170,9 +171,8 @@ export function ErrorLogsFilterBar({
               selected={filters.problems}
               onChange={(values) => setFilters((prev) => ({ ...prev, problems: values }))}
               labelFor={problems.label}
-              loading={problems.loading}
               emptyText="No problems"
-              errorText={problemsError}
+              status={problems.status}
             />
             <FilterListRow
               label="Host"
@@ -180,18 +180,16 @@ export function ErrorLogsFilterBar({
               options={facets?.hosts ?? []}
               selected={filters.hosts}
               onChange={(hosts) => setFilters((prev) => ({ ...prev, hosts }))}
-              loading={facetsLoading}
               emptyText="No hosts"
-              errorText={facetsError}
+              status={facetsStatus}
             />
             <FilterListRow
               label="Server"
               options={facets?.servers ?? []}
               selected={filters.servers}
               onChange={(servers) => setFilters((prev) => ({ ...prev, servers }))}
-              loading={facetsLoading}
               emptyText="No servers"
-              errorText={facetsError}
+              status={facetsStatus}
             />
             <FilterListRow
               label="Upstream"
@@ -200,9 +198,8 @@ export function ErrorLogsFilterBar({
               selected={filters.upstreams}
               onChange={(upstreams) => setFilters((prev) => ({ ...prev, upstreams }))}
               labelFor={upstreamLabel}
-              loading={facetsLoading}
               emptyText="No upstreams"
-              errorText={facetsError}
+              status={facetsStatus}
             />
           </FilterSection>
           <FilterSection label="Exclude">
@@ -230,9 +227,8 @@ export function ErrorLogsFilterBar({
       onChange: (levels) => setFilters((prev) => ({ ...prev, levels })),
       labelFor: String,
       options: facets?.levels ?? [],
-      loading: facetsLoading,
       emptyText: "No levels",
-      errorText: facetsError,
+      status: facetsStatus,
       onOpen: loadOptions,
     }),
     listField({
@@ -244,9 +240,8 @@ export function ErrorLogsFilterBar({
       labelFor: problems.label,
       chipValues: 1,
       options: problems.keys,
-      loading: problems.loading,
       emptyText: "No problems",
-      errorText: problemsError,
+      status: problems.status,
       onOpen: loadOptions,
     }),
     typedField({
@@ -273,9 +268,8 @@ export function ErrorLogsFilterBar({
       labelFor: String,
       mono: true,
       options: facets?.hosts ?? [],
-      loading: facetsLoading,
       emptyText: "No hosts",
-      errorText: facetsError,
+      status: facetsStatus,
       onOpen: loadOptions,
     }),
     listField({
@@ -286,9 +280,8 @@ export function ErrorLogsFilterBar({
       onChange: (servers) => setFilters((prev) => ({ ...prev, servers })),
       labelFor: String,
       options: facets?.servers ?? [],
-      loading: facetsLoading,
       emptyText: "No servers",
-      errorText: facetsError,
+      status: facetsStatus,
       onOpen: loadOptions,
     }),
     listField({
@@ -300,9 +293,8 @@ export function ErrorLogsFilterBar({
       labelFor: upstreamLabel,
       mono: true,
       options: facets?.upstreams ?? [],
-      loading: facetsLoading,
       emptyText: "No upstreams",
-      errorText: facetsError,
+      status: facetsStatus,
       onOpen: loadOptions,
     }),
   ]

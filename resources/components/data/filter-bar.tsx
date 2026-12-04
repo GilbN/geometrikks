@@ -587,7 +587,7 @@ function ListChip(
           iconFor={field.iconFor as ((value: string | number) => React.ReactNode) | undefined}
           loading={field.loading}
           emptyText={field.emptyText}
-          errorText={field.errorText}
+          status={field.status}
           textClassName="text-sm"
           listClassName="max-h-none min-h-0 flex-1"
         />
