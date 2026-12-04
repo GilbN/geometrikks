@@ -167,3 +167,11 @@ def test_agent_with_only_error_logs_is_valid(monkeypatch: pytest.MonkeyPatch) ->
     settings = Settings()
     assert settings.is_agent is True
     assert settings.logparser.error_logs_enabled is True
+
+
+def test_agent_with_no_sources_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_MODE", "agent")
+    monkeypatch.setenv("LOGPARSER_ENABLED", "false")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "")
+    with pytest.raises(ValidationError, match="LOGPARSER_ERROR_LOG_PATHS"):
+        Settings()
