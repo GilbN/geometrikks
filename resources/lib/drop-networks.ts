@@ -86,7 +86,7 @@ export type BulkBanResultCounts = {
   notAttempted: number
 }
 
-/** Matches BULK_BAN_NOT_ATTEMPTED_ERRORS in geometrikks/domain/security/controllers.py. */
+/** Matches BULK_BAN_NOT_ATTEMPTED_ERRORS in geometrikks/domain/security/bulk_ban.py. */
 const NOT_ATTEMPTED_PREFIX = "not attempted:"
 
 export function bulkBanResultCounts(banResults: readonly BanNetworkResult[]): BulkBanResultCounts {
