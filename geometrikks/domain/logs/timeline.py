@@ -10,6 +10,7 @@ from advanced_alchemy.filters import FilterTypes
 from sqlalchemy import (
     BigInteger,
     ColumnElement,
+    Date,
     Select,
     cast,
     func,
@@ -58,14 +59,15 @@ async def count_by_bucket(
 ) -> dict[datetime, dict[str, int]]:
     """Each labelled count per bucket of ``model`` rows, under the same filters a list query takes.
 
-    Rows group into UTC quarter hours, and the quarters into hours in SQL or
-    into local days here. Days are not left to ``time_bucket`` with a
-    timezone: it misplaces a repeated midnight (timescale/timescaledb#10885),
-    and the grid's own day rule keeps counts and quiet days on the same
-    starts. Every zone offset in use is a whole number of quarter hours.
+    Rows group into UTC quarter hours, and the quarters into UTC hours or
+    into local calendar dates in SQL, as every zone offset in use is a whole
+    number of quarter hours. Dates map to their starts here. Days are not
+    left to ``time_bucket`` with a timezone: it misplaces a repeated midnight
+    (timescale/timescaledb#10885), and the grid's own day rule keeps counts
+    and quiet days on the same starts.
     """
-    rows = await _bucket_rows(session, model, counts, filters, granularity=granularity, group_column=None)
     zone = ZoneInfo(tz)
+    rows = await _bucket_rows(session, model, counts, filters, granularity=granularity, group_column=None, tz=tz)
     sums_by_bucket: dict[datetime, dict[str, int]] = {}
     for row in rows:
         _add_bucket_row(sums_by_bucket, row, counts, granularity, zone)
@@ -83,8 +85,10 @@ async def count_by_group_and_bucket(
     tz: str,
 ) -> dict[Any, dict[datetime, dict[str, int]]]:
     """``count_by_bucket`` split by ``group_column``, in one query, on the same buckets."""
-    rows = await _bucket_rows(session, model, counts, filters, granularity=granularity, group_column=group_column)
     zone = ZoneInfo(tz)
+    rows = await _bucket_rows(
+        session, model, counts, filters, granularity=granularity, group_column=group_column, tz=tz
+    )
     sums_by_group: dict[Any, dict[datetime, dict[str, int]]] = {}
     for row in rows:
         _add_bucket_row(sums_by_group.setdefault(row.group_value, {}), row, counts, granularity, zone)
@@ -99,6 +103,7 @@ async def _bucket_rows(
     *,
     granularity: TimelineGranularity,
     group_column: ColumnElement[Any] | QueryableAttribute[Any] | None,
+    tz: str,
 ) -> Any:
     groups = [] if group_column is None else [group_column]
     quarter = func.time_bucket(literal_column("INTERVAL '15 minutes'"), model.timestamp)
@@ -109,15 +114,20 @@ async def _bucket_rows(
     ).group_by(*groups, quarter)
     for statement_filter in filters:
         quarters = statement_filter.append_to_statement(quarters, model)
-    statement: Select[Any] = quarters
-    if granularity == "hourly":
-        rows = quarters.subquery("quarters")
-        hour_groups = [rows.c.group_value] if groups else []
-        statement = select(
-            *hour_groups,
-            func.time_bucket(literal_column("INTERVAL '1 hour'"), rows.c.quarter).label("quarter"),
-            *(cast(func.sum(rows.c[key]), BigInteger).label(key) for key in counts),
-        ).group_by(*(literal_column(str(position)) for position in range(1, len(hour_groups) + 2)))
+    rows = quarters.subquery("quarters")
+    outer_groups = [rows.c.group_value] if groups else []
+    # The local date is taken per quarter, not per row: timezone() on every raw row costs more
+    # than the grouping it replaces.
+    bucket = (
+        func.time_bucket(literal_column("INTERVAL '1 hour'"), rows.c.quarter)
+        if granularity == "hourly"
+        else cast(func.timezone(tz, rows.c.quarter), Date)
+    )
+    statement = select(
+        *outer_groups,
+        bucket.label("bucket"),
+        *(cast(func.sum(rows.c[key]), BigInteger).label(key) for key in counts),
+    ).group_by(*(literal_column(str(position)) for position in range(1, len(outer_groups) + 2)))
     return await session.execute(statement)
 
 
@@ -128,8 +138,10 @@ def _add_bucket_row(
     granularity: TimelineGranularity,
     zone: ZoneInfo,
 ) -> None:
-    at = ensure_utc(row.quarter)
-    bucket = at if granularity == "hourly" else local_day_start(at, zone)
+    if granularity == "hourly":
+        bucket = ensure_utc(row.bucket)
+    else:
+        bucket = datetime.combine(row.bucket, time(), zone).astimezone(UTC)
     sums = sums_by_bucket.setdefault(bucket, dict.fromkeys(counts, 0))
     for key in counts:
         sums[key] += int(getattr(row, key))
