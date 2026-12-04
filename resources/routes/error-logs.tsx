@@ -80,19 +80,31 @@ function ErrorLogsPage() {
       patchSearch({ sort: dropDefault(next, DEFAULT_PROBLEM_SORT), page: undefined }),
     [patchSearch],
   )
-  const onShowLines = useCallback(
-    (filter: LinesFilter) => patchSearch({ ...switchTab("lines"), ...filter }),
-    [patchSearch],
-  )
 
   // The tabs move between the filter bar and a row of their own, so a
   // keyboard switch has to put the focus back on the tab it landed on.
   const tabsRef = useRef<HTMLDivElement>(null)
   const refocusTab = useRef(false)
+  // The dock's button or menu item that asked for the lines unmounts with the Problems tab.
+  const onShowLines = useCallback(
+    (filter: LinesFilter) => {
+      refocusTab.current = true
+      patchSearch({ ...switchTab("lines"), ...filter })
+    },
+    [patchSearch],
+  )
   useLayoutEffect(() => {
     if (!refocusTab.current) return
     refocusTab.current = false
-    tabsRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')?.focus()
+    const focusActiveTab = () =>
+      tabsRef.current?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')?.focus()
+    focusActiveTab()
+    // The record's overlay sheet unmounts in the same commit, and its focus trap pulls that focus
+    // back into the leaving sheet, which drops it on the body.
+    const retry = setTimeout(() => {
+      if (document.activeElement === document.body) focusActiveTab()
+    })
+    return () => clearTimeout(retry)
   }, [tab])
   const tabs = (
     <TabsList ref={tabsRef} aria-label="Error Logs views">
@@ -106,18 +118,16 @@ function ErrorLogsPage() {
   )
   const body = (
     <>
-      <TabsContent value="problems" className="flex min-h-0 flex-col text-base">
-        {tab === "problems" && (
-          <ProblemsTable
-            page={page}
-            pageSize={problemPageSize}
-            sort={problemSort}
-            onPageChange={onPageChange}
-            onPageSizeChange={onPageSizeChange}
-            onSortChange={onProblemSortChange}
-            onShowLines={onShowLines}
-          />
-        )}
+      <TabsContent value="problems" tabIndex={-1} className="flex min-h-0 flex-col text-base">
+        <ProblemsTable
+          page={page}
+          pageSize={problemPageSize}
+          sort={problemSort}
+          onPageChange={onPageChange}
+          onPageSizeChange={onPageSizeChange}
+          onSortChange={onProblemSortChange}
+          onShowLines={onShowLines}
+        />
       </TabsContent>
       <TabsContent value="lines" className="flex min-h-0 flex-col text-base" />
     </>
