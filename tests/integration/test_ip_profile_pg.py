@@ -174,6 +174,21 @@ async def test_ip_profile_error_only_address(pg_session_maker, clean_tables, see
     assert problem.signature == make_error_line().signature
 
 
+async def test_ip_profile_proxy_errors_include_a_line_at_the_range_end(
+    pg_session_maker, clean_tables, seed_error_lines
+):
+    end = NOW - timedelta(hours=1)
+    await seed_error_lines(
+        make_error_line(client_ip=IP, timestamp=end),
+        make_error_line(client_ip=IP, timestamp=end + timedelta(microseconds=1)),
+    )
+
+    async with pg_session_maker() as session:
+        profile = await IpProfileRepository(session).get_profile(IP, NOW - timedelta(hours=6), end)
+
+    assert profile.total_error_lines == 1
+
+
 async def test_ip_profile_proxy_errors_top_5_and_mapped_twin(pg_session_maker, clean_tables, seed_error_lines):
     at = NOW - timedelta(hours=1)
     lines = []

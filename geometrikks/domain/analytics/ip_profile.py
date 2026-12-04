@@ -194,14 +194,17 @@ _USER_AGENTS = text(f"""
 
 
 def _proxy_errors_stmt(ip: str):
-    """Top problems by lines for the address and its IPv4-mapped twin, with every problem's lines in the window."""
+    """Top problems by lines for the address and its IPv4-mapped twin, with every problem's lines in the window.
+
+    The end bound is inclusive, like the Error Logs Lines filter the inspector links to.
+    """
     match, params = ip_match_sql("client_ip", [ip], "error_ip")
     stmt = text(f"""
         WITH per_host AS (
             SELECT problem_key, host, COUNT(*) AS host_lines
             FROM error_logs
             WHERE {match}
-              AND timestamp >= :start AND timestamp < :end
+              AND timestamp >= :start AND timestamp <= :end
             GROUP BY problem_key, host
         ),
         per_problem AS (
