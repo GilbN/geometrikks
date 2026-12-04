@@ -3,7 +3,8 @@
  * problem's lines in the range, the request fields nginx wrote, the client,
  * the probable Access Logs request behind it, and the raw line as read.
  */
-import { ArrowUpRight, FileText, ScanSearch } from "lucide-react"
+import { ArrowUpRight, Copy, EllipsisVertical, FileText, ScanSearch } from "lucide-react"
+import { toast } from "sonner"
 import { CountryFlag } from "@/components/country-flag"
 import {
   DetailField,
@@ -13,13 +14,21 @@ import {
   useRecordWhileClosing,
 } from "@/components/data/detail-sheet"
 import { LevelBadge } from "@/components/error-logs/level-badge"
+import { lineMenuItems, type LineMenuItem } from "@/components/error-logs/line-actions"
 import { clientPlace, rangeLinesText, requestText } from "@/components/error-logs/line-record"
 import { SignatureText } from "@/components/error-logs/signature-text"
-import { IpActionsMenu } from "@/components/ip-actions/ip-actions-menu"
+import { CopyIpButton, IpActionsMenu, type IpAction } from "@/components/ip-actions/ip-actions-menu"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { useRecordLink } from "@/hooks/use-record-link"
 import type { AccessMatchRow, ErrorLogLine, ErrorLogLineRecord } from "@/lib/api"
+import { copyText } from "@/lib/clipboard"
 import { accessRecordSearch } from "@/lib/error-log-links"
 import { useIpInspectorActions } from "@/lib/ip-inspector"
 import { formatRowTime } from "@/lib/row-time"
@@ -28,7 +37,71 @@ import { useTimeFormat } from "@/lib/table-view"
 import { cn } from "@/lib/utils"
 
 const SECTION_TITLE = "text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase"
-const MATCH_TITLE = "Probable access log match"
+const FOCUS_RING =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+const MENU_LABEL = "More actions"
+
+type CopyItem = Extract<LineMenuItem, { text: string }>
+
+async function copyLineText(item: CopyItem, source: HTMLElement) {
+  // The fallback textarea has to live inside the menu or sheet, or its
+  // focus trap steals the selection before the copy runs.
+  const container = source.closest<HTMLElement>("[role=menu], [role=dialog]")
+  if (await copyText(item.text, { container }))
+    toast.success(item.kind === "copyRawLine" ? "Copied the raw line" : "Copied the message")
+  else toast.error("The browser blocked the copy.")
+}
+
+/** The footer's ⋮: the copies, then, with a client, Show on map and the IP's own actions. */
+function LineMenu({ line }: { line: ErrorLogLine }) {
+  const items = lineMenuItems(line)
+  const copies = items.filter((item): item is CopyItem => "text" in item)
+  if (line.clientIp && items.some((item) => item.kind === "ipActions")) {
+    const leading: IpAction[] = copies.map((item) => ({
+      key: item.kind,
+      icon: <Copy />,
+      label: item.label,
+      run: (source) => void copyLineText(item, source),
+    }))
+    return (
+      <IpActionsMenu
+        footer
+        muteToggle
+        showOnMap={items.some((item) => item.kind === "showOnMap")}
+        leading={leading}
+        label={MENU_LABEL}
+        ip={line.clientIp}
+        host={line.host}
+        server={line.server}
+        countryCode={line.countryCode}
+        countryName={line.countryName}
+        city={line.city}
+        asn={line.autonomousSystemNumber}
+        asOrganization={line.autonomousSystemOrganization}
+      />
+    )
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="icon-lg" title={MENU_LABEL} aria-label={MENU_LABEL}>
+          <EllipsisVertical />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" side="top" collisionPadding={8} className="w-auto">
+        {copies.map((item) => (
+          <DropdownMenuItem
+            key={item.kind}
+            onSelect={(event) => void copyLineText(item, event.currentTarget as HTMLElement)}
+          >
+            <Copy />
+            {item.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
 
 function Note({ children }: { children: React.ReactNode }) {
   return <div className="mt-0.5 font-sans text-xs text-muted-foreground">{children}</div>
@@ -47,11 +120,14 @@ function AccessMatch({
   const target = `${line.method ?? ""} ${line.host ?? match.host ?? ""}${line.url ?? ""}`.trim()
   return (
     <section className="space-y-1.5">
-      <h3 className={SECTION_TITLE}>{MATCH_TITLE}</h3>
+      <h3 className={SECTION_TITLE}>Request in Access Logs</h3>
       <button
         type="button"
         onClick={onOpen}
-        className="flex w-full min-w-0 items-center gap-2.5 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 text-left transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className={cn(
+          "flex w-full min-w-0 items-center gap-2.5 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 text-left transition-colors hover:bg-muted/40",
+          FOCUS_RING,
+        )}
       >
         <Badge
           className={cn(
@@ -68,6 +144,7 @@ function AccessMatch({
         <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="sr-only">, open in Access Logs</span>
       </button>
+      <Note>Probable access log match</Note>
     </section>
   )
 }
@@ -103,7 +180,7 @@ export function LineDock({
     ? () => recordLink.openOnRoute("/access-logs", accessRecordSearch(match))
     : null
 
-  const footer = line && (line.clientIp || showInAccessLogs) && (
+  const footer = line && (
     <div className="flex gap-2">
       {line.clientIp && (
         <Button
@@ -117,32 +194,15 @@ export function LineDock({
         </Button>
       )}
       {showInAccessLogs && (
-        <Button
-          variant="outline"
-          size="lg"
-          className="min-w-0 flex-1"
-          aria-label="Show in Access Logs"
-          onClick={showInAccessLogs}
-        >
+        <Button variant="outline" size="lg" className="min-w-0 flex-1" onClick={showInAccessLogs}>
           <FileText data-icon="inline-start" />
           <span className="truncate phone:hidden">Show in Access Logs</span>
-          <span className="hidden truncate phone:inline">Request</span>
+          <span className="hidden truncate phone:inline">
+            Request<span className="sr-only"> in Access Logs</span>
+          </span>
         </Button>
       )}
-      {line.clientIp && (
-        <IpActionsMenu
-          footer
-          muteToggle
-          ip={line.clientIp}
-          host={line.host}
-          server={line.server}
-          countryCode={line.countryCode}
-          countryName={line.countryName}
-          city={line.city}
-          asn={line.autonomousSystemNumber}
-          asOrganization={line.autonomousSystemOrganization}
-        />
-      )}
+      <LineMenu line={line} />
     </div>
   )
 
@@ -165,8 +225,15 @@ export function LineDock({
             <p className="text-base break-words">{line.message}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <LevelBadge level={line.level} />
-              <span>{line.logFormat} error log on</span>
-              {line.server && <span className="font-mono">{line.server}</span>}
+              <span className="min-w-0 break-words">
+                {line.logFormat} error log
+                {line.server && (
+                  <>
+                    {" on "}
+                    <span className="font-mono">{line.server}</span>
+                  </>
+                )}
+              </span>
             </div>
           </div>
 
@@ -178,9 +245,12 @@ export function LineDock({
                 <>
                   <button
                     type="button"
-                    disabled={stale}
-                    onClick={() => onOpenProblem(record.problem.key)}
-                    className="text-left break-words text-primary underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none disabled:cursor-default disabled:text-muted-foreground disabled:no-underline"
+                    aria-disabled={stale || undefined}
+                    onClick={() => !stale && onOpenProblem(record.problem.key)}
+                    className={cn(
+                      "rounded-sm text-left break-words text-primary underline-offset-4 hover:not-aria-disabled:underline aria-disabled:cursor-default aria-disabled:text-muted-foreground",
+                      FOCUS_RING,
+                    )}
                   >
                     <SignatureText signature={record.problem.signature} />
                   </button>
@@ -204,6 +274,7 @@ export function LineDock({
                     <span className="flex min-w-0 items-center gap-1.5">
                       <CountryFlag code={line.countryCode} name={line.countryName} standalone />
                       <span className="min-w-0 break-words">{line.clientIp}</span>
+                      <CopyIpButton ip={line.clientIp} className="ml-0 shrink-0" />
                     </span>
                     {place && <Note>{place}</Note>}
                   </>
@@ -217,7 +288,7 @@ export function LineDock({
             <DetailField
               label="Connection"
               value={
-                line.connection != null && (
+                line.connection == null ? null : (
                   <>
                     *{line.connection}
                     <Note>nginx's number for the client connection</Note>
