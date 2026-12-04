@@ -8,6 +8,7 @@ import {
   PROBLEM_COLUMNS,
   PROBLEM_VIEW_FIELDS,
   problemColumns,
+  problemTableMinRem,
   upstreamLabel,
 } from "./columns"
 
@@ -76,6 +77,36 @@ describe("problemColumns", () => {
       "hosts",
       "lastSeen",
     ])
+  })
+})
+
+describe("problemTableMinRem", () => {
+  const visible = new Set<string>(ALL_KEYS)
+
+  it("keeps the Problem column readable with all eight columns", () => {
+    expect(problemTableMinRem(problemColumns({ visible, docked: false, cramped: false }))).toBe(
+      88.5,
+    )
+  })
+
+  it("shrinks when the user hides secondary columns", () => {
+    const shown = new Set(["trend", "lines", "lastSeen"])
+    expect(
+      problemTableMinRem(problemColumns({ visible: shown, docked: false, cramped: false })),
+    ).toBe(53.5)
+    const withoutHosts = new Set(ALL_KEYS.filter((key) => key !== "hosts"))
+    expect(
+      problemTableMinRem(problemColumns({ visible: withoutHosts, docked: false, cramped: false })),
+    ).toBe(76.5)
+  })
+
+  it("fits the four columns beside a docked record", () => {
+    expect(problemTableMinRem(problemColumns({ visible, docked: true, cramped: true }))).toBe(53.5)
+  })
+
+  it("gives the Problem column the most room", () => {
+    const problem = PROBLEM_COLUMNS.find((column) => column.key === "problem")
+    expect(problem?.minRem).toBe(32)
   })
 })
 

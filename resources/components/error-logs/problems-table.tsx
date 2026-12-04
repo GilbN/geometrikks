@@ -32,6 +32,7 @@ import {
   PROBLEM_COLUMNS,
   PROBLEM_VIEW_FIELDS,
   problemColumns,
+  problemTableMinRem,
   upstreamLabel,
   type ProblemColumn,
 } from "@/components/error-logs/columns"
@@ -66,10 +67,10 @@ import { pageToClamp } from "@/lib/use-muted-page"
 import { cn } from "@/lib/utils"
 
 export const PROBLEMS_TABLE_ID = "error-logs-problems"
-/** Narrower than this, the table beside a docked record drops its secondary columns. */
-const WIDE_PROBLEMS_WIDTH = 1180
-/** With the secondary columns, a narrower table scrolls sideways instead of squeezing them. */
-const WIDE_COLUMNS_MIN_WIDTH = "64rem"
+
+function remPx(): number {
+  return parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+}
 
 const SORT_LABELS: Record<ProblemSort, string> = { lastSeen: "Last seen", lines: "Lines" }
 
@@ -341,8 +342,17 @@ export function ProblemsTable({
     [recordLink],
   )
 
+  const { visible, toggleColumn, resetColumns, hasOverrides } = useColumnVisibility(
+    "geometrikks-columns-error-logs-problems",
+    PROBLEM_COLUMNS,
+  )
+  // Beside a docked record, a table without the room for the user's columns drops the secondary ones.
+  const fullWidthPx = useMemo(
+    () => problemTableMinRem(problemColumns({ visible, docked: false, cramped: false })) * remPx(),
+    [visible],
+  )
   const [layoutRef, narrow] = useNarrowLayout<HTMLDivElement>(NARROW_TABLE_WIDTH)
-  const [roomRef, cramped] = useNarrowLayout<HTMLDivElement>(WIDE_PROBLEMS_WIDTH)
+  const [roomRef, cramped] = useNarrowLayout<HTMLDivElement>(fullWidthPx)
   const attachLayout = useCallback(
     (element: HTMLDivElement | null) => {
       layoutRef(element)
@@ -356,10 +366,6 @@ export function ProblemsTable({
     select: (search) => typeof search.inspect === "string" && search.inspect !== "",
   })
   const docked = dock.docked && (openedKey !== null || inspecting)
-  const { visible, toggleColumn, resetColumns, hasOverrides } = useColumnVisibility(
-    "geometrikks-columns-error-logs-problems",
-    PROBLEM_COLUMNS,
-  )
   const columns = useMemo(
     () => problemColumns({ visible, docked, cramped }),
     [visible, docked, cramped],
@@ -495,12 +501,7 @@ export function ProblemsTable({
             density={density}
             columns={columns}
             rowCount={rows.length}
-            style={{
-              minWidth:
-                !narrow && columns.some((column) => column.wideOnly)
-                  ? WIDE_COLUMNS_MIN_WIDTH
-                  : undefined,
-            }}
+            style={{ minWidth: narrow ? undefined : `${problemTableMinRem(columns)}rem` }}
             resetKey={JSON.stringify([
               page,
               pageSize,

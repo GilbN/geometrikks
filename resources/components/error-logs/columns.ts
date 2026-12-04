@@ -29,17 +29,47 @@ export interface ProblemColumn {
   defaultVisible: boolean
   /** Left out beside a docked record when the table lacks the room, as the mockup does. */
   wideOnly?: boolean
+  /** The room the column needs, padding included. Content-sized columns give their widest text. */
+  minRem: number
 }
 
 export const PROBLEM_COLUMNS: readonly ProblemColumn[] = [
-  { key: "problem", label: "Problem", grow: true, defaultVisible: true },
-  { key: "trend", label: "Trend", width: "9.5rem", defaultVisible: true },
-  { key: "lines", label: "Lines", align: "right", sort: "lines", defaultVisible: true },
-  { key: "clients", label: "Clients", align: "right", wideOnly: true, defaultVisible: true },
-  { key: "hosts", label: "Hosts", width: "14rem", wideOnly: true, defaultVisible: true },
-  { key: "upstream", label: "Upstream", width: "11rem", wideOnly: true, defaultVisible: true },
-  { key: "firstSeen", label: "First seen", wideOnly: true, defaultVisible: true },
-  { key: "lastSeen", label: "Last seen", sort: "lastSeen", defaultVisible: true },
+  { key: "problem", label: "Problem", grow: true, defaultVisible: true, minRem: 32 },
+  { key: "trend", label: "Trend", width: "9.5rem", defaultVisible: true, minRem: 9.5 },
+  {
+    key: "lines",
+    label: "Lines",
+    align: "right",
+    sort: "lines",
+    defaultVisible: true,
+    minRem: 5,
+  },
+  {
+    key: "clients",
+    label: "Clients",
+    align: "right",
+    wideOnly: true,
+    defaultVisible: true,
+    minRem: 5,
+  },
+  {
+    key: "hosts",
+    label: "Hosts",
+    width: "12rem",
+    wideOnly: true,
+    defaultVisible: true,
+    minRem: 12,
+  },
+  {
+    key: "upstream",
+    label: "Upstream",
+    width: "10rem",
+    wideOnly: true,
+    defaultVisible: true,
+    minRem: 10,
+  },
+  { key: "firstSeen", label: "First seen", wideOnly: true, defaultVisible: true, minRem: 8 },
+  { key: "lastSeen", label: "Last seen", sort: "lastSeen", defaultVisible: true, minRem: 7 },
 ]
 
 /** The View menu's fields: the Problem column always shows. */
@@ -63,6 +93,12 @@ export function problemColumns({
       (column.key === "problem" || visible.has(column.key)) &&
       !(docked && cramped && column.wideOnly),
   )
+}
+
+/** The width the table needs for these columns before it scrolls sideways: the Problem
+ *  column's minimum plus every other column on screen. */
+export function problemTableMinRem(columns: readonly ProblemColumn[]): number {
+  return columns.reduce((total, column) => total + column.minRem, 0)
 }
 
 export const BEFORE_RANGE = "before this range"
