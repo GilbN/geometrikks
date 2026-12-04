@@ -6,58 +6,18 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
-import structlog
 from litestar.testing import AsyncTestClient
 from sqlalchemy import text
 
 from geometrikks.config.settings import LogParserSettings
 from geometrikks.server.core import create_app
-from geometrikks.server.logging import ensure_default_configuration
-from geometrikks.services.ingestion.error_service import ErrorLogIngestionService
-from geometrikks.services.logparser.error_lines import ErrorLine
+from tests.integration.error_logs_support import NOW, ago, get_json, mute
 from tests.integration.test_drop_snapshot_pg import build_settings
 from tests.support import make_error_line
 
 pytestmark = pytest.mark.anyio
 
-NOW = datetime.now(UTC).replace(microsecond=0)
 DAY_RANGE = {"fromTimestamp": (NOW - timedelta(days=1)).isoformat(), "toTimestamp": NOW.isoformat()}
-
-
-@pytest.fixture()
-def _reset_structlog_after_app():
-    """Undo the StructlogPlugin's global configuration (see test_app_factory)."""
-    yield
-    structlog.reset_defaults()
-    ensure_default_configuration()
-
-
-@pytest.fixture()
-async def client(migrated_database_url: str, clean_tables, clean_muted_ips, _reset_structlog_after_app):
-    async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as test_client:
-        yield test_client
-
-
-@pytest.fixture()
-def seed(pg_session_maker):
-    async def write(*lines: ErrorLine) -> None:
-        await ErrorLogIngestionService([], pg_session_maker, "does-not-exist.mmdb").flush_lines(list(lines))
-
-    return write
-
-
-async def get_json(client: AsyncTestClient, path: str, params: dict | None = None) -> dict:
-    response = await client.get(f"/api/v1/error-logs{path}", params=params or {})
-    assert response.status_code == 200, response.text
-    return response.json()
-
-
-async def mute(client: AsyncTestClient, network: str) -> None:
-    assert (await client.post("/api/v1/muted-ips/", json={"network": network})).status_code == 201
-
-
-def ago(**delta: float) -> datetime:
-    return NOW - timedelta(**delta)
 
 
 async def test_list_filters_level_host_server_upstream_search(client, seed) -> None:

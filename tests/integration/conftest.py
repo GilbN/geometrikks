@@ -274,3 +274,39 @@ async def clean_abuseipdb_blacklist(pg_engine: AsyncEngine):
     async with pg_engine.begin() as conn:
         await conn.execute(text("TRUNCATE abuseipdb_blacklist, abuseipdb_blacklist_status"))
     yield
+
+
+@pytest.fixture()
+def _reset_structlog_after_app():
+    """Undo the StructlogPlugin's global configuration (see test_app_factory)."""
+    import structlog
+
+    from geometrikks.server.logging import ensure_default_configuration
+
+    yield
+    structlog.reset_defaults()
+    ensure_default_configuration()
+
+
+@pytest.fixture()
+async def client(migrated_database_url: str, clean_tables, clean_muted_ips, _reset_structlog_after_app):
+    """The app on the scratch database, for the error logs API tests."""
+    from litestar.testing import AsyncTestClient
+
+    from geometrikks.server.core import create_app
+    from tests.integration.test_drop_snapshot_pg import build_settings
+
+    async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as test_client:
+        yield test_client
+
+
+@pytest.fixture()
+def seed(pg_session_maker):
+    """Writes error lines and their problems the way ingestion does."""
+    from geometrikks.services.ingestion.error_service import ErrorLogIngestionService
+    from geometrikks.services.logparser.error_lines import ErrorLine
+
+    async def write(*lines: ErrorLine) -> None:
+        await ErrorLogIngestionService([], pg_session_maker, "does-not-exist.mmdb").flush_lines(list(lines))
+
+    return write

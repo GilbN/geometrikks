@@ -1,20 +1,11 @@
 """The error problems API on real TimescaleDB: the Problems list and one problem for the dock."""
-# ruff: noqa: F811  (the fixtures below are imported by name)
 from __future__ import annotations
 
 from datetime import datetime
 
 import pytest
 
-from tests.integration.test_error_logs_api_pg import (  # noqa: F401
-    NOW,
-    _reset_structlog_after_app,
-    ago,
-    client,
-    get_json,
-    mute,
-    seed,
-)
+from tests.integration.error_logs_support import NOW, ago, get_json, mute
 from tests.support import make_error_line
 
 pytestmark = pytest.mark.anyio
@@ -256,4 +247,3 @@ async def test_problem_detail_latest_raw_line(client, seed) -> None:
     assert detail["lines"] == 2
     unbounded = await get_json(client, f"/problems/{latest.problem_key}", DAY)
     assert unbounded["latestRawLine"] == "after the range"
-
