@@ -101,6 +101,13 @@ def test_trailing_cut_inside_open_path() -> None:
     assert (parsed.message, parsed.fields) == (message_of(line), ErrorFields())
 
 
+def test_trailing_cut_inside_open_path_ending_in_partial_marker() -> None:
+    line = at_cap(HEAD + 'open() "', "/var/www/a, ho")
+    parsed = parse(line)
+    assert (parsed.message, parsed.fields) == (message_of(line), ErrorFields())
+    assert parsed.raw_line == line
+
+
 def test_trailing_cut_after_host_marker() -> None:
     line = at_cap(
         HEAD + "upstream sent too big header",
@@ -278,8 +285,8 @@ def test_dst_overlap_takes_first() -> None:
 
 
 def test_log_format_is_passed_through() -> None:
-    parsed = parse_error_line("2026/07/01 12:00:00 [warn] 1#1: hello", UTC_ZONE, log_format="nginx")
-    assert parsed is not None and parsed.log_format == "nginx"
+    parsed = parse_error_line("2026/07/01 12:00:00 [warn] 1#1: hello", UTC_ZONE, log_format="openresty")
+    assert parsed is not None and parsed.log_format == "openresty"
 
 
 def test_nul_bytes_stripped() -> None:
@@ -342,6 +349,8 @@ def test_context_between_fields() -> None:
 
 def test_client_zone_id_dropped() -> None:
     assert normalize_client("fe80::1%eth0") == "fe80::1"
+    assert normalize_client("192.0.2.1%junk") is None
+    assert normalize_client("2001:db8::1") == "2001:db8::1"
     assert normalize_client("unix:") is None
     assert normalize_client("192.0.2.7") == "192.0.2.7"
 
@@ -415,3 +424,129 @@ def test_raw_line_clipped_to_cap() -> None:
     parsed = parse(line)
     assert len(parsed.raw_line.encode()) <= 2048
     assert line.startswith(parsed.raw_line)
+
+
+# Cut lines and the pick
+
+
+def test_at_cap_boundary() -> None:
+    assert is_at_cap(at_cap(HEAD, "")) is True
+    below = at_cap(HEAD, "")[:-1]
+    assert len(below.encode()) == LINE_CAP_BYTES - 1
+    assert is_at_cap(below) is False
+
+
+def test_dropped_partial_marker_does_not_count_as_a_cut_field() -> None:
+    line = at_cap(HEAD + "upstream sent", ' bad header, host: "foo, client: 192.0.2.7, se')
+    parsed = parse(line)
+    assert parsed.message.endswith('bad header, host: "foo')
+    assert (parsed.message, parsed.fields) == (
+        message_of(line).removesuffix(", client: 192.0.2.7, se"),
+        ErrorFields(client_ip="192.0.2.7", cut=True),
+    )
+
+
+def test_empty_quoted_value_before_dropped_partial_marker_is_rejected() -> None:
+    line = at_cap(HEAD + "upstream sent", REQUEST_FIELDS + ", host: , se")
+    parsed = parse(line)
+    assert (parsed.message, parsed.fields) == (message_of(line), ErrorFields())
+
+
+def test_empty_server_before_dropped_partial_marker_is_complete() -> None:
+    line = at_cap(HEAD + "upstream sent", ", client: 192.0.2.7, server: , re")
+    parsed = parse(line)
+    assert (parsed.message, parsed.fields) == (
+        message_of(line).removesuffix(", client: 192.0.2.7, server: , re"),
+        ErrorFields(client_ip="192.0.2.7", cut=True),
+    )
+
+
+def test_empty_server_at_end_of_short_line() -> None:
+    assert parse_trailing_fields("oops, client: 192.0.2.7, server: ", at_cap=False) == (
+        "oops",
+        ErrorFields(client_ip="192.0.2.7"),
+    )
+
+
+def test_cut_unix_client_with_space_keeps_earlier_fields() -> None:
+    line = at_cap(HEAD + "[lua] api.lua:9: boom", ", context: ngx.timer, client: unix:/run/my sock")
+    parsed = parse(line)
+    assert (parsed.message, parsed.fields) == (
+        message_of(line).removesuffix(", context: ngx.timer, client: unix:/run/my sock"),
+        ErrorFields(context="ngx.timer", cut=True),
+    )
+
+
+def test_cut_ipv6_client_with_zone_is_kept_as_cut() -> None:
+    line = at_cap(HEAD + "connect() failed", ", client: fe80::1%et")
+    parsed = parse(line)
+    assert (parsed.message, parsed.fields) == (
+        message_of(line).removesuffix(", client: fe80::1%et"),
+        ErrorFields(cut=True),
+    )
+
+
+def test_prose_after_client_marker_at_cap_stays_in_message() -> None:
+    line = at_cap(HEAD + "upstream said", ", client: hello there xxx")
+    parsed = parse(line)
+    assert (parsed.message, parsed.fields) == (message_of(line), ErrorFields())
+
+
+def test_cut_context_stores_null() -> None:
+    line = at_cap(HEAD + "[lua] api.lua:9: boom", ", client: 192.0.2.7, context: ngx.ti")
+    parsed = parse(line)
+    assert (parsed.message, parsed.fields) == (
+        message_of(line).removesuffix(", client: 192.0.2.7, context: ngx.ti"),
+        ErrorFields(client_ip="192.0.2.7", cut=True),
+    )
+
+
+def test_cut_request_keeps_text_without_opening_quote() -> None:
+    line = at_cap(HEAD + "upstream sent too big header", ', client: 192.0.2.7, server: _, request: "GET /very/long/pa')
+    parsed = parse(line)
+    assert (parsed.message, parsed.fields) == (
+        message_of(line).split(", client: ")[0],
+        ErrorFields(client_ip="192.0.2.7", server_name="_", method="GET", url="/very/long/pa", cut=True),
+    )
+
+
+def test_cut_referrer_keeps_text_without_opening_quote() -> None:
+    line = at_cap(
+        HEAD + "upstream sent too big header",
+        REQUEST_FIELDS + ', host: "example.com", referrer: "https://ref.example/pa',
+    )
+    parsed = parse(line)
+    assert (parsed.message, parsed.fields) == (
+        message_of(line).split(", client: ")[0],
+        ErrorFields(
+            client_ip="192.0.2.7", server_name="_", method="GET", url="/", http_version="HTTP/1.1",
+            host="example.com", referrer="https://ref.example/pa", cut=True,
+        ),
+    )
+
+
+def test_subrequest_is_parsed_but_not_stored() -> None:
+    text = (
+        "auth request unexpected status: 500"
+        + REQUEST_FIELDS + ', subrequest: "/auth", host: "example.com"'
+    )
+    message, fields = parse_trailing_fields(text, at_cap=False)
+    assert (message, fields) == (
+        "auth request unexpected status: 500",
+        ErrorFields(
+            client_ip="192.0.2.7", server_name="_", method="GET", url="/",
+            http_version="HTTP/1.1", host="example.com",
+        ),
+    )
+    assert not hasattr(fields, "subrequest")
+
+
+def test_clip_logs_warning_once_then_debug(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(error_lines, "_clipped_fields_warned", set())
+    line = f'2026/08/26 02:04:11 [error] 7#7: too long, client: 192.0.2.7, host: "{"h" * 300}"'
+    with structlog.testing.capture_logs() as logs:
+        parse(line)
+        parse(line)
+
+    levels = [log["log_level"] for log in logs if log["event"] == "log_field_clipped"]
+    assert levels == ["warning", "debug"]

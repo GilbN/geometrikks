@@ -46,6 +46,7 @@ _PARTIAL_MARKERS = frozenset(
 )
 _LONGEST_MARKER = max(len(f", {name}: ") for name in (*FIELD_ORDER, _CONTEXT))
 _CONTEXT_VALUE = re.compile(r"[A-Za-z0-9_.]+\*?")
+_CUT_ADDRESS = re.compile(r"[0-9A-Fa-f:.]+(?:%\S*)?")
 _SPACE_OR_CONTROL = re.compile(r"[\s\x00-\x1f\x7f]")
 
 
@@ -172,7 +173,9 @@ def parse_trailing_fields(text: str, *, at_cap: bool) -> tuple[str, ErrorFields]
             best = walk
     if best is None:
         return text, ErrorFields()
-    return text[:best.start], _fields_from(best)
+    fields = _fields_from(best)
+    fields.cut = best.cut or dropped_partial
+    return text[:best.start], fields
 
 
 def _end_without_partial_marker(text: str) -> int:
@@ -193,6 +196,8 @@ def _walk(text: str, start: int, end: int, *, at_cap: bool, dropped_partial: boo
     last_index = -1
     context_seen = False
     position = start
+    # A cut value is one that runs into the real end of a line at the cap.
+    runs_off = at_cap and not dropped_partial
     while position < end:
         marker = _MARKER.match(text, position, end)
         if marker is None:
@@ -205,14 +210,12 @@ def _walk(text: str, start: int, end: int, *, at_cap: bool, dropped_partial: boo
         else:
             last_index = _ORDER_INDEX[name]
         value_start = marker.end()
-        # A cut value is one that runs into the real end of a line at the cap.
-        runs_off = at_cap and not dropped_partial
 
         if value_start == end:
-            if not at_cap and (name in _QUOTED or name in {"client", _CONTEXT}):
+            if not runs_off and (name in _QUOTED or name in {"client", _CONTEXT}):
                 return None
             walk.values[name] = None
-            walk.cut = walk.cut or at_cap
+            walk.cut = walk.cut or runs_off
             return walk
 
         if name in _QUOTED:
@@ -235,7 +238,7 @@ def _walk(text: str, start: int, end: int, *, at_cap: bool, dropped_partial: boo
         is_cut = next_marker is None and runs_off
         if name == "client":
             if is_cut:
-                if _SPACE_OR_CONTROL.search(value):
+                if not value.startswith("unix:") and _CUT_ADDRESS.fullmatch(value) is None:
                     return None
                 walk.values[name] = None
             elif _is_client(value):
@@ -245,14 +248,13 @@ def _walk(text: str, start: int, end: int, *, at_cap: bool, dropped_partial: boo
         elif name == _CONTEXT:
             if _CONTEXT_VALUE.fullmatch(value) is None:
                 return None
-            walk.values[name] = value
+            walk.values[name] = None if is_cut else value
         else:
             walk.values[name] = value or None
         if is_cut:
             walk.cut = True
         position = value_end
 
-    walk.cut = walk.cut or dropped_partial
     return walk
 
 
@@ -280,7 +282,7 @@ def _is_client(value: str) -> bool:
 
 def _fields_from(walk: _Walk) -> ErrorFields:
     values = walk.values
-    fields = ErrorFields(cut=walk.cut)
+    fields = ErrorFields()
     if (client := values.get("client")) is not None:
         fields.client_ip = normalize_client(client)
     fields.server_name = values.get("server")
@@ -307,12 +309,11 @@ def _split_request(request: str) -> tuple[str | None, str | None, str | None]:
 
 def normalize_client(value: str) -> str | None:
     """An IP address without its IPv6 zone ID, or None for anything else."""
-    address = value.split("%", 1)[0]
     try:
-        ipaddress.ip_address(address)
+        ipaddress.ip_address(value)
     except ValueError:
         return None
-    return address
+    return value.split("%", 1)[0]
 
 
 def normalize_upstream(value: str) -> str | None:
