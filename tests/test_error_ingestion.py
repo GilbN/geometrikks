@@ -175,7 +175,7 @@ async def test_continuation_after_seal_is_skipped(tmp_path: Path) -> None:
     path = tmp_path / "error.log"
     write_lines(path, LUA_HEAD)
     error_input = file_input(path)
-    service, flushed = make_service([error_input], batch_size=1, commit_interval=3600)
+    service, flushed = make_service([error_input], batch_size=1, commit_interval=0.2)
 
     await service.start()
     await wait_until(lambda: len(flushed) == 1)
@@ -187,6 +187,75 @@ async def test_continuation_after_seal_is_skipped(tmp_path: Path) -> None:
     [record] = all_lines(flushed)
     assert record.raw_line == LUA_HEAD
     assert error_input.skipped == 1
+
+
+async def test_size_flush_holds_the_open_record_for_its_continuation() -> None:
+    source = MemorySource([LUA_HEAD, TRACEBACK, LUA_TAIL, head_line(message="next entry")])
+    error_input = memory_input(source)
+    service, flushed = make_service([error_input], batch_size=1, commit_interval=3600)
+
+    await service.start()
+    await asyncio.wait_for(source.exhausted.wait(), 5.0)
+    await wait_until(lambda: len(all_lines(flushed)) == 1)
+
+    [record] = all_lines(flushed)
+    assert record.raw_line == f"{LUA_HEAD}\n{TRACEBACK}\n{LUA_TAIL}"
+    assert record.fields.client_ip == "192.0.2.9"
+    assert (record.fields.method, record.fields.url) == ("GET", "/")
+    assert error_input.skipped == 0
+
+    await service.stop(timeout=5.0)
+    assert [held.message for held in all_lines(flushed)[1:]] == ["next entry"]
+
+
+async def test_stop_flushes_a_held_record_with_its_continuation() -> None:
+    source = MemorySource([LUA_HEAD, TRACEBACK, LUA_TAIL])
+    error_input = memory_input(source)
+    service, flushed = make_service([error_input], batch_size=1, commit_interval=3600)
+
+    await service.start()
+    await asyncio.wait_for(source.exhausted.wait(), 5.0)
+    await wait_until(lambda: error_input.lines_read == 3)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.raw_line == f"{LUA_HEAD}\n{TRACEBACK}\n{LUA_TAIL}"
+    assert record.fields.client_ip == "192.0.2.9"
+    assert (record.fields.method, record.fields.url) == ("GET", "/")
+    assert record.sealed
+
+
+async def test_size_flush_holds_one_record_per_input() -> None:
+    first = MemorySource([LUA_HEAD, TRACEBACK, LUA_TAIL], label="memory#0")
+    second = MemorySource([head_line(client="203.0.113.4", message="second source")], label="memory#1")
+    service, flushed = make_service(
+        [memory_input(first), memory_input(second, server="other")], batch_size=1, commit_interval=3600
+    )
+
+    await service.start()
+    await asyncio.wait_for(first.exhausted.wait(), 5.0)
+    await asyncio.wait_for(second.exhausted.wait(), 5.0)
+    await asyncio.sleep(0.1)
+    assert all_lines(flushed) == []
+    await service.stop(timeout=5.0)
+
+    records = {record.server: record for record in all_lines(flushed)}
+    assert set(records) == {"edge", "other"}
+    assert records["edge"].raw_line == f"{LUA_HEAD}\n{TRACEBACK}\n{LUA_TAIL}"
+
+
+async def test_held_record_is_sealed_once_older_than_the_commit_interval() -> None:
+    source = MemorySource([LUA_HEAD])
+    error_input = memory_input(source)
+    service, flushed = make_service([error_input], batch_size=1, commit_interval=0.2)
+
+    await service.start()
+    await wait_until(lambda: len(all_lines(flushed)) == 1, timeout=5.0)
+    assert error_input.last_record is None
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.raw_line == LUA_HEAD
 
 
 async def test_continuation_after_rotation_is_skipped(tmp_path: Path) -> None:
@@ -345,7 +414,7 @@ async def test_reload_swaps_lookups_without_restart(tmp_path: Path, monkeypatch)
     assert service._tail_tasks == tails_before
     assert all(not task.done() for task in service._tail_tasks)
     write_lines(path, head_line(client="192.0.2.9"))
-    await wait_until(lambda: len(flushed) == 1)
+    await wait_until(lambda: error_input.lines_read == 1)
     await service.stop(timeout=5.0)
 
     [record] = all_lines(flushed)
@@ -457,14 +526,17 @@ async def test_failed_flush_drops_batch() -> None:
 
     with capture_logs() as logs:
         await service.start()
+        await asyncio.wait_for(source.exhausted.wait(), 5.0)
         await wait_until(lambda: calls == 2)
         await service.stop(timeout=5.0)
 
     assert service.failed_batches == 1
-    assert service.dropped_lines == 3
     [failure] = [log for log in logs if log["event"] == "error_log_flush_failed"]
-    assert failure["dropped"] == 3
-    assert [record.message for record in all_lines(flushed)] == ["batch 3", "batch 4", "batch 5"]
+    # The first size flush may hold the last record back for its continuation.
+    assert failure["dropped"] in (2, 3)
+    assert service.dropped_lines == failure["dropped"]
+    expected = [f"batch {index}" for index in range(failure["dropped"], 6)]
+    assert [record.message for record in all_lines(flushed)] == expected
 
 
 async def test_stop_when_not_started_is_noop() -> None:

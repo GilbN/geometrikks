@@ -132,7 +132,8 @@ class ErrorLogIngestionService:
         self._queue: asyncio.Queue[ErrorLine] | None = None
         self._tail_tasks: list[asyncio.Task[None]] = []
         self._consumer_task: asyncio.Task[None] | None = None
-        self._pending: list[ErrorLine] = []
+        self._pending: list[tuple[float, ErrorLine]] = []
+        self._held: int = 0
         self._reported_unavailable: dict[int, str | None] = {}
 
         self.is_running: bool = False
@@ -279,13 +280,16 @@ class ErrorLogIngestionService:
                 except TimeoutError:
                     record = None
                 if record is not None:
+                    arrived = time.monotonic()
                     if not self._pending:
-                        batch_started = time.monotonic()
-                    self._pending.append(record)
-                if len(self._pending) >= self.batch_size or (
+                        batch_started = arrived
+                    self._pending.append((arrived, record))
+                if len(self._pending) - self._held >= self.batch_size or (
                     self._pending and time.monotonic() - batch_started >= self.commit_interval
                 ):
-                    await self._flush_pending()
+                    await self._flush_pending(hold_open=True)
+                    if self._pending:
+                        batch_started = self._pending[0][0]
         except Exception:
             logger.exception("error_ingestion_consumer_failed")
             raise
@@ -316,9 +320,30 @@ class ErrorLogIngestionService:
                     "error_log_source_unavailable", source=error_input.source.label, reason=reason
                 )
 
-    async def _flush_pending(self) -> None:
-        """Seal the pending batch and write it; a failed write drops the batch."""
-        batch, self._pending = self._pending, []
+    async def _flush_pending(self, *, hold_open: bool = False) -> None:
+        """Seal the pending batch and write it; a failed write drops the batch.
+
+        With hold_open, a record that is still its input's open record and younger
+        than the commit interval stays pending: the tail may not have read its
+        continuation lines yet. At most one record per input is held.
+        """
+        batch: list[ErrorLine] = []
+        held: list[tuple[float, ErrorLine]] = []
+        if hold_open:
+            open_records = {
+                id(error_input.last_record)
+                for error_input in self.inputs
+                if error_input.last_record is not None
+            }
+            now = time.monotonic()
+            for arrived, record in self._pending:
+                if id(record) in open_records and now - arrived < self.commit_interval:
+                    held.append((arrived, record))
+                else:
+                    batch.append(record)
+        else:
+            batch = [record for _arrived, record in self._pending]
+        self._pending, self._held = held, len(held)
         lines = self._seal(batch)
         if not lines:
             return
