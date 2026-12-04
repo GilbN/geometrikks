@@ -20,8 +20,8 @@ pytestmark = pytest.mark.anyio
 DAY_RANGE = {"fromTimestamp": (NOW - timedelta(days=1)).isoformat(), "toTimestamp": NOW.isoformat()}
 
 
-async def test_list_filters_level_host_server_upstream_search(client, seed) -> None:
-    await seed(
+async def test_list_filters_level_host_server_upstream_search(error_logs_client, seed_error_lines) -> None:
+    await seed_error_lines(
         make_error_line(timestamp=ago(minutes=50)),
         make_error_line(timestamp=ago(minutes=40), level="crit", host="b.example"),
         make_error_line(timestamp=ago(minutes=30), server="web2", upstream="http://192.0.2.80:9000"),
@@ -29,7 +29,7 @@ async def test_list_filters_level_host_server_upstream_search(client, seed) -> N
         make_error_line(timestamp=ago(minutes=10), url="/Login/Form"),
     )
 
-    listed = await get_json(client, "/")
+    listed = await get_json(error_logs_client, "/")
     assert listed["total"] == 5
     assert [item["timestamp"] for item in listed["items"]] == sorted(
         (item["timestamp"] for item in listed["items"]), reverse=True
@@ -43,7 +43,7 @@ async def test_list_filters_level_host_server_upstream_search(client, seed) -> N
     assert first["logFormat"] == "nginx"
 
     async def total(params: dict) -> int:
-        return (await get_json(client, "/", params))["total"]
+        return (await get_json(error_logs_client, "/", params))["total"]
 
     assert await total({"levelIn": "crit"}) == 1
     assert await total({"levelIn": ["crit", "error"]}) == 5
@@ -59,29 +59,29 @@ async def test_list_filters_level_host_server_upstream_search(client, seed) -> N
     assert await total({"window": "15m"}) == 1
 
 
-async def test_list_client_filter_cidr_and_mapped_twin(client, seed) -> None:
-    await seed(
+async def test_list_client_filter_cidr_and_mapped_twin(error_logs_client, seed_error_lines) -> None:
+    await seed_error_lines(
         make_error_line(timestamp=ago(minutes=30), client_ip="::ffff:192.0.2.5"),
         make_error_line(timestamp=ago(minutes=20), client_ip="198.51.100.9"),
     )
 
-    included = await get_json(client, "/", {"clientIpIn": "192.0.2.0/24"})
+    included = await get_json(error_logs_client, "/", {"clientIpIn": "192.0.2.0/24"})
     assert [item["clientIp"] for item in included["items"]] == ["::ffff:192.0.2.5"]
-    excluded = await get_json(client, "/", {"clientIpNotIn": "192.0.2.5"})
+    excluded = await get_json(error_logs_client, "/", {"clientIpNotIn": "192.0.2.5"})
     assert [item["clientIp"] for item in excluded["items"]] == ["198.51.100.9"]
-    response = await client.get("/api/v1/error-logs/", params={"clientIpIn": "192.0.2.1/24"})
+    response = await error_logs_client.get("/api/v1/error-logs/", params={"clientIpIn": "192.0.2.1/24"})
     assert response.status_code == 400
 
 
-async def test_null_client_passes_exclusions_and_mutes(client, seed) -> None:
-    await seed(
+async def test_null_client_passes_exclusions_and_mutes(error_logs_client, seed_error_lines) -> None:
+    await seed_error_lines(
         make_error_line(timestamp=ago(minutes=30), client_ip=None),
         make_error_line(timestamp=ago(minutes=20), client_ip="203.0.113.7"),
     )
-    await mute(client, "203.0.113.0/24")
+    await mute(error_logs_client, "203.0.113.0/24")
 
     async def clients(params: dict) -> list[str | None]:
-        return [item["clientIp"] for item in (await get_json(client, "/", params))["items"]]
+        return [item["clientIp"] for item in (await get_json(error_logs_client, "/", params))["items"]]
 
     assert await clients({"clientIpNotIn": "203.0.113.7"}) == [None]
     assert await clients({"excludeMutedIps": "true"}) == [None]
@@ -89,76 +89,76 @@ async def test_null_client_passes_exclusions_and_mutes(client, seed) -> None:
     assert await clients({"clientIpIn": "203.0.113.0/24", "excludeMutedIps": "true"}) == ["203.0.113.7"]
 
 
-async def test_list_page_size_cap_1000(client) -> None:
-    assert (await client.get("/api/v1/error-logs/", params={"pageSize": 1000})).status_code == 200
-    assert (await client.get("/api/v1/error-logs/", params={"pageSize": 1001})).status_code == 400
+async def test_list_page_size_cap_1000(error_logs_client) -> None:
+    assert (await error_logs_client.get("/api/v1/error-logs/", params={"pageSize": 1000})).status_code == 200
+    assert (await error_logs_client.get("/api/v1/error-logs/", params={"pageSize": 1001})).status_code == 400
 
 
-async def test_list_sort_fields(client, seed) -> None:
-    await seed(
+async def test_list_sort_fields(error_logs_client, seed_error_lines) -> None:
+    await seed_error_lines(
         make_error_line(timestamp=ago(minutes=30), client_ip="198.51.100.9", upstream=None),
         make_error_line(timestamp=ago(minutes=20), client_ip="192.0.2.5"),
     )
 
-    by_client = await get_json(client, "/", {"orderBy": "client_ip", "sortOrder": "asc"})
+    by_client = await get_json(error_logs_client, "/", {"orderBy": "client_ip", "sortOrder": "asc"})
     assert [item["clientIp"] for item in by_client["items"]] == ["192.0.2.5", "198.51.100.9"]
-    by_upstream = await get_json(client, "/", {"orderBy": "upstream", "sortOrder": "desc"})
+    by_upstream = await get_json(error_logs_client, "/", {"orderBy": "upstream", "sortOrder": "desc"})
     assert by_upstream["items"][-1]["upstream"] is None
-    response = await client.get("/api/v1/error-logs/", params={"orderBy": "lastSeen"})
+    response = await error_logs_client.get("/api/v1/error-logs/", params={"orderBy": "lastSeen"})
     assert response.status_code == 400
 
-    await seed(*(make_error_line(timestamp=ago(minutes=10), level=level) for level in ("warn", "debug", "crit")))
-    by_level_desc = await get_json(client, "/", {"orderBy": "level", "sortOrder": "desc"})
+    await seed_error_lines(*(make_error_line(timestamp=ago(minutes=10), level=level) for level in ("warn", "debug", "crit")))
+    by_level_desc = await get_json(error_logs_client, "/", {"orderBy": "level", "sortOrder": "desc"})
     assert [item["level"] for item in by_level_desc["items"]] == ["crit", "error", "error", "warn", "debug"]
-    by_level_asc = await get_json(client, "/", {"orderBy": "level", "sortOrder": "asc"})
+    by_level_asc = await get_json(error_logs_client, "/", {"orderBy": "level", "sortOrder": "asc"})
     assert [item["level"] for item in by_level_asc["items"]] == ["debug", "warn", "error", "error", "crit"]
 
 
 @pytest.mark.parametrize("order_by", ["timestamp", "level"])
 @pytest.mark.parametrize("sort_order", ["asc", "desc"])
-async def test_list_pages_tied_rows_once_by_id(client, seed, order_by: str, sort_order: str) -> None:
-    await seed(*(make_error_line(timestamp=ago(minutes=10)) for _ in range(7)))
+async def test_list_pages_tied_rows_once_by_id(error_logs_client, seed_error_lines, order_by: str, sort_order: str) -> None:
+    await seed_error_lines(*(make_error_line(timestamp=ago(minutes=10)) for _ in range(7)))
 
     paged_ids: list[int] = []
     for page in (1, 2, 3):
         listed = await get_json(
-            client, "/", {"orderBy": order_by, "sortOrder": sort_order, "pageSize": 3, "currentPage": page}
+            error_logs_client, "/", {"orderBy": order_by, "sortOrder": sort_order, "pageSize": 3, "currentPage": page}
         )
         paged_ids.extend(item["id"] for item in listed["items"])
     assert len(paged_ids) == len(set(paged_ids)) == 7
     assert paged_ids == sorted(paged_ids, reverse=sort_order == "desc")
 
 
-async def test_offset_free_timestamps_are_utc(client, seed) -> None:
-    await seed(make_error_line(timestamp=ago(minutes=50)), make_error_line(timestamp=ago(minutes=10)))
+async def test_offset_free_timestamps_are_utc(error_logs_client, seed_error_lines) -> None:
+    await seed_error_lines(make_error_line(timestamp=ago(minutes=50)), make_error_line(timestamp=ago(minutes=10)))
     start = ago(minutes=30)
     offset_free = {"fromTimestamp": start.replace(tzinfo=None).isoformat()}
     with_z = {"fromTimestamp": start.isoformat().replace("+00:00", "Z")}
 
     for path in ("/", "/timeline"):
-        bare = await get_json(client, path, {**offset_free, "toTimestamp": NOW.isoformat()})
-        zulu = await get_json(client, path, {**with_z, "toTimestamp": NOW.isoformat()})
+        bare = await get_json(error_logs_client, path, {**offset_free, "toTimestamp": NOW.isoformat()})
+        zulu = await get_json(error_logs_client, path, {**with_z, "toTimestamp": NOW.isoformat()})
         assert bare == zulu, path
-    assert (await get_json(client, "/", offset_free))["total"] == 1
+    assert (await get_json(error_logs_client, "/", offset_free))["total"] == 1
 
 
-async def test_timeline_requires_range(client) -> None:
-    response = await client.get("/api/v1/error-logs/timeline")
+async def test_timeline_requires_range(error_logs_client) -> None:
+    response = await error_logs_client.get("/api/v1/error-logs/timeline")
     assert response.status_code == 400
     assert response.json()["code"] == "invalid_range"
 
 
-async def test_timeline_levels_and_tz_days(client, seed) -> None:
+async def test_timeline_levels_and_tz_days(error_logs_client, seed_error_lines) -> None:
     oslo = ZoneInfo("Europe/Oslo")
     start = datetime.combine(NOW.astimezone(oslo).date() - timedelta(days=8), datetime.min.time(), oslo)
-    await seed(
+    await seed_error_lines(
         make_error_line(timestamp=(start + timedelta(days=1, hours=2)).astimezone(UTC), level="alert"),
         make_error_line(timestamp=(start + timedelta(days=1, hours=3)).astimezone(UTC)),
         make_error_line(timestamp=(start + timedelta(days=2, hours=1)).astimezone(UTC), level="warn"),
     )
 
     timeline = await get_json(
-        client,
+        error_logs_client,
         "/timeline",
         {"fromTimestamp": start.isoformat(), "toTimestamp": NOW.isoformat(), "tz": "Europe/Oslo"},
     )
@@ -175,7 +175,7 @@ async def test_timeline_levels_and_tz_days(client, seed) -> None:
     assert sum(bucket["total"] for bucket in buckets) == 3
 
 
-async def test_timeline_markers_top_20(client, seed) -> None:
+async def test_timeline_markers_top_20(error_logs_client, seed_error_lines) -> None:
     names = [chr(ord("a") + index) * 3 for index in range(22)]
     lines = [
         make_error_line(timestamp=ago(minutes=90 - index), message=f"problem {name} failed")
@@ -183,9 +183,9 @@ async def test_timeline_markers_top_20(client, seed) -> None:
         for _ in range(index + 1)
     ]
     old_problem = make_error_line(timestamp=ago(days=3), message="an old problem")
-    await seed(old_problem, *lines, make_error_line(timestamp=ago(minutes=5), message="an old problem"))
+    await seed_error_lines(old_problem, *lines, make_error_line(timestamp=ago(minutes=5), message="an old problem"))
 
-    timeline = await get_json(client, "/timeline", {"window": "24h"})
+    timeline = await get_json(error_logs_client, "/timeline", {"window": "24h"})
     markers = timeline["markers"]
     assert len(markers) == 20
     assert [marker["lines"] for marker in markers] == list(range(22, 2, -1))
@@ -194,53 +194,53 @@ async def test_timeline_markers_top_20(client, seed) -> None:
     assert all(marker["timestamp"] for marker in markers)
 
 
-async def test_record_requires_at_and_404(client, seed) -> None:
-    await seed(make_error_line())
-    line = (await get_json(client, "/"))["items"][0]
+async def test_record_requires_at_and_404(error_logs_client, seed_error_lines) -> None:
+    await seed_error_lines(make_error_line())
+    line = (await get_json(error_logs_client, "/"))["items"][0]
 
-    assert (await client.get(f"/api/v1/error-logs/{line['id']}")).status_code == 400
-    missing = await client.get(f"/api/v1/error-logs/{line['id'] + 1000}", params={"at": line["timestamp"]})
+    assert (await error_logs_client.get(f"/api/v1/error-logs/{line['id']}")).status_code == 400
+    missing = await error_logs_client.get(f"/api/v1/error-logs/{line['id'] + 1000}", params={"at": line["timestamp"]})
     assert missing.status_code == 404
-    record = await get_json(client, f"/{line['id']}", {"at": line["timestamp"]})
+    record = await get_json(error_logs_client, f"/{line['id']}", {"at": line["timestamp"]})
     assert record["line"] == line
     assert record["accessMatch"] is None
 
 
-async def test_record_has_problem_with_range_count(client, seed) -> None:
+async def test_record_has_problem_with_range_count(error_logs_client, seed_error_lines) -> None:
     target = make_error_line(timestamp=ago(minutes=10))
-    await seed(
+    await seed_error_lines(
         make_error_line(timestamp=ago(days=2)),
         make_error_line(timestamp=ago(hours=5)),
         target,
         make_error_line(timestamp=ago(minutes=5), message="another failure"),
     )
-    line = (await get_json(client, "/", {"problemKeyIn": target.problem_key}))["items"][0]
+    line = (await get_json(error_logs_client, "/", {"problemKeyIn": target.problem_key}))["items"][0]
 
-    record = await get_json(client, f"/{line['id']}", {"at": line["timestamp"], **DAY_RANGE})
+    record = await get_json(error_logs_client, f"/{line['id']}", {"at": line["timestamp"], **DAY_RANGE})
     problem = record["problem"]
     assert (problem["key"], problem["level"], problem["lines"]) == (target.problem_key, "error", 2)
     assert problem["signature"] == target.signature
     assert datetime.fromisoformat(problem["firstSeen"]) == ago(days=2)
-    unranged = await get_json(client, f"/{line['id']}", {"at": line["timestamp"]})
+    unranged = await get_json(error_logs_client, f"/{line['id']}", {"at": line["timestamp"]})
     assert unranged["problem"]["lines"] == 3
 
 
-async def test_facets_in_range(client, seed) -> None:
-    await seed(
+async def test_facets_in_range(error_logs_client, seed_error_lines) -> None:
+    await seed_error_lines(
         make_error_line(timestamp=ago(days=3), host="old.example", level="emerg"),
         make_error_line(timestamp=ago(hours=2), host="b.example", level="warn", upstream=None),
         make_error_line(timestamp=ago(hours=1), server="web2"),
         make_error_line(timestamp=ago(minutes=30), level="crit"),
     )
 
-    assert (await client.get("/api/v1/error-logs/facets")).status_code == 400
-    inverted = await client.get(
+    assert (await error_logs_client.get("/api/v1/error-logs/facets")).status_code == 400
+    inverted = await error_logs_client.get(
         "/api/v1/error-logs/facets",
         params={"fromTimestamp": ago(hours=1).isoformat(), "toTimestamp": ago(hours=2).isoformat()},
     )
     assert inverted.status_code == 400
     assert inverted.json()["code"] == "invalid_range"
-    facets = await get_json(client, "/facets", DAY_RANGE)
+    facets = await get_json(error_logs_client, "/facets", DAY_RANGE)
     assert facets == {
         "levels": ["crit", "error", "warn"],
         "hosts": ["b.example", "example.com"],
@@ -262,14 +262,14 @@ async def test_status_enabled_from_local_settings(
     assert status == {"enabled": True, "hasLines": False, "newCount": 0}
 
 
-async def test_status_has_lines_without_local_paths(client, seed) -> None:
-    assert await get_json(client, "/status") == {"enabled": False, "hasLines": False, "newCount": 0}
-    await seed(make_error_line(timestamp=ago(minutes=5)))
-    assert await get_json(client, "/status") == {"enabled": False, "hasLines": True, "newCount": 1}
+async def test_status_has_lines_without_local_paths(error_logs_client, seed_error_lines) -> None:
+    assert await get_json(error_logs_client, "/status") == {"enabled": False, "hasLines": False, "newCount": 0}
+    await seed_error_lines(make_error_line(timestamp=ago(minutes=5)))
+    assert await get_json(error_logs_client, "/status") == {"enabled": False, "hasLines": True, "newCount": 1}
 
 
-async def test_status_new_count_respects_mutes(client, seed, pg_session_maker) -> None:
-    await seed(
+async def test_status_new_count_respects_mutes(error_logs_client, seed_error_lines, pg_session_maker) -> None:
+    await seed_error_lines(
         make_error_line(timestamp=ago(hours=2), message="seen only from a muted client", client_ip="203.0.113.7"),
         make_error_line(timestamp=ago(hours=2), message="seen from a muted client and a null one", client_ip="203.0.113.7"),
         make_error_line(timestamp=ago(hours=1), message="seen from a muted client and a null one", client_ip=None),
@@ -277,17 +277,17 @@ async def test_status_new_count_respects_mutes(client, seed, pg_session_maker) -
         make_error_line(timestamp=ago(hours=1), message="first seen long ago"),
         make_error_line(timestamp=ago(hours=1), message="a fresh failure", client_ip="198.51.100.4"),
     )
-    await mute(client, "203.0.113.0/24")
+    await mute(error_logs_client, "203.0.113.0/24")
 
-    status = await get_json(client, "/status")
+    status = await get_json(error_logs_client, "/status")
     assert status["newCount"] == 2
     async with pg_session_maker() as session:
         await session.execute(text("DELETE FROM muted_ips"))
         await session.commit()
-    assert (await get_json(client, "/status"))["newCount"] == 3
+    assert (await get_json(error_logs_client, "/status"))["newCount"] == 3
 
 
-async def test_status_new_count_ignores_lines_stamped_after_the_request(client, seed) -> None:
-    await seed(make_error_line(timestamp=ago(hours=-2), message="stamped by a clock that runs ahead"))
+async def test_status_new_count_ignores_lines_stamped_after_the_request(error_logs_client, seed_error_lines) -> None:
+    await seed_error_lines(make_error_line(timestamp=ago(hours=-2), message="stamped by a clock that runs ahead"))
 
-    assert (await get_json(client, "/status"))["newCount"] == 0
+    assert (await get_json(error_logs_client, "/status"))["newCount"] == 0

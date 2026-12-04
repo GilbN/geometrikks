@@ -18,19 +18,19 @@ pytestmark = pytest.mark.anyio
 DAY = {"window": "24h"}
 
 
-async def problems(client, params: dict | None = None) -> dict:
-    return await get_json(client, "/problems", {**DAY, **(params or {})})
+async def problems(error_logs_client, params: dict | None = None) -> dict:
+    return await get_json(error_logs_client, "/problems", {**DAY, **(params or {})})
 
 
-async def test_problems_requires_range(client, seed) -> None:
+async def test_problems_requires_range(error_logs_client, seed_error_lines) -> None:
     error_line = make_error_line()
-    await seed(error_line)
+    await seed_error_lines(error_line)
 
     for path in ("/problems", f"/problems/{error_line.problem_key}"):
-        response = await client.get(f"/api/v1/error-logs{path}")
+        response = await error_logs_client.get(f"/api/v1/error-logs{path}")
         assert response.status_code == 400, path
         assert response.json()["code"] == "invalid_range"
-        inverted = await client.get(
+        inverted = await error_logs_client.get(
             f"/api/v1/error-logs{path}",
             params={"fromTimestamp": ago(hours=1).isoformat(), "toTimestamp": ago(hours=2).isoformat()},
         )
@@ -38,11 +38,11 @@ async def test_problems_requires_range(client, seed) -> None:
         assert inverted.json()["code"] == "invalid_range"
 
 
-async def test_problems_counts_and_tops(client, seed) -> None:
+async def test_problems_counts_and_tops(error_logs_client, seed_error_lines) -> None:
     hosts = ["a.example"] * 3 + ["b.example"] * 2 + ["d.example", "c.example", None]
     upstreams = ["http://192.0.2.80:9000"] * 4 + ["http://192.0.2.81:9000"] * 2 + [None, "http://192.0.2.82:9000"]
     clients = ["192.0.2.10", "192.0.2.10", "192.0.2.11", "198.51.100.4", None, None, "192.0.2.11", "192.0.2.10"]
-    await seed(
+    await seed_error_lines(
         *(
             make_error_line(timestamp=ago(minutes=60 - index), host=host, upstream=upstream, client_ip=client_ip)
             for index, (host, upstream, client_ip) in enumerate(zip(hosts, upstreams, clients, strict=True))
@@ -50,7 +50,7 @@ async def test_problems_counts_and_tops(client, seed) -> None:
         make_error_line(timestamp=ago(minutes=5), message="another failure"),
     )
 
-    listed = await problems(client)
+    listed = await problems(error_logs_client)
     assert (listed["totalProblems"], listed["totalLines"]) == (2, 9)
     problem = next(item for item in listed["items"] if item["lines"] == 8)
     assert problem["level"] == "error"
@@ -72,9 +72,9 @@ async def test_problems_counts_and_tops(client, seed) -> None:
     assert datetime.fromisoformat(problem["lastSeen"]) == ago(minutes=53)
 
 
-async def test_problems_sparkline_parallel_to_buckets(client, seed) -> None:
+async def test_problems_sparkline_parallel_to_buckets(error_logs_client, seed_error_lines) -> None:
     hour_start = NOW.replace(minute=0, second=0) - timedelta(hours=20)
-    await seed(
+    await seed_error_lines(
         make_error_line(timestamp=hour_start + timedelta(minutes=10)),
         make_error_line(timestamp=hour_start + timedelta(minutes=20)),
         make_error_line(timestamp=ago(hours=3)),
@@ -82,8 +82,8 @@ async def test_problems_sparkline_parallel_to_buckets(client, seed) -> None:
     )
     params = {"fromTimestamp": ago(hours=24).isoformat(), "toTimestamp": NOW.isoformat()}
 
-    listed = await get_json(client, "/problems", params)
-    timeline = await get_json(client, "/timeline", params)
+    listed = await get_json(error_logs_client, "/problems", params)
+    timeline = await get_json(error_logs_client, "/timeline", params)
     assert listed["buckets"] == [bucket["timestamp"] for bucket in timeline["buckets"]]
     assert listed["granularity"] == "hourly"
     for item in listed["items"]:
@@ -92,101 +92,101 @@ async def test_problems_sparkline_parallel_to_buckets(client, seed) -> None:
     busiest = next(item for item in listed["items"] if item["lines"] == 3)
     assert sorted(count for count in busiest["counts"] if count) == [1, 2]
 
-    detail = await get_json(client, f"/problems/{busiest['key']}", params)
+    detail = await get_json(error_logs_client, f"/problems/{busiest['key']}", params)
     assert detail["buckets"] == listed["buckets"]
     assert detail["counts"] == busiest["counts"]
 
 
-async def test_problems_sort_last_seen_new_first_then_latest_then_key(client, seed) -> None:
+async def test_problems_sort_last_seen_new_first_then_latest_then_key(error_logs_client, seed_error_lines) -> None:
     old = make_error_line(timestamp=ago(days=3), message="an old failure")
     tied_one = make_error_line(timestamp=ago(minutes=30), message="tied failure one")
     tied_two = make_error_line(timestamp=ago(minutes=30), message="tied failure two")
     latest = make_error_line(timestamp=ago(minutes=20), message="latest failure")
-    await seed(old, make_error_line(timestamp=ago(minutes=5), message="an old failure"), tied_one, tied_two, latest)
+    await seed_error_lines(old, make_error_line(timestamp=ago(minutes=5), message="an old failure"), tied_one, tied_two, latest)
 
-    listed = await problems(client)
+    listed = await problems(error_logs_client)
     keys = [item["key"] for item in listed["items"]]
     assert keys == [latest.problem_key, *sorted([tied_one.problem_key, tied_two.problem_key]), old.problem_key]
     assert [item["isNew"] for item in listed["items"]] == [True, True, True, False]
-    explicit = await problems(client, {"orderBy": "lastSeen"})
+    explicit = await problems(error_logs_client, {"orderBy": "lastSeen"})
     assert [item["key"] for item in explicit["items"]] == keys
 
 
-async def test_problems_sort_lines_then_key(client, seed) -> None:
+async def test_problems_sort_lines_then_key(error_logs_client, seed_error_lines) -> None:
     busy = make_error_line(timestamp=ago(minutes=40), message="busy failure")
     tied_one = make_error_line(timestamp=ago(minutes=30), message="tied failure one")
     tied_two = make_error_line(timestamp=ago(minutes=20), message="tied failure two")
-    await seed(busy, busy, busy, tied_one, tied_one, tied_two, tied_two)
+    await seed_error_lines(busy, busy, busy, tied_one, tied_one, tied_two, tied_two)
 
-    listed = await problems(client, {"orderBy": "lines"})
+    listed = await problems(error_logs_client, {"orderBy": "lines"})
     assert [item["key"] for item in listed["items"]] == [
         busy.problem_key,
         *sorted([tied_one.problem_key, tied_two.problem_key]),
     ]
     assert [item["lines"] for item in listed["items"]] == [3, 2, 2]
-    bad = await client.get("/api/v1/error-logs/problems", params={**DAY, "orderBy": "timestamp"})
+    bad = await error_logs_client.get("/api/v1/error-logs/problems", params={**DAY, "orderBy": "timestamp"})
     assert bad.status_code == 400
 
 
-async def test_problems_page_size_cap_100(client, seed) -> None:
-    assert (await client.get("/api/v1/error-logs/problems", params={**DAY, "pageSize": 100})).status_code == 200
-    assert (await client.get("/api/v1/error-logs/problems", params={**DAY, "pageSize": 101})).status_code == 400
+async def test_problems_page_size_cap_100(error_logs_client, seed_error_lines) -> None:
+    assert (await error_logs_client.get("/api/v1/error-logs/problems", params={**DAY, "pageSize": 100})).status_code == 200
+    assert (await error_logs_client.get("/api/v1/error-logs/problems", params={**DAY, "pageSize": 101})).status_code == 400
 
-    await seed(*(make_error_line(timestamp=ago(minutes=10), message=f"failure {chr(ord('a') + index) * 3}") for index in range(7)))
+    await seed_error_lines(*(make_error_line(timestamp=ago(minutes=10), message=f"failure {chr(ord('a') + index) * 3}") for index in range(7)))
     paged_keys: list[str] = []
     for page in (1, 2, 3):
-        listed = await problems(client, {"pageSize": 3, "currentPage": page})
+        listed = await problems(error_logs_client, {"pageSize": 3, "currentPage": page})
         assert (listed["limit"], listed["offset"], listed["totalProblems"]) == (3, 3 * (page - 1), 7)
         paged_keys.extend(item["key"] for item in listed["items"])
     assert len(paged_keys) == len(set(paged_keys)) == 7
-    past_the_end = await problems(client, {"pageSize": 3, "currentPage": 9})
+    past_the_end = await problems(error_logs_client, {"pageSize": 3, "currentPage": 9})
     assert (past_the_end["items"], past_the_end["totalProblems"], past_the_end["totalLines"]) == ([], 7, 7)
 
 
-async def test_problems_first_seen_before_range(client, seed) -> None:
-    await seed(make_error_line(timestamp=ago(days=3)), make_error_line(timestamp=ago(hours=1)))
+async def test_problems_first_seen_before_range(error_logs_client, seed_error_lines) -> None:
+    await seed_error_lines(make_error_line(timestamp=ago(days=3)), make_error_line(timestamp=ago(hours=1)))
 
-    item = (await problems(client))["items"][0]
+    item = (await problems(error_logs_client))["items"][0]
     assert datetime.fromisoformat(item["firstSeen"]) == ago(days=3)
     assert datetime.fromisoformat(item["lastSeen"]) == ago(hours=1)
     assert item["lines"] == 1
     assert item["isNew"] is False
 
 
-async def test_is_new_within_24h(client, seed) -> None:
+async def test_is_new_within_24h(error_logs_client, seed_error_lines) -> None:
     fresh = make_error_line(timestamp=ago(hours=23), message="fresh failure")
     stale = make_error_line(timestamp=ago(hours=25), message="stale failure")
-    await seed(fresh, stale, make_error_line(timestamp=ago(hours=1), message="stale failure"))
+    await seed_error_lines(fresh, stale, make_error_line(timestamp=ago(hours=1), message="stale failure"))
 
-    listed = await get_json(client, "/problems", {"window": "2d"})
+    listed = await get_json(error_logs_client, "/problems", {"window": "2d"})
     is_new = {item["key"]: item["isNew"] for item in listed["items"]}
     assert is_new == {fresh.problem_key: True, stale.problem_key: False}
-    detail = await get_json(client, f"/problems/{fresh.problem_key}", {"window": "2d"})
+    detail = await get_json(error_logs_client, f"/problems/{fresh.problem_key}", {"window": "2d"})
     assert detail["isNew"] is True
 
 
-async def test_problems_respect_muted_ips(client, seed) -> None:
+async def test_problems_respect_muted_ips(error_logs_client, seed_error_lines) -> None:
     muted_only = make_error_line(timestamp=ago(minutes=30), message="muted failure", client_ip="203.0.113.7")
-    await seed(
+    await seed_error_lines(
         muted_only,
         make_error_line(timestamp=ago(minutes=20), client_ip="203.0.113.8"),
         make_error_line(timestamp=ago(minutes=10), client_ip=None),
     )
-    await mute(client, "203.0.113.0/24")
+    await mute(error_logs_client, "203.0.113.0/24")
 
-    hidden = await problems(client, {"excludeMutedIps": "true"})
+    hidden = await problems(error_logs_client, {"excludeMutedIps": "true"})
     assert [(item["lines"], item["clients"]) for item in hidden["items"]] == [(1, 0)]
     assert hidden["totalLines"] == 1
-    included = await problems(client, {"excludeMutedIps": "true", "clientIpIn": "203.0.113.7"})
+    included = await problems(error_logs_client, {"excludeMutedIps": "true", "clientIpIn": "203.0.113.7"})
     assert [item["key"] for item in included["items"]] == [muted_only.problem_key]
-    assert (await problems(client))["totalLines"] == 3
+    assert (await problems(error_logs_client))["totalLines"] == 3
 
 
-async def test_problem_detail_known_key_no_lines_200_zeros(client, seed) -> None:
+async def test_problem_detail_known_key_no_lines_200_zeros(error_logs_client, seed_error_lines) -> None:
     error_line = make_error_line(timestamp=ago(days=3))
-    await seed(error_line)
+    await seed_error_lines(error_line)
 
-    detail = await get_json(client, f"/problems/{error_line.problem_key}", DAY)
+    detail = await get_json(error_logs_client, f"/problems/{error_line.problem_key}", DAY)
     assert (detail["key"], detail["level"], detail["logFormat"]) == (error_line.problem_key, "error", "nginx")
     assert detail["signature"] == error_line.signature
     assert datetime.fromisoformat(detail["firstSeen"]) == ago(days=3)
@@ -198,12 +198,12 @@ async def test_problem_detail_known_key_no_lines_200_zeros(client, seed) -> None
         assert detail[list_field] == [], list_field
 
 
-async def test_problem_detail_unknown_key_404(client) -> None:
-    response = await client.get("/api/v1/error-logs/problems/0123456789abcdef", params=DAY)
+async def test_problem_detail_unknown_key_404(error_logs_client) -> None:
+    response = await error_logs_client.get("/api/v1/error-logs/problems/0123456789abcdef", params=DAY)
     assert response.status_code == 404
 
 
-async def test_problem_detail_tops_capped_at_10(client, seed) -> None:
+async def test_problem_detail_tops_capped_at_10(error_logs_client, seed_error_lines) -> None:
     lines = [
         make_error_line(
             timestamp=ago(minutes=60 - index),
@@ -216,9 +216,9 @@ async def test_problem_detail_tops_capped_at_10(client, seed) -> None:
         for index in range(12)
     ]
     repeated = make_error_line(timestamp=ago(minutes=1), url="/path/11", client_ip="192.0.2.12")
-    await seed(*lines, repeated)
+    await seed_error_lines(*lines, repeated)
 
-    detail = await get_json(client, f"/problems/{repeated.problem_key}", DAY)
+    detail = await get_json(error_logs_client, f"/problems/{repeated.problem_key}", DAY)
     assert (detail["lines"], detail["clients"]) == (13, 12)
     for list_field in ("topPaths", "topClients", "hosts", "upstreams", "servers"):
         assert len(detail[list_field]) == 10, list_field
@@ -238,37 +238,37 @@ async def test_problem_detail_tops_capped_at_10(client, seed) -> None:
     assert detail["accessMatches"] == []
 
 
-async def test_problem_detail_latest_raw_line(client, seed) -> None:
+async def test_problem_detail_latest_raw_line(error_logs_client, seed_error_lines) -> None:
     earlier = make_error_line(timestamp=ago(minutes=30))
     earlier.raw_line = "earlier line"
     latest = make_error_line(timestamp=ago(minutes=20))
     latest.raw_line = "latest line in scope"
     after_range = make_error_line(timestamp=ago(minutes=5))
     after_range.raw_line = "after the range"
-    await seed(earlier, latest, after_range)
+    await seed_error_lines(earlier, latest, after_range)
 
     params = {"fromTimestamp": ago(hours=1).isoformat(), "toTimestamp": ago(minutes=10).isoformat()}
-    detail = await get_json(client, f"/problems/{latest.problem_key}", params)
+    detail = await get_json(error_logs_client, f"/problems/{latest.problem_key}", params)
     assert detail["latestRawLine"] == "latest line in scope"
     assert detail["lines"] == 2
-    unbounded = await get_json(client, f"/problems/{latest.problem_key}", DAY)
+    unbounded = await get_json(error_logs_client, f"/problems/{latest.problem_key}", DAY)
     assert unbounded["latestRawLine"] == "after the range"
 
 
-async def test_problem_detail_no_lines_skips_the_detail_queries(client, seed, monkeypatch) -> None:
+async def test_problem_detail_no_lines_skips_the_detail_queries(error_logs_client, seed_error_lines, monkeypatch) -> None:
     error_line = make_error_line(timestamp=ago(days=3))
-    await seed(error_line)
+    await seed_error_lines(error_line)
 
     async def must_not_run(*args, **kwargs):
         raise AssertionError("queried the lines of a problem with none in scope")
 
     for name in ("problem_series", "problem_tops", "problem_top_clients", "problem_latest_raw_line"):
         monkeypatch.setattr(ErrorLogService, name, must_not_run)
-    detail = await get_json(client, f"/problems/{error_line.problem_key}", DAY)
+    detail = await get_json(error_logs_client, f"/problems/{error_line.problem_key}", DAY)
     assert (detail["lines"], detail["topClients"], detail["latestRawLine"]) == (0, [], None)
 
 
-async def test_problem_detail_client_geo_from_latest_line_in_scope(client, seed) -> None:
+async def test_problem_detail_client_geo_from_latest_line_in_scope(error_logs_client, seed_error_lines) -> None:
     def from_client(minutes: int, client_ip: str, country_code: str, country_name: str, city: str):
         return make_error_line(
             timestamp=ago(minutes=minutes),
@@ -278,29 +278,29 @@ async def test_problem_detail_client_geo_from_latest_line_in_scope(client, seed)
             city=city,
         )
 
-    await seed(from_client(30, "192.0.2.10", "SE", "Sweden", "Stockholm"))
-    await seed(from_client(20, "192.0.2.10", "NO", "Norway", "Oslo"))
-    await seed(from_client(2, "192.0.2.10", "IS", "Iceland", "Reykjavik"))
-    await seed(from_client(10, "198.51.100.4", "DK", "Denmark", "Copenhagen"))
+    await seed_error_lines(from_client(30, "192.0.2.10", "SE", "Sweden", "Stockholm"))
+    await seed_error_lines(from_client(20, "192.0.2.10", "NO", "Norway", "Oslo"))
+    await seed_error_lines(from_client(2, "192.0.2.10", "IS", "Iceland", "Reykjavik"))
+    await seed_error_lines(from_client(10, "198.51.100.4", "DK", "Denmark", "Copenhagen"))
     tied = from_client(10, "198.51.100.4", "FI", "Finland", "Helsinki")
-    await seed(tied)
+    await seed_error_lines(tied)
 
     params = {"fromTimestamp": ago(hours=1).isoformat(), "toTimestamp": ago(minutes=5).isoformat()}
-    detail = await get_json(client, f"/problems/{tied.problem_key}", params)
+    detail = await get_json(error_logs_client, f"/problems/{tied.problem_key}", params)
     assert detail["topClients"] == [
         {"ip": "192.0.2.10", "lines": 2, "countryCode": "NO", "countryName": "Norway", "city": "Oslo"},
         {"ip": "198.51.100.4", "lines": 2, "countryCode": "FI", "countryName": "Finland", "city": "Helsinki"},
     ]
 
 
-async def test_problem_detail_axis_matches_list_before_retention(client, seed) -> None:
-    await seed(make_error_line(timestamp=ago(days=190), message="a failure older than retention"))
+async def test_problem_detail_axis_matches_list_before_retention(error_logs_client, seed_error_lines) -> None:
+    await seed_error_lines(make_error_line(timestamp=ago(days=190), message="a failure older than retention"))
     recent = make_error_line(timestamp=ago(hours=1))
-    await seed(recent)
+    await seed_error_lines(recent)
 
     params = {"fromTimestamp": ago(days=200).isoformat(), "toTimestamp": NOW.isoformat()}
-    listed = await get_json(client, "/problems", params)
-    detail = await get_json(client, f"/problems/{recent.problem_key}", params)
+    listed = await get_json(error_logs_client, "/problems", params)
+    detail = await get_json(error_logs_client, f"/problems/{recent.problem_key}", params)
     assert datetime.fromisoformat(listed["buckets"][0]) <= ago(days=190)
     assert detail["buckets"] == listed["buckets"]
     assert detail["counts"] == next(item for item in listed["items"] if item["key"] == recent.problem_key)["counts"]
@@ -312,9 +312,9 @@ async def commit_on_another_connection(service: ErrorLogService, error_line: Err
     await ErrorLogIngestionService([], session_maker, "does-not-exist.mmdb").flush_lines([error_line])
 
 
-async def test_problems_read_one_snapshot(client, seed, monkeypatch) -> None:
+async def test_problems_read_one_snapshot(error_logs_client, seed_error_lines, monkeypatch) -> None:
     error_line = make_error_line(timestamp=ago(minutes=30))
-    await seed(error_line)
+    await seed_error_lines(error_line)
     page_query = ErrorLogService.problem_page
     count_query = ErrorLogService.problem_scope_counts
 
@@ -329,12 +329,12 @@ async def test_problems_read_one_snapshot(client, seed, monkeypatch) -> None:
         return counts
 
     monkeypatch.setattr(ErrorLogService, "problem_page", page_then_commit_a_line)
-    item = (await problems(client))["items"][0]
+    item = (await problems(error_logs_client))["items"][0]
     assert (item["lines"], sum(item["counts"])) == (1, 1)
     assert item["topHosts"] == [{"value": "example.com", "lines": 1}]
 
     monkeypatch.setattr(ErrorLogService, "problem_scope_counts", count_then_commit_a_line)
-    detail = await get_json(client, f"/problems/{error_line.problem_key}", DAY)
+    detail = await get_json(error_logs_client, f"/problems/{error_line.problem_key}", DAY)
     assert (detail["lines"], sum(detail["counts"])) == (2, 2)
     assert detail["hosts"] == [{"value": "example.com", "lines": 2}]
     assert detail["topPaths"] == [{"value": "/api/health", "lines": 2}]

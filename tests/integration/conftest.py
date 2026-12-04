@@ -289,7 +289,9 @@ def _reset_structlog_after_app():
 
 
 @pytest.fixture()
-async def client(migrated_database_url: str, clean_tables, clean_muted_ips, _reset_structlog_after_app):
+async def error_logs_client(
+    migrated_database_url: str, clean_tables, clean_muted_ips, _reset_structlog_after_app
+):
     """The app on the scratch database, for the error logs API tests."""
     from litestar.testing import AsyncTestClient
 
@@ -301,7 +303,7 @@ async def client(migrated_database_url: str, clean_tables, clean_muted_ips, _res
 
 
 @pytest.fixture()
-def seed(pg_session_maker):
+def seed_error_lines(pg_session_maker):
     """Writes error lines and their problems the way ingestion does."""
     from geometrikks.services.ingestion.error_service import ErrorLogIngestionService
     from geometrikks.services.logparser.error_lines import ErrorLine
