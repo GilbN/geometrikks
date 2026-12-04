@@ -54,6 +54,7 @@ export function VirtualTable({
   narrow = false,
   density = "comfortable",
   fill = false,
+  onScrollElement,
   children,
   ...props
 }: ComponentProps<"table"> & {
@@ -64,6 +65,8 @@ export function VirtualTable({
   density?: RowDensity
   /** Scroll in whatever height the card gives, instead of a fixed share of the screen. */
   fill?: boolean
+  /** The box the table scrolls in, whose width leaves out a classic scrollbar. */
+  onScrollElement?: (element: HTMLDivElement | null) => void
 }) {
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null)
   // A narrow table reserves its rows' height in the commit that mounts it, and
@@ -73,6 +76,7 @@ export function VirtualTable({
   const attachScrollElement = useCallback(
     (element: HTMLDivElement | null) => {
       setScrollElement(element)
+      onScrollElement?.(element)
       const main = narrow ? element?.closest("main") : null
       if (!main) return
       const previousAnchor = main.style.overflowAnchor
@@ -80,9 +84,10 @@ export function VirtualTable({
       return () => {
         main.style.overflowAnchor = previousAnchor
         setScrollElement(null)
+        onScrollElement?.(null)
       }
     },
-    [narrow],
+    [narrow, onScrollElement],
   )
   const context = useMemo(
     () => ({ scrollElement, resetKey, narrow, density }),

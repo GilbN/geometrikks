@@ -346,20 +346,14 @@ export function ProblemsTable({
     "geometrikks-columns-error-logs-problems",
     PROBLEM_COLUMNS,
   )
-  // Beside a docked record, a table without the room for the user's columns drops the secondary ones.
+  // Beside a docked record, a table without the room for the user's columns drops the secondary
+  // ones. The room is the scroll box's, which a classic vertical scrollbar narrows.
   const fullWidthPx = useMemo(
     () => problemTableMinRem(problemColumns({ visible, docked: false, cramped: false })) * remPx(),
     [visible],
   )
   const [layoutRef, narrow] = useNarrowLayout<HTMLDivElement>(NARROW_TABLE_WIDTH)
   const [roomRef, cramped] = useNarrowLayout<HTMLDivElement>(fullWidthPx)
-  const attachLayout = useCallback(
-    (element: HTMLDivElement | null) => {
-      layoutRef(element)
-      roomRef(element)
-    },
-    [layoutRef, roomRef],
-  )
   const dock = useIpInspectorDock()
   const inspecting = useSearch({
     strict: false,
@@ -440,7 +434,7 @@ export function ProblemsTable({
   return (
     <>
       <div
-        ref={attachLayout}
+        ref={layoutRef}
         data-table-fill={fill || undefined}
         className={cn(fill && "flex min-h-0 flex-col")}
       >
@@ -501,6 +495,7 @@ export function ProblemsTable({
             density={density}
             columns={columns}
             rowCount={rows.length}
+            onScrollElement={roomRef}
             style={{ minWidth: narrow ? undefined : `${problemTableMinRem(columns)}rem` }}
             resetKey={JSON.stringify([
               page,
