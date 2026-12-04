@@ -1,7 +1,7 @@
 /** URL codec for the Error Logs page, plus the route's search schema.
  *  Pure module: vitest runs without a DOM, so no router imports here. */
 import { z } from "zod"
-import { ACCESS_LOGS_PAGE_SIZES } from "@/components/access-logs/access-logs-table"
+import { ACCESS_LOGS_PAGE_SIZES } from "@/lib/access-logs-search"
 import { NO_RECORD, recordSearchShape } from "@/lib/record-search"
 import { arrayParam } from "@/lib/url-filters"
 

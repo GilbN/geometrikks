@@ -61,6 +61,7 @@ import {
   type SortOrder,
 } from "@/lib/api"
 import { cn } from "@/lib/utils"
+import { ACCESS_LOGS_PAGE_SIZES } from "@/lib/access-logs-search"
 import { useColumnVisibility } from "@/lib/column-visibility"
 import { useAccessLogFilters } from "@/lib/access-log-filters-context"
 import { statusBadgeClass } from "@/lib/status-badge"
@@ -69,7 +70,6 @@ import { formatRowTime } from "@/lib/row-time"
 import { TableTime } from "@/components/data/table-time"
 import { useTableView, useTimeFormat, type ColumnLayout, type TimeFormat } from "@/lib/table-view"
 
-export const ACCESS_LOGS_PAGE_SIZES = [10, 20, 50, 100, 200, 500, 1000] as const
 export const ACCESS_LOGS_TABLE_ID = "access-logs"
 
 function renderCell(

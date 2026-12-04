@@ -1,10 +1,11 @@
 /** URL codec for the access-logs page filters, plus the route's search schema.
  *  Pure module: vitest runs without a DOM, so no router imports here. */
 import { z } from "zod"
-import { ACCESS_LOGS_PAGE_SIZES } from "@/components/access-logs/access-logs-table"
 import type { AccessLogFilterState } from "@/lib/access-log-filters-context"
 import { NO_RECORD, recordSearchShape } from "@/lib/record-search"
 import { arrayParam } from "@/lib/url-filters"
+
+export const ACCESS_LOGS_PAGE_SIZES = [10, 20, 50, 100, 200, 500, 1000] as const
 
 // Absent keys mean "default"; navigate() writes undefined for defaults so
 // clean states produce clean URLs.
