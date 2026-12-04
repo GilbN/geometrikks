@@ -1,12 +1,10 @@
-import { describe, expect, it, vi } from "vite-plus/test"
+import { describe, expect, it } from "vite-plus/test"
 import { ERROR_TIMELINE_CONFIG } from "@/components/error-logs/timeline-config"
 import type { AccessLogTimeline, ErrorLogTimeline } from "@/lib/api"
 import { formatTs } from "@/lib/datetime"
 import {
   ACCESS_TIMELINE_CONFIG,
-  fitLabel,
-  MARKER_CHAR_PX,
-  MARKER_LABEL_MAX,
+  MARKER_LABEL_MIN_PX,
   markerBucket,
   placeMarkers,
   summaryText,
@@ -308,7 +306,7 @@ describe("placeMarkers", () => {
       { x: "2026-11-30T10:00:00+00:00", label: null, markers: [other] },
       {
         x: "2026-11-30T12:00:00+00:00",
-        label: { text: "New: b", side: "insideTopRight" },
+        label: { text: "New: b", side: "insideTopRight", at: 0.625 },
         markers: [biggest],
       },
       { x: "2026-11-30T13:00:00+00:00", label: null, markers: [another] },
@@ -320,6 +318,7 @@ describe("placeMarkers", () => {
     expect(placeMarkers([marker], rows, start, end, wide)[0].label).toEqual({
       text: "New: a",
       side: "insideTopLeft",
+      at: 0.375,
     })
   })
 
@@ -328,6 +327,7 @@ describe("placeMarkers", () => {
     expect(placeMarkers([marker], rows, start, end, wide)[0].label).toEqual({
       text: "New: a",
       side: "insideTopRight",
+      at: 0.625,
     })
   })
 
@@ -337,15 +337,14 @@ describe("placeMarkers", () => {
     expect(placeMarkers([first, second], rows, start, end, wide, "new problems")).toEqual([
       {
         x: "2026-11-30T13:00:00+00:00",
-        label: { text: "2 new problems", side: "insideTopRight" },
+        label: { text: "2 new problems", side: "insideTopRight", at: 0.875 },
         markers: [first, second],
       },
     ])
   })
 
-  it("shortens the text to the room beside the line", () => {
-    // Line at 12.5px of 100px, so 82.5px to its right past the 5px offset.
-    const label = "New: upstream timed out"
+  it("keeps the whole text, for the browser to cut to the room beside the line", () => {
+    const label = "New: upstream timed out (110: Connection timed out) while reading"
     const [placed] = placeMarkers(
       [{ timestamp: "2026-11-30T10:30:00Z", label }],
       rows,
@@ -353,14 +352,11 @@ describe("placeMarkers", () => {
       end,
       100,
     )
-    const room = 100 - 12.5 - 5
-    expect(placed.label?.side).toBe("insideTopLeft")
-    expect(placed.label?.text.endsWith("\u2026")).toBe(true)
-    expect(placed.label!.text.length * MARKER_CHAR_PX).toBeLessThanOrEqual(room)
-    expect(label.startsWith(placed.label!.text.slice(0, -1))).toBe(true)
+    expect(placed.label).toEqual({ text: label, side: "insideTopLeft", at: 0.125 })
   })
 
   it("gives no text when not even a few characters fit", () => {
+    // Line at 15px of 40px: 20px to its right past the 5px offset.
     const [placed] = placeMarkers(
       [{ timestamp: "2026-11-30T11:30:00Z", label: "New: upstream timed out" }],
       rows,
@@ -368,32 +364,12 @@ describe("placeMarkers", () => {
       end,
       40,
     )
+    expect(20).toBeLessThan(MARKER_LABEL_MIN_PX)
     expect(placed).toEqual({
       x: "2026-11-30T11:00:00+00:00",
       label: null,
       markers: [{ timestamp: "2026-11-30T11:30:00Z", label: "New: upstream timed out" }],
     })
-  })
-
-  it("caps a long label with an ellipsis however wide the strip", () => {
-    const label = "New: upstream timed out (110: Connection timed out)"
-    const [placed] = placeMarkers(
-      [{ timestamp: "2026-11-30T10:30:00Z", label }],
-      rows,
-      start,
-      end,
-      4000,
-    )
-    expect(placed.label?.text).toHaveLength(MARKER_LABEL_MAX)
-    expect(placed.label?.text).toBe(`${label.slice(0, MARKER_LABEL_MAX - 1)}\u2026`)
-  })
-
-  it("keeps a label at the cap whole", () => {
-    const label = "x".repeat(MARKER_LABEL_MAX)
-    expect(
-      placeMarkers([{ timestamp: "2026-11-30T10:30:00Z", label }], rows, start, end, 4000)[0].label
-        ?.text,
-    ).toBe(label)
   })
 
   it("drops a marker outside the range", () => {
@@ -418,45 +394,5 @@ describe("placeMarkers", () => {
     expect(
       placeMarkers([{ timestamp: "2026-11-30T11:00:00Z", label: "New: a" }], [], start, end, wide),
     ).toEqual([])
-  })
-})
-
-describe("fitLabel", () => {
-  const room = (characters: number) => characters * MARKER_CHAR_PX
-
-  it("keeps text that fits", () => {
-    expect(fitLabel("New: a", room(6))).toBe("New: a")
-  })
-
-  it("cuts to the room with an ellipsis", () => {
-    expect(fitLabel("abcdefghij", room(5))).toBe("abcd\u2026")
-  })
-
-  it("gives nothing when fewer than four characters fit", () => {
-    expect(fitLabel("abcdefghij", room(4) - 1)).toBe("")
-    expect(fitLabel("abcdefghij", room(4))).toBe("abc\u2026")
-  })
-
-  it("never splits an emoji at the cut", () => {
-    expect(fitLabel("abcdef\u{1F44D}\u{1F3FD}ghij", room(8))).toBe("abcdef\u{1F44D}\u{1F3FD}\u2026")
-  })
-
-  it("never splits a combining sequence at the cut", () => {
-    expect(fitLabel("abcdefe\u0301ghij", room(8))).toBe("abcdefe\u0301\u2026")
-  })
-  it("loads and cuts by code point where Intl.Segmenter is missing", async () => {
-    const segmenter = Intl.Segmenter
-    Reflect.deleteProperty(Intl, "Segmenter")
-    try {
-      vi.resetModules()
-      const fresh = await import("./log-timeline")
-      expect(fresh.fitLabel("abcdef\u{1F6A7}ghij", room(8))).toBe("abcdef\u{1F6A7}\u2026")
-    } finally {
-      Object.defineProperty(Intl, "Segmenter", {
-        value: segmenter,
-        configurable: true,
-        writable: true,
-      })
-    }
   })
 })

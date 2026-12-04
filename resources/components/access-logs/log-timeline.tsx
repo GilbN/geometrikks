@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Bar, ReferenceLine } from "recharts"
 import type { UseQueryResult } from "@tanstack/react-query"
-import { ChevronDown, ChevronUp, RotateCw, Search, ZoomOut } from "lucide-react"
+import { ChevronDown, ChevronUp, RotateCw, Search, Sparkles, ZoomOut } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { ChartConfig } from "@/components/ui/chart"
@@ -74,28 +74,16 @@ export interface TimelineMarker {
 
 export interface PlacedMarker {
   x: string
-  /** `insideTopLeft` grows right from the line, `insideTopRight` grows left. */
-  label: { text: string; side: "insideTopLeft" | "insideTopRight" } | null
+  /** `at` is the line's place across the plot, from 0 to 1. `insideTopLeft` grows right from the
+   *  line, `insideTopRight` grows left. The text is whole; CSS cuts it to the room. */
+  label: { text: string; side: "insideTopLeft" | "insideTopRight"; at: number } | null
   markers: TimelineMarker[]
 }
 
-/** The longest marker label, ellipsis included. */
-export const MARKER_LABEL_MAX = 24
-/** Per character of the 10px label font, a little over the 6.75px an all-caps signature measures. */
-export const MARKER_CHAR_PX = 7
-/** Recharts' gap between a ReferenceLine and its inside label. */
+/** The gap between a marker's line and its label. */
 const MARKER_LABEL_OFFSET_PX = 5
-/** Three characters and the ellipsis; less than that shows no text. */
-const MARKER_LABEL_MIN = 4
-
-let graphemeSegmenter: Intl.Segmenter | undefined
-
-/** Firefox before 125 has no Intl.Segmenter; cutting by code point there can split a skin-tone or ZWJ emoji. */
-function graphemesOf(text: string): string[] {
-  if (typeof Intl.Segmenter !== "function") return Array.from(text)
-  graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" })
-  return Array.from(graphemeSegmenter.segment(text), (part) => part.segment)
-}
+/** Room for the label's icon and a few characters; less shows no label. */
+export const MARKER_LABEL_MIN_PX = 48
 
 type Counts<K extends string> = { total: number } & Record<K, number>
 type CountRow<K extends string> = { timestamp: string } & Counts<K>
@@ -178,26 +166,10 @@ export function markerBucket(
 }
 
 /**
- * Text cut to what fits in `roomPx` at MARKER_CHAR_PX a character and MARKER_LABEL_MAX at most,
- * ending in an ellipsis when cut, or "" when not even MARKER_LABEL_MIN characters fit. It cuts
- * between graphemes where the browser has Intl.Segmenter (see graphemesOf).
- */
-export function fitLabel(text: string, roomPx: number): string {
-  const fits = Math.min(MARKER_LABEL_MAX, Math.floor(roomPx / MARKER_CHAR_PX))
-  const graphemes = graphemesOf(text)
-  if (graphemes.length <= fits) return text
-  if (fits < MARKER_LABEL_MIN) return ""
-  return `${graphemes
-    .slice(0, fits - 1)
-    .join("")
-    .trimEnd()}\u2026`
-}
-
-/**
  * One entry per bucket that holds markers, in bucket order, for a plot `plotWidthPx` wide. Only the
  * bucket of the first marker in the range gets text, since labels side by side collide on a phone.
- * The text sits on the side of its line with more room and is fitted to it. One marker shows its
- * label; several are counted.
+ * The text sits on the side of its line with more room. One marker shows its label; several are
+ * counted.
  */
 export function placeMarkers(
   markers: readonly TimelineMarker[],
@@ -222,15 +194,13 @@ export function placeMarkers(
     const held = byBucket.get(x)
     if (!held) return []
     if (x !== labelled) return [{ x, label: null, markers: held }]
-    const lineX = ((index + 0.5) * plotWidthPx) / timestamps.length
-    const left = lineX - MARKER_LABEL_OFFSET_PX
-    const right = plotWidthPx - lineX - MARKER_LABEL_OFFSET_PX
-    const text = fitLabel(
-      held.length > 1 ? `${formatNumber(held.length)} ${noun}` : held[0].label,
-      Math.max(left, right),
-    )
+    const at = (index + 0.5) / timestamps.length
+    const left = at * plotWidthPx - MARKER_LABEL_OFFSET_PX
+    const right = plotWidthPx - at * plotWidthPx - MARKER_LABEL_OFFSET_PX
+    if (Math.max(left, right) < MARKER_LABEL_MIN_PX) return [{ x, label: null, markers: held }]
+    const text = held.length > 1 ? `${formatNumber(held.length)} ${noun}` : held[0].label
     const side = right >= left ? "insideTopLeft" : "insideTopRight"
-    return [{ x, label: text ? { text, side } : null, markers: held }]
+    return [{ x, label: { text, side, at }, markers: held }]
   })
 }
 
@@ -616,25 +586,11 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
                 radius={index === keys.length - 1 ? [2, 2, 0, 0] : undefined}
               />
             ))}
-            {placed.map(({ x, label }) => (
-              <ReferenceLine
-                key={x}
-                x={x}
-                stroke="var(--primary)"
-                strokeDasharray="2 2"
-                label={
-                  label
-                    ? {
-                        value: label.text,
-                        position: label.side,
-                        fill: "var(--foreground)",
-                        fontSize: 10,
-                      }
-                    : undefined
-                }
-              />
+            {placed.map(({ x }) => (
+              <ReferenceLine key={x} x={x} stroke="var(--primary)" strokeDasharray="2 2" />
             ))}
           </TimeChart>
+          {placed.map(({ x, label }) => label && <MarkerLabel key={x} label={label} />)}
           {phone && (
             <SpanPicker
               cursor={cursor}
@@ -662,6 +618,27 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
         />
       )}
     </div>
+  )
+}
+
+/** A marker's label over the strip, beside its line. The summary names it for screen readers. */
+function MarkerLabel({ label }: { label: NonNullable<PlacedMarker["label"]> }) {
+  const line = label.at * 100
+  const offset = `${MARKER_LABEL_OFFSET_PX}px`
+  const place =
+    label.side === "insideTopLeft"
+      ? { left: `calc(${line}% + ${offset})`, maxWidth: `calc(${100 - line}% - ${offset})` }
+      : { right: `calc(${100 - line}% + ${offset})`, maxWidth: `calc(${line}% - ${offset})` }
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="timeline-marker-label"
+      style={place}
+      className="pointer-events-none absolute top-0.5 flex items-center gap-1 rounded-full border border-primary/40 bg-card/90 px-1.5 text-[10px] leading-4 text-foreground"
+    >
+      <Sparkles className="size-2.5 shrink-0 text-primary" />
+      <span className="min-w-0 truncate">{label.text}</span>
+    </span>
   )
 }
 
