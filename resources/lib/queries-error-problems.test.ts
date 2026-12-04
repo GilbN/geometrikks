@@ -12,16 +12,17 @@ vi.mock("@tanstack/react-query", () => ({
   useQueryClient: vi.fn(),
   keepPreviousData: (previous: unknown) => previous,
 }))
+const timeRange = vi.hoisted(() => ({
+  range: "24h",
+  customRange: null,
+  refetchInterval: 30_000,
+  lastRefresh: 1,
+}))
 vi.mock("./time-range-context", () => ({
-  useTimeRange: () => ({
-    range: "24h",
-    customRange: null,
-    refetchInterval: 30_000,
-    lastRefresh: 1,
-  }),
+  useTimeRange: () => timeRange,
 }))
 import { DEFAULT_MUTED_SCOPE } from "./muted-ips"
-import { errorLogFilterFields, useErrorProblems } from "./queries"
+import { errorLogFilterFields, useErrorLogFacets, useErrorProblems } from "./queries"
 import { EMPTY_ERROR_LOG_FILTERS } from "./error-logs-search"
 
 it("keeps a picker's problems apart from a table page that asks for the same rows", () => {
@@ -37,4 +38,14 @@ it("keeps a picker's problems apart from a table page that asks for the same row
   useErrorProblems({ ...request, holdWhenFailed: true })
   const picker = mocks.options.at(-1)!.queryKey
   expect(picker).not.toEqual(table)
+})
+
+it("asks for fresh filter values after Refresh", () => {
+  useErrorLogFacets()
+  const before = mocks.options.at(-1)!.queryKey
+  timeRange.lastRefresh = 2
+  useErrorLogFacets()
+  const after = mocks.options.at(-1)!.queryKey
+  timeRange.lastRefresh = 1
+  expect(after).not.toEqual(before)
 })

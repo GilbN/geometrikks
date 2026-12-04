@@ -5,6 +5,7 @@ import {
   nativeListDisabled,
   optionsState,
   pickerStatusText,
+  refetchOptionsOnOpen,
   type PickerStatus,
 } from "./options-state"
 
@@ -124,5 +125,23 @@ describe("holdWhenFailed", () => {
     expect(options.refetchInterval(query("pending"))).toBe(30_000)
     expect(options.refetchOnWindowFocus(query("success"))).toBe(true)
     expect(holdWhenFailed(false).refetchInterval(query("success"))).toBe(false)
+  })
+})
+
+describe("refetchOptionsOnOpen", () => {
+  it("leaves options the picker never asked for to the first load", () => {
+    expect(refetchOptionsOnOpen({ wanted: false, state: "loading", isStale: true })).toBe(false)
+  })
+
+  it("refetches stale or failed options when a picker opens", () => {
+    expect(refetchOptionsOnOpen({ wanted: true, state: "ready", isStale: true })).toBe(true)
+    expect(refetchOptionsOnOpen({ wanted: true, state: "failed", isStale: false })).toBe(true)
+    expect(refetchOptionsOnOpen({ wanted: false, state: "failed", isStale: true })).toBe(true)
+  })
+
+  it("keeps fresh options and a fetch already on its way", () => {
+    expect(refetchOptionsOnOpen({ wanted: true, state: "ready", isStale: false })).toBe(false)
+    expect(refetchOptionsOnOpen({ wanted: true, state: "loading", isStale: true })).toBe(false)
+    expect(refetchOptionsOnOpen({ wanted: true, state: "retrying", isStale: true })).toBe(false)
   })
 })

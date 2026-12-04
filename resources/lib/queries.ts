@@ -208,7 +208,8 @@ export const queryKeys = {
     line: (id: number, at: string, params: Record<string, unknown>) =>
       ["error-logs", "line", id, at, params] as const,
     timeline: (params: Record<string, unknown>) => ["error-logs", "timeline", params] as const,
-    facets: (params: Record<string, unknown>) => ["error-logs", "facets", params] as const,
+    facets: (params: Record<string, unknown>, refreshKey?: number) =>
+      ["error-logs", "facets", params, refreshKey] as const,
   },
   records: {
     accessLog: (id: number, at: string) => ["records", "access-log", id, at] as const,
@@ -2853,9 +2854,9 @@ export function useErrorLogTimeline(
 
 /** Levels, hosts, servers and upstreams with lines in the global range, for the filter bar. */
 export function useErrorLogFacets({ enabled = true }: { enabled?: boolean } = {}) {
-  const { range, customRange } = useTimeRange()
+  const { range, customRange, lastRefresh } = useTimeRange()
   return useQuery({
-    queryKey: queryKeys.errorLogs.facets({ range, customRange }),
+    queryKey: queryKeys.errorLogs.facets({ range, customRange }, lastRefresh),
     queryFn: () => {
       const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
       return fetchErrorLogFacets({ fromTimestamp: startDate, toTimestamp: endDate })

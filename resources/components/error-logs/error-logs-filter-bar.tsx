@@ -29,7 +29,7 @@ import {
 } from "@/lib/error-log-filters-context"
 import { ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"
 import { mutedDrawerCounts } from "@/lib/muted-ips"
-import { optionsState, type PickerStatus } from "@/lib/options-state"
+import { optionsState, refetchOptionsOnOpen, type PickerStatus } from "@/lib/options-state"
 import { errorLogFilterFields, useErrorLogFacets, useErrorProblems } from "@/lib/queries"
 
 type ListKey = "ips" | "ipsExclude"
@@ -41,15 +41,16 @@ const OPTIONS_FAILED = "Could not load the options."
 /** The problems a Problem filter can pick, busiest first, with their signatures as labels. */
 function useProblemOptions(enabled: boolean) {
   const { filters, muted } = useErrorLogFilters()
-  const { data, isError, isFetching, isPaused, errorUpdatedAt, refetch } = useErrorProblems({
-    filters: errorLogFilterFields({ ...filters, problems: [] }),
-    currentPage: 1,
-    pageSize: 100,
-    orderBy: "lines",
-    muted,
-    enabled,
-    holdWhenFailed: true,
-  })
+  const { data, isError, isFetching, isPaused, isStale, errorUpdatedAt, refetch } =
+    useErrorProblems({
+      filters: errorLogFilterFields({ ...filters, problems: [] }),
+      currentPage: 1,
+      pageSize: 100,
+      orderBy: "lines",
+      muted,
+      enabled,
+      holdWhenFailed: true,
+    })
   return useMemo(() => {
     const signatures = new Map(data?.items.map((problem) => [problem.key, problem.signature]))
     const status: PickerStatus = {
@@ -60,9 +61,10 @@ function useProblemOptions(enabled: boolean) {
       keys: data?.items.map((problem) => problem.key) ?? [],
       label: (key: string) => signatures.get(key) ?? key,
       status,
+      isStale,
       retry: () => void refetch(),
     }
-  }, [data, isError, isFetching, isPaused, errorUpdatedAt, refetch])
+  }, [data, isError, isFetching, isPaused, isStale, errorUpdatedAt, refetch])
 }
 
 /** `leading` goes first in the desktop bar, such as the page's tabs, and `trailing` at its right end. */
@@ -125,8 +127,18 @@ export function ErrorLogsFilterBar({
   }
   const loadOptions = () => {
     setOptionsWanted(true)
-    if (facetsStatus.state === "failed") void facetsQuery.refetch()
-    if (problems.status.state === "failed") problems.retry()
+    const facetsOpen = {
+      wanted: optionsWanted,
+      state: facetsStatus.state,
+      isStale: facetsQuery.isStale,
+    }
+    if (refetchOptionsOnOpen(facetsOpen)) void facetsQuery.refetch()
+    const problemsOpen = {
+      wanted: optionsWanted,
+      state: problems.status.state,
+      isStale: problems.isStale,
+    }
+    if (refetchOptionsOnOpen(problemsOpen)) problems.retry()
   }
 
   if (phone) {
