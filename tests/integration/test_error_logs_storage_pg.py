@@ -9,6 +9,8 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import text
 
+from tests.integration.conftest import clear_data_tables
+
 pytestmark = pytest.mark.anyio
 
 ERROR_TABLES = frozenset({"error_logs", "error_problems"})
@@ -84,8 +86,7 @@ async def test_insert_error_log_with_null_client(pg_session_maker, clean_tables)
     assert stored.problem_key == "0" * 32
 
 
-@pytest.fixture()
-async def seeded_error_rows(pg_engine):
+async def test_clean_tables_empties_error_tables(pg_engine):
     async with pg_engine.begin() as conn:
         await conn.execute(text("""
             INSERT INTO error_logs (timestamp, level, message, problem_key, rules_version,
@@ -96,10 +97,7 @@ async def seeded_error_rows(pg_engine):
             INSERT INTO error_problems (key, log_format, level, signature, rules_version, first_seen)
             VALUES (repeat('a', 32), 'nginx', 'error', 'boom', 1, now())
         """))
-
-
-# Fixtures run in argument order, so clean_tables runs after the seed.
-async def test_clean_tables_empties_error_tables(seeded_error_rows, clean_tables, pg_engine):
+    await clear_data_tables(pg_engine)
     async with pg_engine.connect() as conn:
         error_log_count = (await conn.execute(text("SELECT count(*) FROM error_logs"))).scalar()
         problem_count = (await conn.execute(text("SELECT count(*) FROM error_problems"))).scalar()

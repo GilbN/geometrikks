@@ -23,7 +23,6 @@ class ErrorLog(base.BigIntBase):
     timestamp: Mapped[datetime] = mapped_column(DateTimeUTC(timezone=True), nullable=False)
     level: Mapped[str] = mapped_column(String(16), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
-    # No foreign key: error_problems rows are upserted before the lines in the same flush.
     problem_key: Mapped[str] = mapped_column(String(32), nullable=False)
     rules_version: Mapped[int] = mapped_column(SmallInteger, nullable=False)
 

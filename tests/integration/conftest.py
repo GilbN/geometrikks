@@ -181,9 +181,8 @@ def pg_session_maker(pg_engine: AsyncEngine):
     return async_sessionmaker(pg_engine, expire_on_commit=False)
 
 
-@pytest.fixture()
-async def clean_tables(pg_engine: AsyncEngine):
-    """Clear data tables before each test that requests this fixture.
+async def clear_data_tables(engine: AsyncEngine) -> None:
+    """Clear the data tables.
 
     DELETE clears the raw hypertables (access_logs, geo_events, error_logs)
     and TRUNCATE clears the continuous aggregates. A materialized bucket outlives
@@ -192,7 +191,7 @@ async def clean_tables(pg_engine: AsyncEngine):
     the TRUNCATE the next test's older rows would be invisible. TRUNCATE on a
     continuous aggregate resets the watermark.
     """
-    async with pg_engine.begin() as conn:
+    async with engine.begin() as conn:
         await conn.execute(text("DELETE FROM geo_events"))
         await conn.execute(text("DELETE FROM access_logs"))
         await conn.execute(text("DELETE FROM error_logs"))
@@ -209,6 +208,12 @@ async def clean_tables(pg_engine: AsyncEngine):
                 "RESTART IDENTITY CASCADE"
             )
         )
+
+
+@pytest.fixture()
+async def clean_tables(pg_engine: AsyncEngine):
+    """Clear data tables before each test that requests this fixture."""
+    await clear_data_tables(pg_engine)
     yield
 
 
