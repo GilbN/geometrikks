@@ -36,6 +36,10 @@ import {
   apiV1AbuseipdbBlacklistGetBlacklist,
   apiV1AbuseipdbStatusGetAbuseipdbStatus,
   apiV1ErrorLogsStatusGetErrorLogStatus,
+  apiV1ErrorLogsProblemsListProblems,
+  apiV1ErrorLogsProblemsKeyGetProblem,
+  apiV1ErrorLogsFacetsGetErrorLogFacets,
+  apiV1ErrorLogsTimelineGetErrorLogTimeline,
   apiV1AuthApiKeysListApiKeys,
   apiV1AuthApiKeysCreateApiKey,
   apiV1AuthApiKeysKeyIdRevokeApiKey,
@@ -84,8 +88,15 @@ import type {
   ServerLocationsResponse,
   LokiSourceStats,
   AccessStatusMatch,
+  ErrorLogFacets,
   ErrorLogStatus,
+  ErrorLogTimeline,
   ErrorSourceStatsView,
+  ProblemClient,
+  ProblemDetail,
+  ProblemList,
+  ProblemSummary,
+  ProblemTop,
   InstancesResponse,
   RawLineFields,
   DropListsResponse,
@@ -97,7 +108,13 @@ import type {
 
 export type {
   AccessStatusMatch,
+  ErrorLogFacets,
   ErrorLogStatus,
+  ProblemClient,
+  ProblemDetail,
+  ProblemList,
+  ProblemSummary,
+  ProblemTop,
   ErrorSourceStatsView,
   FilterValueMatches,
   CrowdSecStatusResponse,
@@ -1027,6 +1044,93 @@ export async function fetchAbuseIpdbStatus() {
 
 export async function fetchErrorLogStatus() {
   const { data } = await apiV1ErrorLogsStatusGetErrorLogStatus({ throwOnError: true })
+  return data
+}
+
+/** The Error Logs filters with the window they apply over, shared by the
+ *  problems, a problem, and the timeline, so all count the same lines. */
+export interface ErrorLogFilterParams {
+  fromTimestamp: string
+  toTimestamp: string
+  searchString?: string
+  levelIn?: string[]
+  hostIn?: string[]
+  serverIn?: string[]
+  clientIpIn?: string[]
+  clientIpNotIn?: string[]
+  upstreamIn?: string[]
+  problemKeyIn?: string[]
+  excludeMutedIps?: boolean
+}
+
+function errorLogFilterQuery(params: ErrorLogFilterParams) {
+  const list = (values: string[] | undefined) => (values?.length ? values : undefined)
+  return {
+    fromTimestamp: params.fromTimestamp,
+    toTimestamp: params.toTimestamp,
+    searchString: params.searchString || undefined,
+    levelIn: list(params.levelIn),
+    hostIn: list(params.hostIn),
+    serverIn: list(params.serverIn),
+    clientIpIn: list(params.clientIpIn),
+    clientIpNotIn: list(params.clientIpNotIn),
+    upstreamIn: list(params.upstreamIn),
+    problemKeyIn: list(params.problemKeyIn),
+    excludeMutedIps: params.excludeMutedIps || undefined,
+    tz: BROWSER_TZ,
+  }
+}
+
+export interface ErrorProblemsPage extends ProblemList {
+  /** The window and filters this page was fetched with, added on the client for the timeline. */
+  sent: ErrorLogFilterParams
+}
+
+export async function fetchErrorProblems(
+  params: ErrorLogFilterParams & {
+    currentPage?: number
+    pageSize?: number
+    orderBy?: "lastSeen" | "lines"
+  },
+): Promise<ErrorProblemsPage> {
+  const { currentPage, pageSize, orderBy, ...sent } = params
+  const { data } = await apiV1ErrorLogsProblemsListProblems({
+    query: { ...errorLogFilterQuery(sent), currentPage, pageSize, orderBy },
+    throwOnError: true,
+  })
+  return { ...data, sent }
+}
+
+export async function fetchErrorProblem(
+  key: string,
+  params: ErrorLogFilterParams,
+): Promise<ProblemDetail> {
+  const { data } = await apiV1ErrorLogsProblemsKeyGetProblem({
+    path: { key },
+    query: errorLogFilterQuery(params),
+    throwOnError: true,
+  })
+  return data
+}
+
+export async function fetchErrorLogTimeline(
+  params: ErrorLogFilterParams,
+): Promise<ErrorLogTimeline> {
+  const { data } = await apiV1ErrorLogsTimelineGetErrorLogTimeline({
+    query: errorLogFilterQuery(params),
+    throwOnError: true,
+  })
+  return data
+}
+
+export async function fetchErrorLogFacets(range: {
+  fromTimestamp: string
+  toTimestamp: string
+}): Promise<ErrorLogFacets> {
+  const { data } = await apiV1ErrorLogsFacetsGetErrorLogFacets({
+    query: range,
+    throwOnError: true,
+  })
   return data
 }
 

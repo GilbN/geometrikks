@@ -1,0 +1,56 @@
+/**
+ * Shared filters for the Error Logs tabs. The /error-logs route decodes them
+ * from its search params and writes them back through the router; this
+ * provider only carries them to the filter bar and the tables.
+ */
+import { createContext, useContext } from "react"
+import { EMPTY_ERROR_LOG_FILTERS, type ErrorLogFilterState } from "./error-logs-search"
+import { DEFAULT_MUTED_SCOPE, type MutedScope } from "./muted-ips"
+
+export { EMPTY_ERROR_LOG_FILTERS, type ErrorLogFilterState }
+
+/** How many filter groups are set, the search included. */
+export function countActiveErrorLogFilters(filters: ErrorLogFilterState): number {
+  return [
+    filters.search,
+    filters.levels.length,
+    filters.hosts.length,
+    filters.servers.length,
+    filters.ips.length,
+    filters.ipsExclude.length,
+    filters.upstreams.length,
+    filters.problems.length,
+  ].filter(Boolean).length
+}
+
+interface ErrorLogFiltersValue {
+  filters: ErrorLogFilterState
+  setFilters: (updater: (prev: ErrorLogFilterState) => ErrorLogFilterState) => void
+  muted: MutedScope
+  toggleMuted: () => void
+}
+
+const ErrorLogFiltersContext = createContext<ErrorLogFiltersValue>({
+  filters: EMPTY_ERROR_LOG_FILTERS,
+  setFilters: () => {},
+  muted: DEFAULT_MUTED_SCOPE,
+  toggleMuted: () => {},
+})
+
+export function ErrorLogFiltersProvider({
+  filters,
+  setFilters,
+  muted,
+  toggleMuted,
+  children,
+}: ErrorLogFiltersValue & { children: React.ReactNode }) {
+  return (
+    <ErrorLogFiltersContext.Provider value={{ filters, setFilters, muted, toggleMuted }}>
+      {children}
+    </ErrorLogFiltersContext.Provider>
+  )
+}
+
+export function useErrorLogFilters() {
+  return useContext(ErrorLogFiltersContext)
+}

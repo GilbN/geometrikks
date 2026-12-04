@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test"
 
 import {
   EMPTY_ERROR_LOG_FILTERS,
+  ERROR_LOGS_RESET_ON_CHANGE,
   LINE_SORT_COLUMNS,
   LINE_SORTS,
   decodeErrorLogsSearch,
@@ -106,6 +107,24 @@ describe("tabParams", () => {
     })
     expect(tabParams({ sort: "clientIp" }).sort).toBeUndefined()
     expect(tabParams({ tab: "problems", sort: "clientIp" }).sort).toBeUndefined()
+  })
+})
+
+describe("ERROR_LOGS_RESET_ON_CHANGE", () => {
+  it("sends a filter change back to the first page and closes the record, on either tab", () => {
+    for (const tab of ["lines", undefined] as const) {
+      const before = { tab, page: 3, record: 41, at: "2026-12-03T10:00:00Z", level: ["error"] }
+      const after = { ...before, level: ["warn"], ...ERROR_LOGS_RESET_ON_CHANGE }
+      expect(after).toEqual({
+        tab,
+        page: undefined,
+        record: undefined,
+        at: undefined,
+        decision: undefined,
+        decisionIp: undefined,
+        level: ["warn"],
+      })
+    }
   })
 })
 

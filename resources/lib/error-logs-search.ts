@@ -103,6 +103,13 @@ export function encodeErrorLogFilters(filters: ErrorLogFilterState): Partial<Err
   }
 }
 
+/** Every filter change sends either tab back to its first page and closes the
+ *  record, which the new scope may not hold. */
+export const ERROR_LOGS_RESET_ON_CHANGE: Partial<ErrorLogsSearch> = {
+  page: undefined,
+  ...NO_RECORD,
+}
+
 function includes<T extends string | number>(allowed: readonly T[], value: unknown): value is T {
   return (allowed as readonly unknown[]).includes(value)
 }

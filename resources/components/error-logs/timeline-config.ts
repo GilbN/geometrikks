@@ -1,6 +1,6 @@
-import type { TimelineSeriesConfig } from "@/components/access-logs/log-timeline"
+import type { TimelineMarker, TimelineSeriesConfig } from "@/components/access-logs/log-timeline"
 import type { ChartConfig } from "@/components/ui/chart"
-import type { ErrorLogTimeline } from "@/lib/api"
+import type { ErrorLogTimeline, ErrorTimelineMarker } from "@/lib/api"
 
 const LEVEL_KEYS = ["emerg", "alert", "crit", "error", "warn", "notice", "info", "debug"] as const
 type LevelKey = (typeof LEVEL_KEYS)[number]
@@ -44,4 +44,13 @@ export const ERROR_TIMELINE_CONFIG: TimelineSeriesConfig<ErrorLogTimeline, Level
   },
   toRows: (data) => data.buckets.map((bucket) => ({ ...bucket })),
   markerNoun: "new problems",
+}
+
+/** The timeline's new-problem markers, each named after its signature. */
+export function problemMarkers(markers: ErrorTimelineMarker[] | undefined): TimelineMarker[] {
+  return (markers ?? []).map((marker) => ({
+    id: marker.problemKey,
+    timestamp: marker.timestamp,
+    label: `New: ${marker.signature}`,
+  }))
 }
