@@ -48,3 +48,18 @@ export function accessLogsForStatusSearch(
 export function accessRecordSearch(row: { id: number; timestamp: string }): AccessLogsSearch {
   return { ...lineRecord({ id: row.id, at: row.timestamp }) }
 }
+
+/** Each cross link opens one of the two log pages with that page's search. */
+export interface OpenOnRoute {
+  (to: "/error-logs", search: ErrorLogsSearch): void
+  (to: "/access-logs", search: AccessLogsSearch): void
+}
+
+/** The search a cross link navigates with. The inspector always closes, even
+ *  for a search built from a page that had it open: on a phone it would cover
+ *  the record the link opens. */
+export function crossRouteSearch<T extends object>(
+  search: T,
+): Omit<T, "inspect"> & { inspect: undefined } {
+  return { ...search, inspect: undefined }
+}

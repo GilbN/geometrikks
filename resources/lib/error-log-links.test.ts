@@ -4,9 +4,11 @@ import { accessLogsSearchSchema } from "./access-logs-search"
 import {
   accessLogsForStatusSearch,
   accessRecordSearch,
+  crossRouteSearch,
   errorLineSearch,
   errorLinesSearch,
   errorProblemSearch,
+  type OpenOnRoute,
 } from "./error-log-links"
 import { errorLogsSearchSchema } from "./error-logs-search"
 
@@ -104,3 +106,39 @@ describe("accessRecordSearch", () => {
     survivesAccessLogsSchema(search)
   })
 })
+
+describe("crossRouteSearch", () => {
+  it("closes the inspector and keeps every other key", () => {
+    const search = { ...errorLineSearch({ id: 42, timestamp: LINE_AT }), inspect: "203.0.113.7" }
+    const crossed = crossRouteSearch(search)
+    expect(crossed.inspect).toBeUndefined()
+    expect(crossed).toEqual({ tab: "lines", record: 42, at: LINE_AT, inspect: undefined })
+  })
+
+  it("adds no other keys to a search without inspect", () => {
+    expect(crossRouteSearch(accessRecordSearch({ id: 7, timestamp: LINE_AT }))).toEqual({
+      record: 7,
+      at: LINE_AT,
+      inspect: undefined,
+    })
+  })
+})
+
+// Compiled by `bun run typecheck`, never called: each route takes its own search.
+export function openOnRouteTypes(open: OpenOnRoute) {
+  const errorSearch = errorLineSearch({ id: 1, timestamp: LINE_AT })
+  const accessSearch = accessLogsForStatusSearch({
+    status: 502,
+    count: 1,
+    servers: [],
+    hosts: null,
+  })
+  open("/error-logs", errorSearch)
+  open("/access-logs", accessSearch)
+  // @ts-expect-error Access Logs does not take an Error Logs search.
+  open("/access-logs", errorSearch)
+  // @ts-expect-error Error Logs does not take an Access Logs search.
+  open("/error-logs", accessSearch)
+  // @ts-expect-error Only the two log pages take a cross link.
+  open("/geo-logs", {})
+}
