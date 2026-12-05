@@ -207,17 +207,32 @@ test("production image serves the authenticated dashboard without browser errors
   expect(health.status).toBe("healthy")
   expect(health.database).toMatchObject({ reachable: true, servicesActive: true })
   expect(health.ingestion).toMatchObject({ running: true, status: "running" })
-  const expectedSidebarStatus =
-    (health.advisories?.length ?? 0) > 0 ? "Attention" : "Live ingestion"
   const serviceStatus = page.getByRole("link", { name: "Service status" })
-  await expect(serviceStatus).toContainText(expectedSidebarStatus)
+  // A healthy head shows a status only once an instance has a 5-minute
+  // count, which a container this young may not have yet.
+  const expectSidebarStatus = async () => {
+    if ((health.advisories?.length ?? 0) > 0) {
+      await expect(serviceStatus).toContainText("Attention")
+      return
+    }
+    const instances = (await (await page.request.get("/api/v1/instances")).json()) as {
+      instances: { payload: { written5M?: number | null } | null }[]
+    }
+    if (instances.instances.some((instance) => instance.payload?.written5M != null)) {
+      await expect(serviceStatus).toContainText("Live traffic")
+    } else {
+      await expect(serviceStatus).toHaveCount(0)
+    }
+    await expect(page.getByText(/^(Degraded|Attention|Offline)$/)).toHaveCount(0)
+  }
+  await expectSidebarStatus()
   // Reload to prove the session cookie survives a fresh page load. The
   // element assertions below do the waiting; "networkidle" would race the
   // dashboard's live polling.
   await page.reload()
 
   await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible()
-  await expect(serviceStatus).toContainText(expectedSidebarStatus)
+  await expectSidebarStatus()
   await expect(page.getByRole("heading", { name: "Traffic Overview" })).toBeVisible()
   await expect(page.getByText("Access Log Records", { exact: true })).toBeVisible()
   await expect(page.getByText(/Failed to load analytics data/)).toHaveCount(0)

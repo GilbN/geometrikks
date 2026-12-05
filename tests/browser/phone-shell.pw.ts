@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
+import { stageLiveTraffic } from "./live-traffic"
 import { emulateSafeAreas, IPHONE_LANDSCAPE_INSETS } from "./safe-areas"
 
 // The scrim test needs the map, and the map needs WebGL.
@@ -296,6 +297,32 @@ test.describe("portrait phone", () => {
       "/settings/status",
     )
     // A health poll still in the route when the test ends fails the next test.
+    await page.unrouteAll({ behavior: "ignoreErrors" })
+  })
+
+  test("shows live traffic at the top of More", async ({ page }) => {
+    await stageLiveTraffic(page, { rate: true, series: true, logparserDisabled: true })
+    await login(page)
+    await page.goto("/")
+
+    await moreCell(page).click()
+    const card = moreMenu(page).getByRole("link", { name: /^Live traffic\s*64 req\/min$/ })
+    await expect(card).toBeVisible()
+    await expect(card).toHaveAccessibleDescription(
+      "Live traffic: 64 requests a minute over the last 5 minutes, from every server that reports in. Over the last 30 minutes it ranged from 52 to 71 a minute.",
+    )
+    await expect(card.locator('svg[viewBox="0 0 200 28"]')).toBeVisible()
+    expect((await card.boundingBox())!.height).toBeGreaterThanOrEqual(72)
+    await page.unrouteAll({ behavior: "ignoreErrors" })
+  })
+
+  test("keeps the Offline row in More when the backend is unreachable", async ({ page }) => {
+    await login(page)
+    await page.route("**/health", (route) => route.abort())
+    await page.goto("/")
+
+    await moreCell(page).click()
+    await expect(moreMenu(page).getByRole("link", { name: /Offline/ })).toBeVisible()
     await page.unrouteAll({ behavior: "ignoreErrors" })
   })
 })

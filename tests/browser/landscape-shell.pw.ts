@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
+import { refetchShell, stageLiveTraffic } from "./live-traffic"
 import { emulateSafeAreas, IPHONE_LANDSCAPE_INSETS } from "./safe-areas"
 
 test.use({ serviceWorkers: "block" })
@@ -20,6 +21,26 @@ test.describe("phone held sideways", () => {
     await page.goto("/")
     await expect(page.locator("[data-tab-bar]")).toHaveAttribute("data-compact")
     await expect(page.locator('[data-slot="sidebar"]')).toHaveCount(0)
+  })
+
+  test("More drops its card column when there are no cards", async ({ page }) => {
+    await stageLiveTraffic(page, { rate: true, series: true })
+    await login(page)
+    await page.goto("/")
+
+    await page.locator("[data-tab-bar]").getByRole("button").click()
+    const more = page.getByRole("dialog", { name: "More" })
+    const cardColumn = more.locator(String.raw`div.w-\[290px\]`)
+    await expect(cardColumn).toBeVisible()
+    await expect(more.getByRole("link", { name: /^Live traffic/ })).toBeVisible()
+
+    await stageLiveTraffic(page, { rate: false, series: false })
+    await refetchShell(page)
+    await expect(cardColumn).toBeHidden()
+    const firstDestination = (await more.getByRole("link").first().boundingBox())!
+    const sheet = (await more.boundingBox())!
+    expect(firstDestination.x).toBeLessThanOrEqual(sheet.x + 1)
+    await page.unrouteAll({ behavior: "ignoreErrors" })
   })
 
   test("keeps page content clear of the notches and the map full-bleed", async ({ page }) => {
