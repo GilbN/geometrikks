@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test"
+import type { Page, Response } from "@playwright/test"
 
 const MINUTE_MS = 60_000
 /** 52 to 71 a minute, so the chart has a shape and a known range. */
@@ -58,8 +58,8 @@ export async function stageLiveTraffic(page: Page, stage: LiveTrafficStage): Pro
 }
 
 /** Refetches the shell's queries now instead of at the next poll, and
- *  returns once the sidebar has rendered their answers. */
-export async function refetchShell(page: Page): Promise<void> {
+ *  returns their responses once the sidebar has rendered them. */
+export async function refetchShell(page: Page): Promise<{ health: Response; instances: Response }> {
   const answered = (pathname: string) =>
     page.waitForResponse((response) => new URL(response.url()).pathname === pathname)
   const [health, instances] = await Promise.all([
@@ -72,4 +72,5 @@ export async function refetchShell(page: Page): Promise<void> {
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   )
+  return { health, instances }
 }

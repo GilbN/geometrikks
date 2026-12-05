@@ -201,7 +201,6 @@ test("production image serves the authenticated dashboard without browser errors
   expect(healthResponse.ok()).toBe(true)
   const health = (await healthResponse.json()) as {
     status: string
-    advisories?: unknown[]
     database: { reachable: boolean; servicesActive?: boolean }
     ingestion: { running: boolean; status?: string }
   }
@@ -214,12 +213,15 @@ test("production image serves the authenticated dashboard without browser errors
   const expectSidebarStatus = async () => {
     // Until the shell's own /health answer renders, the sidebar shows no
     // status at all, so an absence check would pass on its own.
-    await refetchShell(page)
-    if ((health.advisories?.length ?? 0) > 0) {
+    // Read the answers the sidebar rendered: a second request could see a
+    // count that arrived after them.
+    const rendered = await refetchShell(page)
+    const shellHealth = (await rendered.health.json()) as { advisories?: unknown[] }
+    if ((shellHealth.advisories?.length ?? 0) > 0) {
       await expect(serviceStatus).toContainText("Attention")
       return
     }
-    const instances = (await (await page.request.get("/api/v1/instances")).json()) as {
+    const instances = (await rendered.instances.json()) as {
       instances: { payload: { written5M?: number | null } | null }[]
     }
     if (instances.instances.some((instance) => instance.payload?.written5M != null)) {
