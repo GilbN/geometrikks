@@ -44,6 +44,7 @@ import {
 import {
   formatNavCount,
   formatRateValue,
+  ingestionInFooter,
   liveTrafficDescription,
   navCountText,
   newProblemsCount,
@@ -103,7 +104,7 @@ function StatusLink() {
   const { variant, color, label, attention, statusRoute, footer, traffic } = useServiceStatus()
   const warn = variant === "degraded" || variant === "attention"
 
-  if (variant !== "offline" && !warn) {
+  if (ingestionInFooter(variant)) {
     return footer === "card" && traffic.rate !== null ? (
       <LiveTrafficLink rate={traffic.rate} series={traffic.series} />
     ) : null
