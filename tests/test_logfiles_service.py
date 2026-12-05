@@ -58,7 +58,6 @@ class TestListFiles:
             locked.chmod(0o755)
         assert [(e.name, e.available) for e in entries] == [("access.log", False)]
 
-
     def test_access_entries_carry_configured_path(self, tmp_path):
         from geometrikks.services.logfiles import LogFilesService
         log_dir = tmp_path / "logs"

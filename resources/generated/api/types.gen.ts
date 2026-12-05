@@ -4051,7 +4051,7 @@ export type SettingsSectionView = {
 export type SourceReport = {
   available?: boolean;
   /**
-   * Another log format that fully parses the source's lines, when its format was rejected. Null when none does, or for older agents.
+   * Another log format that fully parsed a line of the startup sample, when the source's format was rejected. Null when none did, or for older agents.
    */
   detectedFormat?: string | null;
   /**

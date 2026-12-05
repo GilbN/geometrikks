@@ -10,7 +10,12 @@ import msgspec
 import pytest
 from litestar import Litestar
 
-from geometrikks.config.settings import AppSettings, LogParserSettings, Settings
+from geometrikks.config.settings import (
+    AppSettings,
+    GeoIPSettings,
+    LogParserSettings,
+    Settings,
+)
 from geometrikks.domain.instances.evaluation import evaluate_instance
 from geometrikks.domain.instances.payload import RollingCounter, build_payload
 from geometrikks.domain.instances.schemas import (
@@ -420,7 +425,26 @@ def test_old_payload_decodes_with_defaults() -> None:
     assert source.detected_format is None
 
 
-def test_rejected_agent_payload_evaluates_to_warning() -> None:
+def test_unknown_rejection_reason_still_decodes() -> None:
+    payload = decode_payload(
+        {
+            "sources": [
+                {
+                    "kind": "file",
+                    "label": "/var/log/access.log",
+                    "formatRejection": "a-reason-from-a-newer-agent",
+                    "detectedFormat": None,
+                }
+            ]
+        }
+    )
+
+    assert payload is not None
+    (source,) = payload.sources
+    assert source.format_rejection == "a-reason-from-a-newer-agent"
+
+
+def test_rejected_agent_payload_evaluates_to_warning(tmp_path: Path) -> None:
     """An agent pinned to traefik-json tailing geometrikks-json lines turns amber on the head.
 
     The head's own LOGPARSER_ENABLED=false never enters evaluation: the head
@@ -430,7 +454,9 @@ def test_rejected_agent_payload_evaluates_to_warning() -> None:
     app.state.ingestion_service = _service_with_rejected_source()
     agent_settings = Settings(
         _env_file=None,
-        app=AppSettings(_env_file=None, mode="agent"),
+        app=AppSettings(_env_file=None, mode="agent", instance_name="edge-01"),
+        # A missing GeoLite2 file raises no stale-database warning, so the rejection stays the only problem.
+        geoip=GeoIPSettings(_env_file=None, db_path=tmp_path / "missing.mmdb", asn_enabled=False),
         logparser=LogParserSettings(
             _env_file=None, log_paths=[Path(AGENT_LOG_PATH)], log_formats=["traefik-json"]
         ),
@@ -450,4 +476,4 @@ def test_rejected_agent_payload_evaluates_to_warning() -> None:
     evaluation = evaluate_instance(make_row(payload=msgspec.to_builtins(payload)), HEAD, NOW)
 
     assert evaluation.status == "warning"
-    assert LOG_FORMAT_REJECTED_ID in [problem.id for problem in evaluation.problems]
+    assert [problem.id for problem in evaluation.problems] == [LOG_FORMAT_REJECTED_ID]
