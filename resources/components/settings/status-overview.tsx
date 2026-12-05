@@ -30,7 +30,6 @@ import {
 } from "@/lib/queries"
 import { useLiveEvents, useLiveFeedStatus } from "@/lib/live-feed-context"
 import { linesText } from "@/components/error-logs/line-record"
-import { errorSourceLabel, errorSourceTone } from "@/lib/error-log-links"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -47,6 +46,8 @@ import {
   agentSummary,
 } from "@/components/settings/agents-logic"
 import {
+  errorSourceLabel,
+  errorSourceTone,
   accessLogFiles,
   accessLogUnavailableLabel,
   advisoryCards,

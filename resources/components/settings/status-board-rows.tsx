@@ -40,7 +40,6 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { MonoChip } from "@/components/settings/status-led"
-import { errorSourceLabel, errorSourceTone } from "@/lib/error-log-links"
 import { cn } from "@/lib/utils"
 import { RemoveLocationAlert } from "@/components/settings/status-remove-location"
 import {
@@ -59,6 +58,8 @@ import {
 import type { AgentSummary } from "@/components/settings/agents-logic"
 import { splitPath } from "@/components/settings/about-logic"
 import {
+  errorSourceLabel,
+  errorSourceTone,
   accessLogUnavailableLabel,
   ageLabel,
   authState,

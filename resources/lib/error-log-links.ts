@@ -1,9 +1,7 @@
 /** Links between Error Logs and Access Logs, and the helpers that decide what
- *  the cross-page card and the Status error source lists show. Each search
- *  builder starts from nothing, so one page's params never leak into the
- *  other. Pure module, like the search codecs. */
-import type { LedTone } from "@/components/settings/status-led"
-import type { AccessStatusMatch, ErrorSourceStatsView } from "@/lib/api"
+ *  the cross-page card shows. Each search builder starts from nothing, so one
+ *  page's params never leak into the other. Pure module, like the search codecs. */
+import type { AccessStatusMatch } from "@/lib/api"
 import type { AccessLogsSearch } from "@/lib/access-logs-search"
 import type { ErrorLogsSearch } from "@/lib/error-logs-search"
 import { lineRecord } from "@/lib/record-search"
@@ -83,32 +81,4 @@ export function visibleErrorMatch<Match>(query: {
   isError: boolean
 }): Match | null {
   return query.isError ? null : (query.data?.match ?? null)
-}
-
-type ErrorSourceState = Pick<ErrorSourceStatsView, "available" | "reason">
-
-/** Green while the file can be read, else the tone the access sources use on
- *  that surface: amber on the desktop board, red in the phone drawer. */
-export function errorSourceTone(source: ErrorSourceState, surface: "board" | "drawer"): LedTone {
-  if (source.available) return "emerald"
-  return surface === "board" ? "amber" : "red"
-}
-
-/** An error source's state in words, lowercase like the access sources'. A
- *  failed GeoIP reload also reports `failed` while the tails keep reading, so
- *  that copy must not say ingestion stopped. */
-export function errorSourceLabel(source: ErrorSourceState): string {
-  if (source.available) return "available"
-  switch (source.reason) {
-    case "missing":
-      return "missing"
-    case "unreadable":
-      return "not readable"
-    case "paused":
-      return "waiting for the database"
-    case "failed":
-      return "failed, see the server log"
-    default:
-      return "unavailable"
-  }
 }
