@@ -28,6 +28,7 @@ import {
   useErrorLogFilters,
 } from "@/lib/error-log-filters-context"
 import { ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"
+import { problemOptionsEnabled } from "@/lib/error-logs-search"
 import { mutedDrawerCounts } from "@/lib/muted-ips"
 import { optionsState, refetchOptionsOnOpen, type PickerStatus } from "@/lib/options-state"
 import { errorLogFilterFields, useErrorLogFacets, useErrorProblems } from "@/lib/queries"
@@ -62,6 +63,7 @@ function useProblemOptions(enabled: boolean) {
       label: (key: string) => signatures.get(key) ?? key,
       status,
       isStale,
+      isFetching,
       retry: () => void refetch(),
     }
   }, [data, isError, isFetching, isPaused, isStale, errorUpdatedAt, refetch])
@@ -90,7 +92,8 @@ export function ErrorLogsFilterBar({
     }),
     errorText: OPTIONS_FAILED,
   }
-  const problems = useProblemOptions(optionsWanted || filters.problems.length > 0)
+  const problemsEnabled = problemOptionsEnabled(optionsWanted, filters)
+  const problems = useProblemOptions(problemsEnabled)
 
   // Typing is debounced into the URL; see access-logs-filter-bar.tsx for the two effects.
   const [searchInput, setSearchInput] = useState(filters.search)
@@ -131,21 +134,28 @@ export function ErrorLogsFilterBar({
       wanted: optionsWanted,
       state: facetsStatus.state,
       isStale: facetsQuery.isStale,
+      isFetching: facetsQuery.isFetching,
     }
     if (refetchOptionsOnOpen(facetsOpen)) void facetsQuery.refetch()
     const problemsOpen = {
-      wanted: optionsWanted,
+      wanted: problemsEnabled,
       state: problems.status.state,
       isStale: problems.isStale,
+      isFetching: problems.isFetching,
     }
     if (refetchOptionsOnOpen(problemsOpen)) problems.retry()
   }
 
   if (phone) {
     return (
-      <div className="flex items-center gap-2" onClick={loadOptions}>
+      <div className="flex items-center gap-2">
         <ExcludeMyIpButton exclusion={myIp} />
-        <FiltersDrawer activeCount={activeCount} clearCount={clearCount} onClear={clear}>
+        <FiltersDrawer
+          activeCount={activeCount}
+          clearCount={clearCount}
+          onClear={clear}
+          onOpen={loadOptions}
+        >
           <Input
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}

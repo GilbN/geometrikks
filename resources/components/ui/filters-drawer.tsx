@@ -122,12 +122,15 @@ export function FiltersDrawer({
   activeCount,
   clearCount = activeCount,
   onClear,
+  onOpen,
   children,
 }: {
   activeCount: number
   /** What "Clear filters" can remove; less than activeCount when the badge counts a local switch. */
   clearCount?: number
   onClear?: () => void
+  /** Runs each time the drawer opens, such as to load the options its rows list. */
+  onOpen?: () => void
   children: ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -136,7 +139,8 @@ export function FiltersDrawer({
 
   const changeOpen = (next: boolean) => {
     setOpen(next)
-    if (!next) pageState.reset()
+    if (next) onOpen?.()
+    else pageState.reset()
   }
   const drawer = usePhoneDrawer("filters", open, () => changeOpen(false))
   const overlays = useOverlayHistory()

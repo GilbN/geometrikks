@@ -35,16 +35,20 @@ export function holdWhenFailed(refetchInterval: number | false) {
 }
 
 /** Whether opening a picker refetches its options: they failed, or a picker already loaded them and
- *  they went stale since. Options no picker asked for yet load when the query is enabled. */
+ *  they went stale since. Options no picker asked for yet load when the query is enabled. A fetch
+ *  on its way is left alone, as `refetch()` would cancel and restart it. */
 export function refetchOptionsOnOpen({
   wanted,
   state,
   isStale,
+  isFetching,
 }: {
   wanted: boolean
   state: OptionsState
   isStale: boolean
+  isFetching: boolean
 }): boolean {
+  if (isFetching) return false
   if (state === "failed") return true
   return wanted && state === "ready" && isStale
 }

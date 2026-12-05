@@ -130,18 +130,38 @@ describe("holdWhenFailed", () => {
 
 describe("refetchOptionsOnOpen", () => {
   it("leaves options the picker never asked for to the first load", () => {
-    expect(refetchOptionsOnOpen({ wanted: false, state: "loading", isStale: true })).toBe(false)
+    expect(
+      refetchOptionsOnOpen({ wanted: false, state: "loading", isStale: true, isFetching: false }),
+    ).toBe(false)
   })
 
   it("refetches stale or failed options when a picker opens", () => {
-    expect(refetchOptionsOnOpen({ wanted: true, state: "ready", isStale: true })).toBe(true)
-    expect(refetchOptionsOnOpen({ wanted: true, state: "failed", isStale: false })).toBe(true)
-    expect(refetchOptionsOnOpen({ wanted: false, state: "failed", isStale: true })).toBe(true)
+    expect(
+      refetchOptionsOnOpen({ wanted: true, state: "ready", isStale: true, isFetching: false }),
+    ).toBe(true)
+    expect(
+      refetchOptionsOnOpen({ wanted: true, state: "failed", isStale: false, isFetching: false }),
+    ).toBe(true)
+    expect(
+      refetchOptionsOnOpen({ wanted: false, state: "failed", isStale: true, isFetching: false }),
+    ).toBe(true)
   })
 
   it("keeps fresh options and a fetch already on its way", () => {
-    expect(refetchOptionsOnOpen({ wanted: true, state: "ready", isStale: false })).toBe(false)
-    expect(refetchOptionsOnOpen({ wanted: true, state: "loading", isStale: true })).toBe(false)
-    expect(refetchOptionsOnOpen({ wanted: true, state: "retrying", isStale: true })).toBe(false)
+    expect(
+      refetchOptionsOnOpen({ wanted: true, state: "ready", isStale: false, isFetching: false }),
+    ).toBe(false)
+    expect(
+      refetchOptionsOnOpen({ wanted: true, state: "loading", isStale: true, isFetching: false }),
+    ).toBe(false)
+    expect(
+      refetchOptionsOnOpen({ wanted: true, state: "retrying", isStale: true, isFetching: false }),
+    ).toBe(false)
+  })
+
+  it("leaves a background refetch of listed options running", () => {
+    expect(
+      refetchOptionsOnOpen({ wanted: true, state: "ready", isStale: true, isFetching: true }),
+    ).toBe(false)
   })
 })
