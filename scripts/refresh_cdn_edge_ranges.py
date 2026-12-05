@@ -69,7 +69,7 @@ def main() -> None:
         os.chmod(staged_path, 0o644)
         os.replace(staged_path, OUTPUT_PATH)
     except BaseException:
-        os.unlink(staged_path)
+        Path(staged_path).unlink(missing_ok=True)
         raise
     print(f"Wrote {len(body.splitlines()) - 1} ranges to {OUTPUT_PATH.relative_to(REPO_ROOT)}")
 

@@ -65,9 +65,9 @@ tests that read this file and opens a PR against `develop` from
 `chore/refresh-cdn-edge-ranges`, or updates the open one. Once `develop`
 has those ranges, the next run closes the PR and deletes the branch.
 A refresh PR closed without merging comes back the next Monday while the
-lists still differ from `develop`. GitHub only runs a workflow on a schedule or on
-demand once it is on the default branch, so neither works until this one
-reaches `main`. Until then, refresh by hand. Opening the PR needs "Allow
+lists still differ from `develop`. GitHub only runs a workflow on a schedule
+or on demand once it is on the default branch, so neither works until this
+one reaches `main`. Until then, refresh by hand. Opening the PR needs "Allow
 GitHub Actions to create and approve pull requests" on in the repository's
 Actions settings. A range a provider adds counts only once its refresh PR
 merges, so in between the advisory can miss it but never raises a false
