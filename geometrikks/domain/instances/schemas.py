@@ -138,7 +138,7 @@ class HeartbeatPayload(msgspec.Struct, rename="camel", kw_only=True):
         ),
     ] = None
     written_per_minute_until: Annotated[
-        datetime | None, msgspec.Meta(description="The end of the newest minute in written_per_minute, in UTC.")
+        datetime | None, msgspec.Meta(description="The end of the newest minute in writtenPerMinute, in UTC.")
     ] = None
     failed_batches_5m: Annotated[
         int | None, msgspec.Meta(description="Database writes that failed in the last 5 minutes.")

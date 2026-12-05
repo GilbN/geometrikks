@@ -2867,7 +2867,7 @@ export type HeartbeatPayload = {
    */
   writtenPerMinute?: Array<number> | null;
   /**
-   * The end of the newest minute in written_per_minute, in UTC.
+   * The end of the newest minute in writtenPerMinute, in UTC.
    */
   writtenPerMinuteUntil?: string | null;
 };

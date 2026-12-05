@@ -5576,8 +5576,7 @@ export const HeartbeatPayloadSchema = {
       ],
     },
     writtenPerMinuteUntil: {
-      description:
-        "The end of the newest minute in written_per_minute, in UTC.",
+      description: "The end of the newest minute in writtenPerMinute, in UTC.",
       oneOf: [
         {
           format: "date-time",
