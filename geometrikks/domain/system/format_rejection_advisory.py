@@ -95,13 +95,13 @@ def _send_logs_note(scope: str) -> str:
     )
 
 
-def _no_match_detail(looks_like: str, fmt: str, settings: Settings, rows_from: str) -> str:
+def _no_match_detail(looks_like: str, fmt: str, settings: Settings) -> str:
     detail = (
         f"{looks_like} even the relaxed {fmt} pattern, so lines like these don't reach the map "
         "and GeoMetrikks stores them on Debug Logs."
     )
     if settings.logparser.send_logs:
-        detail += f" Access log rows from {rows_from} stay off until GeoMetrikks restarts."
+        detail += " Access log rows from it stay off until GeoMetrikks restarts."
     return detail
 
 
@@ -130,7 +130,7 @@ def _single(source: FormatRejectedSource, settings: Settings) -> Advisory:
             if detected is not None
             else "None of the formats GeoMetrikks reads fully matched its newest lines, and they fail"
         )
-        detail = _no_match_detail(looks_like, fmt, settings, "it")
+        detail = _no_match_detail(looks_like, fmt, settings)
     if _needs_format_fix(source):
         remedy = _single_format_remedy(source, settings)
     else:

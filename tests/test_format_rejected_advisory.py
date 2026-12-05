@@ -96,6 +96,19 @@ def test_send_logs_off_detail_leaves_out_access_log_rows() -> None:
     assert "Access log rows" not in advisory.detail
 
 
+def test_several_sources_with_send_logs_off_leave_out_access_log_rows() -> None:
+    advisory = format_rejected_advisory(
+        [_source(label="/logs/a.log"), _source(label="/logs/b.log")],
+        _settings(
+            log_paths=["/logs/a.log", "/logs/b.log"], log_formats=["traefik-json"], send_logs=False
+        ),
+    )
+
+    assert advisory.detail is not None
+    assert "don't reach the map" in advisory.detail
+    assert "Access log rows" not in advisory.detail
+
+
 def test_empty_sources_raise() -> None:
     with pytest.raises(ValueError):
         format_rejected_advisory([], _settings())
