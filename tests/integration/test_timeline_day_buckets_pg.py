@@ -174,14 +174,15 @@ async def test_daily_rows_come_back_one_per_local_day(pg_session_maker, seeded) 
 
 
 @pytest.mark.parametrize(
-    ("zone_name", "local_day"),
-    [("CET", 2), ("MET", 2), ("EET", 2), ("WET", 1)],
+    ("zone_name", "utc_hour"),
+    [("CET", 22), ("MET", 22), ("EET", 21), ("WET", 23)],
 )
 async def test_daily_buckets_follow_python_for_postgres_abbreviation_names(
-    pg_session_maker, seed_error_lines, clean_tables, zone_name, local_day
+    pg_session_maker, seed_error_lines, clean_tables, zone_name, utc_hour
 ) -> None:
     # Postgres reads CET, EET, MET and WET as fixed-offset abbreviations; Python has summer time.
-    await seed_error_lines(make_error_line(timestamp=datetime(2026, 7, 1, 22, 30, tzinfo=UTC)))
+    # Each line sits on July 1 at the fixed offset and July 2 at the summer one.
+    await seed_error_lines(make_error_line(timestamp=datetime(2026, 7, 1, utc_hour, 30, tzinfo=UTC)))
     zone = ZoneInfo(zone_name)
 
     async with pg_session_maker() as session:
@@ -189,4 +190,4 @@ async def test_daily_buckets_follow_python_for_postgres_abbreviation_names(
             session, ErrorLog, {"lines": func.count()}, [], granularity="daily", tz=zone_name
         )
 
-    assert counted == {datetime.combine(datetime(2026, 7, local_day).date(), time(), zone).astimezone(UTC): {"lines": 1}}
+    assert counted == {datetime.combine(datetime(2026, 7, 2).date(), time(), zone).astimezone(UTC): {"lines": 1}}
