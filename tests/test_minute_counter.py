@@ -97,3 +97,13 @@ def test_series_defaults_to_the_clock() -> None:
     counter.add(1)
     clock.at = at(2, 30)
     assert counter.series() == ([1, 0], at(2))
+
+
+def test_stop_ends_coverage() -> None:
+    counter, clock = counter_at(at(0))
+    clock.at = at(0, 5)
+    counter.add(3)
+    counter.stop()
+    clock.at = at(1, 5)
+    counter.add(4)
+    assert counter.series(at(3)) == ([], None)

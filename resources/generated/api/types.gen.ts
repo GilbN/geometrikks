@@ -2863,7 +2863,7 @@ export type HeartbeatPayload = {
    */
   written5M?: number | null;
   /**
-   * Records written in each complete minute, oldest first, for up to the last 32 minutes. Null when the instance does not ingest.
+   * Records written in each complete minute, oldest first, for up to the last 32 minutes. Null when the instance does not ingest or has no complete minute yet.
    */
   writtenPerMinute?: Array<number> | null;
   /**

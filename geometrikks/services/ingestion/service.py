@@ -578,6 +578,7 @@ class LogIngestionService:
             )
         finally:
             self.is_running = False
+            self.minute_counter.stop()
 
         # Every task that used the readers is done; release their mmaps.
         cleanup_failure: BaseException | None = None
@@ -741,6 +742,7 @@ class LogIngestionService:
             if not self._stop_event.is_set():
                 self.unexpected_stop = True
             self.is_running = False
+            self.minute_counter.stop()
 
     async def _process_record(self, record: ParsedLogRecord, repos: IngestionRepos, flushed: dict[str, int]) -> bool:
         """Process a single parsed record within the current flush session.

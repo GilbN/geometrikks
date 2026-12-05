@@ -33,6 +33,11 @@ class MinuteCounter:
         self._covered_from = first_minute if first_minute == started_at else first_minute + _MINUTE
         self._counts.clear()
 
+    def stop(self) -> None:
+        """End coverage, so a stopped ingester stops reporting empty minutes."""
+        self._covered_from = None
+        self._counts.clear()
+
     def add(self, count: int) -> None:
         if self._covered_from is None:
             return

@@ -1816,6 +1816,7 @@ async def test_minute_counter_starts_when_geoip_recovers(monkeypatch: pytest.Mon
         assert until is not None
     finally:
         await service.stop()
+    assert service.minute_counter.series(datetime.now(UTC) + timedelta(minutes=2)) == ([], None)
 
 
 async def test_failed_commit_writes_nothing() -> None:
