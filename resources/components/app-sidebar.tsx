@@ -210,7 +210,6 @@ function StatusLink({
   )
 }
 
-/** Problem states read their tooltip and the rate, as before the live traffic card. */
 function useProblemText() {
   const { tooltip, requestsPerMinute } = useServiceStatus()
   const rate = requestsPerMinute === null ? null : formatRequestRate(requestsPerMinute)

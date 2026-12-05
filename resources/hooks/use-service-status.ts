@@ -49,7 +49,6 @@ export function useServiceStatus(): {
   requestsPerMinute: number | null
   /** The rate and the per-minute chart, both null while either request fails. */
   traffic: LiveTraffic
-  /** Whether the footer shows the live traffic card. */
   footer: "card" | "none"
   /** False before the first health response or error. Until then the variant is a placeholder. */
   healthKnown: boolean
