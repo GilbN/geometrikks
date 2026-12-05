@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises"
 import path from "node:path"
 
 import { expect, test } from "@playwright/test"
+import { refetchShell } from "./live-traffic"
 import {
   COLOR_THEMES,
   THEME_CATALOG,
@@ -211,15 +212,9 @@ test("production image serves the authenticated dashboard without browser errors
   // A healthy head shows a status only once an instance has a 5-minute
   // count, which a container this young may not have yet.
   const expectSidebarStatus = async () => {
-    // The login page polls /health too, so wait for answers the mounted
-    // shell asked for; before them the sidebar shows no status at all.
-    const answered = (pathname: string) =>
-      page.waitForResponse((response) => new URL(response.url()).pathname === pathname)
-    await Promise.all([
-      answered("/health"),
-      answered("/api/v1/instances"),
-      page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))),
-    ])
+    // Until the shell's own /health answer renders, the sidebar shows no
+    // status at all, so an absence check would pass on its own.
+    await refetchShell(page)
     if ((health.advisories?.length ?? 0) > 0) {
       await expect(serviceStatus).toContainText("Attention")
       return

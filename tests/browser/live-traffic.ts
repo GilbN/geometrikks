@@ -57,10 +57,19 @@ export async function stageLiveTraffic(page: Page, stage: LiveTrafficStage): Pro
   })
 }
 
-/** Refetches the shell's queries now instead of at the next poll. */
+/** Refetches the shell's queries now instead of at the next poll, and
+ *  returns once the sidebar has rendered their answers. */
 export async function refetchShell(page: Page): Promise<void> {
-  await Promise.all([
-    page.waitForResponse((response) => response.url().endsWith("/api/v1/instances")),
-    page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))),
+  const answered = (pathname: string) =>
+    page.waitForResponse((response) => new URL(response.url()).pathname === pathname)
+  const [health, instances] = await Promise.all([
+    answered("/health"),
+    answered("/api/v1/instances"),
+    // TanStack Query listens on window, so the event has to bubble up to it.
+    page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true }))),
   ])
+  await Promise.all([health.finished(), instances.finished()])
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
 }
