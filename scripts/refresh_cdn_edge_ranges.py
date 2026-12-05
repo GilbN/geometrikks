@@ -9,7 +9,10 @@ Usage:
 """
 from __future__ import annotations
 
+import csv
+import io
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -38,7 +41,13 @@ def build_csv() -> str:
     rows = [("Cloudflare", cidr) for url in CLOUDFLARE_URLS for cidr in fetch(url).split()]
     fastly = json.loads(fetch(FASTLY_URL))
     rows += [("Fastly", cidr) for cidr in fastly["addresses"] + fastly["ipv6_addresses"]]
-    return "provider,cidr\n" + "".join(f"{provider},{cidr}\n" for provider, cidr in rows)
+    # csv.writer quotes a value holding a newline or comma, so the loader sees
+    # it whole and rejects it instead of reading it as extra rows.
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(("provider", "cidr"))
+    writer.writerows(rows)
+    return buffer.getvalue()
 
 
 def main() -> None:
@@ -47,11 +56,18 @@ def main() -> None:
         candidate = Path(scratch_dir) / "cdn_edge_ranges.csv"
         candidate.write_text(body, encoding="utf-8")
         edge_ranges = load_cdn_edge_ranges(candidate)
+    if set(edge_ranges) != {"Cloudflare", "Fastly"}:
+        raise SystemExit(f"Expected Cloudflare and Fastly ranges, got {sorted(edge_ranges)}")
     for provider in ("Cloudflare", "Fastly"):
         by_version = edge_ranges.get(provider, {})
         if not (by_version.get(4) and by_version.get(6)):
             raise SystemExit(f"{provider} returned no IPv4 or no IPv6 ranges; keeping the old file")
-    OUTPUT_PATH.write_text(body, encoding="utf-8")
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=OUTPUT_PATH.parent, suffix=".tmp", delete=False
+    ) as staged:
+        staged.write(body)
+    os.chmod(staged.name, 0o644)
+    os.replace(staged.name, OUTPUT_PATH)
     print(f"Wrote {len(body.splitlines()) - 1} ranges to {OUTPUT_PATH.relative_to(REPO_ROOT)}")
 
 

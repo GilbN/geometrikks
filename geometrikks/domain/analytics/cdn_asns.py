@@ -48,6 +48,10 @@ _EDGE_RANGES_PATH = Path(__file__).parent / "data" / "cdn_edge_ranges.csv"
 
 type EdgeRanges = dict[str, dict[int, tuple[IPv4Network | IPv6Network, ...]]]
 
+# Shorter than any range a CDN publishes for its edge. A refresh that brought
+# in ::/0 would make every address an edge and quietly restore the ASN rule.
+_MIN_EDGE_PREFIX = {4: 8, 6: 16}
+
 
 def load_cdn_edge_ranges(path: Path) -> EdgeRanges:
     """Provider -> IP version -> networks, from a ``provider,cidr`` CSV.
@@ -69,6 +73,8 @@ def load_cdn_edge_ranges(path: Path) -> EdgeRanges:
             if provider not in providers:
                 raise ValueError(f"{path}:{line_number}: {provider!r} is not a CDN_ASNS provider")
             network = ip_network(cidr, strict=True)
+            if "%" in cidr or network.prefixlen < _MIN_EDGE_PREFIX[network.version]:
+                raise ValueError(f"{path}:{line_number}: {cidr} is not an edge range")
             grouped.setdefault(provider, {4: [], 6: []})[network.version].append(network)
     return {
         provider: {version: tuple(networks) for version, networks in by_version.items()}

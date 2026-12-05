@@ -104,6 +104,9 @@ def test_vendored_ranges_cover_both_families_for_known_providers() -> None:
         "provider,cidr\nCludflare,104.16.0.0/13\n",  # not a CDN_ASNS provider
         "provider,cidr\nCloudflare\n",
         "cidr,provider\n104.16.0.0/13,Cloudflare\n",
+        "provider,cidr\nCloudflare,0.0.0.0/0\n",
+        "provider,cidr\nCloudflare,::/0\n",
+        "provider,cidr\nCloudflare,2606:4700::%eth0/32\n",
     ],
 )
 def test_loader_rejects_bad_rows(tmp_path: Path, body: str) -> None:
