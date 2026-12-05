@@ -3645,6 +3645,46 @@ export const FilterValueMatchesSchema = {
   type: "object",
 } as const;
 
+export const FormatRejectedSourceHealthSchema = {
+  description:
+    "A log source whose log format failed the startup check. Access log rows from it stay off until a restart.",
+  properties: {
+    detectedFormat: {
+      description:
+        "Another format that fully parses the startup sample. Null when none does.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    format: {
+      description: "The rejected format, such as `traefik-json`.",
+      type: "string",
+    },
+    kind: {
+      description: "The source type, `file` or `loki`.",
+      type: "string",
+    },
+    label: {
+      description:
+        "The file path, or an opaque name such as `loki:1` for a Loki query.",
+      type: "string",
+    },
+    reason: {
+      description:
+        "`no-match` when the startup sample fails even the format's relaxed pattern, `geo-only` when it matches only that pattern.",
+      type: "string",
+    },
+  },
+  required: ["detectedFormat", "format", "kind", "label", "reason"],
+  title: "FormatRejectedSourceHealth",
+  type: "object",
+} as const;
+
 export const GeoAsnFacetSchema = {
   description: "One autonomous system in the stored data.",
   properties: {
@@ -4951,6 +4991,14 @@ export const IngestionHealthSchema = {
       default: 0,
       description: "Records lost in the failed writes.",
       type: "integer",
+    },
+    formatRejectedSources: {
+      description:
+        "The sources whose log format was rejected at startup. Never sets `status`.",
+      items: {
+        $ref: "#/components/schemas/FormatRejectedSourceHealth",
+      },
+      type: "array",
     },
     lastRecordAt: {
       description:

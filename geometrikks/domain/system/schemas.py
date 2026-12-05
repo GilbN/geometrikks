@@ -510,6 +510,29 @@ class UnavailableSourceHealth(msgspec.Struct, rename="camel"):
     reason: Annotated[str | None, msgspec.Meta(description="Why the source is unavailable, when known.")]
 
 
+class FormatRejectedSourceHealth(msgspec.Struct, rename="camel"):
+    """A log source whose log format failed the startup check. Access log rows from it stay off until a restart."""
+
+    kind: Annotated[str, msgspec.Meta(description="The source type, `file` or `loki`.")]
+    label: Annotated[
+        str, msgspec.Meta(description="The file path, or an opaque name such as `loki:1` for a Loki query.")
+    ]
+    reason: Annotated[
+        str,
+        msgspec.Meta(
+            description=(
+                "`no-match` when the startup sample fails even the format's relaxed pattern, `geo-only` when "
+                "it matches only that pattern."
+            )
+        ),
+    ]
+    format: Annotated[str, msgspec.Meta(description="The rejected format, such as `traefik-json`.")]
+    detected_format: Annotated[
+        str | None,
+        msgspec.Meta(description="Another format that fully parses the startup sample. Null when none does."),
+    ]
+
+
 class IngestionHealth(msgspec.Struct, rename="camel"):
     """The log ingestion of this process. The counters start at zero when the process starts."""
 
@@ -552,6 +575,10 @@ class IngestionHealth(msgspec.Struct, rename="camel"):
     failed_records: Annotated[int, msgspec.Meta(description="Records lost in the failed writes.")] = 0
     # Additive: richer than missing_files, which keeps the labels for older clients.
     unavailable_sources: list[UnavailableSourceHealth] = []
+    format_rejected_sources: Annotated[
+        list[FormatRejectedSourceHealth],
+        msgspec.Meta(description="The sources whose log format was rejected at startup. Never sets `status`."),
+    ] = msgspec.field(default_factory=list)
 
 
 class DatabaseHealth(msgspec.Struct, rename="camel"):

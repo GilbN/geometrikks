@@ -1897,6 +1897,34 @@ export type FilterValueMatches = {
 };
 
 /**
+ * FormatRejectedSourceHealth
+ *
+ * A log source whose log format failed the startup check. Access log rows from it stay off until a restart.
+ */
+export type FormatRejectedSourceHealth = {
+  /**
+   * Another format that fully parses the startup sample. Null when none does.
+   */
+  detectedFormat: string | null;
+  /**
+   * The rejected format, such as `traefik-json`.
+   */
+  format: string;
+  /**
+   * The source type, `file` or `loki`.
+   */
+  kind: string;
+  /**
+   * The file path, or an opaque name such as `loki:1` for a Loki query.
+   */
+  label: string;
+  /**
+   * `no-match` when the startup sample fails even the format's relaxed pattern, `geo-only` when it matches only that pattern.
+   */
+  reason: string;
+};
+
+/**
  * GeoAsnFacet
  *
  * One autonomous system in the stored data.
@@ -2488,6 +2516,10 @@ export type IngestionHealth = {
    * Records lost in the failed writes.
    */
   failedRecords?: number;
+  /**
+   * The sources whose log format was rejected at startup. Never sets `status`.
+   */
+  formatRejectedSources?: Array<FormatRejectedSourceHealth>;
   /**
    * When ingestion last parsed a record, as ISO 8601 in UTC. Null before the first one.
    */
