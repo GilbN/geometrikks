@@ -22,14 +22,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
 from geometrikks.server.logging import get_logger
 from geometrikks.services.logparser.error_lines import (
+    LINE_CAP_BYTES,
     ErrorFields,
     ErrorLine,
     clip_columns,
     clip_utf8,
-    is_at_cap,
     looks_like_head,
     parse_error_line,
     parse_trailing_fields,
+    written_bytes,
 )
 from geometrikks.services.logparser.error_signature import RULES_VERSION
 from geometrikks.services.logparser.logparser import make_cached_ignore_check
@@ -69,6 +70,9 @@ class ErrorLogInput:
     log_format: str
     server: str
     last_record: ErrorLine | None = None
+    # nginx caps a whole record, newlines included, so a cut record's last line
+    # can be short. Counts the open record's bytes so far.
+    record_bytes: int = 0
     generation: int = 0
     lines_read: int = 0
     skipped: int = 0
@@ -239,16 +243,19 @@ class ErrorLogIngestionService:
                 return None
             record.server = error_input.server
             error_input.last_record = record
+            error_input.record_bytes = written_bytes(line)
             return record
         record = error_input.last_record
         if record is None or record.sealed:
             error_input.skipped += 1
             return None
+        error_input.record_bytes += 1 + written_bytes(line)
         text = line.replace("\x00", "").rstrip("\r\n")
         record.raw_line = clip_utf8(f"{record.raw_line}\n{text}")
         if not text:
             return None
-        _message, trailing = parse_trailing_fields(text, at_cap=is_at_cap(line))
+        at_cap = error_input.record_bytes >= LINE_CAP_BYTES
+        _message, trailing = parse_trailing_fields(text, at_cap=at_cap)
         for name in _CONTINUATION_FIELDS:
             if getattr(record.fields, name) is None:
                 setattr(record.fields, name, getattr(trailing, name))

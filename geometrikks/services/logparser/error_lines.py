@@ -107,11 +107,15 @@ def looks_like_head(line: str) -> bool:
     return HEAD_PREFIX.match(line.replace("\x00", "")) is not None
 
 
+def written_bytes(line: str) -> int:
+    """Bytes nginx wrote for the line without its newline, estimating bytes lost to U+FFFD."""
+    stripped = line.rstrip("\r\n")
+    return len(stripped.encode("utf-8")) - 2 * stripped.count("\ufffd")
+
+
 def is_at_cap(line: str) -> bool:
     """Whether the line reached nginx's line cap, estimating bytes lost to U+FFFD."""
-    stripped = line.rstrip("\r\n")
-    size = len(stripped.encode("utf-8")) - 2 * stripped.count("\ufffd")
-    return size >= LINE_CAP_BYTES
+    return written_bytes(line) >= LINE_CAP_BYTES
 
 
 def clip_utf8(text: str, max_bytes: int = RAW_LINE_MAX_BYTES) -> str:

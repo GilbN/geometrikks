@@ -22,7 +22,11 @@ from geometrikks.services.ingestion.error_service import (
     ErrorSourceStats,
 )
 from geometrikks.services.ingestion.lookups import GeoLookups
-from geometrikks.services.logparser.error_lines import ErrorLine
+from geometrikks.services.logparser.error_lines import (
+    LINE_CAP_BYTES,
+    ErrorLine,
+    is_at_cap,
+)
 from geometrikks.services.logparser.error_signature import error_signature
 from geometrikks.services.logsources import FileSource
 from geometrikks.services.logsources.base import SourceStatus
@@ -169,6 +173,50 @@ async def test_continuation_fields_clipped(tmp_path: Path) -> None:
 
     [record] = all_lines(flushed)
     assert record.fields.host == long_host[:255]
+
+
+@pytest.mark.parametrize(
+    ("cut_tail", "method", "url"),
+    [
+        (', request: "GET /very/long/pa', "GET", "/very/long/pa"),
+        (', request: "', None, None),
+        (", requ", None, None),
+    ],
+)
+async def test_capped_multi_line_record_keeps_its_request_fields(cut_tail: str, method, url) -> None:
+    head = LUA_HEAD
+    tail_prefix = "\t[C]: in ?"
+    fields = ", client: 192.0.2.9, server: _" + cut_tail
+    # nginx caps the whole record, newlines included, so only the last line runs short.
+    padding = LINE_CAP_BYTES - len(f"{head}\n{tail_prefix}{fields}".encode())
+    continuation = tail_prefix + "x" * padding + fields
+    assert not is_at_cap(continuation)
+    source = MemorySource([head + "\n", continuation + "\n"])
+    error_input = memory_input(source)
+    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
+
+    await service.start()
+    await asyncio.wait_for(source.exhausted.wait(), 5.0)
+    await wait_until(lambda: error_input.lines_read == 2)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert (record.fields.client_ip, record.fields.server_name) == ("192.0.2.9", "_")
+    assert (record.fields.method, record.fields.url) == (method, url)
+
+
+async def test_short_multi_line_record_rejects_a_cut_quote() -> None:
+    source = MemorySource([LUA_HEAD + "\n", '\t[C]: in ?, client: 192.0.2.9, server: _, request: "GET /pa\n'])
+    error_input = memory_input(source)
+    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
+
+    await service.start()
+    await asyncio.wait_for(source.exhausted.wait(), 5.0)
+    await wait_until(lambda: error_input.lines_read == 2)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.fields.client_ip is None
 
 
 async def test_continuation_after_seal_is_skipped(tmp_path: Path) -> None:
