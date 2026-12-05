@@ -786,7 +786,9 @@ async def error_ingestion_lifespan(app: Litestar) -> AsyncGenerator[None]:
     """Start error ingestion when error log paths are set and the database is available.
 
     Independent of LOGPARSER_ENABLED. A failure here never stops the app or
-    access ingestion.
+    access ingestion. Its exit only starts the stop, which ``ingestion_lifespan``
+    awaits, so ``ingestion_lifespan`` must sit directly before it in ``LIFESPAN``
+    for its exit to run right after this one.
     """
     settings = _resolve_settings(app)
     app.state.error_ingestion_failed = False
