@@ -84,8 +84,9 @@ export function ErrorLogsFilterBar({
 }) {
   const phone = usePhoneLayout()
   const { filters, setFilters, muted, toggleMuted } = useErrorLogFilters()
-  const [optionsWanted, setOptionsWanted] = useState(false)
-  const facetsQuery = useErrorLogFacets({ enabled: optionsWanted })
+  const [facetsWanted, setFacetsWanted] = useState(false)
+  const [problemsWanted, setProblemsWanted] = useState(false)
+  const facetsQuery = useErrorLogFacets({ enabled: facetsWanted })
   const facets = facetsQuery.data
   const facetsStatus: PickerStatus = {
     state: optionsState({
@@ -97,7 +98,7 @@ export function ErrorLogsFilterBar({
     }),
     errorText: OPTIONS_FAILED,
   }
-  const problemsEnabled = problemOptionsEnabled(optionsWanted, filters)
+  const problemsEnabled = problemOptionsEnabled(problemsWanted, filters)
   const problems = useProblemOptions(problemsEnabled)
 
   // Typing is debounced into the URL; see access-logs-filter-bar.tsx for the two effects.
@@ -133,15 +134,18 @@ export function ErrorLogsFilterBar({
     setSearchInput("")
     setFilters(() => EMPTY_ERROR_LOG_FILTERS)
   }
-  const loadOptions = () => {
-    setOptionsWanted(true)
+  const loadFacets = () => {
+    setFacetsWanted(true)
     const facetsOpen = {
-      wanted: optionsWanted,
+      wanted: facetsWanted,
       state: facetsStatus.state,
       isStale: facetsQuery.isStale,
       isFetching: facetsQuery.isFetching,
     }
     if (refetchOptionsOnOpen(facetsOpen)) void facetsQuery.refetch()
+  }
+  const loadProblems = () => {
+    setProblemsWanted(true)
     const problemsOpen = {
       wanted: problemsEnabled,
       state: problems.status.state,
@@ -149,6 +153,10 @@ export function ErrorLogsFilterBar({
       isFetching: problems.isFetching,
     }
     if (refetchOptionsOnOpen(problemsOpen)) problems.retry()
+  }
+  const loadOptions = () => {
+    loadFacets()
+    loadProblems()
   }
   const retryFacets = () => {
     const facetsFailed = { state: facetsStatus.state, isFetching: facetsQuery.isFetching }
@@ -271,7 +279,7 @@ export function ErrorLogsFilterBar({
       options: facets?.levels ?? [],
       emptyText: "No levels",
       status: facetsStatus,
-      onOpen: loadOptions,
+      onOpen: loadFacets,
     }),
     listField({
       id: "problem",
@@ -284,7 +292,7 @@ export function ErrorLogsFilterBar({
       options: problems.keys,
       emptyText: "No problems",
       status: problems.status,
-      onOpen: loadOptions,
+      onOpen: loadProblems,
     }),
     typedField({
       id: "ip",
@@ -312,7 +320,7 @@ export function ErrorLogsFilterBar({
       options: facets?.hosts ?? [],
       emptyText: "No hosts",
       status: facetsStatus,
-      onOpen: loadOptions,
+      onOpen: loadFacets,
     }),
     listField({
       id: "server",
@@ -324,7 +332,7 @@ export function ErrorLogsFilterBar({
       options: facets?.servers ?? [],
       emptyText: "No servers",
       status: facetsStatus,
-      onOpen: loadOptions,
+      onOpen: loadFacets,
     }),
     listField({
       id: "upstream",
@@ -337,7 +345,7 @@ export function ErrorLogsFilterBar({
       options: facets?.upstreams ?? [],
       emptyText: "No upstreams",
       status: facetsStatus,
-      onOpen: loadOptions,
+      onOpen: loadFacets,
     }),
   ]
 

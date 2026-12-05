@@ -285,6 +285,21 @@ async function routeLineWithoutClient(page: Page) {
   )
 }
 
+/** Counts the facets and Problem option requests, by the endpoint each hits. */
+function countOptionRequests(page: Page) {
+  const optionRequests: string[] = []
+  page.on("request", (request) => {
+    const url = new URL(request.url())
+    if (url.pathname === "/api/v1/error-logs/facets") optionRequests.push("facets")
+    if (
+      url.pathname === "/api/v1/error-logs/problems" &&
+      url.searchParams.get("pageSize") === "100"
+    )
+      optionRequests.push("problems")
+  })
+  return optionRequests
+}
+
 test.describe("on a desktop", () => {
   test.use({ viewport: { width: 1920, height: 1080 } })
 
@@ -404,6 +419,29 @@ test.describe("on a desktop", () => {
     await page.getByRole("row", { name: /^Error line 41, error/ }).click()
     await expect(recordDock(page)).toContainText("Raw line")
     await expect(recordDock(page).getByText(IP_HINT)).toHaveCount(0)
+  })
+
+  test("each desktop picker loads only its own options", async ({ page }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    const optionRequests = countOptionRequests(page)
+    await page.goto("/error-logs")
+    const bar = page.getByRole("region", { name: "Error log filters" })
+    const addFilter = bar.getByRole("button", { name: "Add a filter" })
+
+    await addFilter.click()
+    await page.getByRole("option", { name: /Level/ }).click()
+    await expect(page.getByRole("option", { name: "error" })).toBeVisible()
+    // Nothing to wait for when nothing is sent: give a stray fetch time to show up.
+    await page.waitForTimeout(500)
+    expect(optionRequests).toEqual(["facets"])
+    await page.keyboard.press("Escape")
+
+    await addFilter.click()
+    await page.getByRole("option", { name: /Problem/ }).click()
+    await expect.poll(() => optionRequests).toEqual(["facets", "problems"])
+    await page.waitForTimeout(500)
+    expect(optionRequests).toEqual(["facets", "problems"])
   })
 
   test("an Access Logs 502 links to its error line and its problem, and Back returns", async ({
@@ -586,16 +624,7 @@ test.describe("on a phone", () => {
   test("taps inside the open Filters drawer leave its stale options alone", async ({ page }) => {
     await login(page)
     await routeErrorLogs(page, VISIBLE)
-    const optionRequests: string[] = []
-    page.on("request", (request) => {
-      const url = new URL(request.url())
-      if (url.pathname === "/api/v1/error-logs/facets") optionRequests.push("facets")
-      if (
-        url.pathname === "/api/v1/error-logs/problems" &&
-        url.searchParams.get("pageSize") === "100"
-      )
-        optionRequests.push("problems")
-    })
+    const optionRequests = countOptionRequests(page)
     await page.clock.install()
     await page.goto("/error-logs")
     await page.getByRole("button", { name: /^Filters/ }).click()
