@@ -96,7 +96,12 @@ def build_payload(
 
     sources: list[SourceReport] = []
     last_error: LastErrorReport | None = None
+    written_per_minute: list[int] | None = None
+    written_per_minute_until: datetime | None = None
     if ingestion_service is not None:
+        minute_counts, minutes_until = ingestion_service.minute_counter.series()
+        if minute_counts:
+            written_per_minute, written_per_minute_until = minute_counts, minutes_until
         for log_input in ingestion_service.inputs:
             source = log_input.source
             source_status = source.status()
@@ -128,6 +133,8 @@ def build_payload(
         lines_5m=lines_5m,
         failed_5m=failed_5m,
         written_5m=written_5m,
+        written_per_minute=written_per_minute,
+        written_per_minute_until=written_per_minute_until,
         failed_batches_5m=failed_batches_5m,
         recent_starts=recent_starts,
         name_conflict_at=name_conflict_at,

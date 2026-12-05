@@ -8,7 +8,7 @@ import {
   type SidebarIngestionVariant,
 } from "@/components/settings/status-logic"
 import { agentsNeedingAttention } from "@/components/settings/agents-logic"
-import { requestsPerMinute } from "@/lib/sidebar-status"
+import { footerTraffic, liveTraffic, type LiveTraffic } from "@/lib/sidebar-status"
 
 const INDICATOR_STYLES: Record<
   SidebarIngestionVariant,
@@ -47,6 +47,9 @@ export function useServiceStatus(): {
   crowdsecDown: boolean
   /** Null until an instance reports a 5-minute count, and while the health or instances request fails. */
   requestsPerMinute: number | null
+  /** The rate and the per-minute chart, both null while either request fails. */
+  traffic: LiveTraffic
+  footer: "card" | "none"
   /** False before the first health response or error. Until then the variant is a placeholder. */
   healthKnown: boolean
 } {
@@ -80,7 +83,8 @@ export function useServiceStatus(): {
 
   const crowdsecDown = health?.crowdsec?.enabled === true && health.crowdsec.lapiReachable === false
 
-  const rate = isError || instancesError ? null : requestsPerMinute(instances?.instances)
+  const traffic = liveTraffic(isError || instancesError ? undefined : instances)
+  const healthKnown = health !== undefined || isError
 
   return {
     variant,
@@ -90,7 +94,9 @@ export function useServiceStatus(): {
     attention,
     statusRoute,
     crowdsecDown,
-    requestsPerMinute: rate,
-    healthKnown: health !== undefined || isError,
+    requestsPerMinute: traffic.rate,
+    traffic,
+    footer: footerTraffic(variant, healthKnown, traffic),
+    healthKnown,
   }
 }

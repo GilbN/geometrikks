@@ -128,6 +128,18 @@ class HeartbeatPayload(msgspec.Struct, rename="camel", kw_only=True):
         msgspec.Meta(description="Records that failed to write in the last 5 minutes."),
     ] = None
     written_5m: Annotated[int | None, msgspec.Meta(description="Records written in the last 5 minutes.")] = None
+    written_per_minute: Annotated[
+        list[int] | None,
+        msgspec.Meta(
+            description=(
+                "Records written in each complete minute, oldest first, for up to the last 32 minutes."
+                " Null when the instance does not ingest or has no complete minute yet."
+            )
+        ),
+    ] = None
+    written_per_minute_until: Annotated[
+        datetime | None, msgspec.Meta(description="The end of the newest minute in writtenPerMinute, in UTC.")
+    ] = None
     failed_batches_5m: Annotated[
         int | None, msgspec.Meta(description="Database writes that failed in the last 5 minutes.")
     ] = None

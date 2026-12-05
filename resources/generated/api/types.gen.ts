@@ -2862,6 +2862,14 @@ export type HeartbeatPayload = {
    * Records written in the last 5 minutes.
    */
   written5M?: number | null;
+  /**
+   * Records written in each complete minute, oldest first, for up to the last 32 minutes. Null when the instance does not ingest or has no complete minute yet.
+   */
+  writtenPerMinute?: Array<number> | null;
+  /**
+   * The end of the newest minute in writtenPerMinute, in UTC.
+   */
+  writtenPerMinuteUntil?: string | null;
 };
 
 /**

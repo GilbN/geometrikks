@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test"
-import { describeDecisions, EMPTY_SUMMARY, smooth, summarize, trendPercent } from "./summary"
+import { describeDecisions, EMPTY_SUMMARY, summarize, trendPercent } from "./summary"
 import type { LiveRequest } from "./types"
 
 function request(overrides: Partial<LiveRequest> = {}): LiveRequest {
@@ -158,30 +158,5 @@ describe("trendPercent", () => {
     // 3% up: a real change, but not one worth redrawing the badge for.
     expect(trendPercent([100, 100, 103, 103])).toBe(5)
     expect(trendPercent([100, 100, 100, 101])).toBe(0)
-  })
-})
-
-describe("smooth", () => {
-  it("averages each sample over its neighbours", () => {
-    expect(smooth([0, 0, 10, 0, 0], 3)).toEqual([0, 10 / 3, 10 / 3, 10 / 3, 0])
-  })
-
-  it("averages edge samples over the window they have", () => {
-    expect(smooth([6, 0, 0], 3)).toEqual([3, 2, 0])
-  })
-
-  it("flattens a burst comb into a rhythm", () => {
-    const comb = [4, 0, 0, 4, 0, 0, 4, 0, 0]
-    const smoothed = smooth(comb, 5)
-
-    // The spikes and the troughs converge on the underlying rate.
-    expect(Math.max(...smoothed) - Math.min(...smoothed)).toBeLessThan(
-      Math.max(...comb) - Math.min(...comb),
-    )
-  })
-
-  it("leaves the series alone when there is nothing to average over", () => {
-    expect(smooth([1, 2, 3], 1)).toEqual([1, 2, 3])
-    expect(smooth([], 5)).toEqual([])
   })
 })

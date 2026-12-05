@@ -134,7 +134,10 @@ describe("moreBadge", () => {
     expect(moreBadge({ ...quiet, changelogUnseen: true })).toBe("accent")
     expect(moreBadge({ ...quiet, releaseUnseen: true })).toBe("accent")
   })
-  it("is null when nothing needs attention", () => {
-    expect(moreBadge({ ...quiet, variant: "disabled" })).toBeNull()
-  })
+  it.each(["running", "disabled", "inactive"] as const)(
+    "is null for %s when nothing needs attention",
+    (variant) => {
+      expect(moreBadge({ ...quiet, variant })).toBeNull()
+    },
+  )
 })
