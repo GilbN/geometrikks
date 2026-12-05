@@ -50,19 +50,21 @@ Most nginx packages log to `/var/log/nginx/error.log`. Set the level in `nginx.c
 error_log /var/log/nginx/error.log warn;
 ```
 
-With `ACCESS_LOG_DIR=/var/log/nginx` already mounted at `/var/log/access`, add `LOGPARSER_ERROR_LOG_PATHS` to `.env` and run `docker compose up -d`:
+With `ACCESS_LOG_DIR=/var/log/nginx` already mounted at `/var/log/access`, add `LOGPARSER_ERROR_LOG_PATHS` and your proxy's time zone in `TZ` to `.env`, then run `docker compose up -d`. [Time zones](#time-zones) explains why `TZ` matters.
 
 ```dotenv
 LOGPARSER_ERROR_LOG_PATHS=/var/log/access/error.log
+TZ=Europe/Oslo
 ```
 
 ### SWAG
 
-SWAG and other linuxserver nginx images write the error log to `/config/log/nginx/error.log` inside their config volume, in the same folder as `access.log`. With `ACCESS_LOG_DIR` pointing at that folder on the host, add `LOGPARSER_ERROR_LOG_PATHS` to `.env` and run `docker compose up -d`:
+SWAG and other linuxserver nginx images write the error log to `/config/log/nginx/error.log` inside their config volume, in the same folder as `access.log`. With `ACCESS_LOG_DIR` pointing at that folder on the host, add `LOGPARSER_ERROR_LOG_PATHS` and `TZ` to `.env` and run `docker compose up -d`. Use the same `TZ` as the SWAG container:
 
 ```dotenv
 ACCESS_LOG_DIR=/opt/swag/log/nginx
 LOGPARSER_ERROR_LOG_PATHS=/var/log/access/error.log
+TZ=Europe/Oslo
 ```
 
 ### Nginx Proxy Manager
@@ -81,11 +83,12 @@ Check the config and reload nginx inside the NPM container:
 docker exec <npm-container> sh -c 'nginx -t && nginx -s reload'
 ```
 
-Then point GeoMetrikks at the combined file in `.env` and run `docker compose up -d`:
+Then point GeoMetrikks at the combined file in `.env`, set `TZ` to the NPM container's time zone, and run `docker compose up -d`:
 
 ```dotenv
 ACCESS_LOG_DIR=/path/to/npm/data/logs
 LOGPARSER_ERROR_LOG_PATHS=/var/log/access/geometrikks_error.log
+TZ=Europe/Oslo
 ```
 
 Tail only `geometrikks_error.log`, not NPM's per-host `proxy-host-*_error.log` files alongside it. nginx writes to every `error_log` in scope, so tailing both stores every line twice.
@@ -96,7 +99,7 @@ Tail only `geometrikks_error.log`, not NPM's per-host `proxy-host-*_error.log` f
 
 nginx writes error log timestamps in local time with no UTC offset, such as `2026/12/04 14:22:10`. GeoMetrikks converts them to UTC using the source's time zone.
 
-Set `TZ` on the GeoMetrikks container to match your proxy's IANA time zone, such as `Europe/Oslo` or `America/New_York`. When `LOGPARSER_ERROR_LOG_TIMEZONES` is unset, GeoMetrikks uses `TZ` if it is a valid IANA name, dropping a leading `:`, and falls back to `UTC` otherwise with a startup warning if `TZ` is set to something else.
+Set `TZ` on the GeoMetrikks container to match your proxy's IANA time zone, such as `Europe/Oslo` or `America/New_York`. The shipped `docker-compose.yml` passes `.env` to the container, so a `TZ` line there is enough. When `LOGPARSER_ERROR_LOG_TIMEZONES` is unset, GeoMetrikks uses `TZ` if it is a valid IANA name, dropping a leading `:`, and falls back to `UTC` otherwise. It logs a warning at startup when it falls back because `TZ` is unset or isn't an IANA name. A proxy that writes UTC needs `TZ=UTC`.
 
 If a proxy uses a different time zone from the GeoMetrikks container, or one instance reads logs from proxies in different zones, set `LOGPARSER_ERROR_LOG_TIMEZONES` to one IANA zone or a JSON list matching `LOGPARSER_ERROR_LOG_PATHS` by position:
 
