@@ -18,7 +18,8 @@ class FormatRejection:
         reason: "no-match" when the sample fails even the relaxed pattern,
             "geo-only" when only the relaxed ip+timestamp pattern matches.
         format: Name of the rejected format.
-        detected: Another live format that fully parses the sample, or None.
+        detected: Another live format that fully parses the sample without
+            raising on any of its lines, or None.
         auto: Whether the source's format setting is "auto".
         adapter_raised: Whether any adapter raised while parsing the sample.
     """
@@ -64,19 +65,23 @@ def detect_full_match(
         exclude: Name of the rejected format, never returned.
 
     Returns:
-        The first matching format name in registry order (or None), and
-        whether any adapter raised on any of those lines.
+        The first format in registry order that fully parses one of those
+        lines and raises on none (or None), and whether any adapter raised
+        on any of them.
     """
     detected: str | None = None
     adapter_raised = False
     sample = list(islice((line for line in lines if line.strip()), REJECTION_SAMPLE_LINES))
     for name, fmt in formats.items():
+        matched = raised = False
         for line in sample:
             try:
-                matched = fmt.parse(line) is not None
+                matched = fmt.parse(line) is not None or matched
             except Exception:
-                adapter_raised = True
-                continue
-            if matched and name != exclude and detected is None:
-                detected = name
+                raised = True
+        adapter_raised = adapter_raised or raised
+        # A pinned format that raises on a line stops the tailer at startup,
+        # so one that raised on this sample is never the advice.
+        if matched and not raised and name != exclude and detected is None:
+            detected = name
     return detected, adapter_raised
