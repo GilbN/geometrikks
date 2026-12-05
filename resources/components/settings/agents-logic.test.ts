@@ -146,6 +146,16 @@ describe("agentSummary", () => {
       "4 agents, 1 not checking in, 2 out of date, 1 unnamed, 1 needs attention",
     )
   })
+  it("names an agent with a rejected log format", () => {
+    const rejecting = makeInstance({
+      instanceName: "edge-json",
+      status: "warning",
+      problems: [makeProblem("log-format-rejected", "warning")],
+    })
+    expect(agentSummary(makeResponse([HEAD, HEALTHY, rejecting]))?.line).toBe(
+      "2 agents, 1 with a rejected log format",
+    )
+  })
   it("counts an agent whose writes fail", () => {
     const failing = makeInstance({
       instanceName: "edge-json",
@@ -381,6 +391,41 @@ describe("agentIngestionState", () => {
   it("is amber when a source is unavailable", () => {
     const ingestion = makeIngestion({
       unavailableSources: [{ kind: "file", label: "/logs/a.log", reason: "missing" }],
+    })
+    expect(agentIngestionState(ingestion, 0)).toEqual({
+      tone: "amber",
+      label: "running, a source is unavailable",
+    })
+  })
+  it("is amber when a log format was rejected", () => {
+    const rejectedSources = [
+      {
+        kind: "file",
+        label: "/logs/a.log",
+        reason: "no-match",
+        format: "traefik-json",
+        detectedFormat: "geometrikks-json",
+      },
+    ]
+    expect(
+      agentIngestionState(makeIngestion({ formatRejectedSources: rejectedSources }), 0),
+    ).toEqual({ tone: "amber", label: "running, log format rejected" })
+    expect(
+      agentIngestionState(makeIngestion({ formatRejectedSources: rejectedSources }), 2),
+    ).toEqual({ tone: "red", label: "running, writes failing" })
+  })
+  it("lets an unavailable source outrank a rejected log format", () => {
+    const ingestion = makeIngestion({
+      unavailableSources: [{ kind: "file", label: "/logs/b.log", reason: "missing" }],
+      formatRejectedSources: [
+        {
+          kind: "file",
+          label: "/logs/a.log",
+          reason: "no-match",
+          format: "traefik-json",
+          detectedFormat: null,
+        },
+      ],
     })
     expect(agentIngestionState(ingestion, 0)).toEqual({
       tone: "amber",
@@ -762,6 +807,72 @@ describe("instanceDetailSections", () => {
     const sources = sectionById(missing, "sources")!
     expect(sources.tone).toBe("red")
     expect(partsText(sources.summary)).toBe("/logs/caddy.log · missing")
+  })
+  describe("a rejected log format", () => {
+    const rejectedSource = {
+      kind: "file",
+      label: "/logs/json.log",
+      available: true,
+      parsedLines: 0,
+      logFormat: "traefik-json",
+      formatRejection: "no-match",
+      detectedFormat: "geometrikks-json",
+    }
+    it("turns one available source amber with the rejection", () => {
+      const agent = makeInstance({ health: makeHealth(), payload: { sources: [rejectedSource] } })
+      const sources = sectionById(agent, "sources")!
+      expect(sources.tone).toBe("amber")
+      expect(partsText(sources.summary)).toBe(
+        "/logs/json.log · traefik-json rejected, looks like geometrikks-json",
+      )
+      expect(sources.summary[1].tone).toBe("amber")
+    })
+    it("keeps red when the rejected source is also unavailable", () => {
+      const agent = makeInstance({
+        health: makeHealth(),
+        payload: { sources: [{ ...rejectedSource, available: false, reason: "missing" }] },
+      })
+      const sources = sectionById(agent, "sources")!
+      expect(sources.tone).toBe("red")
+      expect(partsText(sources.summary)).toBe("/logs/json.log · missing")
+    })
+    it("counts rejected sources when several are listed and none is unavailable", () => {
+      const agent = makeInstance({
+        health: makeHealth(),
+        payload: {
+          sources: [
+            rejectedSource,
+            { label: "/logs/nginx.log", available: true, parsedLines: 12, logFormat: "nginx" },
+          ],
+        },
+      })
+      const sources = sectionById(agent, "sources")!
+      expect(sources.tone).toBe("amber")
+      expect(partsText(sources.summary)).toBe("2 sources · 1 format rejected")
+    })
+    it("reads unavailable when one of several sources is unavailable and another rejected", () => {
+      const agent = makeInstance({
+        health: makeHealth(),
+        payload: {
+          sources: [
+            rejectedSource,
+            { label: "/logs/nginx.log", available: false, reason: "missing" },
+            { label: "/logs/caddy.log", available: true, parsedLines: 4, logFormat: "caddy-json" },
+          ],
+        },
+      })
+      const sources = sectionById(agent, "sources")!
+      expect(sources.tone).toBe("red")
+      expect(partsText(sources.summary)).toBe("3 sources · 1 unavailable")
+    })
+    it("greys out the light of a stopped agent", () => {
+      const agent = makeInstance({
+        checkingIn: false,
+        health: makeHealth(),
+        payload: { sources: [rejectedSource] },
+      })
+      expect(sectionById(agent, "sources")!.tone).toBe("muted")
+    })
   })
   it("has no recorded server locations as muted", () => {
     const none = sectionById(makeInstance(), "server-locations")!

@@ -58,6 +58,25 @@ class TestListFiles:
             locked.chmod(0o755)
         assert [(e.name, e.available) for e in entries] == [("access.log", False)]
 
+    def test_access_entries_carry_configured_path(self, tmp_path):
+        from geometrikks.services.logfiles import LogFilesService
+        log_dir = tmp_path / "logs"
+        log_dir.mkdir()
+        (log_dir / "geometrikks.log").write_text("{}\n", encoding="utf-8")
+        readable = tmp_path / "traefik" / "access.log"
+        readable.parent.mkdir()
+        readable.write_text("line\n", encoding="utf-8")
+        missing = tmp_path / "nginx" / "access.log"
+        svc = LogFilesService(log_dir=log_dir, access_log_paths=[readable, missing])
+
+        entries = svc.list_files()
+
+        assert [(e.kind, e.name, e.available, e.path) for e in entries] == [
+            ("app", "geometrikks.log", True, None),
+            ("access", "access.log", True, str(readable)),
+            ("access", "access.log.2", False, str(missing)),
+        ]
+
 
 class TestResolve:
     def test_resolves_listed_file(self, service):

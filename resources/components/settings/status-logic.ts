@@ -117,7 +117,108 @@ export function ingestionState(health: HealthResponse | undefined, isError: bool
       detail: "A configured log source is unavailable. Ingestion is waiting for it to come back.",
     }
   }
+  if (formatRejectedSources(health).length > 0) {
+    return {
+      tone: "amber",
+      label: FORMAT_REJECTED_LABEL,
+      detail:
+        "GeoMetrikks rejected a source's log format. The advisory names each source and the fix.",
+    }
+  }
   return { tone: "emerald", label: "Running" }
+}
+
+const FORMAT_REJECTED_LABEL = "Running, log format rejected"
+
+/** Whether the Ingestion row counts toward the board's Degraded verdict. A
+ *  rejected format alone doesn't: the advisory already makes it Attention. */
+export function ingestionCounts(health: HealthResponse | undefined): boolean {
+  return ingestionState(health, false).label !== FORMAT_REJECTED_LABEL
+}
+
+type FormatRejectedSource = NonNullable<HealthIngestionStatus["formatRejectedSources"]>[number]
+
+function formatRejectedSources(health: HealthResponse | undefined): FormatRejectedSource[] {
+  return health?.ingestion.formatRejectedSources ?? []
+}
+
+/** "traefik-json rejected, looks like geometrikks-json" or "nginx: access
+ *  logs off", from a /health entry or an agent's source report. */
+export function formatRejectionText(
+  reason: string,
+  format: string | null | undefined,
+  detected: string | null | undefined,
+): string {
+  let state: string
+  if (reason === "geo-only") state = format ? `${format}: access logs off` : "access logs off"
+  else state = format ? `${format} rejected` : "format rejected"
+  return detected ? `${state}, looks like ${detected}` : state
+}
+
+export function rejectedSourceFor(
+  health: HealthResponse | undefined,
+  kind: "file" | "loki",
+  match: (label: string) => boolean,
+): FormatRejectedSource | undefined {
+  return formatRejectedSources(health).find((source) => source.kind === kind && match(source.label))
+}
+
+export function sourceRejectionText(source: FormatRejectedSource): string {
+  return formatRejectionText(source.reason, source.format, source.detectedFormat)
+}
+
+export interface SourceRowState {
+  available: boolean
+  unavailableReason?: string | null
+  rejection?: FormatRejectedSource
+}
+
+/** A file or Loki row's state. /health polls faster than the file and Loki
+ *  lists, so its unavailable entry wins over a list row that still says
+ *  available, and hides that row's rejection. That override needs an exact
+ *  join: a name-only match from an older backend could pick the wrong file. */
+function sourceRowState(
+  health: HealthResponse | undefined,
+  kind: "file" | "loki",
+  listedAvailable: boolean,
+  match: (label: string) => boolean,
+  exactJoin: boolean,
+): SourceRowState {
+  const unavailable = exactJoin
+    ? unavailableSources(health).find((source) => source.kind === kind && match(source.label))
+    : undefined
+  if (unavailable) return { available: false, unavailableReason: unavailable.reason }
+  if (!listedAvailable) return { available: false }
+  const rejection = rejectedSourceFor(health, kind, match)
+  return rejection ? { available: true, rejection } : { available: true }
+}
+
+export function fileRowState(
+  health: HealthResponse | undefined,
+  file: LogFileView,
+): SourceRowState {
+  return sourceRowState(
+    health,
+    "file",
+    file.available,
+    (label) => fileHealthLabelMatches(file, label),
+    Boolean(file.path),
+  )
+}
+
+export function lokiRowState(
+  health: HealthResponse | undefined,
+  source: { label: string; available: boolean },
+): SourceRowState {
+  return sourceRowState(health, "loki", source.available, (label) => label === source.label, true)
+}
+
+/** Whether a /health file label is this file. Two configured paths can share
+ *  a file name, and the file list then calls the second "access.log.2", so
+ *  only an older backend without `path` falls back to the name. */
+export function fileHealthLabelMatches(file: LogFileView, label: string): boolean {
+  if (file.path) return file.path === label
+  return label.split(/[\\/]/).pop() === file.name
 }
 
 type UnavailableSource = NonNullable<HealthIngestionStatus["unavailableSources"]>[number]
@@ -250,16 +351,14 @@ export function accessLogFiles(files: LogFileView[] | undefined): LogFileView[] 
   return (files ?? []).filter((f) => f.kind === "access")
 }
 
-/** Why an unavailable access log cannot be tailed, from the health entry of
- *  the file source with the same file name. The file list carries only the
- *  name; when two configured paths share one, it calls the second
- *  "access.log.2", which matches nothing and reads "unavailable". */
+/** Why an unavailable access log cannot be tailed, from its file source's
+ *  health entry. */
 export function accessLogUnavailableLabel(
   file: LogFileView,
   health: HealthResponse | undefined,
 ): string {
   const source = unavailableSources(health).find(
-    (candidate) => candidate.kind === "file" && candidate.label.split(/[\\/]/).pop() === file.name,
+    (candidate) => candidate.kind === "file" && fileHealthLabelMatches(file, candidate.label),
   )
   if (source?.reason === "missing") return "missing"
   if (source?.reason === "unreadable") return "not readable"

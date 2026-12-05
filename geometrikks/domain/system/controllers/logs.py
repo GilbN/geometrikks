@@ -85,6 +85,7 @@ class LogsController(Controller):
                     size_bytes=e.size_bytes,
                     modified_at=e.modified_at,
                     available=e.available,
+                    path=e.path,
                 )
                 for e in create_log_files_service(settings).list_files()
             ]

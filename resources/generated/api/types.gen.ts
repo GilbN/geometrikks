@@ -1897,6 +1897,34 @@ export type FilterValueMatches = {
 };
 
 /**
+ * FormatRejectedSourceHealth
+ *
+ * A log source whose log format GeoMetrikks rejected. It stays listed until the next restart.
+ */
+export type FormatRejectedSourceHealth = {
+  /**
+   * Another format that fully parses a line of the startup sample without raising on any. Null when none does.
+   */
+  detectedFormat: string | null;
+  /**
+   * The rejected format, such as `traefik-json`.
+   */
+  format: string;
+  /**
+   * The source type, `file` or `loki`.
+   */
+  kind: string;
+  /**
+   * The file path, or an opaque name such as `loki:1` for a Loki query.
+   */
+  label: string;
+  /**
+   * `no-match` when the startup sample fails even the format's relaxed pattern, `geo-only` when it matches only that pattern.
+   */
+  reason: string;
+};
+
+/**
  * GeoAsnFacet
  *
  * One autonomous system in the stored data.
@@ -2489,6 +2517,10 @@ export type IngestionHealth = {
    */
   failedRecords?: number;
   /**
+   * The sources whose log format was rejected at startup. Never sets `status`.
+   */
+  formatRejectedSources?: Array<FormatRejectedSourceHealth>;
+  /**
    * When ingestion last parsed a record, as ISO 8601 in UTC. Null before the first one.
    */
   lastRecordAt: string | null;
@@ -3021,6 +3053,10 @@ export type LogFileView = {
    * The file name the download endpoint takes. A second access log with the same file name gets a `.2` suffix, a third `.3`.
    */
   name: string;
+  /**
+   * The access log's path as configured in LOGPARSER_LOG_PATHS. Null for geometrikks.log, login.log and their archives.
+   */
+  path?: string | null;
   /**
    * The file size in bytes. Zero when the file is missing.
    */
@@ -4014,6 +4050,14 @@ export type SettingsSectionView = {
  */
 export type SourceReport = {
   available?: boolean;
+  /**
+   * When the source's format was rejected, another log format that fully parsed a line of the startup sample without raising on any. Null when none did, or for older agents.
+   */
+  detectedFormat?: string | null;
+  /**
+   * Why the source's log format was rejected at startup: `no-match` or `geo-only`. Null when it wasn't, or for older agents.
+   */
+  formatRejection?: string | null;
   /**
    * `file` or `loki`.
    */

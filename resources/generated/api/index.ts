@@ -592,6 +592,7 @@ export type {
   EmbeddedLocationDto,
   ErrorEnvelope,
   FilterValueMatches,
+  FormatRejectedSourceHealth,
   GeoAsnFacet,
   GeoCountryFacet,
   GeoEventFacets,

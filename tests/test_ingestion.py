@@ -20,13 +20,17 @@ from geometrikks.services.ingestion.service import (
     LogInput,
     UnavailableSource,
 )
+from geometrikks.services.logparser.formats import FORMATS
 from geometrikks.services.logparser.logparser import LogParser
+from geometrikks.services.logparser.rejection import FormatRejection
 from geometrikks.services.logparser.schemas import (
     ParsedAccessLog,
     ParsedGeoData,
     ParsedLogRecord,
 )
 from geometrikks.services.logsources import FileSource, SourceStatus
+from tests.test_format_rejection import TRAEFIK_NUMERIC_CLIENT_HOST
+from tests.test_logparser_formats import gjson
 
 pytestmark = pytest.mark.anyio
 
@@ -658,7 +662,7 @@ async def test_format_samples_do_not_count_as_source_activity(tmp_path: Path) ->
     service, _repos, _sessions = make_service([log_input])
     service._stop_event = asyncio.Event()
 
-    assert await service._format_validates(log_input) is FormatValidation.VALID
+    assert (await service._format_validates(log_input)).outcome is FormatValidation.VALID
     assert log_input.last_read_at is None and log_input.last_parsed_at is None
 
 
@@ -907,10 +911,10 @@ async def test_format_validation_returns_when_stop_requested(monkeypatch) -> Non
     service._stop_event.set()
 
     started = time.monotonic()
-    outcome = await service._format_validates(
+    check = await service._format_validates(
         log_input, timeout_seconds=60.0, check_interval=30.0
     )
-    assert outcome is FormatValidation.STOPPED
+    assert check.outcome is FormatValidation.STOPPED
     assert time.monotonic() - started < 20.0  # well short of the 30 s interval
 
 
@@ -931,7 +935,7 @@ async def test_format_validation_wakes_on_stop_between_attempts(monkeypatch) -> 
         service._format_validates(log_input, timeout_seconds=60.0, check_interval=30.0),
         stop_after_first_attempt(),
     )
-    assert result is FormatValidation.STOPPED
+    assert result.outcome is FormatValidation.STOPPED
     assert time.monotonic() - started < 20.0  # well short of the 30 s interval
 
 
@@ -952,7 +956,7 @@ async def test_format_validation_retries_until_a_line_parses(monkeypatch) -> Non
         service._format_validates(log_input, timeout_seconds=30.0, check_interval=0.02),
         append_valid_line(),
     )
-    assert result is FormatValidation.VALID
+    assert result.outcome is FormatValidation.VALID
 
 
 async def test_pinned_format_that_fails_validation_drops_access_logs() -> None:
@@ -1003,9 +1007,9 @@ async def test_format_validation_with_no_lines_is_not_a_verdict(monkeypatch) -> 
     service, _repos, _sessions = make_service([log_input])
     service._stop_event = asyncio.Event()
 
-    outcome = await service._format_validates(log_input, timeout_seconds=0.1, check_interval=0.02)
+    check = await service._format_validates(log_input, timeout_seconds=0.1, check_interval=0.02)
 
-    assert outcome is FormatValidation.NO_LINES
+    assert check.outcome is FormatValidation.NO_LINES
 
 
 async def test_format_validation_with_unparseable_lines_is_invalid(monkeypatch) -> None:
@@ -1014,9 +1018,9 @@ async def test_format_validation_with_unparseable_lines_is_invalid(monkeypatch) 
     service, _repos, _sessions = make_service([log_input])
     service._stop_event = asyncio.Event()
 
-    outcome = await service._format_validates(log_input, timeout_seconds=0.1, check_interval=0.02)
+    check = await service._format_validates(log_input, timeout_seconds=0.1, check_interval=0.02)
 
-    assert outcome is FormatValidation.INVALID
+    assert check.outcome is FormatValidation.INVALID
 
 
 async def test_empty_source_with_a_pinned_format_keeps_access_logs() -> None:
@@ -1098,6 +1102,230 @@ async def test_unreadable_file_with_pinned_format_keeps_access_logs(tmp_path: Pa
         await wait_until(lambda: len(repos.access_log.added) == 1)
     finally:
         await service.stop(timeout=5.0)
+
+
+def pinned_input(lines: list[str], log_format: str, label: str = "stub#0") -> LogInput:
+    return LogInput(
+        source=ListSource(lines, label),
+        parser=LogParser(source_label=label, send_logs=True, log_format=log_format),
+    )
+
+
+def format_checked_service(log_inputs: list[LogInput]) -> LogIngestionService:
+    service, _repos, _sessions = make_service(log_inputs)
+    service._stop_event = asyncio.Event()
+    return service
+
+
+def only_rejection(service: LogIngestionService) -> FormatRejection:
+    [rejected] = service.format_rejected_sources
+    return rejected.rejection
+
+
+async def test_pinned_format_mismatch_records_rejection_and_keeps_tailing(tmp_path: Path) -> None:
+    path = tmp_path / "access.log"
+    path.write_text(gjson(), encoding="utf-8")
+    log_input = LogInput(
+        source=TailingFileSource(path),
+        parser=LogParser(source_label=str(path), send_logs=True, log_format="traefik-json"),
+    )
+    service, _repos, _sessions = make_service([log_input])
+
+    await service.start()
+    try:
+        await wait_tailing(log_input)
+        await wait_until(lambda: service.format_rejected_sources != [])
+        [rejected] = service.format_rejected_sources
+        assert rejected.kind == "file"
+        assert rejected.label == str(path)
+        assert rejected.rejection.detected == "geometrikks-json"
+        assert log_input.parser.send_logs is False
+
+        before = log_input.last_read_at
+        append_line(path, gjson().rstrip("\n"))
+        await wait_until(
+            lambda: log_input.last_read_at is not None and log_input.last_read_at != before
+        )
+        await asyncio.sleep(0.05)
+        assert not any(task.done() for task in service._tail_tasks)
+    finally:
+        await service.stop(timeout=5.0)
+
+
+async def test_locked_auto_parser_rejection_on_reload() -> None:
+    log_input = stub_input([gjson()])
+    log_input.parser.format = FORMATS["traefik-json"]
+    service = format_checked_service([log_input])
+
+    await service._await_format(log_input)
+
+    rejection = only_rejection(service)
+    assert rejection.auto is True
+    assert rejection.format == "traefik-json"
+    assert rejection.detected == "geometrikks-json"
+    assert log_input.parser.send_logs is False
+
+
+class SwappableSource(ListSource):
+    """A ListSource whose lines can be replaced and whose samples are counted."""
+
+    def __init__(self, lines: list[str], label: str = "stub#0") -> None:
+        super().__init__(lines, label)
+        self.samples = 0
+
+    def replace_lines(self, lines: list[str]) -> None:
+        self._lines = lines
+
+    async def recent_lines(self, count: int) -> list[str] | None:
+        self.samples += 1
+        return await super().recent_lines(count)
+
+
+async def test_reload_keeps_first_rejection() -> None:
+    source = SwappableSource([gjson()])
+    log_input = LogInput(
+        source=source,
+        parser=LogParser(source_label="stub#0", send_logs=True, log_format="traefik-json"),
+    )
+    service, _repos, _sessions = make_service([log_input])
+
+    await service.start()
+    try:
+        await wait_until(lambda: service.format_rejected_sources != [])
+        first = only_rejection(service)
+
+        source.replace_lines(["not a log line\n"])
+        log_input.last_read_at = None
+        await service._restart_for_reload()
+        await wait_until(lambda: log_input.last_read_at is not None)
+
+        assert source.samples == 2
+        assert only_rejection(service) == first
+        assert log_input.parser.send_logs is False
+    finally:
+        await service.stop(timeout=5.0)
+
+
+async def test_last_non_empty_sample_is_used(monkeypatch) -> None:
+    calls = 0
+
+    async def lines_then_empty(count: int) -> list[str]:
+        nonlocal calls
+        calls += 1
+        return [gjson()] if calls == 1 else [[], [" \n"]][calls % 2]
+
+    monkeypatch.setenv("DISABLE_WAIT", "false")
+    log_input = pinned_input([], "traefik-json")
+    cast("Any", log_input.source).recent_lines = lines_then_empty
+    service = format_checked_service([log_input])
+    real_validates = service._format_validates
+
+    async def short_validates(log_input: LogInput) -> Any:
+        return await real_validates(log_input, timeout_seconds=0.1, check_interval=0.02)
+
+    monkeypatch.setattr(service, "_format_validates", short_validates)
+
+    await service._await_format(log_input)
+
+    assert calls >= 2
+    assert only_rejection(service).detected == "geometrikks-json"
+
+
+@pytest.mark.parametrize("case", ["valid", "no_lines", "stopped"])
+async def test_valid_no_lines_and_stopped_record_nothing(case: str, monkeypatch) -> None:
+    lines = {
+        "valid": [make_log_line(TEST_DB_IPS[0])],
+        "no_lines": [],
+        "stopped": ["not a log line\n"],
+    }[case]
+    log_input = pinned_input(lines, "nginx")
+    service = format_checked_service([log_input])
+    if case == "stopped":
+        monkeypatch.setenv("DISABLE_WAIT", "false")
+        assert service._stop_event is not None
+        service._stop_event.set()
+
+    await service._await_format(log_input)
+
+    assert service.format_rejected_sources == []
+    assert log_input.parser.format_rejection is None
+    assert log_input.parser.send_logs is True
+
+
+async def test_two_sources_one_rejected() -> None:
+    matching = pinned_input([make_log_line(TEST_DB_IPS[0])], "nginx", label="stub#ok")
+    mismatched = pinned_input([gjson()], "traefik-json", label="stub#bad")
+    service = format_checked_service([matching, mismatched])
+
+    await service._await_format(matching)
+    await service._await_format(mismatched)
+
+    [rejected] = service.format_rejected_sources
+    assert (rejected.kind, rejected.label) == ("stub", "stub#bad")
+    assert rejected.rejection.format == "traefik-json"
+    assert rejected.rejection.detected == "geometrikks-json"
+    assert rejected.rejection is mismatched.parser.format_rejection
+    assert matching.parser.send_logs is True
+
+
+async def test_real_raising_line_keeps_tailer_running(tmp_path: Path) -> None:
+    path = tmp_path / "access.log"
+    path.write_text(TRAEFIK_NUMERIC_CLIENT_HOST + "\n", encoding="utf-8")
+    log_input = LogInput(
+        source=TailingFileSource(path),
+        parser=LogParser(source_label=str(path), send_logs=True, log_format="geometrikks-json"),
+    )
+    service, _repos, _sessions = make_service([log_input])
+
+    await service.start()
+    try:
+        await wait_tailing(log_input)
+        await wait_until(lambda: service.format_rejected_sources != [])
+        assert only_rejection(service).adapter_raised is True
+
+        before = log_input.last_read_at
+        append_line(path, TRAEFIK_NUMERIC_CLIENT_HOST)
+        await wait_until(
+            lambda: log_input.last_read_at is not None and log_input.last_read_at != before
+        )
+        await asyncio.sleep(0.05)
+        assert not any(task.done() for task in service._tail_tasks)
+    finally:
+        await service.stop(timeout=5.0)
+
+
+async def test_loki_rejection_uses_source_label() -> None:
+    class LokiLikeSource(ListSource):
+        kind = "loki"
+
+    log_input = LogInput(
+        source=LokiLikeSource([gjson()], "loki:1"),
+        parser=LogParser(
+            source_label='loki:{job="x"}', send_logs=True, log_format="traefik-json"
+        ),
+    )
+    service = format_checked_service([log_input])
+
+    await service._await_format(log_input)
+
+    [rejected] = service.format_rejected_sources
+    assert rejected.kind == "loki"
+    assert rejected.label == "loki:1"
+
+
+async def test_rejection_is_logged_once() -> None:
+    from structlog.testing import capture_logs
+
+    log_input = pinned_input([gjson()], "traefik-json")
+    service = format_checked_service([log_input])
+
+    with capture_logs() as logs:
+        await service._await_format(log_input)
+        await service._await_format(log_input)
+
+    rejected = [e for e in logs if e["event"] == "log_format_rejected"]
+    assert len(rejected) == 1
+    assert rejected[0]["source"] == "stub#0"
 
 
 async def test_failed_input_is_logged_with_its_source() -> None:

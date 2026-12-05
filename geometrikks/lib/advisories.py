@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 INGESTION_WRITE_FAILURES_ID = "ingestion-write-failures"
+LOG_FORMAT_REJECTED_ID = "log-format-rejected"
 UPGRADING_EXTENSIONS_DOCS_URL = "https://geometrikks.dev/docs/get-started/upgrading/#database-image-updates"
 _EXTENSION_LABELS = {"timescaledb": "TimescaleDB", "timescaledb_toolkit": "TimescaleDB Toolkit"}
 # A bad record fails one batch; a write path that is broken fails every batch.

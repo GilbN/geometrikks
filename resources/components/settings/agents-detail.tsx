@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { type LedTone, MonoChip, StatusLed } from "@/components/settings/status-led"
-import { formatUptime, relativeTime } from "@/components/settings/status-logic"
+import { formatRejectionText, formatUptime, relativeTime } from "@/components/settings/status-logic"
 import {
   agentIngestionState,
   databaseLinkState,
@@ -392,30 +392,38 @@ export function SourcesList({ instance, now }: { instance: InstanceView; now: nu
   return (
     <ul className="space-y-2 text-xs">
       {sources.map((source, sourceIndex) => {
+        const rejection =
+          source.available && source.formatRejection
+            ? formatRejectionText(source.formatRejection, source.logFormat, source.detectedFormat)
+            : null
         const details = [
-          source.logFormat || "format pending",
+          !rejection && (source.logFormat || "format pending"),
           source.serverName && `server ${source.serverName}`,
+          `${(source.parsedLines ?? 0).toLocaleString()} lines`,
         ]
           .filter(Boolean)
           .join(" · ")
+        let tone: LedTone = "emerald"
+        if (!source.available) tone = "red"
+        else if (rejection) tone = "amber"
         return (
           <li
             key={`${source.kind}:${source.label}:${sourceIndex}`}
             className="flex items-start gap-2"
           >
-            <StatusLed
-              tone={liveTone(source.available ? "emerald" : "red", instance.checkingIn)}
-              className="mt-1"
-            />
+            <StatusLed tone={liveTone(tone, instance.checkingIn)} className="mt-1" />
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <MonoChip className="break-all">{source.label || "unnamed source"}</MonoChip>
                 {source.kind === "loki" && <Badge variant="outline">Loki</Badge>}
               </div>
               <p className="text-muted-foreground tabular-nums">
-                {details} · {(source.parsedLines ?? 0).toLocaleString()} lines
+                {details}
                 {!source.available && (
                   <span className="text-red-500"> · {sourceReasonLabel(source.reason)}</span>
+                )}
+                {rejection && (
+                  <span className="text-amber-700 dark:text-amber-400"> · {rejection}</span>
                 )}
               </p>
               <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-muted-foreground tabular-nums">
