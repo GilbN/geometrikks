@@ -211,6 +211,15 @@ test("production image serves the authenticated dashboard without browser errors
   // A healthy head shows a status only once an instance has a 5-minute
   // count, which a container this young may not have yet.
   const expectSidebarStatus = async () => {
+    // The login page polls /health too, so wait for answers the mounted
+    // shell asked for; before them the sidebar shows no status at all.
+    const answered = (pathname: string) =>
+      page.waitForResponse((response) => new URL(response.url()).pathname === pathname)
+    await Promise.all([
+      answered("/health"),
+      answered("/api/v1/instances"),
+      page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))),
+    ])
     if ((health.advisories?.length ?? 0) > 0) {
       await expect(serviceStatus).toContainText("Attention")
       return

@@ -1809,6 +1809,8 @@ async def test_minute_counter_starts_when_geoip_recovers(monkeypatch: pytest.Mon
 
     monkeypatch.setattr(service_module, "create_reader", real_create_reader)
     await service._restart_for_reload()
+    # With no inputs the consumer task ends, and stops the counter, the first
+    # time it runs, so read the series before anything awaits.
     try:
         assert service.is_running is True
         counts, until = service.minute_counter.series(datetime.now(UTC) + timedelta(minutes=2))
