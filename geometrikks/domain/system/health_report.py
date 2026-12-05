@@ -12,10 +12,12 @@ from typing import Literal
 from litestar import Litestar
 
 from geometrikks.config.settings import Settings
+from geometrikks.domain.system.format_rejection_advisory import format_rejected_advisory
 from geometrikks.domain.system.proxy_detection import proxy_advisories, proxy_findings
 from geometrikks.domain.system.schemas import (
     CrowdSecHealth,
     DatabaseHealth,
+    FormatRejectedSourceHealth,
     GeoIPHealth,
     HealthResponse,
     IngestionHealth,
@@ -247,6 +249,9 @@ def collect_advisories(app: Litestar, settings: Settings) -> list[Advisory]:
         advisories.append(INGESTION_STOPPED)
     if service is not None and service.failed_batches > 0:
         advisories.append(_write_failures_advisory(service, datetime.now(UTC)))
+    format_rejected = getattr(service, "format_rejected_sources", [])
+    if format_rejected:
+        advisories.append(format_rejected_advisory(format_rejected, settings))
     pollution = timescale.get_server_name_pollution()
     # No early return: the pollution gate must not swallow the ASN advisory.
     server_name_pollution_active = bool(
@@ -404,6 +409,7 @@ def build_ingestion_health(
     # so running can stay true while some sources are unreadable.
     unavailable_sources = ingestion_service.unavailable_sources if ingestion_service else []
     missing_files = [source.label for source in unavailable_sources]
+    format_rejected = getattr(ingestion_service, "format_rejected_sources", [])
     ingestion_status: Literal["running", "starting", "degraded", "disabled"]
     # Disabling parsing is an operator choice, not an outage.
     if not settings.logparser.enabled:
@@ -437,6 +443,16 @@ def build_ingestion_health(
         failed_records=(
             ingestion_service.failed_records if ingestion_service else 0
         ),
+        format_rejected_sources=[
+            FormatRejectedSourceHealth(
+                kind=source.kind,
+                label=source.label,
+                reason=source.rejection.reason,
+                format=source.rejection.format,
+                detected_format=source.rejection.detected,
+            )
+            for source in format_rejected
+        ],
     )
 
 

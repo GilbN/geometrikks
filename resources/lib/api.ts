@@ -261,6 +261,15 @@ export interface HealthIngestionStatus {
   status?: "running" | "starting" | "degraded" | "disabled"
   failedBatches?: number
   failedRecords?: number
+  /** Sources whose log format was rejected at startup. Optional: absent on
+   *  older backends. */
+  formatRejectedSources?: {
+    kind: string
+    label: string
+    reason: string
+    format: string
+    detectedFormat: string | null
+  }[]
 }
 
 export interface Advisory {

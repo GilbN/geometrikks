@@ -88,6 +88,13 @@ class TestFilesEndpoint:
         assert ("login", "login.log") in files
         assert ("access", "access.log") in files
 
+    def test_access_log_carries_its_configured_path(self, client, tmp_path):
+        resp = client.get("/api/v1/logs/files")
+        assert resp.status_code == 200
+        paths = {f["name"]: f["path"] for f in resp.json()["files"]}
+        assert paths["access.log"] == str(tmp_path / "access.log")
+        assert paths["geometrikks.log"] is None
+
 
 class TestRotateEndpoint:
     def test_returns_201_with_rotated_list(self, client):

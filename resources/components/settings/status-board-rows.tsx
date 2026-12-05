@@ -13,7 +13,7 @@ import {
   Trash2,
   TriangleAlert,
 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { Fragment, useEffect, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import type { HealthResponse, MeResponse, OidcStatus } from "@/lib/api"
 import type {
@@ -39,7 +39,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { MonoChip } from "@/components/settings/status-led"
+import { type LedTone, MonoChip } from "@/components/settings/status-led"
 import { cn } from "@/lib/utils"
 import { RemoveLocationAlert } from "@/components/settings/status-remove-location"
 import {
@@ -71,9 +71,11 @@ import {
   crowdsecState,
   databaseState,
   formatApproxRows,
+  formatRejectionText,
   formatSize,
   formatUptime,
   geoipState,
+  ingestionCounts,
   ingestionState,
   lastEventState,
   liveFeedState,
@@ -85,6 +87,10 @@ import {
   schedulerJobState,
   schedulerSummary,
   type ServerLocationRow,
+  sourceRejectionText,
+  fileRowState,
+  lokiRowState,
+  type SourceRowState,
   sourcesPhrase,
   unavailableSourceCount,
   unavailableSourcesWord,
@@ -288,28 +294,36 @@ function ingestionRow(data: StatusData): BoardRowSpec {
                 ["Last written", 2],
               ]}
             >
-              {data.accessFiles.map((file) => (
-                <TableRow key={file.name} className={ROW}>
-                  <TableCell className={cn(CELL, "font-mono text-[12.5px]")}>{file.name}</TableCell>
-                  <TableCell className={CELL}>
-                    {file.available ? (
-                      <ToneLabel tone="emerald">Available</ToneLabel>
-                    ) : (
-                      <ToneLabel tone="amber">
-                        {capitalize(accessLogUnavailableLabel(file, health))}
-                      </ToneLabel>
-                    )}
-                  </TableCell>
-                  <TableCell className={CELL}>
-                    {file.available ? formatSize(file.sizeBytes) : dash}
-                  </TableCell>
-                  <TableCell className={CELL}>
-                    {file.available && file.modifiedAt
-                      ? clockOrDate(file.modifiedAt, Date.now())
-                      : dash}
-                  </TableCell>
-                </TableRow>
-              ))}
+              {data.accessFiles.map((file) => {
+                const row = fileRowState(health, file)
+                const stateLabel = row.available
+                  ? rejectionStateLabel(row.rejection)
+                  : capitalize(accessLogUnavailableLabel(file, health))
+                return (
+                  <Fragment key={file.name}>
+                    <TableRow className={ROW}>
+                      <TableCell
+                        className={cn(CELL, "font-mono text-[12.5px]")}
+                        title={file.path ?? file.name}
+                      >
+                        {file.name}
+                      </TableCell>
+                      <TableCell className={CELL} title={stateLabel}>
+                        <ToneLabel tone={sourceRowTone(row)}>{stateLabel}</ToneLabel>
+                      </TableCell>
+                      <TableCell className={CELL}>
+                        {row.available ? formatSize(file.sizeBytes) : dash}
+                      </TableCell>
+                      <TableCell className={CELL}>
+                        {row.available && file.modifiedAt
+                          ? clockOrDate(file.modifiedAt, Date.now())
+                          : dash}
+                      </TableCell>
+                    </TableRow>
+                    {row.rejection && <RejectionRow text={sourceRejectionText(row.rejection)} />}
+                  </Fragment>
+                )
+              })}
             </PanelTable>
           )}
           {lokiSources.length > 0 && (
@@ -322,25 +336,33 @@ function ingestionRow(data: StatusData): BoardRowSpec {
                 ["Format", 2],
               ]}
             >
-              {lokiSources.map((source) => (
-                <TableRow key={source.label} className={ROW}>
-                  <TableCell className={CELL} title={source.query}>
-                    <span className="font-mono text-[12.5px]">{source.query}</span>{" "}
-                    <span className="text-muted-foreground">{source.server}</span>
-                  </TableCell>
-                  <TableCell className={CELL}>
-                    {source.available ? (
-                      <ToneLabel tone="emerald">Available</ToneLabel>
-                    ) : (
-                      <ToneLabel tone="amber">
-                        {source.reason === "rejected" ? "Rejected" : "Unreachable"}
-                      </ToneLabel>
-                    )}
-                  </TableCell>
-                  <TableCell className={CELL}>{source.parsedLines.toLocaleString()}</TableCell>
-                  <TableCell className={CELL}>{source.logFormat ?? "format pending"}</TableCell>
-                </TableRow>
-              ))}
+              {lokiSources.map((source) => {
+                const row = lokiRowState(health, source)
+                const stateLabel = row.available
+                  ? rejectionStateLabel(row.rejection)
+                  : (row.unavailableReason ?? source.reason) === "rejected"
+                    ? "Rejected"
+                    : "Unreachable"
+                const format = source.logFormat ?? row.rejection?.format ?? "format pending"
+                return (
+                  <Fragment key={source.label}>
+                    <TableRow className={ROW}>
+                      <TableCell className={CELL} title={source.query}>
+                        <span className="font-mono text-[12.5px]">{source.query}</span>{" "}
+                        <span className="text-muted-foreground">{source.server}</span>
+                      </TableCell>
+                      <TableCell className={CELL} title={stateLabel}>
+                        <ToneLabel tone={sourceRowTone(row)}>{stateLabel}</ToneLabel>
+                      </TableCell>
+                      <TableCell className={CELL}>{source.parsedLines.toLocaleString()}</TableCell>
+                      <TableCell className={CELL} title={format}>
+                        {format}
+                      </TableCell>
+                    </TableRow>
+                    {row.rejection && <RejectionRow text={sourceRejectionText(row.rejection)} />}
+                  </Fragment>
+                )
+              })}
             </PanelTable>
           )}
         </>
@@ -381,7 +403,7 @@ function ingestionRow(data: StatusData): BoardRowSpec {
     name: "Ingestion",
     state,
     fact,
-    counts: true,
+    counts: ingestionCounts(health),
     defaultOpen: true,
     panel,
   }
@@ -908,6 +930,31 @@ function PathText({ path }: { path: string }) {
       {folder && <span className="min-w-0 truncate">{folder}</span>}
       <span className="shrink-0">{fileName}</span>
     </span>
+  )
+}
+
+/** "Format rejected" or "Access logs off" for the State column; the row under
+ *  it names the formats. "Available" without a rejection. */
+function rejectionStateLabel(rejection: SourceRowState["rejection"]): string {
+  if (!rejection) return "Available"
+  return capitalize(formatRejectionText(rejection.reason, null, null))
+}
+
+function sourceRowTone(row: SourceRowState): LedTone {
+  return row.available && !row.rejection ? "emerald" : "amber"
+}
+
+/** The full rejection under its source's row, wrapping instead of truncating. */
+function RejectionRow({ text }: { text: string }) {
+  return (
+    <TableRow className="border-0 hover:bg-transparent">
+      <TableCell
+        colSpan={4}
+        className="pt-0 pr-4 pb-2 pl-0 whitespace-normal text-muted-foreground"
+      >
+        {text}
+      </TableCell>
+    </TableRow>
   )
 }
 

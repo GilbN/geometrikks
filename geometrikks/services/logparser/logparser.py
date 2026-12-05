@@ -15,6 +15,7 @@ from .constants import MONITORED_IP_TYPES
 from .formats import FORMATS, IMPORT_ONLY_FORMATS, sniff_format
 from .formats.base import LogLineFormat, NormalizedLine
 from .peer_window import PeerSummary, PeerWindow
+from .rejection import FormatRejection, detect_full_match, relaxed_match
 from .schemas import ParsedAccessLog, ParsedGeoData, ParsedLogRecord
 
 logger = get_logger(__name__)
@@ -160,6 +161,7 @@ class LogParser:
             formats[log_format] if log_format != "auto" else None
         )
         self._import_only_hint_logged: bool = False
+        self._format_rejection: FormatRejection | None = None
 
         # Statistics
         self.parsed_lines: int = 0
@@ -210,13 +212,48 @@ class LogParser:
             # would fail for every line: the file would produce no geo events,
             # no access logs and one malformed debug row per line. Degrade
             # exactly like a pinned format that fails validation does.
-            self.send_logs = False
-            logger.warning(
-                "Log file %s matched %s only on its geo-only pattern. "
-                "Streaming without access log objects.",
-                self.source_label,
-                sniffed.format.name,
-            )
+            self.reject_format(lines)
+
+    @property
+    def format_rejection(self) -> FormatRejection | None:
+        """The first format rejection recorded on this parser, if any."""
+        return self._format_rejection
+
+    def reject_format(self, sample_lines: list[str]) -> None:
+        """Record that the locked format failed and stop building access logs.
+
+        The first rejection wins: later calls, such as the format check rerun
+        after a reload, leave the record and ``send_logs`` as they are.
+
+        Args:
+            sample_lines: The lines the format was judged on.
+        """
+        if self._format_rejection is not None or self.format is None:
+            return
+        fmt = self.format
+        reason = (
+            "geo-only"
+            if self.send_logs and relaxed_match(fmt, sample_lines)
+            else "no-match"
+        )
+        detected, adapter_raised = detect_full_match(
+            sample_lines, self.formats, exclude=fmt.name
+        )
+        self._format_rejection = FormatRejection(
+            reason=reason,
+            format=fmt.name,
+            detected=detected,
+            auto=self.log_format_setting == "auto",
+            adapter_raised=adapter_raised,
+        )
+        self.send_logs = False
+        logger.warning(
+            "log_format_rejected",
+            source=self.source_label,
+            format=fmt.name,
+            reason=reason,
+            detected=detected,
+        )
 
     def validate_log_line(self, log_line: str) -> NormalizedLine | None:
         """Parse the line with the locked format; sniff-and-lock when auto."""

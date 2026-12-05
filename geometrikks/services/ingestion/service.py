@@ -49,6 +49,7 @@ from geometrikks.lib.geoip import ALLOWED_GEOIP_LOCALES, GEOIP_LOCALES_DEFAULT
 from geometrikks.lib.utils import retries_disabled, sleep_unless_stopped
 from geometrikks.server.logging import get_logger
 from geometrikks.services.logparser.logparser import LogParser
+from geometrikks.services.logparser.rejection import FormatRejection
 from geometrikks.services.logparser.schemas import (
     ParsedAccessLog,
     ParsedGeoData,
@@ -78,6 +79,14 @@ class FormatValidation(enum.Enum):
     SOURCE_UNAVAILABLE = "source_unavailable"
 
 
+@dataclass(frozen=True, slots=True)
+class FormatCheck:
+    """A format check's outcome and the last non-empty sample it saw."""
+
+    outcome: FormatValidation
+    sample: list[str]
+
+
 @dataclass(slots=True)
 class LogInput:
     """One source of raw lines and the parser that interprets them."""
@@ -93,6 +102,13 @@ class UnavailableSource:
     kind: str
     label: str
     reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class FormatRejectedSource:
+    kind: str
+    label: str
+    rejection: FormatRejection
 
 
 @dataclass(frozen=True, slots=True)
@@ -394,7 +410,8 @@ class LogIngestionService:
         """Lock the parser's format from the source's newest lines, or degrade."""
         assert self._stop_event is not None
         logger.debug("Validating log format of %s", log_input.source.label)
-        outcome = await self._format_validates(log_input)
+        check = await self._format_validates(log_input)
+        outcome = check.outcome
         if outcome is FormatValidation.VALID or self._stop_event.is_set():
             return
         if outcome is not FormatValidation.INVALID:
@@ -414,18 +431,14 @@ class LogIngestionService:
                 log_input.source.label,
             )
         else:
-            parser.send_logs = False
-            logger.warning(
-                "Log format of %s is invalid. Streaming without access log objects.",
-                log_input.source.label,
-            )
+            parser.reject_format(check.sample)
 
     async def _format_validates(
         self,
         log_input: LogInput,
         timeout_seconds: float = 60.0,
         check_interval: float = 1.0,
-    ) -> FormatValidation:
+    ) -> FormatCheck:
         """Retry the format check until it passes, times out, the source
         reports itself unavailable, or a stop is requested.
 
@@ -447,16 +460,24 @@ class LogIngestionService:
             check_interval: Seconds between attempts.
 
         Returns:
-            VALID once a sampled line parses. INVALID when the wait ran out
-            and lines were sampled but none parsed. STOPPED on a stop request.
+            The outcome and the last non-empty sample. The outcome is VALID
+            once a sampled line parses, INVALID when the wait ran out and
+            lines were sampled but none parsed, STOPPED on a stop request, and
             NO_LINES, SAMPLING_UNSUPPORTED or SOURCE_UNAVAILABLE when there
             was nothing to judge.
         """
         assert self._stop_event is not None
         stop = self._stop_event
+        sample: list[str] = []
+
+        def checked(outcome: FormatValidation) -> FormatCheck:
+            return FormatCheck(outcome=outcome, sample=sample)
 
         async def attempt() -> FormatValidation:
+            nonlocal sample
             lines = await log_input.source.recent_lines(3)
+            if lines and any(line.strip() for line in lines):
+                sample = lines
             if lines is None:
                 return FormatValidation.SAMPLING_UNSUPPORTED
             if log_input.parser.lock_format_from(lines):
@@ -466,28 +487,28 @@ class LogIngestionService:
             return FormatValidation.INVALID if lines else FormatValidation.NO_LINES
 
         if retries_disabled():
-            return await attempt()
+            return checked(await attempt())
 
         deadline = time.monotonic() + timeout_seconds
         saw_lines = False
         while True:
             if stop.is_set():
-                return FormatValidation.STOPPED
+                return checked(FormatValidation.STOPPED)
             outcome = await attempt()
             if outcome not in (FormatValidation.INVALID, FormatValidation.NO_LINES):
-                return outcome
+                return checked(outcome)
             saw_lines = saw_lines or outcome is FormatValidation.INVALID
             if time.monotonic() >= deadline:
                 if not saw_lines:
-                    return FormatValidation.NO_LINES
+                    return checked(FormatValidation.NO_LINES)
                 logger.error(
                     "Timeout of %.0f seconds reached validating the log format of %s",
                     timeout_seconds,
                     log_input.source.label,
                 )
-                return FormatValidation.INVALID
+                return checked(FormatValidation.INVALID)
             if await sleep_unless_stopped(check_interval, stop):
-                return FormatValidation.STOPPED
+                return checked(FormatValidation.STOPPED)
 
     def _close_readers(self, lookups: GeoLookups) -> BaseException | None:
         """Close both readers and log each failure.
@@ -1097,6 +1118,19 @@ class LogIngestionService:
                     UnavailableSource(kind=source.kind, label=source.label, reason=status.reason)
                 )
         return unavailable
+
+    @property
+    def format_rejected_sources(self) -> list[FormatRejectedSource]:
+        """The sources whose log format was rejected, in input order."""
+        rejected: list[FormatRejectedSource] = []
+        for log_input in self.inputs:
+            rejection = log_input.parser.format_rejection
+            if rejection is not None:
+                source = log_input.source
+                rejected.append(
+                    FormatRejectedSource(kind=source.kind, label=source.label, rejection=rejection)
+                )
+        return rejected
 
     @property
     def missing_files(self) -> list[str]:

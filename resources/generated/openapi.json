@@ -4377,6 +4377,47 @@
         "title": "FilterValueMatches",
         "type": "object"
       },
+      "FormatRejectedSourceHealth": {
+        "description": "A log source whose log format GeoMetrikks rejected. It stays listed until the next restart.",
+        "properties": {
+          "detectedFormat": {
+            "description": "Another format that fully parses a line of the startup sample without raising on any. Null when none does.",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format": {
+            "description": "The rejected format, such as `traefik-json`.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The source type, `file` or `loki`.",
+            "type": "string"
+          },
+          "label": {
+            "description": "The file path, or an opaque name such as `loki:1` for a Loki query.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "`no-match` when the startup sample fails even the format's relaxed pattern, `geo-only` when it matches only that pattern.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detectedFormat",
+          "format",
+          "kind",
+          "label",
+          "reason"
+        ],
+        "title": "FormatRejectedSourceHealth",
+        "type": "object"
+      },
       "GeoAsnFacet": {
         "description": "One autonomous system in the stored data.",
         "properties": {
@@ -5699,6 +5740,13 @@
             "default": 0,
             "description": "Records lost in the failed writes.",
             "type": "integer"
+          },
+          "formatRejectedSources": {
+            "description": "The sources whose log format was rejected at startup. Never sets `status`.",
+            "items": {
+              "$ref": "#/components/schemas/FormatRejectedSourceHealth"
+            },
+            "type": "array"
           },
           "lastRecordAt": {
             "description": "When ingestion last parsed a record, as ISO 8601 in UTC. Null before the first one.",
@@ -7091,6 +7139,17 @@
           "name": {
             "description": "The file name the download endpoint takes. A second access log with the same file name gets a `.2` suffix, a third `.3`.",
             "type": "string"
+          },
+          "path": {
+            "description": "The access log's path as configured in LOGPARSER_LOG_PATHS. Null for geometrikks.log, login.log and their archives.",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "sizeBytes": {
             "description": "The file size in bytes. Zero when the file is missing.",
@@ -9484,6 +9543,28 @@
           "available": {
             "default": true,
             "type": "boolean"
+          },
+          "detectedFormat": {
+            "description": "When the source's format was rejected, another log format that fully parsed a line of the startup sample without raising on any. Null when none did, or for older agents.",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "formatRejection": {
+            "description": "Why the source's log format was rejected at startup: `no-match` or `geo-only`. Null when it wasn't, or for older agents.",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "kind": {
             "default": "",

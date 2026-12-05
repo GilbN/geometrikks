@@ -10,7 +10,13 @@ import msgspec
 import pytest
 from litestar import Litestar
 
-from geometrikks.config.settings import AppSettings, Settings
+from geometrikks.config.settings import (
+    AppSettings,
+    GeoIPSettings,
+    LogParserSettings,
+    Settings,
+)
+from geometrikks.domain.instances.evaluation import evaluate_instance
 from geometrikks.domain.instances.payload import RollingCounter, build_payload
 from geometrikks.domain.instances.schemas import (
     DatabaseLinkReport,
@@ -18,9 +24,14 @@ from geometrikks.domain.instances.schemas import (
     decode_payload,
     payload_advisories,
 )
+from geometrikks.lib.advisories import LOG_FORMAT_REJECTED_ID
 from geometrikks.services.ingestion import LogIngestionService, LogInput
 from geometrikks.services.logparser.logparser import LogParser
 from geometrikks.services.logsources import FileSource, LokiSource
+from tests.test_instance_evaluation import HEAD, NOW, make_row
+from tests.test_logparser_formats import gjson
+
+AGENT_LOG_PATH = "/var/log/access/access_geometrikks_json.log"
 
 
 @pytest.fixture(autouse=True)
@@ -357,3 +368,112 @@ def test_database_link_ignores_keys_from_a_newer_release() -> None:
 def test_database_link_serializes_with_camel_case_keys() -> None:
     payload = HeartbeatPayload(database_link=DatabaseLinkReport(encrypted=True, server_verified=True))
     assert msgspec.to_builtins(payload)["databaseLink"] == {"encrypted": True, "serverVerified": True}
+
+
+def _service_with_rejected_source() -> LogIngestionService:
+    parser = LogParser(source_label=AGENT_LOG_PATH, log_format="traefik-json")
+    parser.reject_format([gjson()])
+    service = LogIngestionService(
+        inputs=[LogInput(source=FileSource(Path(AGENT_LOG_PATH), server="edge-01"), parser=parser)],
+        session_maker=cast("Any", None),
+        geoip_path="unused",
+    )
+    service.is_running = True
+    return service
+
+
+def test_source_report_carries_rejection() -> None:
+    app = Litestar(route_handlers=[])
+    app.state.ingestion_service = _service_with_rejected_source()
+
+    (source,) = _build(app).sources
+
+    assert source.format_rejection == "no-match"
+    assert source.detected_format == "geometrikks-json"
+
+
+def test_source_report_without_rejection_leaves_fields_empty() -> None:
+    app = Litestar(route_handlers=[])
+    app.state.ingestion_service = _service_with_two_sources()
+
+    sources = _build(app).sources
+
+    assert [(source.format_rejection, source.detected_format) for source in sources] == [
+        (None, None),
+        (None, None),
+    ]
+
+
+def test_source_report_rejection_uses_camel_case_keys() -> None:
+    app = Litestar(route_handlers=[])
+    app.state.ingestion_service = _service_with_rejected_source()
+
+    (raw_source,) = msgspec.to_builtins(_build(app))["sources"]
+
+    assert raw_source["formatRejection"] == "no-match"
+    assert raw_source["detectedFormat"] == "geometrikks-json"
+
+
+def test_old_payload_decodes_with_defaults() -> None:
+    payload = decode_payload(
+        {"sources": [{"kind": "file", "label": "/var/log/access.log", "logFormat": "traefik-json"}]}
+    )
+
+    assert payload is not None
+    (source,) = payload.sources
+    assert source.format_rejection is None
+    assert source.detected_format is None
+
+
+def test_unknown_rejection_reason_still_decodes() -> None:
+    payload = decode_payload(
+        {
+            "sources": [
+                {
+                    "kind": "file",
+                    "label": "/var/log/access.log",
+                    "formatRejection": "a-reason-from-a-newer-agent",
+                    "detectedFormat": None,
+                }
+            ]
+        }
+    )
+
+    assert payload is not None
+    (source,) = payload.sources
+    assert source.format_rejection == "a-reason-from-a-newer-agent"
+
+
+def test_rejected_agent_payload_evaluates_to_warning(tmp_path: Path) -> None:
+    """An agent pinned to traefik-json tailing geometrikks-json lines turns amber on the head.
+
+    The head's own LOGPARSER_ENABLED=false never enters evaluation: the head
+    judges the agent only from the payload the agent wrote.
+    """
+    app = Litestar(route_handlers=[])
+    app.state.ingestion_service = _service_with_rejected_source()
+    agent_settings = Settings(
+        _env_file=None,
+        app=AppSettings(_env_file=None, mode="agent", instance_name="edge-01"),
+        # A missing GeoLite2 file raises no stale-database warning, so the rejection stays the only problem.
+        geoip=GeoIPSettings(_env_file=None, db_path=tmp_path / "missing.mmdb", asn_enabled=False),
+        logparser=LogParserSettings(
+            _env_file=None, log_paths=[Path(AGENT_LOG_PATH)], log_formats=["traefik-json"]
+        ),
+    )
+    payload = build_payload(
+        app,
+        agent_settings,
+        lines_5m=None,
+        failed_5m=None,
+        written_5m=None,
+        failed_batches_5m=None,
+        recent_starts=[],
+        name_conflict_at=None,
+    )
+    assert LOG_FORMAT_REJECTED_ID in [advisory["id"] for advisory in payload.health["advisories"]]
+
+    evaluation = evaluate_instance(make_row(payload=msgspec.to_builtins(payload)), HEAD, NOW)
+
+    assert evaluation.status == "warning"
+    assert [problem.id for problem in evaluation.problems] == [LOG_FORMAT_REJECTED_ID]

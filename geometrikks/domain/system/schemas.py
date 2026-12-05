@@ -420,6 +420,15 @@ class LogFileView(msgspec.Struct, rename="camel"):
             description="Whether the file exists and is readable. The download endpoint serves only available files."
         ),
     ]
+    path: Annotated[
+        str | None,
+        msgspec.Meta(
+            description=(
+                "The access log's path as configured in LOGPARSER_LOG_PATHS. Null for geometrikks.log, "
+                "login.log and their archives."
+            )
+        ),
+    ] = None
 
 
 class LogFilesResponse(msgspec.Struct, rename="camel"):
@@ -534,6 +543,34 @@ class UnavailableSourceHealth(msgspec.Struct, rename="camel"):
     reason: Annotated[str | None, msgspec.Meta(description="Why the source is unavailable, when known.")]
 
 
+class FormatRejectedSourceHealth(msgspec.Struct, rename="camel"):
+    """A log source whose log format GeoMetrikks rejected. It stays listed until the next restart."""
+
+    kind: Annotated[str, msgspec.Meta(description="The source type, `file` or `loki`.")]
+    label: Annotated[
+        str, msgspec.Meta(description="The file path, or an opaque name such as `loki:1` for a Loki query.")
+    ]
+    reason: Annotated[
+        str,
+        msgspec.Meta(
+            description=(
+                "`no-match` when the startup sample fails even the format's relaxed pattern, `geo-only` when "
+                "it matches only that pattern."
+            )
+        ),
+    ]
+    format: Annotated[str, msgspec.Meta(description="The rejected format, such as `traefik-json`.")]
+    detected_format: Annotated[
+        str | None,
+        msgspec.Meta(
+            description=(
+                "Another format that fully parses a line of the startup sample without raising on "
+                "any. Null when none does."
+            )
+        ),
+    ]
+
+
 class IngestionHealth(msgspec.Struct, rename="camel"):
     """The log ingestion of this process. The counters start at zero when the process starts."""
 
@@ -576,6 +613,10 @@ class IngestionHealth(msgspec.Struct, rename="camel"):
     failed_records: Annotated[int, msgspec.Meta(description="Records lost in the failed writes.")] = 0
     # Additive: richer than missing_files, which keeps the labels for older clients.
     unavailable_sources: list[UnavailableSourceHealth] = []
+    format_rejected_sources: Annotated[
+        list[FormatRejectedSourceHealth],
+        msgspec.Meta(description="The sources whose log format was rejected at startup. Never sets `status`."),
+    ] = msgspec.field(default_factory=list)
 
 
 class DatabaseHealth(msgspec.Struct, rename="camel"):

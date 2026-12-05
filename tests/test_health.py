@@ -1146,3 +1146,104 @@ def test_health_lists_a_failed_daily_job_until_it_succeeds(monkeypatch):
     assert [advisory["id"] for advisory in failing] == ["scheduled-jobs-failing"]
     assert "internal.lan" not in msgspec.json.encode(failing).decode()
     assert recovered == []
+
+
+def _rejected_file_service(*, send_logs: bool = True) -> LogIngestionService:
+    from tests.test_logparser_formats import gjson
+
+    source = FileSource(Path("/var/log/access/access_geometrikks_json.log"))
+    parser = LogParser(source_label=str(source.path), log_format="traefik-json", send_logs=send_logs)
+    parser.reject_format([gjson()])
+    service = LogIngestionService(
+        inputs=[LogInput(source=source, parser=parser)],
+        session_maker=cast("Any", None),
+        geoip_path="unused",
+    )
+    service.is_running = True
+    return service
+
+
+def _health_body(monkeypatch, service: LogIngestionService | None) -> dict[str, Any]:
+    async def db_up(app, timeout: float = 2.0) -> bool:
+        return True
+
+    monkeypatch.setattr(health_module, "_database_reachable", db_up)
+    from geometrikks.server import timescale
+
+    monkeypatch.setattr(timescale, "_server_name_pollution", None)
+    app = make_app()
+    if service is not None:
+        app.state.ingestion_service = service
+    with TestClient(app=app) as client:
+        return client.get("/health").json()
+
+
+def test_health_lists_rejected_sources_and_stays_healthy(monkeypatch):
+    body = _health_body(monkeypatch, _rejected_file_service())
+
+    assert body["ingestion"]["formatRejectedSources"] == [
+        {
+            "kind": "file",
+            "label": "/var/log/access/access_geometrikks_json.log",
+            "reason": "no-match",
+            "format": "traefik-json",
+            "detectedFormat": "geometrikks-json",
+        }
+    ]
+    assert body["status"] == "healthy"
+    assert body["ingestion"]["status"] == "running"
+    assert body["ingestion"]["missingFiles"] == []
+    [advisory] = [item for item in body["advisories"] if item["id"] == "log-format-rejected"]
+    assert advisory["severity"] == "warning"
+    assert "/var/log/access/access_geometrikks_json.log" in advisory["summary"]
+
+
+def test_loki_rejection_leaks_no_selector(monkeypatch):
+    import httpx2
+
+    from geometrikks.services.logsources import LokiSource
+    from tests.test_logparser_formats import gjson
+
+    query = '{job="zzqueryzz"}'
+    source = LokiSource(
+        url="http://loki:3100",
+        query=query,
+        label="loki:1",
+        transport=httpx2.MockTransport(lambda request: httpx2.Response(500, request=request)),
+    )
+    parser = LogParser(source_label=f"loki:{query}", log_format="nginx")
+    parser.reject_format([gjson()])
+    service = LogIngestionService(
+        inputs=[LogInput(source=source, parser=parser)],
+        session_maker=cast("Any", None),
+        geoip_path="unused",
+    )
+    service.is_running = True
+
+    body = _health_body(monkeypatch, service)
+
+    assert body["ingestion"]["formatRejectedSources"][0]["label"] == "loki:1"
+    [advisory] = [item for item in body["advisories"] if item["id"] == "log-format-rejected"]
+    assert "LOKI_FORMATS" in advisory["remedy"]
+    raw = msgspec.json.encode(body).decode()
+    assert "loki:1" in raw
+    assert "zzqueryzz" not in raw
+
+
+def test_no_ingestion_service_means_no_entry_or_advisory(monkeypatch):
+    body = _health_body(monkeypatch, None)
+
+    assert body["ingestion"]["formatRejectedSources"] == []
+    assert all(item["id"] != "log-format-rejected" for item in body["advisories"])
+
+
+def test_no_match_under_send_logs_false_still_advises(monkeypatch):
+    monkeypatch.setenv("LOGPARSER_SEND_LOGS", "false")
+
+    body = _health_body(monkeypatch, _rejected_file_service(send_logs=False))
+
+    [entry] = body["ingestion"]["formatRejectedSources"]
+    assert entry["reason"] == "no-match"
+    [advisory] = [item for item in body["advisories"] if item["id"] == "log-format-rejected"]
+    assert advisory["severity"] == "warning"
+    assert advisory["remedy"].endswith("restart GeoMetrikks.")

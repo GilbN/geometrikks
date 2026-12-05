@@ -651,6 +651,7 @@ export type {
   ErrorTimelineBucket,
   ErrorTimelineMarker,
   FilterValueMatches,
+  FormatRejectedSourceHealth,
   GeoAsnFacet,
   GeoCountryFacet,
   GeoEventFacets,
