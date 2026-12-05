@@ -194,3 +194,18 @@ def test_per_line_budget(caplog: pytest.LogCaptureFixture, ip: str, asn: int | N
         with_window.append(run(PeerWindow()))
 
     assert min(with_window) <= min(without_window) * 1.25
+
+
+def test_broken_edge_list_turns_off_only_the_advisory(monkeypatch: pytest.MonkeyPatch) -> None:
+    from geometrikks.services.logparser import logparser
+
+    def broken_edge_list():
+        raise ValueError("bad edge list")
+
+    monkeypatch.setattr(logparser, "cdn_edge_ranges", broken_edge_list)
+    with structlog.testing.capture_logs() as logs:
+        parser = make_parser(window=PeerWindow(size=100), asn=13335)
+    assert parser.peer_window is None
+    [disabled] = [log for log in logs if log["event"] == "proxy_advisory_disabled"]
+    assert disabled["path"] == "/dev/null" and disabled["error"] == "bad edge list"
+    parse(parser, "172.69.1.1", lookup=lambda _ip: FakeCity())  # still parses

@@ -81,7 +81,12 @@ def cdn_edge_ranges() -> EdgeRanges:
     return load_cdn_edge_ranges(_EDGE_RANGES_PATH)
 
 
-@lru_cache(maxsize=1024)
+def ranged_cdn_asns() -> frozenset[int]:
+    """CDN ASNs whose provider has an edge list, so their peers need an address."""
+    edge_ranges = cdn_edge_ranges()
+    return frozenset(asn for asn, provider in CDN_ASNS.items() if provider in edge_ranges)
+
+
 def cdn_provider(asn: int | None, ip: str | None) -> str | None:
     """Provider name when a peer with this ASN and address is a CDN edge.
 
@@ -91,13 +96,17 @@ def cdn_provider(asn: int | None, ip: str | None) -> str | None:
     provider = CDN_ASNS.get(asn) if asn is not None else None
     if provider is None:
         return None
-    networks = cdn_edge_ranges().get(provider)
-    if networks is None:
+    if provider not in cdn_edge_ranges():
         return provider
     if ip is None:
         return None
+    return provider if _in_edge_ranges(provider, ip) else None
+
+
+@lru_cache(maxsize=1024)
+def _in_edge_ranges(provider: str, ip: str) -> bool:
     try:
         address = ip_address(ip)
     except ValueError:
-        return None
-    return provider if any(address in network for network in networks[address.version]) else None
+        return False
+    return any(address in network for network in cdn_edge_ranges()[provider][address.version])

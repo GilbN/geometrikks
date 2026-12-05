@@ -64,7 +64,6 @@ async def test_scan_query_counts_and_groups(pg_session_maker, clean_tables) -> N
     ]
 
 
-
 @pytest.mark.anyio
 async def test_scan_rows_feed_a_finding(pg_session_maker, clean_tables) -> None:
     recent = datetime.now(UTC) - timedelta(minutes=5)

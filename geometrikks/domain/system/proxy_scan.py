@@ -19,8 +19,8 @@ from sqlalchemy import bindparam, text
 
 from geometrikks.domain.analytics.cdn_asns import (
     CDN_ASNS,
-    cdn_edge_ranges,
     cdn_provider,
+    ranged_cdn_asns,
 )
 from geometrikks.domain.system.proxy_detection import ProxyFinding
 from geometrikks.services.logparser.peer_window import (
@@ -152,8 +152,7 @@ async def _query_scan_rows(session: AsyncSession, exclude_servers: set[str]) -> 
     # snapshot; two queries let a batch committed in between push the share
     # past 1.0 or across a threshold.
     asns = list(CDN_ASNS)
-    edge_ranges = cdn_edge_ranges()
-    ranged_asns = [asn for asn, provider in CDN_ASNS.items() if provider in edge_ranges]
+    ranged_asns = sorted(ranged_cdn_asns())
     exclude = sorted(exclude_servers)
 
     sql = (

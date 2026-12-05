@@ -10,6 +10,7 @@ from geometrikks.domain.analytics.cdn_asns import (
     cdn_edge_ranges,
     cdn_provider,
     load_cdn_edge_ranges,
+    ranged_cdn_asns,
 )
 
 
@@ -74,6 +75,15 @@ def test_unknown_asn_is_not_an_edge(asn: int | None) -> None:
     assert cdn_provider(asn, "172.69.1.1") is None
 
 
+def test_ranged_provider_without_an_address_is_not_an_edge() -> None:
+    assert cdn_provider(13335, None) is None
+    assert cdn_provider(20940, None) == "Akamai"
+
+
+def test_ranged_asns_are_every_asn_of_a_listed_provider() -> None:
+    assert ranged_cdn_asns() == {13335, 209242, 54113}
+
+
 @pytest.mark.parametrize("ip", ["not-an-ip", "104.16.1.1/32"])
 def test_unparsable_address_on_ranged_asn_is_not_an_edge(ip: str) -> None:
     assert cdn_provider(13335, ip) is None
@@ -93,6 +103,7 @@ def test_vendored_ranges_cover_both_families_for_known_providers() -> None:
         "provider,cidr\nCloudflare,104.16.1.1/13\n",  # host bits set
         "provider,cidr\nCludflare,104.16.0.0/13\n",  # not a CDN_ASNS provider
         "provider,cidr\nCloudflare\n",
+        "cidr,provider\n104.16.0.0/13,Cloudflare\n",
     ],
 )
 def test_loader_rejects_bad_rows(tmp_path: Path, body: str) -> None:
