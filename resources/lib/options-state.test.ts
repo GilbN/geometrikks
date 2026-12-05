@@ -130,6 +130,18 @@ describe("holdWhenFailed", () => {
 })
 
 describe("refetchOptionsOnOpen", () => {
+  it("refetches a failed refresh whose cached options are not stale yet", () => {
+    expect(
+      refetchOptionsOnOpen({
+        wanted: true,
+        state: "ready",
+        isError: true,
+        isStale: false,
+        isFetching: false,
+      }),
+    ).toBe(true)
+  })
+
   it("leaves options the picker never asked for to the first load", () => {
     expect(
       refetchOptionsOnOpen({ wanted: false, state: "loading", isStale: true, isFetching: false }),
@@ -172,7 +184,13 @@ describe("retryFailedOptions", () => {
     expect(retryFailedOptions({ state: "failed", isFetching: false })).toBe(true)
   })
 
+  it("retries a failed refresh while its cached options stay listed", () => {
+    expect(retryFailedOptions({ state: "ready", isError: true, isFetching: false })).toBe(true)
+    expect(retryFailedOptions({ state: "ready", isError: true, isFetching: true })).toBe(false)
+  })
+
   it("leaves ready, stale or loading options and a fetch on its way alone", () => {
+    expect(retryFailedOptions({ state: "ready", isError: false, isFetching: false })).toBe(false)
     expect(retryFailedOptions({ state: "ready", isFetching: false })).toBe(false)
     expect(retryFailedOptions({ state: "loading", isFetching: false })).toBe(false)
     expect(retryFailedOptions({ state: "retrying", isFetching: true })).toBe(false)

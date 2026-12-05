@@ -104,6 +104,8 @@ interface FilterListRowProps<T extends string | number> {
   /** Set when the field reports failed options; see FilterComboboxBody. */
   status?: PickerStatus
   maxSelected?: number
+  /** Runs when the row opens its picker. A system list calls it on pointer down and on focus, so a
+   *  keyboard or switch control reaches it too; it may run twice for one tap. */
   onOpen?: () => void
 }
 
@@ -155,6 +157,7 @@ export function FilterListRow<T extends string | number>({
           aria-label={name}
           disabled={nativeListDisabled({ disabled, loading, status, listed: all.length })}
           onPointerDown={() => onOpen?.()}
+          onFocus={() => onOpen?.()}
           value={selected.map(String)}
           onChange={(event) => {
             const chosen = new Set(

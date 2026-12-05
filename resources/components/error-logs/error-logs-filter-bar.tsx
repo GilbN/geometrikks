@@ -67,6 +67,7 @@ function useProblemOptions(enabled: boolean) {
       keys: data?.items.map((problem) => problem.key) ?? [],
       label: (key: string) => signatures.get(key) ?? key,
       status,
+      isError,
       isStale,
       isFetching,
       retry: () => void refetch(),
@@ -139,6 +140,7 @@ export function ErrorLogsFilterBar({
     const facetsOpen = {
       wanted: facetsWanted,
       state: facetsStatus.state,
+      isError: facetsQuery.isError,
       isStale: facetsQuery.isStale,
       isFetching: facetsQuery.isFetching,
     }
@@ -149,6 +151,7 @@ export function ErrorLogsFilterBar({
     const problemsOpen = {
       wanted: problemsEnabled,
       state: problems.status.state,
+      isError: problems.isError,
       isStale: problems.isStale,
       isFetching: problems.isFetching,
     }
@@ -159,11 +162,19 @@ export function ErrorLogsFilterBar({
     loadProblems()
   }
   const retryFacets = () => {
-    const facetsFailed = { state: facetsStatus.state, isFetching: facetsQuery.isFetching }
+    const facetsFailed = {
+      state: facetsStatus.state,
+      isError: facetsQuery.isError,
+      isFetching: facetsQuery.isFetching,
+    }
     if (retryFailedOptions(facetsFailed)) void facetsQuery.refetch()
   }
   const retryProblems = () => {
-    const problemsFailed = { state: problems.status.state, isFetching: problems.isFetching }
+    const problemsFailed = {
+      state: problems.status.state,
+      isError: problems.isError,
+      isFetching: problems.isFetching,
+    }
     if (retryFailedOptions(problemsFailed)) problems.retry()
   }
 

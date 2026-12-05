@@ -34,35 +34,42 @@ export function holdWhenFailed(refetchInterval: number | false) {
   }
 }
 
-/** Whether opening a picker refetches its options: they failed, or a picker already loaded them and
- *  they went stale since. Options no picker asked for yet load when the query is enabled. A fetch
- *  on its way is left alone, as `refetch()` would cancel and restart it. */
+/** Whether opening a picker refetches its options: they failed, their last refresh failed, or a
+ *  picker already loaded them and they went stale since. Options no picker asked for yet load when
+ *  the query is enabled. A fetch on its way is left alone, as `refetch()` would cancel and restart
+ *  it. */
 export function refetchOptionsOnOpen({
   wanted,
   state,
+  isError = false,
   isStale,
   isFetching,
 }: {
   wanted: boolean
   state: OptionsState
+  isError?: boolean
   isStale: boolean
   isFetching: boolean
 }): boolean {
   if (isFetching) return false
-  if (state === "failed") return true
+  if (state === "failed" || isError) return true
   return wanted && state === "ready" && isStale
 }
 
 /** Whether a tap on a row of the open Filters drawer retries its options: only failed ones, as the
- *  drawer's own open already refetched stale ones. */
+ *  drawer's own open already refetched stale ones. A failed refresh counts though its cached
+ *  options read `ready`, since a failed query no longer polls. */
 export function retryFailedOptions({
   state,
+  isError = false,
   isFetching,
 }: {
   state: OptionsState
+  isError?: boolean
   isFetching: boolean
 }): boolean {
-  return state === "failed" && !isFetching
+  if (isFetching) return false
+  return state === "failed" || isError
 }
 
 /** A picker whose field reports failed options: its state and the line a failure reads. */
@@ -85,8 +92,8 @@ export function pickerStatusText(
   return empty ? (emptyText ?? "No matches") : ""
 }
 
-/** A phone row's system list. The tap that opens it retries failed options through the row's
- *  `onOpen`, and the retry keeps it enabled, because loading would otherwise close the list that
+/** A phone row's system list. The tap or focus that opens it retries failed options through the
+ *  row's `onOpen`, and the retry keeps it enabled, because loading would otherwise close the list that
  *  tap just opened. */
 export function nativeListDisabled({
   disabled = false,

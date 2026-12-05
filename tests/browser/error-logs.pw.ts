@@ -641,6 +641,84 @@ test.describe("on a phone", () => {
     expect(optionRequests).toHaveLength(2)
   })
 
+  test.describe("with a phone browser's one-line system lists", () => {
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript(() =>
+        Object.defineProperty(HTMLSelectElement.prototype, "offsetHeight", { get: () => 44 }),
+      )
+    })
+
+    /** Fails the facets request while `failing.on` is set, over routeErrorLogs. */
+    async function routeFailingFacets(page: Page) {
+      const failing = { on: false }
+      await page.route(
+        (url) => url.pathname.replace(/\/$/, "") === "/api/v1/error-logs/facets",
+        (route) =>
+          failing.on ? route.fulfill({ status: 500, json: { detail: "Down" } }) : route.fallback(),
+      )
+      return failing
+    }
+
+    test("focusing a system list retries options that failed", async ({ page }) => {
+      await login(page)
+      await routeErrorLogs(page, VISIBLE)
+      const failing = await routeFailingFacets(page)
+      failing.on = true
+      const optionRequests = countOptionRequests(page)
+      await page.goto("/error-logs")
+      await page.getByRole("button", { name: /^Filters/ }).click()
+      const drawer = page.getByRole("dialog", { name: "Filters" })
+      const level = drawer.getByRole("listbox", { name: "Level", exact: true })
+      await expect(level.getByRole("option", { name: "Could not load the options." })).toHaveCount(
+        1,
+      )
+      const failedRequests = optionRequests.filter((request) => request === "facets").length
+
+      failing.on = false
+      await level.focus()
+
+      await expect
+        .poll(() => optionRequests.filter((request) => request === "facets").length)
+        .toBe(failedRequests + 1)
+      await expect(level.getByRole("option", { name: "error" })).toHaveCount(1)
+    })
+
+    test("a failed refresh retries from a system list and keeps its options listed", async ({
+      page,
+    }) => {
+      await login(page)
+      await routeErrorLogs(page, VISIBLE)
+      const failing = await routeFailingFacets(page)
+      const optionRequests = countOptionRequests(page)
+      const facetsRequests = () => optionRequests.filter((request) => request === "facets").length
+      await page.clock.install()
+      await page.goto("/error-logs")
+      const filters = page.getByRole("button", { name: /^Filters/ })
+      await filters.click()
+      const drawer = page.getByRole("dialog", { name: "Filters" })
+      const level = drawer.getByRole("listbox", { name: "Level", exact: true })
+      await expect(level.getByRole("option", { name: "error" })).toHaveCount(1)
+      await page.keyboard.press("Escape")
+      await expect(drawer).toBeHidden()
+
+      failing.on = true
+      await page.clock.fastForward(61_000)
+      await filters.click()
+      await expect.poll(facetsRequests).toBe(2)
+      await page.clock.fastForward(2_000)
+      await expect.poll(facetsRequests).toBe(3)
+      // Nothing to wait for once the retry failed: give a further request time to show up.
+      await page.waitForTimeout(300)
+      expect(facetsRequests()).toBe(3)
+      await expect(level.getByRole("option", { name: "error" })).toHaveCount(1)
+
+      failing.on = false
+      await level.focus()
+
+      await expect.poll(facetsRequests).toBe(4)
+    })
+  })
+
   test("a docked line's IP hint fits under its actions at 390px", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await login(page)
