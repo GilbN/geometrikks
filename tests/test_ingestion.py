@@ -1799,6 +1799,25 @@ async def test_minute_counter_waits_for_a_start_that_opens_geoip(
     assert service.minute_counter.series(later) == ([], None)
 
 
+async def test_minute_counter_starts_when_geoip_recovers(monkeypatch: pytest.MonkeyPatch) -> None:
+    import geometrikks.services.ingestion.service as service_module
+
+    real_create_reader = service_module.create_reader
+    monkeypatch.setattr(service_module, "create_reader", lambda *_args, **_kwargs: None)
+    service, _repos, _sessions = make_service([])
+    await service.start(skip_validation=True)
+
+    monkeypatch.setattr(service_module, "create_reader", real_create_reader)
+    await service._restart_for_reload()
+    try:
+        assert service.is_running is True
+        counts, until = service.minute_counter.series(datetime.now(UTC) + timedelta(minutes=2))
+        assert counts
+        assert until is not None
+    finally:
+        await service.stop()
+
+
 async def test_failed_commit_writes_nothing() -> None:
     service, repos, _sessions = make_service([])
     repos.fail_next_commits = 1
