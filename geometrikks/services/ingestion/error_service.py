@@ -7,8 +7,9 @@ never stops it.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any, Protocol
@@ -18,6 +19,7 @@ from geoip2.database import Reader
 from sqlalchemy import DateTime, func, insert, literal, literal_column
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.dml import ReturningInsert
 
 from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
 from geometrikks.server.logging import get_logger
@@ -43,7 +45,42 @@ logger = get_logger(__name__)
 
 _STATUS_CHECK_INTERVAL = 0.25
 
+# asyncpg refuses a statement with more bind parameters than this, and the
+# problem upsert is one multi-row VALUES statement.
+BIND_PARAMETER_LIMIT = 32_767
+_BIND_PARAMETER_BUDGET = 30_000
+_PROBLEM_UPSERT_BINDS_PER_ROW = 6
+
 _CONTINUATION_FIELDS = tuple(field.name for field in fields(ErrorFields) if field.name != "cut")
+
+
+def problem_rows_per_statement() -> int:
+    """How many problems one upsert statement may carry under the bind budget."""
+    return max(1, _BIND_PARAMETER_BUDGET // _PROBLEM_UPSERT_BINDS_PER_ROW)
+
+
+def problem_upsert_statement(earliest: dict[str, ErrorLine], keys: Sequence[str]) -> ReturningInsert[Any]:
+    """Insert the keys' problems, or move an existing first_seen back.
+
+    Returns each key with whether its row was inserted.
+    """
+    rows = [
+        {
+            "key": key,
+            "log_format": earliest[key].log_format,
+            "level": earliest[key].level,
+            "signature": earliest[key].signature,
+            "rules_version": RULES_VERSION,
+            "first_seen": func.least(literal(earliest[key].timestamp, DateTime(timezone=True)), func.now()),
+        }
+        for key in keys
+    ]
+    statement = pg_insert(ErrorProblem).values(rows)
+    return statement.on_conflict_do_update(
+        index_elements=[ErrorProblem.key],
+        set_={"first_seen": func.least(ErrorProblem.first_seen, statement.excluded.first_seen)},
+        where=statement.excluded.first_seen < ErrorProblem.first_seen,
+    ).returning(ErrorProblem.key, literal_column("xmax = 0").label("inserted"))
 
 
 class ErrorLineSource(Protocol):
@@ -420,28 +457,12 @@ class ErrorLogIngestionService:
     @staticmethod
     async def _upsert_problems(session: AsyncSession, earliest: dict[str, ErrorLine]) -> list[str]:
         """Insert new problems and move first_seen back; returns the inserted keys."""
+        inserted: list[str] = []
         # Sorted keys make two writers lock the same rows in the same order.
-        rows = [
-            {
-                "key": key,
-                "log_format": earliest[key].log_format,
-                "level": earliest[key].level,
-                "signature": earliest[key].signature,
-                "rules_version": RULES_VERSION,
-                "first_seen": func.least(
-                    literal(earliest[key].timestamp, DateTime(timezone=True)), func.now()
-                ),
-            }
-            for key in sorted(earliest)
-        ]
-        statement = pg_insert(ErrorProblem).values(rows)
-        statement = statement.on_conflict_do_update(
-            index_elements=[ErrorProblem.key],
-            set_={"first_seen": func.least(ErrorProblem.first_seen, statement.excluded.first_seen)},
-            where=statement.excluded.first_seen < ErrorProblem.first_seen,
-        ).returning(ErrorProblem.key, literal_column("xmax = 0").label("inserted"))
-        result = await session.execute(statement)
-        return [key for key, inserted in result.all() if inserted]
+        for keys in itertools.batched(sorted(earliest), problem_rows_per_statement()):
+            result = await session.execute(problem_upsert_statement(earliest, keys))
+            inserted.extend(key for key, was_inserted in result.all() if was_inserted)
+        return inserted
 
     async def stop(self, timeout: float = 10.0) -> None:
         """Stop the tails, let the consumer drain the queue and flush, then close the readers.

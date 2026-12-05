@@ -9,6 +9,7 @@ from sqlalchemy.exc import DBAPIError
 from structlog.testing import capture_logs
 
 from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
+from geometrikks.services.ingestion import error_service
 from geometrikks.services.ingestion.error_service import ErrorLogIngestionService
 from geometrikks.services.logparser.error_signature import RULES_VERSION
 from tests.support import make_error_line
@@ -158,3 +159,61 @@ async def test_earlier_first_seen_logs_no_new_problem(pg_session_maker, clean_ta
     problems = await problems_by_key(pg_session_maker)
     assert problems[first.problem_key].first_seen == seen_at - timedelta(hours=1)
     assert [log for log in logs if log["event"] == "error_problem_new"] == []
+
+
+async def test_flush_splits_a_large_problem_upsert(pg_session_maker, clean_tables, monkeypatch) -> None:
+    monkeypatch.setattr(error_service, "problem_rows_per_statement", lambda: 2)
+    service = make_service(pg_session_maker)
+    existing = make_error_line(signature="upstream timed out <n> #0")
+    await service.flush_lines([existing])
+    lines = [make_error_line(signature=f"upstream timed out <n> #{index}") for index in range(7)]
+    lines.append(make_error_line(signature="upstream timed out <n> #3"))
+
+    statements: list[str] = []
+    real_upsert = error_service.problem_upsert_statement
+
+    def counting_upsert(earliest, keys):
+        statements.append(",".join(keys))
+        return real_upsert(earliest, keys)
+
+    monkeypatch.setattr(error_service, "problem_upsert_statement", counting_upsert)
+    with capture_logs() as logs:
+        await service.flush_lines(lines)
+
+    expected_keys = {line.problem_key for line in lines}
+    assert len(statements) == 4
+    assert ",".join(statements).split(",") == sorted(expected_keys)
+    problems = await problems_by_key(pg_session_maker)
+    assert set(problems) == expected_keys
+    async with pg_session_maker() as session:
+        line_count = (await session.execute(select(func.count()).select_from(ErrorLog))).scalar_one()
+    assert line_count == 9
+    new_keys = sorted(log["key"] for log in logs if log["event"] == "error_problem_new")
+    assert new_keys == sorted(expected_keys - {existing.problem_key})
+
+
+async def test_failed_late_chunk_rolls_back_the_earlier_chunks(
+    pg_session_maker, clean_tables, monkeypatch
+) -> None:
+    monkeypatch.setattr(error_service, "problem_rows_per_statement", lambda: 2)
+    service = make_service(pg_session_maker)
+    lines = [make_error_line(signature=f"upstream timed out <n> #{index}") for index in range(4)]
+    lines.append(make_error_line(signature="too long", level="x" * 40, problem_key="f" * 32))
+    statements: list[list[str]] = []
+    real_upsert = error_service.problem_upsert_statement
+
+    def counting_upsert(earliest, keys):
+        statements.append(list(keys))
+        return real_upsert(earliest, keys)
+
+    monkeypatch.setattr(error_service, "problem_upsert_statement", counting_upsert)
+
+    with capture_logs() as logs, pytest.raises(DBAPIError):
+        await service.flush_lines(lines)
+
+    assert [log for log in logs if log["event"] == "error_problem_new"] == []
+    async with pg_session_maker() as session:
+        problems = (await session.execute(select(func.count()).select_from(ErrorProblem))).scalar_one()
+    assert problems == 0
+    assert len(statements) == 3
+    assert statements[-1] == ["f" * 32]
