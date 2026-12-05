@@ -3647,7 +3647,7 @@ export const FilterValueMatchesSchema = {
 
 export const FormatRejectedSourceHealthSchema = {
   description:
-    "A log source whose log format failed the startup check. Access log rows from it stay off until a restart.",
+    "A log source whose log format failed the startup check. It stays listed until the next restart.",
   properties: {
     detectedFormat: {
       description:

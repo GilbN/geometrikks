@@ -3675,7 +3675,7 @@
         "type": "object"
       },
       "FormatRejectedSourceHealth": {
-        "description": "A log source whose log format failed the startup check. Access log rows from it stay off until a restart.",
+        "description": "A log source whose log format failed the startup check. It stays listed until the next restart.",
         "properties": {
           "detectedFormat": {
             "description": "Another format that fully parses the startup sample. Null when none does.",

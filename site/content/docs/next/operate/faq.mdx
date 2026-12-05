@@ -35,7 +35,7 @@ At startup, GeoMetrikks checks each source's newest lines against its configured
 A rejection happens for one of two reasons:
 
 - **Doesn't match.** The lines fail even the format's relaxed IP and timestamp pattern. They don't reach the map, and GeoMetrikks stores them on [Debug Logs](../features/app-tour.mdx#debug-logs).
-- **Matches only on its relaxed pattern.** The lines carry the client IP and time, so they still reach the map, but they lack fields the full format needs.
+- **Matches only on its relaxed pattern.** The lines carry the client IP and time, so they can still reach the map, but they lack fields the full format needs.
 
 The advisory says what to change. When the format setting is wrong, set `LOGPARSER_LOG_FORMATS` or `LOKI_FORMATS` to the format your proxy writes, or to `auto` when the advisory offers it. With more than one path or Loki query, write the setting as a JSON list matching `LOGPARSER_LOG_PATHS` or `LOKI_QUERIES` by position. Loki sources count from 1, as `loki:1`, `loki:2` and so on. See the [Log parser](../reference/configuration.mdx#log-parser) and [Loki](../reference/configuration.mdx#loki) settings.
 

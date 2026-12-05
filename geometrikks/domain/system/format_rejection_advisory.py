@@ -120,8 +120,13 @@ def _single_format_remedy(source: FormatRejectedSource, settings: Settings) -> s
         note = _position_note(kind, [source.label], setting_known_wrong=True)
         return f"{note} Set {setting} {_target(source)}, then {RESTART}"
     note = _position_note(kind, [source.label], setting_known_wrong=False)
+    entry = (
+        f"this source's entry in {kind.formats_name}"
+        if kind.single_value is None
+        else kind.formats_name
+    )
     return (
-        f"Compare {setting} with the format your proxy writes and correct whichever is wrong. "
+        f"Compare {entry} with the format your proxy writes and correct whichever is wrong. "
         f"{note} Then {RESTART}"
     )
 
@@ -158,7 +163,7 @@ def _single(source: FormatRejectedSource, settings: Settings) -> Advisory:
             )
         )
         detail = (
-            f"{looks_like} Lines that match the relaxed pattern still reach the map, but access "
+            f"{looks_like} Lines that match the relaxed pattern can still reach the map, but access "
             "log rows from it stay off until GeoMetrikks restarts."
         )
     else:

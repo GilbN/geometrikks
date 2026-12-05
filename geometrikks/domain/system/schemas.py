@@ -520,7 +520,7 @@ class UnavailableSourceHealth(msgspec.Struct, rename="camel"):
 
 
 class FormatRejectedSourceHealth(msgspec.Struct, rename="camel"):
-    """A log source whose log format failed the startup check. Access log rows from it stay off until a restart."""
+    """A log source whose log format failed the startup check. It stays listed until the next restart."""
 
     kind: Annotated[str, msgspec.Meta(description="The source type, `file` or `loki`.")]
     label: Annotated[

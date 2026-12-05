@@ -116,7 +116,7 @@ def test_no_detection_with_several_paths_makes_the_list_conditional() -> None:
     )
 
     assert advisory.remedy == (
-        "Compare this source's entry with the format your proxy writes and correct whichever is "
+        "Compare LOGPARSER_LOG_FORMATS with the format your proxy writes and correct whichever is "
         "wrong. If you change LOGPARSER_LOG_FORMATS, write it as a JSON list that matches "
         "LOGPARSER_LOG_PATHS by position, since its one value, traefik-json, applies to every "
         "path. Then restart GeoMetrikks."
@@ -180,6 +180,22 @@ def test_loki_names_loki_formats() -> None:
     assert advisory.remedy is not None
     assert "LOKI_FORMATS" in advisory.remedy
     assert "LOGPARSER_LOG_FORMATS" not in advisory.remedy
+
+
+def test_no_detection_with_a_format_list_names_the_entry() -> None:
+    advisory = format_rejected_advisory(
+        [_source(detected=None)],
+        _settings(
+            log_paths=[USER_PATH, "/var/log/access/other.log"],
+            log_formats=["traefik-json", "nginx"],
+        ),
+    )
+
+    assert advisory.remedy == (
+        "Compare this source's entry in LOGPARSER_LOG_FORMATS with the format your proxy writes "
+        "and correct whichever is wrong. LOGPARSER_LOG_FORMATS is a JSON list that matches "
+        "LOGPARSER_LOG_PATHS by position. Then restart GeoMetrikks."
+    )
 
 
 def test_several_paths_ask_for_positional_entry() -> None:

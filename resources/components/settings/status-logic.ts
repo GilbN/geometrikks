@@ -122,7 +122,7 @@ export function ingestionState(health: HealthResponse | undefined, isError: bool
       tone: "amber",
       label: FORMAT_REJECTED_LABEL,
       detail:
-        "GeoMetrikks turned off access log rows for a source whose format didn't fully match its lines at startup. The log format advisory says how to fix it.",
+        "GeoMetrikks rejected a source's log format at startup. The advisory names the source and the fix.",
     }
   }
   return { tone: "emerald", label: "Running" }
