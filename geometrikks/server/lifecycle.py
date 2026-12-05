@@ -667,7 +667,10 @@ async def ingestion_lifespan(app: Litestar) -> AsyncGenerator[None]:
     if not settings.logparser.enabled:
         app.state.ingestion_starting = False
         logger.info("ingestion_disabled")
-        yield
+        try:
+            yield
+        finally:
+            await _finish_error_ingestion_stop(app)
         return
 
     try:
@@ -679,7 +682,10 @@ async def ingestion_lifespan(app: Litestar) -> AsyncGenerator[None]:
             heartbeat_writer.beat_soon()
         yield
     finally:
-        await stop_ingestion(app)
+        try:
+            await stop_ingestion(app)
+        finally:
+            await _finish_error_ingestion_stop(app)
 
 
 def build_error_log_inputs(settings: Settings) -> list[ErrorLogInput]:
@@ -789,7 +795,18 @@ async def error_ingestion_lifespan(app: Litestar) -> AsyncGenerator[None]:
             await _start_error_ingestion_contained(app)
         yield
     finally:
-        await _stop_error_ingestion_contained(app)
+        app.state.error_ingestion_stop_task = asyncio.create_task(
+            _stop_error_ingestion_contained(app), name="error-ingestion-stop"
+        )
+
+
+async def _finish_error_ingestion_stop(app: Litestar) -> None:
+    """Await the stop that :func:`error_ingestion_lifespan` started, if any."""
+    task: asyncio.Task[None] | None = getattr(app.state, "error_ingestion_stop_task", None)
+    if task is None:
+        return
+    app.state.error_ingestion_stop_task = None
+    await task
 
 
 _RECOVERY_INITIAL_DELAY = 10.0
@@ -927,6 +944,11 @@ async def db_recovery_lifespan(app: Litestar) -> AsyncGenerator[None]:
 # scheduler, which keeps the overlap with a replacement process short.
 # db_recovery_lifespan must come after error_ingestion_lifespan, so it exits
 # first and a late recovery cannot start error ingestion after its stop.
+# error_ingestion_lifespan must directly follow ingestion_lifespan: its exit
+# only starts the error stop, and ingestion_lifespan's exit awaits it after
+# the access stop. The two drains run side by side, so a stalled error log
+# never eats into the access drain's share of the kill timeout, and both are
+# done before the scheduler and the database engine close.
 LIFESPAN = [
     core_state_lifespan,
     geoip_lifespan,

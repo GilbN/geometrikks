@@ -31,9 +31,9 @@ def _patch_crowdsec_service(monkeypatch, lc) -> MagicMock:
 
 
 async def test_teardown_runs_in_reverse_startup_order(monkeypatch):
-    """Error ingestion stops before ingestion, which stops before the scheduler,
-    which stops before the CrowdSec client closes: nothing keeps writing or
-    polling during teardown."""
+    """Both ingestion services stop before the scheduler, which stops before
+    the CrowdSec client closes: nothing keeps writing or polling during
+    teardown."""
     from geometrikks.server import lifecycle as lc
 
     _enable_crowdsec(monkeypatch)
@@ -60,7 +60,8 @@ async def test_teardown_runs_in_reverse_startup_order(monkeypatch):
         assert order == ["start_ingestion", "start_error_ingestion"]
         order.clear()
 
-    assert order == ["error_ingestion", "ingestion", "scheduler", "crowdsec"]
+    assert sorted(order[:2]) == ["error_ingestion", "ingestion"]
+    assert order[2:] == ["scheduler", "crowdsec"]
 
 
 async def test_core_state_lifespan_initializes_advisory_registry():

@@ -202,6 +202,133 @@ async def test_shutdown_stop_failure_is_contained(monkeypatch):
     assert "error_ingestion_stop_failed" in [log["event"] for log in logs]
 
 
+async def test_stalled_error_stop_does_not_delay_the_access_stop(monkeypatch):
+    from geometrikks.server import lifecycle as lc
+
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    ingestion, _ = _patch_startup_collaborators(
+        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
+    )
+    scheduler = cast("AsyncMock", lc.create_scheduler).return_value
+    scheduler.running = True
+    order: list[str] = []
+    error_stop_entered = asyncio.Event()
+    release_error_stop = asyncio.Event()
+    access_stopped = asyncio.Event()
+
+    async def stalled_error_stop(timeout=None):
+        error_stop_entered.set()
+        await release_error_stop.wait()
+        order.append("error_ingestion")
+
+    async def access_stop(timeout=None):
+        order.append("ingestion")
+        access_stopped.set()
+
+    error_service = _patch_error_service(monkeypatch, lc)
+    error_service.stop = AsyncMock(side_effect=stalled_error_stop)
+    ingestion.stop = AsyncMock(side_effect=access_stop)
+    scheduler.shutdown.side_effect = lambda wait=True: order.append("scheduler")
+
+    app = SimpleNamespace(state=SimpleNamespace())
+
+    async def run_app() -> None:
+        async with enter_lifespan(app):
+            pass
+
+    app_task = asyncio.create_task(run_app())
+    await asyncio.wait_for(access_stopped.wait(), timeout=5.0)
+    await asyncio.wait_for(error_stop_entered.wait(), timeout=5.0)
+    await asyncio.sleep(0.05)
+
+    assert order == ["ingestion"]
+    assert not app_task.done()
+
+    release_error_stop.set()
+    await asyncio.wait_for(app_task, timeout=5.0)
+
+    assert order == ["ingestion", "error_ingestion", "scheduler"]
+    assert not hasattr(app.state, "error_ingestion_service")
+
+
+async def test_error_stop_failure_still_stops_access_and_scheduler(monkeypatch):
+    from geometrikks.server import lifecycle as lc
+
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    ingestion, _ = _patch_startup_collaborators(
+        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
+    )
+    scheduler = cast("AsyncMock", lc.create_scheduler).return_value
+    scheduler.running = True
+
+    async def failing_error_stop(timeout=None):
+        await asyncio.sleep(0)
+        raise RuntimeError("consumer died")
+
+    error_service = _patch_error_service(monkeypatch, lc)
+    error_service.stop = AsyncMock(side_effect=failing_error_stop)
+
+    app = SimpleNamespace(state=SimpleNamespace())
+    with capture_logs() as logs:
+        async with enter_lifespan(app):
+            pass
+
+    ingestion.stop.assert_awaited_once()
+    scheduler.shutdown.assert_called_once()
+    assert [log["event"] for log in logs].count("error_ingestion_stop_failed") == 1
+
+
+async def test_access_stop_failure_still_awaits_the_error_stop(monkeypatch):
+    from geometrikks.server import lifecycle as lc
+
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    ingestion, _ = _patch_startup_collaborators(
+        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
+    )
+    finished: list[str] = []
+
+    async def slow_error_stop(timeout=None):
+        await asyncio.sleep(0.05)
+        finished.append("error_ingestion")
+
+    error_service = _patch_error_service(monkeypatch, lc)
+    error_service.stop = AsyncMock(side_effect=slow_error_stop)
+    ingestion.stop = AsyncMock(side_effect=RuntimeError("tail stuck"))
+
+    app = SimpleNamespace(state=SimpleNamespace())
+    with pytest.raises(RuntimeError, match="tail stuck"):
+        async with enter_lifespan(app):
+            pass
+
+    assert finished == ["error_ingestion"]
+    assert not hasattr(app.state, "error_ingestion_service")
+
+
+async def test_error_stop_waits_for_the_access_stop_with_access_disabled(monkeypatch):
+    from geometrikks.server import lifecycle as lc
+
+    monkeypatch.setenv("LOGPARSER_ENABLED", "false")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    _patch_startup_collaborators(monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True))
+    scheduler = cast("AsyncMock", lc.create_scheduler).return_value
+    scheduler.running = True
+    order: list[str] = []
+
+    async def slow_error_stop(timeout=None):
+        await asyncio.sleep(0.05)
+        order.append("error_ingestion")
+
+    error_service = _patch_error_service(monkeypatch, lc)
+    error_service.stop = AsyncMock(side_effect=slow_error_stop)
+    scheduler.shutdown.side_effect = lambda wait=True: order.append("scheduler")
+
+    app = SimpleNamespace(state=SimpleNamespace())
+    async with enter_lifespan(app):
+        pass
+
+    assert order == ["error_ingestion", "scheduler"]
+
+
 async def test_stop_error_ingestion_noop_without_service():
     from geometrikks.server import lifecycle as lc
 
@@ -295,7 +422,8 @@ async def test_shutdown_stops_recovery_started_service(monkeypatch):
         error_service.start.assert_awaited_once()
         assert order == []
 
-    assert order == ["error_disable_reloads", "error_ingestion", "ingestion"]
+    assert sorted(order) == ["error_disable_reloads", "error_ingestion", "ingestion"]
+    assert order.index("error_disable_reloads") < order.index("error_ingestion")
     assert not hasattr(app.state, "error_ingestion_service")
 
 
