@@ -59,13 +59,44 @@ def _offers_auto(source: FormatRejectedSource) -> bool:
     return rejection.detected is not None and not rejection.auto and not rejection.adapter_raised
 
 
-def _position_note(kind: _KindSettings) -> str:
-    if kind.single_value is not None:
+def _ordinal(number: int) -> str:
+    suffix = "th" if 10 <= number % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
+    return f"{number}{suffix}"
+
+
+def _loki_count_note(labels: list[str]) -> str:
+    # Loki labels are loki:1, loki:2, ... in LOKI_QUERIES order (lifecycle.py).
+    for label in labels:
+        _, _, index = label.partition(":")
+        if index.isdigit():
+            return f" Loki sources count from 1, so {label} is the {_ordinal(int(index))} query."
+    return ""
+
+
+def _position_note(kind: _KindSettings, labels: list[str], *, setting_known_wrong: bool) -> str:
+    """How the format setting lines up with the sources of one kind.
+
+    When no source of the kind has a detected format, the setting may be right
+    and the proxy wrong, so splitting a single value into a list is only an
+    "if you change it" step.
+    """
+    count_note = _loki_count_note(labels) if kind.formats_name == "LOKI_FORMATS" else ""
+    if kind.single_value is None:
+        return (
+            f"{kind.formats_name} is a JSON list that matches {kind.sources_name} by position."
+            f"{count_note}"
+        )
+    if setting_known_wrong:
         return (
             f"{kind.formats_name} has one value, {kind.single_value}, which applies to every "
-            f"{kind.source_noun}. Write it as a JSON list that matches {kind.sources_name} by position."
+            f"{kind.source_noun}. Write it as a JSON list that matches {kind.sources_name} by "
+            f"position.{count_note}"
         )
-    return f"{kind.formats_name} is a JSON list that matches {kind.sources_name} by position."
+    return (
+        f"If you change {kind.formats_name}, write it as a JSON list that matches "
+        f"{kind.sources_name} by position, since its one value, {kind.single_value}, applies to "
+        f"every {kind.source_noun}.{count_note}"
+    )
 
 
 def _target(source: FormatRejectedSource) -> str:
@@ -78,14 +109,21 @@ def _target(source: FormatRejectedSource) -> str:
 def _single_format_remedy(source: FormatRejectedSource, settings: Settings) -> str:
     kind = _kind_settings(source.kind, settings)
     setting = "this source's entry" if kind.several else kind.formats_name
-    if source.rejection.detected is not None:
-        fix = f"Set {setting} {_target(source)}, then {RESTART}"
-    else:
-        fix = (
+    if not kind.several:
+        if source.rejection.detected is not None:
+            return f"Set {setting} {_target(source)}, then {RESTART}"
+        return (
             f"Compare {setting} with the format your proxy writes and correct whichever is "
             f"wrong, then {RESTART}"
         )
-    return f"{_position_note(kind)} {fix}" if kind.several else fix
+    if source.rejection.detected is not None:
+        note = _position_note(kind, [source.label], setting_known_wrong=True)
+        return f"{note} Set {setting} {_target(source)}, then {RESTART}"
+    note = _position_note(kind, [source.label], setting_known_wrong=False)
+    return (
+        f"Compare {setting} with the format your proxy writes and correct whichever is wrong. "
+        f"{note} Then {RESTART}"
+    )
 
 
 def _send_logs_note(scope: str) -> str:
@@ -183,13 +221,17 @@ def _several_remedy(sources: list[FormatRejectedSource], settings: Settings) -> 
         return f"{kind.formats_name}, which {_joined(labels)} reads,"
 
     format_fix = [source for source in sources if _needs_format_fix(source)]
-    sentences = [
-        _position_note(kind)
-        for kind_name, kind in kinds.items()
-        if kind.several and any(source.kind == kind_name for source in format_fix)
-    ]
     detected = [source for source in format_fix if source.rejection.detected is not None]
     undetected = [source for source in format_fix if source.rejection.detected is None]
+
+    def labels_of(kind_name: str, group: list[FormatRejectedSource]) -> list[str]:
+        return [source.label for source in group if source.kind == kind_name]
+
+    sentences = [
+        _position_note(kind, labels_of(kind_name, format_fix), setting_known_wrong=True)
+        for kind_name, kind in kinds.items()
+        if kind.several and labels_of(kind_name, detected)
+    ]
     for (kind_name, target), labels in _grouped(
         detected, lambda source: (source.kind, _target(source))
     ).items():
@@ -198,6 +240,11 @@ def _several_remedy(sources: list[FormatRejectedSource], settings: Settings) -> 
         f"Compare {setting_for(source.kind, [source.label])} with the format its proxy writes "
         "and correct whichever is wrong."
         for source in undetected
+    )
+    sentences.extend(
+        _position_note(kind, labels_of(kind_name, undetected), setting_known_wrong=False)
+        for kind_name, kind in kinds.items()
+        if kind.several and labels_of(kind_name, undetected) and not labels_of(kind_name, detected)
     )
 
     fields_fix = [source for source in sources if not _needs_format_fix(source)]

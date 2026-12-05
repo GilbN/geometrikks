@@ -109,6 +109,46 @@ def test_several_sources_with_send_logs_off_leave_out_access_log_rows() -> None:
     assert "Access log rows" not in advisory.detail
 
 
+def test_no_detection_with_several_paths_makes_the_list_conditional() -> None:
+    advisory = format_rejected_advisory(
+        [_source(detected=None)],
+        _settings(log_paths=[USER_PATH, "/var/log/access/other.log"], log_formats=["traefik-json"]),
+    )
+
+    assert advisory.remedy == (
+        "Compare this source's entry with the format your proxy writes and correct whichever is "
+        "wrong. If you change LOGPARSER_LOG_FORMATS, write it as a JSON list that matches "
+        "LOGPARSER_LOG_PATHS by position, since its one value, traefik-json, applies to every "
+        "path. Then restart GeoMetrikks."
+    )
+
+
+def test_loki_position_note_counts_queries_from_one() -> None:
+    advisory = format_rejected_advisory(
+        [_source(kind="loki", label="loki:2", fmt="nginx")],
+        _settings(loki_queries=['{job="a"}', '{job="b"}']),
+    )
+
+    assert advisory.remedy is not None
+    assert "Loki sources count from 1, so loki:2 is the 2nd query." in advisory.remedy
+
+
+def test_kind_needing_only_proxy_fields_gets_no_position_note() -> None:
+    advisory = format_rejected_advisory(
+        [
+            _source(label="/a.log", reason="geo-only", detected=None),
+            _source(kind="loki", label="loki:1", fmt="nginx"),
+        ],
+        _settings(
+            log_paths=["/a.log", "/b.log"], log_formats=["traefik-json"], loki_queries=['{job="a"}']
+        ),
+    )
+
+    assert advisory.remedy is not None
+    assert "LOGPARSER_LOG_PATHS" not in advisory.remedy
+    assert "by position" not in advisory.remedy
+
+
 def test_empty_sources_raise() -> None:
     with pytest.raises(ValueError):
         format_rejected_advisory([], _settings())
