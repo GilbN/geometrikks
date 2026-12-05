@@ -8,7 +8,7 @@ from geoip2.database import Reader
 from geoip2.models import ASN, City
 from IPy import IP
 
-from geometrikks.domain.analytics.cdn_asns import CDN_ASNS
+from geometrikks.domain.analytics.cdn_asns import cdn_provider
 from geometrikks.server.logging import get_logger
 
 from .constants import MONITORED_IP_TYPES
@@ -501,7 +501,8 @@ class LogParser:
         access-log row - geo-only mode (send_logs=False), or a City-lookup
         miss even in full mode - classify as "other" here even when the peer
         is a CDN edge. Private-peer detection is unaffected since it never
-        needs the ASN.
+        needs the ASN. cdn_provider also needs the address: privacy relays
+        exit on CDN ASNs from addresses outside the CDN's edge list.
         """
         window = self.peer_window
         if window is None:
@@ -512,7 +513,7 @@ class LogParser:
             window.record("private")
         else:
             asn = access_log.autonomous_system_number if access_log else None
-            provider = CDN_ASNS.get(asn) if asn is not None else None
+            provider = cdn_provider(asn, ip)
             if provider:
                 window.record("cdn", provider)
             else:

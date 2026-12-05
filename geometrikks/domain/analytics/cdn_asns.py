@@ -15,8 +15,20 @@ Edgio/Limelight (22822) was removed: the network shut down 2025-01-15 and
 the ASN is no longer announced. Do not re-add it.
 
 Org names checked against RIPEstat (https://stat.ripe.net/data/as-overview/data.json?resource=AS<asn>) on 2026-09-01.
+
+Some CDNs also run consumer privacy relays. iCloud Private Relay and WARP
+send real visitors out from Cloudflare and Fastly addresses, so the ASN
+alone can't tell them from an edge. For a provider with a vendored edge list
+(data/cdn_edge_ranges.csv), a peer counts only inside that list. Leave
+Cloudflare's secondary ASNs (14789, 132892, ...) out. 132892 also carries
+Workers outbound traffic, which is scanners, not a fronting CDN.
 """
 from __future__ import annotations
+
+import csv
+from functools import lru_cache
+from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
+from pathlib import Path
 
 CDN_ASNS: dict[int, str] = {
     13335: "Cloudflare",
@@ -31,3 +43,61 @@ CDN_ASNS: dict[int, str] = {
     19551: "Imperva",
     30148: "Sucuri",
 }
+
+_EDGE_RANGES_PATH = Path(__file__).parent / "data" / "cdn_edge_ranges.csv"
+
+type EdgeRanges = dict[str, dict[int, tuple[IPv4Network | IPv6Network, ...]]]
+
+
+def load_cdn_edge_ranges(path: Path) -> EdgeRanges:
+    """Provider -> IP version -> networks, from a ``provider,cidr`` CSV.
+
+    A bad row raises instead of being skipped. A provider that silently lost
+    its list would fall back to the ASN rule and bring back the relay false
+    positives.
+    """
+    providers = set(CDN_ASNS.values())
+    grouped: dict[str, dict[int, list[IPv4Network | IPv6Network]]] = {}
+    with path.open(newline="", encoding="utf-8") as f:
+        reader = csv.reader(f)
+        if next(reader, None) != ["provider", "cidr"]:
+            raise ValueError(f"{path}: expected a provider,cidr header")
+        for line_number, row in enumerate(reader, start=2):
+            if len(row) != 2:
+                raise ValueError(f"{path}:{line_number}: expected provider,cidr")
+            provider, cidr = row
+            if provider not in providers:
+                raise ValueError(f"{path}:{line_number}: {provider!r} is not a CDN_ASNS provider")
+            network = ip_network(cidr, strict=True)
+            grouped.setdefault(provider, {4: [], 6: []})[network.version].append(network)
+    return {
+        provider: {version: tuple(networks) for version, networks in by_version.items()}
+        for provider, by_version in grouped.items()
+    }
+
+
+@lru_cache(maxsize=1)
+def cdn_edge_ranges() -> EdgeRanges:
+    return load_cdn_edge_ranges(_EDGE_RANGES_PATH)
+
+
+@lru_cache(maxsize=1024)
+def cdn_provider(asn: int | None, ip: str | None) -> str | None:
+    """Provider name when a peer with this ASN and address is a CDN edge.
+
+    ``ip`` is only read for providers with an edge list. Such a peer without
+    an address can't be placed, so it doesn't count.
+    """
+    provider = CDN_ASNS.get(asn) if asn is not None else None
+    if provider is None:
+        return None
+    networks = cdn_edge_ranges().get(provider)
+    if networks is None:
+        return provider
+    if ip is None:
+        return None
+    try:
+        address = ip_address(ip)
+    except ValueError:
+        return None
+    return provider if any(address in network for network in networks[address.version]) else None

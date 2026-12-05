@@ -41,3 +41,36 @@ curl -fsSL https://raw.githubusercontent.com/brianhama/bad-asn-list/master/bad-a
 
 Then update the retrieval date above and check the license upstream has not
 changed.
+
+## cdn_edge_ranges.csv
+
+The address ranges Cloudflare and Fastly use to connect to origin servers,
+as each provider publishes them. The proxy advisory (`../cdn_asns.py`)
+counts a peer on a Cloudflare or Fastly ASN as a CDN edge only inside these
+ranges. iCloud Private Relay and Cloudflare WARP send real visitors out from
+the same ASNs but from addresses outside these lists.
+
+- Sources: <https://www.cloudflare.com/ips-v4>,
+  <https://www.cloudflare.com/ips-v6> and
+  <https://api.fastly.com/public-ip-list>
+- Retrieved: 2026-12-05 (Cloudflare 15 IPv4 and 7 IPv6, Fastly 21 IPv4 and
+  3 IPv6)
+
+The file has a `provider,cidr` header. Provider names must match the values
+in `CDN_ASNS`. The loader rejects any other row, so a broken refresh fails
+the tests instead of quietly switching a provider back to matching by ASN.
+A range a provider adds after the last refresh doesn't count until the next
+one, so the advisory can miss it but never raises a false one.
+
+To refresh:
+
+```bash
+{
+  echo "provider,cidr"
+  # Cloudflare's files end without a newline, so add one after each.
+  for family in v4 v6; do curl -fsSL "https://www.cloudflare.com/ips-$family"; echo; done \
+    | grep -v '^$' | sed 's/^/Cloudflare,/'
+  curl -fsSL https://api.fastly.com/public-ip-list \
+    | python3 -c 'import json,sys; d=json.load(sys.stdin); print("\n".join("Fastly," + c for c in d["addresses"] + d["ipv6_addresses"]))'
+} > geometrikks/domain/analytics/data/cdn_edge_ranges.csv
+```

@@ -9,7 +9,7 @@ GeoMetrikks reads the address your reverse proxy puts in its access log. If that
 
 Settings > Status raises one of two advisories when a tailed log's recent traffic looks wrong:
 
-- **CDN peer.** Most requests on a server come from a known CDN's ASN. The summary names the server, the provider and the share, for example "94% of the last 2,000 requests on server edge-01 came from Cloudflare addresses. The map shows Cloudflare's datacenters, not your visitors." The map still fills in, with the CDN's edge locations instead of your visitors'.
+- **CDN peer.** Most requests on a server come from the ranges Cloudflare and Fastly publish for reaching origin servers, or from another known CDN's ASN. The summary names the server, the provider and the share, for example "94% of the last 2,000 requests on server edge-01 came from Cloudflare addresses. The map shows Cloudflare's datacenters, not your visitors." The map still fills in, with the CDN's edge locations instead of your visitors'.
 - **Private peer.** Most requests come from a private address. The summary names the share. GeoMetrikks drops rows with a private peer before geolocation, so they never reach the map or Access Logs, even though Settings > Status shows the parser's line count climbing.
 
 Both advisories carry a remedy line that names the proxy directive to add, and a link to this guide. `APP_PROXY_ADVISORY=false` turns the checks off.
@@ -165,3 +165,4 @@ A fix applies from the next line your proxy writes. Rows already ingested keep w
 - The private-peer advisory for an agent's sources can't come from that scan, because those lines are never stored. The agent reports it in its own `/health` and logs, and its heartbeat carries it to that agent's row on the head's Settings > Agents page.
 - CDN detection needs the GeoLite2 ASN database. Without it, every peer counts as other or private, and CDN traffic never raises the advisory, even at a 100 percent share.
 - With `LOGPARSER_SEND_LOGS=false`, only private-peer detection works. CDN detection reads the ASN on the parsed access-log row, and geo-only mode doesn't create that row.
+- GeoMetrikks checks Cloudflare and Fastly against a shipped copy of [cloudflare.com/ips](https://www.cloudflare.com/ips/) and [api.fastly.com/public-ip-list](https://api.fastly.com/public-ip-list). A range either provider adds later counts only after GeoMetrikks updates its copy. The other CDNs still match by ASN alone. Akamai publishes no list, so iCloud Private Relay traffic that leaves through Akamai can still raise an Akamai advisory on a quiet server.
