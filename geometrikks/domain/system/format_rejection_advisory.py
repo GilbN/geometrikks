@@ -52,10 +52,9 @@ def _needs_format_fix(source: FormatRejectedSource) -> bool:
 
 
 def _offers_auto(source: FormatRejectedSource) -> bool:
-    # Auto locks the first format that fully parses the sample, which is
-    # `detected`. Without one it would lock a relaxed match and be rejected
-    # again, or never lock at all. When an adapter raised, auto's own sniff
-    # hits the same exception.
+    # Auto locks a format that fully parses the sample. When no other format
+    # did, it would lock a relaxed match and be rejected again, or never lock
+    # at all. When an adapter raised, auto's own sniff hits the same exception.
     rejection = source.rejection
     return rejection.detected is not None and not rejection.auto and not rejection.adapter_raised
 
@@ -195,19 +194,20 @@ def _several_remedy(sources: list[FormatRejectedSource], settings: Settings) -> 
         detected, lambda source: (source.kind, _target(source))
     ).items():
         sentences.append(f"Set {setting_for(kind_name, labels)} {target}.")
-    for (kind_name,), labels in _grouped(undetected, lambda source: (source.kind,)).items():
-        sentences.append(
-            f"Compare {setting_for(kind_name, labels)} with the format the proxy writes and "
-            "correct whichever is wrong."
-        )
+    sentences.extend(
+        f"Compare {setting_for(source.kind, [source.label])} with the format its proxy writes "
+        "and correct whichever is wrong."
+        for source in undetected
+    )
 
     fields_fix = [source for source in sources if not _needs_format_fix(source)]
     for (fmt,), labels in _grouped(
         fields_fix, lambda source: (source.rejection.format,)
     ).items():
+        owner = f"each of {_joined(labels)}" if len(labels) > 1 else labels[0]
         sentences.append(
-            f"Make the proxy behind {_joined(labels)} log the fields the {fmt} format needs, "
-            "listed on the docs page for your proxy."
+            f"For {owner}, make its proxy log the fields the {fmt} format needs, listed on the "
+            "docs page for that proxy."
         )
     if fields_fix:
         names = _joined([source.label for source in fields_fix])
