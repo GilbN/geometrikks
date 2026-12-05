@@ -484,8 +484,12 @@ class ErrorLogIngestionService:
             raise consumer_failure
 
     def readers_stale(self) -> bool:
-        """True when a database file on disk differs from what the readers opened."""
-        if stat_fingerprint(self.geoip_path) != self._city_fingerprint:
+        """True when a database file on disk differs from what the readers opened, or the last reload failed.
+
+        After a failed reload the file can go back to what the readers already
+        opened, and only a retried reload clears ``reload_failed``.
+        """
+        if self.reload_failed or stat_fingerprint(self.geoip_path) != self._city_fingerprint:
             return True
         if self._lookups is None or self.asn_db_path is None:
             return False

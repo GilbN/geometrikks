@@ -817,6 +817,32 @@ async def test_failed_reload_stays_stale(tmp_path: Path, monkeypatch) -> None:
     await service.stop(timeout=5.0)
 
 
+async def test_restoring_the_same_city_file_retries_and_clears_the_failure(tmp_path: Path, monkeypatch) -> None:
+    from geometrikks.services.ingestion import error_service
+
+    path = tmp_path / "error.log"
+    path.touch()
+    city_path = tmp_path / "GeoLite2-City.mmdb"
+    shutil.copy(CITY_DB, city_path)
+    service, _flushed = make_service([file_input(path)], geoip_path=city_path)
+    await service.start()
+    original = city_path.stat()
+
+    os.utime(city_path, ns=(original.st_atime_ns, original.st_mtime_ns + 1_000_000_000))
+    monkeypatch.setattr(error_service, "create_reader", lambda *_args, **_kwargs: None)
+    await service.reload_readers()
+    assert service.reload_failed
+
+    monkeypatch.undo()
+    os.utime(city_path, ns=(original.st_atime_ns, original.st_mtime_ns))
+    assert service.readers_stale()
+    await service.reload_readers()
+
+    assert not service.reload_failed
+    assert not service.readers_stale()
+    await service.stop(timeout=5.0)
+
+
 async def test_asn_fields_filled_from_the_asn_database(tmp_path: Path) -> None:
     path = tmp_path / "error.log"
     write_lines(path, head_line(client="1.128.0.0"))
