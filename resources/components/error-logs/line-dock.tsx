@@ -101,8 +101,24 @@ function LineMenu({ line }: { line: ErrorLogLine }) {
   )
 }
 
-function Note({ children }: { children: React.ReactNode }) {
-  return <div className="mt-0.5 font-sans text-xs text-muted-foreground">{children}</div>
+function Note({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <div className={cn("mt-0.5 font-sans text-xs text-muted-foreground", className)}>
+      {children}
+    </div>
+  )
+}
+
+/** Under the footer's actions: a crafted URL or Referer can make nginx name another client, and the
+ *  ⋮ menu's Ban and Report act on the IP the line names. */
+export function ClientIpHint({ clientIp }: { clientIp: string | null }) {
+  if (!clientIp) return null
+  return (
+    <Note className="mt-2 text-pretty">
+      This IP comes from the error line. Check it against the matched access request before you ban
+      or report it.
+    </Note>
+  )
 }
 
 function AccessMatch({
@@ -184,28 +200,31 @@ export function LineDock({
     : null
 
   const footer = line && (
-    <div className="flex justify-end gap-2">
-      {line.clientIp && (
-        <Button
-          variant="outline"
-          size="lg"
-          className="min-w-0 flex-1"
-          onClick={() => inspect(line.clientIp!)}
-        >
-          <ScanSearch data-icon="inline-start" />
-          <span className="truncate">Inspect IP</span>
-        </Button>
-      )}
-      {showInAccessLogs && (
-        <Button variant="outline" size="lg" className="min-w-0 flex-1" onClick={showInAccessLogs}>
-          <FileText data-icon="inline-start" />
-          <span className="truncate phone:hidden">Show in Access Logs</span>
-          <span className="hidden truncate phone:inline">
-            Request<span className="sr-only"> in Access Logs</span>
-          </span>
-        </Button>
-      )}
-      <LineMenu line={line} />
+    <div>
+      <div className="flex justify-end gap-2">
+        {line.clientIp && (
+          <Button
+            variant="outline"
+            size="lg"
+            className="min-w-0 flex-1"
+            onClick={() => inspect(line.clientIp!)}
+          >
+            <ScanSearch data-icon="inline-start" />
+            <span className="truncate">Inspect IP</span>
+          </Button>
+        )}
+        {showInAccessLogs && (
+          <Button variant="outline" size="lg" className="min-w-0 flex-1" onClick={showInAccessLogs}>
+            <FileText data-icon="inline-start" />
+            <span className="truncate phone:hidden">Show in Access Logs</span>
+            <span className="hidden truncate phone:inline">
+              Request<span className="sr-only"> in Access Logs</span>
+            </span>
+          </Button>
+        )}
+        <LineMenu line={line} />
+      </div>
+      <ClientIpHint clientIp={line.clientIp} />
     </div>
   )
 

@@ -273,6 +273,17 @@ async function routeAccessLogs(page: Page) {
 }
 
 const VISIBLE: ErrorLogStatus = { enabled: true, hasLines: true, newCount: 1 }
+const IP_HINT =
+  "This IP comes from the error line. Check it against the matched access request before you ban or report it."
+const SCREENSHOT_DIR = process.env.LINE_DOCK_SCREENSHOT_DIR
+
+/** Serves the line's record without a client, over routeErrorLogs. */
+async function routeLineWithoutClient(page: Page) {
+  await page.route(
+    (url) => url.pathname.replace(/\/$/, "") === `/api/v1/error-logs/${LINE.id}`,
+    (route) => route.fulfill({ json: { ...RECORD, line: { ...LINE, clientIp: null } } }),
+  )
+}
 
 test.describe("on a desktop", () => {
   test.use({ viewport: { width: 1920, height: 1080 } })
@@ -371,6 +382,28 @@ test.describe("on a desktop", () => {
     await page.goBack()
     await expect(page).toHaveURL(/\/error-logs\?/)
     await expect(recordDock(page)).toHaveAccessibleName("Error line #41")
+  })
+
+  test("a docked line with a client says its IP comes from the error line", async ({ page }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeAccessLogs(page)
+    await page.goto("/error-logs?tab=lines")
+    await page.getByRole("row", { name: /^Error line 41, error/ }).click()
+    await expect(recordDock(page)).toHaveAccessibleName("Error line #41")
+    await expect(recordDock(page).getByText(IP_HINT)).toBeVisible()
+    if (SCREENSHOT_DIR)
+      await recordDock(page).screenshot({ path: `${SCREENSHOT_DIR}/line-dock-hint-desktop.png` })
+  })
+
+  test("a docked line without a client shows no IP hint", async ({ page }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeLineWithoutClient(page)
+    await page.goto("/error-logs?tab=lines")
+    await page.getByRole("row", { name: /^Error line 41, error/ }).click()
+    await expect(recordDock(page)).toContainText("Raw line")
+    await expect(recordDock(page).getByText(IP_HINT)).toHaveCount(0)
   })
 
   test("an Access Logs 502 links to its error line and its problem, and Back returns", async ({
@@ -577,5 +610,25 @@ test.describe("on a phone", () => {
     // Nothing to wait for when nothing is sent: give a refetch time to show up.
     await page.waitForTimeout(500)
     expect(optionRequests).toHaveLength(2)
+  })
+
+  test("a docked line's IP hint fits under its actions at 390px", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeAccessLogs(page)
+    await page.goto("/error-logs?tab=lines")
+    await page.getByRole("row", { name: /^Error line 41, error/ }).click()
+    const hint = sheet(page).getByText(IP_HINT)
+    await expect(hint).toBeVisible()
+    const menu = sheet(page).getByRole("button", { name: "More actions" })
+    const [hintBox, menuBox, sheetBox] = await Promise.all([
+      hint.boundingBox(),
+      menu.boundingBox(),
+      sheet(page).boundingBox(),
+    ])
+    expect(hintBox!.y).toBeGreaterThanOrEqual(menuBox!.y + menuBox!.height)
+    expect(hintBox!.x + hintBox!.width).toBeLessThanOrEqual(sheetBox!.x + sheetBox!.width)
+    if (SCREENSHOT_DIR) await page.screenshot({ path: `${SCREENSHOT_DIR}/line-dock-hint-390.png` })
   })
 })
