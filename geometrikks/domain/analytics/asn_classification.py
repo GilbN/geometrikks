@@ -3,8 +3,8 @@
 Classification is not stored per row. Keyed by ASN, it applies
 retroactively when the list changes, and the analytics queries already
 group by ASN. The dataset is the MIT-licensed brianhama/bad-asn-list (see
-data/README.md), refreshed weekly by a workflow. Unlisted ASNs read as "other", never
-"residential"; absence from a hosting list proves nothing.
+data/README.md), refreshed weekly by a workflow. Unlisted ASNs read as
+"other", never "residential"; absence from a hosting list proves nothing.
 """
 from __future__ import annotations
 

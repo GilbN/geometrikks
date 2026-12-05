@@ -68,7 +68,7 @@ def build_csv(upstream_text: str, removals: Mapping[int, str] = LOCAL_REMOVALS) 
     never quote upstream text, so nothing upstream writes can become a
     workflow command.
     """
-    reader = csv.reader(io.StringIO(upstream_text.removeprefix("﻿"), newline=""))
+    reader = csv.reader(io.StringIO(upstream_text.removeprefix("\ufeff"), newline=""))
     header = next(reader, None)
     if header is None:
         raise ValueError("upstream CSV is empty")
@@ -79,8 +79,13 @@ def build_csv(upstream_text: str, removals: Mapping[int, str] = LOCAL_REMOVALS) 
     kept_asns: set[int] = set()
     removed_asns: set[int] = set()
     warnings: list[str] = []
-    for row in reader:
-        line = reader.line_num
+    while True:
+        # line_num after a read is the record's last line. A stray quote makes
+        # a record span lines, so take the start before reading.
+        line = reader.line_num + 1
+        row = next(reader, None)
+        if row is None:
+            break
         asn = _parse_asn(row[0]) if row else None
         # Upstream has no multi-line field, so a line break inside one is a
         # stray quote that swallowed the rows after it. That holds for a
@@ -105,7 +110,12 @@ def build_csv(upstream_text: str, removals: Mapping[int, str] = LOCAL_REMOVALS) 
         kept_asns.add(asn)
 
     if len(kept_asns) <= MIN_DISTINCT_ASNS:
-        raise ValueError(f"only {len(kept_asns)} distinct ASNs after removals. Expected more than {MIN_DISTINCT_ASNS}")
+        # The warnings often name the cause, such as a stray quote early in
+        # the file, and they hold no upstream text.
+        details = "".join(f"\n  {warning}" for warning in warnings[:20])
+        raise ValueError(
+            f"only {len(kept_asns)} distinct ASNs after removals. Expected more than {MIN_DISTINCT_ASNS}.{details}"
+        )
 
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
@@ -135,6 +145,7 @@ def main() -> int:
         )
         return 1
     result = build_csv(fetch(CSV_URL).decode("utf-8"), LOCAL_REMOVALS)
+    _write_atomically(OUTPUT_PATH, result.text)
 
     messages = [("warning", warning) for warning in result.warnings]
     for asn, reason in LOCAL_REMOVALS.items():
@@ -149,8 +160,6 @@ def main() -> int:
         with open(summary_path, "a", encoding="utf-8") as summary:
             summary.writelines(f"- {message}\n" for _, message in messages)
             summary.write("\n")
-
-    _write_atomically(OUTPUT_PATH, result.text)
     print(f"Wrote {OUTPUT_PATH.name}")
     return 0
 

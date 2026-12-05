@@ -55,20 +55,22 @@ def test_removal_upstream_no_longer_lists_is_returned() -> None:
         "8100\n",
         "8100,Foo,Bar\n",
         "8100,Name\n8100,Other spelling\n",
-        '" 8100 ",Spaced\n',
+        ' " 8100 ",Spaced\n',
     ],
 )
 def test_removed_asn_is_dropped_in_every_shape_without_a_warning(removed_row: str) -> None:
     result = refresh.build_csv(upstream(removed_row), REMOVE_8100)
-    assert not any(line.startswith(("8100", '"8100')) for line in result.text.splitlines())
+    assert result.text == upstream()
     assert result.warnings == []
     assert result.unused_removals == []
 
 
 def test_removed_row_with_a_line_break_still_warns() -> None:
     result = refresh.build_csv(upstream('8100,"Broken\nquote"\n'), REMOVE_8100)
+    assert result.text == upstream()
+    assert result.unused_removals == []
     assert len(result.warnings) == 1
-    assert "8100" not in result.text
+    assert "line break" in result.warnings[0]
 
 
 def test_over_quoted_row_is_normalised() -> None:
@@ -76,16 +78,21 @@ def test_over_quoted_row_is_normalised() -> None:
     assert result.text.splitlines()[1] == "12345,Plain"
 
 
-def test_embedded_newline_stays_one_field_and_warns() -> None:
-    result = refresh.build_csv(upstream('12345,"Broken\nquote"\n'), {})
-    assert '12345,"Broken\nquote"\n' in result.text
+@pytest.mark.parametrize("line_break", ["\n", "\r"])
+def test_embedded_line_break_stays_one_field_and_warns(line_break: str) -> None:
+    row = f'12345,"Broken{line_break}quote"\n'
+    result = refresh.build_csv(upstream(row), {})
+    assert row in result.text
     assert len(result.warnings) == 1
     assert "line break" in result.warnings[0]
+    assert "Broken" not in result.warnings[0]
+    assert result.warnings[0].startswith("line 2:")
 
 
 def test_extra_fields_are_kept_with_a_warning() -> None:
     result = refresh.build_csv(upstream('51447, "RootLayer Web Services Ltd, NL"\n'), {})
-    assert result.text.splitlines()[1].startswith("51447,")
+    assert result.text.splitlines()[1] == '51447," ""RootLayer Web Services Ltd"," NL"""'
+    assert "RootLayer" not in result.warnings[0]
     assert len(result.warnings) == 1
     assert "AS51447" in result.warnings[0]
 
@@ -104,6 +111,7 @@ def test_extra_fields_are_kept_with_a_warning() -> None:
         "8_100,Name\n",
         "+8100,Name\n",
         "8_100,Name,Extra\n",
+        "AS8100;rm,Name\n",
     ],
 )
 def test_bad_rows_are_skipped_with_a_warning_that_holds_no_upstream_text(bad_row: str) -> None:
@@ -111,10 +119,19 @@ def test_bad_rows_are_skipped_with_a_warning_that_holds_no_upstream_text(bad_row
     assert result.text == upstream()
     assert len(result.warnings) == 1
     assert "Name" not in result.warnings[0]
+    assert "rm" not in result.warnings[0]
+
+
+@pytest.mark.parametrize("asn", ["1", "4294967295"])
+def test_boundary_asns_are_kept(asn: str) -> None:
+    body = upstream(f"{asn},Edge\n")
+    result = refresh.build_csv(body, {})
+    assert result.text == body
+    assert result.warnings == []
 
 
 def test_bom_before_the_header_is_accepted() -> None:
-    assert refresh.build_csv("﻿" + upstream(), {}).text == upstream()
+    assert refresh.build_csv("\ufeff" + upstream(), {}).text == upstream()
 
 
 def test_duplicates_of_a_kept_asn_pass() -> None:
@@ -127,6 +144,12 @@ def test_empty_input_or_a_wrong_header_fails(body: str) -> None:
     with pytest.raises(ValueError) as raised:
         refresh.build_csv(body, {})
     assert "Name" not in str(raised.value)
+
+
+def test_floor_failure_carries_the_warnings() -> None:
+    swallowing = 'ASN,Entity\n12345,"Stray quote\n' + filler(501)
+    with pytest.raises(ValueError, match="line 2: a field holds a line break"):
+        refresh.build_csv(swallowing, {})
 
 
 def test_floor_counts_distinct_asns_after_removals() -> None:
@@ -168,6 +191,7 @@ def serve(monkeypatch: pytest.MonkeyPatch, csv_body: str, license_body: bytes = 
 def test_main_writes_the_filtered_list(
     offline_paths: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    offline_paths["summary"].write_text("earlier step\n", encoding="utf-8")
     serve(monkeypatch, upstream("8100,Removed\n", "12345\n"))
     assert refresh.main() == 0
     assert offline_paths["csv"].read_bytes() == upstream().encode("utf-8")
@@ -178,10 +202,21 @@ def test_main_writes_the_filtered_list(
         "summary.md",
     ]
     out = capsys.readouterr().out
-    assert "::notice::" in out and "AS8100" in out
+    assert "::notice::Dropped AS8100." in out
+    assert "no longer lists" not in out
     assert "::warning::" in out
     summary = offline_paths["summary"].read_text(encoding="utf-8")
-    assert summary.startswith("- ") and "::" not in summary
+    assert summary.startswith("earlier step\n- ")
+    assert summary.count("\n- ") == 2
+    assert "::" not in summary
+
+
+def test_main_notices_a_removal_upstream_dropped(
+    offline_paths: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    serve(monkeypatch, upstream())
+    assert refresh.main() == 0
+    assert "::notice::Upstream no longer lists AS8100" in capsys.readouterr().out
 
 
 def test_main_refuses_a_changed_license(

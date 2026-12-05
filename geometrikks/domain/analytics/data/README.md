@@ -25,11 +25,10 @@ a bank), which is why the category is labeled Hosting rather than Datacenter.
 
 ### Local changes
 
-`LOCAL_REMOVALS` in `scripts/refresh_hosting_asns.py` lists the upstream rows
-we drop, each with its reason. Today that is AS8100, which now belongs to an
-Australian home ISP. To drop another row, add its ASN there. Keeping a row
-that upstream removed needs a code change, because the script has no local
-additions.
+`LOCAL_REMOVALS` in `scripts/refresh_hosting_asns.py` lists the upstream
+rows we drop, each with its reason. To drop another row, add its ASN there.
+Keeping a row that upstream removed needs a code change, because the script
+has no local additions.
 
 ### Refresh
 
@@ -43,16 +42,16 @@ Monday, and a commit pushed to its branch is lost at the next run, so decline
 a row through `LOCAL_REMOVALS` instead.
 
 The script checks the header and needs more than 500 distinct ASNs. It skips
-blank rows, rows without an entity and rows whose ASN isn't a plain number,
-and keeps rows with extra fields. Each of those gets a warning on the run
-page. If upstream's `LICENSE` differs from `hosting_asns.LICENSE`, the run
-fails and writes nothing until someone updates the license file,
-`DATASET_LICENSE` and this README together.
+blank rows, rows with only one field and rows whose ASN isn't a whole number
+from 1 to 4294967295, and keeps rows with extra fields. Each of those gets a
+warning on the run page, and so does a line break inside a field, which
+usually means a stray quote swallowed the rows after it. If upstream's
+`LICENSE` differs from `hosting_asns.LICENSE`, the run fails and writes
+nothing until someone updates the license file, `DATASET_LICENSE` and this
+README together.
 
-GitHub only runs a workflow on a schedule or on demand once it is on the
-default branch, so neither works until this one reaches `main`. Opening the
-PR needs "Allow GitHub Actions to create and approve pull requests" on in
-the repository's Actions settings.
+Like the CDN refresh below, this workflow only runs once it is on `main`,
+and it needs the Actions setting that lets workflows open PRs.
 
 To refresh by hand:
 
