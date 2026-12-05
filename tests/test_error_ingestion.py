@@ -761,6 +761,19 @@ async def test_empty_continuation_is_appended_to_an_open_record() -> None:
     assert error_input.skipped == 0
 
 
+async def test_a_head_with_a_leading_nul_starts_a_new_record() -> None:
+    source = MemorySource([head_line(message="first") + "\n", "\x00" + head_line(message="second") + "\n"])
+    error_input = memory_input(source)
+    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
+
+    await service.start()
+    await asyncio.wait_for(source.exhausted.wait(), 5.0)
+    await wait_until(lambda: error_input.lines_read == 2)
+    await service.stop(timeout=5.0)
+
+    assert [record.message for record in all_lines(flushed)] == ["first", "second"]
+
+
 async def test_empty_line_without_an_open_record_is_skipped() -> None:
     source = MemorySource(["\n", head_line() + "\n"])
     error_input = memory_input(source)

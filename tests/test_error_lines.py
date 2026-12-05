@@ -571,3 +571,7 @@ def test_clip_logs_warning_once_then_debug(monkeypatch: pytest.MonkeyPatch) -> N
 
     levels = [log["log_level"] for log in logs if log["event"] == "log_field_clipped"]
     assert levels == ["warning", "debug"]
+
+
+def test_a_head_with_a_leading_nul_looks_like_a_head() -> None:
+    assert looks_like_head("\x002026/08/26 02:04:11 [error] 7#7: bad byte") is True

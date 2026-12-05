@@ -103,8 +103,8 @@ class _Walk:
 
 
 def looks_like_head(line: str) -> bool:
-    """True when the line starts like an error log head, parsed or not."""
-    return HEAD_PREFIX.match(line) is not None
+    """True when the line starts like an error log head, parsed or not, after the NULs parsing drops."""
+    return HEAD_PREFIX.match(line.replace("\x00", "")) is not None
 
 
 def is_at_cap(line: str) -> bool:
