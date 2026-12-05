@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from ipaddress import IPv4Network, IPv6Network
 from typing import Annotated, cast
 
+from advanced_alchemy.extensions.litestar.providers import create_service_dependencies
 from advanced_alchemy.filters import FilterTypes, LimitOffset, OrderBy
 from advanced_alchemy.service import OffsetPagination
 from litestar import Controller, get
@@ -19,7 +20,6 @@ from litestar.status_codes import HTTP_404_NOT_FOUND
 
 from geometrikks.config.settings import Settings
 from geometrikks.domain.error_logs.dependencies import (
-    provide_access_log_service,
     provide_error_log_service,
     provide_error_problem_service,
 )
@@ -538,8 +538,7 @@ class AccessLogErrorMatchController(Controller):
 
     path = "/access-logs"
     tags = ["Access Logs"]
-    dependencies = {
-        "access_log_service": Provide(provide_access_log_service),
+    dependencies = create_service_dependencies(AccessLogService, key="access_log_service") | {
         "error_log_service": Provide(provide_error_log_service),
         "muted_networks": Provide(provide_muted_networks_for_count),
     }
