@@ -1636,9 +1636,9 @@ describe("rejected log formats", () => {
           { kind: "file", label: "/a/access.log", reason: "missing" },
         ],
       })
-      expect(
-        fileRowState(health, file("access.log.2", "/b/access.log")),
-      ).toEqual({ available: true })
+      expect(fileRowState(health, file("access.log.2", "/b/access.log"))).toEqual({
+        available: true,
+      })
     })
     it("keeps an older backend's file list for rows without a path", () => {
       const health = healthWith({

@@ -86,7 +86,7 @@ export function SectionIcon({ icon: Icon }: { icon: React.ComponentType<{ classN
   )
 }
 
-const REJECTION_TEXT = "pl-4 text-amber-700 dark:text-amber-400"
+const REJECTION_TEXT_CLASS = "pl-4 text-amber-700 dark:text-amber-400"
 
 function phoneRowTone(row: SourceRowState): LedTone {
   if (!row.available) return "red"
@@ -418,7 +418,7 @@ export function StatusOverview() {
                   )}
                 </div>
                 {row.rejection && (
-                  <p className={REJECTION_TEXT}>{sourceRejectionText(row.rejection)}</p>
+                  <p className={REJECTION_TEXT_CLASS}>{sourceRejectionText(row.rejection)}</p>
                 )}
               </div>
             )
@@ -444,7 +444,7 @@ export function StatusOverview() {
                   </span>
                 </div>
                 {row.rejection && (
-                  <p className={REJECTION_TEXT}>{sourceRejectionText(row.rejection)}</p>
+                  <p className={REJECTION_TEXT_CLASS}>{sourceRejectionText(row.rejection)}</p>
                 )}
               </div>
             )
