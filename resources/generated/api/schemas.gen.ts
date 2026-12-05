@@ -5560,6 +5560,34 @@ export const HeartbeatPayloadSchema = {
         },
       ],
     },
+    writtenPerMinute: {
+      description:
+        "Records written in each complete minute, oldest first, for up to the last 32 minutes. Null when the instance does not ingest.",
+      oneOf: [
+        {
+          items: {
+            type: "integer",
+          },
+          type: "array",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    writtenPerMinuteUntil: {
+      description:
+        "The end of the newest minute in written_per_minute, in UTC.",
+      oneOf: [
+        {
+          format: "date-time",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
   },
   required: [],
   title: "HeartbeatPayload",

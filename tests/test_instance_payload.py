@@ -1,7 +1,7 @@
 """The heartbeat payload: schemas, lenient decoding, rolling counters and the builder."""
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -26,6 +26,7 @@ from geometrikks.domain.instances.schemas import (
 )
 from geometrikks.lib.advisories import LOG_FORMAT_REJECTED_ID
 from geometrikks.services.ingestion import LogIngestionService, LogInput
+from geometrikks.services.ingestion.minute_counter import MinuteCounter
 from geometrikks.services.logparser.logparser import LogParser
 from geometrikks.services.logsources import FileSource, LokiSource
 from tests.test_instance_evaluation import HEAD, NOW, make_row
@@ -254,6 +255,57 @@ def test_build_payload_without_ingestion_or_scheduler() -> None:
     assert payload.last_error is None
     assert payload.health["ingestion"]["running"] is False
     assert payload.instance_name_source == "fallback"
+    assert payload.written_per_minute is None
+    assert payload.written_per_minute_until is None
+
+
+def test_build_payload_sends_the_minute_series() -> None:
+    started = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+    clock_now = [started]
+    counter = MinuteCounter(clock=lambda: clock_now[0])
+    counter.start()
+    clock_now[0] = started + timedelta(seconds=10)
+    counter.add(3)
+    clock_now[0] = started + timedelta(minutes=1, seconds=10)
+    counter.add(4)
+    clock_now[0] = started + timedelta(minutes=2, seconds=5)
+    service = _service_with_two_sources()
+    service.minute_counter = counter
+    app = Litestar(route_handlers=[])
+    app.state.ingestion_service = service
+
+    payload = _build(app)
+
+    assert payload.written_per_minute == [3, 4]
+    assert payload.written_per_minute_until == started + timedelta(minutes=2)
+
+
+def test_build_payload_sends_null_for_an_empty_series() -> None:
+    app = Litestar(route_handlers=[])
+    app.state.ingestion_service = _service_with_two_sources()
+
+    payload = _build(app)
+
+    assert payload.written_per_minute is None
+    assert payload.written_per_minute_until is None
+
+
+def test_decode_payload_without_the_minute_fields() -> None:
+    payload = decode_payload({})
+    assert payload is not None
+    assert payload.written_per_minute is None
+    assert payload.written_per_minute_until is None
+
+    until = datetime(2026, 12, 5, 12, 30, tzinfo=UTC)
+    raw = msgspec.json.decode(
+        msgspec.json.encode(HeartbeatPayload(written_per_minute=[0, 5], written_per_minute_until=until))
+    )
+    assert raw["writtenPerMinute"] == [0, 5]
+    round_trip = decode_payload(raw)
+    assert round_trip is not None
+    assert round_trip.written_per_minute == [0, 5]
+    assert round_trip.written_per_minute_until == until
+    assert round_trip.written_per_minute_until.tzinfo is not None
 
 
 def test_build_payload_lists_every_source() -> None:
