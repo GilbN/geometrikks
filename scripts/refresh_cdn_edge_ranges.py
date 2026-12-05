@@ -59,15 +59,18 @@ def main() -> None:
     if set(edge_ranges) != {"Cloudflare", "Fastly"}:
         raise SystemExit(f"Expected Cloudflare and Fastly ranges, got {sorted(edge_ranges)}")
     for provider in ("Cloudflare", "Fastly"):
-        by_version = edge_ranges.get(provider, {})
+        by_version = edge_ranges[provider]
         if not (by_version.get(4) and by_version.get(6)):
             raise SystemExit(f"{provider} returned no IPv4 or no IPv6 ranges; keeping the old file")
-    with tempfile.NamedTemporaryFile(
-        "w", encoding="utf-8", dir=OUTPUT_PATH.parent, suffix=".tmp", delete=False
-    ) as staged:
-        staged.write(body)
-    os.chmod(staged.name, 0o644)
-    os.replace(staged.name, OUTPUT_PATH)
+    fd, staged_path = tempfile.mkstemp(dir=OUTPUT_PATH.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as staged:
+            staged.write(body)
+        os.chmod(staged_path, 0o644)
+        os.replace(staged_path, OUTPUT_PATH)
+    except BaseException:
+        os.unlink(staged_path)
+        raise
     print(f"Wrote {len(body.splitlines()) - 1} ranges to {OUTPUT_PATH.relative_to(REPO_ROOT)}")
 
 

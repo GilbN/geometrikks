@@ -105,7 +105,9 @@ def test_vendored_ranges_cover_both_families_for_known_providers() -> None:
         "provider,cidr\nCloudflare\n",
         "cidr,provider\n104.16.0.0/13,Cloudflare\n",
         "provider,cidr\nCloudflare,0.0.0.0/0\n",
+        "provider,cidr\nCloudflare,104.0.0.0/7\n",
         "provider,cidr\nCloudflare,::/0\n",
+        "provider,cidr\nCloudflare,2606::/15\n",
         "provider,cidr\nCloudflare,2606:4700::%eth0/32\n",
     ],
 )
@@ -114,3 +116,11 @@ def test_loader_rejects_bad_rows(tmp_path: Path, body: str) -> None:
     path.write_text(body, encoding="utf-8")
     with pytest.raises(ValueError):
         load_cdn_edge_ranges(path)
+
+
+def test_loader_accepts_the_shortest_allowed_prefixes(tmp_path: Path) -> None:
+    path = tmp_path / "ranges.csv"
+    path.write_text("provider,cidr\nCloudflare,104.0.0.0/8\nCloudflare,2606::/16\n", encoding="utf-8")
+    ranges = load_cdn_edge_ranges(path)
+    assert [str(network) for network in ranges["Cloudflare"][4]] == ["104.0.0.0/8"]
+    assert [str(network) for network in ranges["Cloudflare"][6]] == ["2606::/16"]

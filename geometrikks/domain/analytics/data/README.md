@@ -62,9 +62,10 @@ the tests instead of quietly switching a provider back to matching by ASN.
 The "Refresh CDN edge ranges" workflow (`.github/workflows/cdn-edge-ranges.yml`)
 runs every Monday and on demand. When either list has changed, it runs the
 tests that read this file and opens a PR against `develop` from
-`chore/refresh-cdn-edge-ranges`, or updates the open one. A refresh PR
-closed without merging comes back the next Monday while the lists still
-differ from `develop`. GitHub only runs a workflow on a schedule or on
+`chore/refresh-cdn-edge-ranges`, or updates the open one. Once `develop`
+has those ranges, the next run closes the PR and deletes the branch.
+A refresh PR closed without merging comes back the next Monday while the
+lists still differ from `develop`. GitHub only runs a workflow on a schedule or on
 demand once it is on the default branch, so neither works until this one
 reaches `main`. Until then, refresh by hand. Opening the PR needs "Allow
 GitHub Actions to create and approve pull requests" on in the repository's
