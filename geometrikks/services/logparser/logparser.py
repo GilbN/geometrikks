@@ -15,7 +15,7 @@ from .constants import MONITORED_IP_TYPES
 from .formats import FORMATS, IMPORT_ONLY_FORMATS, sniff_format
 from .formats.base import LogLineFormat, NormalizedLine
 from .peer_window import PeerSummary, PeerWindow
-from .rejection import FormatRejection, detect_full_match
+from .rejection import FormatRejection, detect_full_match, relaxed_match
 from .schemas import ParsedAccessLog, ParsedGeoData, ParsedLogRecord
 
 logger = get_logger(__name__)
@@ -109,20 +109,6 @@ def make_cached_ignore_check(ignore_ips: list[str]) -> Callable[[str], bool]:
         return any(addr in network for network in networks)
 
     return is_ignored
-
-
-def _relaxed_match(fmt: LogLineFormat, lines: list[str]) -> bool:
-    """Whether any non-blank line passes the format's relaxed pattern."""
-    for line in lines:
-        if not line.strip():
-            continue
-        try:
-            matched = fmt.parse(line, geo_only=True) is not None
-        except Exception:
-            matched = False
-        if matched:
-            return True
-    return False
 
 
 class LogParser:
@@ -234,8 +220,7 @@ class LogParser:
         return self._format_rejection
 
     def reject_format(self, sample_lines: list[str]) -> None:
-        """Record that the locked format failed on ``sample_lines`` and stop
-        building access logs.
+        """Record that the locked format failed and stop building access logs.
 
         The first rejection wins: later calls, such as the format check rerun
         after a reload, leave the record and ``send_logs`` as they are.
@@ -248,7 +233,7 @@ class LogParser:
         fmt = self.format
         reason = (
             "geo-only"
-            if self.send_logs and _relaxed_match(fmt, sample_lines)
+            if self.send_logs and relaxed_match(fmt, sample_lines)
             else "no-match"
         )
         detected, adapter_raised = detect_full_match(

@@ -7,7 +7,11 @@ import structlog
 from geometrikks.services.logparser.formats import FORMATS
 from geometrikks.services.logparser.formats.base import NormalizedLine
 from geometrikks.services.logparser.logparser import LogParser
-from geometrikks.services.logparser.rejection import FormatRejection, detect_full_match
+from geometrikks.services.logparser.rejection import (
+    REJECTION_SAMPLE_LINES,
+    FormatRejection,
+    detect_full_match,
+)
 from tests.test_logparser_formats import CLF_LINE, TRAEFIK_FULL, gjson
 
 TRAEFIK_NO_STATUS = json.dumps(
@@ -70,6 +74,34 @@ def test_raising_adapter_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
     rejection = _rejection(parser)
     assert rejection.detected == "traefik-json"
     assert rejection.adapter_raised is True
+
+
+def test_raising_rejected_format_records_no_match() -> None:
+    parser = LogParser("f.log", send_logs=True, log_format="traefik-json")
+
+    parser.reject_format([TRAEFIK_NUMERIC_CLIENT_HOST])
+
+    rejection = _rejection(parser)
+    assert rejection.reason == "no-match"
+    assert rejection.adapter_raised is True
+    assert parser.send_logs is False
+
+
+def test_large_sample_is_capped(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+    real_parse = FORMATS["geometrikks-json"].parse
+
+    def counting_parse(line: str, *, geo_only: bool = False) -> NormalizedLine | None:
+        calls.append(line)
+        return real_parse(line, geo_only=geo_only)
+
+    monkeypatch.setattr(FORMATS["geometrikks-json"], "parse", counting_parse)
+    parser = LogParser("f.log", send_logs=True, log_format="nginx")
+
+    parser.reject_format(["", *[gjson()] * 1000])
+
+    assert _rejection(parser).detected == "geometrikks-json"
+    assert len(calls) == REJECTION_SAMPLE_LINES
 
 
 def test_adapter_raised_does_not_depend_on_order() -> None:

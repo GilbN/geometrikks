@@ -4,6 +4,10 @@ from dataclasses import dataclass
 
 from .formats.base import LogLineFormat
 
+# Imports hand over up to a whole page of lines; a few are enough to name the
+# format, and the scan runs every adapter on each of them.
+REJECTION_SAMPLE_LINES = 3
+
 
 @dataclass(frozen=True, slots=True)
 class FormatRejection:
@@ -25,12 +29,29 @@ class FormatRejection:
     adapter_raised: bool
 
 
+def rejection_sample(lines: list[str]) -> list[str]:
+    """The first non-blank lines a rejection is judged on."""
+    return [line for line in lines if line.strip()][:REJECTION_SAMPLE_LINES]
+
+
+def relaxed_match(fmt: LogLineFormat, lines: list[str]) -> bool:
+    """Whether any sample line passes the format's relaxed ip+timestamp pattern."""
+    for line in rejection_sample(lines):
+        try:
+            matched = fmt.parse(line, geo_only=True) is not None
+        except Exception:
+            matched = False
+        if matched:
+            return True
+    return False
+
+
 def detect_full_match(
     lines: list[str], formats: Mapping[str, LogLineFormat], exclude: str
 ) -> tuple[str | None, bool]:
     """Find a format other than ``exclude`` that fully parses a sample line.
 
-    Every adapter runs on every non-blank line, ``exclude`` included, so
+    Every adapter runs on every sample line, ``exclude`` included, so
     ``adapter_raised`` reports what auto mode's own sniff would hit no matter
     where in the sample the match is.
 
@@ -45,7 +66,7 @@ def detect_full_match(
     """
     detected: str | None = None
     adapter_raised = False
-    sample = [line for line in lines if line.strip()]
+    sample = rejection_sample(lines)
     for name, fmt in formats.items():
         for line in sample:
             try:
