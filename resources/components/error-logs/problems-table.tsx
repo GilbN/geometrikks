@@ -20,11 +20,7 @@ import { LevelBadge, NewBadge } from "@/components/error-logs/level-badge"
 import { lineWord, problemRowLabel } from "@/components/error-logs/line-record"
 import { ProblemDock, type LinesFilter } from "@/components/error-logs/problem-dock"
 import { SignatureText } from "@/components/error-logs/signature-text"
-import {
-  ERROR_TIMELINE_CONFIG,
-  levelColor,
-  problemMarkers,
-} from "@/components/error-logs/timeline-config"
+import { ERROR_TIMELINE_CONFIG, levelColor } from "@/components/error-logs/timeline-config"
 import {
   BEFORE_RANGE,
   firstSeenText,
@@ -365,7 +361,6 @@ export function ProblemsTable({
   const timeline = useErrorLogTimeline(isPlaceholderData ? undefined : data?.sent, dataUpdatedAt, {
     enabled: timelineShown,
   })
-  const markers = useMemo(() => problemMarkers(timeline.data?.markers), [timeline.data])
   const rows = data?.items ?? []
   const total = data?.totalProblems ?? 0
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
@@ -456,7 +451,6 @@ export function ProblemsTable({
                 query={timeline}
                 onRangeChange={onTimelineRange}
                 config={ERROR_TIMELINE_CONFIG}
-                markers={markers}
               />
             )
           }

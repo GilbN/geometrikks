@@ -42,3 +42,27 @@ describe("levelColor", () => {
     expect(levelColor("verbose")).toBe("var(--muted-foreground)")
   })
 })
+
+describe("ERROR_TIMELINE_CONFIG.toMarkers", () => {
+  it("reads the markers from the response it draws the bars from", () => {
+    const toMarkers = ERROR_TIMELINE_CONFIG.toMarkers
+    expect(toMarkers).toBeDefined()
+    const response = {
+      granularity: "hourly",
+      startDate: "2026-12-01T00:00:00+00:00",
+      endDate: "2026-12-01T12:00:00+00:00",
+      buckets: [],
+      markers: [
+        {
+          problemKey: "c3d4",
+          signature: "connect() failed",
+          timestamp: "2026-12-01T06:00:00+00:00",
+          lines: 3,
+        },
+      ],
+    }
+    expect(toMarkers?.(response as Parameters<NonNullable<typeof toMarkers>>[0])).toEqual([
+      { id: "c3d4", timestamp: "2026-12-01T06:00:00+00:00", label: "New: connect() failed" },
+    ])
+  })
+})

@@ -55,6 +55,8 @@ export interface TimelineSeriesConfig<D, K extends string> {
   chartConfig: ChartConfig & Record<K, { label: string; color: string }>
   shortLabels: Record<K, string>
   toRows: (data: D) => Array<CountRow<K>>
+  /** Moments to mark on the strip, read from the same response as the bars so a held drag holds them too. */
+  toMarkers?: (data: D) => TimelineMarker[]
   /** What several markers in one bucket are called, as in "3 new problems". */
   markerNoun?: string
 }
@@ -257,15 +259,12 @@ export function LogTimeline<D extends TimelineResponse, K extends string>({
   query,
   onRangeChange,
   config,
-  markers,
 }: {
   /** The counts, fetched by the table with the window and filters of its rows. */
   query: UseQueryResult<D>
   /** Runs before a zoom or Zoom out sets the range, with its bounds. */
   onRangeChange: (startMs: number, endMs: number) => void
   config: TimelineSeriesConfig<D, K>
-  /** Moments to mark on the strip, each with a short label. */
-  markers?: TimelineMarker[]
 }) {
   const phone = usePhoneLayout()
   const [shown, setShown] = useTimelineShown(config.page)
@@ -334,7 +333,6 @@ export function LogTimeline<D extends TimelineResponse, K extends string>({
     <ChartCursorProvider zoom={zoom}>
       <TimelineBody
         config={config}
-        markers={markers}
         data={query.data}
         drawn={drawn}
         loading={query.isLoading}
@@ -371,7 +369,6 @@ function Title({
 
 function TimelineBody<D extends TimelineResponse, K extends string>({
   config,
-  markers,
   data,
   drawn,
   loading,
@@ -385,7 +382,6 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
   fold,
 }: {
   config: TimelineSeriesConfig<D, K>
-  markers: TimelineMarker[] | undefined
   data: D | undefined
   drawn: React.RefObject<D | undefined>
   loading: boolean
@@ -411,8 +407,9 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
   useLayoutEffect(() => {
     drawn.current = shown
   })
-  const { keys: countKeys, emptyKeys, toRows } = config
+  const { keys: countKeys, emptyKeys, toRows, toMarkers } = config
   const rows = useMemo(() => (shown ? toRows(shown) : []), [shown, toRows])
+  const markers = useMemo(() => (shown && toMarkers ? toMarkers(shown) : []), [shown, toMarkers])
   const granularity = shown?.granularity
   const range = useMemo(
     () =>
@@ -444,8 +441,7 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
     return () => observer.disconnect()
   }, [])
   const placed = useMemo(
-    () =>
-      placeMarkers(markers ?? [], rows, range.startMs, range.endMs, plotWidth, config.markerNoun),
+    () => placeMarkers(markers, rows, range.startMs, range.endMs, plotWidth, config.markerNoun),
     [markers, rows, range, plotWidth, config.markerNoun],
   )
   const byTime = useMemo(() => new Map(rows.map((row) => [Date.parse(row.timestamp), row])), [rows])
