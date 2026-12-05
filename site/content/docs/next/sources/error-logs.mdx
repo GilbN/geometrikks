@@ -162,7 +162,7 @@ An error line and an access row match when:
 - `host` matches whenever both rows have one, ignoring ASCII letter case, port and a trailing dot, and
 - the error line's timestamp falls inside `[access time - request time - 1 s, access time + 1 s]`, where a missing request time counts as 0 seconds and the lookback caps at 300 seconds.
 
-When several candidates fit, the closest timestamp wins. From the Access Logs side, ties break by most severe level, then earliest timestamp, then lowest ID. In a docked problem, the **Clients got** summary runs this match on up to 50 of the problem's most recent lines in scope against Access Logs rows inside the selected range.
+When several candidates fit, the closest timestamp wins. From the Access Logs side, ties break by most severe level, then earliest timestamp, then lowest ID. In a docked problem, the **Clients got** summary runs this match on up to 50 of the problem's most recent lines in scope. Each line first takes its closest access request, and the summary counts that request only when it falls inside the selected range.
 
 Several cases leave an error line with no match, or match an adjacent request:
 
