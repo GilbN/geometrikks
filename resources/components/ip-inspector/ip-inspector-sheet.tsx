@@ -82,6 +82,7 @@ import {
 } from "./inspected-row"
 import { IpLatestRequests } from "./ip-latest-requests"
 import { IpLocationsBlock } from "./ip-locations-block"
+import { IpProxyErrors } from "./ip-proxy-errors"
 import { IpSignalsStrip } from "./ip-signals-strip"
 import { IpStatsBlock } from "./ip-stats-block"
 import { IpTopList } from "./ip-top-list"
@@ -462,6 +463,8 @@ function IpInspectorBody({
           />
         )}
       </section>
+
+      {profile && <IpProxyErrors ip={ip} profile={profile} />}
 
       {profile && profile.hosts.some((h) => h.host !== null) && (
         <IpTopList

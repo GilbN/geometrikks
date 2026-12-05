@@ -15,10 +15,13 @@ from geometrikks.domain.geo.models import GeoEvent, GeoLocation
 from geometrikks.domain.logs.models import AccessLog, AccessLogDebug
 from geometrikks.services.ingestion.lookups import GeoLookups
 from geometrikks.services.ingestion.service import (
+    ASN_DATABASE_TYPE,
+    CITY_DATABASE_TYPE,
     FormatValidation,
     LogIngestionService,
     LogInput,
     UnavailableSource,
+    open_reader_of_type,
 )
 from geometrikks.services.logparser.formats import FORMATS
 from geometrikks.services.logparser.logparser import LogParser
@@ -35,6 +38,7 @@ from tests.test_logparser_formats import gjson
 pytestmark = pytest.mark.anyio
 
 GEOIP_DB_PATH = "tests/GeoLite2-City-Test.mmdb"
+ASN_DB_PATH = "tests/GeoLite2-ASN-Test.mmdb"
 
 # IPs present in the redistributable MaxMind test database (both resolve with lat/long)
 TEST_DB_IPS = ["2.125.160.216", "81.2.69.142"]
@@ -586,6 +590,53 @@ async def test_missing_city_database_is_recorded_as_start_failure(
     assert service.is_running is False
     assert service.unexpected_stop is False
     assert service.start_failure == "geoip"
+
+
+def test_open_reader_of_type_opens_a_database_of_the_expected_type() -> None:
+    city_reader = open_reader_of_type(GEOIP_DB_PATH, CITY_DATABASE_TYPE, wrong_type_event="wrong_city")
+    asn_reader = open_reader_of_type(ASN_DB_PATH, ASN_DATABASE_TYPE, wrong_type_event="wrong_asn")
+    assert city_reader is not None and asn_reader is not None
+    assert city_reader.city("81.2.69.142").country.iso_code == "GB"
+    assert asn_reader.asn("1.128.0.0").autonomous_system_number == 1221
+    city_reader.close()
+    asn_reader.close()
+
+
+def test_open_reader_of_type_rejects_another_database_type(monkeypatch: pytest.MonkeyPatch) -> None:
+    from structlog.testing import capture_logs
+
+    import geometrikks.services.ingestion.service as service_module
+
+    closed: list[str] = []
+    real_create_reader = service_module.create_reader
+
+    def tracked_reader(path: Path | str, locales: list[str] | None = None) -> Reader | None:
+        reader = real_create_reader(path, locales)
+        assert reader is not None
+        real_close = reader.close
+        monkeypatch.setattr(reader, "close", lambda: (closed.append(str(path)), real_close())[1])
+        return reader
+
+    monkeypatch.setattr(service_module, "create_reader", tracked_reader)
+    with capture_logs() as logs:
+        reader = open_reader_of_type(ASN_DB_PATH, CITY_DATABASE_TYPE, wrong_type_event="wrong_city")
+
+    assert reader is None
+    assert closed == [ASN_DB_PATH]
+    [wrong_type] = [log for log in logs if log["event"] == "wrong_city"]
+    assert wrong_type["path"] == ASN_DB_PATH
+    assert wrong_type["database_type"] == "GeoLite2-ASN"
+    assert wrong_type["log_level"] == "warning"
+
+
+def test_open_reader_of_type_returns_none_for_an_unreadable_file(tmp_path: Path) -> None:
+    from structlog.testing import capture_logs
+
+    with capture_logs() as logs:
+        reader = open_reader_of_type(tmp_path / "missing.mmdb", CITY_DATABASE_TYPE, wrong_type_event="wrong_city")
+
+    assert reader is None
+    assert not [log for log in logs if log["event"] == "wrong_city"]
 
 
 async def test_last_record_at_tracks_ingestion_activity(tmp_path: Path) -> None:

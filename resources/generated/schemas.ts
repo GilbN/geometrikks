@@ -42,6 +42,9 @@ import type {
   ApiV1AccessLogsListAccessLogsData,
   ApiV1AccessLogsListAccessLogsErrors,
   ApiV1AccessLogsListAccessLogsResponses,
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchData,
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchErrors,
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses,
   ApiV1AccessLogsLogIdGetAccessLogData,
   ApiV1AccessLogsLogIdGetAccessLogErrors,
   ApiV1AccessLogsLogIdGetAccessLogResponses,
@@ -156,6 +159,26 @@ import type {
   ApiV1CrowdsecUnbanUnbanResponses,
   ApiV1DropListsGetDropListsData,
   ApiV1DropListsGetDropListsResponses,
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsData,
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsErrors,
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses,
+  ApiV1ErrorLogsListErrorLogsData,
+  ApiV1ErrorLogsListErrorLogsErrors,
+  ApiV1ErrorLogsListErrorLogsResponses,
+  ApiV1ErrorLogsLogIdGetErrorLogData,
+  ApiV1ErrorLogsLogIdGetErrorLogErrors,
+  ApiV1ErrorLogsLogIdGetErrorLogResponses,
+  ApiV1ErrorLogsProblemsKeyGetProblemData,
+  ApiV1ErrorLogsProblemsKeyGetProblemErrors,
+  ApiV1ErrorLogsProblemsKeyGetProblemResponses,
+  ApiV1ErrorLogsProblemsListProblemsData,
+  ApiV1ErrorLogsProblemsListProblemsErrors,
+  ApiV1ErrorLogsProblemsListProblemsResponses,
+  ApiV1ErrorLogsStatusGetErrorLogStatusData,
+  ApiV1ErrorLogsStatusGetErrorLogStatusResponses,
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineData,
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors,
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses,
   ApiV1GeoEventsFacetsGetGeoLogFacetsData,
   ApiV1GeoEventsFacetsGetGeoLogFacetsResponses,
   ApiV1GeoEventsListGeoEventsData,
@@ -297,6 +320,7 @@ export type OperationName =
   | "get_access_log"
   | "get_access_log_debug"
   | "get_access_log_debug_stats"
+  | "get_access_log_error_match"
   | "get_access_log_facets"
   | "get_access_log_timeline"
   | "get_alert"
@@ -308,6 +332,10 @@ export type OperationName =
   | "get_database_info"
   | "get_decision_alert"
   | "get_drop_lists"
+  | "get_error_log"
+  | "get_error_log_facets"
+  | "get_error_log_status"
+  | "get_error_log_timeline"
   | "get_geo_log_facets"
   | "get_geo_log_summary"
   | "get_geo_log_time_series"
@@ -322,6 +350,7 @@ export type OperationName =
   | "get_ip_profile"
   | "get_live_summary"
   | "get_location_top_ips"
+  | "get_problem"
   | "get_release_check"
   | "get_scheduler_jobs"
   | "get_stats"
@@ -348,11 +377,13 @@ export type OperationName =
   | "list_banned_ranges"
   | "list_decisions"
   | "list_drop_networks"
+  | "list_error_logs"
   | "list_files"
   | "list_geo_events"
   | "list_geo_locations"
   | "list_instances"
   | "list_muted_ips"
+  | "list_problems"
   | "list_report_history"
   | "list_reported_ips"
   | "list_reports"
@@ -397,6 +428,7 @@ export interface OperationDataTypes {
   "get_access_log": ApiV1AccessLogsLogIdGetAccessLogData
   "get_access_log_debug": ApiV1AccessLogDebugLineIdGetAccessLogDebugData
   "get_access_log_debug_stats": ApiV1AccessLogDebugStatsGetAccessLogDebugStatsData
+  "get_access_log_error_match": ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchData
   "get_access_log_facets": ApiV1AccessLogsFacetsGetAccessLogFacetsData
   "get_access_log_timeline": ApiV1AccessLogsTimelineGetAccessLogTimelineData
   "get_alert": ApiV1CrowdsecAlertsAlertIdGetAlertData
@@ -408,6 +440,10 @@ export interface OperationDataTypes {
   "get_database_info": ApiV1SystemDatabaseGetDatabaseInfoData
   "get_decision_alert": ApiV1CrowdsecDecisionsDecisionIdAlertGetDecisionAlertData
   "get_drop_lists": ApiV1DropListsGetDropListsData
+  "get_error_log": ApiV1ErrorLogsLogIdGetErrorLogData
+  "get_error_log_facets": ApiV1ErrorLogsFacetsGetErrorLogFacetsData
+  "get_error_log_status": ApiV1ErrorLogsStatusGetErrorLogStatusData
+  "get_error_log_timeline": ApiV1ErrorLogsTimelineGetErrorLogTimelineData
   "get_geo_log_facets": ApiV1GeoEventsFacetsGetGeoLogFacetsData
   "get_geo_log_summary": ApiV1GeoEventsSummaryGetGeoLogSummaryData
   "get_geo_log_time_series": ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeriesData
@@ -422,6 +458,7 @@ export interface OperationDataTypes {
   "get_ip_profile": ApiV1AnalyticsIpProfileGetIpProfileData
   "get_live_summary": ApiV1AnalyticsLiveSummaryGetLiveSummaryData
   "get_location_top_ips": ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsData
+  "get_problem": ApiV1ErrorLogsProblemsKeyGetProblemData
   "get_release_check": ApiV1SystemReleaseCheckGetReleaseCheckData
   "get_scheduler_jobs": ApiV1SystemSchedulerJobsGetSchedulerJobsData
   "get_stats": ApiV1CrowdsecStatsGetStatsData
@@ -448,11 +485,13 @@ export interface OperationDataTypes {
   "list_banned_ranges": ApiV1CrowdsecBannedRangesListBannedRangesData
   "list_decisions": ApiV1CrowdsecDecisionsListDecisionsData
   "list_drop_networks": ApiV1CrowdsecDropNetworksListDropNetworksData
+  "list_error_logs": ApiV1ErrorLogsListErrorLogsData
   "list_files": ApiV1LogsFilesListFilesData
   "list_geo_events": ApiV1GeoEventsListGeoEventsData
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsData
   "list_instances": ApiV1InstancesListInstancesData
   "list_muted_ips": ApiV1MutedIpsListMutedIpsData
+  "list_problems": ApiV1ErrorLogsProblemsListProblemsData
   "list_report_history": ApiV1AbuseipdbReportsHistoryListReportHistoryData
   "list_reported_ips": ApiV1AbuseipdbReportedIpsListReportedIpsData
   "list_reports": ApiV1AbuseipdbReportsListReportsData
@@ -498,6 +537,7 @@ export interface OperationResponseTypes {
   "get_access_log": ApiV1AccessLogsLogIdGetAccessLogResponses
   "get_access_log_debug": ApiV1AccessLogDebugLineIdGetAccessLogDebugResponses
   "get_access_log_debug_stats": ApiV1AccessLogDebugStatsGetAccessLogDebugStatsResponses
+  "get_access_log_error_match": ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses
   "get_access_log_facets": ApiV1AccessLogsFacetsGetAccessLogFacetsResponses
   "get_access_log_timeline": ApiV1AccessLogsTimelineGetAccessLogTimelineResponses
   "get_alert": ApiV1CrowdsecAlertsAlertIdGetAlertResponses
@@ -509,6 +549,10 @@ export interface OperationResponseTypes {
   "get_database_info": ApiV1SystemDatabaseGetDatabaseInfoResponses
   "get_decision_alert": ApiV1CrowdsecDecisionsDecisionIdAlertGetDecisionAlertResponses
   "get_drop_lists": ApiV1DropListsGetDropListsResponses
+  "get_error_log": ApiV1ErrorLogsLogIdGetErrorLogResponses
+  "get_error_log_facets": ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses
+  "get_error_log_status": ApiV1ErrorLogsStatusGetErrorLogStatusResponses
+  "get_error_log_timeline": ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses
   "get_geo_log_facets": ApiV1GeoEventsFacetsGetGeoLogFacetsResponses
   "get_geo_log_summary": ApiV1GeoEventsSummaryGetGeoLogSummaryResponses
   "get_geo_log_time_series": ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeriesResponses
@@ -523,6 +567,7 @@ export interface OperationResponseTypes {
   "get_ip_profile": ApiV1AnalyticsIpProfileGetIpProfileResponses
   "get_live_summary": ApiV1AnalyticsLiveSummaryGetLiveSummaryResponses
   "get_location_top_ips": ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponses
+  "get_problem": ApiV1ErrorLogsProblemsKeyGetProblemResponses
   "get_release_check": ApiV1SystemReleaseCheckGetReleaseCheckResponses
   "get_scheduler_jobs": ApiV1SystemSchedulerJobsGetSchedulerJobsResponses
   "get_stats": ApiV1CrowdsecStatsGetStatsResponses
@@ -549,11 +594,13 @@ export interface OperationResponseTypes {
   "list_banned_ranges": ApiV1CrowdsecBannedRangesListBannedRangesResponses
   "list_decisions": ApiV1CrowdsecDecisionsListDecisionsResponses
   "list_drop_networks": ApiV1CrowdsecDropNetworksListDropNetworksResponses
+  "list_error_logs": ApiV1ErrorLogsListErrorLogsResponses
   "list_files": ApiV1LogsFilesListFilesResponses
   "list_geo_events": ApiV1GeoEventsListGeoEventsResponses
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsResponses
   "list_instances": ApiV1InstancesListInstancesResponses
   "list_muted_ips": ApiV1MutedIpsListMutedIpsResponses
+  "list_problems": ApiV1ErrorLogsProblemsListProblemsResponses
   "list_report_history": ApiV1AbuseipdbReportsHistoryListReportHistoryResponses
   "list_reported_ips": ApiV1AbuseipdbReportedIpsListReportedIpsResponses
   "list_reports": ApiV1AbuseipdbReportsListReportsResponses
@@ -599,6 +646,7 @@ export interface OperationErrorTypes {
   "get_access_log": ApiV1AccessLogsLogIdGetAccessLogErrors
   "get_access_log_debug": ApiV1AccessLogDebugLineIdGetAccessLogDebugErrors
   "get_access_log_debug_stats": ApiV1AccessLogDebugStatsGetAccessLogDebugStatsErrors
+  "get_access_log_error_match": ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchErrors
   "get_access_log_facets": never
   "get_access_log_timeline": ApiV1AccessLogsTimelineGetAccessLogTimelineErrors
   "get_alert": ApiV1CrowdsecAlertsAlertIdGetAlertErrors
@@ -610,6 +658,10 @@ export interface OperationErrorTypes {
   "get_database_info": never
   "get_decision_alert": ApiV1CrowdsecDecisionsDecisionIdAlertGetDecisionAlertErrors
   "get_drop_lists": never
+  "get_error_log": ApiV1ErrorLogsLogIdGetErrorLogErrors
+  "get_error_log_facets": ApiV1ErrorLogsFacetsGetErrorLogFacetsErrors
+  "get_error_log_status": never
+  "get_error_log_timeline": ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors
   "get_geo_log_facets": never
   "get_geo_log_summary": ApiV1GeoEventsSummaryGetGeoLogSummaryErrors
   "get_geo_log_time_series": ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeriesErrors
@@ -624,6 +676,7 @@ export interface OperationErrorTypes {
   "get_ip_profile": ApiV1AnalyticsIpProfileGetIpProfileErrors
   "get_live_summary": ApiV1AnalyticsLiveSummaryGetLiveSummaryErrors
   "get_location_top_ips": ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsErrors
+  "get_problem": ApiV1ErrorLogsProblemsKeyGetProblemErrors
   "get_release_check": never
   "get_scheduler_jobs": never
   "get_stats": never
@@ -650,11 +703,13 @@ export interface OperationErrorTypes {
   "list_banned_ranges": never
   "list_decisions": ApiV1CrowdsecDecisionsListDecisionsErrors
   "list_drop_networks": ApiV1CrowdsecDropNetworksListDropNetworksErrors
+  "list_error_logs": ApiV1ErrorLogsListErrorLogsErrors
   "list_files": never
   "list_geo_events": ApiV1GeoEventsListGeoEventsErrors
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsErrors
   "list_instances": ApiV1InstancesListInstancesErrors
   "list_muted_ips": never
+  "list_problems": ApiV1ErrorLogsProblemsListProblemsErrors
   "list_report_history": ApiV1AbuseipdbReportsHistoryListReportHistoryErrors
   "list_reported_ips": never
   "list_reports": ApiV1AbuseipdbReportsListReportsErrors

@@ -56,7 +56,10 @@ import {
   ToneLabel,
 } from "@/components/settings/status-board"
 import type { AgentSummary } from "@/components/settings/agents-logic"
+import { splitPath } from "@/components/settings/about-logic"
 import {
+  errorSourceLabel,
+  errorSourceTone,
   accessLogUnavailableLabel,
   ageLabel,
   authState,
@@ -228,6 +231,7 @@ function ingestionRow(data: StatusData): BoardRowSpec {
   const state = ingestionState(health, data.healthError)
   const disabled = health?.ingestion.status === "disabled"
   const lokiSources = stats?.lokiSources ?? []
+  const errorSources = stats?.errorSources ?? []
   const total = data.accessFiles.length + lokiSources.length
   const lastRecordAt = health?.ingestion.lastRecordAt
   const unavailable = unavailableSourceCount(health)
@@ -361,6 +365,34 @@ function ingestionRow(data: StatusData): BoardRowSpec {
               })}
             </PanelTable>
           )}
+        </>
+      )}
+      {/* Error sources are read whether access tailing is on or not. */}
+      {errorSources.length > 0 && (
+        <>
+          <PanelSeparator />
+          <PanelCaption>Error log sources</PanelCaption>
+          <PanelTable
+            columns={[
+              ["File", 3],
+              ["State", 2],
+              ["Lines read", 1],
+            ]}
+          >
+            {errorSources.map((source) => (
+              <TableRow key={source.name} className={ROW}>
+                <TableCell className={cn(CELL, "font-mono text-[12.5px]")} title={source.name}>
+                  <PathText path={source.name} />
+                </TableCell>
+                <TableCell className={CELL}>
+                  <ToneLabel tone={errorSourceTone(source, "board")}>
+                    {capitalize(errorSourceLabel(source))}
+                  </ToneLabel>
+                </TableCell>
+                <TableCell className={CELL}>{source.linesRead.toLocaleString()}</TableCell>
+              </TableRow>
+            ))}
+          </PanelTable>
         </>
       )}
     </BoardPanel>
@@ -887,6 +919,19 @@ function recentErrorsRow({ recentErrors, logsError, logsLoaded }: StatusData): B
 // border-t! beats TableBody's rule that clears the last row's borders.
 const ROW = "border-t! border-b-0 border-border/70 hover:bg-transparent"
 const CELL = "h-9 truncate py-0 pr-4 pl-0 tabular-nums"
+
+/** A path that keeps its file name whole and lets the folder before it truncate, so paths in
+ *  one folder stay apart. */
+function PathText({ path }: { path: string }) {
+  const { fileName } = splitPath(path)
+  const folder = path.slice(0, path.length - fileName.length)
+  return (
+    <span className="flex min-w-0">
+      {folder && <span className="min-w-0 truncate">{folder}</span>}
+      <span className="shrink-0">{fileName}</span>
+    </span>
+  )
+}
 
 /** "Format rejected" or "Access logs off" for the State column; the row under
  *  it names the formats. "Available" without a rejection. */

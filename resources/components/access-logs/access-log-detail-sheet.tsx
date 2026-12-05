@@ -3,6 +3,7 @@
  * Every field on the DTO is listed; missing values read "Not recorded" so
  * the list is the same shape for every request.
  */
+import { ProxyErrorCard } from "@/components/access-logs/proxy-error-card"
 import { CountryLabel } from "@/components/country-flag"
 import { DetailIpActions, DetailIpBlock } from "@/components/ip-actions/detail-ip"
 import {
@@ -62,6 +63,7 @@ export function AccessLogDetailSheet({
     >
       {!entry && <RecordPending status={status} noun="request" />}
       {entry && <DetailIpBlock values={ipValues(entry)} />}
+      {entry && <ProxyErrorCard entry={entry} />}
       {entry && (
         <dl>
           <DetailField

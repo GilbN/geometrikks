@@ -31,16 +31,23 @@ def _patch_crowdsec_service(monkeypatch, lc) -> MagicMock:
 
 
 async def test_teardown_runs_in_reverse_startup_order(monkeypatch):
-    """Ingestion stops before the scheduler, which stops before the CrowdSec
-    client closes: nothing keeps writing or polling during teardown."""
+    """Both ingestion services stop before the scheduler, which stops before
+    the CrowdSec client closes: nothing keeps writing or polling during
+    teardown."""
     from geometrikks.server import lifecycle as lc
 
     _enable_crowdsec(monkeypatch)
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
     ingestion, _ = _patch_startup_collaborators(
         monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
     )
 
     order: list[str] = []
+    error_ingestion = MagicMock()
+    error_ingestion.start = AsyncMock(side_effect=lambda: order.append("start_error_ingestion"))
+    error_ingestion.stop = AsyncMock(side_effect=lambda timeout=None: order.append("error_ingestion"))
+    monkeypatch.setattr(lc, "ErrorLogIngestionService", MagicMock(return_value=error_ingestion))
+    ingestion.start = AsyncMock(side_effect=lambda **_kwargs: order.append("start_ingestion"))
     service = _patch_crowdsec_service(monkeypatch, lc)
     service.aclose = AsyncMock(side_effect=lambda: order.append("crowdsec"))
     scheduler = cast("AsyncMock", lc.create_scheduler).return_value
@@ -50,9 +57,11 @@ async def test_teardown_runs_in_reverse_startup_order(monkeypatch):
 
     app = SimpleNamespace(state=SimpleNamespace())
     async with enter_lifespan(app):
-        assert order == []
+        assert order == ["start_ingestion", "start_error_ingestion"]
+        order.clear()
 
-    assert order == ["ingestion", "scheduler", "crowdsec"]
+    assert sorted(order[:2]) == ["error_ingestion", "ingestion"]
+    assert order[2:] == ["scheduler", "crowdsec"]
 
 
 async def test_core_state_lifespan_initializes_advisory_registry():
@@ -569,6 +578,31 @@ async def test_agent_schema_ready_triggers_server_location_upsert(monkeypatch):
     assert upsert.await_args is not None
     server_names = upsert.await_args.args[1]
     assert server_names == Settings().ingest_server_names()
+
+
+async def test_error_only_agent_skips_server_location_upsert(monkeypatch):
+    """An agent that reads only error logs adds no map beacon: its server has
+    no traffic to show."""
+    from geometrikks.config.settings import Settings
+    from geometrikks.server import lifecycle as lc
+
+    monkeypatch.setenv("APP_MODE", "agent")
+    monkeypatch.setenv("LOGPARSER_ENABLED", "false")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    _patch_startup_collaborators(
+        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
+    )
+    monkeypatch.setattr(lc, "wait_for_schema", AsyncMock(return_value="ready"))
+    upsert = AsyncMock()
+    monkeypatch.setattr(lc, "upsert_auto_server_locations", upsert)
+
+    app = SimpleNamespace(state=SimpleNamespace())
+    app.state.settings = Settings()
+    async with enter_lifespan(app):
+        pass
+
+    assert app.state.db_available is True
+    upsert.assert_not_awaited()
 
 
 async def test_agent_schema_timeout_skips_server_location_upsert(monkeypatch):

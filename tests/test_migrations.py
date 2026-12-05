@@ -46,6 +46,7 @@ DROP_LISTS_REVISION = "d7b3e1a94c60"
 API_KEYS_REVISION = "47b5f6c769ad"
 MUTED_IPS_REVISION = "c3f9a2d17e58"
 ABUSEIPDB_BLACKLIST_REVISION = "b7e3d1f04a26"
+ERROR_LOGS_REVISION = "06e06fc1eceb"
 VERSIONS_DIR = REPO_ROOT / "migrations" / "versions"
 
 
@@ -186,6 +187,11 @@ def test_api_keys_revision_follows_previous_head() -> None:
 def test_muted_ips_revision_follows_previous_head() -> None:
     revision = _script_directory().get_revision(MUTED_IPS_REVISION)
     assert revision.down_revision == ABUSEIPDB_BLACKLIST_REVISION
+
+
+def test_error_logs_revision_follows_previous_head() -> None:
+    revision = _script_directory().get_revision(ERROR_LOGS_REVISION)
+    assert revision.down_revision == MUTED_IPS_REVISION
 
 
 def test_revisions_parse_and_chain() -> None:

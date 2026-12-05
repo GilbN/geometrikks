@@ -1,6 +1,12 @@
 /** Pure presentation logic for the Settings > Status page. Kept free of React
  *  so state derivation is unit-testable without rendering. */
-import type { HealthIngestionStatus, HealthResponse, MeResponse, OidcStatus } from "@/lib/api"
+import type {
+  ErrorSourceStatsView,
+  HealthIngestionStatus,
+  HealthResponse,
+  MeResponse,
+  OidcStatus,
+} from "@/lib/api"
 import type {
   CrowdSecStatusResponse,
   HypertableStatsView,
@@ -363,6 +369,34 @@ export function accessLogUnavailableLabel(
   if (source?.reason === "missing") return "missing"
   if (source?.reason === "unreadable") return "not readable"
   return "unavailable"
+}
+
+type ErrorSourceState = Pick<ErrorSourceStatsView, "available" | "reason">
+
+/** Green while the file can be read, else the tone the access sources use on
+ *  that surface: amber on the desktop board, red in the phone drawer. */
+export function errorSourceTone(source: ErrorSourceState, surface: "board" | "drawer"): LedTone {
+  if (source.available) return "emerald"
+  return surface === "board" ? "amber" : "red"
+}
+
+/** An error source's state in words, lowercase like the access sources'. A
+ *  failed GeoIP reload also reports `failed` while the tails keep reading, so
+ *  that copy must not say ingestion stopped. */
+export function errorSourceLabel(source: ErrorSourceState): string {
+  if (source.available) return "available"
+  switch (source.reason) {
+    case "missing":
+      return "missing"
+    case "unreadable":
+      return "not readable"
+    case "paused":
+      return "waiting for the database"
+    case "failed":
+      return "failed, see the server log"
+    default:
+      return "unavailable"
+  }
 }
 
 export interface ServerLocationRow {

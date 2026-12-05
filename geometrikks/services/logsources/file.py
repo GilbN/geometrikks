@@ -42,6 +42,7 @@ class FileSource:
         *,
         server: str = "",
         start_at_end: bool = True,
+        missing_during_grace: bool = False,
     ) -> None:
         """Set up the source.
 
@@ -52,12 +53,16 @@ class FileSource:
             start_at_end: If True, reading starts at the position recorded by
                 wait_ready, or at the current end when lines() is called
                 without it. If False, read from the beginning.
+            missing_during_grace: Report a missing file as missing while
+                wait_ready still gives it time to appear, instead of only
+                once the grace ends.
         """
         self.path: Path = path
         self.label: str = str(path)
         self.server: str = server
         self.poll_interval: int | float = poll_interval
         self.start_at_end: bool = start_at_end
+        self.missing_during_grace: bool = missing_during_grace
         # "missing" or "unreadable" while the configured file cannot be
         # tailed, None while it can. This is surfaced through
         # LogIngestionService.unavailable_sources into /health.
@@ -66,6 +71,12 @@ class FileSource:
         # in lines() starts there, so lines written while the service was
         # checking the format are not skipped. None means "start at the end".
         self._ready_position: tuple[int, int] | None = None
+        # Successful opens in lines(), the first one included. It goes up
+        # before the reopened file's first line is yielded, so a reader that
+        # assembles multi-line records reads it after each line arrives: a
+        # changed value means that line came from a new file and must not be
+        # joined to a record from the file it replaced.
+        self.generation: int = 0
 
     def status(self) -> SourceStatus:
         if self._unavailable_reason is not None:
@@ -131,6 +142,13 @@ class FileSource:
         # directory the service cannot search would be reported as absent.
         err = await self._stat_error()
         if _unavailable_reason(err) == "missing":
+            if self.missing_during_grace:
+                logger.warning(
+                    "Log file does not exist yet: %s - waiting up to %.0f seconds for it to appear",
+                    self.path,
+                    MISSING_FILE_GRACE_SECONDS,
+                )
+                self._unavailable_reason = "missing"
             if await wait_for_path(
                 self.path,
                 timeout_seconds=MISSING_FILE_GRACE_SECONDS,
@@ -141,6 +159,10 @@ class FileSource:
                 return False  # shutting down, not a missing-file problem
             else:
                 err = await self._stat_error()
+            if self.missing_during_grace:
+                # Cleared with no await before the marks below, so status() never reads available
+                # in between, and a file still missing logs its error now that the grace is over.
+                self._unavailable_reason = None
         while err is not None:
             self._mark_unavailable(err, at_start=True)
             if await sleep_unless_stopped(self.poll_interval, stop):
@@ -272,6 +294,7 @@ class FileSource:
                 self._mark_unavailable(e)
                 await sleep_unless_stopped(self.poll_interval, stop)
                 continue
+            self.generation += 1
             self._mark_present()
 
             try:

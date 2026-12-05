@@ -39,6 +39,7 @@ SCRUB_NAMES: frozenset[str] = frozenset(
         "HTTPS_PROXY",
         "ALL_PROXY",
         "NO_PROXY",
+        "TZ",
     }
 )
 PASSTHROUGH: frozenset[str] = frozenset(

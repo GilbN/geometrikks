@@ -12,6 +12,12 @@ import { useFilterPages } from "@/components/ui/filters-drawer"
 import { Switch } from "@/components/ui/switch"
 import type { MutedScope } from "@/lib/muted-ips"
 import type { MyIpExclusion } from "@/lib/my-ip-exclusion"
+import {
+  isLoadingState,
+  nativeListDisabled,
+  pickerStatusText,
+  type PickerStatus,
+} from "@/lib/options-state"
 import { cn } from "@/lib/utils"
 
 const ROW =
@@ -95,7 +101,11 @@ interface FilterListRowProps<T extends string | number> {
   loading?: boolean
   disabled?: boolean
   emptyText?: string
+  /** Set when the field reports failed options; see FilterComboboxBody. */
+  status?: PickerStatus
   maxSelected?: number
+  /** Runs when the row opens its picker. A system list calls it on pointer down and on focus, so a
+   *  keyboard or switch control reaches it too; it may run twice for one tap. */
   onOpen?: () => void
 }
 
@@ -113,13 +123,15 @@ export function FilterListRow<T extends string | number>({
   loading = false,
   disabled = false,
   emptyText,
+  status,
   maxSelected,
   onOpen,
 }: FilterListRowProps<T>) {
   const id = useId()
   const pages = useFilterPages()
   const name = exclude ? `Exclude ${label}` : label
-  const empty = loading ? "Loading…" : exclude ? "None" : "Any"
+  const busy = status ? isLoadingState(status.state) : loading
+  const empty = busy ? "Loading…" : exclude ? "None" : "Any"
   const text =
     selected.length === 0
       ? empty
@@ -131,6 +143,7 @@ export function FilterListRow<T extends string | number>({
 
   if (!search && opensSystemList()) {
     const atMax = maxSelected !== undefined && selected.length >= maxSelected
+    const listStatus = status && pickerStatusText(status, { empty: false })
     return (
       <label className={cn(ROW, "relative")}>
         <span>{label}</span>
@@ -142,7 +155,9 @@ export function FilterListRow<T extends string | number>({
         <select
           multiple
           aria-label={name}
-          disabled={disabled || loading}
+          disabled={nativeListDisabled({ disabled, loading, status, listed: all.length })}
+          onPointerDown={() => onOpen?.()}
+          onFocus={() => onOpen?.()}
           value={selected.map(String)}
           onChange={(event) => {
             const chosen = new Set(
@@ -152,6 +167,11 @@ export function FilterListRow<T extends string | number>({
           }}
           className="absolute inset-0 size-full opacity-0"
         >
+          {listStatus && (
+            <option disabled value="">
+              {listStatus}
+            </option>
+          )}
           {all.map((value) => (
             <option key={value} value={String(value)} disabled={atMax && !selected.includes(value)}>
               {labelFor(value)}
@@ -195,6 +215,7 @@ export function FilterListRow<T extends string | number>({
             iconFor={iconFor}
             loading={loading}
             emptyText={emptyText}
+            status={status}
             maxSelected={maxSelected}
           />,
           pages.host,

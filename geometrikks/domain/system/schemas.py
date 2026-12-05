@@ -253,7 +253,7 @@ class ReleaseCheckResponse(msgspec.Struct, rename="camel"):
 class HypertableStatsView(msgspec.Struct, rename="camel"):
     """Size and row estimates for one of the large time series tables."""
 
-    name: Annotated[str, msgspec.Meta(description="`geo_events`, `access_logs` or `access_log_debug`.")]
+    name: Annotated[str, msgspec.Meta(description="`geo_events`, `access_logs`, `access_log_debug` or `error_logs`.")]
     approx_rows: Annotated[int | None, msgspec.Meta(description="TimescaleDB's estimate of the row count.")]
     total_bytes: Annotated[
         int | None,
@@ -280,7 +280,7 @@ class DatabaseInfoResponse(msgspec.Struct, rename="camel"):
     size_bytes: Annotated[int | None, msgspec.Meta(description="The whole database on disk, in bytes.")]
     postgres_version: str | None
     timescaledb_version: str | None
-    retention_days: Annotated[int, msgspec.Meta(description="Days to keep raw geo events and access log lines.")]
+    retention_days: Annotated[int, msgspec.Meta(description="Days to keep raw geo events, access log lines and error log lines.")]
     debug_retention_days: Annotated[int, msgspec.Meta(description="Days to keep the access log debug lines.")]
     hypertables: Annotated[
         list[HypertableStatsView], msgspec.Meta(description="Empty when the database is unreachable.")
@@ -314,7 +314,7 @@ class LogparserSettingsView(msgspec.Struct, rename="camel"):
 class AnalyticsSettingsView(msgspec.Struct, rename="camel"):
     """How many days the database keeps each kind of data, and when it compresses it."""
 
-    raw_retention_days: Annotated[int, msgspec.Meta(description="Days to keep raw geo events and access log lines.")]
+    raw_retention_days: Annotated[int, msgspec.Meta(description="Days to keep raw geo events, access log lines and error log lines.")]
     debug_retention_days: Annotated[int, msgspec.Meta(description="Days to keep the access log debug lines.")]
     hourly_retention_days: Annotated[
         int,
@@ -486,6 +486,26 @@ class LokiSourceStats(msgspec.Struct, rename="camel"):
     parsed_lines: Annotated[int, msgspec.Meta(description="Lines from this query that parsed.")]
 
 
+class ErrorSourceStatsView(msgspec.Struct, kw_only=True, rename="camel"):
+    """One path from LOGPARSER_ERROR_LOG_PATHS and how error ingestion is reading it."""
+
+    name: Annotated[str, msgspec.Meta(description="The error log path as configured.")]
+    available: Annotated[bool, msgspec.Meta(description="False while GeoMetrikks cannot read this error log.")]
+    reason: Annotated[
+        str | None,
+        msgspec.Meta(
+            description=(
+                "`missing` or `unreadable` while the file cannot be read, `paused` while error ingestion waits "
+                "for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP "
+                "reload. Null while the source is available."
+            )
+        ),
+    ]
+    lines_read: Annotated[
+        int, msgspec.Meta(description="Lines read from this file since error ingestion last started.")
+    ]
+
+
 class IngestionStatsResponse(msgspec.Struct, rename="camel"):
     """The log ingestion counters of this process. They start at zero when the process starts."""
 
@@ -507,6 +527,10 @@ class IngestionStatsResponse(msgspec.Struct, rename="camel"):
         ),
     ]
     loki_sources: list[LokiSourceStats] = msgspec.field(default_factory=list)
+    error_sources: Annotated[
+        list[ErrorSourceStatsView],
+        msgspec.Meta(description="Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set."),
+    ] = msgspec.field(default_factory=list)
 
 
 class UnavailableSourceHealth(msgspec.Struct, rename="camel"):

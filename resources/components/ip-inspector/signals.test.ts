@@ -30,6 +30,8 @@ function profile(overrides: Partial<IpProfileResponse> = {}): IpProfileResponse 
     hosts: [],
     paths: [],
     userAgents: [],
+    proxyErrors: [],
+    totalErrorLines: 0,
     ...overrides,
   }
 }

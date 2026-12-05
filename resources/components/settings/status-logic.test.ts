@@ -11,6 +11,8 @@ import type { LogRecord } from "@/lib/logstream"
 import {
   accessLogFiles,
   accessLogUnavailableLabel,
+  errorSourceLabel,
+  errorSourceTone,
   advisoryCards,
   agentMoreProblemsText,
   authState,
@@ -1493,6 +1495,49 @@ describe("the status board", () => {
     expect(untilLabel("2026-11-27T10:00:04Z", now)).toBe("in 4s")
     expect(untilLabel("2026-11-27T09:59:59Z", now)).toBe("now")
     expect(untilLabel("2026-11-27T10:00:00.500Z", now)).toBe("now")
+  })
+})
+
+describe("errorSourceTone", () => {
+  const available = { available: true, reason: null }
+  const missing = { available: false, reason: "missing" }
+
+  it("is green while the file is available, on both surfaces", () => {
+    expect(errorSourceTone(available, "board")).toBe("emerald")
+    expect(errorSourceTone(available, "drawer")).toBe("emerald")
+  })
+
+  it("uses the access sources' tone for an unavailable file", () => {
+    expect(errorSourceTone(missing, "board")).toBe("amber")
+    expect(errorSourceTone(missing, "drawer")).toBe("red")
+  })
+})
+
+describe("errorSourceLabel", () => {
+  it("says a file is missing or unreadable plainly", () => {
+    expect(errorSourceLabel({ available: false, reason: "missing" })).toBe("missing")
+    expect(errorSourceLabel({ available: false, reason: "unreadable" })).toBe("not readable")
+  })
+
+  it("says paused ingestion waits for the database", () => {
+    expect(errorSourceLabel({ available: false, reason: "paused" })).toBe(
+      "waiting for the database",
+    )
+  })
+
+  it("points a failure at the server log without saying ingestion stopped", () => {
+    const label = errorSourceLabel({ available: false, reason: "failed" })
+    expect(label).toBe("failed, see the server log")
+    expect(label).not.toMatch(/stop/)
+  })
+
+  it("falls back to unavailable for a reason it does not know", () => {
+    expect(errorSourceLabel({ available: false, reason: null })).toBe("unavailable")
+    expect(errorSourceLabel({ available: false, reason: "other" })).toBe("unavailable")
+  })
+
+  it("reads available for an available file", () => {
+    expect(errorSourceLabel({ available: true, reason: null })).toBe("available")
   })
 })
 

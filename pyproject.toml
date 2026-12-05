@@ -44,6 +44,7 @@ dev = [
     "pytest-cov>=7.1.0",
     "ruff>=0.17.5",
     "ty>=0.0.74",
+    "tzdata>=2026.2",
 ]
 
 [tool.ruff.lint]

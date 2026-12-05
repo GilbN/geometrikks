@@ -42,6 +42,7 @@ export type RouteName =
   | "get_access_log"
   | "get_access_log_debug"
   | "get_access_log_debug_stats"
+  | "get_access_log_error_match"
   | "get_access_log_facets"
   | "get_access_log_timeline"
   | "get_alert"
@@ -53,6 +54,10 @@ export type RouteName =
   | "get_database_info"
   | "get_decision_alert"
   | "get_drop_lists"
+  | "get_error_log"
+  | "get_error_log_facets"
+  | "get_error_log_status"
+  | "get_error_log_timeline"
   | "get_geo_log_facets"
   | "get_geo_log_summary"
   | "get_geo_log_time_series"
@@ -67,6 +72,7 @@ export type RouteName =
   | "get_ip_profile"
   | "get_live_summary"
   | "get_location_top_ips"
+  | "get_problem"
   | "get_release_check"
   | "get_scheduler_jobs"
   | "get_stats"
@@ -93,11 +99,13 @@ export type RouteName =
   | "list_banned_ranges"
   | "list_decisions"
   | "list_drop_networks"
+  | "list_error_logs"
   | "list_files"
   | "list_geo_events"
   | "list_geo_locations"
   | "list_instances"
   | "list_muted_ips"
+  | "list_problems"
   | "list_report_history"
   | "list_reported_ips"
   | "list_reports"
@@ -161,6 +169,9 @@ export interface RoutePathParams {
     line_id: number;
   };
   "get_access_log_debug_stats": Record<string, never>;
+  "get_access_log_error_match": {
+    log_id: number;
+  };
   "get_access_log_facets": Record<string, never>;
   "get_access_log_timeline": Record<string, never>;
   "get_alert": {
@@ -176,6 +187,12 @@ export interface RoutePathParams {
     decision_id: number;
   };
   "get_drop_lists": Record<string, never>;
+  "get_error_log": {
+    log_id: number;
+  };
+  "get_error_log_facets": Record<string, never>;
+  "get_error_log_status": Record<string, never>;
+  "get_error_log_timeline": Record<string, never>;
   "get_geo_log_facets": Record<string, never>;
   "get_geo_log_summary": Record<string, never>;
   "get_geo_log_time_series": Record<string, never>;
@@ -191,6 +208,9 @@ export interface RoutePathParams {
   "get_live_summary": Record<string, never>;
   "get_location_top_ips": {
     location_id: number;
+  };
+  "get_problem": {
+    key: string;
   };
   "get_release_check": Record<string, never>;
   "get_scheduler_jobs": Record<string, never>;
@@ -218,11 +238,13 @@ export interface RoutePathParams {
   "list_banned_ranges": Record<string, never>;
   "list_decisions": Record<string, never>;
   "list_drop_networks": Record<string, never>;
+  "list_error_logs": Record<string, never>;
   "list_files": Record<string, never>;
   "list_geo_events": Record<string, never>;
   "list_geo_locations": Record<string, never>;
   "list_instances": Record<string, never>;
   "list_muted_ips": Record<string, never>;
+  "list_problems": Record<string, never>;
   "list_report_history": Record<string, never>;
   "list_reported_ips": Record<string, never>;
   "list_reports": Record<string, never>;
@@ -294,6 +316,12 @@ export interface RouteQueryParams {
     fromTimestamp?: DateTime;
     toTimestamp?: DateTime;
   };
+  "get_access_log_error_match": {
+    at: DateTime;
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    toTimestamp?: DateTime;
+  };
   "get_access_log_facets": Record<string, never>;
   "get_access_log_timeline": {
     asnIn?: number[];
@@ -332,6 +360,30 @@ export interface RouteQueryParams {
     ip: string;
   };
   "get_drop_lists": Record<string, never>;
+  "get_error_log": {
+    at: DateTime;
+  };
+  "get_error_log_facets": {
+    fromTimestamp?: DateTime;
+    toTimestamp?: DateTime;
+    window?: string;
+  };
+  "get_error_log_status": Record<string, never>;
+  "get_error_log_timeline": {
+    clientIpIn?: string[];
+    clientIpNotIn?: string[];
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    levelIn?: string[];
+    problemKeyIn?: string[];
+    searchString?: string;
+    serverIn?: string[];
+    toTimestamp?: DateTime;
+    tz?: string;
+    upstreamIn?: string[];
+    window?: string;
+  };
   "get_geo_log_facets": Record<string, never>;
   "get_geo_log_summary": {
     asnIn?: number[];
@@ -469,6 +521,21 @@ export interface RouteQueryParams {
     fromTimestamp: DateTime;
     limit?: number;
     toTimestamp: DateTime;
+  };
+  "get_problem": {
+    clientIpIn?: string[];
+    clientIpNotIn?: string[];
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    levelIn?: string[];
+    problemKeyIn?: string[];
+    searchString?: string;
+    serverIn?: string[];
+    toTimestamp?: DateTime;
+    tz?: string;
+    upstreamIn?: string[];
+    window?: string;
   };
   "get_release_check": Record<string, never>;
   "get_scheduler_jobs": Record<string, never>;
@@ -671,6 +738,24 @@ export interface RouteQueryParams {
     page?: number;
     pageSize?: number;
   };
+  "list_error_logs": {
+    clientIpIn?: string[];
+    clientIpNotIn?: string[];
+    currentPage?: number;
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    levelIn?: string[];
+    orderBy?: string;
+    pageSize?: number;
+    problemKeyIn?: string[];
+    searchString?: string;
+    serverIn?: string[];
+    sortOrder?: "asc" | "desc";
+    toTimestamp?: DateTime;
+    upstreamIn?: string[];
+    window?: string;
+  };
   "list_files": Record<string, never>;
   "list_geo_events": {
     currentPage?: number;
@@ -689,6 +774,24 @@ export interface RouteQueryParams {
   };
   "list_instances": Record<string, never>;
   "list_muted_ips": Record<string, never>;
+  "list_problems": {
+    clientIpIn?: string[];
+    clientIpNotIn?: string[];
+    currentPage?: number;
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    levelIn?: string[];
+    orderBy?: "lastSeen" | "lines";
+    pageSize?: number;
+    problemKeyIn?: string[];
+    searchString?: string;
+    serverIn?: string[];
+    toTimestamp?: DateTime;
+    tz?: string;
+    upstreamIn?: string[];
+    window?: string;
+  };
   "list_report_history": {
     categoryIn?: number[];
     currentPage?: number;
@@ -881,6 +984,13 @@ export const routeDefinitions = {
     pathParams: [] as const,
     queryParams: ["fromTimestamp", "toTimestamp"] as const,
   },
+  "get_access_log_error_match": {
+    path: "/api/v1/access-logs/{log_id}/error-match",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["log_id"] as const,
+    queryParams: ["at", "excludeMutedIps", "fromTimestamp", "toTimestamp"] as const,
+  },
   "get_access_log_facets": {
     path: "/api/v1/access-logs/facets",
     methods: ["GET"] as const,
@@ -957,6 +1067,34 @@ export const routeDefinitions = {
     method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
+  },
+  "get_error_log": {
+    path: "/api/v1/error-logs/{log_id}",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["log_id"] as const,
+    queryParams: ["at"] as const,
+  },
+  "get_error_log_facets": {
+    path: "/api/v1/error-logs/facets",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["fromTimestamp", "toTimestamp", "window"] as const,
+  },
+  "get_error_log_status": {
+    path: "/api/v1/error-logs/status",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: [] as const,
+  },
+  "get_error_log_timeline": {
+    path: "/api/v1/error-logs/timeline",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["clientIpIn", "clientIpNotIn", "excludeMutedIps", "fromTimestamp", "hostIn", "levelIn", "problemKeyIn", "searchString", "serverIn", "toTimestamp", "tz", "upstreamIn", "window"] as const,
   },
   "get_geo_log_facets": {
     path: "/api/v1/geo-events/facets",
@@ -1055,6 +1193,13 @@ export const routeDefinitions = {
     method: "get",
     pathParams: ["location_id"] as const,
     queryParams: ["fromTimestamp", "limit", "toTimestamp"] as const,
+  },
+  "get_problem": {
+    path: "/api/v1/error-logs/problems/{key}",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["key"] as const,
+    queryParams: ["clientIpIn", "clientIpNotIn", "excludeMutedIps", "fromTimestamp", "hostIn", "levelIn", "problemKeyIn", "searchString", "serverIn", "toTimestamp", "tz", "upstreamIn", "window"] as const,
   },
   "get_release_check": {
     path: "/api/v1/system/release-check",
@@ -1238,6 +1383,13 @@ export const routeDefinitions = {
     pathParams: [] as const,
     queryParams: ["days", "page", "pageSize"] as const,
   },
+  "list_error_logs": {
+    path: "/api/v1/error-logs",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["clientIpIn", "clientIpNotIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "levelIn", "orderBy", "pageSize", "problemKeyIn", "searchString", "serverIn", "sortOrder", "toTimestamp", "upstreamIn", "window"] as const,
+  },
   "list_files": {
     path: "/api/v1/logs/files",
     methods: ["GET"] as const,
@@ -1272,6 +1424,13 @@ export const routeDefinitions = {
     method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
+  },
+  "list_problems": {
+    path: "/api/v1/error-logs/problems",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["clientIpIn", "clientIpNotIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "levelIn", "orderBy", "pageSize", "problemKeyIn", "searchString", "serverIn", "toTimestamp", "tz", "upstreamIn", "window"] as const,
   },
   "list_report_history": {
     path: "/api/v1/abuseipdb/reports/history",

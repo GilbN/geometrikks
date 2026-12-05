@@ -1,0 +1,157 @@
+"""The error logs routes and their OpenAPI shape, without a database."""
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from litestar import Router
+from litestar.di import Provide
+from litestar.dto._backend import DTOBackend
+from litestar.testing import TestClient
+
+from geometrikks.domain.error_logs.controllers import ErrorLogController
+from geometrikks.server.openapi_docs import API_TAGS
+from geometrikks.server.routes import API_V1_PREFIX
+from tests.test_auth_endpoints import make_app
+
+ERROR_LOG_OPERATIONS = {
+    "/api/v1/error-logs",
+    "/api/v1/error-logs/timeline",
+    "/api/v1/error-logs/facets",
+    "/api/v1/error-logs/status",
+    "/api/v1/error-logs/{log_id}",
+    "/api/v1/error-logs/problems",
+    "/api/v1/error-logs/problems/{key}",
+}
+
+
+@pytest.fixture()
+def openapi_document(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    monkeypatch.setenv("APP_ADMIN_PASSWORD", "openapi-docs-test")
+    monkeypatch.setattr(DTOBackend, "_seen_model_names", set())
+    from geometrikks.server.core import create_app
+
+    return create_app().openapi_schema.to_schema()
+
+
+def _parameters(document: dict[str, Any], path: str) -> dict[str, dict[str, Any]]:
+    return {parameter["name"]: parameter for parameter in document["paths"][path]["get"].get("parameters", [])}
+
+
+def test_error_logs_tag_in_api_tags() -> None:
+    assert "Error Logs" in {tag.name for tag in API_TAGS}
+
+
+def test_error_log_routes_carry_the_tag(openapi_document: dict[str, Any]) -> None:
+    for path in ERROR_LOG_OPERATIONS:
+        assert openapi_document["paths"][path]["get"]["tags"] == ["Error Logs"], path
+
+
+def test_list_declares_the_shared_filters(openapi_document: dict[str, Any]) -> None:
+    parameters = _parameters(openapi_document, "/api/v1/error-logs")
+    expected = {
+        "fromTimestamp", "toTimestamp", "window", "problemKeyIn", "levelIn", "hostIn", "serverIn",
+        "clientIpIn", "clientIpNotIn", "upstreamIn", "searchString", "excludeMutedIps",
+        "currentPage", "pageSize", "orderBy", "sortOrder",
+    }
+    assert expected <= set(parameters)
+    assert parameters["searchString"]["description"]
+    assert parameters["pageSize"]["schema"]["maximum"] == 1000
+    assert "column" not in {name.lower() for name in parameters}
+
+
+def test_facets_take_only_the_range(openapi_document: dict[str, Any]) -> None:
+    assert set(_parameters(openapi_document, "/api/v1/error-logs/facets")) == {
+        "fromTimestamp", "toTimestamp", "window",
+    }
+
+
+def test_problems_take_the_scope_tz_order_and_100_rows(openapi_document: dict[str, Any]) -> None:
+    parameters = _parameters(openapi_document, "/api/v1/error-logs/problems")
+    expected = {
+        "fromTimestamp", "toTimestamp", "window", "problemKeyIn", "levelIn", "hostIn", "serverIn",
+        "clientIpIn", "clientIpNotIn", "upstreamIn", "searchString", "excludeMutedIps",
+        "tz", "orderBy", "currentPage", "pageSize",
+    }
+    assert set(parameters) == expected
+    assert parameters["pageSize"]["schema"]["maximum"] == 100
+    assert parameters["orderBy"]["schema"]["enum"] == ["lastSeen", "lines"]
+
+
+def test_problem_detail_takes_the_scope_and_tz(openapi_document: dict[str, Any]) -> None:
+    parameters = _parameters(openapi_document, "/api/v1/error-logs/problems/{key}")
+    assert {"key", "fromTimestamp", "window", "excludeMutedIps", "tz"} <= set(parameters)
+    assert not {"orderBy", "pageSize", "currentPage"} & set(parameters)
+    assert "404" in openapi_document["paths"]["/api/v1/error-logs/problems/{key}"]["get"]["responses"]
+
+
+def test_status_takes_no_parameters(openapi_document: dict[str, Any]) -> None:
+    assert _parameters(openapi_document, "/api/v1/error-logs/status") == {}
+
+
+def test_record_always_carries_access_match(openapi_document: dict[str, Any]) -> None:
+    assert "accessMatch" in openapi_document["components"]["schemas"]["ErrorLogRecord"]["required"]
+
+
+def test_range_note_limits_later_lines_to_an_open_end(openapi_document: dict[str, Any]) -> None:
+    description = openapi_document["paths"]["/api/v1/error-logs/facets"]["get"]["description"]
+    assert "Without `toTimestamp` or `window`" in description
+
+
+def test_record_takes_only_at_and_carries_no_problem_count(openapi_document: dict[str, Any]) -> None:
+    parameters = _parameters(openapi_document, "/api/v1/error-logs/{log_id}")
+    assert set(parameters) == {"log_id", "at"}
+    assert parameters["at"]["required"] is True
+    problem = openapi_document["components"]["schemas"]["ErrorLogRecordProblem"]
+    assert "lines" not in problem["properties"]
+
+
+def test_error_logs_need_a_session_or_key() -> None:
+    def no_session() -> None:
+        raise AssertionError("auth must reject the request before dependencies resolve")
+
+    def no_engine() -> None:
+        raise AssertionError("auth must reject the request before dependencies resolve")
+
+    stubs = {
+        "db_session": Provide(no_session, sync_to_thread=False),
+        "db_engine": Provide(no_engine, sync_to_thread=False),
+    }
+    app = make_app(extra_handlers=[Router(path=API_V1_PREFIX, route_handlers=[ErrorLogController], dependencies=stubs)])
+    with TestClient(app=app) as client:
+        assert client.get("/api/v1/error-logs").status_code == 401
+
+
+def test_error_match_lives_on_access_logs(openapi_document: dict[str, Any]) -> None:
+    operation = openapi_document["paths"]["/api/v1/access-logs/{log_id}/error-match"]["get"]
+    assert operation["tags"] == ["Access Logs"]
+    assert set(_parameters(openapi_document, "/api/v1/access-logs/{log_id}/error-match")) == {
+        "log_id",
+        "at",
+        "fromTimestamp",
+        "toTimestamp",
+        "excludeMutedIps",
+    }
+    exclude_muted = _parameters(openapi_document, "/api/v1/access-logs/{log_id}/error-match")["excludeMutedIps"]
+    assert "IP include" not in exclude_muted["description"]
+    assert "line count" in exclude_muted["description"]
+    schemas = openapi_document["components"]["schemas"]
+    assert schemas["ErrorMatchResponse"]["required"] == ["match"]
+    assert set(schemas["ErrorMatch"]["required"]) == {"line", "problemKey", "level", "signature", "problemLines"}
+
+
+def test_error_match_keeps_its_operation_id(openapi_document: dict[str, Any]) -> None:
+    operation = openapi_document["paths"]["/api/v1/access-logs/{log_id}/error-match"]["get"]
+    assert operation["operationId"] == "ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch"
+
+
+def test_logs_domain_does_not_import_error_logs() -> None:
+    import ast
+    from pathlib import Path
+
+    importers = []
+    for module_path in sorted(Path("geometrikks/domain/logs").rglob("*.py")):
+        for node in ast.walk(ast.parse(module_path.read_text())):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("geometrikks.domain.error_logs"):
+                importers.append(str(module_path))
+    assert importers == []

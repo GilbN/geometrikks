@@ -67,6 +67,7 @@ async def test_changed_retention_days_update_the_existing_policies(pg_engine):
             )
         assert await _drop_after(pg_engine, "access_logs") == timedelta(days=90)
         assert await _drop_after(pg_engine, "geo_events") == timedelta(days=90)
+        assert await _drop_after(pg_engine, "error_logs") == timedelta(days=90)
         assert await _drop_after(pg_engine, "access_log_debug") == timedelta(days=10)
         assert await _drop_after(pg_engine, "summary_hourly_stats") == timedelta(days=45)
         assert await _drop_after(pg_engine, "asn_hourly_stats") == timedelta(days=45)

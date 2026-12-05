@@ -67,6 +67,7 @@ const routeLabels: Record<string, string> = {
   "/": "Overview",
   "/map": "Map",
   "/access-logs": "Access Logs",
+  "/error-logs": "Error Logs",
   "/geo-logs": "Geo Logs",
   "/debug-logs": "Debug Logs",
   "/analytics": "Analytics",

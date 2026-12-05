@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vite-plus/test"
+import { formatNumber } from "./format-number"
 import {
   formatNavCount,
   formatRequestRate,
   ingestionInFooter,
+  navCountText,
+  newProblemsCount,
   requestsPerMinute,
 } from "./sidebar-status"
 
@@ -56,5 +59,24 @@ describe("ingestionInFooter", () => {
     expect(ingestionInFooter("degraded")).toBe(false)
     expect(ingestionInFooter("attention")).toBe(false)
     expect(ingestionInFooter("offline")).toBe(false)
+  })
+})
+
+describe("newProblemsCount", () => {
+  it("is undefined without new problems or while the poll fails", () => {
+    expect(newProblemsCount(null)).toBeUndefined()
+    expect(newProblemsCount(0)).toBeUndefined()
+  })
+  it("names one problem or many", () => {
+    expect(newProblemsCount(1)).toEqual({ value: 1, label: "new problem" })
+    expect(newProblemsCount(1234)).toEqual({ value: 1234, label: "new problems" })
+  })
+})
+
+describe("navCountText", () => {
+  it("writes the full number with its label, as the screen reader hears it", () => {
+    expect(navCountText({ value: 1234, label: "new problems" })).toBe(
+      `${formatNumber(1234)} new problems`,
+    )
   })
 })

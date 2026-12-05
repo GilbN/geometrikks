@@ -117,6 +117,7 @@ import {
   useMutedVersion,
 } from "@/lib/muted-ips"
 import { undoIpAction, useIpActions, usePendingIpAction } from "@/lib/pending-ip-actions"
+import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
 
 type FilterTargetsFor = (values: IpRowValues) => FilterTarget[]
@@ -220,6 +221,28 @@ function ActionDetail({ value }: { value?: string }) {
 type BanDuration = (typeof BAN_DURATIONS)[number]
 
 const DRAWER_ROW = "h-11 w-full justify-start gap-2 px-3 [&_svg:not([class*='size-'])]:size-5"
+
+function DrawerActionRow({
+  action,
+  onSelect,
+}: {
+  action: IpAction
+  onSelect: (action: IpAction, source: HTMLElement) => void
+}) {
+  return (
+    <DrawerClose asChild>
+      <Button
+        variant="outline"
+        className={DRAWER_ROW}
+        disabled={action.disabled}
+        onClick={(event) => onSelect(action, event.currentTarget)}
+      >
+        {action.icon}
+        {action.label}
+      </Button>
+    </DrawerClose>
+  )
+}
 
 /** Bans and unbans the IP's DROP network, sent at once with a toast. */
 function useDropNetworkBan(dropNetwork: DropNetworkMatch | null, active: boolean) {
@@ -443,6 +466,9 @@ export function IpActionsMenu({
   footer = false,
   onFilter,
   muteToggle = false,
+  showOnMap = false,
+  leading = [],
+  label,
   ...values
 }: IpRowValues & {
   /** Where Fly to lands; without it the map picks the IP's busiest location. */
@@ -453,8 +479,14 @@ export function IpActionsMenu({
   footer?: boolean
   /** Runs after a filter action, so a sheet can close over the filtered table. */
   onFilter?: () => void
-  /** Offers Mute IP or Unmute IP. Only the three pages that can hide muted IPs set it. */
+  /** Offers Mute IP or Unmute IP. Only the pages that can hide muted IPs set it. */
   muteToggle?: boolean
+  /** For a footer with no Show on map button of its own: offers it in the menu. */
+  showOnMap?: boolean
+  /** Actions on the record rather than the IP, in a section of their own at the top. */
+  leading?: readonly IpAction[]
+  /** The trigger's name, when the menu holds more than the IP's actions. */
+  label?: string
 }) {
   const { ip } = values
   const { open: inspect } = useIpInspectorActions()
@@ -645,6 +677,8 @@ export function IpActionsMenu({
       }),
   }
   const navigation: IpAction[] = footer ? [] : [copyAction, inspectAction, flyToAction]
+  const showOnMapItem: IpAction | null =
+    footer && showOnMap ? { ...flyToAction, label: "Show on map" } : null
   const targets = targetsFor?.(values) ?? []
   const filters = targets
     .flatMap((target) => filterActions(ip, target))
@@ -688,9 +722,12 @@ export function IpActionsMenu({
         run: () => void toggleMute(),
       }
     : null
-  const sections = [navigation, filters, muteItem ? [muteItem] : []].filter(
-    (section) => section.length > 0,
-  )
+  const sections = [
+    leading,
+    navigation,
+    filters,
+    [...(showOnMapItem ? [showOnMapItem] : []), ...(muteItem ? [muteItem] : [])],
+  ].filter((section) => section.length > 0)
   // Report shares the ban rows' section, so it needs a separator only when they are gone.
   const reportSeparated = !status?.writeEnabled && sections.length > 0
 
@@ -704,8 +741,8 @@ export function IpActionsMenu({
           "align-middle text-muted-foreground pointer-coarse:min-h-8 pointer-coarse:min-w-8",
         className,
       )}
-      title="IP actions"
-      aria-label={`Actions for ${ip}`}
+      title={label ?? "IP actions"}
+      aria-label={label ?? `Actions for ${ip}`}
     >
       {isPending && !waiting ? <Loader2 className="animate-spin" /> : <EllipsisVertical />}
     </Button>
@@ -762,6 +799,23 @@ export function IpActionsMenu({
               </DrawerHeader>
             )}
             <div className="flex flex-col gap-3 overflow-y-auto overscroll-contain px-2 pb-6">
+              {leading.length > 0 && (
+                <div className="flex flex-col gap-2 px-2">
+                  {leading.map((action) => (
+                    <DrawerActionRow key={action.key} action={action} onSelect={select} />
+                  ))}
+                </div>
+              )}
+              {leading.length > 0 && (
+                <div className="px-2">
+                  <Separator />
+                </div>
+              )}
+              {showOnMapItem && (
+                <div className="px-2">
+                  <DrawerActionRow action={showOnMapItem} onSelect={select} />
+                </div>
+              )}
               {(!footer || status?.writeEnabled) && (
                 <div className="flex gap-2 px-2 [&_svg:not([class*='size-'])]:size-5">
                   {!footer && (
@@ -831,17 +885,7 @@ export function IpActionsMenu({
               )}
               {muteItem && (
                 <div className="px-2">
-                  <DrawerClose asChild>
-                    <Button
-                      variant="outline"
-                      className={DRAWER_ROW}
-                      disabled={muteItem.disabled}
-                      onClick={(event) => select(muteItem, event.currentTarget)}
-                    >
-                      {muteItem.icon}
-                      {muteItem.label}
-                    </Button>
-                  </DrawerClose>
+                  <DrawerActionRow action={muteItem} onSelect={select} />
                 </div>
               )}
               <div className="flex flex-col gap-2 px-2">

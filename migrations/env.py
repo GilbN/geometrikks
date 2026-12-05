@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_engine_from_config
 import geometrikks.domain.abuseipdb.models
 import geometrikks.domain.auth.models
 import geometrikks.domain.drop.models
+import geometrikks.domain.error_logs.models
 import geometrikks.domain.geo.models
 import geometrikks.domain.imports.models
 import geometrikks.domain.instances.models

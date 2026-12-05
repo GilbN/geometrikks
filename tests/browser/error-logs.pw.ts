@@ -1,0 +1,798 @@
+import { expect, test, type Page, type Route } from "@playwright/test"
+import type {
+  AccessLog,
+  ErrorLogLine,
+  ErrorLogRecord,
+  ErrorLogStatus,
+} from "../../resources/lib/api"
+
+test.use({ serviceWorkers: "block" })
+
+async function login(page: Page) {
+  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
+  if (!password) throw new Error("Administrator credentials are required")
+  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
+  expect(
+    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
+  ).toBe(true)
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "geometrikks-time-range",
+      JSON.stringify({ range: "7d", pollInterval: 0, granularity: "auto" }),
+    )
+  })
+}
+
+const path = (route: Route) => new URL(route.request().url()).pathname.replace(/\/$/, "")
+const params = (route: Route) => new URL(route.request().url()).searchParams
+const sheet = (page: Page) => page.locator('[data-slot="sheet-content"][data-state="open"]')
+const recordDock = (page: Page) => page.locator('[data-slot="record-dock"]')
+const inspectorDock = (page: Page) => page.locator('[data-slot="inspector-dock"]')
+const sidebar = (page: Page) => page.locator('[data-slot="sidebar"]').first()
+const tab = (page: Page, name: "Problems" | "Lines") => page.getByRole("tab", { name })
+
+const iso = (date: Date) => date.toISOString().replace(/\.\d{3}Z$/, "Z")
+const NOW = Math.floor(Date.now() / 1000) * 1000
+const LINE_TIME = iso(new Date(NOW - 2 * 3600_000))
+const FIRST_SEEN = iso(new Date(NOW - 26 * 3600_000))
+const ACCESS_TIME = new Date(NOW - 2 * 3600_000 + 500).toISOString()
+
+const PROBLEM_KEY = "5f0c1a2b3c4d5e6f708192a3b4c5d6e7"
+const SIGNATURE =
+  "connect() to <ip>:<n> failed (111: Connection refused) while connecting to upstream"
+const CLIENT = "198.51.100.23"
+const ERROR_ONLY_CLIENT = "203.0.113.45"
+
+const LINE: ErrorLogLine = {
+  id: 41,
+  timestamp: LINE_TIME,
+  level: "error",
+  message:
+    "connect() to 192.0.2.10:3000 failed (111: Connection refused) while connecting to upstream",
+  problemKey: PROBLEM_KEY,
+  clientIp: CLIENT,
+  countryCode: null,
+  countryName: null,
+  city: null,
+  autonomousSystemNumber: null,
+  autonomousSystemOrganization: null,
+  method: "POST",
+  url: "/api/upload",
+  httpVersion: "HTTP/1.1",
+  host: "app.example.com",
+  serverName: "app.example.com",
+  upstream: "http://192.0.2.10:3000",
+  referrer: null,
+  context: "while connecting to upstream",
+  connection: 89001,
+  pid: 31,
+  tid: 31,
+  server: "edge",
+  logFormat: "nginx",
+  sourceTimezone: "Europe/Oslo",
+  rawLine: `2026/12/04 10:00:00 [error] 31#31: *89001 connect() to 192.0.2.10:3000 failed (111: Connection refused) while connecting to upstream, client: ${CLIENT}, server: app.example.com, request: "POST /api/upload HTTP/1.1", upstream: "http://192.0.2.10:3000/api/upload", host: "app.example.com"`,
+}
+
+const ACCESS_ROW: AccessLog = {
+  id: 7,
+  timestamp: ACCESS_TIME,
+  ipAddress: CLIENT,
+  remoteUser: null,
+  method: "POST",
+  url: "/api/upload",
+  httpVersion: "HTTP/1.1",
+  statusCode: 502,
+  bytesSent: 0,
+  referrer: null,
+  userAgent: null,
+  requestTime: 2,
+  upstreamResponseTime: null,
+  host: "app.example.com",
+  server: "edge",
+  logFormat: "geometrikks-json",
+  countryCode: null,
+  countryName: null,
+  city: null,
+  autonomousSystemNumber: null,
+  autonomousSystemOrganization: null,
+}
+
+const RECORD: ErrorLogRecord = {
+  line: LINE,
+  problem: { key: PROBLEM_KEY, level: "error", signature: SIGNATURE, firstSeen: FIRST_SEEN },
+  accessMatch: {
+    id: ACCESS_ROW.id,
+    timestamp: ACCESS_ROW.timestamp,
+    statusCode: 502,
+    server: "edge",
+    host: "app.example.com",
+  },
+}
+
+const BUCKETS = [2, 1, 0].map((hoursAgo) => iso(new Date(NOW - hoursAgo * 3600_000)))
+
+const PROBLEM = {
+  key: PROBLEM_KEY,
+  level: "error",
+  logFormat: "nginx",
+  signature: SIGNATURE,
+  lines: 12,
+  clients: 2,
+  topHosts: [{ value: "app.example.com", lines: 12 }],
+  hostCount: 1,
+  topUpstreams: [{ value: "http://192.0.2.10:3000", lines: 12 }],
+  upstreamCount: 1,
+  firstSeen: FIRST_SEEN,
+  lastSeen: LINE_TIME,
+  isNew: true,
+  counts: [4, 8, 0],
+}
+
+const PROBLEM_DETAIL = {
+  key: PROBLEM_KEY,
+  level: "error",
+  logFormat: "nginx",
+  signature: SIGNATURE,
+  isNew: true,
+  firstSeen: FIRST_SEEN,
+  firstSeenInScope: FIRST_SEEN,
+  lastSeenInScope: LINE_TIME,
+  lines: 12,
+  clients: 2,
+  granularity: "hourly",
+  buckets: BUCKETS,
+  counts: [4, 8, 0],
+  topPaths: [{ value: "/api/upload", lines: 12 }],
+  topClients: [
+    { ip: CLIENT, lines: 11, countryCode: null, countryName: null, city: null },
+    { ip: ERROR_ONLY_CLIENT, lines: 1, countryCode: null, countryName: null, city: null },
+  ],
+  hosts: [{ value: "app.example.com", lines: 12 }],
+  upstreams: [{ value: "http://192.0.2.10:3000", lines: 12 }],
+  servers: [{ value: "edge", lines: 12 }],
+  latestRawLine: LINE.rawLine,
+  accessMatches: [{ status: 502, count: 11, servers: ["edge"], hosts: ["app.example.com"] }],
+}
+
+const EMPTY_PROFILE = {
+  ipAddress: ERROR_ONLY_CLIENT,
+  startDate: iso(new Date(NOW - 7 * 86_400_000)),
+  endDate: iso(new Date(NOW)),
+  totalRequests: 0,
+  status2xx: 0,
+  status3xx: 0,
+  status4xx: 0,
+  status5xx: 0,
+  errorRate: 0,
+  totalBytes: 0,
+  timedRequests: 0,
+  avgRequestTime: null,
+  p95RequestTime: null,
+  firstSeen: null,
+  lastSeen: null,
+  distinctPaths: 0,
+  malformedRequests: 0,
+  asn: null,
+  asnOrganization: null,
+  asnCategory: null,
+  granularity: "hourly",
+  series: [],
+  peak: null,
+  hosts: [],
+  paths: [],
+  userAgents: [],
+  proxyErrors: [
+    {
+      key: PROBLEM_KEY,
+      level: "error",
+      signature: SIGNATURE,
+      lines: 1,
+      hosts: ["app.example.com"],
+    },
+  ],
+  totalErrorLines: 1,
+}
+
+/** Answers every Error Logs endpoint from the fixtures above. */
+async function routeErrorLogs(page: Page, status: ErrorLogStatus) {
+  await page.route(
+    (url) => url.pathname.replace(/\/$/, "").startsWith("/api/v1/error-logs"),
+    (route) => {
+      const where = path(route)
+      if (where === "/api/v1/error-logs/status") return route.fulfill({ json: status })
+      if (where === "/api/v1/error-logs/facets") {
+        return route.fulfill({
+          json: { hosts: ["app.example.com"], levels: ["error"], servers: ["edge"], upstreams: [] },
+        })
+      }
+      if (where === "/api/v1/error-logs/timeline") {
+        return route.fulfill({
+          json: {
+            granularity: "hourly",
+            startDate: iso(new Date(NOW - 7 * 86_400_000)),
+            endDate: iso(new Date(NOW)),
+            buckets: [],
+            markers: [],
+          },
+        })
+      }
+      if (where === "/api/v1/error-logs/problems") {
+        return route.fulfill({
+          json: {
+            granularity: "hourly",
+            buckets: BUCKETS,
+            items: [PROBLEM],
+            totalProblems: 1,
+            totalLines: 12,
+            limit: 50,
+            offset: 0,
+          },
+        })
+      }
+      if (where === `/api/v1/error-logs/problems/${PROBLEM_KEY}`) {
+        return route.fulfill({ json: PROBLEM_DETAIL })
+      }
+      if (where === "/api/v1/error-logs") {
+        return route.fulfill({ json: { items: [LINE], total: 1, limit: 50, offset: 0 } })
+      }
+      if (where === `/api/v1/error-logs/${LINE.id}` && params(route).get("at") === LINE.timestamp) {
+        return route.fulfill({ json: RECORD })
+      }
+      return route.fulfill({ status: 404, json: { detail: "Not mocked" } })
+    },
+  )
+}
+
+async function routeAccessLogs(page: Page) {
+  await page.route(
+    (url) => url.pathname.replace(/\/$/, "").startsWith("/api/v1/access-logs"),
+    (route) => {
+      const where = path(route)
+      if (where === "/api/v1/access-logs") {
+        return route.fulfill({ json: { items: [ACCESS_ROW], total: 1, limit: 50, offset: 0 } })
+      }
+      if (where === `/api/v1/access-logs/${ACCESS_ROW.id}`) {
+        return route.fulfill({ json: ACCESS_ROW })
+      }
+      if (where === `/api/v1/access-logs/${ACCESS_ROW.id}/error-match`) {
+        return route.fulfill({
+          json: {
+            match: {
+              line: LINE,
+              problemKey: PROBLEM_KEY,
+              level: "error",
+              signature: SIGNATURE,
+              problemLines: 12,
+            },
+          },
+        })
+      }
+      return route.fallback()
+    },
+  )
+}
+
+const VISIBLE: ErrorLogStatus = { enabled: true, hasLines: true, newCount: 1 }
+const IP_HINT =
+  "This IP comes from the error line. Check it against the matched access request before you ban or report it."
+const SCREENSHOT_DIR = process.env.LINE_DOCK_SCREENSHOT_DIR
+
+/** Serves the line's record without a client, over routeErrorLogs. */
+async function routeLineWithoutClient(page: Page) {
+  await page.route(
+    (url) => url.pathname.replace(/\/$/, "") === `/api/v1/error-logs/${LINE.id}`,
+    (route) => route.fulfill({ json: { ...RECORD, line: { ...LINE, clientIp: null } } }),
+  )
+}
+
+/** Counts the facets and Problem option requests, by the endpoint each hits. */
+function countOptionRequests(page: Page) {
+  const optionRequests: string[] = []
+  page.on("request", (request) => {
+    const url = new URL(request.url())
+    if (url.pathname === "/api/v1/error-logs/facets") optionRequests.push("facets")
+    if (
+      url.pathname === "/api/v1/error-logs/problems" &&
+      url.searchParams.get("pageSize") === "100"
+    )
+      optionRequests.push("problems")
+  })
+  return optionRequests
+}
+
+async function routeTimelineWithMarker(page: Page) {
+  const levels = { emerg: 0, alert: 0, crit: 0, warn: 0, notice: 0, info: 0, debug: 0 }
+  await page.route(
+    (url) => url.pathname.replace(/\/$/, "") === "/api/v1/error-logs/timeline",
+    (route) =>
+      route.fulfill({
+        json: {
+          granularity: "hourly",
+          startDate: iso(new Date(NOW - 3 * 3600_000)),
+          endDate: iso(new Date(NOW)),
+          buckets: BUCKETS.map((timestamp) => ({ timestamp, total: 4, error: 4, ...levels })),
+          markers: [
+            {
+              problemKey: PROBLEM_KEY,
+              signature: SIGNATURE,
+              timestamp: iso(new Date(NOW - 90 * 60_000)),
+              lines: 12,
+            },
+          ],
+        },
+      }),
+  )
+}
+
+test.describe("on a desktop", () => {
+  test.use({ viewport: { width: 1920, height: 1080 } })
+
+  test("the sidebar lists Error Logs only once error logs are set up or have lines", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, { enabled: false, hasLines: false, newCount: 0 })
+    await page.goto("/access-logs")
+    await expect(sidebar(page).getByRole("link", { name: "Access Logs" })).toBeVisible()
+    await expect(sidebar(page).getByRole("link", { name: /^Error Logs/ })).toHaveCount(0)
+
+    await page.unrouteAll({ behavior: "ignoreErrors" })
+    await routeErrorLogs(page, { enabled: false, hasLines: true, newCount: 1 })
+    await page.reload()
+    await expect(sidebar(page).getByRole("link", { name: /^Error Logs/ })).toBeVisible()
+  })
+
+  test("a problem docks from its row, and Show N lines opens Lines filtered to it", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await page.goto("/error-logs")
+    const row = page.getByRole("row", { name: /^error problem, connect\(\)/ })
+    await expect(row).toBeVisible()
+    // The masking placeholders render dimmed, apart from the text around them.
+    const placeholders = row.locator("span.text-muted-foreground", { hasText: /^<(ip|n)>$/ })
+    await expect(placeholders).toHaveText(["<ip>", "<n>"])
+
+    await row.click()
+    await expect(recordDock(page)).toHaveAccessibleName("Problem")
+    await expect(recordDock(page)).toContainText("Clients got")
+    expect(new URL(page.url()).searchParams.get("record")).toBe(PROBLEM_KEY)
+
+    await recordDock(page).getByRole("button", { name: "Show 12 lines" }).click()
+    await expect(tab(page, "Lines")).toHaveAttribute("aria-selected", "true")
+    const url = new URL(page.url())
+    expect(url.searchParams.get("tab")).toBe("lines")
+    expect(url.searchParams.get("problem")).toBe(JSON.stringify([PROBLEM_KEY]))
+    expect(url.searchParams.get("record")).toBeNull()
+    await expect(page.getByRole("row", { name: /^Error line 41, error/ })).toBeVisible()
+    await expect(tab(page, "Lines")).toBeFocused()
+
+    // Back returns to the docked problem, and the focus follows the tab Back selected.
+    await page.goBack()
+    await expect(tab(page, "Problems")).toHaveAttribute("aria-selected", "true")
+    await expect(recordDock(page)).toHaveAccessibleName("Problem")
+    expect(new URL(page.url()).searchParams.get("record")).toBe(PROBLEM_KEY)
+    await expect(tab(page, "Problems")).toBeFocused()
+
+    await recordDock(page).getByRole("button", { name: "More actions" }).click()
+    await page.getByRole("menuitem", { name: "Filter Lines to this host" }).click()
+    await expect(tab(page, "Lines")).toHaveAttribute("aria-selected", "true")
+    expect(new URL(page.url()).searchParams.get("host")).toBe(JSON.stringify(["app.example.com"]))
+
+    await page.goBack()
+    await expect(recordDock(page)).toHaveAccessibleName("Problem")
+    expect(new URL(page.url()).searchParams.get("record")).toBe(PROBLEM_KEY)
+    expect(new URL(page.url()).searchParams.get("host")).toBeNull()
+  })
+
+  test("a line shows its access log match, and its problem link keeps the Lines filters", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeAccessLogs(page)
+    const host = encodeURIComponent(JSON.stringify(["app.example.com"]))
+    await page.goto(`/error-logs?tab=lines&host=${host}`)
+    await page.getByRole("row", { name: /^Error line 41, error/ }).click()
+    await expect(recordDock(page)).toHaveAccessibleName("Error line #41")
+    await expect(recordDock(page)).toContainText("Probable access log match")
+    await expect(recordDock(page)).toContainText("12 lines in 7 days")
+
+    await recordDock(page)
+      .getByRole("button", { name: /^connect\(\) to/ })
+      .click()
+    await expect(tab(page, "Problems")).toHaveAttribute("aria-selected", "true")
+    await expect(recordDock(page)).toHaveAccessibleName("Problem")
+    const url = new URL(page.url())
+    expect(url.searchParams.get("record")).toBe(PROBLEM_KEY)
+    expect(url.searchParams.get("host")).toBe(JSON.stringify(["app.example.com"]))
+
+    await page.goBack()
+    await expect(recordDock(page)).toHaveAccessibleName("Error line #41")
+    await expect(tab(page, "Lines")).toHaveAttribute("aria-selected", "true")
+
+    // The match opens the request in Access Logs, and Back returns to the line.
+    await recordDock(page)
+      .getByRole("button", { name: /open in Access Logs/ })
+      .click()
+    await expect(page).toHaveURL(/\/access-logs\?/)
+    await expect(recordDock(page)).toHaveAccessibleName("Request #7")
+    await page.goBack()
+    await expect(page).toHaveURL(/\/error-logs\?/)
+    await expect(recordDock(page)).toHaveAccessibleName("Error line #41")
+  })
+
+  test("a docked line with a client says its IP comes from the error line", async ({ page }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeAccessLogs(page)
+    await page.goto("/error-logs?tab=lines")
+    await page.getByRole("row", { name: /^Error line 41, error/ }).click()
+    await expect(recordDock(page)).toHaveAccessibleName("Error line #41")
+    await expect(recordDock(page).getByText(IP_HINT)).toBeVisible()
+    if (SCREENSHOT_DIR)
+      await recordDock(page).screenshot({ path: `${SCREENSHOT_DIR}/line-dock-hint-desktop.png` })
+  })
+
+  test("a docked line without a client shows no IP hint", async ({ page }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeLineWithoutClient(page)
+    await page.goto("/error-logs?tab=lines")
+    await page.getByRole("row", { name: /^Error line 41, error/ }).click()
+    await expect(recordDock(page)).toContainText("Raw line")
+    await expect(recordDock(page).getByText(IP_HINT)).toHaveCount(0)
+  })
+
+  test("new-problem markers show on the Problems timeline and not on Lines", async ({ page }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeTimelineWithMarker(page)
+    const markerLabel = page.locator('[data-slot="timeline-marker-label"]')
+
+    await page.goto("/error-logs")
+    await expect(tab(page, "Problems")).toHaveAttribute("aria-selected", "true")
+    await expect(markerLabel).toHaveText(`New: ${SIGNATURE}`)
+
+    await tab(page, "Lines").click()
+    await expect(page.locator('[data-slot="log-timeline"]')).toBeVisible()
+    await expect(markerLabel).toHaveCount(0)
+  })
+
+  test("each desktop picker loads only its own options", async ({ page }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    const optionRequests = countOptionRequests(page)
+    await page.goto("/error-logs")
+    const bar = page.getByRole("region", { name: "Error log filters" })
+    const addFilter = bar.getByRole("button", { name: "Add a filter" })
+
+    await addFilter.click()
+    await page.getByRole("option", { name: /Level/ }).click()
+    await expect(page.getByRole("option", { name: "error" })).toBeVisible()
+    // Nothing to wait for when nothing is sent: give a stray fetch time to show up.
+    await page.waitForTimeout(500)
+    expect(optionRequests).toEqual(["facets"])
+    await page.keyboard.press("Escape")
+
+    await addFilter.click()
+    await page.getByRole("option", { name: /Problem/ }).click()
+    await expect.poll(() => optionRequests).toEqual(["facets", "problems"])
+    await page.waitForTimeout(500)
+    expect(optionRequests).toEqual(["facets", "problems"])
+  })
+
+  test("an Access Logs 502 links to its error line and its problem, and Back returns", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeAccessLogs(page)
+    await page.goto("/access-logs")
+    await page.locator("table tr[data-index='0']").getByText("/api/upload").click()
+    const card = recordDock(page).getByRole("article", { name: "Probable proxy error" })
+    await expect(card).toBeVisible()
+
+    await card.getByRole("button", { name: "Open error line" }).click()
+    await expect(page).toHaveURL(/\/error-logs\?/)
+    await expect(recordDock(page)).toHaveAccessibleName("Error line #41")
+    await expect(tab(page, "Lines")).toHaveAttribute("aria-selected", "true")
+    await page.goBack()
+    await expect(page).toHaveURL(/\/access-logs\?/)
+    await expect(recordDock(page)).toHaveAccessibleName("Request #7")
+
+    await card.getByRole("button", { name: "Problem · 12 lines in range" }).click()
+    await expect(page).toHaveURL(/\/error-logs\?/)
+    await expect(recordDock(page)).toHaveAccessibleName("Problem")
+    await expect(tab(page, "Problems")).toHaveAttribute("aria-selected", "true")
+    await page.goBack()
+    await expect(recordDock(page)).toHaveAccessibleName("Request #7")
+  })
+
+  test("the IP inspector lists proxy errors for an address with no requests", async ({ page }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await page.route("**/api/v1/analytics/ip-profile?*", (route) =>
+      route.fulfill({ json: EMPTY_PROFILE }),
+    )
+    await page.goto(`/error-logs?inspect=${ERROR_ONLY_CLIENT}`)
+    const section = inspectorDock(page)
+    await expect(section).toContainText("Proxy errors")
+    await section.getByRole("button", { name: "Show 1 line in Error Logs" }).click()
+    await expect(tab(page, "Lines")).toHaveAttribute("aria-selected", "true")
+    expect(new URL(page.url()).searchParams.get("ip")).toBe(JSON.stringify([ERROR_ONLY_CLIENT]))
+    await page.goBack()
+    await expect(inspectorDock(page)).toContainText("Proxy errors")
+  })
+})
+
+test.describe("Settings > Status", () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test("lists error log sources while access ingestion is off", async ({ page }) => {
+    await login(page)
+    await page.route("**/health", async (route) => {
+      const health = await (await route.fetch()).json()
+      health.ingestion = { ...health.ingestion, status: "disabled", running: false }
+      return route.fulfill({ json: health })
+    })
+    await page.route("**/api/v1/stats", async (route) => {
+      const stats = await (await route.fetch()).json()
+      stats.isRunning = false
+      stats.errorSources = [
+        { name: "/var/log/nginx/error.log", available: true, reason: null, linesRead: 1234 },
+        { name: "/var/log/nginx/gone.log", available: false, reason: "missing", linesRead: 0 },
+      ]
+      return route.fulfill({ json: stats })
+    })
+    await page.goto("/settings/status")
+    const board = page.getByTestId("status-board")
+    await expect(board.getByText("Error log sources")).toBeVisible()
+    await expect(board.getByText("/var/log/nginx/error.log")).toBeVisible()
+    await expect(board.getByText("/var/log/nginx/gone.log")).toBeVisible()
+    await expect(board.getByText("Missing")).toBeVisible()
+  })
+})
+
+test.describe("on a phone", () => {
+  test.use({
+    viewport: { width: 393, height: 852 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  const tabBar = (page: Page) => page.locator("[data-tab-bar]")
+  const moreCell = (page: Page) => tabBar(page).locator("button")
+
+  test("Error Logs sits under More, and More stays marked on the page", async ({ page }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await page.goto("/access-logs")
+    await moreCell(page).click()
+    const menu = page.getByRole("dialog", { name: "More" })
+    await menu.getByRole("link", { name: /^Error Logs/ }).click()
+    await expect(page).toHaveURL(/\/error-logs$/)
+    await expect(moreCell(page)).toHaveClass(/text-primary/)
+    await expect(tabBar(page).locator("[aria-current]")).toHaveCount(0)
+  })
+
+  test("the Problems timeline draws new-problem lines without their label", async ({ page }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeTimelineWithMarker(page)
+    await page.goto("/error-logs")
+    await expect(page.locator('[data-slot="log-timeline"]')).toBeVisible()
+    await expect(page.locator('[data-slot="timeline-marker-label"]')).toHaveCount(0)
+  })
+
+  test("a problem opens full screen, and its close button returns to the list", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await page.goto("/error-logs")
+    await page.getByRole("row", { name: /^error problem, connect\(\)/ }).click()
+    await expect(sheet(page)).toContainText("Clients got")
+    await sheet(page).getByRole("button", { name: "Close" }).click()
+    await expect(sheet(page)).toHaveCount(0)
+    await expect(page).toHaveURL(/\/error-logs$/)
+  })
+
+  test("a problem's Lines button pushes, so Back reopens the problem and × closes it", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await page.goto("/error-logs")
+    await page.getByRole("row", { name: /^error problem, connect\(\)/ }).click()
+    await expect(sheet(page)).toContainText("Clients got")
+    await sheet(page).getByRole("button", { name: "Show 12 lines" }).click()
+    await expect(sheet(page)).toHaveCount(0)
+    await expect(tab(page, "Lines")).toHaveAttribute("aria-selected", "true")
+
+    await page.goBack()
+    await expect(sheet(page)).toContainText("Clients got")
+    expect(new URL(page.url()).searchParams.get("record")).toBe(PROBLEM_KEY)
+
+    await sheet(page).getByRole("button", { name: "Close" }).click()
+    await expect(sheet(page)).toHaveCount(0)
+    await expect(page).toHaveURL(/\/error-logs$/)
+    await expect(tab(page, "Problems")).toHaveAttribute("aria-selected", "true")
+  })
+
+  test("an error line opened from Access Logs closes to Lines, and Back returns to the request", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeAccessLogs(page)
+    await page.goto("/access-logs")
+    await page.getByText("/api/upload").first().click()
+    await sheet(page).getByRole("button", { name: "Open error line" }).click()
+    await expect(page).toHaveURL(/\/error-logs\?/)
+    await expect(sheet(page)).toContainText("Probable access log match")
+
+    await page.goBack()
+    await expect(page).toHaveURL(/\/access-logs\?/)
+    await expect(sheet(page).getByRole("button", { name: "Open error line" })).toBeVisible()
+
+    await sheet(page).getByRole("button", { name: "Open error line" }).click()
+    await expect(sheet(page)).toContainText("Probable access log match")
+    await sheet(page).getByRole("button", { name: "Close" }).click()
+    await expect(sheet(page)).toHaveCount(0)
+    await expect(page).toHaveURL(/\/error-logs\?tab=lines$/)
+    await expect(tab(page, "Lines")).toHaveAttribute("aria-selected", "true")
+  })
+
+  test("a problem opened from Access Logs closes to Problems, and Back returns to the request", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeAccessLogs(page)
+    await page.goto("/access-logs")
+    await page.getByText("/api/upload").first().click()
+    const problemLink = sheet(page).getByRole("button", { name: "Problem · 12 lines in range" })
+    await problemLink.click()
+    await expect(page).toHaveURL(/\/error-logs\?/)
+    await expect(sheet(page)).toContainText("Clients got")
+
+    await page.goBack()
+    await expect(page).toHaveURL(/\/access-logs\?/)
+    await expect(problemLink).toBeVisible()
+
+    await problemLink.click()
+    await expect(sheet(page)).toContainText("Clients got")
+    await sheet(page).getByRole("button", { name: "Close" }).click()
+    await expect(sheet(page)).toHaveCount(0)
+    await expect(page).toHaveURL(/\/error-logs$/)
+    await expect(tab(page, "Problems")).toHaveAttribute("aria-selected", "true")
+  })
+
+  test("taps inside the open Filters drawer leave its stale options alone", async ({ page }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    const optionRequests = countOptionRequests(page)
+    await page.clock.install()
+    await page.goto("/error-logs")
+    await page.getByRole("button", { name: /^Filters/ }).click()
+    const drawer = page.getByRole("dialog", { name: "Filters" })
+    await expect.poll(() => [...optionRequests].sort()).toEqual(["facets", "problems"])
+
+    await page.clock.fastForward(61_000)
+    const search = drawer.getByRole("textbox", { name: "Search" })
+    await search.click()
+    await drawer.getByText("Show only").click()
+    await search.click()
+    // Nothing to wait for when nothing is sent: give a refetch time to show up.
+    await page.waitForTimeout(500)
+    expect(optionRequests).toHaveLength(2)
+  })
+
+  test.describe("with a phone browser's one-line system lists", () => {
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript(() =>
+        Object.defineProperty(HTMLSelectElement.prototype, "offsetHeight", { get: () => 44 }),
+      )
+    })
+
+    /** Fails the facets request while `failing.on` is set, over routeErrorLogs. */
+    async function routeFailingFacets(page: Page) {
+      const failing = { on: false }
+      await page.route(
+        (url) => url.pathname.replace(/\/$/, "") === "/api/v1/error-logs/facets",
+        (route) =>
+          failing.on ? route.fulfill({ status: 500, json: { detail: "Down" } }) : route.fallback(),
+      )
+      return failing
+    }
+
+    test("focusing a system list retries options that failed", async ({ page }) => {
+      await login(page)
+      await routeErrorLogs(page, VISIBLE)
+      const failing = await routeFailingFacets(page)
+      failing.on = true
+      const optionRequests = countOptionRequests(page)
+      await page.goto("/error-logs")
+      await page.getByRole("button", { name: /^Filters/ }).click()
+      const drawer = page.getByRole("dialog", { name: "Filters" })
+      const level = drawer.getByRole("listbox", { name: "Level", exact: true })
+      await expect(level.getByRole("option", { name: "Could not load the options." })).toHaveCount(
+        1,
+      )
+      const failedRequests = optionRequests.filter((request) => request === "facets").length
+
+      failing.on = false
+      await level.focus()
+
+      await expect
+        .poll(() => optionRequests.filter((request) => request === "facets").length)
+        .toBe(failedRequests + 1)
+      await expect(level.getByRole("option", { name: "error" })).toHaveCount(1)
+    })
+
+    test("a failed refresh retries from a system list and keeps its options listed", async ({
+      page,
+    }) => {
+      await login(page)
+      await routeErrorLogs(page, VISIBLE)
+      const failing = await routeFailingFacets(page)
+      const optionRequests = countOptionRequests(page)
+      const facetsRequests = () => optionRequests.filter((request) => request === "facets").length
+      await page.clock.install()
+      await page.goto("/error-logs")
+      const filters = page.getByRole("button", { name: /^Filters/ })
+      await filters.click()
+      const drawer = page.getByRole("dialog", { name: "Filters" })
+      const level = drawer.getByRole("listbox", { name: "Level", exact: true })
+      await expect(level.getByRole("option", { name: "error" })).toHaveCount(1)
+      await page.keyboard.press("Escape")
+      await expect(drawer).toBeHidden()
+
+      failing.on = true
+      await page.clock.fastForward(61_000)
+      await filters.click()
+      await expect.poll(facetsRequests).toBe(2)
+      await page.clock.fastForward(2_000)
+      await expect.poll(facetsRequests).toBe(3)
+      // Nothing to wait for once the retry failed: give a further request time to show up.
+      await page.waitForTimeout(300)
+      expect(facetsRequests()).toBe(3)
+      await expect(level.getByRole("option", { name: "error" })).toHaveCount(1)
+
+      failing.on = false
+      await expect(level).not.toBeFocused()
+      // A tap fires pointerdown and then focus, and both ask for a retry. Paused
+      // timers hold back React Query's batched update, as a busy phone does, so the
+      // focus still sees no fetch running.
+      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100))
+      await level.tap()
+      await page.clock.resume()
+
+      await expect.poll(facetsRequests).toBe(4)
+      await page.waitForTimeout(300)
+      expect(facetsRequests()).toBe(4)
+      await expect(level.getByRole("option", { name: "error" })).toHaveCount(1)
+    })
+  })
+
+  test("a docked line's IP hint fits under its actions at 390px", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeAccessLogs(page)
+    await page.goto("/error-logs?tab=lines")
+    await page.getByRole("row", { name: /^Error line 41, error/ }).click()
+    const hint = sheet(page).getByText(IP_HINT)
+    await expect(hint).toBeVisible()
+    const menu = sheet(page).getByRole("button", { name: "More actions" })
+    const [hintBox, menuBox, sheetBox] = await Promise.all([
+      hint.boundingBox(),
+      menu.boundingBox(),
+      sheet(page).boundingBox(),
+    ])
+    expect(hintBox!.y).toBeGreaterThanOrEqual(menuBox!.y + menuBox!.height)
+    expect(hintBox!.x + hintBox!.width).toBeLessThanOrEqual(sheetBox!.x + sheetBox!.width)
+    if (SCREENSHOT_DIR) await page.screenshot({ path: `${SCREENSHOT_DIR}/line-dock-hint-390.png` })
+  })
+})

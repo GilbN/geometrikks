@@ -45,7 +45,7 @@ import {
 import { useRecordLink } from "@/hooks/use-record-link"
 import { lineRecord, NO_RECORD, parseLineRecord } from "@/lib/record-search"
 import { useNavigate } from "@tanstack/react-router"
-import { LogTimeline, useTimelineShown } from "@/components/access-logs/log-timeline"
+import { ACCESS_TIMELINE_CONFIG, LogTimeline, useTimelineShown } from "@/components/log-timeline"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel } from "@/components/ip-actions/ip-label"
 import { accessLogFilterTargets, type IpRowValues } from "@/lib/ip-filter-targets"
@@ -57,6 +57,7 @@ import {
   type SortOrder,
 } from "@/lib/api"
 import { cn } from "@/lib/utils"
+import { ACCESS_LOGS_PAGE_SIZES } from "@/lib/access-logs-search"
 import { useColumnVisibility } from "@/lib/column-visibility"
 import { useAccessLogFilters } from "@/lib/access-log-filters-context"
 import { statusBadgeClass } from "@/lib/status-badge"
@@ -65,7 +66,6 @@ import { formatRowTime } from "@/lib/row-time"
 import { TableTime } from "@/components/data/table-time"
 import { useTableView, useTimeFormat, type ColumnLayout, type TimeFormat } from "@/lib/table-view"
 
-export const ACCESS_LOGS_PAGE_SIZES = [10, 20, 50, 100, 200, 500, 1000] as const
 export const ACCESS_LOGS_TABLE_ID = "access-logs"
 
 function renderCell(
@@ -474,7 +474,7 @@ export function AccessLogsTable({
     muted,
   })
 
-  const [timelineShown] = useTimelineShown()
+  const [timelineShown] = useTimelineShown("access-logs")
   const timeline = useAccessLogTimeline(isPlaceholderData ? undefined : data?.sent, dataUpdatedAt, {
     enabled: timelineShown,
   })
@@ -621,7 +621,11 @@ export function AccessLogsTable({
           empty="No access logs match these filters."
           beforeBody={
             isError && !data ? undefined : (
-              <LogTimeline query={timeline} onRangeChange={onTimelineRange} />
+              <LogTimeline
+                query={timeline}
+                onRangeChange={onTimelineRange}
+                config={ACCESS_TIMELINE_CONFIG}
+              />
             )
           }
           footer={

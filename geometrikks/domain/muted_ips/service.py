@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+from ipaddress import ip_network
 from uuid import UUID
 
 import sqlalchemy.exc
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_scoped_session
 
 from geometrikks.domain.exceptions import DomainConflictError, DomainNotFoundError
 from geometrikks.domain.muted_ips.models import MutedIp
 from geometrikks.domain.muted_ips.networks import (
     MUTED_IPS_CAP,
+    Network,
     normalize_network,
     normalize_note,
+    with_mapped_twins,
 )
 from geometrikks.domain.muted_ips.repositories import MutedIpRepository
 from geometrikks.domain.muted_ips.schemas import CreateMutedIpPayload
@@ -20,6 +25,14 @@ from geometrikks.server.logging import get_logger
 logger = get_logger(__name__)
 
 ALREADY_MUTED_DETAIL = "That IP or range is already muted."
+
+
+async def load_muted_networks(
+    executor: AsyncConnection | AsyncSession | async_scoped_session[AsyncSession],
+) -> list[Network]:
+    """The saved muted list with IPv4-mapped twins, empty when nothing is muted."""
+    values = (await executor.execute(select(MutedIp.network))).scalars().all()
+    return with_mapped_twins([ip_network(str(value)) for value in values])
 
 
 async def add_muted_ip(repo: MutedIpRepository, payload: CreateMutedIpPayload) -> MutedIp:

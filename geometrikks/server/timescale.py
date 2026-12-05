@@ -155,6 +155,7 @@ HYPERTABLES = [
     ("geo_events", "timestamp", "1 day", "pk_geo_events"),
     ("access_logs", "timestamp", "1 day", "pk_access_logs"),
     ("access_log_debug", "created_at", "1 week", "pk_access_log_debug"),
+    ("error_logs", "timestamp", "1 day", "pk_error_logs"),
 ]
 
 
@@ -957,6 +958,7 @@ async def _add_retention_policies(
         ("geo_events", raw_retention_days),
         ("access_logs", raw_retention_days),
         ("access_log_debug", debug_retention_days),
+        ("error_logs", raw_retention_days),
         *((cagg, hourly_retention_days) for cagg in HOURLY_CAGGS),
     ]
 
@@ -1047,6 +1049,7 @@ async def _add_compression_policies(
         ("geo_events", "timestamp"),
         ("access_logs", "timestamp"),
         ("access_log_debug", "created_at"),
+        ("error_logs", "timestamp"),
     ]:
         try:
             async with conn.begin_nested():

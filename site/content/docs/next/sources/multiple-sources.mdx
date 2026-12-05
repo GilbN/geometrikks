@@ -17,7 +17,7 @@ Live traffic reaches the map whichever process ingested it. Every process publis
 
 An agent:
 
-- needs `LOGPARSER_ENABLED=true`, the default. An agent with `LOGPARSER_ENABLED=false` fails startup, because it would do nothing.
+- needs `LOGPARSER_ENABLED=true`, the default, or `LOGPARSER_ERROR_LOG_PATHS`. An agent with `LOGPARSER_ENABLED=false` and no error log paths fails startup because it would tail nothing. With error log paths set and `LOGPARSER_ENABLED=false`, it reads only those error logs and adds no map location for itself. See [nginx error logs](./error-logs.mdx).
 - skips session auth and the OpenAPI schema, so it needs no `APP_ADMIN_PASSWORD`. It serves only `/health` and `/health/ready`, with no UI, API or WebSocket feeds.
 - downloads and refreshes its own GeoLite2 databases, so it needs MaxMind credentials and a geoip volume of its own.
 - never migrates the database or creates TimescaleDB objects. At startup it waits up to 120 seconds for the head to bring the schema to the revision the agent was built against. See [Health during the schema wait](#health-during-the-schema-wait).

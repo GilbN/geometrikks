@@ -1,10 +1,24 @@
-"""Bucket rules for the access log timeline: which buckets a range gets, and the empty ones put back."""
+"""Bucket rules for the log timelines: which buckets a range gets, their counts, and the empty ones put back."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, time, timedelta
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
+
+from advanced_alchemy.filters import FilterTypes
+from sqlalchemy import (
+    BigInteger,
+    ColumnElement,
+    Date,
+    Select,
+    cast,
+    func,
+    literal_column,
+    select,
+)
+from sqlalchemy.ext.asyncio import AsyncSession, async_scoped_session
+from sqlalchemy.orm import QueryableAttribute
 
 from geometrikks.lib.time import ensure_utc
 
@@ -15,6 +29,19 @@ HOUR = timedelta(hours=1)
 HOURLY_UP_TO = timedelta(days=7) + HOUR
 # Past this many buckets the gaps stay out, like a grid of hours over years would.
 MAX_FILLED_BUCKETS = 5000
+# Postgres looks a zone name up in its abbreviation table first, so these four are fixed offsets
+# there, while tzdata links them to zones with summer time.
+_POSTGRES_ABBREVIATION_ZONES = {
+    "CET": "Europe/Brussels",
+    "MET": "Europe/Brussels",
+    "EET": "Europe/Athens",
+    "WET": "Europe/Lisbon",
+}
+
+
+def postgres_zone_name(tz: str) -> str:
+    """The zone name to send to Postgres so it keeps the offsets Python's ``ZoneInfo(tz)`` has."""
+    return _POSTGRES_ABBREVIATION_ZONES.get(tz, tz)
 
 
 def timeline_granularity(start: datetime, end: datetime) -> TimelineGranularity:
@@ -32,6 +59,105 @@ def _hour_starts(start: datetime, end: datetime) -> Iterator[datetime]:
 def local_day_start(at: datetime, zone: ZoneInfo) -> datetime:
     """The UTC start of the local day holding ``at``, the one rule for both the grid and the counts."""
     return datetime.combine(at.astimezone(zone).date(), time(), zone).astimezone(UTC)
+
+
+async def count_by_bucket(
+    session: AsyncSession | async_scoped_session[AsyncSession],
+    model: Any,
+    counts: Mapping[str, ColumnElement[int]],
+    filters: Sequence[FilterTypes],
+    *,
+    granularity: TimelineGranularity,
+    tz: str,
+) -> dict[datetime, dict[str, int]]:
+    """Each labelled count per bucket of ``model`` rows, under the same filters a list query takes.
+
+    Rows group into UTC quarter hours, and the quarters into UTC hours or
+    into local calendar dates in SQL, as every zone offset in use is a whole
+    number of quarter hours. Dates map to their starts here. Days are not
+    left to ``time_bucket`` with a timezone: it misplaces a repeated midnight
+    (timescale/timescaledb#10885), and the grid's own day rule keeps counts
+    and quiet days on the same starts.
+    """
+    zone = ZoneInfo(tz)
+    rows = await _bucket_rows(session, model, counts, filters, granularity=granularity, group_column=None, tz=tz)
+    sums_by_bucket: dict[datetime, dict[str, int]] = {}
+    for row in rows:
+        _add_bucket_row(sums_by_bucket, row, counts, granularity, zone)
+    return sums_by_bucket
+
+
+async def count_by_group_and_bucket(
+    session: AsyncSession | async_scoped_session[AsyncSession],
+    model: Any,
+    group_column: ColumnElement[Any] | QueryableAttribute[Any],
+    counts: Mapping[str, ColumnElement[int]],
+    filters: Sequence[FilterTypes],
+    *,
+    granularity: TimelineGranularity,
+    tz: str,
+) -> dict[Any, dict[datetime, dict[str, int]]]:
+    """``count_by_bucket`` split by ``group_column``, in one query, on the same buckets."""
+    zone = ZoneInfo(tz)
+    rows = await _bucket_rows(
+        session, model, counts, filters, granularity=granularity, group_column=group_column, tz=tz
+    )
+    sums_by_group: dict[Any, dict[datetime, dict[str, int]]] = {}
+    for row in rows:
+        _add_bucket_row(sums_by_group.setdefault(row.group_value, {}), row, counts, granularity, zone)
+    return sums_by_group
+
+
+async def _bucket_rows(
+    session: AsyncSession | async_scoped_session[AsyncSession],
+    model: Any,
+    counts: Mapping[str, ColumnElement[int]],
+    filters: Sequence[FilterTypes],
+    *,
+    granularity: TimelineGranularity,
+    group_column: ColumnElement[Any] | QueryableAttribute[Any] | None,
+    tz: str,
+) -> Any:
+    groups = [] if group_column is None else [group_column]
+    quarter = func.time_bucket(literal_column("INTERVAL '15 minutes'"), model.timestamp)
+    quarters: Select[Any] = select(
+        *(group.label("group_value") for group in groups),
+        quarter.label("quarter"),
+        *(count.label(key) for key, count in counts.items()),
+    ).group_by(*groups, quarter)
+    for statement_filter in filters:
+        quarters = statement_filter.append_to_statement(quarters, model)
+    rows = quarters.subquery("quarters")
+    outer_groups = [rows.c.group_value] if groups else []
+    # The local date is taken per quarter, not per row: timezone() on every raw row costs more
+    # than the grouping it replaces.
+    bucket = (
+        func.time_bucket(literal_column("INTERVAL '1 hour'"), rows.c.quarter)
+        if granularity == "hourly"
+        else cast(func.timezone(postgres_zone_name(tz), rows.c.quarter), Date)
+    )
+    statement = select(
+        *outer_groups,
+        bucket.label("bucket"),
+        *(cast(func.sum(rows.c[key]), BigInteger).label(key) for key in counts),
+    ).group_by(*(literal_column(str(position)) for position in range(1, len(outer_groups) + 2)))
+    return await session.execute(statement)
+
+
+def _add_bucket_row(
+    sums_by_bucket: dict[datetime, dict[str, int]],
+    row: Any,
+    counts: Mapping[str, ColumnElement[int]],
+    granularity: TimelineGranularity,
+    zone: ZoneInfo,
+) -> None:
+    if granularity == "hourly":
+        bucket = ensure_utc(row.bucket)
+    else:
+        bucket = datetime.combine(row.bucket, time(), zone).astimezone(UTC)
+    sums = sums_by_bucket.setdefault(bucket, dict.fromkeys(counts, 0))
+    for key in counts:
+        sums[key] += int(getattr(row, key))
 
 
 def _day_starts(start: datetime, end: datetime, zone: ZoneInfo) -> Iterator[datetime]:

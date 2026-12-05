@@ -26,6 +26,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { InstallNoticeMenuCard } from "@/components/install-notice"
 import { ReloadNoticeMenuCard } from "@/components/reload-notice"
 import { useServiceStatus } from "@/hooks/use-service-status"
+import { useErrorLogsStatus } from "@/hooks/use-error-logs-status"
 import { logOut } from "@/lib/log-out"
 import { openInstallSteps, takeStepsAfterMore } from "@/lib/install-notice"
 import { afterOverlayEntry, useOverlayEntry } from "@/lib/overlay-history"
@@ -38,6 +39,7 @@ import {
   useSecurityNavStatus,
   useUnseenRelease,
 } from "@/lib/queries"
+import { formatNavCount, navCountText, newProblemsCount } from "@/lib/sidebar-status"
 import { cn } from "@/lib/utils"
 import { containerRuntimeLabel, displayVersion, publicVersion } from "@/lib/version"
 
@@ -80,10 +82,12 @@ function StatusLink() {
 function Destinations({ compact }: { compact: boolean }) {
   const { status: securityStatus, isError } = useSecurityNavStatus()
   const changelogUnseen = useChangelogUnseen()
+  const errorLogs = useErrorLogsStatus()
 
-  return moreItems(slotFour(securityStatus, isError)).map((item) => {
+  return moreItems(slotFour(securityStatus, isError), errorLogs.visible).map((item) => {
     const Icon = item.icon
     const notice = item.id === "settings" && changelogUnseen
+    const newProblems = item.id === "error-logs" ? newProblemsCount(errorLogs.newCount) : undefined
     return (
       <Link
         key={item.id}
@@ -108,7 +112,16 @@ function Destinations({ compact }: { compact: boolean }) {
           {notice && (
             <small className="-mt-px block text-[11.5px] text-primary">New in the changelog</small>
           )}
+          {newProblems && <span className="sr-only">, {navCountText(newProblems)}</span>}
         </span>
+        {newProblems && (
+          <span
+            aria-hidden
+            className="rounded-full bg-red-500/15 px-[7px] text-[11px] leading-5 font-semibold text-red-700 dark:text-red-400"
+          >
+            {formatNavCount(newProblems.value)}
+          </span>
+        )}
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </Link>
     )

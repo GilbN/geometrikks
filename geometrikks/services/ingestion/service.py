@@ -138,7 +138,7 @@ class IngestionRepos:
         )
 
 
-def _stat_fingerprint(path: Path | str | None) -> tuple[int, int, int] | None:
+def stat_fingerprint(path: Path | str | None) -> tuple[int, int, int] | None:
     """(st_ino, st_mtime_ns, st_size) of path; None when absent or unreadable.
 
     The downloader replaces the mmdb atomically (tmp.replace), so a refreshed
@@ -166,6 +166,35 @@ def create_reader(path: Path|str, locales: list[str] | None = None) -> Reader|No
     except Exception:
         logger.exception("Failed to create GeoIP2 Reader for path: %s", path)
         return None
+
+
+# The names geoip2's Reader.city() and Reader.asn() look for in the database type.
+CITY_DATABASE_TYPE = "City"
+ASN_DATABASE_TYPE = "GeoLite2-ASN"
+
+
+def open_reader_of_type(
+    path: Path | str,
+    expected: str,
+    locales: list[str] | None = None,
+    *,
+    wrong_type_event: str,
+) -> Reader | None:
+    """Open a GeoIP2 database, or None when it does not open or holds another database type.
+
+    Any MaxMind database opens fine as a Reader, and only its lookups fail, so a
+    database whose type does not contain ``expected`` is closed and logged as
+    ``wrong_type_event``.
+    """
+    reader = create_reader(path, locales)
+    if reader is None:
+        return None
+    database_type = reader.metadata().database_type
+    if expected in database_type:
+        return reader
+    reader.close()
+    logger.warning(wrong_type_event, path=str(path), database_type=database_type, expected=expected)
+    return None
 
 class LogIngestionService:
     """Orchestrates log parsing and persistence.
@@ -570,11 +599,11 @@ class LogIngestionService:
         an external geoipupdate), and the recovery case where a reader failed
         to open but a usable file has since appeared.
         """
-        if _stat_fingerprint(self.geoip_path) != self._city_fingerprint:
+        if stat_fingerprint(self.geoip_path) != self._city_fingerprint:
             return True
         if self.asn_db_path is None:
             return False
-        return _stat_fingerprint(self.asn_db_path) != self._asn_fingerprint
+        return stat_fingerprint(self.asn_db_path) != self._asn_fingerprint
 
     def disable_reloads(self) -> None:
         """Called by lifecycle teardown before stop(): a mid-flight
@@ -620,9 +649,9 @@ class LogIngestionService:
                 )
         old = self._lookups
         self._lookups = GeoLookups.build(reader, asn_reader)
-        self._city_fingerprint = _stat_fingerprint(self.geoip_path)
+        self._city_fingerprint = stat_fingerprint(self.geoip_path)
         self._asn_fingerprint = (
-            _stat_fingerprint(self.asn_db_path) if asn_reader is not None else None
+            stat_fingerprint(self.asn_db_path) if asn_reader is not None else None
         )
         return old
 

@@ -105,12 +105,14 @@ import { timeRangeName, timeRangeSpan } from "@/lib/time-range-label"
 import { useTimeRange } from "@/lib/time-range-context"
 import { useTimeFormat } from "@/lib/table-view"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
+import { useErrorLogsStatus } from "@/hooks/use-error-logs-status"
 import { cn } from "@/lib/utils"
 
 const GO_TO: Record<NavId, ShortcutId> = {
   overview: "go-overview",
   map: "go-map",
   "access-logs": "go-access-logs",
+  "error-logs": "go-error-logs",
   "geo-logs": "go-geo-logs",
   "debug-logs": "go-debug-logs",
   analytics: "go-analytics",
@@ -124,7 +126,7 @@ const PAGE_ORDER: ShortcutId[] = SHORTCUTS.filter((shortcut) => shortcut.group =
 )
 
 /** The pages a phone reaches through More, which the sheet lists before anything is typed. */
-const PHONE_PAGE_ORDER: NavId[] = ["geo-logs", "analytics", "debug-logs", "settings"]
+const PHONE_PAGE_ORDER: NavId[] = ["error-logs", "geo-logs", "analytics", "debug-logs", "settings"]
 
 const KEY = "h-6 min-w-6 rounded-md border border-border bg-transparent px-1.5 text-xs"
 
@@ -217,6 +219,7 @@ export function CommandPalette() {
   const { range, customRange, lastRefresh } = useTimeRange()
   const [timeFormat] = useTimeFormat()
   const { status: security, isError: securityError } = useSecurityNavStatus()
+  const errorLogs = useErrorLogsStatus()
   const routeHeader = useRouteHeader()
   const phone = usePhoneLayout()
   const installNotice = useInstallNotice()
@@ -276,12 +279,16 @@ export function CommandPalette() {
   })
 
   const pages = [...NAV_ITEMS, SETTINGS_ITEM]
-    .filter((item) => !item.requiresSecurityFeature || security?.enabled === true)
+    .filter(
+      (item) =>
+        (!item.requiresSecurityFeature || security?.enabled === true) &&
+        (!item.requiresErrorLogs || errorLogs.visible),
+    )
     .sort((a, b) => PAGE_ORDER.indexOf(GO_TO[a.id]) - PAGE_ORDER.indexOf(GO_TO[b.id]))
   // The tab bar already holds the other pages. A search still finds them.
   const shownPages =
     phone && search === ""
-      ? moreItems(slotFour(security, securityError)).sort(
+      ? moreItems(slotFour(security, securityError), errorLogs.visible).sort(
           (a, b) => PHONE_PAGE_ORDER.indexOf(a.id) - PHONE_PAGE_ORDER.indexOf(b.id),
         )
       : pages

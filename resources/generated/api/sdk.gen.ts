@@ -45,6 +45,9 @@ import type {
   ApiV1AccessLogsListAccessLogsData,
   ApiV1AccessLogsListAccessLogsErrors,
   ApiV1AccessLogsListAccessLogsResponses,
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchData,
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchErrors,
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses,
   ApiV1AccessLogsLogIdGetAccessLogData,
   ApiV1AccessLogsLogIdGetAccessLogErrors,
   ApiV1AccessLogsLogIdGetAccessLogResponses,
@@ -159,6 +162,26 @@ import type {
   ApiV1CrowdsecUnbanUnbanResponses,
   ApiV1DropListsGetDropListsData,
   ApiV1DropListsGetDropListsResponses,
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsData,
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsErrors,
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses,
+  ApiV1ErrorLogsListErrorLogsData,
+  ApiV1ErrorLogsListErrorLogsErrors,
+  ApiV1ErrorLogsListErrorLogsResponses,
+  ApiV1ErrorLogsLogIdGetErrorLogData,
+  ApiV1ErrorLogsLogIdGetErrorLogErrors,
+  ApiV1ErrorLogsLogIdGetErrorLogResponses,
+  ApiV1ErrorLogsProblemsKeyGetProblemData,
+  ApiV1ErrorLogsProblemsKeyGetProblemErrors,
+  ApiV1ErrorLogsProblemsKeyGetProblemResponses,
+  ApiV1ErrorLogsProblemsListProblemsData,
+  ApiV1ErrorLogsProblemsListProblemsErrors,
+  ApiV1ErrorLogsProblemsListProblemsResponses,
+  ApiV1ErrorLogsStatusGetErrorLogStatusData,
+  ApiV1ErrorLogsStatusGetErrorLogStatusResponses,
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineData,
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors,
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses,
   ApiV1GeoEventsFacetsGetGeoLogFacetsData,
   ApiV1GeoEventsFacetsGetGeoLogFacetsResponses,
   ApiV1GeoEventsListGeoEventsData,
@@ -771,6 +794,40 @@ export const apiV1AccessLogsLogIdGetAccessLog = <
   });
 
 /**
+ * Get the error line behind an access log line
+ *
+ * Returns the proxy error line that the access log line with this `id` and `timestamp` probably wrote, or null. A line matches when it has the same server, client address, method and URL, and the same host when both have one. Its time falls between 1 second before the request started and 1 second after the access time, where the request started its request time before the access time, counting at most 300 seconds; a missing or negative request time counts as 0. An IPv4 client also matches its IPv4-mapped IPv6 form, and hosts compare without ASCII case, port or trailing dot. The closest line wins, then the most severe, then the earliest, then the lowest `id`. Muted IPs are not hidden from the match. `problemLines` counts the problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line without them, and `excludeMutedIps` leaves the muted clients' lines out of it.
+ */
+export const apiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<
+    ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses,
+  ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses,
+    ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/access-logs/{log_id}/error-match",
+    ...options,
+  });
+
+/**
  * Get geo event counts per hour or day
  *
  * Returns geo events and unique IPs, countries and cities for each bucket that has events, oldest first. It reads the hourly or daily aggregates at any range length, so the unique counts are estimates, and those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. With `granularity=daily` and a `tz` other than UTC on a range of 30 days or less, those reads count local days instead. They start at the local midnight of the day holding `startDate` and run through the last hour that starts before `endDate`.
@@ -805,9 +862,9 @@ export const apiV1AnalyticsGeoTimeSeriesGetGeoTimeSeries = <
   });
 
 /**
- * Get the access log profile of one IP
+ * Get the access and error log profile of one IP
  *
- * Returns totals, status classes, latency, first and last seen, the top 5 hosts and paths, the top 3 user agents and a hit series for one client IP. The series has hourly buckets for ranges up to 7 days and daily buckets above, and `tz` sets local days at any range length. It reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. An IP without requests in the range gets zero request counts and empty lists, not a 404.
+ * Returns totals, status classes, latency, first and last seen, the top 5 hosts and paths, the top 3 user agents and a hit series for one client IP, plus its top 5 proxy error problems and its error line total. The series has hourly buckets for ranges up to 7 days and daily buckets above, and `tz` sets local days at any range length. It reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. An IP without requests in the range gets zero request counts and empty request lists, not a 404; its proxy errors are still filled.
  */
 export const apiV1AnalyticsIpProfileGetIpProfile = <
   ThrowOnError extends boolean = false,
@@ -1949,6 +2006,226 @@ export const apiV1DropListsGetDropLists = <
   });
 
 /**
+ * List error log lines
+ *
+ * Returns parsed proxy error log lines, newest first, paged with `currentPage` and `pageSize` and sorted with `orderBy` and `sortOrder`. Every filter is optional. Lines go back ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.
+ */
+export const apiV1ErrorLogsListErrorLogs = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<ApiV1ErrorLogsListErrorLogsData, ThrowOnError>,
+): RequestResult<
+  ApiV1ErrorLogsListErrorLogsResponses,
+  ApiV1ErrorLogsListErrorLogsErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1ErrorLogsListErrorLogsResponses,
+    ApiV1ErrorLogsListErrorLogsErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs",
+    ...options,
+  });
+
+/**
+ * List the filter values in the error logs
+ *
+ * Returns the levels, hosts, server names and upstreams that have error lines in the range, to fill the filter bar. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count.
+ */
+export const apiV1ErrorLogsFacetsGetErrorLogFacets = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<ApiV1ErrorLogsFacetsGetErrorLogFacetsData, ThrowOnError>,
+): RequestResult<
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses,
+  ApiV1ErrorLogsFacetsGetErrorLogFacetsErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses,
+    ApiV1ErrorLogsFacetsGetErrorLogFacetsErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/facets",
+    ...options,
+  });
+
+/**
+ * List error log problems
+ *
+ * Returns the problems that have lines in scope, one page, with their line and client counts, top hosts and upstreams, and lines per hour or day for a sparkline. Takes the same filters as the list. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. `orderBy=lastSeen` puts problems first seen in the last 24 hours first, then the latest line. `orderBy=lines` puts the most lines first. Ties go by key.
+ */
+export const apiV1ErrorLogsProblemsListProblems = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<ApiV1ErrorLogsProblemsListProblemsData, ThrowOnError>,
+): RequestResult<
+  ApiV1ErrorLogsProblemsListProblemsResponses,
+  ApiV1ErrorLogsProblemsListProblemsErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1ErrorLogsProblemsListProblemsResponses,
+    ApiV1ErrorLogsProblemsListProblemsErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/problems",
+    ...options,
+  });
+
+/**
+ * Get one error log problem
+ *
+ * Returns one problem under the same scope as the problem list: its counts, lines per hour or day, top paths, clients, hosts, upstreams and servers (10 each), its latest line in scope, and the probable access log requests behind up to 50 of its latest lines, counting only requests in the range. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. A problem with no lines in scope still answers, with zero counts and empty lists.
+ */
+export const apiV1ErrorLogsProblemsKeyGetProblem = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<ApiV1ErrorLogsProblemsKeyGetProblemData, ThrowOnError>,
+): RequestResult<
+  ApiV1ErrorLogsProblemsKeyGetProblemResponses,
+  ApiV1ErrorLogsProblemsKeyGetProblemErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1ErrorLogsProblemsKeyGetProblemResponses,
+    ApiV1ErrorLogsProblemsKeyGetProblemErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/problems/{key}",
+    ...options,
+  });
+
+/**
+ * Get the error logs status
+ *
+ * Returns whether this instance reads error logs, whether any error line is stored, and how many problems are new: first seen in the last 24 hours, with a line in the last 24 hours that muted IPs do not hide.
+ */
+export const apiV1ErrorLogsStatusGetErrorLogStatus = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<ApiV1ErrorLogsStatusGetErrorLogStatusData, ThrowOnError>,
+): RequestResult<
+  ApiV1ErrorLogsStatusGetErrorLogStatusResponses,
+  unknown,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1ErrorLogsStatusGetErrorLogStatusResponses,
+    unknown,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/status",
+    ...options,
+  });
+
+/**
+ * Count error log lines per hour or day
+ *
+ * Returns how many lines each hour or day of the range holds, split by nginx level, under the same filters as the list, so the buckets add up to its total. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. Ranges up to 7 days and 1 hour get hours, longer ones get days that start at midnight in `tz`. `markers` lists the problems first seen inside the range that have lines in scope, the 20 with the most lines.
+ */
+export const apiV1ErrorLogsTimelineGetErrorLogTimeline = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<
+    ApiV1ErrorLogsTimelineGetErrorLogTimelineData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses,
+  ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses,
+    ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/timeline",
+    ...options,
+  });
+
+/**
+ * Get one error log line
+ *
+ * Returns one error line by its `id` and its `timestamp`, as the list returns them, with its problem and the access log request that probably wrote it. The line shows even when its client is muted. The problem's line count under a range and filters comes from `GET /api/v1/error-logs/problems/{key}`.
+ */
+export const apiV1ErrorLogsLogIdGetErrorLog = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<ApiV1ErrorLogsLogIdGetErrorLogData, ThrowOnError>,
+): RequestResult<
+  ApiV1ErrorLogsLogIdGetErrorLogResponses,
+  ApiV1ErrorLogsLogIdGetErrorLogErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1ErrorLogsLogIdGetErrorLogResponses,
+    ApiV1ErrorLogsLogIdGetErrorLogErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/{log_id}",
+    ...options,
+  });
+
+/**
  * List geo events
  *
  * Returns one event per logged request whose client IP has a GeoIP location, newest first, with the location embedded. Page with `currentPage` and `pageSize`, and sort with `orderBy` and `sortOrder`. `fromTimestamp` and `toTimestamp` are optional here, and both ends of the range are inclusive.
@@ -2846,7 +3123,7 @@ export const apiV1SettingsReadSettings = <ThrowOnError extends boolean = false>(
 /**
  * Get the log ingestion counters
  *
- * Returns the line and record counters of this process, and the state of each Loki query in LOKI_QUERIES. The counters start at zero when the process starts. Without an ingestion service, as with LOGPARSER_ENABLED=false, every counter is 0, `isRunning` is false and `lokiSources` is empty.
+ * Returns the line and record counters of this process, and the state of each Loki query in LOKI_QUERIES. The counters start at zero when the process starts. Without an ingestion service, as with LOGPARSER_ENABLED=false, every counter is 0, `isRunning` is false and `lokiSources` is empty. `errorSources` lists each path in LOGPARSER_ERROR_LOG_PATHS whether or not access ingestion runs, and is empty when none are set.
  */
 export const apiV1StatsStats = <ThrowOnError extends boolean = false>(
   options?: Options<ApiV1StatsStatsData, ThrowOnError>,
@@ -2992,7 +3269,7 @@ export const apiV1SystemClientIpGetClientIp = <
 /**
  * Get the database size, retention and table stats
  *
- * Returns the database size, the PostgreSQL and TimescaleDB versions, the retention days, and row and size estimates for the geo_events, access_logs and access_log_debug tables. With the database unreachable it still answers 200, with `reachable` false and the stats null or empty.
+ * Returns the database size, the PostgreSQL and TimescaleDB versions, the retention days, and row and size estimates for the geo_events, access_logs, access_log_debug and error_logs tables. With the database unreachable it still answers 200, with `reachable` false and the stats null or empty.
  */
 export const apiV1SystemDatabaseGetDatabaseInfo = <
   ThrowOnError extends boolean = false,

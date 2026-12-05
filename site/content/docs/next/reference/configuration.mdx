@@ -59,6 +59,10 @@ Most installs set these. The compose file sets `DB_HOST` for you.
 | `LOGPARSER_SERVER_NAME` | *(the machine's hostname)* | Name recorded on every request this server ingests. It is a name you choose for this server, not your nginx `server_name`. Env accepts one value for every tailed file, or a JSON list matching LOGPARSER_LOG_PATHS by position. Default: this machine's hostname. Formerly `LOGPARSER_HOST_NAME`, which still works until 1.0. |
 | `LOGPARSER_STORE_DEBUG_LINES` | `false` | Store all raw log lines in AccessLogDebug table. When False, only malformed requests are stored. |
 | `LOGPARSER_IGNORE_IPS` | *(empty)* | IPs/CIDRs the parser drops entirely (no geo event, access log, or debug row). Use for your own traffic hitting the reverse proxy. Env accepts one value, comma-separated values, or a JSON list. Empty (default): nothing is ignored. |
+| `LOGPARSER_ERROR_LOG_PATHS` | *(empty)* | Error log files to tail. Env accepts a single path or a JSON list of paths. Empty (default), or a blank string, turns error logs off on this instance. |
+| `LOGPARSER_ERROR_LOG_FORMATS` | `nginx` | Format per error log path. Env accepts one value for every path, or a JSON list matching LOGPARSER_ERROR_LOG_PATHS by position. Only `nginx` in this version. |
+| `LOGPARSER_ERROR_LOG_TIMEZONES` | `TZ`, else UTC | IANA time zone per error log path, for timestamps written in local time with no offset. Env accepts one value for every path, or a JSON list matching LOGPARSER_ERROR_LOG_PATHS by position. Default: the zone named by the `TZ` environment variable when it is a valid IANA name (a leading `:` is dropped), else UTC. |
+| `LOGPARSER_ERROR_LOG_SERVER_NAMES` | first server name | Server name recorded per error log path. Env accepts one value for every path, or a JSON list matching LOGPARSER_ERROR_LOG_PATHS by position. Default: the first LOGPARSER_SERVER_NAME. |
 
 ### GeoIP
 
@@ -185,7 +189,7 @@ them stops startup with an error that names the missing ones. Startup also fails
 
 | Variable | Default | Description |
 |---|---|---|
-| `ANALYTICS_RAW_RETENTION_DAYS` | `180` | Days to keep raw geo_events and access_logs data. At least 4: the daily aggregates refresh their last 3 days from raw rows, and a shorter retention makes each refresh erase those buckets. Startup refuses lower values. |
+| `ANALYTICS_RAW_RETENTION_DAYS` | `180` | Days to keep raw geo_events, access_logs and error_logs data. At least 4: the daily aggregates refresh their last 3 days from raw rows, and a shorter retention makes each refresh erase those buckets. Startup refuses lower values. |
 | `ANALYTICS_DEBUG_RETENTION_DAYS` | `30` | Days to keep access_log_debug data |
 | `ANALYTICS_HOURLY_RETENTION_DAYS` | `60` | Days to keep hourly continuous aggregate data |
 

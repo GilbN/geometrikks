@@ -1,4 +1,5 @@
 import type { SidebarIngestionVariant } from "@/components/settings/status-logic"
+import { formatNumber } from "@/lib/format-number"
 
 type InstanceRateInput = {
   checkingIn: boolean
@@ -26,6 +27,22 @@ export function formatRequestRate(perMinute: number): string {
 
 export function formatNavCount(count: number): string {
   return compact.format(count)
+}
+
+export interface NavCount {
+  value: number
+  label: string
+}
+
+/** The badge count is compact; this is the full number for screen readers
+ *  and the tooltip. */
+export function navCountText(count: NavCount): string {
+  return `${formatNumber(count.value)} ${count.label}`
+}
+
+export function newProblemsCount(newCount: number | null): NavCount | undefined {
+  if (newCount === null || newCount <= 0) return undefined
+  return { value: newCount, label: newCount === 1 ? "new problem" : "new problems" }
 }
 
 export function ingestionInFooter(variant: SidebarIngestionVariant): boolean {
