@@ -75,20 +75,23 @@ function BarList({
   return (
     <section className="space-y-1.5">
       <h3 className={SECTION_TITLE}>{title}</h3>
-      <ul className="space-y-1">
+      <ul className="flex flex-col gap-[9px]">
         {rows.map((row) => (
-          <li
-            key={row.key}
-            className="relative flex items-center gap-3 overflow-hidden rounded-md px-2 py-1 font-mono text-xs"
-          >
+          <li key={row.key} className="min-w-0 py-0.5 text-[13px]">
+            <span className="flex min-w-0 items-baseline gap-1.5">
+              <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-[12.5px]">
+                {row.label}
+              </span>
+              <span className="shrink-0 font-semibold tabular-nums">{formatNumber(row.lines)}</span>
+            </span>
             <span
               aria-hidden="true"
-              className="absolute inset-y-0 left-0 rounded-md bg-primary/20"
-              style={{ width: `${(row.lines / max) * 100}%` }}
-            />
-            <span className="relative flex min-w-0 flex-1 items-center gap-1.5">{row.label}</span>
-            <span className="relative shrink-0 tabular-nums text-muted-foreground">
-              {formatNumber(row.lines)}
+              className="mt-1 block h-1 rounded-full bg-[color-mix(in_oklab,var(--muted-foreground)_14%,transparent)]"
+            >
+              <span
+                className="block h-full min-w-1 rounded-full bg-primary"
+                style={{ width: `${(row.lines / max) * 100}%` }}
+              />
             </span>
           </li>
         ))}
