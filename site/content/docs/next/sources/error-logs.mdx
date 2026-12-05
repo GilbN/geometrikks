@@ -16,7 +16,7 @@ Stored error lines age out after `ANALYTICS_RAW_RETENTION_DAYS`, 180 days by def
 
 ### Crafted requests can name another client
 
-nginx writes the request text, such as the URL and the Referer, into the same unescaped line as its own fields, such as `client:`. A crafted URL or Referer can make an error line show another client IP. That changes only which client Error Logs shows for the line and whether `LOGPARSER_IGNORE_IPS` drops it. Access Logs, bans and block lists never read the client IP of an error line.
+nginx writes the request text, such as the URL and the Referer, into the same unescaped line as its own fields, such as `client:`. A crafted URL or Referer can make an error line show another client IP. That changes which client Error Logs shows for the line and whether `LOGPARSER_IGNORE_IPS` drops it. The **Probable proxy error** card in Access Logs and the **Proxy errors** section of the IP inspector match on that address, so a crafted line can show up there for the wrong client. The client addresses stored for Access Logs come from the access log, never from the error log, and bans and block lists never read the client IP of an error line.
 
 ## The nginx `error_log` directive and levels
 
