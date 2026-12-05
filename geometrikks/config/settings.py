@@ -775,6 +775,12 @@ class LogParserSettings(LegacyEnvNamesSettings):
             tz_warning = None
         return default_zone, tz_warning
 
+    def error_log_timezone_unset(self) -> bool:
+        """Whether some error log path falls back to UTC only because ``TZ`` is unset."""
+        tz_env = os.environ.get("TZ")
+        tz_missing = tz_env is None or not tz_env.strip()
+        return tz_missing and bool(self.error_log_paths) and not self.error_log_timezones
+
     def resolved_error_log_timezones(self) -> list[str]:
         """Return one IANA zone per error log path, defaulting to ``TZ``, else UTC."""
         default_zone, _ = self.error_log_timezone_default()

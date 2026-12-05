@@ -724,6 +724,14 @@ async def start_error_ingestion(app: Litestar) -> None:
     _default_zone, tz_warning = settings.logparser.error_log_timezone_default()
     if tz_warning is not None:
         logger.warning("error_log_timezone_env_invalid", detail=tz_warning)
+    elif settings.logparser.error_log_timezone_unset():
+        logger.warning(
+            "error_log_timezone_unset",
+            detail=(
+                "TZ is not set, so GeoMetrikks reads error log times as UTC. Set TZ to the "
+                "proxy's time zone, or set LOGPARSER_ERROR_LOG_TIMEZONES."
+            ),
+        )
 
     service = ErrorLogIngestionService(
         inputs,

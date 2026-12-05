@@ -107,6 +107,44 @@ async def test_invalid_tz_env_warns(monkeypatch):
     assert started["sources"] == [{"source": "/logs/error.log", "zone": "UTC"}]
 
 
+async def test_unset_tz_env_warns_that_error_logs_read_as_utc(monkeypatch):
+    from geometrikks.server import lifecycle as lc
+
+    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    _patch_startup_collaborators(monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True))
+    _patch_error_service(monkeypatch, lc)
+
+    app = SimpleNamespace(state=SimpleNamespace())
+    with capture_logs() as logs:
+        async with enter_lifespan(app):
+            pass
+
+    [warning] = [log for log in logs if log["event"] == "error_log_timezone_unset"]
+    assert warning["log_level"] == "warning"
+    assert "LOGPARSER_ERROR_LOG_TIMEZONES" in warning["detail"]
+    assert "error_log_timezone_env_invalid" not in [log["event"] for log in logs]
+    [started] = [log for log in logs if log["event"] == "error_ingestion_started"]
+    assert started["sources"] == [{"source": "/logs/error.log", "zone": "UTC"}]
+
+
+async def test_unset_tz_env_does_not_warn_when_every_source_has_a_zone(monkeypatch):
+    from geometrikks.server import lifecycle as lc
+
+    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_TIMEZONES", "Europe/Oslo")
+    _patch_startup_collaborators(monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True))
+    _patch_error_service(monkeypatch, lc)
+
+    app = SimpleNamespace(state=SimpleNamespace())
+    with capture_logs() as logs:
+        async with enter_lifespan(app):
+            pass
+
+    assert "error_log_timezone_unset" not in [log["event"] for log in logs]
+
+
 async def test_invalid_tz_env_does_not_warn_when_every_source_has_a_zone(monkeypatch):
     from geometrikks.server import lifecycle as lc
 
@@ -140,6 +178,7 @@ async def test_valid_tz_env_does_not_warn(monkeypatch):
             pass
 
     assert "error_log_timezone_env_invalid" not in [log["event"] for log in logs]
+    assert "error_log_timezone_unset" not in [log["event"] for log in logs]
     [started] = [log for log in logs if log["event"] == "error_ingestion_started"]
     assert started["sources"] == [{"source": "/logs/error.log", "zone": "Europe/Oslo"}]
 

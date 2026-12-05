@@ -262,3 +262,27 @@ def test_error_log_timezone_default_returns_the_tz_warning(
     assert (zone, warning is not None) == expected
     if warning is not None:
         assert "CET-1CEST" in warning
+
+
+@pytest.mark.parametrize(
+    ("tz_env", "paths", "zones", "expected"),
+    [
+        (None, "/logs/error.log", None, True),
+        ("  ", "/logs/error.log", None, True),
+        ("Europe/Oslo", "/logs/error.log", None, False),
+        ("CET-1CEST", "/logs/error.log", None, False),
+        (None, "/logs/error.log", "Europe/Oslo", False),
+        (None, None, None, False),
+    ],
+)
+def test_error_log_timezone_unset_only_when_error_logs_fall_back_to_utc_without_tz(
+    monkeypatch: pytest.MonkeyPatch, tz_env: str | None, paths: str | None, zones: str | None, expected: bool
+) -> None:
+    monkeypatch.delenv("TZ", raising=False)
+    if tz_env is not None:
+        monkeypatch.setenv("TZ", tz_env)
+    if paths is not None:
+        monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", paths)
+    if zones is not None:
+        monkeypatch.setenv("LOGPARSER_ERROR_LOG_TIMEZONES", zones)
+    assert LogParserSettings().error_log_timezone_unset() is expected
