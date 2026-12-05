@@ -1,4 +1,9 @@
 """Log ingestion service - handles persistence via repositories."""
-from .service import LogIngestionService, LogInput, UnavailableSource
+from .service import (
+    FormatRejectedSource,
+    LogIngestionService,
+    LogInput,
+    UnavailableSource,
+)
 
-__all__ = ["LogIngestionService", "LogInput", "UnavailableSource"]
+__all__ = ["FormatRejectedSource", "LogIngestionService", "LogInput", "UnavailableSource"]
