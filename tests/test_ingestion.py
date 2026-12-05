@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Self, cast
 
@@ -14,6 +14,7 @@ from geoip2.database import Reader
 from geometrikks.domain.geo.models import GeoEvent, GeoLocation
 from geometrikks.domain.logs.models import AccessLog, AccessLogDebug
 from geometrikks.services.ingestion.lookups import GeoLookups
+from geometrikks.services.ingestion.minute_counter import MinuteCounter
 from geometrikks.services.ingestion.service import (
     ASN_DATABASE_TYPE,
     CITY_DATABASE_TYPE,
@@ -1748,6 +1749,54 @@ async def test_successful_commit_counts_written_records() -> None:
     assert service.written_records == 2
     assert service.last_written_at is not None
     assert before <= service.last_written_at <= datetime.now(UTC)
+
+
+def _fixed_minute_counter(service: LogIngestionService, now: datetime) -> MinuteCounter:
+    counter = MinuteCounter(clock=lambda: now)
+    counter.start()
+    service.minute_counter = counter
+    return counter
+
+
+async def test_committed_batch_adds_to_the_minute_counter() -> None:
+    service, _repos, _sessions = make_service([])
+    minute = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+    counter = _fixed_minute_counter(service, minute)
+
+    await service.flush_records([
+        _geo_record(TEST_DB_IPS[0], -0.09),
+        _geo_record(TEST_DB_IPS[1], -0.19),
+    ])
+
+    assert counter.series(minute + timedelta(minutes=1)) == ([2], minute + timedelta(minutes=1))
+
+
+async def test_failed_commit_adds_nothing_to_the_minute_counter() -> None:
+    service, repos, _sessions = make_service([])
+    repos.fail_next_commits = 1
+    minute = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+    counter = _fixed_minute_counter(service, minute)
+
+    await service.flush_records([_geo_record(TEST_DB_IPS[0], -0.09)])
+
+    assert counter.series(minute + timedelta(minutes=1)) == ([0], minute + timedelta(minutes=1))
+
+
+async def test_minute_counter_waits_for_a_start_that_opens_geoip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import geometrikks.services.ingestion.service as service_module
+
+    monkeypatch.setattr(service_module, "create_reader", lambda *_args, **_kwargs: None)
+    service, _repos, _sessions = make_service([])
+    later = datetime.now(UTC) + timedelta(minutes=5)
+
+    await service.start(skip_validation=True)
+    assert service.minute_counter.series(later) == ([], None)
+
+    await service._restart_for_reload()
+    assert service.is_running is False
+    assert service.minute_counter.series(later) == ([], None)
 
 
 async def test_failed_commit_writes_nothing() -> None:

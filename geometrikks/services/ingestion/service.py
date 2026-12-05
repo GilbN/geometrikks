@@ -48,6 +48,7 @@ from geometrikks.lib.advisories import ONGOING_FAILED_BATCHES
 from geometrikks.lib.geoip import ALLOWED_GEOIP_LOCALES, GEOIP_LOCALES_DEFAULT
 from geometrikks.lib.utils import retries_disabled, sleep_unless_stopped
 from geometrikks.server.logging import get_logger
+from geometrikks.services.ingestion.minute_counter import MinuteCounter
 from geometrikks.services.logparser.logparser import LogParser
 from geometrikks.services.logparser.rejection import FormatRejection
 from geometrikks.services.logparser.schemas import (
@@ -268,6 +269,7 @@ class LogIngestionService:
         self.last_batch_error: BatchError | None = None
         self.written_records: int = 0
         self.last_written_at: datetime | None = None
+        self.minute_counter = MinuteCounter()
         self.last_failed_batch_times: deque[datetime] = deque(maxlen=ONGOING_FAILED_BATCHES)
 
         # In-memory cache: geohash -> committed (or pending-commit) GeoLocation id.
@@ -343,6 +345,7 @@ class LogIngestionService:
             return
 
         self._install_lookups(reader)
+        self.minute_counter.start()
 
         # Set synchronously (before any `await`/task scheduling) so a second
         # start() called back-to-back sees is_running=True immediately; it
@@ -985,6 +988,7 @@ class LogIngestionService:
                     self._uncommitted_geohashes.clear()
                     if candidates_with_rows:
                         self.written_records += candidates_with_rows
+                        self.minute_counter.add(candidates_with_rows)
                         self.last_written_at = datetime.now(UTC)
                     self._publish(committed_candidates)
         finally:
