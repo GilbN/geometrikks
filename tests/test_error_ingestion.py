@@ -919,3 +919,59 @@ async def test_asn_fields_filled_from_the_asn_database(tmp_path: Path) -> None:
     [record] = all_lines(flushed)
     assert record.autonomous_system_number == 1221
     assert record.autonomous_system_organization == "Telstra Pty Ltd"
+
+
+async def test_failed_asn_replacement_keeps_the_working_readers(tmp_path: Path, monkeypatch) -> None:
+    from geometrikks.services.ingestion import error_service
+
+    path = tmp_path / "error.log"
+    path.touch()
+    asn_path = tmp_path / "GeoLite2-ASN.mmdb"
+    shutil.copy(ASN_DB, asn_path)
+    error_input = file_input(path)
+    service, flushed = make_service(
+        [error_input], geoip_path=CITY_DB, asn_db_path=asn_path, batch_size=10_000, commit_interval=3600
+    )
+    await service.start()
+    old_lookups = service._lookups
+    assert old_lookups is not None and old_lookups.asn_reader is not None
+    asn_fingerprint = service._asn_fingerprint
+
+    stat = asn_path.stat()
+    os.utime(asn_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+    real_create_reader = error_service.create_reader
+
+    def broken_asn(path: Path | str, locales: list[str] | None = None) -> Any:
+        return None if Path(path) == asn_path else real_create_reader(path, locales)
+
+    monkeypatch.setattr(error_service, "create_reader", broken_asn)
+    with capture_logs() as logs:
+        await service.reload_readers()
+
+    assert service.reload_failed
+    assert service.readers_stale()
+    assert service._lookups is old_lookups
+    assert service._asn_fingerprint == asn_fingerprint
+    assert any(log["event"] == "error_log_geoip_reload_failed" for log in logs)
+    write_lines(path, head_line(client="1.128.0.0"))
+    await wait_until(lambda: error_input.lines_read == 1)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.autonomous_system_number == 1221
+
+
+async def test_reload_without_an_asn_file_succeeds(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    path.touch()
+    service, _flushed = make_service(
+        [file_input(path)], geoip_path=CITY_DB, asn_db_path=tmp_path / "missing-asn.mmdb"
+    )
+    await service.start()
+    assert service._lookups is not None and service._lookups.asn_reader is None
+
+    await service.reload_readers()
+
+    assert not service.reload_failed
+    assert service._lookups is not None and service._lookups.asn_reader is None
+    await service.stop(timeout=5.0)

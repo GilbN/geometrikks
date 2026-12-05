@@ -521,6 +521,11 @@ class ErrorLogIngestionService:
             # Not logged here: the refresh job logs the exception it catches.
             self.reload_failed = True
             raise
+        if self._asn_replacement_failed(lookups):
+            _close_lookups(lookups)
+            self.reload_failed = True
+            logger.error("error_log_geoip_reload_failed", path=str(self.asn_db_path))
+            return
         # No await between the swap and the close: the seal step is synchronous,
         # so no lookup can be running on the old readers here.
         old = self._install_lookups(lookups)
@@ -528,6 +533,14 @@ class ErrorLogIngestionService:
             _close_lookups(old)
         self.reload_failed = False
         logger.info("error_log_geoip_readers_reloaded", path=str(self.geoip_path))
+
+    def _asn_replacement_failed(self, lookups: GeoLookups) -> bool:
+        """True when an ASN reader is active and the ASN file on disk did not open."""
+        if lookups.asn_reader is not None or self.asn_db_path is None:
+            return False
+        if self._lookups is None or self._lookups.asn_reader is None:
+            return False
+        return stat_fingerprint(self.asn_db_path) is not None
 
     def source_stats(self) -> list[ErrorSourceStats]:
         """Availability and lines read for each source, in input order.
