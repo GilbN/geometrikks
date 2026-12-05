@@ -70,7 +70,7 @@ function useProblemOptions(enabled: boolean) {
       isError,
       isStale,
       isFetching,
-      retry: () => void refetch(),
+      retry: () => void refetch({ cancelRefetch: false }),
     }
   }, [data, isError, isFetching, isPaused, isStale, errorUpdatedAt, refetch])
 }
@@ -144,7 +144,7 @@ export function ErrorLogsFilterBar({
       isStale: facetsQuery.isStale,
       isFetching: facetsQuery.isFetching,
     }
-    if (refetchOptionsOnOpen(facetsOpen)) void facetsQuery.refetch()
+    if (refetchOptionsOnOpen(facetsOpen)) void facetsQuery.refetch({ cancelRefetch: false })
   }
   const loadProblems = () => {
     setProblemsWanted(true)
@@ -167,7 +167,7 @@ export function ErrorLogsFilterBar({
       isError: facetsQuery.isError,
       isFetching: facetsQuery.isFetching,
     }
-    if (retryFailedOptions(facetsFailed)) void facetsQuery.refetch()
+    if (retryFailedOptions(facetsFailed)) void facetsQuery.refetch({ cancelRefetch: false })
   }
   const retryProblems = () => {
     const problemsFailed = {

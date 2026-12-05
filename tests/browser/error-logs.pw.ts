@@ -748,9 +748,18 @@ test.describe("on a phone", () => {
       await expect(level.getByRole("option", { name: "error" })).toHaveCount(1)
 
       failing.on = false
-      await level.focus()
+      await expect(level).not.toBeFocused()
+      // A tap fires pointerdown and then focus, and both ask for a retry. Paused
+      // timers hold back React Query's batched update, as a busy phone does, so the
+      // focus still sees no fetch running.
+      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100))
+      await level.tap()
+      await page.clock.resume()
 
       await expect.poll(facetsRequests).toBe(4)
+      await page.waitForTimeout(300)
+      expect(facetsRequests()).toBe(4)
+      await expect(level.getByRole("option", { name: "error" })).toHaveCount(1)
     })
   })
 
