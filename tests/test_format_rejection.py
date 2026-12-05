@@ -52,6 +52,14 @@ def test_relaxed_match_records_geo_only() -> None:
     assert rejection.detected is None
 
 
+def test_relaxed_match_past_the_detection_cap_is_geo_only() -> None:
+    parser = LogParser("f.log", send_logs=True, log_format="traefik-json")
+
+    parser.reject_format(["not a log line"] * REJECTION_SAMPLE_LINES + [TRAEFIK_NO_STATUS])
+
+    assert _rejection(parser).reason == "geo-only"
+
+
 def test_detection_ignores_geo_only_hits() -> None:
     parser = LogParser("f.log", send_logs=True, log_format="traefik-json")
 

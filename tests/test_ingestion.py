@@ -1259,10 +1259,10 @@ async def test_two_sources_one_rejected() -> None:
     await service._await_format(matching)
     await service._await_format(mismatched)
 
+    rejection = mismatched.parser.format_rejection
+    assert rejection is not None
     assert service.format_rejected_sources == [
-        FormatRejectedSource(
-            kind="stub", label="stub#bad", rejection=only_rejection(service)
-        )
+        FormatRejectedSource(kind="stub", label="stub#bad", rejection=rejection)
     ]
     assert matching.parser.send_logs is True
 

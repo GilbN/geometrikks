@@ -4,8 +4,8 @@ from dataclasses import dataclass
 
 from .formats.base import LogLineFormat
 
-# Imports hand over up to a whole page of lines; a few are enough to name the
-# format, and the scan runs every adapter on each of them.
+# Imports hand over up to a whole page of lines; a few are enough to name another
+# format, and that scan runs every adapter on each of them.
 REJECTION_SAMPLE_LINES = 3
 
 
@@ -29,14 +29,15 @@ class FormatRejection:
     adapter_raised: bool
 
 
-def rejection_sample(lines: list[str]) -> list[str]:
-    """The first non-blank lines a rejection is judged on."""
-    return [line for line in lines if line.strip()][:REJECTION_SAMPLE_LINES]
-
-
 def relaxed_match(fmt: LogLineFormat, lines: list[str]) -> bool:
-    """Whether any sample line passes the format's relaxed ip+timestamp pattern."""
-    for line in rejection_sample(lines):
+    """Whether any non-blank line passes the format's relaxed ip+timestamp pattern.
+
+    Reads the whole sample: auto mode's sniff may have found its relaxed match
+    on any line of an import page, and the reason has to agree with it.
+    """
+    for line in lines:
+        if not line.strip():
+            continue
         try:
             matched = fmt.parse(line, geo_only=True) is not None
         except Exception:
@@ -51,9 +52,10 @@ def detect_full_match(
 ) -> tuple[str | None, bool]:
     """Find a format other than ``exclude`` that fully parses a sample line.
 
-    Every adapter runs on every sample line, ``exclude`` included, so
-    ``adapter_raised`` reports what auto mode's own sniff would hit no matter
-    where in the sample the match is.
+    Every adapter, ``exclude`` included, runs on each of the first
+    ``REJECTION_SAMPLE_LINES`` non-blank lines, so ``adapter_raised`` reports
+    what auto mode's own sniff would hit on those lines no matter where among
+    them the match is.
 
     Args:
         lines: Sample raw log lines.
@@ -62,11 +64,11 @@ def detect_full_match(
 
     Returns:
         The first matching format name in registry order (or None), and
-        whether any adapter raised on any line.
+        whether any adapter raised on any of those lines.
     """
     detected: str | None = None
     adapter_raised = False
-    sample = rejection_sample(lines)
+    sample = [line for line in lines if line.strip()][:REJECTION_SAMPLE_LINES]
     for name, fmt in formats.items():
         for line in sample:
             try:
