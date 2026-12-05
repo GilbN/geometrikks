@@ -1,0 +1,68 @@
+name: Refresh CDN edge ranges
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: refresh-cdn-edge-ranges
+
+jobs:
+  refresh:
+    name: refresh
+    runs-on: ubuntu-latest
+    env:
+      BRANCH: chore/refresh-cdn-edge-ranges
+      DATA_FILE: geometrikks/domain/analytics/data/cdn_edge_ranges.csv
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: develop
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Sync dependencies
+        run: uv sync --frozen
+      - name: Refresh the edge ranges
+        run: uv run python scripts/refresh_cdn_edge_ranges.py
+      - name: Check for changes
+        id: diff
+        run: |
+          if git diff --quiet -- "$DATA_FILE"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "The published Cloudflare and Fastly ranges match the vendored copy." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            { echo '```diff'; git diff -- "$DATA_FILE"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # A PR opened with the Actions token doesn't start ci.yml, so the tests
+      # that read this file run here instead.
+      - name: Test the new ranges
+        if: steps.diff.outputs.changed == 'true'
+        run: uv run pytest tests/test_cdn_asns.py tests/test_proxy_scan.py
+      - name: Open or update the PR
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "chore(proxy-advisory): refresh Cloudflare and Fastly edge ranges"
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -m "$TITLE" -- "$DATA_FILE"
+          git push --force origin "$BRANCH"
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            echo "Updated the open PR on $BRANCH." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cat > "$RUNNER_TEMP/body.md" <<EOF
+          Cloudflare or Fastly changed the ranges they publish for reaching origin servers. This updates the copy the CDN-peer advisory checks peers against.
+
+          [The workflow run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}) has the diff, and it ran \`tests/test_cdn_asns.py\` and \`tests/test_proxy_scan.py\` on the new file. CI doesn't start on a PR the Actions token opens. Close and reopen this PR to run it.
+          EOF
+          gh pr create --base develop --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"

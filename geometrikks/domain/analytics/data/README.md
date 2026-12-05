@@ -53,24 +53,24 @@ the same ASNs but from addresses outside these lists.
 - Sources: <https://www.cloudflare.com/ips-v4>,
   <https://www.cloudflare.com/ips-v6> and
   <https://api.fastly.com/public-ip-list>
-- Retrieved: 2026-12-05 (Cloudflare 15 IPv4 and 7 IPv6, Fastly 21 IPv4 and
-  3 IPv6)
+- History: `git log` on this file shows each refresh.
 
 The file has a `provider,cidr` header. Provider names must match the values
 in `CDN_ASNS`. The loader rejects any other row, so a broken refresh fails
 the tests instead of quietly switching a provider back to matching by ASN.
-A range a provider adds after the last refresh doesn't count until the next
-one, so the advisory can miss it but never raises a false one.
 
-To refresh:
+The "Refresh CDN edge ranges" workflow (`.github/workflows/cdn-edge-ranges.yml`)
+runs every Monday and on demand. When either list has changed, it runs the
+tests that read this file and opens a PR against `develop` from
+`chore/refresh-cdn-edge-ranges`. GitHub runs scheduled workflows from the
+default branch's copy, so the schedule starts once the workflow reaches
+`main`. Opening the PR needs "Allow GitHub Actions to create and approve
+pull requests" on in the repository's Actions settings. A range a provider
+adds counts only once its refresh PR merges, so in between the advisory
+can miss it but never raises a false one.
+
+To refresh by hand:
 
 ```bash
-{
-  echo "provider,cidr"
-  # Cloudflare's files end without a newline, so add one after each.
-  for family in v4 v6; do curl -fsSL "https://www.cloudflare.com/ips-$family"; echo; done \
-    | grep -v '^$' | sed 's/^/Cloudflare,/'
-  curl -fsSL https://api.fastly.com/public-ip-list \
-    | python3 -c 'import json,sys; d=json.load(sys.stdin); print("\n".join("Fastly," + c for c in d["addresses"] + d["ipv6_addresses"]))'
-} > geometrikks/domain/analytics/data/cdn_edge_ranges.csv
+uv run python scripts/refresh_cdn_edge_ranges.py
 ```
