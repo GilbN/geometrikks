@@ -300,6 +300,30 @@ function countOptionRequests(page: Page) {
   return optionRequests
 }
 
+async function routeTimelineWithMarker(page: Page) {
+  const levels = { emerg: 0, alert: 0, crit: 0, warn: 0, notice: 0, info: 0, debug: 0 }
+  await page.route(
+    (url) => url.pathname.replace(/\/$/, "") === "/api/v1/error-logs/timeline",
+    (route) =>
+      route.fulfill({
+        json: {
+          granularity: "hourly",
+          startDate: iso(new Date(NOW - 3 * 3600_000)),
+          endDate: iso(new Date(NOW)),
+          buckets: BUCKETS.map((timestamp) => ({ timestamp, total: 4, error: 4, ...levels })),
+          markers: [
+            {
+              problemKey: PROBLEM_KEY,
+              signature: SIGNATURE,
+              timestamp: iso(new Date(NOW - 90 * 60_000)),
+              lines: 12,
+            },
+          ],
+        },
+      }),
+  )
+}
+
 test.describe("on a desktop", () => {
   test.use({ viewport: { width: 1920, height: 1080 } })
 
@@ -424,27 +448,7 @@ test.describe("on a desktop", () => {
   test("new-problem markers show on the Problems timeline and not on Lines", async ({ page }) => {
     await login(page)
     await routeErrorLogs(page, VISIBLE)
-    const levels = { emerg: 0, alert: 0, crit: 0, warn: 0, notice: 0, info: 0, debug: 0 }
-    await page.route(
-      (url) => url.pathname.replace(/\/$/, "") === "/api/v1/error-logs/timeline",
-      (route) =>
-        route.fulfill({
-          json: {
-            granularity: "hourly",
-            startDate: iso(new Date(NOW - 3 * 3600_000)),
-            endDate: iso(new Date(NOW)),
-            buckets: BUCKETS.map((timestamp) => ({ timestamp, total: 4, error: 4, ...levels })),
-            markers: [
-              {
-                problemKey: PROBLEM_KEY,
-                signature: SIGNATURE,
-                timestamp: iso(new Date(NOW - 90 * 60_000)),
-                lines: 12,
-              },
-            ],
-          },
-        }),
-    )
+    await routeTimelineWithMarker(page)
     const markerLabel = page.locator('[data-slot="timeline-marker-label"]')
 
     await page.goto("/error-logs")
@@ -570,6 +574,15 @@ test.describe("on a phone", () => {
     await expect(page).toHaveURL(/\/error-logs$/)
     await expect(moreCell(page)).toHaveClass(/text-primary/)
     await expect(tabBar(page).locator("[aria-current]")).toHaveCount(0)
+  })
+
+  test("the Problems timeline draws new-problem lines without their label", async ({ page }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeTimelineWithMarker(page)
+    await page.goto("/error-logs")
+    await expect(page.locator('[data-slot="log-timeline"]')).toBeVisible()
+    await expect(page.locator('[data-slot="timeline-marker-label"]')).toHaveCount(0)
   })
 
   test("a problem opens full screen, and its close button returns to the list", async ({

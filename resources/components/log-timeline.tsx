@@ -588,7 +588,7 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
               <ReferenceLine key={x} x={x} stroke="var(--primary)" strokeDasharray="2 2" />
             ))}
           </TimeChart>
-          {placed.map(({ x, label }) => label && <MarkerLabel key={x} label={label} />)}
+          {!phone && placed.map(({ x, label }) => label && <MarkerLabel key={x} label={label} />)}
           {phone && (
             <SpanPicker
               cursor={cursor}
