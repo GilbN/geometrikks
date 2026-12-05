@@ -154,6 +154,7 @@ export function FilterListRow<T extends string | number>({
           multiple
           aria-label={name}
           disabled={nativeListDisabled({ disabled, loading, status, listed: all.length })}
+          onPointerDown={() => onOpen?.()}
           value={selected.map(String)}
           onChange={(event) => {
             const chosen = new Set(

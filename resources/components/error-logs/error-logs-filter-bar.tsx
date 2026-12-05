@@ -30,7 +30,12 @@ import {
 import { ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"
 import { problemOptionsEnabled } from "@/lib/error-logs-search"
 import { mutedDrawerCounts } from "@/lib/muted-ips"
-import { optionsState, refetchOptionsOnOpen, type PickerStatus } from "@/lib/options-state"
+import {
+  optionsState,
+  refetchOptionsOnOpen,
+  retryFailedOptions,
+  type PickerStatus,
+} from "@/lib/options-state"
 import { errorLogFilterFields, useErrorLogFacets, useErrorProblems } from "@/lib/queries"
 
 type ListKey = "ips" | "ipsExclude"
@@ -145,6 +150,14 @@ export function ErrorLogsFilterBar({
     }
     if (refetchOptionsOnOpen(problemsOpen)) problems.retry()
   }
+  const retryFacets = () => {
+    const facetsFailed = { state: facetsStatus.state, isFetching: facetsQuery.isFetching }
+    if (retryFailedOptions(facetsFailed)) void facetsQuery.refetch()
+  }
+  const retryProblems = () => {
+    const problemsFailed = { state: problems.status.state, isFetching: problems.isFetching }
+    if (retryFailedOptions(problemsFailed)) problems.retry()
+  }
 
   if (phone) {
     return (
@@ -182,6 +195,7 @@ export function ErrorLogsFilterBar({
           <FilterSection label="Show only">
             <FilterListRow
               label="Level"
+              onOpen={retryFacets}
               options={facets?.levels ?? []}
               selected={filters.levels}
               onChange={(levels) => setFilters((prev) => ({ ...prev, levels }))}
@@ -190,6 +204,7 @@ export function ErrorLogsFilterBar({
             />
             <FilterListRow
               label="Problem"
+              onOpen={retryProblems}
               search
               options={problems.keys}
               selected={filters.problems}
@@ -200,6 +215,7 @@ export function ErrorLogsFilterBar({
             />
             <FilterListRow
               label="Host"
+              onOpen={retryFacets}
               search
               options={facets?.hosts ?? []}
               selected={filters.hosts}
@@ -209,6 +225,7 @@ export function ErrorLogsFilterBar({
             />
             <FilterListRow
               label="Server"
+              onOpen={retryFacets}
               options={facets?.servers ?? []}
               selected={filters.servers}
               onChange={(servers) => setFilters((prev) => ({ ...prev, servers }))}
@@ -217,6 +234,7 @@ export function ErrorLogsFilterBar({
             />
             <FilterListRow
               label="Upstream"
+              onOpen={retryFacets}
               search
               options={facets?.upstreams ?? []}
               selected={filters.upstreams}

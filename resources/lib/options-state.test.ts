@@ -6,6 +6,7 @@ import {
   optionsState,
   pickerStatusText,
   refetchOptionsOnOpen,
+  retryFailedOptions,
   type PickerStatus,
 } from "./options-state"
 
@@ -163,5 +164,18 @@ describe("refetchOptionsOnOpen", () => {
     expect(
       refetchOptionsOnOpen({ wanted: true, state: "ready", isStale: true, isFetching: true }),
     ).toBe(false)
+  })
+})
+
+describe("retryFailedOptions", () => {
+  it("retries failed options that are not on their way", () => {
+    expect(retryFailedOptions({ state: "failed", isFetching: false })).toBe(true)
+  })
+
+  it("leaves ready, stale or loading options and a fetch on its way alone", () => {
+    expect(retryFailedOptions({ state: "ready", isFetching: false })).toBe(false)
+    expect(retryFailedOptions({ state: "loading", isFetching: false })).toBe(false)
+    expect(retryFailedOptions({ state: "retrying", isFetching: true })).toBe(false)
+    expect(retryFailedOptions({ state: "failed", isFetching: true })).toBe(false)
   })
 })

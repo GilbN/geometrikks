@@ -53,6 +53,18 @@ export function refetchOptionsOnOpen({
   return wanted && state === "ready" && isStale
 }
 
+/** Whether a tap on a row of the open Filters drawer retries its options: only failed ones, as the
+ *  drawer's own open already refetched stale ones. */
+export function retryFailedOptions({
+  state,
+  isFetching,
+}: {
+  state: OptionsState
+  isFetching: boolean
+}): boolean {
+  return state === "failed" && !isFetching
+}
+
 /** A picker whose field reports failed options: its state and the line a failure reads. */
 export interface PickerStatus {
   state: OptionsState
@@ -73,8 +85,9 @@ export function pickerStatusText(
   return empty ? (emptyText ?? "No matches") : ""
 }
 
-/** A phone row's system list. A retry after a failure keeps it enabled, because loading would
- *  otherwise close a list the tap that started the retry just opened. */
+/** A phone row's system list. The tap that opens it retries failed options through the row's
+ *  `onOpen`, and the retry keeps it enabled, because loading would otherwise close the list that
+ *  tap just opened. */
 export function nativeListDisabled({
   disabled = false,
   loading = false,
