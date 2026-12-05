@@ -4,6 +4,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
+import pytest
+
 from geometrikks.config.settings import (
     AppSettings,
     LogParserSettings,
@@ -24,6 +26,7 @@ def _settings(
     log_formats: list[str] | None = None,
     loki_queries: list[str] | None = None,
     mode: Literal["full", "agent"] = "full",
+    send_logs: bool = True,
 ) -> Settings:
     loki = (
         LokiSettings(_env_file=None, url="http://loki:3100", queries=loki_queries, formats=["nginx"])
@@ -37,6 +40,7 @@ def _settings(
             _env_file=None,
             log_paths=[Path(path) for path in log_paths or [USER_PATH]],
             log_formats=log_formats or ["auto"],
+            send_logs=send_logs,
         ),
         loki=loki,
     )
@@ -70,16 +74,30 @@ def test_single_file_no_match_with_detection() -> None:
 
     assert advisory.id == LOG_FORMAT_REJECTED_ID
     assert advisory.severity == "warning"
-    assert USER_PATH in advisory.summary
-    assert "traefik-json" in advisory.summary
+    assert advisory.summary == f"{USER_PATH} doesn't match the traefik-json format."
+    assert advisory.detail == (
+        "Its newest lines look like geometrikks-json and fail even the relaxed traefik-json "
+        "pattern, so lines like these don't reach the map and are stored on Debug Logs. "
+        "Access log rows from it stay off until GeoMetrikks restarts."
+    )
+    assert advisory.remedy == (
+        "Set LOGPARSER_LOG_FORMATS to geometrikks-json, or to auto, then restart GeoMetrikks."
+    )
+
+
+def test_send_logs_off_detail_leaves_out_access_log_rows() -> None:
+    advisory = format_rejected_advisory(
+        [_source()], _settings(log_formats=["traefik-json"], send_logs=False)
+    )
+
     assert advisory.detail is not None
-    assert "geometrikks-json" in advisory.detail
-    assert "Debug Logs" in advisory.detail
-    assert advisory.remedy is not None
-    assert "LOGPARSER_LOG_FORMATS" in advisory.remedy
-    assert "geometrikks-json" in advisory.remedy
-    assert "auto" in advisory.remedy
-    assert advisory.remedy.endswith("restart GeoMetrikks.")
+    assert "don't reach the map" in advisory.detail
+    assert "Access log rows" not in advisory.detail
+
+
+def test_empty_sources_raise() -> None:
+    with pytest.raises(ValueError):
+        format_rejected_advisory([], _settings())
 
 
 def test_auto_source_never_suggests_auto() -> None:
@@ -166,9 +184,10 @@ def test_no_match_without_detection_compares_with_the_proxy() -> None:
     assert advisory.detail is not None
     assert "None of the formats" in advisory.detail
     assert advisory.remedy is not None
-    assert "LOGPARSER_LOG_FORMATS" in advisory.remedy
-    assert "proxy writes" in advisory.remedy
-    assert advisory.remedy.endswith("restart GeoMetrikks.")
+    assert advisory.remedy == (
+        "Compare LOGPARSER_LOG_FORMATS with the format your proxy writes and correct whichever "
+        "is wrong, then restart GeoMetrikks."
+    )
 
 
 def test_several_paths_single_value_says_write_a_list() -> None:
@@ -178,7 +197,7 @@ def test_several_paths_single_value_says_write_a_list() -> None:
     )
 
     assert advisory.remedy is not None
-    assert "applies to every source" in advisory.remedy
+    assert "LOGPARSER_LOG_FORMATS has one value, traefik-json, which applies to every path." in advisory.remedy
     assert "JSON list" in advisory.remedy
     assert "LOGPARSER_LOG_PATHS" in advisory.remedy
 
@@ -190,7 +209,7 @@ def test_several_paths_list_says_set_entry() -> None:
     )
 
     assert advisory.remedy is not None
-    assert "applies to every source" not in advisory.remedy
+    assert "applies to every path" not in advisory.remedy
     assert "Set this source's entry to geometrikks-json, or to auto" in advisory.remedy
 
 
@@ -218,9 +237,59 @@ def test_several_sources_summary_and_mixed_remedy() -> None:
     assert advisory.detail is not None
     assert "Settings > Status" in advisory.detail
     assert advisory.remedy is not None
-    assert "LOGPARSER_LOG_FORMATS" in advisory.remedy
-    assert "LOGPARSER_SEND_LOGS=false" in advisory.remedy
-    assert advisory.remedy.endswith("restart GeoMetrikks.")
+    assert advisory.remedy == (
+        "LOGPARSER_LOG_FORMATS has one value, traefik-json, which applies to every path. "
+        "Write it as a JSON list that matches LOGPARSER_LOG_PATHS by position. "
+        "Set the LOGPARSER_LOG_FORMATS entry for /logs/a.log to geometrikks-json, or to auto. "
+        "Compare the LOGPARSER_LOG_FORMATS entry for /logs/c.log with the format the proxy "
+        "writes and correct whichever is wrong. "
+        "Make the proxy behind /logs/b.log and /logs/d.log log the fields the traefik-json "
+        "format needs, listed on the docs page for your proxy. "
+        "If you only want the map, set LOGPARSER_SEND_LOGS=false instead. It turns access log "
+        "rows off for every source on this instance and stops the warning for /logs/b.log and "
+        "/logs/d.log. Then restart GeoMetrikks."
+    )
+
+
+def test_several_sources_offer_auto_per_source() -> None:
+    advisory = format_rejected_advisory(
+        [
+            _source(label="/logs/a.log"),
+            _source(label="/logs/b.log", auto=True),
+            _source(label="/logs/c.log", adapter_raised=True),
+            _source(label="/logs/d.log", detected=None),
+        ],
+        _settings(
+            log_paths=["/logs/a.log", "/logs/b.log", "/logs/c.log", "/logs/d.log"],
+            log_formats=["traefik-json", "auto", "traefik-json", "traefik-json"],
+        ),
+    )
+
+    assert advisory.remedy is not None
+    assert (
+        "Set the LOGPARSER_LOG_FORMATS entry for /logs/a.log to geometrikks-json, or to auto."
+        in advisory.remedy
+    )
+    assert (
+        "Set the LOGPARSER_LOG_FORMATS entries for /logs/b.log and /logs/c.log to "
+        "geometrikks-json." in advisory.remedy
+    )
+    assert advisory.remedy.count("or to auto") == 1
+
+
+def test_file_and_loki_sources_name_each_setting() -> None:
+    advisory = format_rejected_advisory(
+        [_source(), _source(kind="loki", label="loki:1", fmt="nginx", detected="traefik-json")],
+        _settings(log_formats=["traefik-json"], loki_queries=['{job="a"}']),
+    )
+
+    assert advisory.remedy is not None
+    assert (
+        f"Set LOGPARSER_LOG_FORMATS, which {USER_PATH} reads, to geometrikks-json, or to auto."
+        in advisory.remedy
+    )
+    assert "Set LOKI_FORMATS, which loki:1 reads, to traefik-json, or to auto." in advisory.remedy
+    assert "by position" not in advisory.remedy
 
 
 def test_several_sources_on_an_agent_point_to_settings_agents() -> None:

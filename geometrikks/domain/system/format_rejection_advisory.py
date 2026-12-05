@@ -6,6 +6,7 @@ never sample lines or adapter exception text.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from geometrikks.config.settings import Settings
@@ -20,23 +21,28 @@ RESTART = "restart GeoMetrikks."
 class _KindSettings:
     formats_name: str
     sources_name: str
+    source_noun: str
     several: bool
-    single_value: bool
+    single_value: str | None
 
 
 def _kind_settings(kind: str, settings: Settings) -> _KindSettings:
     if kind == "loki":
+        formats = settings.loki.formats
         return _KindSettings(
             formats_name="LOKI_FORMATS",
             sources_name="LOKI_QUERIES",
+            source_noun="query",
             several=len(settings.loki.queries) > 1,
-            single_value=len(settings.loki.formats) == 1,
+            single_value=formats[0] if len(formats) == 1 else None,
         )
+    formats = settings.logparser.log_formats
     return _KindSettings(
         formats_name="LOGPARSER_LOG_FORMATS",
         sources_name="LOGPARSER_LOG_PATHS",
+        source_noun="path",
         several=len(settings.logparser.log_paths) > 1,
-        single_value=len(settings.logparser.log_formats) == 1,
+        single_value=formats[0] if len(formats) == 1 else None,
     )
 
 
@@ -46,37 +52,58 @@ def _needs_format_fix(source: FormatRejectedSource) -> bool:
 
 
 def _offers_auto(source: FormatRejectedSource) -> bool:
-    # Auto mode's own sniff hits the same adapter exception on these lines.
-    return not source.rejection.auto and not source.rejection.adapter_raised
+    # Auto locks the first format that fully parses the sample, which is
+    # `detected`. Without one it would lock a relaxed match and be rejected
+    # again, or never lock at all. When an adapter raised, auto's own sniff
+    # hits the same exception.
+    rejection = source.rejection
+    return rejection.detected is not None and not rejection.auto and not rejection.adapter_raised
 
 
 def _position_note(kind: _KindSettings) -> str:
-    if kind.single_value:
+    if kind.single_value is not None:
         return (
-            f"{kind.formats_name} has one value, which applies to every source. Write it as a "
-            f"JSON list that matches {kind.sources_name} by position."
+            f"{kind.formats_name} has one value, {kind.single_value}, which applies to every "
+            f"{kind.source_noun}. Write it as a JSON list that matches {kind.sources_name} by position."
         )
     return f"{kind.formats_name} is a JSON list that matches {kind.sources_name} by position."
 
 
-def _single_format_remedy(source: FormatRejectedSource, settings: Settings) -> str:
-    kind = _kind_settings(source.kind, settings)
-    detected = source.rejection.detected
-    target = f"to {detected}" if detected is not None else "to the format your proxy writes"
+def _target(source: FormatRejectedSource) -> str:
+    target = f"to {source.rejection.detected}"
     if _offers_auto(source):
         target += ", or to auto"
-    if kind.several:
-        return f"{_position_note(kind)} Set this source's entry {target}, then {RESTART}"
-    return f"Set {kind.formats_name} {target}, then {RESTART}"
+    return target
 
 
-def _fields_remedy(fmt: str) -> str:
+def _single_format_remedy(source: FormatRejectedSource, settings: Settings) -> str:
+    kind = _kind_settings(source.kind, settings)
+    setting = "this source's entry" if kind.several else kind.formats_name
+    if source.rejection.detected is not None:
+        fix = f"Set {setting} {_target(source)}, then {RESTART}"
+    else:
+        fix = (
+            f"Compare {setting} with the format your proxy writes and correct whichever is "
+            f"wrong, then {RESTART}"
+        )
+    return f"{_position_note(kind)} {fix}" if kind.several else fix
+
+
+def _send_logs_note(scope: str) -> str:
     return (
-        f"Make your proxy log the fields the {fmt} format needs, listed on the docs page for "
-        "your proxy. If you only want the map, set LOGPARSER_SEND_LOGS=false instead. It turns "
-        "access log rows off for every source on this instance and stops this warning. Either "
-        f"way, {RESTART}"
+        f"If you only want the map, set LOGPARSER_SEND_LOGS=false instead. It turns access log "
+        f"rows off for every source on this instance and stops {scope}."
     )
+
+
+def _no_match_detail(looks_like: str, fmt: str, settings: Settings, rows_from: str) -> str:
+    detail = (
+        f"{looks_like} even the relaxed {fmt} pattern, so lines like these don't reach the map "
+        "and are stored on Debug Logs."
+    )
+    if settings.logparser.send_logs:
+        detail += f" Access log rows from {rows_from} stay off until GeoMetrikks restarts."
+    return detail
 
 
 def _single(source: FormatRejectedSource, settings: Settings) -> Advisory:
@@ -104,15 +131,14 @@ def _single(source: FormatRejectedSource, settings: Settings) -> Advisory:
             if detected is not None
             else "None of the formats GeoMetrikks reads fully matched its newest lines, and they fail"
         )
-        detail = (
-            f"{looks_like} even the relaxed {fmt} pattern. Access log rows from it stay off until "
-            "GeoMetrikks restarts, and lines that don't parse are stored on Debug Logs."
+        detail = _no_match_detail(looks_like, fmt, settings, "it")
+    if _needs_format_fix(source):
+        remedy = _single_format_remedy(source, settings)
+    else:
+        remedy = (
+            f"Make your proxy log the fields the {fmt} format needs, listed on the docs page for "
+            f"your proxy. {_send_logs_note('this warning')} Either way, {RESTART}"
         )
-    remedy = (
-        _single_format_remedy(source, settings)
-        if _needs_format_fix(source)
-        else _fields_remedy(fmt)
-    )
     return Advisory(
         id=LOG_FORMAT_REJECTED_ID,
         severity="warning",
@@ -122,52 +148,85 @@ def _single(source: FormatRejectedSource, settings: Settings) -> Advisory:
     )
 
 
+def _joined(labels: list[str]) -> str:
+    if len(labels) == 1:
+        return labels[0]
+    return f"{', '.join(labels[:-1])} and {labels[-1]}"
+
+
 def _listed(labels: list[str]) -> str:
     shown = labels[:SUMMARY_LABELS]
     hidden = len(labels) - len(shown)
     if hidden:
         return f"{', '.join(shown)} and {hidden} more"
-    return f"{', '.join(shown[:-1])} and {shown[-1]}"
+    return _joined(shown)
 
 
-def _several_format_remedy(sources: list[FormatRejectedSource], settings: Settings) -> str:
+def _grouped(
+    sources: list[FormatRejectedSource], key: Callable[[FormatRejectedSource], tuple[str, ...]]
+) -> dict[tuple[str, ...], list[str]]:
+    groups: dict[tuple[str, ...], list[str]] = {}
+    for source in sources:
+        groups.setdefault(key(source), []).append(source.label)
+    return groups
+
+
+def _several_remedy(sources: list[FormatRejectedSource], settings: Settings) -> str:
     kinds: dict[str, _KindSettings] = {}
     for source in sources:
         kinds.setdefault(source.kind, _kind_settings(source.kind, settings))
-    names = " or ".join(kind.formats_name for kind in kinds.values())
-    target = "to the one its proxy writes"
-    if all(_offers_auto(source) for source in sources):
-        target += ", or to auto"
+
+    def setting_for(kind_name: str, labels: list[str]) -> str:
+        kind = kinds[kind_name]
+        if kind.several:
+            entries = "entry" if len(labels) == 1 else "entries"
+            return f"the {kind.formats_name} {entries} for {_joined(labels)}"
+        return f"{kind.formats_name}, which {_joined(labels)} reads,"
+
+    format_fix = [source for source in sources if _needs_format_fix(source)]
     sentences = [
-        f"For a source that doesn't match, set its format in {names} {target}.",
-        "Its row names that format when GeoMetrikks recognizes the lines.",
+        _position_note(kind)
+        for kind_name, kind in kinds.items()
+        if kind.several and any(source.kind == kind_name for source in format_fix)
     ]
-    sentences.extend(_position_note(kind) for kind in kinds.values() if kind.several)
+    detected = [source for source in format_fix if source.rejection.detected is not None]
+    undetected = [source for source in format_fix if source.rejection.detected is None]
+    for (kind_name, target), labels in _grouped(
+        detected, lambda source: (source.kind, _target(source))
+    ).items():
+        sentences.append(f"Set {setting_for(kind_name, labels)} {target}.")
+    for (kind_name,), labels in _grouped(undetected, lambda source: (source.kind,)).items():
+        sentences.append(
+            f"Compare {setting_for(kind_name, labels)} with the format the proxy writes and "
+            "correct whichever is wrong."
+        )
+
+    fields_fix = [source for source in sources if not _needs_format_fix(source)]
+    for (fmt,), labels in _grouped(
+        fields_fix, lambda source: (source.rejection.format,)
+    ).items():
+        sentences.append(
+            f"Make the proxy behind {_joined(labels)} log the fields the {fmt} format needs, "
+            "listed on the docs page for your proxy."
+        )
+    if fields_fix:
+        names = _joined([source.label for source in fields_fix])
+        sentences.append(_send_logs_note(f"the warning for {names}"))
+
+    sentences.append(f"Then {RESTART}")
     return " ".join(sentences)
 
 
 def _several(sources: list[FormatRejectedSource], settings: Settings) -> Advisory:
     page = "Settings > Agents" if settings.is_agent else "Settings > Status"
-    detail = (
-        f"Each source's row on {page} shows its format and what its lines look like. Access log "
-        "rows from these sources stay off until GeoMetrikks restarts."
-    )
+    detail = f"Each source's row on {page} shows its format and what its lines look like."
     if any(source.rejection.reason == "no-match" for source in sources):
-        detail += " Lines that don't parse are stored on Debug Logs."
-
-    format_fix = [source for source in sources if _needs_format_fix(source)]
-    fields_fix = [source for source in sources if not _needs_format_fix(source)]
-    sentences: list[str] = []
-    if format_fix:
-        sentences.append(_several_format_remedy(format_fix, settings))
-    if fields_fix:
-        sentences.append(
-            "For a source that matches only on its relaxed pattern, make your proxy log the fields "
-            "its format needs, listed on the docs page for your proxy. If you only want the map, "
-            "set LOGPARSER_SEND_LOGS=false instead. It turns access log rows off for every source "
-            "on this instance and stops the warning for those sources."
+        detail += (
+            " Lines that fail even the relaxed pattern don't reach the map and are stored on "
+            "Debug Logs."
         )
-    sentences.append(f"Then {RESTART}")
+    if settings.logparser.send_logs:
+        detail += " Access log rows from these sources stay off until GeoMetrikks restarts."
     return Advisory(
         id=LOG_FORMAT_REJECTED_ID,
         severity="warning",
@@ -176,7 +235,7 @@ def _several(sources: list[FormatRejectedSource], settings: Settings) -> Advisor
             f"{_listed([source.label for source in sources])}."
         ),
         detail=detail,
-        remedy=" ".join(sentences),
+        remedy=_several_remedy(sources, settings),
     )
 
 
@@ -189,7 +248,12 @@ def format_rejected_advisory(sources: list[FormatRejectedSource], settings: Sett
 
     Returns:
         One warning advisory that names the sources and the fix for each.
+
+    Raises:
+        ValueError: When ``sources`` is empty.
     """
+    if not sources:
+        raise ValueError("format_rejected_advisory needs at least one source")
     if len(sources) == 1:
         return _single(sources[0], settings)
     return _several(sources, settings)
