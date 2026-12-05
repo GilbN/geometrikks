@@ -54,7 +54,6 @@ import {
   compressionSummary,
   crowdsecState,
   databaseState,
-  fileHealthLabelMatches,
   filterErrorRecords,
   formatApproxRows,
   formatSize,
@@ -70,7 +69,8 @@ import {
   schedulerJobState,
   schedulerSummary,
   sourceRejectionText,
-  sourceRowState,
+  fileRowState,
+  lokiRowState,
   type SourceRowState,
   statusProblems,
   verdictTitle,
@@ -400,9 +400,7 @@ export function StatusOverview() {
               <p className="text-xs text-muted-foreground">No access logs configured.</p>
             )}
           {access.map((f) => {
-            const row = sourceRowState(health, "file", f.available, (label) =>
-              fileHealthLabelMatches(f, label),
-            )
+            const row = fileRowState(health, f)
             return (
               <div key={f.name} className="space-y-0.5 text-xs">
                 <div className="flex items-center gap-2">
@@ -426,12 +424,7 @@ export function StatusOverview() {
             )
           })}
           {lokiSources.map((source) => {
-            const row = sourceRowState(
-              health,
-              "loki",
-              source.available,
-              (label) => label === source.label,
-            )
+            const row = lokiRowState(health, source)
             return (
               <div key={source.label} className="space-y-0.5 text-xs">
                 <div className="flex items-center gap-2">

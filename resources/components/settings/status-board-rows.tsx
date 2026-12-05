@@ -67,7 +67,6 @@ import {
   compressionSummary,
   crowdsecState,
   databaseState,
-  fileHealthLabelMatches,
   formatApproxRows,
   formatRejectionText,
   formatSize,
@@ -86,7 +85,8 @@ import {
   schedulerSummary,
   type ServerLocationRow,
   sourceRejectionText,
-  sourceRowState,
+  fileRowState,
+  lokiRowState,
   type SourceRowState,
   sourcesPhrase,
   unavailableSourceCount,
@@ -291,9 +291,7 @@ function ingestionRow(data: StatusData): BoardRowSpec {
               ]}
             >
               {data.accessFiles.map((file) => {
-                const row = sourceRowState(health, "file", file.available, (label) =>
-                  fileHealthLabelMatches(file, label),
-                )
+                const row = fileRowState(health, file)
                 const stateLabel = row.available
                   ? rejectionStateLabel(row.rejection)
                   : capitalize(accessLogUnavailableLabel(file, health))
@@ -335,12 +333,7 @@ function ingestionRow(data: StatusData): BoardRowSpec {
               ]}
             >
               {lokiSources.map((source) => {
-                const row = sourceRowState(
-                  health,
-                  "loki",
-                  source.available,
-                  (label) => label === source.label,
-                )
+                const row = lokiRowState(health, source)
                 const stateLabel = row.available
                   ? rejectionStateLabel(row.rejection)
                   : (row.unavailableReason ?? source.reason) === "rejected"

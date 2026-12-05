@@ -175,20 +175,42 @@ export interface SourceRowState {
 
 /** A file or Loki row's state. /health polls faster than the file and Loki
  *  lists, so its unavailable entry wins over a list row that still says
- *  available, and hides that row's rejection. */
-export function sourceRowState(
+ *  available, and hides that row's rejection. That override needs an exact
+ *  join: a name-only match from an older backend could pick the wrong file. */
+function sourceRowState(
   health: HealthResponse | undefined,
   kind: "file" | "loki",
   listedAvailable: boolean,
   match: (label: string) => boolean,
+  exactJoin: boolean,
 ): SourceRowState {
-  const unavailable = unavailableSources(health).find(
-    (source) => source.kind === kind && match(source.label),
-  )
+  const unavailable = exactJoin
+    ? unavailableSources(health).find((source) => source.kind === kind && match(source.label))
+    : undefined
   if (unavailable) return { available: false, unavailableReason: unavailable.reason }
   if (!listedAvailable) return { available: false }
   const rejection = rejectedSourceFor(health, kind, match)
   return rejection ? { available: true, rejection } : { available: true }
+}
+
+export function fileRowState(
+  health: HealthResponse | undefined,
+  file: LogFileView,
+): SourceRowState {
+  return sourceRowState(
+    health,
+    "file",
+    file.available,
+    (label) => fileHealthLabelMatches(file, label),
+    Boolean(file.path),
+  )
+}
+
+export function lokiRowState(
+  health: HealthResponse | undefined,
+  source: { label: string; available: boolean },
+): SourceRowState {
+  return sourceRowState(health, "loki", source.available, (label) => label === source.label, true)
 }
 
 /** Whether a /health file label is this file. Two configured paths can share

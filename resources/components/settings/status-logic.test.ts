@@ -37,7 +37,8 @@ import {
   sidebarIngestionVariant,
   sidebarStatusTooltip,
   sourceRejectionText,
-  sourceRowState,
+  fileRowState,
+  lokiRowState,
   attentionParts,
   serverLocationRows,
   schedulerSummary,
@@ -1591,18 +1592,13 @@ describe("rejected log formats", () => {
     )
   })
 
-  describe("sourceRowState", () => {
-    const fileMatch = (candidate: LogFileView) => (label: string) =>
-      fileHealthLabelMatches(candidate, label)
-
+  describe("fileRowState and lokiRowState", () => {
     it("shows the rejection on an available rejected file", () => {
       const health = healthWith({ formatRejectedSources: [rejected()] })
-      const row = sourceRowState(
-        health,
-        "file",
-        true,
-        fileMatch(file("access.log.2", "/b/access.log")),
-      )
+      const row = fileRowState(health, {
+        ...file("access.log.2", "/b/access.log"),
+        available: true,
+      })
       expect(row.available).toBe(true)
       expect(row.rejection?.format).toBe("traefik-json")
     })
@@ -1611,12 +1607,10 @@ describe("rejected log formats", () => {
         formatRejectedSources: [rejected()],
         unavailableSources: [{ kind: "file", label: "/b/access.log", reason: "missing" }],
       })
-      const row = sourceRowState(
-        health,
-        "file",
-        true,
-        fileMatch(file("access.log.2", "/b/access.log")),
-      )
+      const row = fileRowState(health, {
+        ...file("access.log.2", "/b/access.log"),
+        available: true,
+      })
       expect(row).toEqual({ available: false, unavailableReason: "missing" })
     })
     it("lets /health's unavailable Loki query win over a stale source list", () => {
@@ -1624,14 +1618,14 @@ describe("rejected log formats", () => {
         formatRejectedSources: [rejected({ kind: "loki", label: "loki:1" })],
         unavailableSources: [{ kind: "loki", label: "loki:1", reason: "rejected" }],
       })
-      const row = sourceRowState(health, "loki", true, (label) => label === "loki:1")
+      const row = lokiRowState(health, { label: "loki:1", available: true })
       expect(row).toEqual({ available: false, unavailableReason: "rejected" })
     })
     it("keeps a source the list calls unavailable unavailable", () => {
       const health = healthWith({
         formatRejectedSources: [rejected({ kind: "loki", label: "loki:1" })],
       })
-      expect(sourceRowState(health, "loki", false, (label) => label === "loki:1")).toEqual({
+      expect(lokiRowState(health, { label: "loki:1", available: false })).toEqual({
         available: false,
       })
     })
@@ -1643,8 +1637,17 @@ describe("rejected log formats", () => {
         ],
       })
       expect(
-        sourceRowState(health, "file", true, fileMatch(file("access.log.2", "/b/access.log"))),
+        fileRowState(health, file("access.log.2", "/b/access.log")),
       ).toEqual({ available: true })
+    })
+    it("keeps an older backend's file list for rows without a path", () => {
+      const health = healthWith({
+        unavailableSources: [{ kind: "file", label: "/b/access.log", reason: "missing" }],
+      })
+      expect(fileRowState(health, file("access.log"))).toEqual({ available: true })
+      expect(fileRowState(health, file("access.log.2", undefined, false))).toEqual({
+        available: false,
+      })
     })
   })
 
