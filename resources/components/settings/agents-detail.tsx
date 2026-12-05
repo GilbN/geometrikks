@@ -392,16 +392,17 @@ export function SourcesList({ instance, now }: { instance: InstanceView; now: nu
   return (
     <ul className="space-y-2 text-xs">
       {sources.map((source, sourceIndex) => {
-        const details = [
-          source.logFormat || "format pending",
-          source.serverName && `server ${source.serverName}`,
-        ]
-          .filter(Boolean)
-          .join(" · ")
         const rejection =
           source.available && source.formatRejection
             ? formatRejectionText(source.formatRejection, source.logFormat, source.detectedFormat)
             : null
+        const details = [
+          !rejection && (source.logFormat || "format pending"),
+          source.serverName && `server ${source.serverName}`,
+          `${(source.parsedLines ?? 0).toLocaleString()} lines`,
+        ]
+          .filter(Boolean)
+          .join(" · ")
         let tone: LedTone = "emerald"
         if (!source.available) tone = "red"
         else if (rejection) tone = "amber"
@@ -417,11 +418,13 @@ export function SourcesList({ instance, now }: { instance: InstanceView; now: nu
                 {source.kind === "loki" && <Badge variant="outline">Loki</Badge>}
               </div>
               <p className="text-muted-foreground tabular-nums">
-                {details} · {(source.parsedLines ?? 0).toLocaleString()} lines
+                {details}
                 {!source.available && (
                   <span className="text-red-500"> · {sourceReasonLabel(source.reason)}</span>
                 )}
-                {rejection && <span className="text-amber-500"> · {rejection}</span>}
+                {rejection && (
+                  <span className="text-amber-700 dark:text-amber-400"> · {rejection}</span>
+                )}
               </p>
               <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-muted-foreground tabular-nums">
                 <dt>Last read</dt>

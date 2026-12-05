@@ -35,7 +35,7 @@ import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { MonoChip, StateLine, StatusLed } from "@/components/settings/status-led"
+import { type LedTone, MonoChip, StateLine, StatusLed } from "@/components/settings/status-led"
 import { StatusPhone, type StatusTile } from "@/components/settings/status-phone"
 import { DesktopStatus, useLiveFeedSettled } from "@/components/settings/status-board-rows"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -57,7 +57,6 @@ import {
   fileHealthLabelMatches,
   filterErrorRecords,
   formatApproxRows,
-  formatRejectionText,
   formatSize,
   formatUptime,
   geoipState,
@@ -67,10 +66,12 @@ import {
   loginMethodBadges,
   oidcState,
   overallState,
-  rejectedSourceFor,
   relativeTime,
   schedulerJobState,
   schedulerSummary,
+  sourceRejectionText,
+  sourceRowState,
+  type SourceRowState,
   statusProblems,
   verdictTitle,
   type ServerLocationRow,
@@ -83,6 +84,13 @@ export function SectionIcon({ icon: Icon }: { icon: React.ComponentType<{ classN
       <Icon className="h-4 w-4 text-primary" />
     </div>
   )
+}
+
+const REJECTION_TEXT = "pl-4 text-amber-700 dark:text-amber-400"
+
+function phoneRowTone(row: SourceRowState): LedTone {
+  if (!row.available) return "red"
+  return row.rejection ? "amber" : "emerald"
 }
 
 function Counter({ label, value }: { label: string; value: number | undefined }) {
@@ -392,15 +400,15 @@ export function StatusOverview() {
               <p className="text-xs text-muted-foreground">No access logs configured.</p>
             )}
           {access.map((f) => {
-            const rejection = f.available
-              ? rejectedSourceFor(health, "file", (label) => fileHealthLabelMatches(f, label))
-              : undefined
+            const row = sourceRowState(health, "file", f.available, (label) =>
+              fileHealthLabelMatches(f, label),
+            )
             return (
               <div key={f.name} className="space-y-0.5 text-xs">
                 <div className="flex items-center gap-2">
-                  <StatusLed tone={!f.available ? "red" : rejection ? "amber" : "emerald"} />
+                  <StatusLed tone={phoneRowTone(row)} />
                   <MonoChip>{f.name}</MonoChip>
-                  {f.available ? (
+                  {row.available ? (
                     <span className="ml-auto text-muted-foreground tabular-nums">
                       {formatSize(f.sizeBytes)}
                       {f.modifiedAt && ` · ${new Date(f.modifiedAt).toLocaleString()}`}
@@ -411,46 +419,39 @@ export function StatusOverview() {
                     </span>
                   )}
                 </div>
-                {rejection && (
-                  <p className="pl-4 text-amber-500">
-                    {formatRejectionText(
-                      rejection.reason,
-                      rejection.format,
-                      rejection.detectedFormat,
-                    )}
-                  </p>
+                {row.rejection && (
+                  <p className={REJECTION_TEXT}>{sourceRejectionText(row.rejection)}</p>
                 )}
               </div>
             )
           })}
           {lokiSources.map((source) => {
-            const rejection = source.available
-              ? rejectedSourceFor(health, "loki", (label) => label === source.label)
-              : undefined
+            const row = sourceRowState(
+              health,
+              "loki",
+              source.available,
+              (label) => label === source.label,
+            )
             return (
               <div key={source.label} className="space-y-0.5 text-xs">
                 <div className="flex items-center gap-2">
-                  <StatusLed tone={!source.available ? "red" : rejection ? "amber" : "emerald"} />
+                  <StatusLed tone={phoneRowTone(row)} />
                   <MonoChip>{source.query}</MonoChip>
                   <span className="text-muted-foreground">{source.server}</span>
                   <span className="ml-auto text-muted-foreground tabular-nums">
-                    {source.logFormat ?? rejection?.format ?? "format pending"} ·{" "}
+                    {source.logFormat ?? row.rejection?.format ?? "format pending"} ·{" "}
                     {source.parsedLines.toLocaleString()} lines
-                    {!source.available && (
+                    {!row.available && (
                       <span className="ml-2 text-red-500">
-                        {source.reason === "rejected" ? "rejected" : "unreachable"}
+                        {(row.unavailableReason ?? source.reason) === "rejected"
+                          ? "rejected"
+                          : "unreachable"}
                       </span>
                     )}
                   </span>
                 </div>
-                {rejection && (
-                  <p className="pl-4 text-amber-500">
-                    {formatRejectionText(
-                      rejection.reason,
-                      rejection.format,
-                      rejection.detectedFormat,
-                    )}
-                  </p>
+                {row.rejection && (
+                  <p className={REJECTION_TEXT}>{sourceRejectionText(row.rejection)}</p>
                 )}
               </div>
             )

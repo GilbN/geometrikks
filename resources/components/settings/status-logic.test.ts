@@ -36,6 +36,8 @@ import {
   schedulerJobState,
   sidebarIngestionVariant,
   sidebarStatusTooltip,
+  sourceRejectionText,
+  sourceRowState,
   attentionParts,
   serverLocationRows,
   schedulerSummary,
@@ -1580,6 +1582,72 @@ describe("rejected log formats", () => {
     })
   })
 
+  it("words a /health entry with sourceRejectionText", () => {
+    expect(sourceRejectionText(rejected())).toBe(
+      "traefik-json rejected, looks like geometrikks-json",
+    )
+    expect(sourceRejectionText(rejected({ reason: "geo-only", detectedFormat: null }))).toBe(
+      "traefik-json: access logs off",
+    )
+  })
+
+  describe("sourceRowState", () => {
+    const fileMatch = (candidate: LogFileView) => (label: string) =>
+      fileHealthLabelMatches(candidate, label)
+
+    it("shows the rejection on an available rejected file", () => {
+      const health = healthWith({ formatRejectedSources: [rejected()] })
+      const row = sourceRowState(
+        health,
+        "file",
+        true,
+        fileMatch(file("access.log.2", "/b/access.log")),
+      )
+      expect(row.available).toBe(true)
+      expect(row.rejection?.format).toBe("traefik-json")
+    })
+    it("lets /health's unavailable file win over a stale file list", () => {
+      const health = healthWith({
+        formatRejectedSources: [rejected()],
+        unavailableSources: [{ kind: "file", label: "/b/access.log", reason: "missing" }],
+      })
+      const row = sourceRowState(
+        health,
+        "file",
+        true,
+        fileMatch(file("access.log.2", "/b/access.log")),
+      )
+      expect(row).toEqual({ available: false, unavailableReason: "missing" })
+    })
+    it("lets /health's unavailable Loki query win over a stale source list", () => {
+      const health = healthWith({
+        formatRejectedSources: [rejected({ kind: "loki", label: "loki:1" })],
+        unavailableSources: [{ kind: "loki", label: "loki:1", reason: "rejected" }],
+      })
+      const row = sourceRowState(health, "loki", true, (label) => label === "loki:1")
+      expect(row).toEqual({ available: false, unavailableReason: "rejected" })
+    })
+    it("keeps a source the list calls unavailable unavailable", () => {
+      const health = healthWith({
+        formatRejectedSources: [rejected({ kind: "loki", label: "loki:1" })],
+      })
+      expect(sourceRowState(health, "loki", false, (label) => label === "loki:1")).toEqual({
+        available: false,
+      })
+    })
+    it("ignores an unavailable entry of the other kind or another label", () => {
+      const health = healthWith({
+        unavailableSources: [
+          { kind: "loki", label: "/b/access.log", reason: "unreachable" },
+          { kind: "file", label: "/a/access.log", reason: "missing" },
+        ],
+      })
+      expect(
+        sourceRowState(health, "file", true, fileMatch(file("access.log.2", "/b/access.log"))),
+      ).toEqual({ available: true })
+    })
+  })
+
   it("resolves an unavailable access.log.2 by its path", () => {
     const health = healthWith({
       unavailableSources: [
@@ -1601,6 +1669,8 @@ describe("rejected log formats", () => {
       expect(ingestionState(health, false)).toMatchObject({
         tone: "amber",
         label: "Running, log format rejected",
+        detail:
+          "GeoMetrikks turned off access log rows for a source whose format didn't fully match its lines at startup. The log format advisory says how to fix it.",
       })
       expect(ingestionCounts(health)).toBe(false)
     })

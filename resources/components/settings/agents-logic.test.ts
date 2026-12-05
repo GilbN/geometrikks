@@ -414,6 +414,24 @@ describe("agentIngestionState", () => {
       agentIngestionState(makeIngestion({ formatRejectedSources: rejectedSources }), 2),
     ).toEqual({ tone: "red", label: "running, writes failing" })
   })
+  it("lets an unavailable source outrank a rejected log format", () => {
+    const ingestion = makeIngestion({
+      unavailableSources: [{ kind: "file", label: "/logs/b.log", reason: "missing" }],
+      formatRejectedSources: [
+        {
+          kind: "file",
+          label: "/logs/a.log",
+          reason: "no-match",
+          format: "traefik-json",
+          detectedFormat: null,
+        },
+      ],
+    })
+    expect(agentIngestionState(ingestion, 0)).toEqual({
+      tone: "amber",
+      label: "running, a source is unavailable",
+    })
+  })
   it("ignores failures older than 5 minutes", () => {
     expect(agentIngestionState(makeIngestion({ failedBatches: 3 }), 0)).toEqual({
       tone: "emerald",
@@ -831,6 +849,21 @@ describe("instanceDetailSections", () => {
       const sources = sectionById(agent, "sources")!
       expect(sources.tone).toBe("amber")
       expect(partsText(sources.summary)).toBe("2 sources · 1 format rejected")
+    })
+    it("reads unavailable when one of several sources is unavailable and another rejected", () => {
+      const agent = makeInstance({
+        health: makeHealth(),
+        payload: {
+          sources: [
+            rejectedSource,
+            { label: "/logs/nginx.log", available: false, reason: "missing" },
+            { label: "/logs/caddy.log", available: true, parsedLines: 4, logFormat: "caddy-json" },
+          ],
+        },
+      })
+      const sources = sectionById(agent, "sources")!
+      expect(sources.tone).toBe("red")
+      expect(partsText(sources.summary)).toBe("3 sources · 1 unavailable")
     })
     it("greys out the light of a stopped agent", () => {
       const agent = makeInstance({

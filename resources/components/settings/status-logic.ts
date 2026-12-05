@@ -122,7 +122,7 @@ export function ingestionState(health: HealthResponse | undefined, isError: bool
       tone: "amber",
       label: FORMAT_REJECTED_LABEL,
       detail:
-        "GeoMetrikks turned off access log rows for a source whose format didn't match its lines at startup. The advisory above says how to fix it.",
+        "GeoMetrikks turned off access log rows for a source whose format didn't fully match its lines at startup. The log format advisory says how to fix it.",
     }
   }
   return { tone: "emerald", label: "Running" }
@@ -161,6 +161,34 @@ export function rejectedSourceFor(
   match: (label: string) => boolean,
 ): FormatRejectedSource | undefined {
   return formatRejectedSources(health).find((source) => source.kind === kind && match(source.label))
+}
+
+export function sourceRejectionText(source: FormatRejectedSource): string {
+  return formatRejectionText(source.reason, source.format, source.detectedFormat)
+}
+
+export interface SourceRowState {
+  available: boolean
+  unavailableReason?: string | null
+  rejection?: FormatRejectedSource
+}
+
+/** A file or Loki row's state. /health polls faster than the file and Loki
+ *  lists, so its unavailable entry wins over a list row that still says
+ *  available, and hides that row's rejection. */
+export function sourceRowState(
+  health: HealthResponse | undefined,
+  kind: "file" | "loki",
+  listedAvailable: boolean,
+  match: (label: string) => boolean,
+): SourceRowState {
+  const unavailable = unavailableSources(health).find(
+    (source) => source.kind === kind && match(source.label),
+  )
+  if (unavailable) return { available: false, unavailableReason: unavailable.reason }
+  if (!listedAvailable) return { available: false }
+  const rejection = rejectedSourceFor(health, kind, match)
+  return rejection ? { available: true, rejection } : { available: true }
 }
 
 /** Whether a /health file label is this file. Two configured paths can share
