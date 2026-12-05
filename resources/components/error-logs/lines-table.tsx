@@ -6,7 +6,7 @@
 import { memo, useCallback, useEffect, useMemo } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { CountryFlag } from "@/components/country-flag"
-import { LogTimeline, useTimelineShown } from "@/components/access-logs/log-timeline"
+import { LogTimeline, useTimelineShown } from "@/components/data/log-timeline"
 import { DataTableFrame } from "@/components/data/data-table-frame"
 import { recordStatus } from "@/components/data/detail-sheet"
 import { useFilterBarToolsSlot } from "@/components/data/filter-bar-slot"

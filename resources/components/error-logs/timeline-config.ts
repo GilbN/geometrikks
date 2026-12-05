@@ -1,4 +1,4 @@
-import type { TimelineMarker, TimelineSeriesConfig } from "@/components/access-logs/log-timeline"
+import type { TimelineMarker, TimelineSeriesConfig } from "@/components/data/log-timeline"
 import type { ChartConfig } from "@/components/ui/chart"
 import type { ErrorLogTimeline, ErrorTimelineMarker } from "@/lib/api"
 

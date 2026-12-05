@@ -49,7 +49,7 @@ import {
   ACCESS_TIMELINE_CONFIG,
   LogTimeline,
   useTimelineShown,
-} from "@/components/access-logs/log-timeline"
+} from "@/components/data/log-timeline"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel } from "@/components/ip-actions/ip-label"
 import { accessLogFilterTargets, type IpRowValues } from "@/lib/ip-filter-targets"
