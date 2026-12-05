@@ -1673,7 +1673,7 @@ describe("rejected log formats", () => {
         tone: "amber",
         label: "Running, log format rejected",
         detail:
-          "GeoMetrikks rejected a source's log format at startup. The advisory names the source and the fix.",
+          "GeoMetrikks rejected a source's log format. The advisory names each source and the fix.",
       })
       expect(ingestionCounts(health)).toBe(false)
     })

@@ -520,7 +520,7 @@ class UnavailableSourceHealth(msgspec.Struct, rename="camel"):
 
 
 class FormatRejectedSourceHealth(msgspec.Struct, rename="camel"):
-    """A log source whose log format failed the startup check. It stays listed until the next restart."""
+    """A log source whose log format GeoMetrikks rejected. It stays listed until the next restart."""
 
     kind: Annotated[str, msgspec.Meta(description="The source type, `file` or `loki`.")]
     label: Annotated[
@@ -538,7 +538,12 @@ class FormatRejectedSourceHealth(msgspec.Struct, rename="camel"):
     format: Annotated[str, msgspec.Meta(description="The rejected format, such as `traefik-json`.")]
     detected_format: Annotated[
         str | None,
-        msgspec.Meta(description="Another format that fully parses the startup sample. Null when none does."),
+        msgspec.Meta(
+            description=(
+                "Another format that fully parses a line of the startup sample without raising on "
+                "any. Null when none does."
+            )
+        ),
     ]
 
 

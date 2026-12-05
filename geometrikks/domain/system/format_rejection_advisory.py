@@ -171,7 +171,7 @@ def _single(source: FormatRejectedSource, settings: Settings) -> Advisory:
         looks_like = (
             f"Its newest lines look like {detected} and fail"
             if detected is not None
-            else "None of the formats GeoMetrikks reads fully matched its newest lines, and they fail"
+            else "None of the formats GeoMetrikks reads could parse its newest lines, and they fail"
         )
         detail = _no_match_detail(looks_like, fmt, settings)
     if _needs_format_fix(source):

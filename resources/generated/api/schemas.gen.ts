@@ -3647,11 +3647,11 @@ export const FilterValueMatchesSchema = {
 
 export const FormatRejectedSourceHealthSchema = {
   description:
-    "A log source whose log format failed the startup check. It stays listed until the next restart.",
+    "A log source whose log format GeoMetrikks rejected. It stays listed until the next restart.",
   properties: {
     detectedFormat: {
       description:
-        "Another format that fully parses the startup sample. Null when none does.",
+        "Another format that fully parses a line of the startup sample without raising on any. Null when none does.",
       oneOf: [
         {
           type: "string",
@@ -8294,7 +8294,7 @@ export const SourceReportSchema = {
     },
     detectedFormat: {
       description:
-        "Another log format that fully parsed a line of the startup sample, when the source's format was rejected. Null when none did, or for older agents.",
+        "When the source's format was rejected, another log format that fully parsed a line of the startup sample without raising on any. Null when none did, or for older agents.",
       oneOf: [
         {
           type: "string",

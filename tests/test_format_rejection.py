@@ -122,10 +122,15 @@ def test_adapter_raised_does_not_depend_on_order() -> None:
     assert rejection.adapter_raised is True
 
 
-def test_format_that_raised_on_the_sample_is_never_detected() -> None:
+@pytest.mark.parametrize(
+    "sample",
+    [[TRAEFIK_NUMERIC_CLIENT_HOST, TRAEFIK_FULL], [TRAEFIK_FULL, TRAEFIK_NUMERIC_CLIENT_HOST]],
+    ids=["raise-then-match", "match-then-raise"],
+)
+def test_format_that_raised_on_the_sample_is_never_detected(sample: list[str]) -> None:
     parser = LogParser("f.log", send_logs=True, log_format="nginx")
 
-    parser.reject_format([TRAEFIK_NUMERIC_CLIENT_HOST, TRAEFIK_FULL])
+    parser.reject_format(sample)
 
     rejection = _rejection(parser)
     assert rejection.detected is None
