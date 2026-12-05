@@ -15,7 +15,6 @@ from geometrikks.domain.geo.models import GeoEvent, GeoLocation
 from geometrikks.domain.logs.models import AccessLog, AccessLogDebug
 from geometrikks.services.ingestion.lookups import GeoLookups
 from geometrikks.services.ingestion.service import (
-    FormatRejectedSource,
     FormatValidation,
     LogIngestionService,
     LogInput,
@@ -1147,6 +1146,8 @@ async def test_pinned_format_mismatch_records_rejection_and_keeps_tailing(tmp_pa
         await wait_until(
             lambda: log_input.last_read_at is not None and log_input.last_read_at != before
         )
+        await asyncio.sleep(0.05)
+        assert not any(task.done() for task in service._tail_tasks)
     finally:
         await service.stop(timeout=5.0)
 
@@ -1259,11 +1260,11 @@ async def test_two_sources_one_rejected() -> None:
     await service._await_format(matching)
     await service._await_format(mismatched)
 
-    rejection = mismatched.parser.format_rejection
-    assert rejection is not None
-    assert service.format_rejected_sources == [
-        FormatRejectedSource(kind="stub", label="stub#bad", rejection=rejection)
-    ]
+    [rejected] = service.format_rejected_sources
+    assert (rejected.kind, rejected.label) == ("stub", "stub#bad")
+    assert rejected.rejection.format == "traefik-json"
+    assert rejected.rejection.detected == "geometrikks-json"
+    assert rejected.rejection is mismatched.parser.format_rejection
     assert matching.parser.send_logs is True
 
 
@@ -1287,7 +1288,8 @@ async def test_real_raising_line_keeps_tailer_running(tmp_path: Path) -> None:
         await wait_until(
             lambda: log_input.last_read_at is not None and log_input.last_read_at != before
         )
-        assert service.is_running
+        await asyncio.sleep(0.05)
+        assert not any(task.done() for task in service._tail_tasks)
     finally:
         await service.stop(timeout=5.0)
 
@@ -1309,6 +1311,21 @@ async def test_loki_rejection_uses_source_label() -> None:
     [rejected] = service.format_rejected_sources
     assert rejected.kind == "loki"
     assert rejected.label == "loki:1"
+
+
+async def test_rejection_is_logged_once() -> None:
+    from structlog.testing import capture_logs
+
+    log_input = pinned_input([gjson()], "traefik-json")
+    service = format_checked_service([log_input])
+
+    with capture_logs() as logs:
+        await service._await_format(log_input)
+        await service._await_format(log_input)
+
+    rejected = [e for e in logs if e["event"] == "log_format_rejected"]
+    assert len(rejected) == 1
+    assert rejected[0]["source"] == "stub#0"
 
 
 async def test_failed_input_is_logged_with_its_source() -> None:
