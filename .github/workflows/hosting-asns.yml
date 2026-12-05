@@ -1,0 +1,71 @@
+name: Refresh hosting ASNs
+
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: refresh-hosting-asns
+
+jobs:
+  refresh:
+    name: refresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      DATA_FILE: geometrikks/domain/analytics/data/hosting_asns.csv
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: develop
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Sync dependencies
+        run: uv sync --frozen
+      - name: Refresh the hosting-ASN list
+        run: uv run python scripts/refresh_hosting_asns.py
+      - name: Check for changes
+        id: diff
+        run: |
+          if git diff --quiet -- "$DATA_FILE"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Upstream bad-asn-list matches the vendored copy." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            { echo '```diff'; git diff -- "$DATA_FILE"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # A PR opened with the Actions token doesn't start ci.yml, so the tests
+      # that read this file run here instead. A scheduled run takes this file
+      # from main and the tests from develop, so select by file and keyword.
+      - name: Test the new list
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          uv run pytest tests/test_asn_classification.py tests/test_refresh_hosting_asns.py
+          uv run pytest tests/test_system_controller.py -k asn_classification
+      # This step also runs when nothing changed. That is how an open PR gets
+      # closed once develop has the same list.
+      - name: Open, update or close the PR
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          base: develop
+          branch: chore/refresh-hosting-asns
+          delete-branch: true
+          add-paths: ${{ env.DATA_FILE }}
+          commit-message: "chore(analytics): refresh the hosting-ASN list"
+          committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          title: "chore(analytics): refresh the hosting-ASN list"
+          body: |
+            The bad-asn-list changed upstream. This updates the vendored copy that decides which networks get the Hosting badge. The app classifies at read time, so the badge changes on past traffic too, not only on new requests.
+
+            [The workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) has the diff, any warnings about malformed upstream rows, and the tests it ran on the new file. CI doesn't start on a PR the Actions token opens. Close and reopen this PR to run it, and again if a later run rebases it onto a newer `develop`.
+
+            To keep an upstream row out, add its ASN to `LOCAL_REMOVALS` in `scripts/refresh_hosting_asns.py` on `develop`. A commit pushed to this branch is lost at the next run.
