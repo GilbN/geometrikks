@@ -1,6 +1,7 @@
 """The record of a log format rejected at startup, and what the lines look like instead."""
 from collections.abc import Mapping
 from dataclasses import dataclass
+from itertools import islice
 
 from .formats.base import LogLineFormat
 
@@ -68,7 +69,7 @@ def detect_full_match(
     """
     detected: str | None = None
     adapter_raised = False
-    sample = [line for line in lines if line.strip()][:REJECTION_SAMPLE_LINES]
+    sample = list(islice((line for line in lines if line.strip()), REJECTION_SAMPLE_LINES))
     for name, fmt in formats.items():
         for line in sample:
             try:

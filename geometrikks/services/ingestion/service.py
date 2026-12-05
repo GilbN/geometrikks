@@ -447,7 +447,7 @@ class LogIngestionService:
         async def attempt() -> FormatValidation:
             nonlocal sample
             lines = await log_input.source.recent_lines(3)
-            if lines:
+            if lines and any(line.strip() for line in lines):
                 sample = lines
             if lines is None:
                 return FormatValidation.SAMPLING_UNSUPPORTED

@@ -1211,7 +1211,7 @@ async def test_last_non_empty_sample_is_used(monkeypatch) -> None:
     async def lines_then_empty(count: int) -> list[str]:
         nonlocal calls
         calls += 1
-        return [gjson()] if calls == 1 else []
+        return [gjson()] if calls == 1 else [[], [" \n"]][calls % 2]
 
     monkeypatch.setenv("DISABLE_WAIT", "false")
     log_input = pinned_input([], "traefik-json")
