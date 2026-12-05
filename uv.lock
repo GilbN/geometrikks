@@ -530,6 +530,7 @@ dev = [
     { name = "pytest-cov" },
     { name = "ruff" },
     { name = "ty" },
+    { name = "tzdata" },
 ]
 
 [package.metadata]
@@ -560,6 +561,7 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "ruff", specifier = ">=0.17.5" },
     { name = "ty", specifier = ">=0.0.74" },
+    { name = "tzdata", specifier = ">=2026.2" },
 ]
 
 [[package]]
