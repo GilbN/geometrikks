@@ -89,7 +89,7 @@ function BarList({
               className="mt-1 block h-1 rounded-full bg-[color-mix(in_oklab,var(--muted-foreground)_14%,transparent)]"
             >
               <span
-                className="block h-full min-w-1 rounded-full bg-primary"
+                className="block h-full min-w-1 rounded-full bg-chart-5"
                 style={{ width: `${(row.lines / max) * 100}%` }}
               />
             </span>
