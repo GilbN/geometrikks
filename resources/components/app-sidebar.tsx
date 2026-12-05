@@ -150,6 +150,7 @@ function NavItem({
 function StatusDot({ color, pulse }: { color: string; pulse: boolean }) {
   return (
     <span className="relative flex size-2 shrink-0 items-center justify-center">
+      {pulse && <span className={cn("absolute -inset-[3px] rounded-full opacity-20", color)} />}
       {pulse && (
         <span
           className={cn(
