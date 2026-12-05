@@ -29,6 +29,19 @@ HOUR = timedelta(hours=1)
 HOURLY_UP_TO = timedelta(days=7) + HOUR
 # Past this many buckets the gaps stay out, like a grid of hours over years would.
 MAX_FILLED_BUCKETS = 5000
+# Postgres looks a zone name up in its abbreviation table first, so these four are fixed offsets
+# there, while tzdata links them to zones with summer time.
+_POSTGRES_ABBREVIATION_ZONES = {
+    "CET": "Europe/Brussels",
+    "MET": "Europe/Brussels",
+    "EET": "Europe/Athens",
+    "WET": "Europe/Lisbon",
+}
+
+
+def postgres_zone_name(tz: str) -> str:
+    """The zone name to send to Postgres so it keeps the offsets Python's ``ZoneInfo(tz)`` has."""
+    return _POSTGRES_ABBREVIATION_ZONES.get(tz, tz)
 
 
 def timeline_granularity(start: datetime, end: datetime) -> TimelineGranularity:
@@ -121,7 +134,7 @@ async def _bucket_rows(
     bucket = (
         func.time_bucket(literal_column("INTERVAL '1 hour'"), rows.c.quarter)
         if granularity == "hourly"
-        else cast(func.timezone(tz, rows.c.quarter), Date)
+        else cast(func.timezone(postgres_zone_name(tz), rows.c.quarter), Date)
     )
     statement = select(
         *outer_groups,
