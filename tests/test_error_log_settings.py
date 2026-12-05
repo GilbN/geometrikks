@@ -191,6 +191,21 @@ def test_distinct_error_log_paths_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     assert len(LogParserSettings().error_log_paths) == 2
 
 
+def test_unknown_tilde_user_path_does_not_break_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "~no-such-user-geometrikks/error.log")
+    assert LogParserSettings().error_log_paths == [Path("~no-such-user-geometrikks/error.log")]
+
+
+def test_tilde_and_home_paths_are_two_files_as_the_tail_opens_them(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The tail opens a path as written, so "~/error.log" is a folder named "~" under the working directory.
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", f'["~/error.log", "{tmp_path / "error.log"}"]')
+    assert len(LogParserSettings().error_log_paths) == 2
+
+
 def test_server_name_length_matches_the_error_log_columns() -> None:
     from sqlalchemy import String
 

@@ -727,7 +727,8 @@ class LogParserSettings(LegacyEnvNamesSettings):
                 )
         seen_paths: set[Path] = set()
         for error_log_path in self.error_log_paths:
-            resolved_path = error_log_path.expanduser().resolve()
+            # No expanduser: the tail opens the path as written, as the access log tail does.
+            resolved_path = error_log_path.resolve()
             if resolved_path in seen_paths:
                 raise ValueError(
                     f"LOGPARSER_ERROR_LOG_PATHS lists {str(resolved_path)!r} more than once"
