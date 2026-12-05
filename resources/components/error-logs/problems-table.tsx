@@ -20,7 +20,7 @@ import { LevelBadge, NewBadge } from "@/components/error-logs/level-badge"
 import { lineWord, problemRowLabel } from "@/components/error-logs/line-record"
 import { ProblemDock, type LinesFilter } from "@/components/error-logs/problem-dock"
 import { SignatureText } from "@/components/error-logs/signature-text"
-import { ERROR_TIMELINE_CONFIG, levelColor } from "@/components/error-logs/timeline-config"
+import { ERROR_PROBLEMS_TIMELINE_CONFIG, levelColor } from "@/components/error-logs/timeline-config"
 import {
   BEFORE_RANGE,
   firstSeenText,
@@ -450,7 +450,7 @@ export function ProblemsTable({
               <LogTimeline
                 query={timeline}
                 onRangeChange={onTimelineRange}
-                config={ERROR_TIMELINE_CONFIG}
+                config={ERROR_PROBLEMS_TIMELINE_CONFIG}
               />
             )
           }

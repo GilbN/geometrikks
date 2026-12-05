@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vite-plus/test"
-import { ERROR_TIMELINE_CONFIG } from "@/components/error-logs/timeline-config"
+import {
+  ERROR_PROBLEMS_TIMELINE_CONFIG,
+  ERROR_TIMELINE_CONFIG,
+} from "@/components/error-logs/timeline-config"
 import type { AccessLogTimeline, ErrorLogTimeline } from "@/lib/api"
 import { formatTs } from "@/lib/datetime"
 import {
@@ -215,7 +218,7 @@ describe("summaryText", () => {
       Date.parse("2026-11-30T23:59:59Z"),
       320,
     )
-    const text = summaryText(ERROR_TIMELINE_CONFIG, rows, "daily", placed)
+    const text = summaryText(ERROR_PROBLEMS_TIMELINE_CONFIG, rows, "daily", placed)
     expect(text).toContain(` ${first.label}, ${formatTs(first.timestamp, "daily")}.`)
     expect(text).toContain(` ${second.label}, ${formatTs(second.timestamp, "daily")}.`)
     expect(formatTs(first.timestamp, "daily")).not.toBe(formatTs(first.timestamp, "hourly"))
@@ -229,7 +232,7 @@ describe("summaryText", () => {
     const second = { timestamp: "2026-11-30T10:45:00Z", label: "New: no live upstreams" }
     const placed = placeMarkers([first, second], hourly, at("10:00:00"), at("13:59:59.999"), 400)
     expect(placed.find((entry) => entry.markers.includes(second))?.label).toBeNull()
-    const text = summaryText(ERROR_TIMELINE_CONFIG, hourly, "hourly", placed)
+    const text = summaryText(ERROR_PROBLEMS_TIMELINE_CONFIG, hourly, "hourly", placed)
     expect(text).toContain(` ${first.label}, ${formatTs(first.timestamp, "hourly")}.`)
     expect(text).toContain(` ${second.label}, ${formatTs(second.timestamp, "hourly")}.`)
   })

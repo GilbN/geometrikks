@@ -43,6 +43,11 @@ export const ERROR_TIMELINE_CONFIG: TimelineSeriesConfig<ErrorLogTimeline, Level
     debug: "debug",
   },
   toRows: (data) => data.buckets.map((bucket) => ({ ...bucket })),
+}
+
+/** The Problems tab's timeline: the Lines one, with a marker where each new problem began. */
+export const ERROR_PROBLEMS_TIMELINE_CONFIG: TimelineSeriesConfig<ErrorLogTimeline, LevelKey> = {
+  ...ERROR_TIMELINE_CONFIG,
   toMarkers: (data) => problemMarkers(data.markers),
   markerNoun: "new problems",
 }

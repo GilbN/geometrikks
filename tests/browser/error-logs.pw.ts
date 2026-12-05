@@ -421,6 +421,41 @@ test.describe("on a desktop", () => {
     await expect(recordDock(page).getByText(IP_HINT)).toHaveCount(0)
   })
 
+  test("new-problem markers show on the Problems timeline and not on Lines", async ({ page }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    const levels = { emerg: 0, alert: 0, crit: 0, warn: 0, notice: 0, info: 0, debug: 0 }
+    await page.route(
+      (url) => url.pathname.replace(/\/$/, "") === "/api/v1/error-logs/timeline",
+      (route) =>
+        route.fulfill({
+          json: {
+            granularity: "hourly",
+            startDate: iso(new Date(NOW - 3 * 3600_000)),
+            endDate: iso(new Date(NOW)),
+            buckets: BUCKETS.map((timestamp) => ({ timestamp, total: 4, error: 4, ...levels })),
+            markers: [
+              {
+                problemKey: PROBLEM_KEY,
+                signature: SIGNATURE,
+                timestamp: iso(new Date(NOW - 90 * 60_000)),
+                lines: 12,
+              },
+            ],
+          },
+        }),
+    )
+    const markerLabel = page.locator('[data-slot="timeline-marker-label"]')
+
+    await page.goto("/error-logs")
+    await expect(tab(page, "Problems")).toHaveAttribute("aria-selected", "true")
+    await expect(markerLabel).toHaveText(`New: ${SIGNATURE}`)
+
+    await tab(page, "Lines").click()
+    await expect(page.locator('[data-slot="log-timeline"]')).toBeVisible()
+    await expect(markerLabel).toHaveCount(0)
+  })
+
   test("each desktop picker loads only its own options", async ({ page }) => {
     await login(page)
     await routeErrorLogs(page, VISIBLE)
