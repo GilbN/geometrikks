@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -24,6 +25,7 @@ import {
 import { Drawer, DrawerContent, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { InstallNoticeMenuCard } from "@/components/install-notice"
+import { Sparkline } from "@/components/sparkline"
 import { ReloadNoticeMenuCard } from "@/components/reload-notice"
 import { useServiceStatus } from "@/hooks/use-service-status"
 import { useErrorLogsStatus } from "@/hooks/use-error-logs-status"
@@ -39,13 +41,73 @@ import {
   useSecurityNavStatus,
   useUnseenRelease,
 } from "@/lib/queries"
-import { formatNavCount, navCountText, newProblemsCount } from "@/lib/sidebar-status"
+import {
+  formatNavCount,
+  formatRateValue,
+  liveTrafficDescription,
+  navCountText,
+  newProblemsCount,
+  type TrafficSeries,
+} from "@/lib/sidebar-status"
 import { cn } from "@/lib/utils"
 import { containerRuntimeLabel, displayVersion, publicVersion } from "@/lib/version"
 
+/** Named by its visible text; the full sentence sits beside the link so it
+ *  stays out of the name. */
+function LiveTrafficLink({ rate, series }: { rate: number; series: TrafficSeries | null }) {
+  const { statusRoute } = useServiceStatus()
+  const descriptionId = useId()
+
+  return (
+    <>
+      <Link
+        to={statusRoute}
+        replace
+        aria-describedby={descriptionId}
+        className={cn(
+          "mx-3.5 my-1.5 flex items-center gap-2.5 rounded-[10px] border border-border bg-foreground/2 px-3 text-[13px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          series ? "min-h-[72px] py-2" : "h-11",
+        )}
+      >
+        <span aria-hidden className="relative size-2 shrink-0">
+          <span className="absolute -inset-1 rounded-full bg-primary opacity-18 motion-safe:animate-ping" />
+          <span className="absolute inset-0 rounded-full bg-primary" />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <span className="flex items-center gap-2">
+            <span className="text-[11px] font-medium uppercase tracking-wider">Live traffic</span>
+            <span className="ml-auto whitespace-nowrap tabular-nums">
+              <span className="text-sm font-semibold text-foreground">{formatRateValue(rate)}</span>{" "}
+              <span className="text-xs">req/min</span>
+            </span>
+          </span>
+          {series && (
+            <Sparkline
+              values={series.values}
+              smooth={false}
+              baseline="low"
+              className="block h-7 w-full"
+            />
+          )}
+        </span>
+        <ChevronRight aria-hidden className="size-4 shrink-0" />
+      </Link>
+      <span id={descriptionId} className="sr-only">
+        {liveTrafficDescription({ rate, series })}
+      </span>
+    </>
+  )
+}
+
 function StatusLink() {
-  const { variant, color, label, attention, statusRoute } = useServiceStatus()
+  const { variant, color, label, attention, statusRoute, footer, traffic } = useServiceStatus()
   const warn = variant === "degraded" || variant === "attention"
+
+  if (variant !== "offline" && !warn) {
+    return footer === "card" && traffic.rate !== null ? (
+      <LiveTrafficLink rate={traffic.rate} series={traffic.series} />
+    ) : null
+  }
 
   return (
     <Link
@@ -207,7 +269,7 @@ export function MoreContent({ compact }: { compact: boolean }) {
 
   return (
     <div className="flex min-h-0 flex-1">
-      <div className="w-[290px] shrink-0 overflow-y-auto border-r pt-1.5">{cards}</div>
+      <div className="w-[290px] shrink-0 overflow-y-auto border-r pt-1.5 empty:hidden">{cards}</div>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto pt-1.5">
         <Destinations compact />
         <Footer />
