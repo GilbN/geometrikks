@@ -54,8 +54,10 @@ import {
   compressionSummary,
   crowdsecState,
   databaseState,
+  fileHealthLabelMatches,
   filterErrorRecords,
   formatApproxRows,
+  formatRejectionText,
   formatSize,
   formatUptime,
   geoipState,
@@ -65,6 +67,7 @@ import {
   loginMethodBadges,
   oidcState,
   overallState,
+  rejectedSourceFor,
   relativeTime,
   schedulerJobState,
   schedulerSummary,
@@ -388,35 +391,70 @@ export function StatusOverview() {
             lokiSources.length === 0 && (
               <p className="text-xs text-muted-foreground">No access logs configured.</p>
             )}
-          {access.map((f) => (
-            <div key={f.name} className="flex items-center gap-2 text-xs">
-              <StatusLed tone={f.available ? "emerald" : "red"} />
-              <MonoChip>{f.name}</MonoChip>
-              {f.available ? (
-                <span className="ml-auto text-muted-foreground tabular-nums">
-                  {formatSize(f.sizeBytes)}
-                  {f.modifiedAt && ` · ${new Date(f.modifiedAt).toLocaleString()}`}
-                </span>
-              ) : (
-                <span className="ml-auto text-red-500">{accessLogUnavailableLabel(f, health)}</span>
-              )}
-            </div>
-          ))}
-          {lokiSources.map((source) => (
-            <div key={source.label} className="flex items-center gap-2 text-xs">
-              <StatusLed tone={source.available ? "emerald" : "red"} />
-              <MonoChip>{source.query}</MonoChip>
-              <span className="text-muted-foreground">{source.server}</span>
-              <span className="ml-auto text-muted-foreground tabular-nums">
-                {source.logFormat ?? "format pending"} · {source.parsedLines.toLocaleString()} lines
-                {!source.available && (
-                  <span className="ml-2 text-red-500">
-                    {source.reason === "rejected" ? "rejected" : "unreachable"}
-                  </span>
+          {access.map((f) => {
+            const rejection = f.available
+              ? rejectedSourceFor(health, "file", (label) => fileHealthLabelMatches(f, label))
+              : undefined
+            return (
+              <div key={f.name} className="space-y-0.5 text-xs">
+                <div className="flex items-center gap-2">
+                  <StatusLed tone={!f.available ? "red" : rejection ? "amber" : "emerald"} />
+                  <MonoChip>{f.name}</MonoChip>
+                  {f.available ? (
+                    <span className="ml-auto text-muted-foreground tabular-nums">
+                      {formatSize(f.sizeBytes)}
+                      {f.modifiedAt && ` · ${new Date(f.modifiedAt).toLocaleString()}`}
+                    </span>
+                  ) : (
+                    <span className="ml-auto text-red-500">
+                      {accessLogUnavailableLabel(f, health)}
+                    </span>
+                  )}
+                </div>
+                {rejection && (
+                  <p className="pl-4 text-amber-500">
+                    {formatRejectionText(
+                      rejection.reason,
+                      rejection.format,
+                      rejection.detectedFormat,
+                    )}
+                  </p>
                 )}
-              </span>
-            </div>
-          ))}
+              </div>
+            )
+          })}
+          {lokiSources.map((source) => {
+            const rejection = source.available
+              ? rejectedSourceFor(health, "loki", (label) => label === source.label)
+              : undefined
+            return (
+              <div key={source.label} className="space-y-0.5 text-xs">
+                <div className="flex items-center gap-2">
+                  <StatusLed tone={!source.available ? "red" : rejection ? "amber" : "emerald"} />
+                  <MonoChip>{source.query}</MonoChip>
+                  <span className="text-muted-foreground">{source.server}</span>
+                  <span className="ml-auto text-muted-foreground tabular-nums">
+                    {source.logFormat ?? rejection?.format ?? "format pending"} ·{" "}
+                    {source.parsedLines.toLocaleString()} lines
+                    {!source.available && (
+                      <span className="ml-2 text-red-500">
+                        {source.reason === "rejected" ? "rejected" : "unreachable"}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                {rejection && (
+                  <p className="pl-4 text-amber-500">
+                    {formatRejectionText(
+                      rejection.reason,
+                      rejection.format,
+                      rejection.detectedFormat,
+                    )}
+                  </p>
+                )}
+              </div>
+            )
+          })}
         </div>
       )}
     </>

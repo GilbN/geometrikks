@@ -18,16 +18,20 @@ import {
   crowdsecState,
   databaseState,
   filterErrorRecords,
+  fileHealthLabelMatches,
   formatApproxRows,
+  formatRejectionText,
   formatSize,
   formatUptime,
   geoipState,
+  ingestionCounts,
   ingestionState,
   lastEventState,
   liveFeedState,
   loginMethodBadges,
   oidcState,
   overallState,
+  rejectedSourceFor,
   relativeTime,
   schedulerJobState,
   sidebarIngestionVariant,
@@ -1486,5 +1490,152 @@ describe("the status board", () => {
     expect(untilLabel("2026-11-27T10:00:04Z", now)).toBe("in 4s")
     expect(untilLabel("2026-11-27T09:59:59Z", now)).toBe("now")
     expect(untilLabel("2026-11-27T10:00:00.500Z", now)).toBe("now")
+  })
+})
+
+describe("rejected log formats", () => {
+  type Ingestion = HealthResponse["ingestion"]
+  type Rejected = NonNullable<Ingestion["formatRejectedSources"]>[number]
+  const rejected = (overrides: Partial<Rejected> = {}): Rejected => ({
+    kind: "file",
+    label: "/b/access.log",
+    reason: "no-match",
+    format: "traefik-json",
+    detectedFormat: "geometrikks-json",
+    ...overrides,
+  })
+  const advisory = { id: "log-format-rejected", severity: "warning" as const, summary: "x" }
+  const healthWith = (ingestion: Partial<Ingestion>, overrides: Partial<HealthResponse> = {}) =>
+    makeHealth({
+      ingestion: {
+        running: true,
+        parsedLines: 10,
+        pendingRecords: 0,
+        missingFiles: [],
+        lastRecordAt: null,
+        ...ingestion,
+      },
+      ...overrides,
+    })
+  const file = (name: string, path?: string | null, available = true): LogFileView => ({
+    name,
+    path,
+    kind: "access",
+    sizeBytes: 0,
+    modifiedAt: null,
+    available,
+  })
+
+  describe("formatRejectionText", () => {
+    it("names the format, the reason and what the lines look like", () => {
+      expect(formatRejectionText("no-match", "traefik-json", "geometrikks-json")).toBe(
+        "traefik-json rejected, looks like geometrikks-json",
+      )
+      expect(formatRejectionText("no-match", "traefik-json", null)).toBe("traefik-json rejected")
+      expect(formatRejectionText("geo-only", "nginx", undefined)).toBe("nginx: access logs off")
+      expect(formatRejectionText("geo-only", "nginx", "caddy-json")).toBe(
+        "nginx: access logs off, looks like caddy-json",
+      )
+    })
+    it("still says what happened when the format is unknown", () => {
+      expect(formatRejectionText("no-match", null, null)).toBe("format rejected")
+      expect(formatRejectionText("geo-only", undefined, null)).toBe("access logs off")
+    })
+  })
+
+  describe("fileHealthLabelMatches", () => {
+    it("compares the full path when the file list has one", () => {
+      const second = file("access.log.2", "/b/access.log")
+      expect(fileHealthLabelMatches(second, "/b/access.log")).toBe(true)
+      expect(fileHealthLabelMatches(second, "/a/access.log")).toBe(false)
+      const first = file("access.log", "/a/access.log")
+      expect(fileHealthLabelMatches(first, "/a/access.log")).toBe(true)
+      expect(fileHealthLabelMatches(first, "/b/access.log")).toBe(false)
+    })
+    it("falls back to the file name for an older backend", () => {
+      expect(fileHealthLabelMatches(file("access.log"), "/var/log/nginx/access.log")).toBe(true)
+      expect(fileHealthLabelMatches(file("access.log", null), "/var/log/caddy.log")).toBe(false)
+    })
+  })
+
+  describe("rejectedSourceFor", () => {
+    it("marks only the rejected file when two share a file name", () => {
+      const health = healthWith({ formatRejectedSources: [rejected()] })
+      const files = [file("access.log", "/a/access.log"), file("access.log.2", "/b/access.log")]
+      const marked = files.filter((candidate) =>
+        rejectedSourceFor(health, "file", (label) => fileHealthLabelMatches(candidate, label)),
+      )
+      expect(marked.map((candidate) => candidate.name)).toEqual(["access.log.2"])
+    })
+    it("matches Loki sources by their loki:N label and keeps kinds apart", () => {
+      const health = healthWith({
+        formatRejectedSources: [rejected({ kind: "loki", label: "loki:1" })],
+      })
+      expect(rejectedSourceFor(health, "loki", (label) => label === "loki:1")?.format).toBe(
+        "traefik-json",
+      )
+      expect(rejectedSourceFor(health, "file", (label) => label === "loki:1")).toBeUndefined()
+      expect(rejectedSourceFor(undefined, "loki", () => true)).toBeUndefined()
+      expect(rejectedSourceFor(healthWith({}), "loki", () => true)).toBeUndefined()
+    })
+  })
+
+  it("resolves an unavailable access.log.2 by its path", () => {
+    const health = healthWith({
+      unavailableSources: [
+        { kind: "file", label: "/a/access.log", reason: "missing" },
+        { kind: "file", label: "/b/access.log", reason: "unreadable" },
+      ],
+    })
+    expect(accessLogUnavailableLabel(file("access.log.2", "/b/access.log", false), health)).toBe(
+      "not readable",
+    )
+    expect(accessLogUnavailableLabel(file("access.log", "/a/access.log", false), health)).toBe(
+      "missing",
+    )
+  })
+
+  describe("ingestionState and ingestionCounts", () => {
+    it("is amber when a format is rejected and nothing is unavailable", () => {
+      const health = healthWith({ formatRejectedSources: [rejected()] })
+      expect(ingestionState(health, false)).toMatchObject({
+        tone: "amber",
+        label: "Running, log format rejected",
+      })
+      expect(ingestionCounts(health)).toBe(false)
+    })
+    it("lets an unavailable source win and count", () => {
+      const health = healthWith({
+        formatRejectedSources: [rejected()],
+        unavailableSources: [{ kind: "file", label: "/a/access.log", reason: "missing" }],
+      })
+      expect(ingestionState(health, false).label).toBe("Running, log file missing")
+      expect(ingestionCounts(health)).toBe(true)
+    })
+    it("counts every other state", () => {
+      expect(ingestionCounts(healthWith({}))).toBe(true)
+      expect(ingestionCounts(undefined)).toBe(true)
+      expect(ingestionCounts(healthWith({ running: false }))).toBe(true)
+    })
+    it("leaves the board on Attention, not Degraded, for a rejection alone", () => {
+      const health = healthWith({ formatRejectedSources: [rejected()] }, { advisories: [advisory] })
+      const signals: BoardSignal[] = [
+        {
+          id: "ingestion",
+          tone: ingestionState(health, false).tone,
+          counts: ingestionCounts(health),
+        },
+        { id: "database", tone: "emerald", counts: true },
+      ]
+      expect(boardVerdict(overallState(health, false), signals)).toMatchObject({
+        label: "Attention",
+        icon: "warning",
+      })
+    })
+  })
+
+  it("shows attention in the sidebar of a disabled head when an agent's format is rejected", () => {
+    const disabledHeadHealth = healthWith({ running: false, status: "disabled" })
+    expect(sidebarIngestionVariant(disabledHeadHealth, false, 1)).toBe("attention")
   })
 })
