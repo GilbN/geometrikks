@@ -77,7 +77,8 @@ def test_single_file_no_match_with_detection() -> None:
     assert advisory.summary == f"{USER_PATH} doesn't match the traefik-json format."
     assert advisory.detail == (
         "Its newest lines look like geometrikks-json and fail even the relaxed traefik-json "
-        "pattern, so lines like these don't reach the map and are stored on Debug Logs. "
+        "pattern, so lines like these don't reach the map and GeoMetrikks stores them on Debug "
+        "Logs. "
         "Access log rows from it stay off until GeoMetrikks restarts."
     )
     assert advisory.remedy == (

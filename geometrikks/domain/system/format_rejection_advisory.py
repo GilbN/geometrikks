@@ -98,7 +98,7 @@ def _send_logs_note(scope: str) -> str:
 def _no_match_detail(looks_like: str, fmt: str, settings: Settings, rows_from: str) -> str:
     detail = (
         f"{looks_like} even the relaxed {fmt} pattern, so lines like these don't reach the map "
-        "and are stored on Debug Logs."
+        "and GeoMetrikks stores them on Debug Logs."
     )
     if settings.logparser.send_logs:
         detail += f" Access log rows from {rows_from} stay off until GeoMetrikks restarts."
@@ -222,8 +222,8 @@ def _several(sources: list[FormatRejectedSource], settings: Settings) -> Advisor
     detail = f"Each source's row on {page} shows its format and what its lines look like."
     if any(source.rejection.reason == "no-match" for source in sources):
         detail += (
-            " Lines that fail even the relaxed pattern don't reach the map and are stored on "
-            "Debug Logs."
+            " Lines that fail even the relaxed pattern don't reach the map, and GeoMetrikks "
+            "stores them on Debug Logs."
         )
     if settings.logparser.send_logs:
         detail += " Access log rows from these sources stay off until GeoMetrikks restarts."
@@ -231,7 +231,7 @@ def _several(sources: list[FormatRejectedSource], settings: Settings) -> Advisor
         id=LOG_FORMAT_REJECTED_ID,
         severity="warning",
         summary=(
-            f"The log format was rejected for {len(sources)} sources: "
+            f"GeoMetrikks rejected the log format of {len(sources)} sources: "
             f"{_listed([source.label for source in sources])}."
         ),
         detail=detail,
