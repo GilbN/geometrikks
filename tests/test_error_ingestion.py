@@ -961,6 +961,56 @@ async def test_failed_asn_replacement_keeps_the_working_readers(tmp_path: Path, 
     assert record.autonomous_system_number == 1221
 
 
+async def test_city_database_at_the_asn_path_keeps_the_working_readers(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    path.touch()
+    asn_path = tmp_path / "GeoLite2-ASN.mmdb"
+    shutil.copy(ASN_DB, asn_path)
+    error_input = file_input(path)
+    service, flushed = make_service(
+        [error_input], geoip_path=CITY_DB, asn_db_path=asn_path, batch_size=10_000, commit_interval=3600
+    )
+    await service.start()
+    old_lookups = service._lookups
+    assert old_lookups is not None and old_lookups.asn_reader is not None
+    asn_fingerprint = service._asn_fingerprint
+
+    asn_path.unlink()
+    shutil.copy(CITY_DB, asn_path)
+    with capture_logs() as logs:
+        await service.reload_readers()
+
+    assert service.reload_failed
+    assert service.readers_stale()
+    assert service._lookups is old_lookups
+    assert service._asn_fingerprint == asn_fingerprint
+    assert [log["path"] for log in logs if log["event"] == "error_log_geoip_reload_failed"] == [str(asn_path)]
+    write_lines(path, head_line(client="1.128.0.0"))
+    await wait_until(lambda: error_input.lines_read == 1)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.autonomous_system_number == 1221
+
+
+async def test_city_database_at_the_asn_path_starts_without_asn(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    path.touch()
+    asn_path = tmp_path / "GeoLite2-ASN.mmdb"
+    shutil.copy(CITY_DB, asn_path)
+    service, _flushed = make_service([file_input(path)], geoip_path=CITY_DB, asn_db_path=asn_path)
+
+    with capture_logs() as logs:
+        await service.start()
+
+    [wrong_type] = [log for log in logs if log["event"] == "error_log_asn_database_wrong_type"]
+    assert wrong_type["database_type"] == "GeoLite2-City"
+    assert service._lookups is not None
+    assert service._lookups.asn_reader is None
+    assert service._lookups.asn is None
+    await service.stop(timeout=5.0)
+
+
 async def test_reload_without_an_asn_file_succeeds(tmp_path: Path) -> None:
     path = tmp_path / "error.log"
     path.touch()

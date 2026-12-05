@@ -51,6 +51,9 @@ BIND_PARAMETER_LIMIT = 32_767
 _BIND_PARAMETER_BUDGET = 30_000
 _PROBLEM_UPSERT_BINDS_PER_ROW = 6
 
+# The name geoip2's Reader.asn() checks the database type for.
+_ASN_DATABASE_TYPE = "GeoLite2-ASN"
+
 _CONTINUATION_FIELDS = tuple(field.name for field in fields(ErrorFields) if field.name != "cut")
 
 
@@ -81,6 +84,22 @@ def problem_upsert_statement(earliest: dict[str, ErrorLine], keys: Sequence[str]
         set_={"first_seen": func.least(ErrorProblem.first_seen, statement.excluded.first_seen)},
         where=statement.excluded.first_seen < ErrorProblem.first_seen,
     ).returning(ErrorProblem.key, literal_column("xmax = 0").label("inserted"))
+
+
+def _open_asn_reader(path: Path | str) -> Reader | None:
+    """Open the ASN database, or None when it does not open or holds another database type.
+
+    A City database opens fine as a Reader, and only its ASN lookups would fail.
+    """
+    asn_reader = create_reader(path)
+    if asn_reader is None:
+        return None
+    database_type = asn_reader.metadata().database_type
+    if _ASN_DATABASE_TYPE in database_type:
+        return asn_reader
+    asn_reader.close()
+    logger.warning("error_log_asn_database_wrong_type", path=str(path), database_type=database_type)
+    return None
 
 
 class ErrorLineSource(Protocol):
@@ -226,7 +245,7 @@ class ErrorLogIngestionService:
         asn_reader: Reader | None = None
         try:
             if self.asn_db_path and stat_fingerprint(self.asn_db_path) is not None:
-                asn_reader = create_reader(self.asn_db_path)
+                asn_reader = _open_asn_reader(self.asn_db_path)
             return GeoLookups.build(reader, asn_reader)
         except BaseException:
             reader.close()
@@ -556,7 +575,7 @@ class ErrorLogIngestionService:
         logger.info("error_log_geoip_readers_reloaded", path=str(self.geoip_path))
 
     def _asn_replacement_failed(self, lookups: GeoLookups) -> bool:
-        """True when an ASN reader is active and the ASN file on disk did not open."""
+        """True when an ASN reader is active and the ASN file on disk did not open or is not an ASN database."""
         if lookups.asn_reader is not None or self.asn_db_path is None:
             return False
         if self._lookups is None or self._lookups.asn_reader is None:
