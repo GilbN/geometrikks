@@ -1,7 +1,10 @@
 import { expect, it, vi } from "vite-plus/test"
 
 const mocks = vi.hoisted(() => ({
-  options: [] as Array<{ queryKey: unknown[] }>,
+  options: [] as Array<{
+    queryKey: unknown[]
+    placeholderData?: (previous: unknown, previousQuery?: { queryKey: unknown[] }) => unknown
+  }>,
 }))
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: (typeof mocks.options)[number]) => {
@@ -48,4 +51,20 @@ it("asks for fresh filter values after Refresh", () => {
   const after = mocks.options.at(-1)!.queryKey
   timeRange.lastRefresh = 1
   expect(after).not.toEqual(before)
+})
+
+it("keeps the filter values on screen through a Refresh, not through a range change", () => {
+  useErrorLogFacets()
+  const before = mocks.options.at(-1)!.queryKey
+  const shown = { levels: ["error"], hosts: [], servers: [], upstreams: [] }
+  timeRange.lastRefresh = 2
+  useErrorLogFacets()
+  const afterRefresh = mocks.options.at(-1)!
+  timeRange.range = "7d"
+  useErrorLogFacets()
+  const afterRangeChange = mocks.options.at(-1)!
+  timeRange.lastRefresh = 1
+  timeRange.range = "24h"
+  expect(afterRefresh.placeholderData?.(shown, { queryKey: before })).toBe(shown)
+  expect(afterRangeChange.placeholderData?.(shown, { queryKey: before })).toBeUndefined()
 })

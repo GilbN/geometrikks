@@ -2855,13 +2855,17 @@ export function useErrorLogTimeline(
 /** Levels, hosts, servers and upstreams with lines in the global range, for the filter bar. */
 export function useErrorLogFacets({ enabled = true }: { enabled?: boolean } = {}) {
   const { range, customRange, lastRefresh } = useTimeRange()
+  const params = { range, customRange }
   return useQuery({
-    queryKey: queryKeys.errorLogs.facets({ range, customRange }, lastRefresh),
+    queryKey: queryKeys.errorLogs.facets(params, lastRefresh),
     queryFn: () => {
       const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
       return fetchErrorLogFacets({ fromTimestamp: startDate, toTimestamp: endDate })
     },
     enabled,
+    // A Refresh keeps an open picker's values while they refetch; a range change shows "Loading…".
+    placeholderData: (previous, previousQuery) =>
+      JSON.stringify(previousQuery?.queryKey[2]) === JSON.stringify(params) ? previous : undefined,
     staleTime: 60 * 1000,
     ...holdWhenFailed(false),
   })
