@@ -513,14 +513,14 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
     >
       {header}
       {error && !shown ? (
-        <div className="flex h-[70px] items-center gap-3 text-[13px] text-muted-foreground">
+        <div className="flex h-[74px] items-center gap-3 text-[13px] text-muted-foreground">
           Could not load the timeline.
           <Button type="button" variant="outline" size="xs" onClick={retry}>
             Retry
           </Button>
         </div>
       ) : loading || !shown ? (
-        <Skeleton className="mt-2 h-[70px] w-full" />
+        <Skeleton className="mt-2 h-[74px] w-full" />
       ) : (
         // After a failed refresh the bars may be another range's, so they only show, they don't zoom.
         <div
@@ -569,9 +569,9 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
             readsRaw
             grid={false}
             margin={{ top: 2, right: 0, bottom: 0, left: 0 }}
-            axisHeight={16}
+            axisHeight={20}
             geometryRef={geometry}
-            className="h-[70px]"
+            className="h-[74px]"
           >
             {keys.map((key, index) => (
               <Bar
