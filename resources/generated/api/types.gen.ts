@@ -3054,6 +3054,10 @@ export type LogFileView = {
    */
   name: string;
   /**
+   * The access log's path as configured in LOGPARSER_LOG_PATHS. Null for geometrikks.log, login.log and their archives.
+   */
+  path?: string | null;
+  /**
    * The file size in bytes. Zero when the file is missing.
    */
   sizeBytes: number;
@@ -4046,6 +4050,14 @@ export type SettingsSectionView = {
  */
 export type SourceReport = {
   available?: boolean;
+  /**
+   * Another log format that fully parses the source's lines, when its format was rejected. Null when none does, or for older agents.
+   */
+  detectedFormat?: string | null;
+  /**
+   * Why the source's log format was rejected at startup: `no-match` or `geo-only`. Null when it wasn't, or for older agents.
+   */
+  formatRejection?: string | null;
   /**
    * `file` or `loki`.
    */

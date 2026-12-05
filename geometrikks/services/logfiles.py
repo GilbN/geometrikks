@@ -60,9 +60,11 @@ class LogFileEntry:
     size_bytes: int
     modified_at: datetime | None
     available: bool
+    path: str | None = None
 
 
 def _entry(path: Path, kind: LogFileKind, name: str | None = None) -> LogFileEntry:
+    configured_path = str(path) if kind == "access" else None
     try:
         stat_result = path.stat()
         readable = stat.S_ISREG(stat_result.st_mode) and os.access(path, os.R_OK)
@@ -72,10 +74,16 @@ def _entry(path: Path, kind: LogFileKind, name: str | None = None) -> LogFileEnt
             size_bytes=stat_result.st_size,
             modified_at=datetime.fromtimestamp(stat_result.st_mtime, tz=UTC),
             available=readable,
+            path=configured_path,
         )
     except OSError:
         return LogFileEntry(
-            name=name or path.name, kind=kind, size_bytes=0, modified_at=None, available=False
+            name=name or path.name,
+            kind=kind,
+            size_bytes=0,
+            modified_at=None,
+            available=False,
+            path=configured_path,
         )
 
 

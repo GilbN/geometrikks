@@ -420,6 +420,15 @@ class LogFileView(msgspec.Struct, rename="camel"):
             description="Whether the file exists and is readable. The download endpoint serves only available files."
         ),
     ]
+    path: Annotated[
+        str | None,
+        msgspec.Meta(
+            description=(
+                "The access log's path as configured in LOGPARSER_LOG_PATHS. Null for geometrikks.log, "
+                "login.log and their archives."
+            )
+        ),
+    ] = None
 
 
 class LogFilesResponse(msgspec.Struct, rename="camel"):

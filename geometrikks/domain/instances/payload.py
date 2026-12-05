@@ -101,6 +101,7 @@ def build_payload(
             source = log_input.source
             source_status = source.status()
             log_format = log_input.parser.format
+            rejection = log_input.parser.format_rejection
             sources.append(
                 SourceReport(
                     kind=source.kind,
@@ -112,6 +113,8 @@ def build_payload(
                     parsed_lines=log_input.parser.parsed_lines,
                     last_read_at=log_input.last_read_at,
                     last_parsed_at=log_input.last_parsed_at,
+                    format_rejection=rejection.reason if rejection else None,
+                    detected_format=rejection.detected if rejection else None,
                 )
             )
         batch_error = ingestion_service.last_batch_error

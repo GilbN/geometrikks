@@ -57,6 +57,20 @@ class SourceReport(msgspec.Struct, rename="camel", kw_only=True):
             "Null until a record is parsed, or for older agents."
         )),
     ] = None
+    format_rejection: Annotated[
+        str | None,
+        msgspec.Meta(description=(
+            "Why the source's log format was rejected at startup: `no-match` or `geo-only`. "
+            "Null when it wasn't, or for older agents."
+        )),
+    ] = None
+    detected_format: Annotated[
+        str | None,
+        msgspec.Meta(description=(
+            "Another log format that fully parses the source's lines, when its format was rejected. "
+            "Null when none does, or for older agents."
+        )),
+    ] = None
 
 
 class JobReport(msgspec.Struct, rename="camel", kw_only=True):

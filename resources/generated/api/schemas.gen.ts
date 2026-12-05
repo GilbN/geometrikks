@@ -6326,6 +6326,18 @@ export const LogFileViewSchema = {
         "The file name the download endpoint takes. A second access log with the same file name gets a `.2` suffix, a third `.3`.",
       type: "string",
     },
+    path: {
+      description:
+        "The access log's path as configured in LOGPARSER_LOG_PATHS. Null for geometrikks.log, login.log and their archives.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     sizeBytes: {
       description: "The file size in bytes. Zero when the file is missing.",
       type: "integer",
@@ -8279,6 +8291,30 @@ export const SourceReportSchema = {
     available: {
       default: true,
       type: "boolean",
+    },
+    detectedFormat: {
+      description:
+        "Another log format that fully parses the source's lines, when its format was rejected. Null when none does, or for older agents.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    formatRejection: {
+      description:
+        "Why the source's log format was rejected at startup: `no-match` or `geo-only`. Null when it wasn't, or for older agents.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
     },
     kind: {
       default: "",
