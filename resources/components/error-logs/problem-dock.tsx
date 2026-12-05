@@ -15,7 +15,7 @@ import {
   type RecordStatus,
   useRecordWhileClosing,
 } from "@/components/data/detail-sheet"
-import { titleText } from "@/components/data/log-timeline"
+import { titleText } from "@/components/log-timeline"
 import { firstWithMore, lastSeenText, upstreamLabel } from "@/components/error-logs/columns"
 import { LevelBadge, NewBadge } from "@/components/error-logs/level-badge"
 import { problemMenuItems, type ProblemMenuItem } from "@/components/error-logs/problem-actions"

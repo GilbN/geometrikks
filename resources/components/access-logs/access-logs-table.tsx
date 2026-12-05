@@ -45,11 +45,7 @@ import {
 import { useRecordLink } from "@/hooks/use-record-link"
 import { lineRecord, NO_RECORD, parseLineRecord } from "@/lib/record-search"
 import { useNavigate } from "@tanstack/react-router"
-import {
-  ACCESS_TIMELINE_CONFIG,
-  LogTimeline,
-  useTimelineShown,
-} from "@/components/data/log-timeline"
+import { ACCESS_TIMELINE_CONFIG, LogTimeline, useTimelineShown } from "@/components/log-timeline"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel } from "@/components/ip-actions/ip-label"
 import { accessLogFilterTargets, type IpRowValues } from "@/lib/ip-filter-targets"

@@ -2,7 +2,7 @@
  * The docked problem's lines-per-bucket chart: where its first-seen marker
  * goes and how the X axis is labelled. Pure, so the tests read it directly.
  */
-import { markerBucket } from "@/components/data/log-timeline"
+import { markerBucket } from "@/components/log-timeline"
 import { hourlyTicks } from "@/components/analytics/traffic-series"
 
 /** The bucket that holds the problem's first line, or null when that line falls outside the
