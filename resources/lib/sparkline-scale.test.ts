@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vite-plus/test"
 
 import { Sparkline } from "@/components/sparkline"
-import { sparklinePoints } from "./sparkline-scale"
+import { smooth, sparklinePoints } from "./sparkline-scale"
 
 const ys = (values: number[], baseline: "zero" | "low") =>
   sparklinePoints(values, baseline, 200, 28).map(([, y]) => y)
@@ -65,5 +65,30 @@ describe("Sparkline", () => {
   it("keeps the default class", () => {
     const markup = renderToStaticMarkup(createElement(Sparkline, { values: [1, 2] }))
     expect(markup).toContain('class="block h-7 w-full"')
+  })
+})
+
+describe("smooth", () => {
+  it("averages each sample over its neighbours", () => {
+    expect(smooth([0, 0, 10, 0, 0], 3)).toEqual([0, 10 / 3, 10 / 3, 10 / 3, 0])
+  })
+
+  it("averages edge samples over the window they have", () => {
+    expect(smooth([6, 0, 0], 3)).toEqual([3, 2, 0])
+  })
+
+  it("flattens a burst comb into a rhythm", () => {
+    const comb = [4, 0, 0, 4, 0, 0, 4, 0, 0]
+    const smoothed = smooth(comb, 5)
+
+    // The spikes and the troughs converge on the underlying rate.
+    expect(Math.max(...smoothed) - Math.min(...smoothed)).toBeLessThan(
+      Math.max(...comb) - Math.min(...comb),
+    )
+  })
+
+  it("leaves the series alone when there is nothing to average over", () => {
+    expect(smooth([1, 2, 3], 1)).toEqual([1, 2, 3])
+    expect(smooth([], 5)).toEqual([])
   })
 })

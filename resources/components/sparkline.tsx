@@ -1,5 +1,8 @@
-import { smooth as smoothSeries } from "@/lib/live-traffic/summary"
-import { sparklinePoints, type SparklineBaseline } from "@/lib/sparkline-scale"
+import {
+  smooth as smoothSeries,
+  sparklinePoints,
+  type SparklineBaseline,
+} from "@/lib/sparkline-scale"
 
 const SPARKLINE_WIDTH = 200
 const SPARKLINE_HEIGHT = 28
