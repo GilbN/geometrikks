@@ -470,7 +470,7 @@ async def test_reload_swaps_lookups_without_restart(tmp_path: Path, monkeypatch)
 
 
 async def test_reload_unreadable_city_sets_failed(tmp_path: Path, monkeypatch) -> None:
-    from geometrikks.services.ingestion import error_service
+    from geometrikks.services.ingestion import service as ingestion_service
 
     path = tmp_path / "error.log"
     path.touch()
@@ -479,7 +479,7 @@ async def test_reload_unreadable_city_sets_failed(tmp_path: Path, monkeypatch) -
     old_lookups = service._lookups
     assert old_lookups is not None
 
-    monkeypatch.setattr(error_service, "create_reader", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(ingestion_service, "create_reader", lambda *_args, **_kwargs: None)
     with capture_logs() as logs:
         await service.reload_readers()
     assert service.reload_failed
@@ -838,7 +838,7 @@ async def test_empty_line_without_an_open_record_is_skipped() -> None:
 
 
 async def test_disabled_reloads_leave_the_readers_alone(tmp_path: Path, monkeypatch) -> None:
-    from geometrikks.services.ingestion import error_service
+    from geometrikks.services.ingestion import service as ingestion_service
 
     path = tmp_path / "error.log"
     path.touch()
@@ -846,7 +846,7 @@ async def test_disabled_reloads_leave_the_readers_alone(tmp_path: Path, monkeypa
     await service.start()
     old_lookups = service._lookups
     opened: list[object] = []
-    monkeypatch.setattr(error_service, "create_reader", lambda *args, **_kwargs: opened.append(args))
+    monkeypatch.setattr(ingestion_service, "create_reader", lambda *args, **_kwargs: opened.append(args))
 
     service.disable_reloads()
     await service.reload_readers()
@@ -858,7 +858,7 @@ async def test_disabled_reloads_leave_the_readers_alone(tmp_path: Path, monkeypa
 
 
 async def test_failed_reload_stays_stale(tmp_path: Path, monkeypatch) -> None:
-    from geometrikks.services.ingestion import error_service
+    from geometrikks.services.ingestion import service as ingestion_service
 
     path = tmp_path / "error.log"
     path.touch()
@@ -870,7 +870,7 @@ async def test_failed_reload_stays_stale(tmp_path: Path, monkeypatch) -> None:
 
     stat = city_path.stat()
     os.utime(city_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
-    monkeypatch.setattr(error_service, "create_reader", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(ingestion_service, "create_reader", lambda *_args, **_kwargs: None)
     await service.reload_readers()
 
     assert service.reload_failed
@@ -879,7 +879,7 @@ async def test_failed_reload_stays_stale(tmp_path: Path, monkeypatch) -> None:
 
 
 async def test_restoring_the_same_city_file_retries_and_clears_the_failure(tmp_path: Path, monkeypatch) -> None:
-    from geometrikks.services.ingestion import error_service
+    from geometrikks.services.ingestion import service as ingestion_service
 
     path = tmp_path / "error.log"
     path.touch()
@@ -890,7 +890,7 @@ async def test_restoring_the_same_city_file_retries_and_clears_the_failure(tmp_p
     original = city_path.stat()
 
     os.utime(city_path, ns=(original.st_atime_ns, original.st_mtime_ns + 1_000_000_000))
-    monkeypatch.setattr(error_service, "create_reader", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(ingestion_service, "create_reader", lambda *_args, **_kwargs: None)
     await service.reload_readers()
     assert service.reload_failed
 
@@ -922,7 +922,7 @@ async def test_asn_fields_filled_from_the_asn_database(tmp_path: Path) -> None:
 
 
 async def test_failed_asn_replacement_keeps_the_working_readers(tmp_path: Path, monkeypatch) -> None:
-    from geometrikks.services.ingestion import error_service
+    from geometrikks.services.ingestion import service as ingestion_service
 
     path = tmp_path / "error.log"
     path.touch()
@@ -939,12 +939,12 @@ async def test_failed_asn_replacement_keeps_the_working_readers(tmp_path: Path, 
 
     stat = asn_path.stat()
     os.utime(asn_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
-    real_create_reader = error_service.create_reader
+    real_create_reader = ingestion_service.create_reader
 
     def broken_asn(path: Path | str, locales: list[str] | None = None) -> Any:
         return None if Path(path) == asn_path else real_create_reader(path, locales)
 
-    monkeypatch.setattr(error_service, "create_reader", broken_asn)
+    monkeypatch.setattr(ingestion_service, "create_reader", broken_asn)
     with capture_logs() as logs:
         await service.reload_readers()
 
@@ -1009,6 +1009,69 @@ async def test_city_database_at_the_asn_path_starts_without_asn(tmp_path: Path) 
     assert service._lookups.asn_reader is None
     assert service._lookups.asn is None
     await service.stop(timeout=5.0)
+
+
+async def test_asn_database_at_the_city_path_starts_like_a_missing_city_file(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    path.touch()
+    city_path = tmp_path / "GeoLite2-City.mmdb"
+    shutil.copy(ASN_DB, city_path)
+    error_input = file_input(path)
+    service, flushed = make_service(
+        [error_input], geoip_path=city_path, asn_db_path=ASN_DB, batch_size=10_000, commit_interval=3600
+    )
+
+    with capture_logs() as logs:
+        await service.start()
+
+    [wrong_type] = [log for log in logs if log["event"] == "error_log_city_database_wrong_type"]
+    assert wrong_type["path"] == str(city_path)
+    assert wrong_type["database_type"] == "GeoLite2-ASN"
+    assert service._lookups is None
+    assert service._city_fingerprint is None
+    write_lines(path, head_line(client="81.2.69.142"))
+    await wait_until(lambda: error_input.lines_read == 1)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.country_code is None
+
+
+async def test_asn_database_at_the_city_path_keeps_the_working_readers(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    path.touch()
+    city_path = tmp_path / "GeoLite2-City.mmdb"
+    shutil.copy(CITY_DB, city_path)
+    error_input = file_input(path)
+    service, flushed = make_service(
+        [error_input], geoip_path=city_path, asn_db_path=ASN_DB, batch_size=10_000, commit_interval=3600
+    )
+    await service.start()
+    old_lookups = service._lookups
+    assert old_lookups is not None
+    city_fingerprint = service._city_fingerprint
+    asn_fingerprint = service._asn_fingerprint
+
+    city_path.unlink()
+    shutil.copy(ASN_DB, city_path)
+    with capture_logs() as logs:
+        await service.reload_readers()
+
+    assert service.reload_failed
+    assert service.readers_stale()
+    assert service._lookups is old_lookups
+    assert service._city_fingerprint == city_fingerprint
+    assert service._asn_fingerprint == asn_fingerprint
+    assert [log["path"] for log in logs if log["event"] == "error_log_geoip_reload_failed"] == [str(city_path)]
+    assert [log["database_type"] for log in logs if log["event"] == "error_log_city_database_wrong_type"] == [
+        "GeoLite2-ASN"
+    ]
+    write_lines(path, head_line(client="81.2.69.142"))
+    await wait_until(lambda: error_input.lines_read == 1)
+    await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.country_code == "GB"
 
 
 async def test_reload_without_an_asn_file_succeeds(tmp_path: Path) -> None:

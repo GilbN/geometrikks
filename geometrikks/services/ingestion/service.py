@@ -151,6 +151,35 @@ def create_reader(path: Path|str, locales: list[str] | None = None) -> Reader|No
         logger.exception("Failed to create GeoIP2 Reader for path: %s", path)
         return None
 
+
+# The names geoip2's Reader.city() and Reader.asn() look for in the database type.
+CITY_DATABASE_TYPE = "City"
+ASN_DATABASE_TYPE = "GeoLite2-ASN"
+
+
+def open_reader_of_type(
+    path: Path | str,
+    expected: str,
+    locales: list[str] | None = None,
+    *,
+    wrong_type_event: str,
+) -> Reader | None:
+    """Open a GeoIP2 database, or None when it does not open or holds another database type.
+
+    Any MaxMind database opens fine as a Reader, and only its lookups fail, so a
+    database whose type does not contain ``expected`` is closed and logged as
+    ``wrong_type_event``.
+    """
+    reader = create_reader(path, locales)
+    if reader is None:
+        return None
+    database_type = reader.metadata().database_type
+    if expected in database_type:
+        return reader
+    reader.close()
+    logger.warning(wrong_type_event, path=str(path), database_type=database_type, expected=expected)
+    return None
+
 class LogIngestionService:
     """Orchestrates log parsing and persistence.
 

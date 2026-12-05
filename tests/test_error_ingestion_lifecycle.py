@@ -558,7 +558,7 @@ async def _started_error_service(tmp_path: Path):
 async def test_refresh_geoip_reloads_each_service_separately(refresh, monkeypatch, tmp_path):
     from geometrikks.config.settings import Settings
     from geometrikks.server.scheduler import refresh_geoip_job
-    from geometrikks.services.ingestion import error_service as error_service_module
+    from geometrikks.services.ingestion import service as ingestion_service
     from geometrikks.services.ingestion.lookups import GeoLookups
 
     error_service = await _started_error_service(tmp_path)
@@ -606,7 +606,7 @@ async def test_refresh_geoip_reloads_each_service_separately(refresh, monkeypatc
         # The City database does not open: the service logs it once and the job adds nothing.
         stat = os.stat(error_service.geoip_path)
         os.utime(error_service.geoip_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
-        monkeypatch.setattr(error_service_module, "create_reader", lambda *args, **kwargs: None)
+        monkeypatch.setattr(ingestion_service, "create_reader", lambda *args, **kwargs: None)
         lookups_before = error_service._lookups
         with capture_logs() as logs:
             await refresh_geoip_job(Settings(), cast("Any", app))
