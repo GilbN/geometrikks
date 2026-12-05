@@ -549,4 +549,33 @@ test.describe("on a phone", () => {
     await expect(page).toHaveURL(/\/error-logs$/)
     await expect(tab(page, "Problems")).toHaveAttribute("aria-selected", "true")
   })
+
+  test("taps inside the open Filters drawer leave its stale options alone", async ({ page }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    const optionRequests: string[] = []
+    page.on("request", (request) => {
+      const url = new URL(request.url())
+      if (url.pathname === "/api/v1/error-logs/facets") optionRequests.push("facets")
+      if (
+        url.pathname === "/api/v1/error-logs/problems" &&
+        url.searchParams.get("pageSize") === "100"
+      )
+        optionRequests.push("problems")
+    })
+    await page.clock.install()
+    await page.goto("/error-logs")
+    await page.getByRole("button", { name: /^Filters/ }).click()
+    const drawer = page.getByRole("dialog", { name: "Filters" })
+    await expect.poll(() => [...optionRequests].sort()).toEqual(["facets", "problems"])
+
+    await page.clock.fastForward(61_000)
+    const search = drawer.getByRole("textbox", { name: "Search" })
+    await search.click()
+    await drawer.getByText("Show only").click()
+    await search.click()
+    // Nothing to wait for when nothing is sent: give a refetch time to show up.
+    await page.waitForTimeout(500)
+    expect(optionRequests).toHaveLength(2)
+  })
 })
