@@ -304,6 +304,7 @@ def test_decode_payload_without_the_minute_fields() -> None:
     round_trip = decode_payload(raw)
     assert round_trip is not None
     assert round_trip.written_per_minute == [0, 5]
+    assert round_trip.written_per_minute_until is not None
     assert round_trip.written_per_minute_until == until
     assert round_trip.written_per_minute_until.tzinfo is not None
 
