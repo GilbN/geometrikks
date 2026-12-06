@@ -629,8 +629,8 @@ class TestLoginLoggerLevelPinned:
 
 class TestLitestarLoggerFollowsLogLevel:
     def test_warning_level_silences_litestar_info(self, tmp_path, monkeypatch):
-        """LOG_LEVEL=WARNING must silence litestar's INFO HTTP request/response
-        records; the litestar logger follows the configured level instead of a
+        """LOG_LEVEL=WARNING must silence the litestar logger's INFO records;
+        the litestar logger follows the configured level instead of a
         hardcoded INFO pin (unlike the login logger, which is pinned on purpose)."""
         import logging
 
@@ -778,8 +778,13 @@ class TestRequestLogging:
 
     def test_request_and_response_log_at_debug(self, tmp_path, monkeypatch):
         records = self._run_request(tmp_path, monkeypatch, "DEBUG")
-        levels = {r["event"]: r["level"] for r in records if r["event"] in {"HTTP Request", "HTTP Response"}}
-        assert levels == {"HTTP Request": "debug", "HTTP Response": "debug"}
+        by_event = {r["event"]: r for r in records if r["event"] in {"HTTP Request", "HTTP Response"}}
+        assert {event: r["level"] for event, r in by_event.items()} == {
+            "HTTP Request": "debug",
+            "HTTP Response": "debug",
+        }
+        assert by_event["HTTP Request"]["path"] == "/ping"
+        assert by_event["HTTP Response"]["status_code"] == 200
 
     def test_info_level_leaves_them_out(self, tmp_path, monkeypatch):
         records = self._run_request(tmp_path, monkeypatch, "INFO")
