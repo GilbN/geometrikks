@@ -1003,7 +1003,7 @@ class AnalyticsSettings(BaseSettings):
         default=60,
         description="Days to keep hourly continuous aggregate data",
     )
-    # Daily aggregates are permanent (no retention)
+    # Daily aggregates are permanent (no retention), except error_log_facets_daily_stats, which uses raw_retention_days.
 
     # Continuous aggregate refresh settings
     cagg_refresh_interval_minutes: int = Field(

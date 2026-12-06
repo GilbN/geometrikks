@@ -302,7 +302,7 @@ class ErrorLogController(Controller):
         start = _required_start(error_log_range)
         if error_log_range.end is not None:
             reject_inverted_range(start, ensure_utc(error_log_range.end))
-        return await error_log_service.get_facets(error_log_range.start, error_log_range.end)
+        return await error_log_service.get_facets(start, error_log_range.end)
 
     @get(
         "/status",
