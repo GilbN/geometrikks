@@ -1,6 +1,7 @@
 """Per-IP access-log profile for the IP inspector sheet.
 
-Raw-only on purpose: the CAGGs carry no IP dimension, so this always goes
+Raw-only on purpose. The per-IP CAGGs hold only counts per country, city or
+location, not the request detail this profile shows, so this always goes
 straight to ``access_logs`` and ``error_logs``. Up to eight sequential
 statements per profile, each filtered on the client address. Chunks still
 on the recent, uncompressed side get an indexed lookup; ``server/timescale.py`` compresses ``access_logs``

@@ -1,7 +1,7 @@
 """Access-log evidence for an abuse report, for one IP or every IP of an ASN.
 
-Raw-only like ``analytics/ip_profile.py``, because the CAGGs carry no IP
-dimension. Most statements filter on ``ip_address = ANY(...)``, so a report
+Raw-only like ``analytics/ip_profile.py``, because the per-IP CAGGs hold
+counts, not the request lines a report quotes. Most statements filter on ``ip_address = ANY(...)``, so a report
 costs the same whether it covers one IP or a hundred. Two scan the whole
 window instead: the ASN selection, since ``access_logs`` has no index on
 the ASN column, and the operator-host classification.
