@@ -1,7 +1,8 @@
 """IpProfileRepository against real TimescaleDB."""
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import text
@@ -155,6 +156,27 @@ async def test_profile_daily_buckets_follow_the_requested_timezone(pg_session_ma
     assert [b.timestamp for b in utc_days.series] == [datetime(2026, 8, 20, tzinfo=UTC)]
     # Oslo's 21st starts at 22:00 UTC on the 20th.
     assert [b.timestamp for b in oslo_days.series] == [datetime(2026, 8, 20, 22, tzinfo=UTC)]
+
+
+@pytest.mark.parametrize(
+    ("zone_name", "utc_hour"),
+    [("CET", 22), ("MET", 22), ("EET", 21), ("WET", 23)],
+)
+async def test_profile_daily_buckets_follow_summer_dst_for_abbreviation_zones(
+    pg_session_maker, clean_tables, zone_name: str, utc_hour: int
+) -> None:
+    zone = ZoneInfo(zone_name)
+    expected_bucket = datetime.combine(date(2026, 7, 2), time(), zone).astimezone(UTC)
+    async with pg_session_maker() as session:
+        await _insert_log(session, ts=datetime(2026, 7, 1, utc_hour, 30, tzinfo=UTC))
+        await session.commit()
+
+    # Span > 7d so IpProfileRepository selects daily buckets.
+    start, end = datetime(2026, 6, 25, tzinfo=UTC), datetime(2026, 7, 5, tzinfo=UTC)
+    async with pg_session_maker() as session:
+        profile = await IpProfileRepository(session).get_profile(IP, start, end, tz=zone_name)
+
+    assert [b.timestamp for b in profile.series] == [expected_bucket]
 
 
 async def test_ip_profile_error_only_address(pg_session_maker, clean_tables, seed_error_lines):
