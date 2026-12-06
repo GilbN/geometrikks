@@ -51,15 +51,31 @@ def _error_sources(
     if service is not None:
         return [
             ErrorSourceStatsView(
-                name=source.name, available=source.available, reason=source.reason, lines_read=source.lines_read
+                name=source.name,
+                available=source.available,
+                reason=source.reason,
+                lines_read=source.lines_read,
+                skipped_lines=source.skipped_lines,
             )
             for source in service.source_stats()
         ]
     failed = runtime.is_db_available(request.app) and runtime.is_error_ingestion_failed(request.app)
     return [
-        ErrorSourceStatsView(name=str(path), available=False, reason="failed" if failed else "paused", lines_read=0)
+        ErrorSourceStatsView(
+            name=str(path),
+            available=False,
+            reason="failed" if failed else "paused",
+            lines_read=0,
+            skipped_lines=0,
+        )
         for path in settings.logparser.error_log_paths
     ]
+
+
+def _error_totals(settings: Settings, service: ErrorLogIngestionService | None) -> tuple[int, int]:
+    if not settings.logparser.error_log_paths or service is None:
+        return 0, 0
+    return service.ignored_lines, service.dropped_lines
 
 
 @get(
@@ -68,10 +84,13 @@ def _error_sources(
     summary="Get the log ingestion counters",
     description=(
         "Returns the line and record counters of this process, and the state of each Loki query in "
-        "LOKI_QUERIES. The counters start at zero when the process starts. Without an ingestion service, "
-        "as with LOGPARSER_ENABLED=false, every counter is 0, `isRunning` is false and `lokiSources` is empty. "
-        "`errorSources` lists each path in LOGPARSER_ERROR_LOG_PATHS whether or not access ingestion runs, "
-        "and is empty when none are set."
+        "LOKI_QUERIES. Access counters start at zero when the process starts; error counters start at zero "
+        "when error ingestion last started. Without an ingestion service, "
+        "as with LOGPARSER_ENABLED=false, every access counter is 0, `isRunning` is false and `lokiSources` "
+        "is empty. `errorSources` lists each path in LOGPARSER_ERROR_LOG_PATHS with its read and skipped line "
+        "counts whether or not access ingestion runs, and is empty when none are set. `errorIgnoredLines` "
+        "counts error log entries ignored by LOGPARSER_IGNORE_IPS and `errorDroppedLines` counts entries "
+        "lost to failed database writes across all error log sources."
     ),
     dependencies={
         "ingestion_service": Provide(provide_ingestion_service, sync_to_thread=False),
@@ -89,6 +108,7 @@ async def stats(
     Returns zeros if the ingestion service is not available (degraded mode).
     """
     error_sources = _error_sources(request, settings, error_ingestion_service)
+    error_ignored_lines, error_dropped_lines = _error_totals(settings, error_ingestion_service)
     if ingestion_service is None:
         return IngestionStatsResponse(
             total_parsed_lines=0,
@@ -98,6 +118,8 @@ async def stats(
             total_processed=0,
             is_running=False,
             error_sources=error_sources,
+            error_ignored_lines=error_ignored_lines,
+            error_dropped_lines=error_dropped_lines,
         )
 
     return IngestionStatsResponse(
@@ -109,4 +131,6 @@ async def stats(
         is_running=ingestion_service.is_running,
         loki_sources=_loki_sources(ingestion_service),
         error_sources=error_sources,
+        error_ignored_lines=error_ignored_lines,
+        error_dropped_lines=error_dropped_lines,
     )

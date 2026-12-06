@@ -577,9 +577,23 @@ test.describe("Settings > Status", () => {
       const stats = await (await route.fetch()).json()
       stats.isRunning = false
       stats.errorSources = [
-        { name: "/var/log/nginx/error.log", available: true, reason: null, linesRead: 1234 },
-        { name: "/var/log/nginx/gone.log", available: false, reason: "missing", linesRead: 0 },
+        {
+          name: "/var/log/nginx/error.log",
+          available: true,
+          reason: null,
+          linesRead: 1234,
+          skippedLines: 7,
+        },
+        {
+          name: "/var/log/nginx/gone.log",
+          available: false,
+          reason: "missing",
+          linesRead: 0,
+          skippedLines: 0,
+        },
       ]
+      stats.errorIgnoredLines = 3
+      stats.errorDroppedLines = 1
       return route.fulfill({ json: stats })
     })
     // A real recent error would close the Ingestion row that holds the sources.
@@ -590,6 +604,23 @@ test.describe("Settings > Status", () => {
     await expect(board.getByText("/var/log/nginx/error.log")).toBeVisible()
     await expect(board.getByText("/var/log/nginx/gone.log")).toBeVisible()
     await expect(board.getByText("Missing")).toBeVisible()
+    await expect(board.getByRole("columnheader", { name: "Skipped" })).toBeVisible()
+    await expect(
+      board
+        .getByRole("row")
+        .filter({ hasText: "/var/log/nginx/error.log" })
+        .getByRole("cell")
+        .nth(3),
+    ).toHaveText("7")
+    await expect(
+      board
+        .getByRole("row")
+        .filter({ hasText: "/var/log/nginx/gone.log" })
+        .getByRole("cell")
+        .nth(3),
+    ).toHaveText("0")
+    await expect(board.getByText("3 entries ignored by LOGPARSER_IGNORE_IPS")).toBeVisible()
+    await expect(board.getByText("1 entry lost to failed database writes")).toBeVisible()
   })
 })
 

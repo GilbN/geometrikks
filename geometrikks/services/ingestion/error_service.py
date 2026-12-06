@@ -126,6 +126,7 @@ class ErrorSourceStats:
     available: bool
     reason: str | None
     lines_read: int
+    skipped_lines: int
 
 
 class ErrorLogIngestionService:
@@ -579,7 +580,7 @@ class ErrorLogIngestionService:
         return stat_fingerprint(self.asn_db_path) is not None
 
     def source_stats(self) -> list[ErrorSourceStats]:
-        """Availability and lines read for each source, in input order.
+        """Availability, lines read and skipped lines for each source, in input order.
 
         Every source reads ``failed`` after the service stopped on its own or
         its last reader reload failed, and ``paused`` while it is not running.
@@ -602,6 +603,7 @@ class ErrorLogIngestionService:
                     available=available,
                     reason=reason,
                     lines_read=error_input.lines_read,
+                    skipped_lines=error_input.skipped,
                 )
             )
         return stats

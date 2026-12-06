@@ -4218,8 +4218,13 @@ export const ErrorSourceStatsViewSchema = {
         },
       ],
     },
+    skippedLines: {
+      description:
+        "Raw lines from this file skipped since error ingestion last started, either unparsed head lines or continuation lines with no open entry.",
+      type: "integer",
+    },
   },
-  required: ["available", "linesRead", "name", "reason"],
+  required: ["available", "linesRead", "name", "reason", "skippedLines"],
   title: "ErrorSourceStatsView",
   type: "object",
 } as const;
@@ -5811,8 +5816,18 @@ export const IngestionHealthSchema = {
 
 export const IngestionStatsResponseSchema = {
   description:
-    "The log ingestion counters of this process. They start at zero when the process starts.",
+    "The log ingestion counters of this process.\n\nAccess counters start at zero when the process starts; error counters start at zero when error ingestion\nlast started.",
   properties: {
+    errorDroppedLines: {
+      description:
+        "Error log entries lost to failed database writes since error ingestion last started. A multi-line entry counts once.",
+      type: "integer",
+    },
+    errorIgnoredLines: {
+      description:
+        "Since error ingestion last started, error log entries ignored because the client IP is in LOGPARSER_IGNORE_IPS. A multi-line entry counts once.",
+      type: "integer",
+    },
     errorSources: {
       description:
         "Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set.",
@@ -5857,6 +5872,8 @@ export const IngestionStatsResponseSchema = {
     },
   },
   required: [
+    "errorDroppedLines",
+    "errorIgnoredLines",
     "isRunning",
     "totalIgnoredLines",
     "totalParsedLines",

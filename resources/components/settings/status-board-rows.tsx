@@ -60,6 +60,7 @@ import { splitPath } from "@/components/settings/about-logic"
 import {
   errorSourceLabel,
   errorSourceTone,
+  errorTotalsParts,
   accessLogUnavailableLabel,
   ageLabel,
   authState,
@@ -232,6 +233,7 @@ function ingestionRow(data: StatusData): BoardRowSpec {
   const disabled = health?.ingestion.status === "disabled"
   const lokiSources = stats?.lokiSources ?? []
   const errorSources = stats?.errorSources ?? []
+  const errorTotals = errorTotalsParts(stats)
   const total = data.accessFiles.length + lokiSources.length
   const lastRecordAt = health?.ingestion.lastRecordAt
   const unavailable = unavailableSourceCount(health)
@@ -374,9 +376,10 @@ function ingestionRow(data: StatusData): BoardRowSpec {
           <PanelCaption>Error log sources</PanelCaption>
           <PanelTable
             columns={[
-              ["File", 3],
+              ["File", 2],
               ["State", 2],
               ["Lines read", 1],
+              ["Skipped", 1, "Raw lines that did not parse or had no open error entry"],
             ]}
           >
             {errorSources.map((source) => (
@@ -390,9 +393,26 @@ function ingestionRow(data: StatusData): BoardRowSpec {
                   </ToneLabel>
                 </TableCell>
                 <TableCell className={CELL}>{source.linesRead.toLocaleString()}</TableCell>
+                <TableCell className={CELL}>{source.skippedLines.toLocaleString()}</TableCell>
               </TableRow>
             ))}
           </PanelTable>
+          {errorTotals.length > 0 && (
+            <p className="mt-2.5 text-xs text-muted-foreground tabular-nums">
+              {errorTotals.map((part, index) => (
+                <Fragment key={part.kind}>
+                  {index > 0 && " · "}
+                  <span
+                    className={
+                      part.kind === "dropped" ? "text-amber-600 dark:text-amber-500" : undefined
+                    }
+                  >
+                    {part.text}
+                  </span>
+                </Fragment>
+              ))}
+            </p>
+          )}
         </>
       )}
     </BoardPanel>
@@ -964,7 +984,7 @@ function PanelTable({
   className,
   children,
 }: {
-  columns: readonly (readonly [label: string, span: number])[]
+  columns: readonly (readonly [label: string, span: number, title?: string])[]
   className?: string
   children: React.ReactNode
 }) {
@@ -978,8 +998,12 @@ function PanelTable({
       </colgroup>
       <TableHeader className="[&_tr]:border-b-0">
         <TableRow className="hover:bg-transparent">
-          {columns.map(([label, _span], index) => (
-            <TableHead key={`${label}-${index}`} className="h-[26px] pr-4 pl-0 align-top">
+          {columns.map(([label, _span, title], index) => (
+            <TableHead
+              key={`${label}-${index}`}
+              title={title}
+              className="h-[26px] pr-4 pl-0 align-top"
+            >
               {label || <span className="sr-only">Actions</span>}
             </TableHead>
           ))}

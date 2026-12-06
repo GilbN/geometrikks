@@ -352,11 +352,15 @@ async def test_bad_head_clears_the_open_record(tmp_path: Path) -> None:
 
     await service.start()
     await wait_until(lambda: error_input.lines_read == 3)
+    source_stats = service.source_stats()
     await service.stop(timeout=5.0)
 
     [record] = all_lines(flushed)
     assert record.raw_line == LUA_HEAD
     assert error_input.skipped == 2
+    assert source_stats == [
+        ErrorSourceStats(name=str(path), available=True, reason=None, lines_read=3, skipped_lines=2)
+    ]
 
 
 async def test_ignored_ip_dropped_at_seal(tmp_path: Path) -> None:
@@ -652,7 +656,9 @@ async def test_unavailable_source_is_reported_once() -> None:
     assert len(events) == 1
     assert events[0]["source"] == "memory#0"
     assert events[0]["reason"] == "missing"
-    assert stats == [ErrorSourceStats(name="memory#0", available=False, reason="missing", lines_read=0)]
+    assert stats == [
+        ErrorSourceStats(name="memory#0", available=False, reason="missing", lines_read=0, skipped_lines=0)
+    ]
 
 
 async def test_source_stats_count_lines(tmp_path: Path) -> None:
@@ -666,7 +672,9 @@ async def test_source_stats_count_lines(tmp_path: Path) -> None:
     stats = service.source_stats()
     await service.stop(timeout=5.0)
 
-    assert stats == [ErrorSourceStats(name=str(path), available=True, reason=None, lines_read=2)]
+    assert stats == [
+        ErrorSourceStats(name=str(path), available=True, reason=None, lines_read=2, skipped_lines=0)
+    ]
 
 
 async def test_empty_server_is_kept_empty_on_the_record(tmp_path: Path) -> None:
