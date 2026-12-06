@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Access log ingestion and the `import-logs`, `import-loki` and `backfill-asn` commands now check the MaxMind database type at the City and ASN paths instead of opening the wrong edition and letting lookups fail quietly. A wrong database at the City path stops ingestion and imports like a missing file. A wrong database at the ASN path logs a warning and skips ASN enrichment during ingestion and imports, while `backfill-asn` exits with an error before touching the database.
 - The "Banning …" and "Unbanning …" toast has a close button, so you can clear it off the table's Prev and Next buttons. Closing it only hides it. The ban or unban still goes out after 5 seconds, and the IP's menu offers Undo until then.
 - "More options…" no longer runs out of its button when you ban an IP from its DROP or AbuseIPDB details in a map popup, or ban an IP or a DROP network from a phone. The ban choices drop to two columns where three don't fit.
 - In dark mode, the Reload button on the phone More menu's update card is the same tinted green as the app's other buttons, not a solid fill.

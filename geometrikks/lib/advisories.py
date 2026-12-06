@@ -122,8 +122,8 @@ CITY_DATABASE_MISSING = Advisory(
     id="geoip-database-missing",
     severity="warning",
     summary=(
-        "The GeoLite2 City database is missing or unreadable, so log ingestion "
-        "cannot start."
+        "The GeoLite2 City database is missing, unreadable, or another database "
+        "type, so log ingestion cannot start."
     ),
     detail=(
         "The app keeps serving the UI, but ingestion stays stopped until a usable "

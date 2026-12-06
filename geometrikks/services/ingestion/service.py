@@ -190,8 +190,12 @@ def open_reader_of_type(
     reader = create_reader(path, locales)
     if reader is None:
         return None
-    database_type = reader.metadata().database_type
-    if expected in database_type:
+    try:
+        database_type = reader.metadata().database_type
+    except BaseException:
+        reader.close()
+        raise
+    if isinstance(database_type, str) and expected in database_type:
         return reader
     reader.close()
     logger.warning(wrong_type_event, path=str(path), database_type=database_type, expected=expected)
@@ -331,10 +335,10 @@ class LogIngestionService:
         self.unexpected_stop = False
         self.start_failure = None
 
-        if not (reader := create_reader(self.geoip_path, self.locales)):
+        if not (reader := self._open_city_reader()):
             self.start_failure = "geoip"
             logger.error(
-                "Cannot start ingestion: failed to create GeoIP2 reader with database at %s",
+                "Cannot start ingestion: no usable GeoIP2 City database at %s",
                 self.geoip_path,
             )
             # No reader open: readers_stale() reads a usable file appearing
@@ -623,7 +627,7 @@ class LogIngestionService:
             await self._restart_for_reload()
             return
 
-        reader = create_reader(self.geoip_path, self.locales)
+        reader = self._open_city_reader()
         if reader is None:
             # Fingerprints stay as they are, so the next refresh run retries.
             logger.error("geoip_reader_reload_failed", path=str(self.geoip_path))
@@ -638,21 +642,42 @@ class LogIngestionService:
             raise close_failure  # cancellation or interpreter exit: not ours to swallow
         self._log_readers_reloaded()
 
+    def _open_city_reader(self) -> Reader | None:
+        return open_reader_of_type(
+            self.geoip_path,
+            CITY_DATABASE_TYPE,
+            self.locales,
+            wrong_type_event="geoip_city_database_wrong_type",
+        )
+
     def _install_lookups(self, reader: Reader) -> GeoLookups | None:
         """Open the optional ASN reader, make the bundle current and record
         what is now open. Returns the bundle it replaced."""
-        # ASN enrichment is optional: a missing or unreadable database means
-        # NULL ASN columns, never a failed start.
+        # ASN enrichment is optional: a missing, unreadable or wrong-type database
+        # means NULL ASN columns, never a failed start.
         asn_reader: Reader | None = None
-        if self.asn_db_path:
-            asn_reader = create_reader(self.asn_db_path)
-            if asn_reader is None:
-                logger.warning(
-                    "ASN enrichment disabled: no usable GeoLite2-ASN database at %s",
+        try:
+            if self.asn_db_path:
+                asn_reader = open_reader_of_type(
                     self.asn_db_path,
+                    ASN_DATABASE_TYPE,
+                    wrong_type_event="geoip_asn_database_wrong_type",
                 )
+                if asn_reader is None:
+                    logger.warning(
+                        "ASN enrichment disabled: no usable GeoLite2-ASN database at %s",
+                        self.asn_db_path,
+                    )
+            lookups = GeoLookups.build(reader, asn_reader)
+        except BaseException:
+            try:
+                reader.close()
+            finally:
+                if asn_reader is not None:
+                    asn_reader.close()
+            raise
         old = self._lookups
-        self._lookups = GeoLookups.build(reader, asn_reader)
+        self._lookups = lookups
         self._city_fingerprint = stat_fingerprint(self.geoip_path)
         self._asn_fingerprint = (
             stat_fingerprint(self.asn_db_path) if asn_reader is not None else None
