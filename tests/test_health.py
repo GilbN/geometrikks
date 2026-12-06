@@ -392,6 +392,67 @@ def test_health_lists_old_env_names_in_use(monkeypatch, mode):
     assert "LOGPARSER_SERVER_NAME" in advisory_text
 
 
+def _error_log_timezone_advisories(body: dict[str, Any]) -> list[dict[str, Any]]:
+    return [advisory for advisory in body["advisories"] if advisory["id"] == "error-log-timezone-fallback"]
+
+
+@pytest.mark.parametrize("mode", ["full", "agent"])
+@pytest.mark.parametrize(
+    ("tz_env", "summary_reason"),
+    [
+        (None, "TZ is not set"),
+        ("  ", "TZ is not set"),
+        ("XYZ-2ABC", "TZ is not an IANA time zone name"),
+        ("Europe/" + "X" * 300, "TZ is not an IANA time zone name"),
+    ],
+)
+def test_health_warns_when_error_logs_fall_back_to_utc(monkeypatch, mode, tz_env, summary_reason):
+    async def db_up(app, timeout: float = 2.0) -> bool:
+        return True
+    monkeypatch.setattr(health_module, "_database_reachable", db_up)
+    monkeypatch.setenv("APP_MODE", mode)
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    if tz_env is None:
+        monkeypatch.delenv("TZ", raising=False)
+    else:
+        monkeypatch.setenv("TZ", tz_env)
+
+    with TestClient(app=make_app()) as client:
+        response = client.get("/health")
+
+    assert response.status_code == 200
+    [advisory] = _error_log_timezone_advisories(response.json())
+    assert advisory["severity"] == "warning"
+    assert summary_reason in advisory["summary"]
+    if tz_env is not None and tz_env.strip():
+        assert tz_env not in response.text
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log", "TZ": "Europe/Oslo"},
+        {"LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log", "TZ": ":UTC"},
+        {"LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log", "LOGPARSER_ERROR_LOG_TIMEZONES": "Europe/Oslo"},
+        {"LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log", "TZ": "CET-1CEST", "LOGPARSER_ERROR_LOG_TIMEZONES": "UTC"},
+        {},
+    ],
+)
+def test_health_has_no_error_log_timezone_warning_when_a_zone_applies(monkeypatch, env):
+    async def db_up(app, timeout: float = 2.0) -> bool:
+        return True
+    monkeypatch.setattr(health_module, "_database_reachable", db_up)
+    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.delenv("LOGPARSER_ERROR_LOG_PATHS", raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    with TestClient(app=make_app()) as client:
+        body = client.get("/health").json()
+
+    assert _error_log_timezone_advisories(body) == []
+
+
 def test_health_reports_policy_update_failures(monkeypatch):
     async def db_up(app, timeout: float = 2.0) -> bool:
         return True

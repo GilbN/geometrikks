@@ -121,6 +121,7 @@ def test_other_length_mismatches_fail(monkeypatch: pytest.MonkeyPatch, env_name:
         ("Europe/Oslo", "Europe/Oslo", False),
         ("CET-1CEST", "UTC", True),
         ("/etc/localtime", "UTC", True),
+        ("Europe/" + "X" * 300, "UTC", True),
         (None, "UTC", False),
     ],
 )

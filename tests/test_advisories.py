@@ -4,11 +4,14 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any, cast
 
+import pytest
+
 from geometrikks.config.settings import LegacyEnvName
 from geometrikks.lib.advisories import (
     Advisory,
     AdvisoryRegistry,
     error_headline,
+    error_log_timezone_advisory,
     last_write_error_sentence,
     legacy_env_advisory,
     outdated_extensions_advisory,
@@ -70,6 +73,27 @@ def test_legacy_env_advisory_puts_one_rename_per_line() -> None:
         "LOGPARSER_HOST_NAME → LOGPARSER_SERVER_NAME",
         "MAP_HOME_LATITUDE → MAP_SERVER_LATITUDE",
     ]
+
+
+@pytest.mark.parametrize(
+    ("tz_set", "reason"),
+    [(False, "because TZ is not set"), (True, "because TZ is not an IANA time zone name")],
+)
+def test_error_log_timezone_advisory_names_the_fix(tz_set: bool, reason: str) -> None:
+    advisory = error_log_timezone_advisory(tz_set=tz_set)
+
+    assert advisory.id == "error-log-timezone-fallback"
+    assert advisory.severity == "warning"
+    assert advisory.summary == f"GeoMetrikks reads error log times as UTC {reason}."
+    assert advisory.remedy is not None
+    assert "TZ=Europe/Oslo" in advisory.remedy
+    assert "docker compose up -d" in advisory.remedy
+    assert advisory.detail is not None
+    assert "TZ=UTC" in advisory.detail
+    assert "LOGPARSER_ERROR_LOG_TIMEZONES" in advisory.detail
+    assert ("CET-1CEST" in advisory.detail) is tz_set
+    assert ("mounted /etc/localtime" in advisory.detail) is not tz_set
+    assert advisory.docs_url == "https://geometrikks.dev/docs/sources/error-logs/#time-zones"
 
 
 def test_last_write_error_sentence_leads_with_the_database_message() -> None:

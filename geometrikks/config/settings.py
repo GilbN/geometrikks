@@ -391,6 +391,8 @@ ERROR_LOG_FORMATS: tuple[str, ...] = ("nginx",)
 ERROR_LOG_SERVER_NAME_MAX_LENGTH = 255
 
 
+# /health calls this on every request, and ZoneInfo only caches names it can load.
+@lru_cache(maxsize=8)
 def default_error_log_timezone(tz_env: str | None) -> tuple[str, str | None]:
     """The zone error logs default to: ``TZ`` when it names an IANA zone, else UTC.
 
@@ -405,9 +407,10 @@ def default_error_log_timezone(tz_env: str | None) -> tuple[str, str | None]:
     zone_name = tz_env.strip().removeprefix(":")
     try:
         ZoneInfo(zone_name)
-    except (ZoneInfoNotFoundError, ValueError):
+    except (ZoneInfoNotFoundError, ValueError, OSError):
         # POSIX rules such as "CET-1CEST" and file paths such as
-        # "/etc/localtime" are valid TZ values but not IANA names.
+        # "/etc/localtime" are valid TZ values but not IANA names. A name
+        # longer than the OS allows raises OSError.
         return "UTC", f"TZ={tz_env!r} is not an IANA time zone name; error logs default to UTC"
     return zone_name, None
 
