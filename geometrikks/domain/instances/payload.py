@@ -9,6 +9,7 @@ from geometrikks.config.settings import Settings
 from geometrikks.domain.instances.schemas import (
     ERROR_MESSAGE_MAX_CHARS,
     DatabaseLinkReport,
+    ErrorSourceReport,
     HeartbeatPayload,
     JobReport,
     LastErrorReport,
@@ -53,6 +54,50 @@ class RollingCounter:
         if at_monotonic - baseline_at < self._window_seconds:
             return None
         return total - baseline_total
+
+
+def _build_error_sources(app: Litestar, settings: Settings) -> tuple[list[ErrorSourceReport], int, int]:
+    """Error log source reports and service-wide ignored/dropped counts for this process."""
+    if not settings.logparser.error_log_paths:
+        return [], 0, 0
+    error_ingestion_service = runtime.get_error_ingestion_service(app)
+    if error_ingestion_service is not None:
+        sources = [
+            ErrorSourceReport(
+                path=stat.name,
+                log_format=error_input.log_format,
+                server_name=error_input.server,
+                available=stat.available,
+                reason=stat.reason,
+                lines_read=stat.lines_read,
+                skipped_lines=stat.skipped_lines,
+            )
+            for error_input, stat in zip(
+                error_ingestion_service.inputs,
+                error_ingestion_service.source_stats(),
+                strict=True,
+            )
+        ]
+        return sources, error_ingestion_service.ignored_lines, error_ingestion_service.dropped_lines
+    reason = runtime.error_ingestion_fallback_reason(app)
+    sources = [
+        ErrorSourceReport(
+            path=str(path),
+            log_format=log_format,
+            server_name=server_name,
+            available=False,
+            reason=reason,
+            lines_read=0,
+            skipped_lines=0,
+        )
+        for path, log_format, server_name in zip(
+            settings.logparser.error_log_paths,
+            settings.logparser.resolved_error_log_formats(),
+            settings.logparser.resolved_error_log_server_names(),
+            strict=True,
+        )
+    ]
+    return sources, 0, 0
 
 
 def build_payload(
@@ -126,6 +171,8 @@ def build_payload(
         if batch_error is not None:
             last_error = LastErrorReport(message=batch_error.message, at=batch_error.at)
 
+    error_sources, error_ignored_lines, error_dropped_lines = _build_error_sources(app, settings)
+
     return HeartbeatPayload(
         health=msgspec.to_builtins(health_response),
         jobs=jobs,
@@ -140,6 +187,9 @@ def build_payload(
         name_conflict_at=name_conflict_at,
         server_names=settings.ingest_server_names(),
         sources=sources,
+        error_sources=error_sources,
+        error_ignored_lines=error_ignored_lines,
+        error_dropped_lines=error_dropped_lines,
         instance_name_source=settings.instance_name_source,
         database_link=database_link,
     )

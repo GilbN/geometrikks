@@ -313,3 +313,87 @@ async def test_status_new_count_ignores_lines_stamped_after_the_request(error_lo
     await seed_error_lines(make_error_line(timestamp=ago(hours=-2), message="stamped by a clock that runs ahead"))
 
     assert (await get_json(error_logs_client, "/status"))["newCount"] == 0
+
+
+async def _seed_heartbeat(
+    pg_engine,
+    instance_name: str,
+    *,
+    mode: str = "agent",
+    payload: dict | None = None,
+    age_seconds: int = 10,
+) -> None:
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from geometrikks.domain.instances.repositories import (
+        HeartbeatWrite,
+        upsert_heartbeat,
+    )
+
+    async with pg_engine.begin() as conn:
+        await upsert_heartbeat(
+            conn,
+            HeartbeatWrite(
+                instance_name=instance_name,
+                boot_id=uuid4(),
+                mode=mode,
+                app_version="0.27.0",
+                schema_revision="rev1",
+                started_at=datetime.now(UTC),
+                payload=payload or {},
+            ),
+        )
+        await conn.execute(
+            text(
+                "UPDATE instance_heartbeats "
+                "SET last_seen = now() - make_interval(secs => :age_seconds) "
+                "WHERE instance_name = :name"
+            ),
+            {"name": instance_name, "age_seconds": age_seconds},
+        )
+
+
+async def test_status_enabled_when_checking_in_agent_reports_error_sources(
+    error_logs_client, pg_engine
+) -> None:
+    assert await get_json(error_logs_client, "/status") == {
+        "enabled": False,
+        "hasLines": False,
+        "newCount": 0,
+    }
+    await _seed_heartbeat(
+        pg_engine,
+        "edge-err",
+        payload={"errorSources": [{"path": "/var/log/nginx/error.log", "available": True}]},
+        age_seconds=30,
+    )
+    assert await get_json(error_logs_client, "/status") == {
+        "enabled": True,
+        "hasLines": False,
+        "newCount": 0,
+    }
+
+
+@pytest.mark.parametrize(
+    ("mode", "payload", "age_seconds"),
+    [
+        pytest.param("agent", {"errorSources": [{"path": "/var/log/nginx/error.log"}]}, 181, id="stale-agent"),
+        pytest.param("full", {"errorSources": [{"path": "/var/log/nginx/error.log"}]}, 10, id="full-mode"),
+        pytest.param("agent", {"errorSources": []}, 10, id="empty-array"),
+        pytest.param("agent", {}, 10, id="missing-key"),
+        pytest.param("agent", {"errorSources": None}, 10, id="json-null"),
+        pytest.param("agent", {"errorSources": "bad"}, 10, id="json-string"),
+        pytest.param("agent", {"errorSources": {"0": "bad"}}, 10, id="json-object"),
+    ],
+)
+async def test_status_ignores_non_qualifying_heartbeat_error_sources(
+    error_logs_client, pg_engine, mode: str, payload: dict, age_seconds: int
+) -> None:
+    await _seed_heartbeat(pg_engine, "candidate", mode=mode, payload=payload, age_seconds=age_seconds)
+
+    assert await get_json(error_logs_client, "/status") == {
+        "enabled": False,
+        "hasLines": False,
+        "newCount": 0,
+    }

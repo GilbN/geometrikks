@@ -182,7 +182,7 @@ async def refresh_server_location_job(
         runtime.get_advisories(app).clear(SERVER_LOCATION_UNDETECTED.id)
     if settings.logparser.enabled:
         await upsert_auto_server_locations(
-            session_factory, settings.ingest_server_names(), self_location
+            session_factory, settings.access_server_names(), self_location
         )
 
 

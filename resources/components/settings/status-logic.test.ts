@@ -1761,7 +1761,8 @@ describe("rejected log formats", () => {
 })
 
 describe("errorSourceSkippedText", () => {
-  it("returns null when zero or negative and formats positive counts", () => {
+  it("returns null when missing, zero or negative and formats positive counts", () => {
+    expect(errorSourceSkippedText(undefined)).toBeNull()
     expect(errorSourceSkippedText(0)).toBeNull()
     expect(errorSourceSkippedText(-1)).toBeNull()
     expect(errorSourceSkippedText(1)).toBe("1 skipped")
@@ -1769,9 +1770,23 @@ describe("errorSourceSkippedText", () => {
   })
 })
 
+describe("errorSourceTone and errorSourceLabel defaults", () => {
+  it("treats omitted available as available", () => {
+    expect(errorSourceTone({}, "board")).toBe("emerald")
+    expect(errorSourceTone({}, "drawer")).toBe("emerald")
+    expect(errorSourceLabel({})).toBe("available")
+    expect(errorSourceTone({ available: false, reason: "paused" }, "drawer")).toBe("red")
+    expect(errorSourceLabel({ available: false, reason: "paused" })).toBe(
+      "waiting for the database",
+    )
+  })
+})
+
 describe("errorTotalsParts", () => {
-  it("is empty when stats are missing or both counts are zero", () => {
+  it("is empty when stats are missing, null or both counts are zero", () => {
     expect(errorTotalsParts(undefined)).toEqual([])
+    expect(errorTotalsParts(null)).toEqual([])
+    expect(errorTotalsParts({})).toEqual([])
     expect(errorTotalsParts({ errorIgnoredLines: 0, errorDroppedLines: 0 })).toEqual([])
   })
 

@@ -1,13 +1,6 @@
 /** Pure presentation logic for the Settings > Status page. Kept free of React
  *  so state derivation is unit-testable without rendering. */
-import type {
-  ErrorSourceStatsView,
-  HealthIngestionStatus,
-  HealthResponse,
-  MeResponse,
-  OidcStatus,
-  StatsResponse,
-} from "@/lib/api"
+import type { HealthIngestionStatus, HealthResponse, MeResponse, OidcStatus } from "@/lib/api"
 import type {
   CrowdSecStatusResponse,
   HypertableStatsView,
@@ -372,12 +365,15 @@ export function accessLogUnavailableLabel(
   return "unavailable"
 }
 
-type ErrorSourceState = Pick<ErrorSourceStatsView, "available" | "reason">
+type ErrorSourceState = {
+  available?: boolean
+  reason?: string | null
+}
 
 /** Green while the file can be read, else the tone the access sources use on
  *  that surface: amber on the desktop board, red in the phone drawer. */
 export function errorSourceTone(source: ErrorSourceState, surface: "board" | "drawer"): LedTone {
-  if (source.available) return "emerald"
+  if (source.available !== false) return "emerald"
   return surface === "board" ? "amber" : "red"
 }
 
@@ -385,7 +381,7 @@ export function errorSourceTone(source: ErrorSourceState, surface: "board" | "dr
  *  failed GeoIP reload also reports `failed` while the tails keep reading, so
  *  that copy must not say ingestion stopped. */
 export function errorSourceLabel(source: ErrorSourceState): string {
-  if (source.available) return "available"
+  if (source.available !== false) return "available"
   switch (source.reason) {
     case "missing":
       return "missing"
@@ -412,12 +408,12 @@ function entryWord(count: number): string {
 /** Service-wide error entry loss lines shown under Error log sources.
  *  Empty when both counts are zero or stats have not loaded yet. */
 export function errorTotalsParts(
-  stats: Pick<StatsResponse, "errorIgnoredLines" | "errorDroppedLines"> | undefined,
+  stats: { errorIgnoredLines?: number; errorDroppedLines?: number } | null | undefined,
 ): ErrorTotalPart[] {
   if (!stats) return []
   const parts: ErrorTotalPart[] = []
-  const ignored = stats.errorIgnoredLines
-  const dropped = stats.errorDroppedLines
+  const ignored = stats.errorIgnoredLines ?? 0
+  const dropped = stats.errorDroppedLines ?? 0
   if (ignored > 0) {
     parts.push({
       kind: "ignored",
@@ -434,8 +430,8 @@ export function errorTotalsParts(
 }
 
 /** "5 skipped" when an error source skipped raw lines, else null. */
-export function errorSourceSkippedText(skippedLines: number): string | null {
-  if (skippedLines <= 0) return null
+export function errorSourceSkippedText(skippedLines: number | undefined): string | null {
+  if (skippedLines === undefined || skippedLines <= 0) return null
   return `${skippedLines.toLocaleString()} skipped`
 }
 

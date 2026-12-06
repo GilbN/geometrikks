@@ -125,7 +125,7 @@ export function barItems(slot: SlotFour): NavItem[] {
   return ids.map(itemById)
 }
 
-/** Error Logs shows once this instance tails error logs or any agent sent a line. */
+/** Error Logs shows when this instance tails error logs, a checking-in agent reports error sources, or any error line is stored. */
 export function errorLogsVisible(
   status: { enabled: boolean; hasLines: boolean } | undefined,
 ): boolean {

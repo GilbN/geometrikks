@@ -290,7 +290,11 @@ def _reset_structlog_after_app():
 
 @pytest.fixture()
 async def error_logs_client(
-    migrated_database_url: str, clean_tables, clean_muted_ips, _reset_structlog_after_app
+    migrated_database_url: str,
+    clean_tables,
+    clean_muted_ips,
+    clean_instance_heartbeats,
+    _reset_structlog_after_app,
 ):
     """The app on the scratch database, for the error logs API tests."""
     from litestar.testing import AsyncTestClient

@@ -224,11 +224,54 @@ def test_password_is_a_secret_and_never_in_the_overview() -> None:
 def test_loki_only_first_ingest_server_name_is_the_first_loki_server_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """import-logs stamps ingest_server_names()[0], so imports match live Loki rows."""
+    """import-logs stamps access_server_names()[0], so imports match live Loki rows."""
     monkeypatch.delenv("LOGPARSER_LOG_PATHS")
     settings = Settings(
         _env_file=None,
         logparser=LogParserSettings(_env_file=None, server_name=["head"]),
         loki=loki(url=URL, queries=[QUERY_A], server_names=["edge-01"]),
     )
+    assert settings.access_server_names()[0] == "edge-01"
     assert settings.ingest_server_names()[0] == "edge-01"
+
+
+def test_ingest_server_names_includes_error_logs_while_access_server_names_excludes_them() -> None:
+    settings = Settings(
+        _env_file=None,
+        logparser=LogParserSettings(
+            _env_file=None,
+            log_paths=[Path("/a.log")],
+            server_name=["edge-01"],
+            error_log_paths=[Path("/e1.log"), Path("/e2.log")],
+            error_log_server_names=["edge-01", "edge-err"],
+        ),
+        loki=loki(url=URL, queries=[QUERY_A], server_names=["edge-loki"]),
+    )
+    assert settings.access_server_names() == ["edge-01", "edge-loki"]
+    assert settings.ingest_server_names() == ["edge-01", "edge-loki", "edge-err"]
+
+
+def test_disabled_logparser_ingest_server_names_reports_only_error_log_servers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("LOGPARSER_LOG_PATHS")
+    error_only = Settings(
+        _env_file=None,
+        logparser=LogParserSettings(
+            _env_file=None,
+            enabled=False,
+            server_name=["unused-host"],
+            error_log_paths=[Path("/e.log")],
+            error_log_server_names=["edge-err"],
+        ),
+        loki=loki(url=URL, queries=[QUERY_A], server_names=["unused-loki"]),
+    )
+    assert error_only.ingest_server_names() == ["edge-err"]
+    assert error_only.access_server_names() == ["unused-loki"]
+
+    no_sources = Settings(
+        _env_file=None,
+        logparser=LogParserSettings(_env_file=None, enabled=False, server_name=["head"]),
+    )
+    assert no_sources.ingest_server_names() == []
+    assert no_sources.access_server_names() == ["head"]

@@ -73,6 +73,44 @@ class SourceReport(msgspec.Struct, rename="camel", kw_only=True):
     ] = None
 
 
+class ErrorSourceReport(msgspec.Struct, rename="camel", kw_only=True):
+    """An error log source the instance tails."""
+
+    path: Annotated[str, msgspec.Meta(description="The error log path as configured.")] = ""
+    log_format: Annotated[
+        str | None,
+        msgspec.Meta(description="The error log format, such as `nginx`. Null when omitted."),
+    ] = None
+    server_name: Annotated[
+        str, msgspec.Meta(description="The server name its error lines are recorded under.")
+    ] = ""
+    available: Annotated[
+        bool, msgspec.Meta(description="False while the instance cannot read this error log.")
+    ] = True
+    reason: Annotated[
+        str | None,
+        msgspec.Meta(
+            description=(
+                "`missing` or `unreadable` while the file cannot be read, `paused` while error ingestion "
+                "waits for the database, `failed` when it failed to start, stopped on its own or failed a "
+                "GeoIP reload. Null while the source is available."
+            )
+        ),
+    ] = None
+    lines_read: Annotated[
+        int, msgspec.Meta(description="Lines read from this file since error ingestion last started.")
+    ] = 0
+    skipped_lines: Annotated[
+        int,
+        msgspec.Meta(
+            description=(
+                "Raw lines from this file skipped since error ingestion last started, either unparsed head "
+                "lines or continuation lines with no open entry."
+            )
+        ),
+    ] = 0
+
+
 class JobReport(msgspec.Struct, rename="camel", kw_only=True):
     """A scheduler job on the instance."""
 
@@ -154,6 +192,32 @@ class HeartbeatPayload(msgspec.Struct, rename="camel", kw_only=True):
         list[str], msgspec.Meta(description="The server names the instance records log lines under.")
     ] = []
     sources: list[SourceReport] = []
+    error_sources: Annotated[
+        list[ErrorSourceReport],
+        msgspec.Meta(
+            description=(
+                "Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set, or for older agents."
+            )
+        ),
+    ] = msgspec.field(default_factory=list)
+    error_ignored_lines: Annotated[
+        int,
+        msgspec.Meta(
+            description=(
+                "Since error ingestion last started, error log entries ignored because the client IP is in "
+                "LOGPARSER_IGNORE_IPS. A multi-line entry counts once."
+            )
+        ),
+    ] = 0
+    error_dropped_lines: Annotated[
+        int,
+        msgspec.Meta(
+            description=(
+                "Error log entries lost to failed database writes since error ingestion last started. "
+                "A multi-line entry counts once."
+            )
+        ),
+    ] = 0
     instance_name_source: Annotated[
         str,
         msgspec.Meta(

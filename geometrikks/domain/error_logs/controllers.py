@@ -17,6 +17,7 @@ from litestar.openapi.datastructures import ResponseSpec
 from litestar.openapi.spec import Example
 from litestar.params import PathParameter, QueryParameter, SkipValidation
 from litestar.status_codes import HTTP_404_NOT_FOUND
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from geometrikks.config.settings import Settings
 from geometrikks.domain.error_logs.dependencies import (
@@ -53,6 +54,7 @@ from geometrikks.domain.error_logs.services import (
     line_from_model,
 )
 from geometrikks.domain.exceptions import DomainValidationError
+from geometrikks.domain.instances.services import has_checking_in_agent_error_sources
 from geometrikks.domain.logs.services import AccessLogService
 from geometrikks.domain.logs.timeline import (
     TimelineGranularity,
@@ -308,22 +310,27 @@ class ErrorLogController(Controller):
         "/status",
         summary="Get the error logs status",
         description=(
-            "Returns whether this instance reads error logs, whether any error line is stored, and how many "
-            "problems are new: first seen in the last 24 hours, with a line in the last 24 hours that muted IPs "
-            "do not hide."
+            "Returns whether this instance or a checking-in agent reads error logs, whether any error line is "
+            "stored, and how many problems are new: first seen in the last 24 hours, with a line in the last "
+            "24 hours that muted IPs do not hide."
         ),
         response_headers=[ResponseHeader(name="Cache-Control", value="no-store")],
     )
     async def get_error_log_status(
         self,
         error_log_service: NamedDependency[ErrorLogService],
+        db_session: NamedDependency[AsyncSession],
         settings: NamedDependency[SkipValidation[Settings]],
     ) -> ErrorLogStatus:
         """Whether to show the Error Logs page, and its new problem count."""
         now = datetime.now(UTC)
         muted = await error_log_service.muted_networks()
+        enabled = (
+            settings.logparser.error_logs_enabled
+            or await has_checking_in_agent_error_sources(db_session)
+        )
         return ErrorLogStatus(
-            enabled=settings.logparser.error_logs_enabled,
+            enabled=enabled,
             has_lines=await error_log_service.has_lines(),
             new_count=await error_log_service.count_new_problems(now, muted),
         )
