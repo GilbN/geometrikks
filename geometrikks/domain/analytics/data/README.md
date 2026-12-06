@@ -10,8 +10,8 @@ other network shows as Other, which means unclassified, not residential.
 
 - Source: <https://raw.githubusercontent.com/brianhama/bad-asn-list/master/bad-asn-list.csv>
 - Upstream filename: `bad-asn-list.csv` (renamed on vendoring)
-- Retrieved: 2026-08-18
-- License: MIT, Copyright (c) 2025 Brian Hamachek (see `hosting_asns.LICENSE`)
+- History: `git log` on this file shows each refresh.
+- License: MIT (see `hosting_asns.LICENSE`)
 
 The file has a `ASN,Entity` header. Some ASNs appear more than once under
 different entity spellings; the loader in `../asn_classification.py`
@@ -25,22 +25,39 @@ a bank), which is why the category is labeled Hosting rather than Datacenter.
 
 ### Local changes
 
-Rows removed from the vendored copy. A refresh overwrites the file, so delete
-these again unless upstream has already dropped them.
+`LOCAL_REMOVALS` in `scripts/refresh_hosting_asns.py` lists the upstream
+rows we drop, each with its reason. To drop another row, add its ASN there.
+Keeping a row that upstream removed needs a code change, because the script
+has no local additions.
 
-- `8100` (QuadraNet). ARIN transferred AS8100 to APNIC on 2026-08-18. It now
-  belongs to Splice Internet, an Australian residential ISP. Upstream
-  removal: brianhama/bad-asn-list#37.
+### Refresh
 
-To refresh:
+The "Refresh hosting ASNs" workflow (`.github/workflows/hosting-asns.yml`)
+runs every Monday and on demand. It rewrites this file from upstream minus
+`LOCAL_REMOVALS`. When that changes the file, it runs the tests that read it
+and opens a PR against `develop` from `chore/refresh-hosting-asns`, or updates
+the open one. Once `develop` has the same list, the next run closes the PR
+and deletes the branch. A PR closed without merging comes back the next
+Monday, and a commit pushed to its branch is lost at the next run, so decline
+a row through `LOCAL_REMOVALS` instead.
+
+The script checks the header and needs more than 500 distinct ASNs. It skips
+blank rows, rows with only one field and rows whose ASN isn't a whole number
+from 1 to 4294967295, and keeps rows with extra fields. Each of those gets a
+warning on the run page, and so does a line break inside a field, which
+usually means a stray quote swallowed the rows after it. If upstream's
+`LICENSE` differs from `hosting_asns.LICENSE`, the run fails and writes
+nothing until someone updates the license file, `DATASET_LICENSE` and this
+README together.
+
+Like the CDN refresh below, this workflow only runs once it is on `main`,
+and it needs the Actions setting that lets workflows open PRs.
+
+To refresh by hand:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/brianhama/bad-asn-list/master/bad-asn-list.csv \
-  -o geometrikks/domain/analytics/data/hosting_asns.csv
+uv run python scripts/refresh_hosting_asns.py
 ```
-
-Then update the retrieval date above and check the license upstream has not
-changed.
 
 ## cdn_edge_ranges.csv
 
