@@ -17,6 +17,7 @@ logger = get_logger(__name__)
 
 INGESTION_WRITE_FAILURES_ID = "ingestion-write-failures"
 LOG_FORMAT_REJECTED_ID = "log-format-rejected"
+ERROR_LOG_TIME_ZONES_DOCS_URL = "https://geometrikks.dev/docs/sources/error-logs/#time-zones"
 UPGRADING_EXTENSIONS_DOCS_URL = "https://geometrikks.dev/docs/get-started/upgrading/#database-image-updates"
 _EXTENSION_LABELS = {"timescaledb": "TimescaleDB", "timescaledb_toolkit": "TimescaleDB Toolkit"}
 # A bad record fails one batch; a write path that is broken fails every batch.
@@ -182,6 +183,36 @@ def legacy_env_advisory(names: list[LegacyEnvName]) -> Advisory:
             "stops startup."
         ),
         remedy=renames,
+    )
+
+
+def error_log_timezone_advisory(*, tz_set: bool) -> Advisory:
+    """Warn that GeoMetrikks reads error log times as UTC because ``TZ`` is unset or not an IANA name.
+
+    /health is public, so the text names the variables and never quotes their values.
+    """
+    reason = "TZ is not an IANA time zone name" if tz_set else "TZ is not set"
+    detail = (
+        "nginx writes error log times in the proxy's local time with no UTC offset. Unless the "
+        "proxy runs on UTC, error lines are off by the proxy's offset and don't match the "
+        "access log requests they belong to."
+    )
+    if tz_set:
+        detail += (
+            " TZ needs a zone name such as Europe/Oslo. POSIX rules such as CET-1CEST and paths "
+            "such as /etc/localtime don't work."
+        )
+    detail += (
+        " If the proxy logs in UTC, set TZ=UTC. LOGPARSER_ERROR_LOG_TIMEZONES sets a zone for "
+        "each error log path instead."
+    )
+    return Advisory(
+        id="error-log-timezone-fallback",
+        severity="warning",
+        summary=f"GeoMetrikks reads error log times as UTC because {reason}.",
+        detail=detail,
+        remedy="Set TZ to the proxy's time zone, such as TZ=Europe/Oslo, then run docker compose up -d.",
+        docs_url=ERROR_LOG_TIME_ZONES_DOCS_URL,
     )
 
 

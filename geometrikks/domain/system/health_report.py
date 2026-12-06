@@ -29,6 +29,7 @@ from geometrikks.lib.advisories import (
     INGESTION_WRITE_FAILURES_ID,
     ONGOING_FAILED_BATCHES,
     Advisory,
+    error_log_timezone_advisory,
     legacy_env_advisory,
     outdated_extensions_advisory,
     scheduled_jobs_failing_advisory,
@@ -355,6 +356,10 @@ def collect_advisories(app: Litestar, settings: Settings) -> list[Advisory]:
     legacy_env_names = settings.legacy_env_names_in_use()
     if legacy_env_names:
         advisories.append(legacy_env_advisory(legacy_env_names))
+    if logparser_settings is not None:
+        _error_log_zone, invalid_tz = logparser_settings.error_log_timezone_default()
+        if invalid_tz is not None or logparser_settings.error_log_timezone_unset():
+            advisories.append(error_log_timezone_advisory(tz_set=invalid_tz is not None))
     backend = runtime.get_channels_backend(app)
     if (
         backend is not None
