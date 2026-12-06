@@ -8,7 +8,7 @@ from geoip2.database import Reader
 from geoip2.models import ASN, City
 from IPy import IP
 
-from geometrikks.domain.analytics.cdn_asns import CDN_ASNS
+from geometrikks.domain.analytics.cdn_asns import cdn_edge_ranges, cdn_provider
 from geometrikks.server.logging import get_logger
 
 from .constants import MONITORED_IP_TYPES
@@ -152,6 +152,14 @@ class LogParser:
         self.ignore_ips: list[str] = ignore_ips or []
         self._is_ignored: Callable[[str], bool] = make_cached_ignore_check(self.ignore_ips)
         self.peer_window: PeerWindow | None = peer_window
+        if peer_window is not None:
+            # A bad edge list hit on the first CDN line would end this
+            # source's tail task, not just its advisory, so load it here.
+            try:
+                cdn_edge_ranges()
+            except (OSError, ValueError) as exc:
+                logger.error("proxy_advisory_disabled", path=source_label, error=str(exc))
+                self.peer_window = None
 
         if log_format != "auto" and log_format not in formats:
             raise ValueError(f"Unknown log format: {log_format!r}")
@@ -501,7 +509,8 @@ class LogParser:
         access-log row - geo-only mode (send_logs=False), or a City-lookup
         miss even in full mode - classify as "other" here even when the peer
         is a CDN edge. Private-peer detection is unaffected since it never
-        needs the ASN.
+        needs the ASN. cdn_provider also needs the address: privacy relays
+        exit on CDN ASNs from addresses outside the CDN's edge list.
         """
         window = self.peer_window
         if window is None:
@@ -512,7 +521,7 @@ class LogParser:
             window.record("private")
         else:
             asn = access_log.autonomous_system_number if access_log else None
-            provider = CDN_ASNS.get(asn) if asn is not None else None
+            provider = cdn_provider(asn, ip)
             if provider:
                 window.record("cdn", provider)
             else:

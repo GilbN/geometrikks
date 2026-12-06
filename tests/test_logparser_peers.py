@@ -112,9 +112,18 @@ def test_private_line_recorded() -> None:
 def test_cdn_line_recorded_with_provider() -> None:
     window = PeerWindow(size=100)
     parser = make_parser(window=window, asn=13335)
-    parse(parser, "203.0.113.7", lookup=lambda _ip: FakeCity())
+    parse(parser, "172.69.1.1", lookup=lambda _ip: FakeCity())
     s = window.summary()
     assert s.cdn_share == 1.0 and s.top_provider == "Cloudflare"
+
+
+def test_private_relay_on_cdn_asn_is_other() -> None:
+    """iCloud Private Relay exits on AS13335 outside Cloudflare's edge list."""
+    window = PeerWindow(size=100)
+    parser = make_parser(window=window, asn=13335)
+    parse(parser, "2a09:bac3:4da1:341::53:65", lookup=lambda _ip: FakeCity())
+    s = window.summary()
+    assert s.lines == 1 and s.cdn_share == 0.0 and s.top_provider is None
 
 
 def test_public_without_asn_database_is_other() -> None:
@@ -147,7 +156,12 @@ def test_detected_and_cleared_logged_once() -> None:
     assert len(cleared) == 1
 
 
-def test_per_line_budget(caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize(
+    ("ip", "asn"),
+    [("203.0.113.7", None), ("172.69.1.1", 13335)],
+    ids=["no-asn", "cdn-edge"],
+)
+def test_per_line_budget(caplog: pytest.LogCaptureFixture, ip: str, asn: int | None) -> None:
     """Classification must not measurably slow the parser. Generous bound:
     the same 10k lines with the window on may take at most 1.25x the
     no-window time (best of 5 runs each, same parser construction)."""
@@ -155,8 +169,9 @@ def test_per_line_budget(caplog: pytest.LogCaptureFixture) -> None:
         logging.WARNING,
         logger="geometrikks.services.logparser.logparser",
     )
-    lines = [make_line("203.0.113.7")] * 10_000
+    lines = [make_line(ip)] * 10_000
     city = FakeCity()
+    asn_record = FakeASN(asn) if asn is not None else None
 
     def run(window: PeerWindow | None) -> float:
         parser = make_parser(window=window)
@@ -167,7 +182,7 @@ def test_per_line_budget(caplog: pytest.LogCaptureFixture) -> None:
             parser.parse_line(
                 line,
                 lambda _ip: city,  # ty: ignore[invalid-argument-type]
-                asn_lookup=lambda _ip: None,
+                asn_lookup=lambda _ip: asn_record,  # ty: ignore[invalid-argument-type]
             )
         return time.thread_time() - start
 
@@ -179,3 +194,18 @@ def test_per_line_budget(caplog: pytest.LogCaptureFixture) -> None:
         with_window.append(run(PeerWindow()))
 
     assert min(with_window) <= min(without_window) * 1.25
+
+
+def test_broken_edge_list_turns_off_only_the_advisory(monkeypatch: pytest.MonkeyPatch) -> None:
+    from geometrikks.services.logparser import logparser
+
+    def broken_edge_list():
+        raise ValueError("bad edge list")
+
+    monkeypatch.setattr(logparser, "cdn_edge_ranges", broken_edge_list)
+    with structlog.testing.capture_logs() as logs:
+        parser = make_parser(window=PeerWindow(size=100), asn=13335)
+    assert parser.peer_window is None
+    [disabled] = [log for log in logs if log["event"] == "proxy_advisory_disabled"]
+    assert disabled["path"] == "/dev/null" and disabled["error"] == "bad edge list"
+    parse(parser, "172.69.1.1", lookup=lambda _ip: FakeCity())  # still parses
