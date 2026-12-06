@@ -198,10 +198,9 @@ def error_log_timezone_advisory(*, tz_set: bool) -> Advisory:
         "access log requests they belong to."
     )
     if tz_set:
-        detail += (
-            " TZ needs a zone name such as Europe/Oslo. POSIX rules such as CET-1CEST and paths "
-            "such as /etc/localtime don't work."
-        )
+        detail += " POSIX rules such as CET-1CEST and paths such as /etc/localtime don't work."
+    else:
+        detail += " GeoMetrikks reads only TZ, not a mounted /etc/localtime."
     detail += (
         " If the proxy logs in UTC, set TZ=UTC. LOGPARSER_ERROR_LOG_TIMEZONES sets a zone for "
         "each error log path instead."
