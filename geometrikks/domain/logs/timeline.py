@@ -20,7 +20,7 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncSession, async_scoped_session
 from sqlalchemy.orm import QueryableAttribute
 
-from geometrikks.lib.time import ensure_utc
+from geometrikks.lib.time import ensure_utc, postgres_zone_name
 
 TimelineGranularity = Literal["hourly", "daily"]
 
@@ -29,19 +29,6 @@ HOUR = timedelta(hours=1)
 HOURLY_UP_TO = timedelta(days=7) + HOUR
 # Past this many buckets the gaps stay out, like a grid of hours over years would.
 MAX_FILLED_BUCKETS = 5000
-# Postgres looks a zone name up in its abbreviation table first, so these four are fixed offsets
-# there, while tzdata links them to zones with summer time.
-_POSTGRES_ABBREVIATION_ZONES = {
-    "CET": "Europe/Brussels",
-    "MET": "Europe/Brussels",
-    "EET": "Europe/Athens",
-    "WET": "Europe/Lisbon",
-}
-
-
-def postgres_zone_name(tz: str) -> str:
-    """The zone name to send to Postgres so it keeps the offsets Python's ``ZoneInfo(tz)`` has."""
-    return _POSTGRES_ABBREVIATION_ZONES.get(tz, tz)
 
 
 def timeline_granularity(start: datetime, end: datetime) -> TimelineGranularity:

@@ -20,6 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from geometrikks.lib.ip_filters import ip_match_sql
+from geometrikks.lib.time import postgres_zone_name
 from geometrikks.server.timescale import LATENCY_FILTER
 
 BucketWidth = Literal["hourly", "daily"]
@@ -291,7 +292,9 @@ class IpProfileRepository:
             profile.asn = int(asn_row.autonomous_system_number)
             profile.asn_organization = asn_row.autonomous_system_organization
 
-        series_params = {**params, "tz": tz or "UTC"} if profile.granularity == "daily" else params
+        series_params = (
+            {**params, "tz": postgres_zone_name(tz or "UTC")} if profile.granularity == "daily" else params
+        )
         series = await self.session.execute(_series_stmt(profile.granularity), series_params)
         profile.series = [
             IpProfileBucket(timestamp=r.bucket, hits=int(r.hits), error_hits=int(r.error_hits))

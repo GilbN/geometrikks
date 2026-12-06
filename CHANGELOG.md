@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Startup no longer logs two `LitestarWarning` lines saying the `ApiKeyAuthMiddleware` and `SessionMiddleware` exclude patterns match all paths. The patterns leave only the web app's pages and files public, and `/api` and `/ws` still need a login or an API key.
 - The container no longer restarts in a loop when `/app/data/geoip` or `/app/logs` is a read-only mount, as it is when another container keeps the GeoLite2 files current. The entrypoint now changes ownership only of files `PUID`:`PGID` doesn't already own, and warns instead of exiting when it can't change ownership.
 - Paging through Access Logs no longer skips or repeats lines that share a timestamp or another sorted value.
+- Daily charts on Analytics, Geo Logs and the IP inspector no longer start an hour late during summer time for the CET, EET, MET and WET time zones.
 
 ## [0.27.0] - 2026-11-29
 

@@ -35,7 +35,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from geometrikks.lib.ip_filters import ip_match_sql
-from geometrikks.lib.time import ensure_utc
+from geometrikks.lib.time import ensure_utc, postgres_zone_name
 from geometrikks.server.logging import get_logger
 from geometrikks.server.timescale import LATENCY_FILTER, latency_filter
 
@@ -488,7 +488,8 @@ class SummaryStatsRepository:
         if granularity == StatsGranularity.RAW:
             granularity = StatsGranularity.HOURLY  # no raw CAGG; hourly + real-time agg covers <=24h
 
-        if use_local_days(granularity, start, end, tz):
+        local_tz = postgres_zone_name(tz) if tz is not None and use_local_days(granularity, start, end, tz) else None
+        if local_tz is not None:
             # Local days assembled from hourly buckets: counts sum, sketches
             # merge via rollup(), and the mean is weighted by the timed rows
             # of each hour, so hours with unmeasured requests do not dilute
@@ -517,7 +518,7 @@ class SummaryStatsRepository:
                 GROUP BY 1
                 ORDER BY 1 ASC
             """)
-            params: dict = {"start": start, "end": end, "tz": tz}
+            params: dict = {"start": start, "end": end, "tz": local_tz}
         else:
             table = f"summary_{granularity.value}_stats"
             bucket_interval = "1 hour" if granularity == StatsGranularity.HOURLY else "1 day"
@@ -592,7 +593,8 @@ class SummaryStatsRepository:
         if granularity == StatsGranularity.RAW:
             granularity = StatsGranularity.HOURLY  # no raw CAGG; hourly + real-time agg covers <=24h
 
-        if use_local_days(granularity, start, end, tz):
+        local_tz = postgres_zone_name(tz) if tz is not None and use_local_days(granularity, start, end, tz) else None
+        if local_tz is not None:
             # GROUP BY 1: a bare "bucket" would resolve to the source column.
             stmt = text("""
                 SELECT
@@ -607,7 +609,7 @@ class SummaryStatsRepository:
                 GROUP BY 1
                 ORDER BY 1 ASC
             """)
-            params: dict = {"start": start, "end": end, "tz": tz}
+            params: dict = {"start": start, "end": end, "tz": local_tz}
         else:
             table = f"geo_summary_{granularity.value}_stats"
             bucket_interval = "1 hour" if granularity == StatsGranularity.HOURLY else "1 day"
@@ -1501,15 +1503,15 @@ class LiveStatsRepository:
         """
         if bucket_interval not in ("1 hour", "1 day"):
             raise ValueError("bucket_interval must be '1 hour' or '1 day'")
-        local_days = bucket_interval == "1 day" and tz is not None and tz != "UTC"
+        local_tz = postgres_zone_name(tz) if bucket_interval == "1 day" and tz is not None and tz != "UTC" else None
         bucket_expr = (
             "time_bucket('1 day', quarter, CAST(:tz AS TEXT))"
-            if local_days
+            if local_tz is not None
             else f"time_bucket('{bucket_interval}', quarter)"
         )
         filter_sql, filter_params = (filters or AnalyticsFilters()).sql_conditions()
-        if local_days:
-            filter_params = {**filter_params, "tz": tz}
+        if local_tz is not None:
+            filter_params = {**filter_params, "tz": local_tz}
         stmt = text(f"""
             WITH quarters AS (
                 SELECT

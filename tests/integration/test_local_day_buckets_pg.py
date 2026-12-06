@@ -4,12 +4,14 @@ A "today" range in a non-UTC browser starts mid-UTC-day; UTC day buckets then
 pull in the whole previous UTC day and render an extra bar. With ``tz`` the
 daily buckets are local days assembled from hourly source data.
 
-Uses Etc/GMT-2 (fixed UTC+2, POSIX sign is inverted) so expectations don't
-shift with DST.
+Uses Etc/GMT-2 (fixed UTC+2, POSIX sign is inverted) for the wall-clock tests
+so expectations don't shift with DST, plus a fixed July date for the Postgres
+abbreviation zones (CET, MET, EET, WET) that diverge from Python in summer.
 """
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import text
@@ -198,3 +200,110 @@ class TestGeoTimeSeries:
         assert [(p.timestamp, p.total_events, p.unique_ips) for p in points] == [
             (LOCAL_MIDNIGHT, 2, 2)
         ]
+
+
+SUMMER_ABBREVIATION_ZONES = [
+    ("CET", 22),
+    ("MET", 22),
+    ("EET", 21),
+    ("WET", 23),
+]
+# Fixed summer date: wall-clock NOW is winter half the year, when fixed-offset
+# Postgres abbreviations match Python's ZoneInfo offsets.
+SUMMER_DATE = date(2026, 7, 1)
+SUMMER_CAGGS = [
+    "summary_hourly_stats",
+    "geo_summary_hourly_stats",
+    "ip_location_hourly_stats",
+]
+
+
+@pytest.mark.parametrize(("zone_name", "utc_hour"), SUMMER_ABBREVIATION_ZONES)
+async def test_summer_dst_abbreviation_zones_match_python(
+    pg_engine, pg_session_maker, clean_tables, zone_name: str, utc_hour: int
+) -> None:
+    """CET, MET, EET and WET follow summer DST across every daily bucket query."""
+    zone = ZoneInfo(zone_name)
+    expected_bucket = datetime.combine(date(2026, 7, 2), time(), zone).astimezone(UTC)
+    # One row before summer midnight (previous local day) and one after (July 2).
+    # Without mapping, the fixed-offset boundary sits an hour later, so hourly-CAGG
+    # queries snap window_start back to the prior fixed-offset day and pull in
+    # `before`, while raw/live/stitched queries shift `after` into the prior day.
+    before = datetime(SUMMER_DATE.year, SUMMER_DATE.month, SUMMER_DATE.day, utc_hour - 1, 30, tzinfo=UTC)
+    after = datetime(SUMMER_DATE.year, SUMMER_DATE.month, SUMMER_DATE.day, utc_hour, 30, tzinfo=UTC)
+    # Window > 24h and <= 30d so GeoEventService routes to hourly CAGGs instead of raw.
+    window_start = expected_bucket
+    window_end = expected_bucket + timedelta(days=2)
+
+    async with pg_session_maker() as session:
+        await _insert_log(session, ts=before)
+        await _insert_log(session, ts=after)
+        result = await session.execute(
+            text(
+                "INSERT INTO geo_locations "
+                "(geohash, latitude, longitude, geographic_point, country_code, "
+                " country_name, city, last_hit, created_at, updated_at) "
+                "VALUES ('gltz2', 59.91, 10.75, "
+                " ST_SetSRID(ST_MakePoint(10.75, 59.91), 4326)::geography, "
+                " 'NO', 'Norway', 'Oslo', now(), now(), now()) RETURNING id"
+            )
+        )
+        loc = result.scalar_one()
+        for ts in (before, after):
+            await session.execute(
+                text(
+                    "INSERT INTO geo_events (timestamp, ip_address, server, location_id) "
+                    "VALUES (:ts, '1.1.1.1', 'web1', :loc)"
+                ),
+                {"ts": ts, "loc": loc},
+            )
+        await session.commit()
+
+    failed = await refresh_caggs_range(
+        pg_engine,
+        start=before - timedelta(hours=2),
+        end=window_end,
+        caggs=SUMMER_CAGGS,
+        now=window_end + timedelta(days=2),
+    )
+    assert failed == []
+
+    async with pg_session_maker() as session:
+        summary_rows = await SummaryStatsRepository(session=session).get_time_series(
+            window_start, window_end, granularity=StatsGranularity.DAILY, tz=zone_name
+        )
+        summary_geo_rows = await SummaryStatsRepository(session=session).get_geo_time_series(
+            window_start, window_end, granularity=StatsGranularity.DAILY, tz=zone_name
+        )
+        live_rows = await LiveStatsRepository(session=session).get_time_series(
+            window_start,
+            window_end,
+            bucket_interval="1 day",
+            filters=AnalyticsFilters(ip_addresses=["10.0.0.1"]),
+            tz=zone_name,
+        )
+        geo_service = GeoEventService(session=session)
+        geo_unfiltered = await geo_service.get_time_series(
+            window_start, window_end, GeoStatsGranularity.DAILY, GeoEventFilters(), tz=zone_name
+        )
+        geo_stitched = await geo_service.get_time_series(
+            window_start,
+            window_end,
+            GeoStatsGranularity.DAILY,
+            GeoEventFilters(country_codes=["NO"]),
+            tz=zone_name,
+        )
+        geo_raw = await geo_service.get_time_series(
+            window_start,
+            window_end,
+            GeoStatsGranularity.DAILY,
+            GeoEventFilters(servers=["web1"]),
+            tz=zone_name,
+        )
+
+    assert [(r.bucket, r.total_requests) for r in summary_rows] == [(expected_bucket, 1)]
+    assert [(r["bucket"], r["total_events"]) for r in summary_geo_rows] == [(expected_bucket, 1)]
+    assert [(r.bucket, r.total_requests) for r in live_rows] == [(expected_bucket, 1)]
+    assert [(p.timestamp, p.total_events) for p in geo_unfiltered] == [(expected_bucket, 1)]
+    assert [(p.timestamp, p.total_events) for p in geo_stitched] == [(expected_bucket, 1)]
+    assert [(p.timestamp, p.total_events) for p in geo_raw] == [(expected_bucket, 1)]

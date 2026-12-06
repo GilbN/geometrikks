@@ -48,6 +48,7 @@ from geometrikks.domain.geo.schemas import (
     TopGeoCountry,
     TopGeoIp,
 )
+from geometrikks.lib.time import postgres_zone_name
 from geometrikks.server.logging import get_logger
 
 logger = get_logger(__name__)
@@ -330,9 +331,11 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
         # requested bucket size above: a <= 24h span must stay on raw even
         # when the caller asks for hourly buckets on it.
         data_granularity = get_stats_granularity(start, end)
-        local_days = use_local_days(granularity, start, end, tz)
-        raw_local_days = (
-            granularity == StatsGranularity.DAILY and tz is not None and tz != "UTC"
+        local_tz = postgres_zone_name(tz) if tz is not None and use_local_days(granularity, start, end, tz) else None
+        raw_local_tz = (
+            postgres_zone_name(tz)
+            if granularity == StatsGranularity.DAILY and tz is not None and tz != "UTC"
+            else None
         )
 
         if (
@@ -346,7 +349,7 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
         ):
             bucket_expr = (
                 "time_bucket('1 day', ge.timestamp, CAST(:tz AS TEXT))"
-                if raw_local_days
+                if raw_local_tz is not None
                 else f"time_bucket('{interval}', ge.timestamp)"
             )
             filter_sql, filter_params = filters.sql_conditions("ge", "gl")
@@ -365,8 +368,8 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
                 ORDER BY bucket ASC
             """)
             params = {"start": start, "end": end, **filter_params}
-            if raw_local_days:
-                params["tz"] = tz
+            if raw_local_tz is not None:
+                params["tz"] = raw_local_tz
         elif filters.is_active():
             # Country/city/IP filters: stitched per-IP CAGG rows re-bucketed.
             # CAGG-leg rows carry last_seen = bucket; raw edge rows carry the
@@ -374,11 +377,11 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
             # Local days stitch on the hourly CAGG (a daily-CAGG leg would fold
             # a whole UTC day into one local day).
             stitch_granularity = (
-                StatsGranularity.HOURLY if local_days else granularity
+                StatsGranularity.HOURLY if local_tz is not None else granularity
             )
             bucket_expr = (
                 "time_bucket('1 day', c.last_seen, CAST(:tz AS TEXT))"
-                if local_days
+                if local_tz is not None
                 else f"time_bucket('{interval}', c.last_seen)"
             )
             filter_sql, filter_params = filters.sql_conditions("c", "gl", asn_column="asn")
@@ -398,9 +401,9 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
                 ORDER BY bucket ASC
             """)
             params = {**stitch_params(start, end, stitch_granularity), **filter_params}
-            if local_days:
-                params["tz"] = tz
-        elif local_days:
+            if local_tz is not None:
+                params["tz"] = local_tz
+        elif local_tz is not None:
             # GROUP BY 1: a bare "bucket" would resolve to the source column.
             stmt = text("""
                 SELECT
@@ -415,7 +418,7 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
                 GROUP BY 1
                 ORDER BY 1 ASC
             """)
-            params = {"start": start, "end": end, "tz": tz}
+            params = {"start": start, "end": end, "tz": local_tz}
         else:
             table = f"geo_summary_{granularity.value}_stats"
             stmt = text(f"""
