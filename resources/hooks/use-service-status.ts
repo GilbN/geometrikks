@@ -8,6 +8,7 @@ import {
   type SidebarIngestionVariant,
 } from "@/components/settings/status-logic"
 import { agentsNeedingAttention } from "@/components/settings/agents-logic"
+import { agentSidebarIngestion } from "@/components/settings/status-ingestion"
 import { footerTraffic, liveTraffic, type LiveTraffic } from "@/lib/sidebar-status"
 
 const INDICATOR_STYLES: Record<
@@ -60,13 +61,17 @@ export function useServiceStatus(): {
     retry: 1,
   })
 
-  const { data: instances, isError: instancesError } = useInstances()
+  const { data: instances, isError: instancesError, isLoading: instancesLoading } = useInstances()
   // A failed refetch keeps the last answer cached, so without the isError
   // check the dot would keep reporting agents from a stale answer.
   const agentAttentionCount = instancesError ? 0 : agentsNeedingAttention(instances).length
   const headAdvisoryCount = health?.advisories?.length ?? 0
+  const agentIngestion = agentSidebarIngestion(instances, {
+    isError: instancesError,
+    isLoading: instancesLoading,
+  })
 
-  const variant = sidebarIngestionVariant(health, isError, agentAttentionCount)
+  const variant = sidebarIngestionVariant(health, isError, agentAttentionCount, { agentIngestion })
   const statusRoute =
     variant === "attention" && headAdvisoryCount === 0 ? "/settings/agents" : "/settings/status"
 

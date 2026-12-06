@@ -16,11 +16,7 @@ import {
 import { Fragment, useEffect, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import type { HealthResponse, MeResponse, OidcStatus } from "@/lib/api"
-import type {
-  CrowdSecStatusResponse,
-  LogFileView,
-  SchedulerJobView,
-} from "@/generated/api/types.gen"
+import type { CrowdSecStatusResponse, SchedulerJobView } from "@/generated/api/types.gen"
 import type { LogRecord } from "@/lib/logstream"
 import type { LiveFeedStatus } from "@/lib/websocket"
 import {
@@ -28,7 +24,6 @@ import {
   useCrowdsecStats,
   useDatabaseInfo,
   useDeleteServerLocation,
-  useStats,
 } from "@/lib/queries"
 import { Button } from "@/components/ui/button"
 import {
@@ -55,13 +50,16 @@ import {
   Ticking,
   ToneLabel,
 } from "@/components/settings/status-board"
-import type { AgentSummary } from "@/components/settings/agents-logic"
+import { liveTone, type AgentSummary } from "@/components/settings/agents-logic"
 import { splitPath } from "@/components/settings/about-logic"
+import {
+  formatIngestionCaptionText,
+  type IngestionCaption,
+  type IngestionView,
+} from "@/components/settings/status-ingestion"
 import {
   errorSourceLabel,
   errorSourceTone,
-  errorTotalsParts,
-  accessLogUnavailableLabel,
   ageLabel,
   authState,
   boardVerdict,
@@ -76,8 +74,6 @@ import {
   formatSize,
   formatUptime,
   geoipState,
-  ingestionCounts,
-  ingestionState,
   lastEventState,
   liveFeedState,
   locationsFact,
@@ -88,26 +84,17 @@ import {
   schedulerJobState,
   schedulerSummary,
   type ServerLocationRow,
-  sourceRejectionText,
-  fileRowState,
-  lokiRowState,
-  type SourceRowState,
-  sourcesPhrase,
-  unavailableSourceCount,
-  unavailableSourcesWord,
   untilLabel,
   sinceLabel,
 } from "@/components/settings/status-logic"
 
-type Stats = NonNullable<ReturnType<typeof useStats>["data"]>
 type DatabaseInfo = NonNullable<ReturnType<typeof useDatabaseInfo>["data"]>
 type CrowdsecStats = NonNullable<ReturnType<typeof useCrowdsecStats>["data"]>
 
 export interface StatusData {
   health: HealthResponse | undefined
   healthError: boolean
-  stats: Stats | undefined
-  statsError: boolean
+  ingestion: IngestionView
   crowdsec: CrowdSecStatusResponse | undefined
   crowdsecError: boolean
   crowdsecStats: CrowdsecStats | undefined
@@ -115,10 +102,6 @@ export interface StatusData {
   meError: boolean
   oidc: OidcStatus | undefined
   oidcError: boolean
-  accessFiles: LogFileView[]
-  /** False until the file list has answered once. */
-  filesLoaded: boolean
-  filesError: boolean
   jobs: SchedulerJobView[] | undefined
   jobsError: boolean
   dbInfo: DatabaseInfo | undefined
@@ -216,78 +199,75 @@ export function DesktopStatus({ data }: { data: StatusData }) {
   return <StatusBoard verdict={verdict} meta={meta} rows={rows} onCheckNow={checkNow} />
 }
 
-function sinceStarted(startedAt: string | null | undefined) {
-  if (!startedAt) return "Since the app started"
-  return (
-    <Ticking
-      render={(nowMs) =>
-        `Since the app started ${formatUptime(startedAt, nowMs)?.replace(/^up /, "")} ago`
-      }
-    />
-  )
+function renderIngestionCaption(caption: IngestionCaption) {
+  if (caption.kind === "text") return caption.text
+  if (caption.kind === "local" && !caption.startedAt) return "Since the app started"
+  return <Ticking render={(nowMs) => formatIngestionCaptionText(caption, nowMs)} />
 }
 
-function ingestionRow(data: StatusData): BoardRowSpec {
-  const { health, stats } = data
-  const state = ingestionState(health, data.healthError)
-  const disabled = health?.ingestion.status === "disabled"
-  const lokiSources = stats?.lokiSources ?? []
-  const errorSources = stats?.errorSources ?? []
-  const errorTotals = errorTotalsParts(stats)
-  const total = data.accessFiles.length + lokiSources.length
-  const lastRecordAt = health?.ingestion.lastRecordAt
-  const unavailable = unavailableSourceCount(health)
-  // The source count comes from the file list and stats, not /health, so it can lag
-  // behind the unavailable count while they load.
-  const sourcesKnown = data.filesLoaded && stats !== undefined
-  const sources = sourcesKnown
-    ? `${sourcesPhrase(Math.max(total, unavailable), unavailable, unavailableSourcesWord(health))} · `
-    : ""
-  const fact = !health ? null : disabled ? (
-    "Log tailing is turned off"
-  ) : (
-    <>
-      {sources ? `${sources}last event` : "Last event"}{" "}
-      <Ticking render={(nowMs) => sinceLabel(lastRecordAt, nowMs)} />
-    </>
-  )
-  const running = health?.ingestion.running ?? false
-  const failedBatches = health?.ingestion.failedBatches ?? 0
-  const failedRecords = health?.ingestion.failedRecords ?? 0
+function ingestionRow({ ingestion }: StatusData): BoardRowSpec {
+  const { state, counters, accessFiles, lokiSources, errorSources, errorTotals } = ingestion
+  const totalAccess = accessFiles.length + lokiSources.length
+  const fact = !ingestion.fact
+    ? null
+    : ingestion.fact.kind === "text"
+      ? ingestion.fact.text
+      : (() => {
+          const { sourcesPrefix, lastRecordAt } = ingestion.fact
+          return (
+            <>
+              {sourcesPrefix ? `${sourcesPrefix}last event` : "Last event"}{" "}
+              <Ticking render={(nowMs) => sinceLabel(lastRecordAt, nowMs)} />
+            </>
+          )
+        })()
   const panel = (
     <BoardPanel sentence={state.detail}>
-      <PanelCaption>{sinceStarted(health?.startedAt)}</PanelCaption>
-      {data.statsError ? (
-        <p className="text-muted-foreground">Statistics unavailable.</p>
-      ) : (
-        <Cells>
-          <Cell label="Parsed lines">{count(stats?.totalParsedLines)}</Cell>
-          <Cell label="Processed">{count(stats?.totalProcessed)}</Cell>
-          <Cell label="Skipped">{count(stats?.totalSkippedLines)}</Cell>
-          <Cell label="Ignored">{count(stats?.totalIgnoredLines)}</Cell>
-          <Cell label="Pending">{count(stats?.totalPendingRecords)}</Cell>
-          <Cell label="Last event">
-            <Ticking render={(nowMs) => sinceLabel(lastRecordAt, nowMs)} />
-          </Cell>
-          {failedBatches > 0 && <Cell label="Failed batches">{count(failedBatches)}</Cell>}
-          {failedRecords > 0 && <Cell label="Dropped records">{count(failedRecords)}</Cell>}
-        </Cells>
+      {ingestion.caption && (
+        <PanelCaption>{renderIngestionCaption(ingestion.caption)}</PanelCaption>
       )}
-      {health && lastEventState(lastRecordAt, running, Date.now()).detail && (
-        <p className="mt-3 text-xs text-muted-foreground">
-          {lastEventState(lastRecordAt, running, Date.now()).detail}
-        </p>
-      )}
+      {ingestion.showCounters &&
+        (ingestion.countersError ? (
+          <p className="text-muted-foreground">Statistics unavailable.</p>
+        ) : (
+          <Cells>
+            <Cell label="Parsed lines">{count(counters.parsedLines)}</Cell>
+            <Cell label="Processed">{count(counters.processed)}</Cell>
+            <Cell label="Skipped">{count(counters.skipped)}</Cell>
+            <Cell label="Ignored">{count(counters.ignored)}</Cell>
+            <Cell label="Pending">{count(counters.pending)}</Cell>
+            <Cell label="Last event">
+              <Ticking render={(nowMs) => sinceLabel(counters.lastRecordAt, nowMs)} />
+            </Cell>
+            {counters.failedBatches > 0 && (
+              <Cell label="Failed batches">{count(counters.failedBatches)}</Cell>
+            )}
+            {counters.failedRecords > 0 && (
+              <Cell label="Dropped records">{count(counters.failedRecords)}</Cell>
+            )}
+          </Cells>
+        ))}
+      {ingestion.showCounters &&
+        lastEventState(counters.lastRecordAt, counters.running, Date.now()).detail && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            {lastEventState(counters.lastRecordAt, counters.running, Date.now()).detail}
+          </p>
+        )}
       {/* A disabled parser tails nothing by design. */}
-      {!disabled && (
+      {ingestion.showAccessSources && (
         <>
-          <PanelSeparator />
+          {(ingestion.showCounters || ingestion.caption) && <PanelSeparator />}
           <PanelCaption>Access log sources</PanelCaption>
-          {data.filesError && <p className="text-muted-foreground">File list unavailable.</p>}
-          {!data.filesError && !data.statsError && sourcesKnown && total === 0 && (
-            <p className="text-muted-foreground">No access logs configured.</p>
+          {ingestion.accessFilesError && (
+            <p className="text-muted-foreground">File list unavailable.</p>
           )}
-          {data.accessFiles.length > 0 && (
+          {!ingestion.accessFilesError &&
+            !ingestion.countersError &&
+            ingestion.accessSourcesKnown &&
+            totalAccess === 0 && (
+              <p className="text-muted-foreground">{ingestion.emptyAccessText}</p>
+            )}
+          {accessFiles.length > 0 && (
             <PanelTable
               columns={[
                 ["File", 2],
@@ -296,33 +276,44 @@ function ingestionRow(data: StatusData): BoardRowSpec {
                 ["Last written", 2],
               ]}
             >
-              {data.accessFiles.map((file) => {
-                const row = fileRowState(health, file)
-                const stateLabel = row.available
-                  ? rejectionStateLabel(row.rejection)
-                  : capitalize(accessLogUnavailableLabel(file, health))
+              {accessFiles.map((file) => {
+                const stateLabel = file.available
+                  ? rejectionStateLabel(file.rejectionReason)
+                  : capitalize(file.unavailableLabel)
+                const tone = liveTone(
+                  sourceRowTone(file.available, Boolean(file.rejectionReason)),
+                  file.live,
+                )
                 return (
-                  <Fragment key={file.name}>
+                  <Fragment key={file.key}>
                     <TableRow className={ROW}>
-                      <TableCell
-                        className={cn(CELL, "font-mono text-[12.5px]")}
-                        title={file.path ?? file.name}
-                      >
-                        {file.name}
+                      <TableCell className={CELL} title={file.path}>
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="min-w-0 truncate font-mono text-[12.5px]">
+                            {file.usePathText ? <PathText path={file.path} /> : file.label}
+                          </span>
+                          {file.instanceName && (
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                              {file.instanceName}
+                            </span>
+                          )}
+                        </span>
                       </TableCell>
                       <TableCell className={CELL} title={stateLabel}>
-                        <ToneLabel tone={sourceRowTone(row)}>{stateLabel}</ToneLabel>
+                        <ToneLabel tone={tone}>{stateLabel}</ToneLabel>
                       </TableCell>
                       <TableCell className={CELL}>
-                        {row.available ? formatSize(file.sizeBytes) : dash}
+                        {file.available && file.sizeBytes !== null
+                          ? formatSize(file.sizeBytes)
+                          : dash}
                       </TableCell>
                       <TableCell className={CELL}>
-                        {row.available && file.modifiedAt
+                        {file.available && file.modifiedAt
                           ? clockOrDate(file.modifiedAt, Date.now())
                           : dash}
                       </TableCell>
                     </TableRow>
-                    {row.rejection && <RejectionRow text={sourceRejectionText(row.rejection)} />}
+                    {file.rejectionText && <RejectionRow text={file.rejectionText} />}
                   </Fragment>
                 )
               })}
@@ -330,7 +321,7 @@ function ingestionRow(data: StatusData): BoardRowSpec {
           )}
           {lokiSources.length > 0 && (
             <PanelTable
-              className={data.accessFiles.length > 0 ? "mt-3" : undefined}
+              className={accessFiles.length > 0 ? "mt-3" : undefined}
               columns={[
                 ["Loki query", 2],
                 ["State", 1],
@@ -339,29 +330,43 @@ function ingestionRow(data: StatusData): BoardRowSpec {
               ]}
             >
               {lokiSources.map((source) => {
-                const row = lokiRowState(health, source)
-                const stateLabel = row.available
-                  ? rejectionStateLabel(row.rejection)
-                  : (row.unavailableReason ?? source.reason) === "rejected"
+                const stateLabel = source.available
+                  ? rejectionStateLabel(source.rejectionReason)
+                  : source.unavailableReason === "rejected"
                     ? "Rejected"
                     : "Unreachable"
-                const format = source.logFormat ?? row.rejection?.format ?? "format pending"
+                const tone = liveTone(
+                  sourceRowTone(source.available, Boolean(source.rejectionReason)),
+                  source.live,
+                )
+                const format = source.logFormat ?? "format pending"
                 return (
-                  <Fragment key={source.label}>
+                  <Fragment key={source.key}>
                     <TableRow className={ROW}>
                       <TableCell className={CELL} title={source.query}>
-                        <span className="font-mono text-[12.5px]">{source.query}</span>{" "}
-                        <span className="text-muted-foreground">{source.server}</span>
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="min-w-0 truncate">
+                            <span className="font-mono text-[12.5px]">{source.query}</span>
+                            {source.server && (
+                              <span className="text-muted-foreground"> {source.server}</span>
+                            )}
+                          </span>
+                          {source.instanceName && (
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                              {source.instanceName}
+                            </span>
+                          )}
+                        </span>
                       </TableCell>
                       <TableCell className={CELL} title={stateLabel}>
-                        <ToneLabel tone={sourceRowTone(row)}>{stateLabel}</ToneLabel>
+                        <ToneLabel tone={tone}>{stateLabel}</ToneLabel>
                       </TableCell>
                       <TableCell className={CELL}>{source.parsedLines.toLocaleString()}</TableCell>
                       <TableCell className={CELL} title={format}>
                         {format}
                       </TableCell>
                     </TableRow>
-                    {row.rejection && <RejectionRow text={sourceRejectionText(row.rejection)} />}
+                    {source.rejectionText && <RejectionRow text={source.rejectionText} />}
                   </Fragment>
                 )
               })}
@@ -372,7 +377,9 @@ function ingestionRow(data: StatusData): BoardRowSpec {
       {/* Error sources are read whether access tailing is on or not. */}
       {errorSources.length > 0 && (
         <>
-          <PanelSeparator />
+          {(ingestion.showCounters || ingestion.caption || ingestion.showAccessSources) && (
+            <PanelSeparator />
+          )}
           <PanelCaption>Error log sources</PanelCaption>
           <PanelTable
             columns={[
@@ -383,12 +390,21 @@ function ingestionRow(data: StatusData): BoardRowSpec {
             ]}
           >
             {errorSources.map((source) => (
-              <TableRow key={source.name} className={ROW}>
-                <TableCell className={cn(CELL, "font-mono text-[12.5px]")} title={source.name}>
-                  <PathText path={source.name} />
+              <TableRow key={source.key} className={ROW}>
+                <TableCell className={CELL} title={source.path}>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="min-w-0 flex-1 font-mono text-[12.5px]">
+                      <PathText path={source.path} />
+                    </span>
+                    {source.instanceName && (
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {source.instanceName}
+                      </span>
+                    )}
+                  </span>
                 </TableCell>
                 <TableCell className={CELL}>
-                  <ToneLabel tone={errorSourceTone(source, "board")}>
+                  <ToneLabel tone={liveTone(errorSourceTone(source, "board"), source.live)}>
                     {capitalize(errorSourceLabel(source))}
                   </ToneLabel>
                 </TableCell>
@@ -415,6 +431,13 @@ function ingestionRow(data: StatusData): BoardRowSpec {
           )}
         </>
       )}
+      {ingestion.agentsLink && (
+        <PanelFooter>
+          <PanelLink to={ingestion.agentsLink.to} search={ingestion.agentsLink.search}>
+            {ingestion.agentsLink.label}
+          </PanelLink>
+        </PanelFooter>
+      )}
     </BoardPanel>
   )
   return {
@@ -423,7 +446,8 @@ function ingestionRow(data: StatusData): BoardRowSpec {
     name: "Ingestion",
     state,
     fact,
-    counts: ingestionCounts(health),
+    end: ingestion.end,
+    counts: ingestion.counts,
     defaultOpen: true,
     panel,
   }
@@ -955,13 +979,13 @@ function PathText({ path }: { path: string }) {
 
 /** "Format rejected" or "Access logs off" for the State column; the row under
  *  it names the formats. "Available" without a rejection. */
-function rejectionStateLabel(rejection: SourceRowState["rejection"]): string {
-  if (!rejection) return "Available"
-  return capitalize(formatRejectionText(rejection.reason, null, null))
+function rejectionStateLabel(rejectionReason: string | undefined): string {
+  if (!rejectionReason) return "Available"
+  return capitalize(formatRejectionText(rejectionReason, null, null))
 }
 
-function sourceRowTone(row: SourceRowState): LedTone {
-  return row.available && !row.rejection ? "emerald" : "amber"
+function sourceRowTone(available: boolean, hasRejection: boolean): LedTone {
+  return available && !hasRejection ? "emerald" : "amber"
 }
 
 /** The full rejection under its source's row, wrapping instead of truncating. */

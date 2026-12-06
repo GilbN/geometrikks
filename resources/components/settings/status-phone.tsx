@@ -21,6 +21,10 @@ import type { CardState, StatusProblem } from "@/components/settings/status-logi
 import { useOverlayEntry } from "@/lib/overlay-history"
 import { cn } from "@/lib/utils"
 
+export type StatusTileLink =
+  | { to: "/settings/agents"; label: string; search?: { instance?: string } }
+  | { to: "/settings/scheduler" | "/settings/logs"; label: string; search?: undefined }
+
 export interface StatusTile {
   id: string
   icon: React.ComponentType<{ className?: string }>
@@ -32,7 +36,7 @@ export interface StatusTile {
   /** The component's full card body, shown in the drawer. */
   body: React.ReactNode
   /** A page with more, linked from the drawer. */
-  link?: { to: string; label: string }
+  link?: StatusTileLink
 }
 
 type Selection = { kind: "problem"; problem: StatusProblem } | { kind: "tile"; tile: StatusTile }
@@ -234,7 +238,13 @@ function TileDetail({ tile }: { tile: StatusTile }) {
         {tile.body}
         {tile.link && (
           <Button asChild variant="outline" className="w-full">
-            <Link to={tile.link.to}>{tile.link.label}</Link>
+            {tile.link.to === "/settings/agents" ? (
+              <Link to="/settings/agents" search={tile.link.search}>
+                {tile.link.label}
+              </Link>
+            ) : (
+              <Link to={tile.link.to}>{tile.link.label}</Link>
+            )}
           </Button>
         )}
       </div>

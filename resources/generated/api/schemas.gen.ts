@@ -5596,6 +5596,18 @@ export const HeartbeatPayloadSchema = {
         "The instance's health report as raw JSON. The instance's `health` field holds the same report with a schema.",
       type: "object",
     },
+    ignoredLines: {
+      description:
+        "Log lines ignored by LOGPARSER_IGNORE_IPS since the instance started. Null when access ingestion is disabled or for older agents.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     instanceNameSource: {
       default: "fallback",
       description:
@@ -5642,6 +5654,18 @@ export const HeartbeatPayloadSchema = {
         },
       ],
     },
+    processedRecords: {
+      description:
+        "Parsed records passed to a database write since the instance started. Null when access ingestion is disabled or for older agents.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     recentStarts: {
       description: "When the process started, for up to its last 10 starts.",
       items: {
@@ -5656,6 +5680,18 @@ export const HeartbeatPayloadSchema = {
         type: "string",
       },
       type: "array",
+    },
+    skippedLines: {
+      description:
+        "Log lines that did not match the log format since the instance started. Null when access ingestion is disabled or for older agents.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
     },
     sources: {
       items: {
@@ -9730,6 +9766,19 @@ export const SourceReportSchema = {
         },
       ],
     },
+    modifiedAt: {
+      description:
+        "When the file was last modified, in UTC, once stat'd and while it is available. Null for Loki sources, unavailable files, before the first stat, or for older agents.",
+      oneOf: [
+        {
+          format: "date-time",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     parsedLines: {
       default: 0,
       description: "Lines parsed from this source since the instance started.",
@@ -9750,6 +9799,18 @@ export const SourceReportSchema = {
       default: "",
       description: "The server name its log lines are recorded under.",
       type: "string",
+    },
+    sizeBytes: {
+      description:
+        "File size in bytes once the file has been stat'd and while it is available. Null for Loki sources, unavailable files, before the first stat, or for older agents.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
     },
   },
   required: [],

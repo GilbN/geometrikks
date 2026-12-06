@@ -2897,6 +2897,10 @@ export type HeartbeatPayload = {
     [key: string]: unknown;
   };
   /**
+   * Log lines ignored by LOGPARSER_IGNORE_IPS since the instance started. Null when access ingestion is disabled or for older agents.
+   */
+  ignoredLines?: number | null;
+  /**
    * `configured` when APP_INSTANCE_NAME is set, `fallback` when the name is the default.
    */
   instanceNameSource?: string;
@@ -2911,6 +2915,10 @@ export type HeartbeatPayload = {
    */
   nameConflictAt?: string | null;
   /**
+   * Parsed records passed to a database write since the instance started. Null when access ingestion is disabled or for older agents.
+   */
+  processedRecords?: number | null;
+  /**
    * When the process started, for up to its last 10 starts.
    */
   recentStarts?: Array<string>;
@@ -2918,6 +2926,10 @@ export type HeartbeatPayload = {
    * The server names the instance records log lines under.
    */
   serverNames?: Array<string>;
+  /**
+   * Log lines that did not match the log format since the instance started. Null when access ingestion is disabled or for older agents.
+   */
+  skippedLines?: number | null;
   sources?: Array<SourceReport>;
   /**
    * Records written in the last 5 minutes.
@@ -4913,6 +4925,10 @@ export type SourceReport = {
    */
   logFormat?: string | null;
   /**
+   * When the file was last modified, in UTC, once stat'd and while it is available. Null for Loki sources, unavailable files, before the first stat, or for older agents.
+   */
+  modifiedAt?: string | null;
+  /**
    * Lines parsed from this source since the instance started.
    */
   parsedLines?: number;
@@ -4924,6 +4940,10 @@ export type SourceReport = {
    * The server name its log lines are recorded under.
    */
   serverName?: string;
+  /**
+   * File size in bytes once the file has been stat'd and while it is available. Null for Loki sources, unavailable files, before the first stat, or for older agents.
+   */
+  sizeBytes?: number | null;
 };
 
 /**

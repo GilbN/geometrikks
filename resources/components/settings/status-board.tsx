@@ -372,12 +372,27 @@ export function ToneLabel({ tone, children }: { tone: LedTone; children: React.R
   )
 }
 
-export function PanelLink({ to, children }: { to: string; children: React.ReactNode }) {
+export type PanelLinkTarget =
+  | { to: "/settings/agents"; search?: { instance?: string } }
+  | { to: "/settings/scheduler" | "/settings/logs" | "/security"; search?: undefined }
+
+export function PanelLink({
+  to,
+  search,
+  children,
+}: PanelLinkTarget & { children: React.ReactNode }) {
+  const className =
+    "tap-area inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+  if (to === "/settings/agents") {
+    return (
+      <Link to="/settings/agents" search={search} className={className}>
+        {children}
+        <ArrowRight aria-hidden className="size-[13px]" />
+      </Link>
+    )
+  }
   return (
-    <Link
-      to={to}
-      className="tap-area inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
-    >
+    <Link to={to} className={className}>
       {children}
       <ArrowRight aria-hidden className="size-[13px]" />
     </Link>

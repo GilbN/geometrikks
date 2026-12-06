@@ -71,6 +71,20 @@ class SourceReport(msgspec.Struct, rename="camel", kw_only=True):
             "the startup sample without raising on any. Null when none did, or for older agents."
         )),
     ] = None
+    size_bytes: Annotated[
+        int | None,
+        msgspec.Meta(description=(
+            "File size in bytes once the file has been stat'd and while it is available. "
+            "Null for Loki sources, unavailable files, before the first stat, or for older agents."
+        )),
+    ] = None
+    modified_at: Annotated[
+        datetime | None,
+        msgspec.Meta(description=(
+            "When the file was last modified, in UTC, once stat'd and while it is available. "
+            "Null for Loki sources, unavailable files, before the first stat, or for older agents."
+        )),
+    ] = None
 
 
 class ErrorSourceReport(msgspec.Struct, rename="camel", kw_only=True):
@@ -180,6 +194,27 @@ class HeartbeatPayload(msgspec.Struct, rename="camel", kw_only=True):
     ] = None
     failed_batches_5m: Annotated[
         int | None, msgspec.Meta(description="Database writes that failed in the last 5 minutes.")
+    ] = None
+    processed_records: Annotated[
+        int | None,
+        msgspec.Meta(description=(
+            "Parsed records passed to a database write since the instance started. "
+            "Null when access ingestion is disabled or for older agents."
+        )),
+    ] = None
+    skipped_lines: Annotated[
+        int | None,
+        msgspec.Meta(description=(
+            "Log lines that did not match the log format since the instance started. "
+            "Null when access ingestion is disabled or for older agents."
+        )),
+    ] = None
+    ignored_lines: Annotated[
+        int | None,
+        msgspec.Meta(description=(
+            "Log lines ignored by LOGPARSER_IGNORE_IPS since the instance started. "
+            "Null when access ingestion is disabled or for older agents."
+        )),
     ] = None
     recent_starts: Annotated[
         list[datetime], msgspec.Meta(description="When the process started, for up to its last 10 starts.")

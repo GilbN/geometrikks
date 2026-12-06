@@ -766,3 +766,104 @@ def test_error_only_agent_with_missing_error_log_evaluates_healthy(tmp_path: Pat
     assert payload.error_sources[0].reason == "missing"
     assert evaluation.status == "ok"
     assert evaluation.problems == []
+
+
+def test_build_payload_reports_access_counters_and_cached_file_stats_without_stat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file_source = FileSource(tmp_path / "access.log", server="web-01")
+    file_source.size_bytes = 4096
+    file_source._mtime = 1_760_000_000.0
+    unavailable_file = FileSource(tmp_path / "missing.log", server="web-01")
+    unavailable_file.size_bytes = 123
+    unavailable_file._mtime = 1_760_000_000.0
+    unavailable_file._unavailable_reason = "missing"
+    loki_source = LokiSource(
+        url="http://loki:3100",
+        query='{job="nginx"}',
+        label="loki:1",
+        server="edge-01",
+        transport=httpx2.MockTransport(lambda request: httpx2.Response(200, request=request)),
+    )
+    file_parser = LogParser(source_label="file")
+    file_parser.parsed_lines = 12
+    file_parser.skipped_lines = 3
+    file_parser.ignored_lines = 4
+    service = LogIngestionService(
+        inputs=[
+            LogInput(source=file_source, parser=file_parser),
+            LogInput(source=unavailable_file, parser=LogParser(source_label="missing")),
+            LogInput(source=loki_source, parser=LogParser(source_label="loki:1")),
+        ],
+        session_maker=cast("Any", None),
+        geoip_path="unused",
+    )
+    service.is_running = True
+    service.total_processed = 10
+    app = Litestar(route_handlers=[])
+    app.state.ingestion_service = service
+
+    # build_payload runs inside the heartbeat DB transaction and must never stat the filesystem.
+    import os
+
+    def _fail_stat(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("build_payload must not call stat")
+
+    monkeypatch.setattr(Path, "stat", _fail_stat)
+    monkeypatch.setattr(os, "stat", _fail_stat)
+
+    payload = _build(app)
+
+    assert payload.processed_records == 10
+    assert payload.skipped_lines == 3
+    assert payload.ignored_lines == 4
+    assert payload.sources[0].size_bytes == 4096
+    assert payload.sources[0].modified_at == datetime.fromtimestamp(1_760_000_000.0, tz=UTC)
+    assert payload.sources[1].size_bytes is None
+    assert payload.sources[1].modified_at is None
+    assert payload.sources[2].size_bytes is None
+    assert payload.sources[2].modified_at is None
+
+
+def test_build_payload_counter_defaults_distinguish_enabled_from_disabled() -> None:
+    app = Litestar(route_handlers=[])
+    enabled_payload = build_payload(
+        app,
+        Settings(_env_file=None, logparser=LogParserSettings(_env_file=None, enabled=True)),
+        lines_5m=None,
+        failed_5m=None,
+        written_5m=None,
+        failed_batches_5m=None,
+        recent_starts=[],
+        name_conflict_at=None,
+    )
+    disabled_payload = build_payload(
+        app,
+        Settings(_env_file=None, logparser=LogParserSettings(_env_file=None, enabled=False)),
+        lines_5m=None,
+        failed_5m=None,
+        written_5m=None,
+        failed_batches_5m=None,
+        recent_starts=[],
+        name_conflict_at=None,
+    )
+
+    assert (
+        enabled_payload.processed_records,
+        enabled_payload.skipped_lines,
+        enabled_payload.ignored_lines,
+    ) == (0, 0, 0)
+    assert (
+        disabled_payload.processed_records,
+        disabled_payload.skipped_lines,
+        disabled_payload.ignored_lines,
+    ) == (None, None, None)
+
+
+def test_decode_legacy_payload_leaves_new_access_and_file_fields_none() -> None:
+    payload = _decoded_with_health({"sources": [{"kind": "file", "label": "/var/log/access.log"}]})
+    assert payload.processed_records is None
+    assert payload.skipped_lines is None
+    assert payload.ignored_lines is None
+    assert payload.sources[0].size_bytes is None
+    assert payload.sources[0].modified_at is None

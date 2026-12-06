@@ -5,6 +5,7 @@ import asyncio
 import io
 import os
 from collections.abc import AsyncGenerator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import aiofiles
@@ -67,6 +68,10 @@ class FileSource:
         # tailed, None while it can. This is surfaced through
         # LogIngestionService.unavailable_sources into /health.
         self._unavailable_reason: str | None = None
+        # Cached from the file stats this source already runs, so heartbeats can
+        # report size and mtime without blocking on filesystem I/O.
+        self.size_bytes: int | None = None
+        self._mtime: float | None = None
         # (inode, size) of the file when wait_ready returned. The first open
         # in lines() starts there, so lines written while the service was
         # checking the format are not skipped. None means "start at the end".
@@ -77,6 +82,25 @@ class FileSource:
         # changed value means that line came from a new file and must not be
         # joined to a record from the file it replaced.
         self.generation: int = 0
+
+    @property
+    def modified_at(self) -> datetime | None:
+        if self._mtime is None:
+            return None
+        try:
+            return datetime.fromtimestamp(self._mtime, tz=UTC)
+        except (ValueError, OverflowError, OSError):
+            return None
+
+    def _record_stat(self, stat_result: os.stat_result) -> None:
+        self.size_bytes = stat_result.st_size
+        # Minimal stat stubs in tests may omit st_mtime.
+        mtime = getattr(stat_result, "st_mtime", None)
+        self._mtime = float(mtime) if mtime is not None else None
+
+    def _clear_stat(self) -> None:
+        self.size_bytes = None
+        self._mtime = None
 
     def status(self) -> SourceStatus:
         if self._unavailable_reason is not None:
@@ -91,6 +115,7 @@ class FileSource:
             at_start: The file has not been tailed yet, so a missing file
                 "does not exist" rather than "no longer exists".
         """
+        self._clear_stat()
         reason = _unavailable_reason(err)
         if self._unavailable_reason == reason:
             return
@@ -131,8 +156,10 @@ class FileSource:
         except OSError:
             # Vanished since the existence check. No real inode matches this
             # one, so whatever appears at the path is read from the start.
+            self._clear_stat()
             self._ready_position = (-1, 0)
             return
+        self._record_stat(stat_result)
         self._ready_position = (stat_result.st_ino, stat_result.st_size)
 
     async def wait_ready(self, stop: asyncio.Event) -> bool:
@@ -148,6 +175,7 @@ class FileSource:
                     self.path,
                     MISSING_FILE_GRACE_SECONDS,
                 )
+                self._clear_stat()
                 self._unavailable_reason = "missing"
             if await wait_for_path(
                 self.path,
@@ -226,6 +254,7 @@ class FileSource:
             self._mark_unavailable(e)
             return False
         self._mark_present()
+        self._record_stat(new_stat)
 
         # Inode changed
         if new_stat.st_ino != prev_stat.st_ino:
@@ -302,6 +331,7 @@ class FileSource:
                 # rotated between that stat and the open, and the rotation
                 # check must compare against the file being read.
                 stat_result = await aiofiles.os.stat(file.fileno())
+                self._record_stat(stat_result)
                 if seek_to_end:
                     await file.seek(self._start_offset(stat_result, self._ready_position))
                 # After a rotation we always read the new file from the start
@@ -331,6 +361,7 @@ class FileSource:
                     # rotation. If the stat fails, the previous baseline stays.
                     try:
                         stat_result = await aiofiles.os.stat(file.fileno())
+                        self._record_stat(stat_result)
                     except OSError:
                         pass
 
