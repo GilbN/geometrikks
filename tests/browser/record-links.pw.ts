@@ -45,6 +45,7 @@ const accessLog = (id: number): AccessLog => ({
   host: "example.test",
   server: "edge",
   logFormat: "nginx",
+  connection: null,
   countryCode: "NO",
   countryName: "Norway",
   city: "Oslo",

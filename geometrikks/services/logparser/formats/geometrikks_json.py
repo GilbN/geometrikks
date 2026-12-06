@@ -39,6 +39,7 @@ class GeometrikksJsonLine(msgspec.Struct):
     request_time: str | None = None
     upstream_time: str | None = None
     request_raw: str | None = None
+    connection: str | None = None
 
 
 _decoder = msgspec.json.Decoder(GeometrikksJsonLine)
@@ -108,6 +109,28 @@ def _has_upstream_time(value: object) -> bool:
     return isinstance(value, str) and _sum_upstream(value) is not None
 
 
+# PostgreSQL signed BIGINT ceiling; kept local so format adapters stay Litestar-free.
+_BIGINT_MAX = (1 << 63) - 1
+
+
+def _parse_connection(raw: str | None) -> int | None:
+    """nginx's ``$connection`` serial number, or None when absent or outside signed BIGINT."""
+    if raw is None:
+        return None
+    stripped = raw.strip()
+    if not stripped or not stripped.isascii() or not stripped.isdigit():
+        return None
+    try:
+        value = int(stripped)
+    except ValueError:
+        return None
+    return value if value <= _BIGINT_MAX else None
+
+
+def _has_connection(value: object) -> bool:
+    return isinstance(value, str) and _parse_connection(value) is not None
+
+
 class GeometrikksJsonFormat:
     """Parses one keyed JSON object per line against a fixed schema."""
 
@@ -126,6 +149,7 @@ class GeometrikksJsonFormat:
         StoredColumn("Request time", (("request_time",),), _has_seconds),
         StoredColumn("Upstream response", (("upstream_time",),), _has_upstream_time),
         StoredColumn("Host", (("host",),)),
+        StoredColumn("Connection", (("connection",),), _has_connection),
     )
 
     def parse(self, line: str, *, geo_only: bool = False) -> NormalizedLine | None:
@@ -173,6 +197,7 @@ class GeometrikksJsonFormat:
             upstream_response_time=_sum_upstream(data.upstream_time),
             host=convert_dash_to_none(data.host),
             request_raw=convert_dash_to_none(data.request_raw),
+            connection=_parse_connection(data.connection),
         )
 
     def detect_malformed(self, norm: NormalizedLine) -> tuple[bool, str | None]:

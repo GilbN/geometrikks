@@ -117,6 +117,11 @@ export function AccessLogDetailSheet({
           />
           <DetailField label="AS organization" value={entry.autonomousSystemOrganization} />
           <DetailField label="Server" value={entry.server} mono />
+          <DetailField
+            label="Connection"
+            value={entry.connection != null ? `*${entry.connection}` : null}
+            mono
+          />
           <DetailField label="Source format" value={entry.logFormat} mono />
         </dl>
       )}

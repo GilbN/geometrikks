@@ -835,7 +835,7 @@ export const AccessLogTimelineSchema = {
 } as const;
 
 export const AccessMatchRowSchema = {
-  description: "The access log request that probably wrote an error line.",
+  description: "The access log request matched to an error line.",
   properties: {
     host: {
       description: "The Host header value the access line carries.",
@@ -851,6 +851,12 @@ export const AccessMatchRowSchema = {
     id: {
       description: "The access log line's id.",
       type: "integer",
+    },
+    matchKind: {
+      description:
+        "`exact` when both rows carried the same nginx connection number, `probable` when matched on shared request fields and time alone.",
+      enum: ["exact", "probable"],
+      type: "string",
     },
     server: {
       description: "The GeoMetrikks server name that read it.",
@@ -872,14 +878,14 @@ export const AccessMatchRowSchema = {
       type: "string",
     },
   },
-  required: ["host", "id", "server", "statusCode", "timestamp"],
+  required: ["host", "id", "matchKind", "server", "statusCode", "timestamp"],
   title: "AccessMatchRow",
   type: "object",
 } as const;
 
 export const AccessStatusMatchSchema = {
   description:
-    "Probable access log requests behind a problem's lines, for one status.",
+    "Access log requests matched to a problem's lines, for one status.",
   properties: {
     count: {
       description: "Matched access log requests with this status.",
@@ -3987,11 +3993,11 @@ export const ErrorLogLineSchema = {
 
 export const ErrorLogRecordSchema = {
   description:
-    "One error line with its problem and its probable access log request.",
+    "One error line with its problem and its matched access log request.",
   properties: {
     accessMatch: {
       description:
-        "The probable access log request behind the line. Null when none matches.",
+        "The access log request matched to the line. Null when none matches.",
       oneOf: [
         {
           $ref: "#/components/schemas/AccessMatchRow",
@@ -4116,7 +4122,7 @@ export const ErrorLogTimelineSchema = {
 
 export const ErrorMatchSchema = {
   description:
-    "The error line an access log request probably wrote, with its problem.",
+    "The error line matched to an access log request, with its problem.",
   properties: {
     level: {
       description: "The problem's nginx level.",
@@ -4129,6 +4135,12 @@ export const ErrorMatchSchema = {
         },
       ],
       description: "The error line, as the error logs list returns it.",
+    },
+    matchKind: {
+      description:
+        "`exact` when both rows carried the same nginx connection number, `probable` when matched on shared request fields and time alone.",
+      enum: ["exact", "probable"],
+      type: "string",
     },
     problemKey: {
       description: "The key of the problem the line belongs to.",
@@ -4144,17 +4156,24 @@ export const ErrorMatchSchema = {
       type: "string",
     },
   },
-  required: ["level", "line", "problemKey", "problemLines", "signature"],
+  required: [
+    "level",
+    "line",
+    "matchKind",
+    "problemKey",
+    "problemLines",
+    "signature",
+  ],
   title: "ErrorMatch",
   type: "object",
 } as const;
 
 export const ErrorMatchResponseSchema = {
-  description: "The probable error line behind an access log request.",
+  description: "The error line matched to an access log request.",
   properties: {
     match: {
       description:
-        "The probable error line with its problem. Null when none matches.",
+        "The matched error line with its problem. Null when none matches.",
       oneOf: [
         {
           $ref: "#/components/schemas/ErrorMatch",
@@ -5140,6 +5159,16 @@ export const GetAccessLogAccessLogResponseBodySchema = {
       oneOf: [
         {
           type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    connection: {
+      oneOf: [
+        {
+          type: "integer",
         },
         {
           type: "null",
@@ -6641,6 +6670,16 @@ export const ListAccessLogsAccessLogResponseBodySchema = {
         },
       ],
     },
+    connection: {
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     countryCode: {
       oneOf: [
         {
@@ -7789,7 +7828,7 @@ export const ProblemDetailSchema = {
   properties: {
     accessMatches: {
       description:
-        "Probable access log requests behind up to 50 of the latest lines in scope, by status, most requests first.",
+        "Access log requests matched to up to 50 of the latest lines in scope, by status, most requests first.",
       items: {
         $ref: "#/components/schemas/AccessStatusMatch",
       },

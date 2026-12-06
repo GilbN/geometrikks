@@ -13,13 +13,14 @@ from geometrikks.services.logparser.schemas import (
 )
 
 
-def _parsed(ts: datetime) -> ParsedAccessLog:
+def _parsed(ts: datetime, *, connection: int | None = None) -> ParsedAccessLog:
     return ParsedAccessLog(
         timestamp=ts, ip_address="203.0.113.7", remote_user=None, method="GET",
         url="/admin", http_version="HTTP/2.0", status_code=200, bytes_sent=10,
         referrer=None, user_agent=None, request_time=0.1,
         upstream_response_time=None, host="example.com",
         country_code="GB", country_name="United Kingdom", city="London",
+        connection=connection,
     )
 
 
@@ -28,11 +29,12 @@ def test_to_access_log_model_stamps_server_and_format() -> None:
         inputs=[], session_maker=cast("Any", None), geoip_path="unused", server="myserver",
     )
     model = service._to_access_log_model(
-        _parsed(datetime.now(UTC)), log_format="traefik-json"
+        _parsed(datetime.now(UTC), connection=8563), log_format="geometrikks-json"
     )
     assert model.server == "myserver"
-    assert model.log_format == "traefik-json"
+    assert model.log_format == "geometrikks-json"
     assert model.url == "/admin"
+    assert model.connection == 8563
 
 
 def test_to_access_log_model_record_server_wins() -> None:

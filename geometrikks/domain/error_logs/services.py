@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from geometrikks.domain.error_logs.matching import (
+    MatchedAccess,
     access_for_error_lines,
     error_for_access_row,
 )
@@ -162,13 +163,15 @@ def _problem_scope(filters: Sequence[FilterTypes], keys: Sequence[str]) -> list[
     return [*filters, CollectionFilter(field_name="problem_key", values=list(keys))]
 
 
-def _access_match_row(access_log: AccessLog) -> AccessMatchRow:
+def _access_match_row(matched: MatchedAccess) -> AccessMatchRow:
+    access_log = matched.access_log
     return AccessMatchRow(
         id=access_log.id,
         timestamp=ensure_utc(access_log.timestamp).isoformat(),
         status_code=access_log.status_code,
         server=access_log.server,
         host=access_log.host,
+        match_kind=matched.match_kind,
     )
 
 
@@ -220,10 +223,10 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         return await self.get_one_or_none(ErrorLog.id == log_id, ErrorLog.timestamp == timestamp)
 
     async def access_match_for_line(self, error_log: ErrorLog) -> AccessMatchRow | None:
-        """The access log request that probably wrote one line."""
+        """The access log request matched to one error line."""
         matched = await access_for_error_lines(self.repository.session, [error_log])
-        access_log = matched.get((error_log.id, error_log.timestamp))
-        return None if access_log is None else _access_match_row(access_log)
+        match = matched.get((error_log.id, error_log.timestamp))
+        return None if match is None else _access_match_row(match)
 
     async def error_match_for_access_row(
         self,
@@ -232,10 +235,11 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         end: datetime | None,
         muted: Sequence[IPv4Network | IPv6Network] | None = None,
     ) -> ErrorMatch | None:
-        """The error line one access row probably wrote, with its problem and that problem's lines in the range."""
-        error_log = await error_for_access_row(self.repository.session, access_log)
-        if error_log is None:
+        """The error line matched to one access row, with its problem and that problem's lines in the range."""
+        matched = await error_for_access_row(self.repository.session, access_log)
+        if matched is None:
             return None
+        error_log = matched.error_log
         problem = await self.repository.session.get(ErrorProblem, error_log.problem_key)
         if problem is None:
             return None
@@ -245,12 +249,13 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
             level=problem.level,
             signature=problem.signature,
             problem_lines=await self.count_problem_lines(problem.key, start, end, muted),
+            match_kind=matched.match_kind,
         )
 
     async def problem_access_matches(
         self, filters: Sequence[FilterTypes], key: str, start: datetime | None, end: datetime | None
     ) -> list[AccessStatusMatch]:
-        """Probable access rows behind the problem's latest lines in scope, by status.
+        """Access rows matched to the problem's latest lines in scope, by status.
 
         Each line takes at most one access row, and a line without a request takes none. Rows
         matched by several lines count once, and only rows inside [start, end] count.
@@ -263,7 +268,10 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         )
         sampled = list((await self.repository.session.execute(statement)).scalars())
         matched = await access_for_error_lines(self.repository.session, sampled)
-        unique = {(access_log.id, ensure_utc(access_log.timestamp)): access_log for access_log in matched.values()}
+        unique = {
+            (match.access_log.id, ensure_utc(match.access_log.timestamp)): match.access_log
+            for match in matched.values()
+        }
         in_range = [
             access_log
             for (_, timestamp), access_log in unique.items()

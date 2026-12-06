@@ -392,7 +392,7 @@ export type AccessLogTimeline = {
 /**
  * AccessMatchRow
  *
- * The access log request that probably wrote an error line.
+ * The access log request matched to an error line.
  */
 export type AccessMatchRow = {
   /**
@@ -403,6 +403,10 @@ export type AccessMatchRow = {
    * The access log line's id.
    */
   id: number;
+  /**
+   * `exact` when both rows carried the same nginx connection number, `probable` when matched on shared request fields and time alone.
+   */
+  matchKind: "exact" | "probable";
   /**
    * The GeoMetrikks server name that read it.
    */
@@ -420,7 +424,7 @@ export type AccessMatchRow = {
 /**
  * AccessStatusMatch
  *
- * Probable access log requests behind a problem's lines, for one status.
+ * Access log requests matched to a problem's lines, for one status.
  */
 export type AccessStatusMatch = {
   /**
@@ -2074,11 +2078,11 @@ export type ErrorLogLine = {
 /**
  * ErrorLogRecord
  *
- * One error line with its problem and its probable access log request.
+ * One error line with its problem and its matched access log request.
  */
 export type ErrorLogRecord = {
   /**
-   * The probable access log request behind the line. Null when none matches.
+   * The access log request matched to the line. Null when none matches.
    */
   accessMatch: AccessMatchRow | null;
   /**
@@ -2166,7 +2170,7 @@ export type ErrorLogTimeline = {
 /**
  * ErrorMatch
  *
- * The error line an access log request probably wrote, with its problem.
+ * The error line matched to an access log request, with its problem.
  */
 export type ErrorMatch = {
   /**
@@ -2177,6 +2181,10 @@ export type ErrorMatch = {
    * The error line, as the error logs list returns it.
    */
   line: ErrorLogLine;
+  /**
+   * `exact` when both rows carried the same nginx connection number, `probable` when matched on shared request fields and time alone.
+   */
+  matchKind: "exact" | "probable";
   /**
    * The key of the problem the line belongs to.
    */
@@ -2194,11 +2202,11 @@ export type ErrorMatch = {
 /**
  * ErrorMatchResponse
  *
- * The probable error line behind an access log request.
+ * The error line matched to an access log request.
  */
 export type ErrorMatchResponse = {
   /**
-   * The probable error line with its problem. Null when none matches.
+   * The matched error line with its problem. Null when none matches.
    */
   match: ErrorMatch | null;
 };
@@ -2706,6 +2714,7 @@ export type GetAccessLogAccessLogResponseBody = {
   autonomousSystemOrganization?: string | null;
   bytesSent?: number;
   city?: string | null;
+  connection?: number | null;
   countryCode?: string | null;
   countryName?: string | null;
   host?: string | null;
@@ -3404,6 +3413,7 @@ export type ListAccessLogsAccessLogResponseBody = {
   autonomousSystemOrganization?: string | null;
   bytesSent?: number;
   city?: string | null;
+  connection?: number | null;
   countryCode?: string | null;
   countryName?: string | null;
   host?: string | null;
@@ -3871,7 +3881,7 @@ export type ProblemClient = {
  */
 export type ProblemDetail = {
   /**
-   * Probable access log requests behind up to 50 of the latest lines in scope, by status, most requests first.
+   * Access log requests matched to up to 50 of the latest lines in scope, by status, most requests first.
    */
   accessMatches: Array<AccessStatusMatch>;
   /**
@@ -5966,7 +5976,7 @@ export type ApiV1AccessLogsListAccessLogsData = {
      */
     searchIgnoreCase?: boolean | null;
     /**
-     * The field to sort by, one of `timestamp`, `id`, `ip_address`, `remote_user`, `method`, `url`, `http_version`, `status_code`, `bytes_sent`, `referrer`, `user_agent`, `request_time`, `upstream_response_time`, `host`, `country_code`, `country_name`, `city`, `autonomous_system_number`, `autonomous_system_organization`, `server`, `log_format`. Defaults to `timestamp`, and any other value gets a 400. A sort by `request_time` or `upstream_response_time` puts lines without a timing last.
+     * The field to sort by, one of `timestamp`, `id`, `ip_address`, `remote_user`, `method`, `url`, `http_version`, `status_code`, `bytes_sent`, `referrer`, `user_agent`, `request_time`, `upstream_response_time`, `host`, `country_code`, `country_name`, `city`, `autonomous_system_number`, `autonomous_system_organization`, `server`, `log_format`, `connection`. Defaults to `timestamp`, and any other value gets a 400. A sort by `request_time` or `upstream_response_time` puts lines without a timing last.
      */
     orderBy?: string;
     /**

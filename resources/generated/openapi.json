@@ -830,7 +830,7 @@
         "type": "object"
       },
       "AccessMatchRow": {
-        "description": "The access log request that probably wrote an error line.",
+        "description": "The access log request matched to an error line.",
         "properties": {
           "host": {
             "description": "The Host header value the access line carries.",
@@ -846,6 +846,14 @@
           "id": {
             "description": "The access log line's id.",
             "type": "integer"
+          },
+          "matchKind": {
+            "description": "`exact` when both rows carried the same nginx connection number, `probable` when matched on shared request fields and time alone.",
+            "enum": [
+              "exact",
+              "probable"
+            ],
+            "type": "string"
           },
           "server": {
             "description": "The GeoMetrikks server name that read it.",
@@ -870,6 +878,7 @@
         "required": [
           "host",
           "id",
+          "matchKind",
           "server",
           "statusCode",
           "timestamp"
@@ -878,7 +887,7 @@
         "type": "object"
       },
       "AccessStatusMatch": {
-        "description": "Probable access log requests behind a problem's lines, for one status.",
+        "description": "Access log requests matched to a problem's lines, for one status.",
         "properties": {
           "count": {
             "description": "Matched access log requests with this status.",
@@ -4014,10 +4023,10 @@
         "type": "object"
       },
       "ErrorLogRecord": {
-        "description": "One error line with its problem and its probable access log request.",
+        "description": "One error line with its problem and its matched access log request.",
         "properties": {
           "accessMatch": {
-            "description": "The probable access log request behind the line. Null when none matches.",
+            "description": "The access log request matched to the line. Null when none matches.",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AccessMatchRow"
@@ -4151,7 +4160,7 @@
         "type": "object"
       },
       "ErrorMatch": {
-        "description": "The error line an access log request probably wrote, with its problem.",
+        "description": "The error line matched to an access log request, with its problem.",
         "properties": {
           "level": {
             "description": "The problem's nginx level.",
@@ -4164,6 +4173,14 @@
               }
             ],
             "description": "The error line, as the error logs list returns it."
+          },
+          "matchKind": {
+            "description": "`exact` when both rows carried the same nginx connection number, `probable` when matched on shared request fields and time alone.",
+            "enum": [
+              "exact",
+              "probable"
+            ],
+            "type": "string"
           },
           "problemKey": {
             "description": "The key of the problem the line belongs to.",
@@ -4181,6 +4198,7 @@
         "required": [
           "level",
           "line",
+          "matchKind",
           "problemKey",
           "problemLines",
           "signature"
@@ -4189,10 +4207,10 @@
         "type": "object"
       },
       "ErrorMatchResponse": {
-        "description": "The probable error line behind an access log request.",
+        "description": "The error line matched to an access log request.",
         "properties": {
           "match": {
-            "description": "The probable error line with its problem. Null when none matches.",
+            "description": "The matched error line with its problem. Null when none matches.",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ErrorMatch"
@@ -5202,6 +5220,16 @@
             "oneOf": [
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "connection": {
+            "oneOf": [
+              {
+                "type": "integer"
               },
               {
                 "type": "null"
@@ -6701,6 +6729,16 @@
               }
             ]
           },
+          "connection": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "countryCode": {
             "oneOf": [
               {
@@ -7859,7 +7897,7 @@
         "description": "One problem under the list's scope, for its dock.",
         "properties": {
           "accessMatches": {
-            "description": "Probable access log requests behind up to 50 of the latest lines in scope, by status, most requests first.",
+            "description": "Access log requests matched to up to 50 of the latest lines in scope, by status, most requests first.",
             "items": {
               "$ref": "#/components/schemas/AccessStatusMatch"
             },
@@ -12147,13 +12185,13 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "The field to sort by, one of `timestamp`, `id`, `ip_address`, `remote_user`, `method`, `url`, `http_version`, `status_code`, `bytes_sent`, `referrer`, `user_agent`, `request_time`, `upstream_response_time`, `host`, `country_code`, `country_name`, `city`, `autonomous_system_number`, `autonomous_system_organization`, `server`, `log_format`. Defaults to `timestamp`, and any other value gets a 400. A sort by `request_time` or `upstream_response_time` puts lines without a timing last.",
+            "description": "The field to sort by, one of `timestamp`, `id`, `ip_address`, `remote_user`, `method`, `url`, `http_version`, `status_code`, `bytes_sent`, `referrer`, `user_agent`, `request_time`, `upstream_response_time`, `host`, `country_code`, `country_name`, `city`, `autonomous_system_number`, `autonomous_system_organization`, `server`, `log_format`, `connection`. Defaults to `timestamp`, and any other value gets a 400. A sort by `request_time` or `upstream_response_time` puts lines without a timing last.",
             "in": "query",
             "name": "orderBy",
             "required": false,
             "schema": {
               "default": "timestamp",
-              "description": "The field to sort by, one of `timestamp`, `id`, `ip_address`, `remote_user`, `method`, `url`, `http_version`, `status_code`, `bytes_sent`, `referrer`, `user_agent`, `request_time`, `upstream_response_time`, `host`, `country_code`, `country_name`, `city`, `autonomous_system_number`, `autonomous_system_organization`, `server`, `log_format`. Defaults to `timestamp`, and any other value gets a 400. A sort by `request_time` or `upstream_response_time` puts lines without a timing last.",
+              "description": "The field to sort by, one of `timestamp`, `id`, `ip_address`, `remote_user`, `method`, `url`, `http_version`, `status_code`, `bytes_sent`, `referrer`, `user_agent`, `request_time`, `upstream_response_time`, `host`, `country_code`, `country_name`, `city`, `autonomous_system_number`, `autonomous_system_organization`, `server`, `log_format`, `connection`. Defaults to `timestamp`, and any other value gets a 400. A sort by `request_time` or `upstream_response_time` puts lines without a timing last.",
               "type": "string"
             }
           },
@@ -13441,7 +13479,7 @@
     "/api/v1/access-logs/{log_id}/error-match": {
       "get": {
         "deprecated": false,
-        "description": "Returns the proxy error line that the access log line with this `id` and `timestamp` probably wrote, or null. A line matches when it has the same server, client address, method and URL, and the same host when both have one. Its time falls between 1 second before the request started and 1 second after the access time, where the request started its request time before the access time, counting at most 300 seconds; a missing or negative request time counts as 0. An IPv4 client also matches its IPv4-mapped IPv6 form, and hosts compare without ASCII case, port or trailing dot. The closest line wins, then the most severe, then the earliest, then the lowest `id`. Muted IPs are not hidden from the match. `problemLines` counts the problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line without them, and `excludeMutedIps` leaves the muted clients' lines out of it.",
+        "description": "Returns the proxy error line matched to the access log line with this `id` and `timestamp`, or null. A line matches when it has the same server, client address, method and URL, and the same host when both have one. Its time falls between 1 second before the request started and 1 second after the access time, where the request started its request time before the access time, counting at most 300 seconds; a missing or negative request time counts as 0. When both rows carry nginx's connection number, equal numbers produce an `exact` match and differing numbers are rejected. When either side lacks a connection number, matching falls back to `probable`. An `exact` match beats any `probable` candidate within the window, even when the probable line is closer in time. An IPv4 client also matches its IPv4-mapped IPv6 form, and hosts compare without ASCII case, port or trailing dot. Within a match kind, the closest line wins, then the most severe, then the earliest, then the lowest `id`. Muted IPs are not hidden from the match. `problemLines` counts the problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line without them, and `excludeMutedIps` leaves the muted clients' lines out of it.",
         "operationId": "ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch",
         "parameters": [
           {
@@ -20331,7 +20369,7 @@
     "/api/v1/error-logs/problems/{key}": {
       "get": {
         "deprecated": false,
-        "description": "Returns one problem under the same scope as the problem list: its counts, lines per hour or day, top paths, clients, hosts, upstreams and servers (10 each), its latest line in scope, and the probable access log requests behind up to 50 of its latest lines, counting only requests in the range. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. A problem with no lines in scope still answers, with zero counts and empty lists.",
+        "description": "Returns one problem under the same scope as the problem list: its counts, lines per hour or day, top paths, clients, hosts, upstreams and servers (10 each), its latest line in scope, and the access log requests matched to up to 50 of its latest lines, counting only requests in the range. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. A problem with no lines in scope still answers, with zero counts and empty lists.",
         "operationId": "ApiV1ErrorLogsProblemsKeyGetProblem",
         "parameters": [
           {
@@ -21143,7 +21181,7 @@
     "/api/v1/error-logs/{log_id}": {
       "get": {
         "deprecated": false,
-        "description": "Returns one error line by its `id` and its `timestamp`, as the list returns them, with its problem and the access log request that probably wrote it. The line shows even when its client is muted. The problem's line count under a range and filters comes from `GET /api/v1/error-logs/problems/{key}`.",
+        "description": "Returns one error line by its `id` and its `timestamp`, as the list returns them, with its problem and its matched access log request (`matchKind` is `exact` when matched on nginx's connection number, or `probable` when matched on shared request fields and time alone; rows with conflicting connection numbers do not match). The line shows even when its client is muted. The problem's line count under a range and filters comes from `GET /api/v1/error-logs/problems/{key}`.",
         "operationId": "ApiV1ErrorLogsLogIdGetErrorLog",
         "parameters": [
           {

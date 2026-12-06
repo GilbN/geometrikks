@@ -194,6 +194,16 @@ class TestGeometrikksJson:
         assert fields["status"].stored_as is None
         assert fields["bytes"].stored_as is None
 
+    def test_connection_is_marked_stored_only_when_valid(self) -> None:
+        valid = raw_line_fields(json.dumps({**GEOMETRIKKS_RECORD, "connection": "8563"}), linked=True)
+        assert valid is not None
+        assert by_key(valid.fields)["connection"].stored_as == "Connection"
+
+        for bad in ("-", "", "-1", "abc", 8563):
+            invalid = raw_line_fields(json.dumps({**GEOMETRIKKS_RECORD, "connection": bad}), linked=True)
+            assert invalid is not None
+            assert by_key(invalid.fields)["connection"].stored_as is None, bad
+
 
 class TestUnknownJson:
     def test_json_no_parser_accepts_lists_every_key(self) -> None:

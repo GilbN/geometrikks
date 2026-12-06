@@ -34,18 +34,19 @@ async def insert_access(
     status: int = 502,
     server: str | None = "localhost",
     request_time: float | None = None,
+    connection: int | None = None,
 ) -> int:
     async with pg_session_maker() as session:
         access_id = (
             await session.execute(
                 text(
                     "INSERT INTO access_logs (timestamp, ip_address, method, url, host, status_code, bytes_sent, "
-                    "user_agent, server, log_format, request_time) VALUES (:at, :ip, :method, :url, :host, :status, "
-                    "100, 'ua/1.0', :server, 'nginx', :request_time) RETURNING id"
+                    "user_agent, server, log_format, request_time, connection) VALUES (:at, :ip, :method, :url, "
+                    ":host, :status, 100, 'ua/1.0', :server, 'nginx', :request_time, :connection) RETURNING id"
                 ),
                 {
                     "at": at, "ip": ip, "method": method, "url": url, "host": host, "status": status,
-                    "server": server, "request_time": request_time,
+                    "server": server, "request_time": request_time, "connection": connection,
                 },
             )
         ).scalar_one()
@@ -183,7 +184,8 @@ async def test_error_match_host_compared_normalized(seed_error_lines, pg_session
     async with pg_session_maker() as session:
         matched = await access_for_error_lines(session, list(error_lines.values()))
         dotted_line = error_lines["/dotted"]
-        assert matched[(dotted_line.id, dotted_line.timestamp)].id == dotted
+        assert matched[(dotted_line.id, dotted_line.timestamp)].access_log.id == dotted
+        assert matched[(dotted_line.id, dotted_line.timestamp)].match_kind == "probable"
         other_line = error_lines["/other-host"]
         assert (other_line.id, other_line.timestamp) not in matched
 
@@ -193,7 +195,8 @@ async def test_error_match_host_compared_normalized(seed_error_lines, pg_session
         }
         found = await error_for_access_row(session, access_rows["/dotted"])
         assert found is not None
-        assert found.id == dotted_line.id
+        assert found.error_log.id == dotted_line.id
+        assert found.match_kind == "probable"
         assert await error_for_access_row(session, access_rows["/other-host"]) is None
 
 
@@ -227,7 +230,9 @@ async def test_error_match_ipv4_mapped_twin(error_logs_client, seed_error_lines,
     error_lines = await stored_error_lines(pg_session_maker)
     async with pg_session_maker() as session:
         matched = await access_for_error_lines(session, error_lines)
-    assert {error_line.url: matched[(error_line.id, error_line.timestamp)].id for error_line in error_lines} == {
+    assert {
+        error_line.url: matched[(error_line.id, error_line.timestamp)].access_log.id for error_line in error_lines
+    } == {
         "/plain-error": mapped_access,
         "/mapped-error": plain_access,
         "/native-v6": native_access,
@@ -396,6 +401,7 @@ async def test_record_access_match(error_logs_client, seed_error_lines, pg_sessi
         "statusCode": 504,
         "server": "localhost",
         "host": "Example.com:443",
+        "matchKind": "probable",
     }
 
 
@@ -465,3 +471,174 @@ async def test_card_problem_count_drops_muted_lines_like_the_dock(
     assert dock["lines"] == 2
     assert card["problemLines"] == 2
     assert (await matched_error(error_logs_client, access_id, ERROR_AT, window))["problemLines"] == 3
+
+
+async def test_connection_match_four_states_in_both_directions(
+    error_logs_client, seed_error_lines, pg_session_maker
+) -> None:
+    await seed_error_lines(
+        make_error_line(timestamp=ERROR_AT, url="/equal", connection=8563),
+        make_error_line(timestamp=ERROR_AT, url="/zero", connection=0),
+        make_error_line(timestamp=ERROR_AT, url="/mismatch", connection=8563),
+        make_error_line(timestamp=ERROR_AT, url="/access-null", connection=8563),
+        make_error_line(timestamp=ERROR_AT, url="/error-null", connection=None),
+        make_error_line(timestamp=ERROR_AT, url="/both-null", connection=None),
+        make_error_line(timestamp=ERROR_AT, url="/no-access", connection=9999),
+    )
+    equal_id = await insert_access(pg_session_maker, at=ERROR_AT, url="/equal", connection=8563)
+    zero_id = await insert_access(pg_session_maker, at=ERROR_AT, url="/zero", connection=0)
+    mismatch_id = await insert_access(pg_session_maker, at=ERROR_AT, url="/mismatch", connection=8564)
+    access_null_id = await insert_access(pg_session_maker, at=ERROR_AT, url="/access-null", connection=None)
+    error_null_id = await insert_access(pg_session_maker, at=ERROR_AT, url="/error-null", connection=8563)
+    both_null_id = await insert_access(pg_session_maker, at=ERROR_AT, url="/both-null", connection=None)
+
+    by_url = {error_line.url: error_line for error_line in await stored_error_lines(pg_session_maker)}
+
+    # Equal non-null (including connection=0): exact in both directions.
+    equal_record = await record_match(error_logs_client, by_url["/equal"])
+    assert equal_record is not None and equal_record["id"] == equal_id and equal_record["matchKind"] == "exact"
+    equal_card = await matched_error(error_logs_client, equal_id, ERROR_AT)
+    assert equal_card["line"]["id"] == by_url["/equal"].id and equal_card["matchKind"] == "exact"
+
+    zero_record = await record_match(error_logs_client, by_url["/zero"])
+    assert zero_record is not None and zero_record["id"] == zero_id and zero_record["matchKind"] == "exact"
+    zero_card = await matched_error(error_logs_client, zero_id, ERROR_AT)
+    assert zero_card["line"]["id"] == by_url["/zero"].id and zero_card["matchKind"] == "exact"
+
+    # Unequal non-null: rejected in both directions, never falls back to probable.
+    assert await record_match(error_logs_client, by_url["/mismatch"]) is None
+    assert await access_error_match(error_logs_client, mismatch_id, ERROR_AT) is None
+
+    # No candidate at all: omitted from batch result (never returns None entity).
+    assert await record_match(error_logs_client, by_url["/no-access"]) is None
+
+    # Null on either or both sides: probable in both directions.
+    for url, access_id in (
+        ("/access-null", access_null_id),
+        ("/error-null", error_null_id),
+        ("/both-null", both_null_id),
+    ):
+        rec = await record_match(error_logs_client, by_url[url])
+        assert rec is not None and rec["id"] == access_id and rec["matchKind"] == "probable", url
+        card = await matched_error(error_logs_client, access_id, ERROR_AT)
+        assert card["line"]["id"] == by_url[url].id and card["matchKind"] == "probable", url
+
+
+async def test_exact_connection_beats_closer_probable_and_301_502_ambiguity(
+    error_logs_client, seed_error_lines, pg_session_maker
+) -> None:
+    # 1. Exact beats a closer probable row (connection IS NULL) in both directions.
+    await seed_error_lines(
+        make_error_line(timestamp=ERROR_AT, url="/exact-wins-access", connection=501),
+        make_error_line(timestamp=ERROR_AT, url="/exact-wins-error", connection=None),
+        make_error_line(timestamp=ERROR_AT - timedelta(seconds=1), url="/exact-wins-error", connection=502),
+    )
+    await insert_access(pg_session_maker, at=ERROR_AT, url="/exact-wins-access", connection=None, status=500)
+    exact_access = await insert_access(
+        pg_session_maker, at=ERROR_AT + timedelta(seconds=1), url="/exact-wins-access", connection=501, status=502
+    )
+    access_for_err = await insert_access(
+        pg_session_maker, at=ERROR_AT, url="/exact-wins-error", connection=502, request_time=5
+    )
+
+    by_url_and_conn = {
+        (line.url, line.connection): line for line in await stored_error_lines(pg_session_maker)
+    }
+    rec = await record_match(error_logs_client, by_url_and_conn[("/exact-wins-access", 501)])
+    assert rec is not None and rec["id"] == exact_access and rec["matchKind"] == "exact"
+
+    card = await matched_error(error_logs_client, access_for_err, ERROR_AT)
+    assert card["line"]["id"] == by_url_and_conn[("/exact-wins-error", 502)].id
+    assert card["matchKind"] == "exact"
+
+    # 2. HTTP 301 redirect on conn 8051 at t and HTTPS 502 on conn 8052 at t+1s:
+    #    error line on conn 8052 matches the 502, and problem summary reports 502 (not 301).
+    err_301_502 = make_error_line(timestamp=ERROR_AT, url="/redirect-target", connection=8052)
+    await seed_error_lines(err_301_502)
+    access_301 = await insert_access(
+        pg_session_maker, at=ERROR_AT, url="/redirect-target", status=301, connection=8051
+    )
+    access_502 = await insert_access(
+        pg_session_maker,
+        at=ERROR_AT + timedelta(seconds=1),
+        url="/redirect-target",
+        status=502,
+        request_time=2,
+        connection=8052,
+    )
+
+    stored = [line for line in await stored_error_lines(pg_session_maker) if line.url == "/redirect-target"]
+    assert len(stored) == 1
+    rec_502 = await record_match(error_logs_client, stored[0])
+    assert rec_502 is not None and rec_502["id"] == access_502 and rec_502["statusCode"] == 502
+    assert rec_502["matchKind"] == "exact"
+    assert await access_error_match(error_logs_client, access_301, ERROR_AT) is None
+
+    detail = await get_json(
+        error_logs_client,
+        f"/problems/{err_301_502.problem_key}",
+        {"window": "24h", "searchString": "/redirect-target"},
+    )
+    assert detail["accessMatches"] == [{"status": 502, "count": 1, "servers": ["localhost"], "hosts": ["example.com"]}]
+
+
+async def test_same_connection_keepalive_keeps_request_fields_isolated(
+    error_logs_client, seed_error_lines, pg_session_maker
+) -> None:
+    # Keep-alive / HTTP/2 shares one $connection across requests; /b's error must not match /a.
+    await seed_error_lines(make_error_line(timestamp=ERROR_AT, url="/b", connection=777))
+    req_a = await insert_access(pg_session_maker, at=ERROR_AT, url="/a", status=404, connection=777)
+    req_b = await insert_access(
+        pg_session_maker, at=ERROR_AT + timedelta(seconds=1), url="/b", status=502, request_time=2, connection=777
+    )
+
+    [err_b] = await stored_error_lines(pg_session_maker)
+    rec = await record_match(error_logs_client, err_b)
+    assert rec is not None and rec["id"] == req_b and rec["matchKind"] == "exact"
+    assert await access_error_match(error_logs_client, req_a, ERROR_AT) is None
+    card_b = await matched_error(error_logs_client, req_b, ERROR_AT + timedelta(seconds=1))
+    assert card_b["line"]["id"] == err_b.id and card_b["matchKind"] == "exact"
+
+
+async def test_exact_lateral_plan_uses_partial_connection_index(
+    seed_error_lines, pg_session_maker, clean_tables
+) -> None:
+    from sqlalchemy.ext.compiler import compiles
+    from sqlalchemy.sql.expression import ClauseElement, Executable
+
+    from geometrikks.domain.error_logs.matching import _closest_access_statement
+
+    class _Explain(Executable, ClauseElement):
+        inherit_cache = False
+
+        def __init__(self, statement) -> None:
+            self.statement = statement
+
+    @compiles(_Explain, "postgresql")
+    def _compile_explain(element: _Explain, compiler, **kw) -> str:
+        return "EXPLAIN " + compiler.process(element.statement, **kw)
+
+    await seed_error_lines(make_error_line(timestamp=ERROR_AT, url="/indexed", connection=4242))
+    # Populate one chunk with enough GET rows (same IP/server, varying connections) and ANALYZE
+    # so the planner chooses the selective (server, connection, timestamp) partial index.
+    async with pg_session_maker() as session:
+        await session.execute(
+            text(
+                "INSERT INTO access_logs (timestamp, ip_address, method, url, host, status_code, bytes_sent, "
+                "user_agent, server, log_format, connection) "
+                "SELECT CAST(:at AS timestamptz) + make_interval(secs => g), '192.0.2.10', 'GET', '/indexed', 'example.com', 502, "
+                "100, 'ua/1.0', 'localhost', 'geometrikks-json', g "
+                "FROM generate_series(1, 500) AS g"
+            ),
+            {"at": ERROR_AT},
+        )
+        await session.commit()
+    await insert_access(pg_session_maker, at=ERROR_AT, url="/indexed", connection=4242)
+    [line] = await stored_error_lines(pg_session_maker)
+
+    async with pg_session_maker() as session:
+        await session.execute(text("ANALYZE access_logs"))
+        plan_lines = list((await session.execute(_Explain(_closest_access_statement([line])))).scalars())
+    plan = "\n".join(plan_lines)
+    assert "ix_access_logs_server_connection_ts" in plan, plan
+    assert "One-Time Filter: (access_logs.id IS NULL)" in plan, plan

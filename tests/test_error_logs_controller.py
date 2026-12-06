@@ -137,7 +137,18 @@ def test_error_match_lives_on_access_logs(openapi_document: dict[str, Any]) -> N
     assert "line count" in exclude_muted["description"]
     schemas = openapi_document["components"]["schemas"]
     assert schemas["ErrorMatchResponse"]["required"] == ["match"]
-    assert set(schemas["ErrorMatch"]["required"]) == {"line", "problemKey", "level", "signature", "problemLines"}
+    assert set(schemas["ErrorMatch"]["required"]) == {
+        "line",
+        "problemKey",
+        "level",
+        "signature",
+        "problemLines",
+        "matchKind",
+    }
+    assert schemas["ErrorMatch"]["properties"]["matchKind"]["enum"] == ["exact", "probable"]
+    assert "matchKind" in schemas["AccessMatchRow"]["required"]
+    assert schemas["AccessMatchRow"]["properties"]["matchKind"]["enum"] == ["exact", "probable"]
+    assert "connection" in schemas["GetAccessLogAccessLogResponseBody"]["properties"]
 
 
 def test_error_match_keeps_its_operation_id(openapi_document: dict[str, Any]) -> None:

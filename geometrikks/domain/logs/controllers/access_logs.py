@@ -103,6 +103,7 @@ ACCESS_LOG_SORT_FIELDS = (
     "autonomous_system_organization",
     "server",
     "log_format",
+    "connection",
 )
 
 

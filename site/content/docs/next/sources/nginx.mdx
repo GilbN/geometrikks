@@ -25,7 +25,8 @@ log_format geometrikks_json escape=json
     '"remote_user":"$remote_user",'
     '"request_time":"$request_time",'
     '"upstream_time":"$upstream_response_time",'
-    '"request_raw":"$request"'
+    '"request_raw":"$request",'
+    '"connection":"$connection"'
   '}';
 ```
 
@@ -39,10 +40,10 @@ Reload nginx. New requests now go into that file as one JSON object per line.
 
 ## Rules for the format
 
-- Keep every value quoted, numbers included. nginx has no typed output, and an unquoted empty variable breaks the line.
+- Keep every value quoted, numbers included, such as `"connection":"$connection"`. nginx has no typed output, and an unquoted empty variable or bare number breaks the line.
 - Keep `escape=json`. Without it, a quote inside a user agent produces invalid JSON, and GeoMetrikks skips the line and counts it as unparseable.
 - `client_ip` and `timestamp` are the only required keys. The timestamp needs a UTC offset, which `$time_iso8601` always writes. A line without either key, or with a timestamp that has no offset, is skipped.
-- Drop any other key and the feature it feeds goes empty. `host` feeds the host filter, and `request_time` and `upstream_time` feed the response-time analytics.
+- Drop any other key and the feature it feeds goes empty. `host` feeds the host filter, `request_time` and `upstream_time` feed the response-time analytics, and `connection` pairs nginx error log lines with Access Logs requests from the same connection instead of falling back to probable matching. Existing configs without `connection` keep working.
 - Add your own keys if another tool reads the same file. GeoMetrikks ignores keys it doesn't know.
 - `escape=json` leaves bytes above `0x7f` as they are, so a probe can write bytes that aren't valid UTF-8. GeoMetrikks replaces them with U+FFFD and still reads the line.
 

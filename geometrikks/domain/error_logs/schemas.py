@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 import msgspec
 
@@ -11,6 +11,7 @@ from geometrikks.domain.logs.timeline import TimelineGranularity
 # nginx's levels, most severe first.
 ERROR_LEVELS = ("emerg", "alert", "crit", "error", "warn", "notice", "info", "debug")
 LEVEL_RANK = {level: rank for rank, level in enumerate(ERROR_LEVELS)}
+MatchKind = Literal["exact", "probable"]
 
 
 class ErrorLogLine(msgspec.Struct, kw_only=True, rename="camel"):
@@ -162,17 +163,26 @@ class ErrorLogRecordProblem(msgspec.Struct, kw_only=True, rename="camel"):
 
 
 class AccessMatchRow(msgspec.Struct, kw_only=True, rename="camel"):
-    """The access log request that probably wrote an error line."""
+    """The access log request matched to an error line."""
 
     id: Annotated[int, msgspec.Meta(description="The access log line's id.")]
     timestamp: Annotated[str, msgspec.Meta(description="The access log line's timestamp, as ISO 8601 in UTC.")]
     status_code: Annotated[int, msgspec.Meta(description="The status the client got.")]
     server: Annotated[str | None, msgspec.Meta(description="The GeoMetrikks server name that read it.")]
     host: Annotated[str | None, msgspec.Meta(description="The Host header value the access line carries.")]
+    match_kind: Annotated[
+        MatchKind,
+        msgspec.Meta(
+            description=(
+                "`exact` when both rows carried the same nginx connection number, `probable` when matched on "
+                "shared request fields and time alone."
+            )
+        ),
+    ]
 
 
 class ErrorLogRecord(msgspec.Struct, kw_only=True, rename="camel"):
-    """One error line with its problem and its probable access log request."""
+    """One error line with its problem and its matched access log request."""
 
     line: Annotated[ErrorLogLine, msgspec.Meta(description="The line, as the list returns it.")]
     problem: Annotated[
@@ -180,7 +190,7 @@ class ErrorLogRecord(msgspec.Struct, kw_only=True, rename="camel"):
     ]
     access_match: Annotated[
         AccessMatchRow | None,
-        msgspec.Meta(description="The probable access log request behind the line. Null when none matches."),
+        msgspec.Meta(description="The access log request matched to the line. Null when none matches."),
     ]
 
 
@@ -257,7 +267,7 @@ class ProblemClient(msgspec.Struct, kw_only=True, rename="camel"):
 
 
 class AccessStatusMatch(msgspec.Struct, kw_only=True, rename="camel"):
-    """Probable access log requests behind a problem's lines, for one status."""
+    """Access log requests matched to a problem's lines, for one status."""
 
     status: Annotated[int, msgspec.Meta(description="The status the clients got.")]
     count: Annotated[int, msgspec.Meta(description="Matched access log requests with this status.")]
@@ -317,7 +327,7 @@ class ProblemDetail(msgspec.Struct, kw_only=True, rename="camel"):
         list[AccessStatusMatch],
         msgspec.Meta(
             description=(
-                "Probable access log requests behind up to 50 of the latest lines in scope, by status, most "
+                "Access log requests matched to up to 50 of the latest lines in scope, by status, most "
                 "requests first."
             )
         ),
@@ -325,7 +335,7 @@ class ProblemDetail(msgspec.Struct, kw_only=True, rename="camel"):
 
 
 class ErrorMatch(msgspec.Struct, kw_only=True, rename="camel"):
-    """The error line an access log request probably wrote, with its problem."""
+    """The error line matched to an access log request, with its problem."""
 
     line: Annotated[ErrorLogLine, msgspec.Meta(description="The error line, as the error logs list returns it.")]
     problem_key: Annotated[str, msgspec.Meta(description="The key of the problem the line belongs to.")]
@@ -340,12 +350,21 @@ class ErrorMatch(msgspec.Struct, kw_only=True, rename="camel"):
             )
         ),
     ]
+    match_kind: Annotated[
+        MatchKind,
+        msgspec.Meta(
+            description=(
+                "`exact` when both rows carried the same nginx connection number, `probable` when matched on "
+                "shared request fields and time alone."
+            )
+        ),
+    ]
 
 
 class ErrorMatchResponse(msgspec.Struct, kw_only=True, rename="camel"):
-    """The probable error line behind an access log request."""
+    """The error line matched to an access log request."""
 
     match: Annotated[
         ErrorMatch | None,
-        msgspec.Meta(description="The probable error line with its problem. Null when none matches."),
+        msgspec.Meta(description="The matched error line with its problem. Null when none matches."),
     ]

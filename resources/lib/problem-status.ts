@@ -1,5 +1,5 @@
-/** The "Clients got" line of a docked problem, from the probable access log
- *  matches of its latest lines. Pure module, like the search codecs. */
+/** The "Clients got" line of a docked problem, from the matched access log
+ *  requests of its latest lines. Pure module, like the search codecs. */
 import type { AccessStatusMatch } from "@/lib/api"
 
 function byCount(matches: readonly AccessStatusMatch[]): AccessStatusMatch[] {

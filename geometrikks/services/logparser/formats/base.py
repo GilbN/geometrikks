@@ -38,6 +38,8 @@ class NormalizedLine:
     # Raw request-line text ("GET / HTTP/1.1" or probe garbage); nginx only,
     # consumed by malformed-request detection.
     request_raw: str | None = None
+    # nginx's $connection serial number; only geometrikks-json emits it.
+    connection: int | None = None
 
 
 @runtime_checkable

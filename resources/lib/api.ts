@@ -1181,7 +1181,7 @@ interface ProblemCountWindow {
   excludeMutedIps?: boolean
 }
 
-/** One error line by id and time, with its problem and its probable access request. */
+/** One error line by id and time, with its problem and its matched access request. */
 export async function fetchErrorLogRecord(key: {
   id: number
   at: string
@@ -1194,7 +1194,7 @@ export async function fetchErrorLogRecord(key: {
   return data
 }
 
-/** The probable error line behind an access row, with its problem's line count over the range. */
+/** The error line matched to an access row, with its problem's line count over the range. */
 export async function fetchAccessErrorMatch(
   key: { id: number; at: string },
   { excludeMutedIps, ...window }: ProblemCountWindow,
@@ -1553,6 +1553,7 @@ export interface AccessLog {
   host: string | null
   server: string | null
   logFormat: string | null
+  connection: number | null
   countryCode: string | null
   countryName: string | null
   city: string | null

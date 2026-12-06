@@ -498,6 +498,7 @@ class LogParser:
             autonomous_system_organization=(
                 asn_data.autonomous_system_organization if asn_data else None
             ),
+            connection=norm.connection,
         )
 
     def _record_peer(self, ip: str, access_log: ParsedAccessLog | None) -> None:

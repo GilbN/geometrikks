@@ -2784,7 +2784,7 @@ export function useErrorLogLines(options: {
   })
 }
 
-/** The docked error line, with its problem and its probable access request. */
+/** The docked error line, with its problem and its matched access request. */
 export function useErrorLogRecord(key: { id: number; at: string } | null) {
   const { refetchInterval, lastRefresh } = useTimeRange()
   return useQuery({
@@ -2802,7 +2802,7 @@ export function useErrorLogRecord(key: { id: number; at: string } | null) {
   })
 }
 
-/** The probable error line behind a docked access row, with its problem's lines over the global
+/** The error line matched to a docked access row, with its problem's lines over the global
  *  range. Pass null to ask for nothing (see `shouldFetchErrorMatch`). */
 export function useAccessErrorMatch(key: { id: number; at: string } | null, muted: MutedScope) {
   const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
