@@ -41,6 +41,12 @@ export interface ListFilterBarField<T extends FilterValue> extends FilterBarFiel
   status?: PickerStatus
   /** Fired when the field's picker opens, to load its options. */
   onOpen?: () => void
+  /** Fired as the picker's search input changes, for remote search; resets to "" on close. */
+  onSearchChange?: (query: string) => void
+  /** Normalizes the search input for local filtering so it matches the query sent remotely. */
+  normalizeSearch?: (query: string) => string
+  /** Passive note rendered below the status line, outside the live region. */
+  footerNote?: string
 }
 
 export interface TypedFilterBarField extends FilterBarFieldBase<string> {

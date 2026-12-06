@@ -37,6 +37,8 @@ import {
   apiV1AbuseipdbStatusGetAbuseipdbStatus,
   apiV1ErrorLogsStatusGetErrorLogStatus,
   apiV1ErrorLogsProblemsListProblems,
+  apiV1ErrorLogsProblemsOptionsListProblemOptions,
+  apiV1ErrorLogsProblemsLabelsListProblemLabels,
   apiV1ErrorLogsProblemsKeyGetProblem,
   apiV1ErrorLogsFacetsGetErrorLogFacets,
   apiV1ErrorLogsTimelineGetErrorLogTimeline,
@@ -102,7 +104,11 @@ import type {
   ErrorSourceStatsView,
   ProblemClient,
   ProblemDetail,
+  ProblemLabel,
+  ProblemLabelList,
   ProblemList,
+  ProblemOption,
+  ProblemOptionList,
   ProblemSummary,
   ProblemTop,
   InstancesResponse,
@@ -124,7 +130,11 @@ export type {
   ErrorMatchResponse,
   ProblemClient,
   ProblemDetail,
+  ProblemLabel,
+  ProblemLabelList,
   ProblemList,
+  ProblemOption,
+  ProblemOptionList,
   ProblemSummary,
   ProblemTop,
   ErrorSourceStatsView,
@@ -1109,6 +1119,40 @@ export async function fetchErrorProblems(
     throwOnError: true,
   })
   return { ...data, sent }
+}
+
+export interface ErrorProblemOptionsPage extends ProblemOptionList {
+  /** The signature query sent for this page, carried forward so the picker knows if data matches live input. */
+  q: string
+}
+
+export async function fetchErrorProblemOptions(
+  params: ErrorLogFilterParams & {
+    q?: string
+    limit?: number
+  },
+  signal?: AbortSignal,
+): Promise<ErrorProblemOptionsPage> {
+  const { q = "", limit, ...sent } = params
+  const { tz: _tz, ...filters } = errorLogFilterQuery(sent)
+  const { data } = await apiV1ErrorLogsProblemsOptionsListProblemOptions({
+    query: { ...filters, q: q || undefined, limit },
+    signal,
+    throwOnError: true,
+  })
+  return { ...data, q }
+}
+
+export async function fetchErrorProblemLabels(
+  keys: readonly string[],
+  signal?: AbortSignal,
+): Promise<ProblemLabel[]> {
+  const { data } = await apiV1ErrorLogsProblemsLabelsListProblemLabels({
+    query: { key: [...keys] },
+    signal,
+    throwOnError: true,
+  })
+  return data.items
 }
 
 /** A problem with the window and filters it was fetched with, which its chart and links use. */

@@ -76,6 +76,8 @@ export function retryFailedOptions({
 export interface PickerStatus {
   state: OptionsState
   errorText: string
+  /** True while a remote search for the live text is still on its way. */
+  searching?: boolean
 }
 
 export function isLoadingState(state: OptionsState): boolean {
@@ -89,6 +91,7 @@ export function pickerStatusText(
 ): string {
   if (isLoadingState(status.state)) return "Loading…"
   if (status.state === "failed") return status.errorText
+  if (empty && status.searching) return "Searching…"
   return empty ? (emptyText ?? "No matches") : ""
 }
 

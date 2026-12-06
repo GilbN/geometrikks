@@ -8087,6 +8087,39 @@ export const ProblemDetailSchema = {
   type: "object",
 } as const;
 
+export const ProblemLabelSchema = {
+  description: "A problem's key and signature, for labeling a selected filter.",
+  properties: {
+    key: {
+      description: "The problem's key.",
+      type: "string",
+    },
+    signature: {
+      description: "The masked message every line of the problem shares.",
+      type: "string",
+    },
+  },
+  required: ["key", "signature"],
+  title: "ProblemLabel",
+  type: "object",
+} as const;
+
+export const ProblemLabelListSchema = {
+  description: "Signatures for the requested problem keys that exist.",
+  properties: {
+    items: {
+      description: "Found problems, ordered by key. Unknown keys are omitted.",
+      items: {
+        $ref: "#/components/schemas/ProblemLabel",
+      },
+      type: "array",
+    },
+  },
+  required: ["items"],
+  title: "ProblemLabelList",
+  type: "object",
+} as const;
+
 export const ProblemListSchema = {
   description: "One page of the problems that have lines in scope.",
   properties: {
@@ -8138,6 +8171,48 @@ export const ProblemListSchema = {
     "totalProblems",
   ],
   title: "ProblemList",
+  type: "object",
+} as const;
+
+export const ProblemOptionSchema = {
+  description: "One problem entry for the Problem filter picker.",
+  properties: {
+    key: {
+      description: "The problem's key.",
+      type: "string",
+    },
+    lines: {
+      description: "The problem's lines in scope.",
+      type: "integer",
+    },
+    signature: {
+      description: "The masked message every line of the problem shares.",
+      type: "string",
+    },
+  },
+  required: ["key", "lines", "signature"],
+  title: "ProblemOption",
+  type: "object",
+} as const;
+
+export const ProblemOptionListSchema = {
+  description:
+    "Matching problems in scope for the Problem filter picker, most lines first.",
+  properties: {
+    items: {
+      description: "Matching problems, most lines first, ties by key.",
+      items: {
+        $ref: "#/components/schemas/ProblemOption",
+      },
+      type: "array",
+    },
+    total: {
+      description: "Total matching problems in scope, before `limit`.",
+      type: "integer",
+    },
+  },
+  required: ["items", "total"],
+  title: "ProblemOptionList",
   type: "object",
 } as const;
 

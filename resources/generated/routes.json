@@ -1122,6 +1122,39 @@
       ],
       "uri": "/api/v1/muted-ips"
     },
+    "list_problem_labels": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "key": "string[]"
+      },
+      "uri": "/api/v1/error-logs/problems/labels"
+    },
+    "list_problem_options": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "clientIpIn": "string[] | undefined",
+        "clientIpNotIn": "string[] | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "fromTimestamp": "DateTime | undefined",
+        "hostIn": "string[] | undefined",
+        "levelIn": "string[] | undefined",
+        "limit": "number | undefined",
+        "problemKeyIn": "string[] | undefined",
+        "q": "string | undefined",
+        "searchString": "string | undefined",
+        "serverIn": "string[] | undefined",
+        "toTimestamp": "DateTime | undefined",
+        "upstreamIn": "string[] | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/error-logs/problems/options"
+    },
     "list_problems": {
       "method": "get",
       "methods": [

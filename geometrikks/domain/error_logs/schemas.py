@@ -261,6 +261,37 @@ class ProblemList(msgspec.Struct, kw_only=True, rename="camel"):
     offset: Annotated[int, msgspec.Meta(description="How many problems come before this page.")]
 
 
+class ProblemOption(msgspec.Struct, kw_only=True, rename="camel"):
+    """One problem entry for the Problem filter picker."""
+
+    key: Annotated[str, msgspec.Meta(description="The problem's key.")]
+    signature: Annotated[str, msgspec.Meta(description="The masked message every line of the problem shares.")]
+    lines: Annotated[int, msgspec.Meta(description="The problem's lines in scope.")]
+
+
+class ProblemOptionList(msgspec.Struct, kw_only=True, rename="camel"):
+    """Matching problems in scope for the Problem filter picker, most lines first."""
+
+    items: Annotated[list[ProblemOption], msgspec.Meta(description="Matching problems, most lines first, ties by key.")]
+    total: Annotated[int, msgspec.Meta(description="Total matching problems in scope, before `limit`.")]
+
+
+class ProblemLabel(msgspec.Struct, kw_only=True, rename="camel"):
+    """A problem's key and signature, for labeling a selected filter."""
+
+    key: Annotated[str, msgspec.Meta(description="The problem's key.")]
+    signature: Annotated[str, msgspec.Meta(description="The masked message every line of the problem shares.")]
+
+
+class ProblemLabelList(msgspec.Struct, kw_only=True, rename="camel"):
+    """Signatures for the requested problem keys that exist."""
+
+    items: Annotated[
+        list[ProblemLabel],
+        msgspec.Meta(description="Found problems, ordered by key. Unknown keys are omitted."),
+    ]
+
+
 class ProblemClient(msgspec.Struct, kw_only=True, rename="camel"):
     """A client address among a problem's lines, with its place from GeoIP."""
 

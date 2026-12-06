@@ -171,9 +171,15 @@ import type {
   ApiV1ErrorLogsProblemsKeyGetProblemData,
   ApiV1ErrorLogsProblemsKeyGetProblemErrors,
   ApiV1ErrorLogsProblemsKeyGetProblemResponses,
+  ApiV1ErrorLogsProblemsLabelsListProblemLabelsData,
+  ApiV1ErrorLogsProblemsLabelsListProblemLabelsErrors,
+  ApiV1ErrorLogsProblemsLabelsListProblemLabelsResponses,
   ApiV1ErrorLogsProblemsListProblemsData,
   ApiV1ErrorLogsProblemsListProblemsErrors,
   ApiV1ErrorLogsProblemsListProblemsResponses,
+  ApiV1ErrorLogsProblemsOptionsListProblemOptionsData,
+  ApiV1ErrorLogsProblemsOptionsListProblemOptionsErrors,
+  ApiV1ErrorLogsProblemsOptionsListProblemOptionsResponses,
   ApiV1ErrorLogsStatusGetErrorLogStatusData,
   ApiV1ErrorLogsStatusGetErrorLogStatusResponses,
   ApiV1ErrorLogsTimelineGetErrorLogTimelineData,
@@ -383,6 +389,8 @@ export type OperationName =
   | "list_geo_locations"
   | "list_instances"
   | "list_muted_ips"
+  | "list_problem_labels"
+  | "list_problem_options"
   | "list_problems"
   | "list_report_history"
   | "list_reported_ips"
@@ -491,6 +499,8 @@ export interface OperationDataTypes {
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsData
   "list_instances": ApiV1InstancesListInstancesData
   "list_muted_ips": ApiV1MutedIpsListMutedIpsData
+  "list_problem_labels": ApiV1ErrorLogsProblemsLabelsListProblemLabelsData
+  "list_problem_options": ApiV1ErrorLogsProblemsOptionsListProblemOptionsData
   "list_problems": ApiV1ErrorLogsProblemsListProblemsData
   "list_report_history": ApiV1AbuseipdbReportsHistoryListReportHistoryData
   "list_reported_ips": ApiV1AbuseipdbReportedIpsListReportedIpsData
@@ -600,6 +610,8 @@ export interface OperationResponseTypes {
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsResponses
   "list_instances": ApiV1InstancesListInstancesResponses
   "list_muted_ips": ApiV1MutedIpsListMutedIpsResponses
+  "list_problem_labels": ApiV1ErrorLogsProblemsLabelsListProblemLabelsResponses
+  "list_problem_options": ApiV1ErrorLogsProblemsOptionsListProblemOptionsResponses
   "list_problems": ApiV1ErrorLogsProblemsListProblemsResponses
   "list_report_history": ApiV1AbuseipdbReportsHistoryListReportHistoryResponses
   "list_reported_ips": ApiV1AbuseipdbReportedIpsListReportedIpsResponses
@@ -709,6 +721,8 @@ export interface OperationErrorTypes {
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsErrors
   "list_instances": ApiV1InstancesListInstancesErrors
   "list_muted_ips": never
+  "list_problem_labels": ApiV1ErrorLogsProblemsLabelsListProblemLabelsErrors
+  "list_problem_options": ApiV1ErrorLogsProblemsOptionsListProblemOptionsErrors
   "list_problems": ApiV1ErrorLogsProblemsListProblemsErrors
   "list_report_history": ApiV1AbuseipdbReportsHistoryListReportHistoryErrors
   "list_reported_ips": never

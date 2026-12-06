@@ -68,15 +68,6 @@ export const EMPTY_ERROR_LOG_FILTERS: ErrorLogFilterState = {
   problems: [],
 }
 
-/** The Problem picker's options load once a picker asked for them, or while a problem filter is
- *  set, so the chip can name its problem. */
-export function problemOptionsEnabled(
-  optionsWanted: boolean,
-  filters: ErrorLogFilterState,
-): boolean {
-  return optionsWanted || filters.problems.length > 0
-}
-
 export function decodeErrorLogsSearch(search: ErrorLogsSearch): ErrorLogFilterState {
   return {
     search: search.q ?? "",

@@ -2,7 +2,7 @@
  * Filter controls for both Error Logs tabs: a FilterBar on desktop and a
  * FiltersDrawer on phones, over the URL state in ErrorLogFiltersContext.
  */
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { AlertTriangle, Globe, Hash, Layers, Search, Server, Waypoints } from "lucide-react"
 import { ExcludeMyIpButton } from "@/components/data/exclude-my-ip"
 import { FilterBar } from "@/components/data/filter-bar"
@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/filter-rows"
 import { FiltersDrawer } from "@/components/ui/filters-drawer"
 import { upstreamLabel } from "@/components/error-logs/columns"
+import { useProblemOptions } from "@/components/error-logs/use-problem-options"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { useMyIpExclusion } from "@/hooks/use-my-ip-exclusion"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
@@ -27,8 +28,8 @@ import {
   EMPTY_ERROR_LOG_FILTERS,
   useErrorLogFilters,
 } from "@/lib/error-log-filters-context"
+import { normalizeProblemSearch } from "@/lib/error-problem-options"
 import { ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"
-import { problemOptionsEnabled } from "@/lib/error-logs-search"
 import { mutedDrawerCounts } from "@/lib/muted-ips"
 import {
   optionsState,
@@ -36,44 +37,13 @@ import {
   retryFailedOptions,
   type PickerStatus,
 } from "@/lib/options-state"
-import { errorLogFilterFields, useErrorLogFacets, useErrorProblems } from "@/lib/queries"
+import { useErrorLogFacets } from "@/lib/queries"
 
 type ListKey = "ips" | "ipsExclude"
 
 const IP_HELP = "Takes an address or a CIDR range."
 const SEARCH_PLACEHOLDER = "Message, path or upstream"
 const OPTIONS_FAILED = "Could not load the options."
-
-/** The problems a Problem filter can pick, busiest first, with their signatures as labels. */
-function useProblemOptions(enabled: boolean) {
-  const { filters, muted } = useErrorLogFilters()
-  const { data, isError, isFetching, isPaused, isStale, errorUpdatedAt, refetch } =
-    useErrorProblems({
-      filters: errorLogFilterFields({ ...filters, problems: [] }),
-      currentPage: 1,
-      pageSize: 100,
-      orderBy: "lines",
-      muted,
-      enabled,
-      holdWhenFailed: true,
-    })
-  return useMemo(() => {
-    const signatures = new Map(data?.items.map((problem) => [problem.key, problem.signature]))
-    const status: PickerStatus = {
-      state: optionsState({ hasData: !!data, isError, isFetching, isPaused, errorUpdatedAt }),
-      errorText: OPTIONS_FAILED,
-    }
-    return {
-      keys: data?.items.map((problem) => problem.key) ?? [],
-      label: (key: string) => signatures.get(key) ?? key,
-      status,
-      isError,
-      isStale,
-      isFetching,
-      retry: () => void refetch({ cancelRefetch: false }),
-    }
-  }, [data, isError, isFetching, isPaused, isStale, errorUpdatedAt, refetch])
-}
 
 /** `leading` goes first in the desktop bar, such as the page's tabs, and `trailing` at its right end. */
 export function ErrorLogsFilterBar({
@@ -99,8 +69,7 @@ export function ErrorLogsFilterBar({
     }),
     errorText: OPTIONS_FAILED,
   }
-  const problemsEnabled = problemOptionsEnabled(problemsWanted, filters)
-  const problems = useProblemOptions(problemsEnabled)
+  const problems = useProblemOptions(problemsWanted)
 
   // Typing is debounced into the URL; see access-logs-filter-bar.tsx for the two effects.
   const [searchInput, setSearchInput] = useState(filters.search)
@@ -148,8 +117,9 @@ export function ErrorLogsFilterBar({
   }
   const loadProblems = () => {
     setProblemsWanted(true)
+    if (!problems.isBaseQuery) return
     const problemsOpen = {
-      wanted: problemsEnabled,
+      wanted: problemsWanted,
       state: problems.status.state,
       isError: problems.isError,
       isStale: problems.isStale,
@@ -170,6 +140,7 @@ export function ErrorLogsFilterBar({
     if (retryFailedOptions(facetsFailed)) void facetsQuery.refetch({ cancelRefetch: false })
   }
   const retryProblems = () => {
+    if (!problems.isBaseQuery) return
     const problemsFailed = {
       state: problems.status.state,
       isError: problems.isError,
@@ -229,8 +200,11 @@ export function ErrorLogsFilterBar({
               selected={filters.problems}
               onChange={(values) => setFilters((prev) => ({ ...prev, problems: values }))}
               labelFor={problems.label}
-              emptyText="No problems"
+              emptyText={problems.emptyText}
               status={problems.status}
+              onSearchChange={problems.setSearch}
+              normalizeSearch={normalizeProblemSearch}
+              footerNote={problems.footerNote}
             />
             <FilterListRow
               label="Host"
@@ -301,9 +275,12 @@ export function ErrorLogsFilterBar({
       labelFor: problems.label,
       chipValues: 1,
       options: problems.keys,
-      emptyText: "No problems",
+      emptyText: problems.emptyText,
       status: problems.status,
       onOpen: loadProblems,
+      onSearchChange: problems.setSearch,
+      normalizeSearch: normalizeProblemSearch,
+      footerNote: problems.footerNote,
     }),
     typedField({
       id: "ip",

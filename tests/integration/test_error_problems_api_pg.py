@@ -389,3 +389,165 @@ async def test_snapshot_after_a_statement_raises(migrated_database_url: str) -> 
                 await ErrorLogService(session=session, wrap_exceptions=False).begin_snapshot()
     finally:
         await engine.dispose()
+
+
+async def test_problem_options_requires_range(error_logs_client, seed_error_lines) -> None:
+    await seed_error_lines(make_error_line())
+    missing = await error_logs_client.get("/api/v1/error-logs/problems/options")
+    assert missing.status_code == 400
+    assert missing.json()["code"] == "invalid_range"
+    inverted = await error_logs_client.get(
+        "/api/v1/error-logs/problems/options",
+        params={"fromTimestamp": ago(hours=1).isoformat(), "toTimestamp": ago(hours=2).isoformat()},
+    )
+    assert inverted.status_code == 400
+    assert inverted.json()["code"] == "invalid_range"
+
+
+async def test_problem_options_order_limit_and_total(error_logs_client, seed_error_lines) -> None:
+    busy = make_error_line(timestamp=ago(minutes=40), message="busy failure")
+    tied_one = make_error_line(timestamp=ago(minutes=30), message="tied failure one")
+    tied_two = make_error_line(timestamp=ago(minutes=20), message="tied failure two")
+    quiet = make_error_line(timestamp=ago(minutes=10), message="quiet failure")
+    await seed_error_lines(busy, busy, busy, tied_one, tied_one, tied_two, tied_two, quiet)
+
+    full = await get_json(error_logs_client, "/problems/options", DAY)
+    assert full["total"] == 4
+    assert [item["key"] for item in full["items"]] == [
+        busy.problem_key,
+        *sorted([tied_one.problem_key, tied_two.problem_key]),
+        quiet.problem_key,
+    ]
+    assert [item["lines"] for item in full["items"]] == [3, 2, 2, 1]
+
+    capped = await get_json(error_logs_client, "/problems/options", {**DAY, "limit": 2})
+    assert capped["total"] == 4
+    assert [item["key"] for item in capped["items"]] == [
+        busy.problem_key,
+        min(tied_one.problem_key, tied_two.problem_key),
+    ]
+
+
+async def test_problem_options_search_finds_quiet_problem_and_escapes_wildcards(
+    error_logs_client, seed_error_lines
+) -> None:
+    noisy = [
+        make_error_line(timestamp=ago(minutes=30), message=f"noisy failure {chr(ord('a') + i) * 3}")
+        for i in range(4)
+    ]
+    quiet_lua = make_error_line(
+        timestamp=ago(minutes=15),
+        message=r"rewrite_by_lua_block failed at 100% /etc/app C:\var\run\app",
+    )
+    similar = make_error_line(
+        timestamp=ago(minutes=14),
+        message="rewriteXbyXluaXblock failed at 100X other",
+    )
+    out_of_range = make_error_line(
+        timestamp=ago(days=10),
+        message="expired_only_signature",
+    )
+    await seed_error_lines(*(noisy * 2), quiet_lua, similar, out_of_range)
+
+    # Without search, limit=2 hides quiet_lua.
+    top_two = await get_json(error_logs_client, "/problems/options", {**DAY, "limit": 2})
+    assert top_two["total"] == 6
+    assert quiet_lua.problem_key not in {item["key"] for item in top_two["items"]}
+
+    # Literal underscore, percent, slash, and backslash match only quiet_lua (case-insensitive, trimmed).
+    # Masking turns "100%" into "<n>%" and "100X" into "<n>X", so "<n>%" proves % is literal.
+    for needle in ("  REWRITE_BY_LUA  ", "<n>%", "/etc/app", r"\var\run"):
+        found = await get_json(error_logs_client, "/problems/options", {**DAY, "limit": 2, "q": needle})
+        assert found["total"] == 1, needle
+        assert [item["key"] for item in found["items"]] == [quiet_lua.problem_key], needle
+
+    # Unmatched q and signatures with lines only outside the range return empty results with total 0.
+    for empty_q in ("no-such-signature", "expired_only_signature"):
+        empty = await get_json(error_logs_client, "/problems/options", {**DAY, "q": empty_q})
+        assert empty == {"items": [], "total": 0}, empty_q
+
+    # Blank q leaves signatures unfiltered.
+    blank = await get_json(error_logs_client, "/problems/options", {**DAY, "q": "   "})
+    assert blank["total"] == 6
+
+    # Invalid q and limit values return 400.
+    for bad_params in (
+        {**DAY, "q": "a\x00b"},
+        {**DAY, "q": "x" * 513},
+        {**DAY, "limit": 0},
+        {**DAY, "limit": 101},
+    ):
+        bad = await error_logs_client.get("/api/v1/error-logs/problems/options", params=bad_params)
+        assert bad.status_code == 400, bad_params
+
+
+async def test_problem_options_respects_scope_filters_and_muted_ips(
+    error_logs_client, seed_error_lines
+) -> None:
+    muted_only = make_error_line(
+        timestamp=ago(minutes=30),
+        message="muted upstream failure",
+        client_ip="203.0.113.7",
+        host="muted.example",
+    )
+    kept = make_error_line(
+        timestamp=ago(minutes=20),
+        message="kept upstream failure",
+        client_ip="198.51.100.8",
+        host="kept.example",
+        url="/api/kept",
+    )
+    await seed_error_lines(muted_only, kept)
+    await mute(error_logs_client, "203.0.113.0/24")
+
+    hidden = await get_json(
+        error_logs_client, "/problems/options", {**DAY, "q": "upstream", "excludeMutedIps": "true"}
+    )
+    assert hidden["total"] == 1
+    assert [item["key"] for item in hidden["items"]] == [kept.problem_key]
+
+    by_host = await get_json(
+        error_logs_client, "/problems/options", {**DAY, "hostIn": "muted.example"}
+    )
+    assert [item["key"] for item in by_host["items"]] == [muted_only.problem_key]
+
+    by_search_and_q = await get_json(
+        error_logs_client, "/problems/options", {**DAY, "searchString": "/api/kept", "q": "upstream"}
+    )
+    assert by_search_and_q["total"] == 1
+    assert [item["key"] for item in by_search_and_q["items"]] == [kept.problem_key]
+
+
+async def test_problem_labels_lookup_ignores_range_and_omits_unknown(
+    error_logs_client, seed_error_lines
+) -> None:
+    old = make_error_line(timestamp=ago(days=10), message="older than current range")
+    recent = make_error_line(timestamp=ago(minutes=10), message="recent failure")
+    await seed_error_lines(old, recent)
+
+    unknown = "0" * 32
+    found = await get_json(
+        error_logs_client,
+        "/problems/labels",
+        {"key": [recent.problem_key, old.problem_key, unknown, old.problem_key]},
+    )
+    expected = sorted(
+        [
+            {"key": old.problem_key, "signature": old.signature},
+            {"key": recent.problem_key, "signature": recent.signature},
+        ],
+        key=lambda item: item["key"],
+    )
+    assert found == {"items": expected}
+
+    too_many = [f"{i:032x}" for i in range(101)]
+    for params in (
+        {},
+        {"key": ""},
+        {"key": "too-short"},
+        {"key": "A" * 32},
+        {"key": "a" * 31 + "\x00"},
+        {"key": too_many},
+    ):
+        bad = await error_logs_client.get("/api/v1/error-logs/problems/labels", params=params)
+        assert bad.status_code == 400, params

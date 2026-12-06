@@ -4026,6 +4026,34 @@ export type ProblemDetail = {
 };
 
 /**
+ * ProblemLabel
+ *
+ * A problem's key and signature, for labeling a selected filter.
+ */
+export type ProblemLabel = {
+  /**
+   * The problem's key.
+   */
+  key: string;
+  /**
+   * The masked message every line of the problem shares.
+   */
+  signature: string;
+};
+
+/**
+ * ProblemLabelList
+ *
+ * Signatures for the requested problem keys that exist.
+ */
+export type ProblemLabelList = {
+  /**
+   * Found problems, ordered by key. Unknown keys are omitted.
+   */
+  items: Array<ProblemLabel>;
+};
+
+/**
  * ProblemList
  *
  * One page of the problems that have lines in scope.
@@ -4059,6 +4087,42 @@ export type ProblemList = {
    * Problems with lines in scope, on every page.
    */
   totalProblems: number;
+};
+
+/**
+ * ProblemOption
+ *
+ * One problem entry for the Problem filter picker.
+ */
+export type ProblemOption = {
+  /**
+   * The problem's key.
+   */
+  key: string;
+  /**
+   * The problem's lines in scope.
+   */
+  lines: number;
+  /**
+   * The masked message every line of the problem shares.
+   */
+  signature: string;
+};
+
+/**
+ * ProblemOptionList
+ *
+ * Matching problems in scope for the Problem filter picker, most lines first.
+ */
+export type ProblemOptionList = {
+  /**
+   * Matching problems, most lines first, ties by key.
+   */
+  items: Array<ProblemOption>;
+  /**
+   * Total matching problems in scope, before `limit`.
+   */
+  total: number;
 };
 
 /**
@@ -8746,6 +8810,148 @@ export type ApiV1ErrorLogsProblemsListProblemsResponses = {
 
 export type ApiV1ErrorLogsProblemsListProblemsResponse =
   ApiV1ErrorLogsProblemsListProblemsResponses[keyof ApiV1ErrorLogsProblemsListProblemsResponses];
+
+export type ApiV1ErrorLogsProblemsLabelsListProblemLabelsData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Problem keys to look up, each 32 lowercase hex characters, up to 100. Repeat the parameter to pass more than one.
+     */
+    key: Array<string>;
+  };
+  url: "/api/v1/error-logs/problems/labels";
+};
+
+export type ApiV1ErrorLogsProblemsLabelsListProblemLabelsErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1ErrorLogsProblemsLabelsListProblemLabelsError =
+  ApiV1ErrorLogsProblemsLabelsListProblemLabelsErrors[keyof ApiV1ErrorLogsProblemsLabelsListProblemLabelsErrors];
+
+export type ApiV1ErrorLogsProblemsLabelsListProblemLabelsResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: ProblemLabelList;
+};
+
+export type ApiV1ErrorLogsProblemsLabelsListProblemLabelsResponse =
+  ApiV1ErrorLogsProblemsLabelsListProblemLabelsResponses[keyof ApiV1ErrorLogsProblemsLabelsListProblemLabelsResponses];
+
+export type ApiV1ErrorLogsProblemsOptionsListProblemOptionsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Keep only lines logged at or after this time, as ISO 8601 with a timezone.
+     */
+    fromTimestamp?: string | null;
+    /**
+     * Keep only lines logged at or before this time, as ISO 8601 with a timezone.
+     */
+    toTimestamp?: string | null;
+    /**
+     * A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.
+     */
+    window?: string | null;
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
+    /**
+     * Keep only lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.
+     */
+    problemKeyIn?: Array<string> | null;
+    /**
+     * Keep only these nginx levels, such as `error` or `crit`. Repeat the parameter to pass more than one.
+     */
+    levelIn?: Array<string> | null;
+    /**
+     * Keep only lines whose `host:` is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
+     */
+    hostIn?: Array<string> | null;
+    /**
+     * Keep only rows recorded under these server names. Repeat the parameter to pass more than one.
+     */
+    serverIn?: Array<string> | null;
+    /**
+     * Keep only lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client are left out.
+     */
+    clientIpIn?: Array<string> | null;
+    /**
+     * Leave out lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client stay in.
+     */
+    clientIpNotIn?: Array<string> | null;
+    /**
+     * Keep only lines whose upstream origin is one of these, such as `http://127.0.0.1:8051`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
+     */
+    upstreamIn?: Array<string> | null;
+    /**
+     * Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.
+     */
+    searchString?: string | null;
+    /**
+     * Literal case-insensitive substring to match against masked problem signatures (`<n>`, `<ip>`, `<url>`), up to 512 characters. Leading and trailing whitespace is trimmed; blank text leaves signatures unfiltered.
+     */
+    q?: string | null;
+    /**
+     * Maximum number of problems to return, from 1 to 100. Defaults to 100.
+     */
+    limit?: number;
+  };
+  url: "/api/v1/error-logs/problems/options";
+};
+
+export type ApiV1ErrorLogsProblemsOptionsListProblemOptionsErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1ErrorLogsProblemsOptionsListProblemOptionsError =
+  ApiV1ErrorLogsProblemsOptionsListProblemOptionsErrors[keyof ApiV1ErrorLogsProblemsOptionsListProblemOptionsErrors];
+
+export type ApiV1ErrorLogsProblemsOptionsListProblemOptionsResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: ProblemOptionList;
+};
+
+export type ApiV1ErrorLogsProblemsOptionsListProblemOptionsResponse =
+  ApiV1ErrorLogsProblemsOptionsListProblemOptionsResponses[keyof ApiV1ErrorLogsProblemsOptionsListProblemOptionsResponses];
 
 export type ApiV1ErrorLogsProblemsKeyGetProblemData = {
   body?: never;
