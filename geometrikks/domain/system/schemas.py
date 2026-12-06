@@ -504,10 +504,23 @@ class ErrorSourceStatsView(msgspec.Struct, kw_only=True, rename="camel"):
     lines_read: Annotated[
         int, msgspec.Meta(description="Lines read from this file since error ingestion last started.")
     ]
+    skipped_lines: Annotated[
+        int,
+        msgspec.Meta(
+            description=(
+                "Raw lines from this file skipped since error ingestion last started, either unparsed head "
+                "lines or continuation lines with no open entry."
+            )
+        ),
+    ]
 
 
-class IngestionStatsResponse(msgspec.Struct, rename="camel"):
-    """The log ingestion counters of this process. They start at zero when the process starts."""
+class IngestionStatsResponse(msgspec.Struct, kw_only=True, rename="camel"):
+    """The log ingestion counters of this process.
+
+    Access counters start at zero when the process starts; error counters start at zero when error ingestion
+    last started.
+    """
 
     total_parsed_lines: Annotated[int, msgspec.Meta(description="Log lines that parsed, across all sources.")]
     total_skipped_lines: Annotated[int, msgspec.Meta(description="Log lines that did not match the log format.")]
@@ -531,6 +544,24 @@ class IngestionStatsResponse(msgspec.Struct, rename="camel"):
         list[ErrorSourceStatsView],
         msgspec.Meta(description="Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set."),
     ] = msgspec.field(default_factory=list)
+    error_ignored_lines: Annotated[
+        int,
+        msgspec.Meta(
+            description=(
+                "Since error ingestion last started, error log entries ignored because the client IP is in "
+                "LOGPARSER_IGNORE_IPS. A multi-line entry counts once."
+            )
+        ),
+    ]
+    error_dropped_lines: Annotated[
+        int,
+        msgspec.Meta(
+            description=(
+                "Error log entries lost to failed database writes since error ingestion last started. "
+                "A multi-line entry counts once."
+            )
+        ),
+    ]
 
 
 class UnavailableSourceHealth(msgspec.Struct, rename="camel"):

@@ -2233,6 +2233,10 @@ export type ErrorSourceStatsView = {
    * `missing` or `unreadable` while the file cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.
    */
   reason: string | null;
+  /**
+   * Raw lines from this file skipped since error ingestion last started, either unparsed head lines or continuation lines with no open entry.
+   */
+  skippedLines: number;
 };
 
 /**
@@ -2987,9 +2991,20 @@ export type IngestionHealth = {
 /**
  * IngestionStatsResponse
  *
- * The log ingestion counters of this process. They start at zero when the process starts.
+ * The log ingestion counters of this process.
+ *
+ * Access counters start at zero when the process starts; error counters start at zero when error ingestion
+ * last started.
  */
 export type IngestionStatsResponse = {
+  /**
+   * Error log entries lost to failed database writes since error ingestion last started. A multi-line entry counts once.
+   */
+  errorDroppedLines: number;
+  /**
+   * Since error ingestion last started, error log entries ignored because the client IP is in LOGPARSER_IGNORE_IPS. A multi-line entry counts once.
+   */
+  errorIgnoredLines: number;
   /**
    * Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set.
    */

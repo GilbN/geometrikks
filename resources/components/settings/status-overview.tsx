@@ -12,7 +12,7 @@ import {
   Trash2,
   TriangleAlert,
 } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { Fragment, useEffect, useRef, useState } from "react"
 import {
   useCrowdsecStats,
   useCrowdsecStatus,
@@ -47,7 +47,9 @@ import {
 } from "@/components/settings/agents-logic"
 import {
   errorSourceLabel,
+  errorSourceSkippedText,
   errorSourceTone,
+  errorTotalsParts,
   accessLogFiles,
   accessLogUnavailableLabel,
   advisoryCards,
@@ -310,6 +312,7 @@ export function StatusOverview() {
   const access = accessLogFiles(files)
   const lokiSources = stats?.lokiSources ?? []
   const errorSources = stats?.errorSources ?? []
+  const errorTotals = errorTotalsParts(stats)
   const uptime = formatUptime(health?.startedAt, now)
   const geoipRefreshJob = jobs?.find((j) => j.id === "geoip-refresh")
   const recentErrors = filterErrorRecords(logRecords, 5)
@@ -459,19 +462,45 @@ export function StatusOverview() {
       {errorSources.length > 0 && (
         <div className="space-y-2 border-t pt-3">
           <p className="text-xs font-medium text-muted-foreground">Error log sources</p>
-          {errorSources.map((source) => (
-            <div key={source.name} className="flex items-center gap-2 text-xs">
-              <StatusLed tone={errorSourceTone(source, "drawer")} />
-              <MonoChip className="min-w-0 break-all">{source.name}</MonoChip>
-              {source.available ? (
-                <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-                  {linesText(source.linesRead)}
-                </span>
-              ) : (
-                <span className="ml-auto shrink-0 text-red-500">{errorSourceLabel(source)}</span>
-              )}
-            </div>
-          ))}
+          {errorSources.map((source) => {
+            const skippedText = errorSourceSkippedText(source.skippedLines)
+            return (
+              <div key={source.name} className="space-y-0.5 text-xs">
+                <div className="flex items-center gap-2">
+                  <StatusLed tone={errorSourceTone(source, "drawer")} />
+                  <MonoChip className="min-w-0 break-all">{source.name}</MonoChip>
+                  {source.available ? (
+                    <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
+                      {linesText(source.linesRead)}
+                    </span>
+                  ) : (
+                    <span className="ml-auto shrink-0 text-red-500">
+                      {errorSourceLabel(source)}
+                    </span>
+                  )}
+                </div>
+                {skippedText && (
+                  <p className="pl-4 text-muted-foreground tabular-nums">{skippedText}</p>
+                )}
+              </div>
+            )
+          })}
+          {errorTotals.length > 0 && (
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {errorTotals.map((part, index) => (
+                <Fragment key={part.kind}>
+                  {index > 0 && " · "}
+                  <span
+                    className={
+                      part.kind === "dropped" ? "text-amber-700 dark:text-amber-400" : undefined
+                    }
+                  >
+                    {part.text}
+                  </span>
+                </Fragment>
+              ))}
+            </p>
+          )}
         </div>
       )}
     </>

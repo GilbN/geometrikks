@@ -3123,7 +3123,7 @@ export const apiV1SettingsReadSettings = <ThrowOnError extends boolean = false>(
 /**
  * Get the log ingestion counters
  *
- * Returns the line and record counters of this process, and the state of each Loki query in LOKI_QUERIES. The counters start at zero when the process starts. Without an ingestion service, as with LOGPARSER_ENABLED=false, every counter is 0, `isRunning` is false and `lokiSources` is empty. `errorSources` lists each path in LOGPARSER_ERROR_LOG_PATHS whether or not access ingestion runs, and is empty when none are set.
+ * Returns the line and record counters of this process, and the state of each Loki query in LOKI_QUERIES. Access counters start at zero when the process starts; error counters start at zero when error ingestion last started. Without an ingestion service, as with LOGPARSER_ENABLED=false, every access counter is 0, `isRunning` is false and `lokiSources` is empty. `errorSources` lists each path in LOGPARSER_ERROR_LOG_PATHS with its read and skipped line counts whether or not access ingestion runs, and is empty when none are set. `errorIgnoredLines` counts error log entries ignored by LOGPARSER_IGNORE_IPS and `errorDroppedLines` counts entries lost to failed database writes across all error log sources.
  */
 export const apiV1StatsStats = <ThrowOnError extends boolean = false>(
   options?: Options<ApiV1StatsStatsData, ThrowOnError>,

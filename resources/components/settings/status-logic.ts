@@ -6,6 +6,7 @@ import type {
   HealthResponse,
   MeResponse,
   OidcStatus,
+  StatsResponse,
 } from "@/lib/api"
 import type {
   CrowdSecStatusResponse,
@@ -397,6 +398,45 @@ export function errorSourceLabel(source: ErrorSourceState): string {
     default:
       return "unavailable"
   }
+}
+
+export interface ErrorTotalPart {
+  kind: "ignored" | "dropped"
+  text: string
+}
+
+function entryWord(count: number): string {
+  return count === 1 ? "entry" : "entries"
+}
+
+/** Service-wide error entry loss lines shown under Error log sources.
+ *  Empty when both counts are zero or stats have not loaded yet. */
+export function errorTotalsParts(
+  stats: Pick<StatsResponse, "errorIgnoredLines" | "errorDroppedLines"> | undefined,
+): ErrorTotalPart[] {
+  if (!stats) return []
+  const parts: ErrorTotalPart[] = []
+  const ignored = stats.errorIgnoredLines
+  const dropped = stats.errorDroppedLines
+  if (ignored > 0) {
+    parts.push({
+      kind: "ignored",
+      text: `${ignored.toLocaleString()} ${entryWord(ignored)} ignored by LOGPARSER_IGNORE_IPS`,
+    })
+  }
+  if (dropped > 0) {
+    parts.push({
+      kind: "dropped",
+      text: `${dropped.toLocaleString()} ${entryWord(dropped)} lost to failed database writes`,
+    })
+  }
+  return parts
+}
+
+/** "5 skipped" when an error source skipped raw lines, else null. */
+export function errorSourceSkippedText(skippedLines: number): string | null {
+  if (skippedLines <= 0) return null
+  return `${skippedLines.toLocaleString()} skipped`
 }
 
 export interface ServerLocationRow {

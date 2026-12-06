@@ -90,7 +90,7 @@ import type {
   OidcStatus,
   LogoutResponse,
   ServerLocationsResponse,
-  LokiSourceStats,
+  IngestionStatsResponse,
   AccessMatchRow,
   AccessStatusMatch,
   ErrorLogFacets,
@@ -407,18 +407,7 @@ export async function fetchHealthWithin(timeoutMs: number): Promise<HealthRespon
   return data
 }
 
-/** Ingestion counters from /api/v1/stats; mirrors the backend's typed
- *  IngestionStatsResponse (geometrikks/domain/system/controllers/stats.py). */
-export interface StatsResponse {
-  totalParsedLines: number
-  totalSkippedLines: number
-  totalPendingRecords: number
-  totalIgnoredLines: number
-  totalProcessed: number
-  isRunning: boolean
-  lokiSources?: LokiSourceStats[]
-  errorSources?: ErrorSourceStatsView[]
-}
+export type StatsResponse = IngestionStatsResponse
 
 export async function fetchStats(): Promise<StatsResponse> {
   const { data } = await api.get<StatsResponse>("/stats")

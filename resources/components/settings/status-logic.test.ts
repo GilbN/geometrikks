@@ -12,7 +12,9 @@ import {
   accessLogFiles,
   accessLogUnavailableLabel,
   errorSourceLabel,
+  errorSourceSkippedText,
   errorSourceTone,
+  errorTotalsParts,
   advisoryCards,
   agentMoreProblemsText,
   authState,
@@ -1755,5 +1757,34 @@ describe("rejected log formats", () => {
   it("shows attention in the sidebar of a disabled head when an agent's format is rejected", () => {
     const disabledHeadHealth = healthWith({ running: false, status: "disabled" })
     expect(sidebarIngestionVariant(disabledHeadHealth, false, 1)).toBe("attention")
+  })
+})
+
+describe("errorSourceSkippedText", () => {
+  it("returns null when zero or negative and formats positive counts", () => {
+    expect(errorSourceSkippedText(0)).toBeNull()
+    expect(errorSourceSkippedText(-1)).toBeNull()
+    expect(errorSourceSkippedText(1)).toBe("1 skipped")
+    expect(errorSourceSkippedText(1234)).toBe(`${(1234).toLocaleString()} skipped`)
+  })
+})
+
+describe("errorTotalsParts", () => {
+  it("is empty when stats are missing or both counts are zero", () => {
+    expect(errorTotalsParts(undefined)).toEqual([])
+    expect(errorTotalsParts({ errorIgnoredLines: 0, errorDroppedLines: 0 })).toEqual([])
+  })
+
+  it("uses singular and plural entry nouns and keeps only non-zero parts", () => {
+    expect(errorTotalsParts({ errorIgnoredLines: 1, errorDroppedLines: 0 })).toEqual([
+      { kind: "ignored", text: "1 entry ignored by LOGPARSER_IGNORE_IPS" },
+    ])
+    expect(errorTotalsParts({ errorIgnoredLines: 0, errorDroppedLines: 1 })).toEqual([
+      { kind: "dropped", text: "1 entry lost to failed database writes" },
+    ])
+    expect(errorTotalsParts({ errorIgnoredLines: 12, errorDroppedLines: 3 })).toEqual([
+      { kind: "ignored", text: "12 entries ignored by LOGPARSER_IGNORE_IPS" },
+      { kind: "dropped", text: "3 entries lost to failed database writes" },
+    ])
   })
 })
