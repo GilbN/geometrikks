@@ -1,49 +1,35 @@
 """Sort helpers for the access-log list.
 
-advanced-alchemy's OrderBy emits a bare ASC/DESC. Postgres puts NULLs first
-on DESC, so a "slowest first" sort on the nullable timing columns would lead
-with the rows that have no timing at all.
+Postgres puts NULLs first on DESC, so sorts on the nullable timing columns pin
+``nulls="last"`` to keep missing timings at the end in either direction. An
+``id`` tiebreaker follows the requested sort so rows with tied values page in
+one fixed order across OFFSET/LIMIT requests.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal, cast
-
-from advanced_alchemy.filters import (
-    FilterTypes,
-    ModelT,
-    OrderBy,
-    StatementFilter,
-    StatementTypeT,
-)
-from sqlalchemy import Select
+from advanced_alchemy.filters import FilterTypes, OrderBy
 
 TIMING_SORT_FIELDS: frozenset[str] = frozenset({"request_time", "upstream_response_time"})
 
 
-@dataclass
-class NullsLastOrderBy(StatementFilter):
-    """ORDER BY <field> <dir> NULLS LAST."""
-
-    field_name: str
-    sort_order: Literal["asc", "desc"] = "asc"
-
-    def append_to_statement(self, statement: StatementTypeT, model: type[ModelT]) -> StatementTypeT:
-        if not isinstance(statement, Select):
-            return statement
-        column = getattr(model, self.field_name)
-        direction = column.desc() if self.sort_order == "desc" else column.asc()
-        return statement.order_by(direction.nulls_last())  # type: ignore[return-value]
-
-
-def nulls_last_for_timings(filters: list[FilterTypes]) -> list[FilterTypes]:
-    """Swap OrderBy on a timing column for the NULLS LAST variant."""
-    return cast(
-        list[FilterTypes],
-        [
-            NullsLastOrderBy(f.field_name, f.sort_order)  # type: ignore[arg-type]
-            if isinstance(f, OrderBy) and isinstance(f.field_name, str) and f.field_name in TIMING_SORT_FIELDS
-            else f
-            for f in filters
-        ],
-    )
+def access_log_sort_filters(filters: list[FilterTypes]) -> list[FilterTypes]:
+    """Put timing NULLs last and append an ``id`` tiebreak matching the sort direction."""
+    rewritten: list[FilterTypes] = []
+    last_order_by: OrderBy | None = None
+    has_id_sort = False
+    for statement_filter in filters:
+        if isinstance(statement_filter, OrderBy):
+            field_name = statement_filter.field_name
+            if isinstance(field_name, str) and field_name in TIMING_SORT_FIELDS:
+                statement_filter = OrderBy(
+                    field_name=field_name,
+                    sort_order=statement_filter.sort_order,
+                    nulls="last",
+                )
+            elif isinstance(field_name, str) and field_name == "id":
+                has_id_sort = True
+            last_order_by = statement_filter
+        rewritten.append(statement_filter)
+    if last_order_by is not None and not has_id_sort:
+        rewritten.append(OrderBy(field_name="id", sort_order=last_order_by.sort_order))
+    return rewritten
