@@ -796,7 +796,7 @@ export const apiV1AccessLogsLogIdGetAccessLog = <
 /**
  * Get the error line behind an access log line
  *
- * Returns the proxy error line that the access log line with this `id` and `timestamp` probably wrote, or null. A line matches when it has the same server, client address, method and URL, and the same host when both have one. Its time falls between 1 second before the request started and 1 second after the access time, where the request started its request time before the access time, counting at most 300 seconds; a missing or negative request time counts as 0. An IPv4 client also matches its IPv4-mapped IPv6 form, and hosts compare without ASCII case, port or trailing dot. The closest line wins, then the most severe, then the earliest, then the lowest `id`. Muted IPs are not hidden from the match. `problemLines` counts the problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line without them, and `excludeMutedIps` leaves the muted clients' lines out of it.
+ * Returns the proxy error line matched to the access log line with this `id` and `timestamp`, or null. A line matches when it has the same server, client address, method and URL, and the same host when both have one. Its time falls between 1 second before the request started and 1 second after the access time, where the request started its request time before the access time, counting at most 300 seconds; a missing or negative request time counts as 0. When both rows carry nginx's connection number, equal numbers produce an `exact` match and differing numbers are rejected. When either side lacks a connection number, matching falls back to `probable`. An `exact` match beats any `probable` candidate within the window, even when the probable line is closer in time. An IPv4 client also matches its IPv4-mapped IPv6 form, and hosts compare without ASCII case, port or trailing dot. Within a match kind, the closest line wins, then the most severe, then the earliest, then the lowest `id`. Muted IPs are not hidden from the match. `problemLines` counts the problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line without them, and `excludeMutedIps` leaves the muted clients' lines out of it.
  */
 export const apiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch = <
   ThrowOnError extends boolean = false,
@@ -2101,7 +2101,7 @@ export const apiV1ErrorLogsProblemsListProblems = <
 /**
  * Get one error log problem
  *
- * Returns one problem under the same scope as the problem list: its counts, lines per hour or day, top paths, clients, hosts, upstreams and servers (10 each), its latest line in scope, and the probable access log requests behind up to 50 of its latest lines, counting only requests in the range. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. A problem with no lines in scope still answers, with zero counts and empty lists.
+ * Returns one problem under the same scope as the problem list: its counts, lines per hour or day, top paths, clients, hosts, upstreams and servers (10 each), its latest line in scope, and the access log requests matched to up to 50 of its latest lines, counting only requests in the range. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. A problem with no lines in scope still answers, with zero counts and empty lists.
  */
 export const apiV1ErrorLogsProblemsKeyGetProblem = <
   ThrowOnError extends boolean = false,
@@ -2197,7 +2197,7 @@ export const apiV1ErrorLogsTimelineGetErrorLogTimeline = <
 /**
  * Get one error log line
  *
- * Returns one error line by its `id` and its `timestamp`, as the list returns them, with its problem and the access log request that probably wrote it. The line shows even when its client is muted. The problem's line count under a range and filters comes from `GET /api/v1/error-logs/problems/{key}`.
+ * Returns one error line by its `id` and its `timestamp`, as the list returns them, with its problem and its matched access log request (`matchKind` is `exact` when matched on nginx's connection number, or `probable` when matched on shared request fields and time alone; rows with conflicting connection numbers do not match). The line shows even when its client is muted. The problem's line count under a range and filters comes from `GET /api/v1/error-logs/problems/{key}`.
  */
 export const apiV1ErrorLogsLogIdGetErrorLog = <
   ThrowOnError extends boolean = false,

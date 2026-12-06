@@ -33,6 +33,7 @@ function row(index: number, timestamp: string): AccessLog {
     host: "example.test",
     server: null,
     logFormat: null,
+    connection: null,
     countryCode: "NO",
     countryName: "Norway",
     city: "Oslo",

@@ -64,6 +64,7 @@ class ParsedAccessLog:
     city: str | None
     autonomous_system_number: int | None = None
     autonomous_system_organization: str | None = None
+    connection: int | None = None
 
     def __post_init__(self) -> None:
         # A value wider than its varchar column fails the insert, and the

@@ -1,5 +1,5 @@
 /**
- * The error line nginx probably wrote for a docked 4xx or 5xx request, shown
+ * The error line nginx wrote for a docked 4xx or 5xx request, shown
  * above its fields, with links to that line and its problem in Error Logs.
  */
 import { useId } from "react"
@@ -48,7 +48,7 @@ export function ProxyErrorCard({ entry }: { entry: AccessLog }) {
       <header className="flex items-center gap-2">
         <FileWarning aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         <h3 id={titleId} className="min-w-0 flex-1 text-xs text-muted-foreground">
-          Probable proxy error
+          {match.matchKind === "exact" ? "Proxy error" : "Probable proxy error"}
         </h3>
         <LevelBadge level={match.level} className="shrink-0" />
       </header>

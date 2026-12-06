@@ -7,8 +7,8 @@ Access logs show that a request returned 502. The proxy's error log says why. Po
 
 ## What you get
 
-- **Error Logs page.** Appears in the sidebar after Access Logs, and under More on phones, once `LOGPARSER_ERROR_LOG_PATHS` is set on the head (web UI) instance, or once the first error line reaches the database when only agents tail error logs. Press `G` then `E` on desktop to jump straight to it. The page opens on **Problems**, which groups lines by message shape and level and shows a timeline, sparklines, counts, hosts, upstreams, and first-seen and last-seen times. Problems first seen in the last 24 hours carry a `new` badge, and the sidebar counts active new problems. The **Lines** tab lists individual error lines with their request fields, client geo, probable Access Logs match and raw line.
-- **Probable proxy error on Access Logs.** Opening a 4xx or 5xx row in Access Logs shows a **Probable proxy error** card above its fields when a matching error line exists. The card shows the error message, level, upstream and server, with **Open error line** and **Problem · N lines in range** links into Error Logs.
+- **Error Logs page.** Appears in the sidebar after Access Logs, and under More on phones, once `LOGPARSER_ERROR_LOG_PATHS` is set on the head (web UI) instance, or once the first error line reaches the database when only agents tail error logs. Press `G` then `E` on desktop to jump straight to it. The page opens on **Problems**, which groups lines by message shape and level and shows a timeline, sparklines, counts, hosts, upstreams, and first-seen and last-seen times. Problems first seen in the last 24 hours carry a `new` badge, and the sidebar counts active new problems. The **Lines** tab lists individual error lines with their request fields, client geo, matched Access Logs request and raw line.
+- **Proxy error card on Access Logs.** Opening a 4xx or 5xx row in Access Logs shows a **Proxy error** card (or **Probable proxy error** when matching without nginx's `$connection`) above its fields when a matching error line exists. The card shows the error message, level, upstream and server, with **Open error line** and **Problem · N lines in range** links into Error Logs.
 - **Proxy errors in the IP inspector.** The IP inspector adds a **Proxy errors** section showing up to 5 top problems for that address in the selected range, with a **Show N lines in Error Logs** link. It appears even when that IP has no Access Logs rows.
 - **Error log sources on Settings > Status.** When the head instance has paths in `LOGPARSER_ERROR_LOG_PATHS`, the **Ingestion** section on Settings > Status adds an **Error log sources** list showing each file, its state and lines read since startup. It appears whether access ingestion is on or off. Error sources never change `/health` or the Ingestion verdict, and there is no staleness check because a quiet error log is the healthy case.
 
@@ -16,7 +16,7 @@ Stored error lines age out after `ANALYTICS_RAW_RETENTION_DAYS`, 180 days by def
 
 ### Crafted requests can name another client
 
-nginx writes the request text, such as the URL and the Referer, into the same unescaped line as its own fields, such as `client:`. A crafted URL or Referer can make an error line show another client IP. That changes which client Error Logs shows for the line and whether `LOGPARSER_IGNORE_IPS` drops it. The **Probable proxy error** card in Access Logs and the **Proxy errors** section of the IP inspector match on that address, so a crafted line can show up there for the wrong client. The client addresses stored for Access Logs come from the access log, never from the error log. Automatic bans and block lists never read the client IP of an error line. **Ban** and the **Report to** items in a docked line's menu do act on the IP the line names, so check it against the matched access request before you use them.
+nginx writes the request text, such as the URL and the Referer, into the same unescaped line as its own fields, such as `client:`. A crafted URL or Referer can make an error line show another client IP. That changes which client Error Logs shows for the line and whether `LOGPARSER_IGNORE_IPS` drops it. The proxy error card in Access Logs and the **Proxy errors** section of the IP inspector match on that address, so a crafted line can show up there for the wrong client. The client addresses stored for Access Logs come from the access log, never from the error log. Automatic bans and block lists never read the client IP of an error line. **Ban** and the **Report to** items in a docked line's menu do act on the IP the line names, so check it against the matched access request before you use them.
 
 ## The nginx `error_log` directive and levels
 
@@ -154,18 +154,25 @@ Protocol tokens such as `HTTP/1.1` and `TLSv1.3`, errno text such as `(111: Conn
 
 Each problem is keyed by format, level and signature. The same message logged at two levels becomes two problems. Upstreams are stored by origin, meaning scheme, host and port or a unix socket path, so errors across different request paths on one backend roll up together. The raw line keeps the full upstream value.
 
-## How probable Access Logs matching works
+## How Access Logs matching works
 
-nginx writes no shared request ID between its access log and error log, so GeoMetrikks matches them by shared fields and time, and labels the link **Probable proxy error** in Access Logs and **Probable access log match** in Error Logs.
+nginx writes its connection serial number (`*N` after the worker PID) on every request-scoped error line. When your access log uses [`geometrikks-json`](./nginx.mdx#add-the-log-format) with `"connection":"$connection"`, GeoMetrikks stores that same number on each access row and pairs the two sides by connection. Existing `geometrikks-json` configs without `"connection"`, older rows, and other access formats keep working through probable matching on shared request fields and time.
 
 An error line and an access row match when:
 
 - `server`, HTTP `method` and `url` are the same,
 - the client IP is the same, treating IPv4 addresses and their `::ffff:` IPv4-mapped IPv6 forms as equal,
-- `host` matches whenever both rows have one, ignoring ASCII letter case, port and a trailing dot, and
-- the error line's timestamp falls inside `[access time - request time - 1 s, access time + 1 s]`, where a missing request time counts as 0 seconds and the lookback caps at 300 seconds.
+- `host` matches whenever both rows have one, ignoring ASCII letter case, port and a trailing dot,
+- the error line's timestamp falls inside `[access time - request time - 1 s, access time + 1 s]`, where a missing request time counts as 0 seconds and the lookback caps at 300 seconds, and
+- their connection numbers do not conflict.
 
-When several candidates fit, the closest timestamp wins. From the Access Logs side, ties break by most severe level, then earliest timestamp, then lowest ID. In a docked problem, the **Clients got** summary runs this match on up to 50 of the problem's most recent lines in scope. Each line first takes its closest access request, and the summary counts that request only when it falls inside the selected range.
+How the connection number decides the match:
+
+- **Both rows carry the same connection number.** GeoMetrikks marks the match exact and labels it **Proxy error** in Access Logs and **Matched by nginx connection** in Error Logs. An exact match always beats a probable candidate, even if the probable row is closer in time.
+- **Both rows carry different connection numbers.** GeoMetrikks rejects the pair and shows no card. That stops an HTTP 301 redirect on one connection from pairing with an HTTPS 502 error on another.
+- **Either row has no connection number.** Matching falls back to the probable rule and labels the link **Probable proxy error** in Access Logs and **Probable access log match** in Error Logs.
+
+Because HTTP/1.1 keep-alive and HTTP/2 put several requests on one connection (and a pooled upstream proxy can send different client IPs over one connection), exact matching still checks `client_ip`, `method`, `url`, `host` and the time window. When several candidates fit within the same match kind, the closest timestamp wins. From the Access Logs side, ties break by most severe level, then earliest timestamp, then lowest ID. In a docked problem, the **Clients got** summary runs this match on up to 50 of the problem's most recent lines in scope. Each line first takes its best matching access request, and the summary counts that request only when it falls inside the selected range.
 
 Several cases leave an error line with no match, or match an adjacent request:
 
@@ -175,4 +182,6 @@ Several cases leave an error line with no match, or match an adjacent request:
 - **Different server names.** If `LOGPARSER_ERROR_LOG_SERVER_NAMES` doesn't match the access log's `LOGPARSER_SERVER_NAME`, the two sides never match.
 - **Requests longer than 5 minutes.** Lookback stops at 300 seconds, so an error logged more than 5 minutes before a slow request finishes falls outside the window.
 - **Special characters with the positional `nginx` access format.** In positional access logs, nginx escapes quotes, backslashes and non-ASCII bytes as `\xHH`, while writing them raw in error logs, so those URLs do not match. Switching the access log to [`geometrikks-json`](./nginx.mdx) avoids this.
-- **Repeated identical requests.** When the same client sends the same method and URL twice in one second, the match can point to the neighboring request.
+- **Repeated identical requests on one connection.** Adding `$connection` separates concurrent requests on different connections, such as an HTTP redirect followed by an HTTPS request, but two identical requests on the same keep-alive or HTTP/2 connection within one second still share a connection number and can point to the neighbor.
+- **Counter resets and shared server names.** nginx resets its connection counter on a full restart, and two nginx instances sharing one GeoMetrikks server name use independent counters. Connection numbers only identify one connection within one running nginx instance, so matching always keeps the request fields and time window.
+- **Transition right after updating `log_format`.** For a few seconds around an nginx reload that adds `"connection":"$connection"`, an older access row with no connection can still match as probable on the Access Logs side while the error line already matches a newer row by connection.

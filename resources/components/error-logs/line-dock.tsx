@@ -1,7 +1,7 @@
 /**
  * One error line, opened from its row: the message, its problem with the
  * problem's lines in the range, the request fields nginx wrote, the client,
- * the probable Access Logs request behind it, and the raw line as read.
+ * the matched Access Logs request behind it, and the raw line as read.
  */
 import { ArrowUpRight, Copy, EllipsisVertical, FileText, ScanSearch } from "lucide-react"
 import { toast } from "sonner"
@@ -159,7 +159,9 @@ function AccessMatch({
         <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="sr-only">, open in Access Logs</span>
       </button>
-      <Note>Probable access log match</Note>
+      <Note>
+        {match.matchKind === "exact" ? "Matched by nginx connection" : "Probable access log match"}
+      </Note>
     </section>
   )
 }

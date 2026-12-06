@@ -1,8 +1,9 @@
-"""Probable matches between access log rows and error lines, in both directions."""
+"""Matches between access log rows and error lines, in both directions."""
 from __future__ import annotations
 
 import string
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -30,13 +31,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_scoped_session
 from sqlalchemy.orm import InstrumentedAttribute, aliased
 
 from geometrikks.domain.error_logs.models import ErrorLog
-from geometrikks.domain.error_logs.schemas import LEVEL_RANK
+from geometrikks.domain.error_logs.schemas import LEVEL_RANK, MatchKind
 from geometrikks.domain.logs.models import AccessLog
 from geometrikks.lib.ip_filters import parse_ip_filter
 from geometrikks.services.logparser.formats.base import ascii_lower, host_from_addr
 
 __all__ = (
     "LEVEL_RANK",
+    "MatchKind",
+    "MatchedAccess",
+    "MatchedError",
     "access_for_error_lines",
     "error_for_access_row",
     "ip_twins",
@@ -46,6 +50,22 @@ __all__ = (
 
 MAX_REACH = timedelta(seconds=300)
 SLACK = timedelta(seconds=1)
+
+
+@dataclass(frozen=True)
+class MatchedError:
+    """An error line matched to an access log row, with how it matched."""
+
+    error_log: ErrorLog
+    match_kind: MatchKind
+
+
+@dataclass(frozen=True)
+class MatchedAccess:
+    """An access log row matched to an error line, with how it matched."""
+
+    access_log: AccessLog
+    match_kind: MatchKind
 
 
 def match_host(value: str | None) -> str | None:
@@ -90,8 +110,8 @@ def _seconds_apart(
 
 async def error_for_access_row(
     session: AsyncSession | async_scoped_session[AsyncSession], row: AccessLog
-) -> ErrorLog | None:
-    """The error line this access row probably wrote: the closest, then the most severe, earliest, lowest id."""
+) -> MatchedError | None:
+    """The error line matched to this access row: exact connection first, then closest, most severe, earliest, lowest id."""
     if row.server is None or row.method is None or row.url is None:
         return None
     reach = timedelta(seconds=min(max(row.request_time or 0.0, 0.0), MAX_REACH.total_seconds()))
@@ -99,26 +119,33 @@ async def error_for_access_row(
     host_matches: ColumnElement[bool] = true()
     if access_host is not None:
         host_matches = or_(ErrorLog.host.is_(None), match_host_sql(ErrorLog.host) == access_host)
-    statement = (
-        select(ErrorLog)
-        .where(
-            ErrorLog.server == row.server,
-            ErrorLog.client_ip.in_(ip_twins(str(row.ip_address))),
-            ErrorLog.method == row.method,
-            ErrorLog.url == row.url,
-            host_matches,
-            ErrorLog.timestamp >= row.timestamp - reach - SLACK,
-            ErrorLog.timestamp <= row.timestamp + SLACK,
-        )
-        .order_by(
-            _seconds_apart(ErrorLog.timestamp, row.timestamp),
-            case(LEVEL_RANK, value=ErrorLog.level, else_=len(LEVEL_RANK)),
-            ErrorLog.timestamp,
-            ErrorLog.id,
-        )
-        .limit(1)
+    predicates: list[ColumnElement[bool]] = [
+        ErrorLog.server == row.server,
+        ErrorLog.client_ip.in_(ip_twins(str(row.ip_address))),
+        ErrorLog.method == row.method,
+        ErrorLog.url == row.url,
+        host_matches,
+        ErrorLog.timestamp >= row.timestamp - reach - SLACK,
+        ErrorLog.timestamp <= row.timestamp + SLACK,
+    ]
+    ordering: list[Any] = [
+        _seconds_apart(ErrorLog.timestamp, row.timestamp),
+        case(LEVEL_RANK, value=ErrorLog.level, else_=len(LEVEL_RANK)),
+        ErrorLog.timestamp,
+        ErrorLog.id,
+    ]
+    if row.connection is not None:
+        # Equal connection wins; differing non-null connections are rejected; NULL falls back as probable.
+        predicates.append(or_(ErrorLog.connection == row.connection, ErrorLog.connection.is_(None)))
+        ordering.insert(0, ErrorLog.connection.is_(None))
+    statement = select(ErrorLog).where(*predicates).order_by(*ordering).limit(1)
+    error_log = (await session.execute(statement)).scalar_one_or_none()
+    if error_log is None:
+        return None
+    match_kind: MatchKind = (
+        "exact" if row.connection is not None and error_log.connection == row.connection else "probable"
     )
-    return (await session.execute(statement)).scalar_one_or_none()
+    return MatchedError(error_log=error_log, match_kind=match_kind)
 
 
 def _array(name: str, values: list[Any], item_type: Any) -> Any:
@@ -127,11 +154,14 @@ def _array(name: str, values: list[Any], item_type: Any) -> Any:
 
 async def access_for_error_lines(
     session: AsyncSession | async_scoped_session[AsyncSession], lines: Sequence[ErrorLog]
-) -> dict[tuple[int, datetime], AccessLog]:
-    """Per error line, keyed by (id, timestamp), the access row that probably wrote it, in one query.
+) -> dict[tuple[int, datetime], MatchedAccess]:
+    """Per error line, keyed by (id, timestamp), the matched access row, in one query.
 
-    Each line looks up its own window in a LATERAL with LIMIT 1, so chunks between
-    the lines are not read. Lines without a client, method, URL or server get no match.
+    Each line looks up an exact (server, connection) match first via the partial
+    connection index and falls back to a probable match only when no exact match
+    exists and at least one side lacks a connection number. Constant outer time
+    bounds keep chunks between the lines out of the plan. Lines without a client,
+    method, URL or server get no match.
     """
     matchable = [
         error_line
@@ -143,16 +173,40 @@ async def access_for_error_lines(
     ]
     if not matchable:
         return {}
-    return {
-        (int(row.id), row.ts): row[2]
-        for row in await session.execute(_closest_access_statement(matchable))
-    }
+    matches: dict[tuple[int, datetime], MatchedAccess] = {}
+    for row in await session.execute(_closest_access_statement(matchable)):
+        if row[2] is not None:
+            matches[(int(row.id), row.ts)] = MatchedAccess(access_log=row[2], match_kind="exact")
+        elif row[3] is not None:
+            matches[(int(row.id), row.ts)] = MatchedAccess(access_log=row[3], match_kind="probable")
+    return matches
 
 
-def _closest_access_statement(matchable: Sequence[ErrorLog]) -> Select[tuple[int, datetime, AccessLog]]:
+def _shared_access_predicates(
+    sampled: Any, window_start: Any, window_end: Any
+) -> tuple[ColumnElement[bool], ...]:
+    reach_seconds = _reach(AccessLog.request_time)
+    return (
+        AccessLog.server == sampled.c.server,
+        or_(AccessLog.ip_address == sampled.c.ip, AccessLog.ip_address == sampled.c.twin),
+        AccessLog.method == sampled.c.method,
+        AccessLog.url == sampled.c.url,
+        or_(sampled.c.host.is_(None), AccessLog.host.is_(None), match_host_sql(AccessLog.host) == sampled.c.host),
+        AccessLog.timestamp >= window_start,
+        AccessLog.timestamp <= window_end,
+        AccessLog.timestamp >= sampled.c.ts - _interval(SLACK),
+        AccessLog.timestamp <= sampled.c.ts + _interval(MAX_REACH + SLACK),
+        sampled.c.ts
+        >= AccessLog.timestamp - func.make_interval(0, 0, 0, 0, 0, 0, reach_seconds) - _interval(SLACK),
+    )
+
+
+def _closest_access_statement(
+    matchable: Sequence[ErrorLog],
+) -> Select[tuple[int, datetime, AccessLog, AccessLog]]:
     line_times = [error_line.timestamp for error_line in matchable]
     # Constant bounds keep chunks outside the lines' span out of the plan; the per-line bounds only
-    # exclude them at run time, once per line.
+    # exclude them at run time, once per line. Reused across both lateral branches as one pair of params.
     window_start = bindparam("window_start", min(line_times) - SLACK, type_=DateTime(timezone=True))
     window_end = bindparam("window_end", max(line_times) + MAX_REACH + SLACK, type_=DateTime(timezone=True))
     twins = [ip_twins(str(error_line.client_ip)) for error_line in matchable]
@@ -171,6 +225,7 @@ def _closest_access_statement(matchable: Sequence[ErrorLog]) -> Select[tuple[int
             _array("line_urls", [error_line.url for error_line in matchable], Text),
             _array("line_hosts", [match_host(error_line.host) for error_line in matchable], Text),
             _array("line_servers", [error_line.server for error_line in matchable], Text),
+            _array("line_connections", [error_line.connection for error_line in matchable], BigInteger),
         )
         .table_valued(
             column("id", BigInteger),
@@ -181,28 +236,43 @@ def _closest_access_statement(matchable: Sequence[ErrorLog]) -> Select[tuple[int
             column("url", Text),
             column("host", Text),
             column("server", Text),
+            column("connection", BigInteger),
         )
         .render_derived(name="sampled")
     )
-    reach_seconds = _reach(AccessLog.request_time)
-    closest = (
+    shared = _shared_access_predicates(sampled, window_start, window_end)
+    ordering = (_seconds_apart(AccessLog.timestamp, sampled.c.ts), AccessLog.timestamp, AccessLog.id)
+    exact = (
         select(AccessLog)
         .where(
-            AccessLog.server == sampled.c.server,
-            or_(AccessLog.ip_address == sampled.c.ip, AccessLog.ip_address == sampled.c.twin),
-            AccessLog.method == sampled.c.method,
-            AccessLog.url == sampled.c.url,
-            or_(sampled.c.host.is_(None), AccessLog.host.is_(None), match_host_sql(AccessLog.host) == sampled.c.host),
-            AccessLog.timestamp >= window_start,
-            AccessLog.timestamp <= window_end,
-            AccessLog.timestamp >= sampled.c.ts - _interval(SLACK),
-            AccessLog.timestamp <= sampled.c.ts + _interval(MAX_REACH + SLACK),
-            sampled.c.ts
-            >= AccessLog.timestamp - func.make_interval(0, 0, 0, 0, 0, 0, reach_seconds) - _interval(SLACK),
+            sampled.c.connection.is_not(None),
+            AccessLog.connection.is_not(None),
+            AccessLog.connection == sampled.c.connection,
+            *shared,
         )
-        .order_by(_seconds_apart(AccessLog.timestamp, sampled.c.ts), AccessLog.timestamp, AccessLog.id)
+        .correlate(sampled)
+        .order_by(*ordering)
         .limit(1)
-        .lateral("closest")
+        .lateral("exact")
     )
-    matched_access = aliased(AccessLog, closest)
-    return select(sampled.c.id, sampled.c.ts, matched_access).select_from(sampled).join(closest, true())
+    probable = (
+        select(AccessLog)
+        .where(
+            exact.c.id.is_(None),
+            or_(sampled.c.connection.is_(None), AccessLog.connection.is_(None)),
+            *shared,
+        )
+        .correlate(sampled, exact)
+        .order_by(*ordering)
+        .limit(1)
+        .lateral("probable")
+    )
+    exact_access = aliased(AccessLog, exact)
+    probable_access = aliased(AccessLog, probable)
+    return (
+        select(sampled.c.id, sampled.c.ts, exact_access, probable_access)
+        .select_from(sampled)
+        .outerjoin(exact, true())
+        .outerjoin(probable, true())
+        .where(or_(exact.c.id.is_not(None), probable.c.id.is_not(None)))
+    )

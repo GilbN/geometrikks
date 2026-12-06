@@ -28,7 +28,8 @@ const proxies = [
     '"remote_user":"$remote_user",'
     '"request_time":"$request_time",'
     '"upstream_time":"$upstream_response_time",'
-    '"request_raw":"$request"'
+    '"request_raw":"$request",'
+    '"connection":"$connection"'
   '}';
 
 access_log /config/log/nginx/access.log geometrikks_json;`,
@@ -62,7 +63,8 @@ log_format geometrikks_json escape=json
     '"remote_user":"$remote_user",'
     '"request_time":"$request_time",'
     '"upstream_time":"$upstream_response_time",'
-    '"request_raw":"$request"'
+    '"request_raw":"$request",'
+    '"connection":"$connection"'
   '}';
 
 # server_proxy.conf

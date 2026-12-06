@@ -4,6 +4,7 @@ import type {
   ErrorLogLine,
   ErrorLogRecord,
   ErrorLogStatus,
+  ErrorMatchResponse,
 } from "../../resources/lib/api"
 
 test.use({ serviceWorkers: "block" })
@@ -90,6 +91,7 @@ const ACCESS_ROW: AccessLog = {
   host: "app.example.com",
   server: "edge",
   logFormat: "geometrikks-json",
+  connection: null,
   countryCode: null,
   countryName: null,
   city: null,
@@ -106,6 +108,7 @@ const RECORD: ErrorLogRecord = {
     statusCode: 502,
     server: "edge",
     host: "app.example.com",
+    matchKind: "probable",
   },
 }
 
@@ -194,7 +197,7 @@ const EMPTY_PROFILE = {
 }
 
 /** Answers every Error Logs endpoint from the fixtures above. */
-async function routeErrorLogs(page: Page, status: ErrorLogStatus) {
+async function routeErrorLogs(page: Page, status: ErrorLogStatus, record: ErrorLogRecord = RECORD) {
   await page.route(
     (url) => url.pathname.replace(/\/$/, "").startsWith("/api/v1/error-logs"),
     (route) => {
@@ -236,36 +239,42 @@ async function routeErrorLogs(page: Page, status: ErrorLogStatus) {
         return route.fulfill({ json: { items: [LINE], total: 1, limit: 50, offset: 0 } })
       }
       if (where === `/api/v1/error-logs/${LINE.id}` && params(route).get("at") === LINE.timestamp) {
-        return route.fulfill({ json: RECORD })
+        return route.fulfill({ json: record })
       }
       return route.fulfill({ status: 404, json: { detail: "Not mocked" } })
     },
   )
 }
 
-async function routeAccessLogs(page: Page) {
+async function routeAccessLogs(
+  page: Page,
+  {
+    accessRow = ACCESS_ROW,
+    matchKind = "probable",
+  }: { accessRow?: AccessLog; matchKind?: "exact" | "probable" } = {},
+) {
+  const errorMatch: ErrorMatchResponse = {
+    match: {
+      line: LINE,
+      problemKey: PROBLEM_KEY,
+      level: "error",
+      signature: SIGNATURE,
+      problemLines: 12,
+      matchKind,
+    },
+  }
   await page.route(
     (url) => url.pathname.replace(/\/$/, "").startsWith("/api/v1/access-logs"),
     (route) => {
       const where = path(route)
       if (where === "/api/v1/access-logs") {
-        return route.fulfill({ json: { items: [ACCESS_ROW], total: 1, limit: 50, offset: 0 } })
+        return route.fulfill({ json: { items: [accessRow], total: 1, limit: 50, offset: 0 } })
       }
-      if (where === `/api/v1/access-logs/${ACCESS_ROW.id}`) {
-        return route.fulfill({ json: ACCESS_ROW })
+      if (where === `/api/v1/access-logs/${accessRow.id}`) {
+        return route.fulfill({ json: accessRow })
       }
-      if (where === `/api/v1/access-logs/${ACCESS_ROW.id}/error-match`) {
-        return route.fulfill({
-          json: {
-            match: {
-              line: LINE,
-              problemKey: PROBLEM_KEY,
-              level: "error",
-              signature: SIGNATURE,
-              problemLines: 12,
-            },
-          },
-        })
+      if (where === `/api/v1/access-logs/${accessRow.id}/error-match`) {
+        return route.fulfill({ json: errorMatch })
       }
       return route.fallback()
     },
@@ -508,6 +517,33 @@ test.describe("on a desktop", () => {
     await expect(tab(page, "Problems")).toHaveAttribute("aria-selected", "true")
     await page.goBack()
     await expect(recordDock(page)).toHaveAccessibleName("Request #7")
+  })
+
+  test("an exact connection match drops the probable wording and shows the connection number", async ({
+    page,
+  }) => {
+    await login(page)
+    const exactRecord: ErrorLogRecord = {
+      ...RECORD,
+      accessMatch: RECORD.accessMatch ? { ...RECORD.accessMatch, matchKind: "exact" } : null,
+    }
+    await routeErrorLogs(page, VISIBLE, exactRecord)
+    await routeAccessLogs(page, {
+      accessRow: { ...ACCESS_ROW, connection: 89001 },
+      matchKind: "exact",
+    })
+
+    await page.goto("/access-logs")
+    await page.locator("table tr[data-index='0']").getByText("/api/upload").click()
+    const card = recordDock(page).getByRole("article", { name: "Proxy error" })
+    await expect(card).toBeVisible()
+    await expect(recordDock(page)).not.toContainText("Probable proxy error")
+    await expect(recordDock(page)).toContainText("*89001")
+
+    await card.getByRole("button", { name: "Open error line" }).click()
+    await expect(recordDock(page)).toHaveAccessibleName("Error line #41")
+    await expect(recordDock(page)).toContainText("Matched by nginx connection")
+    await expect(recordDock(page)).not.toContainText("Probable access log match")
   })
 
   test("the IP inspector lists proxy errors for an address with no requests", async ({ page }) => {

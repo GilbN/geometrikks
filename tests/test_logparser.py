@@ -671,13 +671,16 @@ class TestAsnEnrichment:
         assert geo.autonomous_system_organization is None
 
 
-def make_gjson_line(ip: str) -> str:
+def make_gjson_line(ip: str, *, connection: str | None = "8563") -> str:
     """One geometrikks-json line (the recommended nginx log_format, escape=json)."""
+    conn_part = f',"connection":"{connection}"' if connection is not None else ""
     return (
         '{"client_ip":"' + ip + '","timestamp":"2024-08-03T13:14:17+02:00","method":"GET",'
         '"path":"/index.php","protocol":"HTTP/2.0","status":"200","bytes":"1024",'
         '"host":"example.com","referrer":"","user_agent":"Mozilla/5.0","remote_user":"",'
-        '"request_time":"0.002","upstream_time":"0.001","request_raw":"GET /index.php HTTP/2.0"}\n'
+        '"request_time":"0.002","upstream_time":"0.001","request_raw":"GET /index.php HTTP/2.0"'
+        + conn_part
+        + "}\n"
     )
 
 
@@ -701,6 +704,7 @@ def test_parse_line_geometrikks_json_end_to_end(tmp_path: Path, geoip_reader: Re
     assert record.access_log.status_code == 200
     assert record.access_log.request_time == pytest.approx(0.002)
     assert record.access_log.upstream_response_time == pytest.approx(0.001)
+    assert record.access_log.connection == 8563
     offset = record.access_log.timestamp.utcoffset()
     assert offset is not None and offset.total_seconds() == 7200
     assert parser.parsed_lines == 1

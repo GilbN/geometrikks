@@ -47,6 +47,7 @@ API_KEYS_REVISION = "47b5f6c769ad"
 MUTED_IPS_REVISION = "c3f9a2d17e58"
 ABUSEIPDB_BLACKLIST_REVISION = "b7e3d1f04a26"
 ERROR_LOGS_REVISION = "06e06fc1eceb"
+ACCESS_LOG_CONNECTION_REVISION = "9f4b2e8c1a73"
 VERSIONS_DIR = REPO_ROOT / "migrations" / "versions"
 
 
@@ -192,6 +193,24 @@ def test_muted_ips_revision_follows_previous_head() -> None:
 def test_error_logs_revision_follows_previous_head() -> None:
     revision = _script_directory().get_revision(ERROR_LOGS_REVISION)
     assert revision.down_revision == MUTED_IPS_REVISION
+
+
+def test_access_log_connection_revision_follows_previous_head() -> None:
+    revision = _script_directory().get_revision(ACCESS_LOG_CONNECTION_REVISION)
+    assert revision.down_revision == ERROR_LOGS_REVISION
+
+
+def test_access_log_connection_revision_is_rerun_safe() -> None:
+    source = _revision_source(ACCESS_LOG_CONNECTION_REVISION)
+    assert "autocommit_block" in source
+    assert "ADD COLUMN IF NOT EXISTS connection BIGINT" in source
+    assert "CREATE INDEX IF NOT EXISTS {INDEX_NAME}" in source
+    assert "ix_access_logs_server_connection_ts" in source
+    assert "timescaledb.transaction_per_chunk" in source
+    assert "WHERE connection IS NOT NULL" in source
+    assert "indisvalid" in source
+    assert "DROP INDEX IF EXISTS {INDEX_NAME}" in source
+    assert "DROP COLUMN IF EXISTS connection" in source
 
 
 def test_revisions_parse_and_chain() -> None:

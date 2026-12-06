@@ -788,6 +788,39 @@ def test_gjson_parse_full_line() -> None:
     assert norm.request_time == pytest.approx(5.670)
     assert norm.upstream_response_time == pytest.approx(5.586)
     assert norm.request_raw == "GET /api/v2/homepage/plex/recent HTTP/2.0"
+    assert norm.connection is None
+
+
+def test_gjson_connection_parsing() -> None:
+    from geometrikks.lib.parameters import BIGINT_MAX
+
+    fmt = GeometrikksJsonFormat()
+    for raw, expected in (
+        ("0", 0),
+        ("8563", 8563),
+        (" 42 ", 42),
+        (str(BIGINT_MAX), BIGINT_MAX),
+        ("", None),
+        ("-", None),
+        ("   ", None),
+        ("-1", None),
+        ("+42", None),
+        ("abc", None),
+        ("12.3", None),
+        ("\u0662\u0663", None),  # Arabic-Indic digits: str.isdigit() is True, must be rejected
+        ("\u00b2", None),        # superscript 2
+        (str(BIGINT_MAX + 1), None),
+        ("9" * 5000, None),      # exceeds Python's int_max_str_digits limit
+    ):
+        norm = fmt.parse(gjson(connection=raw))
+        assert norm is not None, raw
+        assert norm.connection == expected, raw
+
+
+def test_gjson_connection_skipped_in_geo_only() -> None:
+    norm = GeometrikksJsonFormat().parse(gjson(connection="8563"), geo_only=True)
+    assert norm is not None
+    assert norm.connection is None
 
 
 def test_gjson_ipv6_client_ip() -> None:

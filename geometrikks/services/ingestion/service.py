@@ -1089,6 +1089,7 @@ class LogIngestionService:
             autonomous_system_organization=parsed.autonomous_system_organization,
             server=server or self.server,
             log_format=log_format,
+            connection=parsed.connection,
         )
 
     # Statistics properties for API endpoints

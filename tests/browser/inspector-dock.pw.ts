@@ -21,6 +21,7 @@ const rows: AccessLog[] = ips.map((ipAddress, index) => ({
   host: "example.test",
   server: null,
   logFormat: null,
+  connection: null,
   countryCode: "NO",
   countryName: "Norway",
   city: "Oslo",
