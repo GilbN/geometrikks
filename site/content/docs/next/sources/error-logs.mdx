@@ -127,7 +127,7 @@ LOGPARSER_ERROR_LOG_FORMATS=caddy-json
 
 Caddy notes:
 
-- **Time zones.** Caddy writes Unix epoch or offset-aware timestamps, so `TZ` and `LOGPARSER_ERROR_LOG_TIMEZONES` are ignored and trigger no startup warning. Leave `time_format` at its default or use an ISO 8601 or RFC 3339 format with an offset; `wall` and `common_log` omit the offset and GeoMetrikks skips those lines.
+- **Time zones.** Caddy writes Unix epoch or offset-aware timestamps, so `TZ` and `LOGPARSER_ERROR_LOG_TIMEZONES` are ignored and trigger no startup warning. Leave `time_format` at its default or use an ISO 8601 or RFC 3339 format with an offset; `wall`, `wall_milli` and `wall_nano` omit the offset and `common_log` isn't parsed, so GeoMetrikks skips those lines.
 - **Custom error pages (`handle_errors`).** When a site defines `handle_errors` and that error route succeeds, Caddy logs the underlying `http.log.error` entry at `DEBUG` instead of `ERROR`. At `level WARN` or `ERROR`, those handled 5xx causes won't appear.
 - **Upstreams.** `http.handlers.reverse_proxy` logs a structured `upstream` field, and GeoMetrikks also extracts the target address from `dial tcp`/`dial udp`/`dial unix` errors traced to `reverseproxy.*`. Other 5xx causes such as upstream `EOF` or TLS errors leave Upstream empty.
 - **Container logs.** Redirecting Caddy's default global `log` to a file stops Caddy from printing those lines to stderr (`docker logs`). To keep stderr too, name a separate logger block or ship stderr with a log collector.

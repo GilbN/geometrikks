@@ -34,16 +34,22 @@ def get_error_format(log_format: str) -> ErrorLogFormat:
     return adapter
 
 
-def parse_error_line_result(
-    line: str, zone: ZoneInfo, *, log_format: str = "nginx"
+def parse_with_adapter(
+    adapter: ErrorLogFormat, line: str, zone: ZoneInfo
 ) -> tuple[ErrorLine | None, SkipReason | None]:
-    """Parse one error log head line and finalize it, or return its skip reason."""
-    adapter = get_error_format(log_format)
+    """Parse one error log head line with a resolved adapter and finalize it."""
     result = adapter.parse(line, zone)
     if isinstance(result, SkipReason):
         return None, result
     source_timezone = zone.key if adapter.uses_source_timezone else None
     return finalize_error_line(result, log_format=adapter.name, source_timezone=source_timezone), None
+
+
+def parse_error_line_result(
+    line: str, zone: ZoneInfo, *, log_format: str = "nginx"
+) -> tuple[ErrorLine | None, SkipReason | None]:
+    """Parse one error log head line and finalize it, or return its skip reason."""
+    return parse_with_adapter(get_error_format(log_format), line, zone)
 
 
 def parse_error_line(line: str, zone: ZoneInfo, *, log_format: str = "nginx") -> ErrorLine | None:
@@ -60,4 +66,5 @@ __all__ = [
     "get_error_format",
     "parse_error_line",
     "parse_error_line_result",
+    "parse_with_adapter",
 ]

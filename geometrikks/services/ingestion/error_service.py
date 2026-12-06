@@ -25,7 +25,7 @@ from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
 from geometrikks.server.logging import get_logger
 from geometrikks.services.logparser.error_formats import (
     get_error_format,
-    parse_error_line_result,
+    parse_with_adapter,
 )
 from geometrikks.services.logparser.error_lines import (
     ErrorLine,
@@ -310,9 +310,7 @@ class ErrorLogIngestionService:
         """A new record for a head line; None for a continuation or a skipped line."""
         multiline = error_input.multiline_adapter
         if multiline is None:
-            record, reason = parse_error_line_result(
-                line, error_input.zone, log_format=error_input.log_format
-            )
+            record, reason = parse_with_adapter(error_input.adapter, line, error_input.zone)
             if record is None:
                 self._record_skip(error_input, reason)
                 return None
@@ -321,9 +319,7 @@ class ErrorLogIngestionService:
             return record
 
         if multiline.looks_like_head(line):
-            record, reason = parse_error_line_result(
-                line, error_input.zone, log_format=error_input.log_format
-            )
+            record, reason = parse_with_adapter(multiline, line, error_input.zone)
             if record is None:
                 error_input.last_record = None
                 self._record_skip(error_input, reason)
