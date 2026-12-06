@@ -188,6 +188,7 @@ async def test_policy_failures_do_not_abort_later_policy_updates() -> None:
         "access_logs",
         "access_log_debug",
         "error_logs",
+        "error_log_facets_daily_stats",
         *timescale.HOURLY_CAGGS,
     ]
     conn = _PolicyTransactionConn(targets, fail_sync_target="access_logs")
@@ -216,6 +217,7 @@ async def test_missing_policy_add_failure_is_recorded_and_later_targets_continue
         "access_logs",
         "access_log_debug",
         "error_logs",
+        "error_log_facets_daily_stats",
         *timescale.HOURLY_CAGGS,
     ]
     conn = _PolicyTransactionConn(
@@ -284,6 +286,7 @@ async def test_retention_policy_update_failures_are_recorded(
         "access_logs",
         "access_log_debug",
         "error_logs",
+        "error_log_facets_daily_stats",
         *timescale.HOURLY_CAGGS,
     ]
     failures = timescale.get_policy_failures()
@@ -337,6 +340,7 @@ async def test_successful_setup_resets_previous_policy_failures(
         "_drop_unbounded_group_indexes",
         "_create_asn_caggs",
         "_create_host_facet_caggs",
+        "_create_error_log_facet_cagg",
         "_enable_realtime_aggregation",
         "_add_refresh_policies",
         "_add_retention_policies",

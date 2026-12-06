@@ -77,10 +77,15 @@ def test_every_cagg_is_registered_everywhere():
         ALL_CAGGS,
         CAGG_REFRESH_CONFIG,
         CAGG_SOURCE_TABLES,
+        HOURLY_CAGGS,
+        UNBOUNDED_GROUP_COLUMNS,
     )
 
     assert set(CAGG_SOURCE_TABLES) == set(ALL_CAGGS)
     assert {c for c, _, _ in CAGG_REFRESH_CONFIG} == set(ALL_CAGGS)
+    assert CAGG_SOURCE_TABLES["error_log_facets_daily_stats"] == "error_logs"
+    assert "error_log_facets_daily_stats" not in HOURLY_CAGGS
+    assert "error_log_facets_daily_stats" not in {view for view, _ in UNBOUNDED_GROUP_COLUMNS}
 
 
 async def test_scheduler_job_binds_timestamps(monkeypatch):

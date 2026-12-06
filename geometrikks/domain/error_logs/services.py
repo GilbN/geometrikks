@@ -14,6 +14,7 @@ from sqlalchemy import (
     Select,
     func,
     select,
+    text,
     true,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -157,6 +158,117 @@ class ProblemScopeCounts:
     clients: int
     first_line: datetime | None
     last_line: datetime | None
+
+
+@dataclass(frozen=True)
+class _FacetLeg:
+    """One non-overlapping time slice of a stitched error-log facet read."""
+
+    source: Literal["cagg", "raw"]
+    start: datetime
+    end: datetime | None
+    end_inclusive: bool
+
+
+def _utc_day_floor(value: datetime) -> datetime:
+    return value.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _facet_legs(start: datetime, end: datetime | None) -> tuple[_FacetLeg, ...]:
+    """Partition an inclusive ``[start, end]`` (or open-ended ``[start, +inf)``) range
+    into disjoint UTC slices for a stitched read over ``error_log_facets_daily_stats``.
+
+    Complete UTC days inside the range read the daily aggregate; the partial
+    head ``[start, a_start)`` and inclusive tail ``[a_end, end]`` read raw
+    ``error_logs``. A range covering no complete UTC day (such as a 1h or 24h
+    window) collapses to one raw leg. Returns an empty tuple for an inverted
+    range.
+
+    Computed in Python so bounds bind as plain parameters: putting them in a
+    SQL CTE turns the timestamp predicates into join filters and disables
+    TimescaleDB chunk exclusion on the raw legs.
+    """
+    start_utc = ensure_utc(start)
+    floor_start = _utc_day_floor(start_utc)
+    a_start = start_utc if floor_start == start_utc else floor_start + timedelta(days=1)
+
+    if end is None:
+        legs: list[_FacetLeg] = []
+        if start_utc < a_start:
+            legs.append(_FacetLeg("raw", start_utc, a_start, False))
+        legs.append(_FacetLeg("cagg", a_start, None, False))
+        return tuple(legs)
+
+    end_utc = ensure_utc(end)
+    if end_utc < start_utc:
+        return ()
+
+    a_end = _utc_day_floor(end_utc)
+    if a_start >= a_end:
+        return (_FacetLeg("raw", start_utc, end_utc, True),)
+
+    legs = []
+    if start_utc < a_start:
+        legs.append(_FacetLeg("raw", start_utc, a_start, False))
+    legs.append(_FacetLeg("cagg", a_start, a_end, False))
+    legs.append(_FacetLeg("raw", a_end, end_utc, True))
+    return tuple(legs)
+
+
+def _render_facet_query(legs: tuple[_FacetLeg, ...]) -> tuple[str, dict[str, datetime]]:
+    """Build the stitched ``ARRAY_AGG`` SQL and bound UTC parameters for ``legs``.
+
+    Each leg runs ``SELECT DISTINCT`` before ``UNION ALL`` so a burst of raw
+    lines collapses through a hash aggregate before the single-threaded outer
+    ``ARRAY_AGG(DISTINCT ...)``. The legs are mutually disjoint by construction.
+    """
+    selects: list[str] = []
+    params: dict[str, datetime] = {}
+    for index, leg in enumerate(legs):
+        table, time_column = (
+            ("error_log_facets_daily_stats", "bucket")
+            if leg.source == "cagg"
+            else ("error_logs", "timestamp")
+        )
+        start_key = f"leg_{index}_start"
+        params[start_key] = leg.start
+        predicates = [f"{time_column} >= :{start_key}"]
+        if leg.end is not None:
+            end_key = f"leg_{index}_end"
+            params[end_key] = leg.end
+            operator = "<=" if leg.end_inclusive else "<"
+            predicates.append(f"{time_column} {operator} :{end_key}")
+        selects.append(
+            f"SELECT DISTINCT level, host, server, upstream FROM {table} WHERE {' AND '.join(predicates)}"
+        )
+
+    union_sql = "\n    UNION ALL\n    ".join(selects)
+    sql = (
+        f"WITH scope AS (\n    {union_sql}\n)\n"
+        "SELECT\n"
+        "    ARRAY_AGG(DISTINCT level) AS levels,\n"
+        "    ARRAY_AGG(DISTINCT host ORDER BY host) FILTER (WHERE host IS NOT NULL) AS hosts,\n"
+        "    ARRAY_AGG(DISTINCT server ORDER BY server) FILTER (WHERE server IS NOT NULL) AS servers,\n"
+        "    ARRAY_AGG(DISTINCT upstream ORDER BY upstream) FILTER (WHERE upstream IS NOT NULL) AS upstreams\n"
+        "FROM scope"
+    )
+    return sql, params
+
+
+def _build_facets(
+    levels: Sequence[str] | None,
+    hosts: Sequence[str] | None,
+    servers: Sequence[str] | None,
+    upstreams: Sequence[str] | None,
+) -> ErrorLogFacets:
+    """Coalesce nullable SQL arrays and order levels by nginx severity."""
+    level_list = [str(value) for value in (levels or ())]
+    return ErrorLogFacets(
+        levels=sorted(level_list, key=lambda level: (LEVEL_RANK.get(level, len(LEVEL_RANK)), level)),
+        hosts=[str(value) for value in (hosts or ())],
+        servers=[str(value) for value in (servers or ())],
+        upstreams=[str(value) for value in (upstreams or ())],
+    )
 
 
 def _problem_scope(filters: Sequence[FilterTypes], keys: Sequence[str]) -> list[FilterTypes]:
@@ -338,22 +450,20 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
             for row in await self.repository.session.execute(statement)
         ]
 
-    async def get_facets(self, start: datetime | None, end: datetime | None) -> ErrorLogFacets:
-        """The levels, hosts, servers and upstreams that have lines in the range."""
-        session = self.repository.session
-        in_range = _in_range(ErrorLog.timestamp, start, end)
+    async def get_facets(self, start: datetime, end: datetime | None = None) -> ErrorLogFacets:
+        """The levels, hosts, servers and upstreams that have lines in the range.
 
-        async def distinct(column: Any) -> list[str]:
-            statement = select(column).where(column.is_not(None), *in_range).distinct().order_by(column)
-            return [str(value) for value in (await session.execute(statement)).scalars()]
-
-        levels = await distinct(ErrorLog.level)
-        return ErrorLogFacets(
-            levels=sorted(levels, key=lambda level: (LEVEL_RANK.get(level, len(LEVEL_RANK)), level)),
-            hosts=await distinct(ErrorLog.host),
-            servers=await distinct(ErrorLog.server),
-            upstreams=await distinct(ErrorLog.upstream),
-        )
+        Complete UTC days inside ``[start, end]`` read the daily aggregate
+        ``error_log_facets_daily_stats`` (real-time aggregated); partial head
+        and inclusive tail slices read ``error_logs`` directly so sub-day and
+        exact-boundary reads match the raw table.
+        """
+        legs = _facet_legs(start, end)
+        if not legs:
+            return ErrorLogFacets(levels=[], hosts=[], servers=[], upstreams=[])
+        sql, params = _render_facet_query(legs)
+        row = (await self.repository.session.execute(text(sql), params)).one()
+        return _build_facets(row.levels, row.hosts, row.servers, row.upstreams)
 
     async def has_lines(self) -> bool:
         """Whether any error line is retained."""
