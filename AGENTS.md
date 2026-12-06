@@ -440,6 +440,18 @@ are stubs that point to the site. Run site commands inside `site/`.
   `fix(analytics): ...`. PRs are squash-merged. A subject names the change,
   never the process ("after review"). A PR body describes what the change
   does, with no decision stories, rejected options or "tests added" bullets.
+  It says how each change was proven.
+- A PR that changes the UI includes before and after screenshots of each
+  changed screen, at desktop width and at 375px. Take them against seeded
+  data so no real visitor IPs show. With write access, `--attach` on
+  `gh pr create` or `gh pr edit` uploads them. Otherwise drag them into the
+  PR on github.com.
+- Measure performance on a seeded database sized like the case you fix
+  (`uv run python -m tests.seed -r <rows> -d <days> --reset -y`), and run
+  each side several times. Reads route by range (raw rows up to 24h, hourly
+  CAGGs up to 30 days, daily beyond), so time each range your change
+  touches. For a query change, show `EXPLAIN (ANALYZE, BUFFERS)` from both
+  sides.
 - Add a short entry under `[Unreleased]` in `CHANGELOG.md` for every change a
   user can see. Users read it, so implementation details go in code
   comments. No issue or PR numbers. A feature gets two or three short
