@@ -38,7 +38,7 @@ SEARCH_FIELDS = {"message", "url", "upstream"}
 
 @dataclass
 class LevelSeverityOrderBy(StatementFilter):
-    """ORDER BY the nginx level's severity, so `desc` puts `emerg` first, not the level's spelling."""
+    """ORDER BY the error level's severity, so `desc` puts `emerg` first, not the level's spelling."""
 
     sort_order: Literal["asc", "desc"] = "desc"
 
@@ -65,7 +65,7 @@ def provide_error_log_filters(
         list[str] | None,
         QueryParameter(
             name="levelIn",
-            description=f"Keep only these nginx levels, such as `error` or `crit`. {REPEAT_NOTE}",
+            description=f"Keep only these error levels, such as `error` or `crit`. {REPEAT_NOTE}",
             required=False,
         ),
     ] = None,
@@ -74,7 +74,7 @@ def provide_error_log_filters(
         QueryParameter(
             name="hostIn",
             description=(
-                f"Keep only lines whose `host:` is one of these, matched exactly. {REPEAT_NOTE} "
+                f"Keep only lines whose host is one of these, matched exactly. {REPEAT_NOTE} "
                 "Lines without a host are left out."
             ),
             required=False,
@@ -108,8 +108,8 @@ def provide_error_log_filters(
         QueryParameter(
             name="upstreamIn",
             description=(
-                f"Keep only lines whose upstream origin is one of these, such as `http://127.0.0.1:8051`. "
-                f"{REPEAT_NOTE} Lines without an upstream are left out."
+                "Keep only lines whose upstream origin or service name is one of these, such as "
+                f"`http://127.0.0.1:8051` or `app-svc@docker`. {REPEAT_NOTE} Lines without an upstream are left out."
             ),
             required=False,
         ),

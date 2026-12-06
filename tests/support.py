@@ -10,11 +10,8 @@ from zoneinfo import ZoneInfo
 from litestar.di import Provide
 
 from geometrikks.config.settings import get_settings
-from geometrikks.services.logparser.error_lines import (
-    ErrorFields,
-    ErrorLine,
-    parse_error_line,
-)
+from geometrikks.services.logparser.error_formats import parse_error_line
+from geometrikks.services.logparser.error_lines import ErrorFields, ErrorLine
 from geometrikks.services.logparser.error_signature import error_signature, problem_key
 
 if TYPE_CHECKING:

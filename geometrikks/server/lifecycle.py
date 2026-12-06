@@ -721,10 +721,10 @@ async def start_error_ingestion(app: Litestar) -> None:
     if not inputs:
         return
     app.state.error_ingestion_failed = False
-    _default_zone, tz_warning = settings.logparser.error_log_timezone_default()
+    _default_zone, tz_warning = settings.error_log_timezone_default()
     if tz_warning is not None:
         logger.warning("error_log_timezone_env_invalid", detail=tz_warning)
-    elif settings.logparser.error_log_timezone_unset():
+    elif settings.error_log_timezone_unset():
         logger.warning(
             "error_log_timezone_unset",
             detail=(
@@ -748,7 +748,11 @@ async def start_error_ingestion(app: Litestar) -> None:
     logger.info(
         "error_ingestion_started",
         sources=[
-            {"source": error_input.source.label, "zone": error_input.zone.key}
+            {
+                "source": error_input.source.label,
+                "format": error_input.log_format,
+                **({"zone": error_input.zone.key} if error_input.adapter.uses_source_timezone else {}),
+            }
             for error_input in inputs
         ],
     )
@@ -801,7 +805,7 @@ async def error_ingestion_lifespan(app: Litestar) -> AsyncGenerator[None]:
     settings = _resolve_settings(app)
     app.state.error_ingestion_failed = False
     try:
-        if settings.logparser.error_logs_enabled and runtime.is_db_available(app, default=False):
+        if settings.error_logs_enabled and runtime.is_db_available(app, default=False):
             await _start_error_ingestion_contained(app)
             heartbeat_writer = runtime.get_heartbeat_writer(app)
             if heartbeat_writer is not None:
@@ -898,7 +902,7 @@ async def _recover_database(app: Litestar) -> None:
         if settings.logparser.enabled:
             stage = "ingestion"
             await start_ingestion(app)
-        if settings.logparser.error_logs_enabled:
+        if settings.error_logs_enabled:
             stage = "error ingestion"
             await _start_error_ingestion_contained(app)
     except asyncio.CancelledError:

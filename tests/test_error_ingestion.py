@@ -22,11 +22,11 @@ from geometrikks.services.ingestion.error_service import (
     ErrorSourceStats,
 )
 from geometrikks.services.ingestion.lookups import GeoLookups
-from geometrikks.services.logparser.error_lines import (
+from geometrikks.services.logparser.error_formats.nginx import (
     LINE_CAP_BYTES,
-    ErrorLine,
     is_at_cap,
 )
+from geometrikks.services.logparser.error_lines import ErrorLine
 from geometrikks.services.logparser.error_signature import error_signature
 from geometrikks.services.logsources import FileSource
 from geometrikks.services.logsources.base import SourceStatus
@@ -90,6 +90,8 @@ def all_lines(flushed: list[list[ErrorLine]]) -> list[ErrorLine]:
 
 class MemorySource:
     """An in-memory error log: yields its lines with no await between them, then waits for stop."""
+
+    kind = "memory"
 
     def __init__(self, lines: list[str], label: str = "memory#0") -> None:
         self.label = label
@@ -1110,3 +1112,88 @@ async def test_reload_without_an_asn_file_succeeds(tmp_path: Path) -> None:
     assert not service.reload_failed
     assert service._lookups is not None and service._lookups.asn_reader is None
     await service.stop(timeout=5.0)
+
+
+async def test_json_error_sources_flush_immediately_without_holding_last_record() -> None:
+    caddy_line = (
+        '{"level":"error","ts":1796552130.5,"logger":"http.log.error",'
+        '"msg":"dial tcp 192.0.2.5:8080: connect: connection refused",'
+        '"error":"dial tcp 192.0.2.5:8080: connect: connection refused",'
+        '"err_trace":"reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:648)",'
+        '"request":{"client_ip":"203.0.113.9","method":"GET","uri":"/api","host":"app.example.com"}}'
+    )
+    source = MemorySource([caddy_line])
+    error_input = ErrorLogInput(source=source, log_format="caddy-json", server="edge")
+    service, flushed = make_service([error_input], batch_size=1, commit_interval=60.0)
+    await service.start()
+    try:
+        await wait_until(lambda: len(all_lines(flushed)) == 1)
+        assert error_input.last_record is None
+    finally:
+        await service.stop(timeout=5.0)
+    [record] = all_lines(flushed)
+    assert record.log_format == "caddy-json"
+    assert record.source_timezone is None
+    assert record.pid is None
+    assert record.tid is None
+    assert record.server == "edge"
+    assert record.fields.upstream == "192.0.2.5:8080"
+
+
+async def test_multiline_embedded_newline_entry_stitches_and_counts_sublines() -> None:
+    collapsed = f"{LUA_HEAD}\n{TRACEBACK}\n{LUA_TAIL}"
+    source = MemorySource([collapsed])
+    error_input = ErrorLogInput(source=source, log_format="nginx", server="edge")
+    service, flushed = make_service([error_input], batch_size=10, commit_interval=0.05)
+    await service.start()
+    try:
+        await wait_until(lambda: len(all_lines(flushed)) == 1)
+    finally:
+        await service.stop(timeout=5.0)
+    assert error_input.lines_read == 3
+    assert error_input.skipped == 0
+    [record] = all_lines(flushed)
+    assert record.fields.client_ip == "192.0.2.9"
+    assert "stack traceback:" in record.raw_line
+
+
+async def test_format_mismatch_warns_once_and_ignores_orphaned_lua_continuations() -> None:
+    json_lines = [
+        '{"level":"error","ts":1796552130.0,"logger":"http.log.error","msg":"boom"}'
+        for _ in range(12)
+    ]
+    json_source = MemorySource(json_lines, label="/logs/caddy-error.log")
+    json_input = ErrorLogInput(source=json_source, log_format="nginx", server="edge")
+    service, _flushed = make_service([json_input], batch_size=10, commit_interval=0.05)
+    with capture_logs() as logs:
+        await service.start()
+        try:
+            await wait_until(lambda: json_input.skipped == 12)
+        finally:
+            await service.stop(timeout=5.0)
+    warnings = [log for log in logs if log["event"] == "error_log_source_lines_skipped"]
+    assert len(warnings) == 1
+    assert warnings[0]["format"] == "nginx"
+    assert "caddy-json" in warnings[0]["hint"]
+
+    # Orphaned nginx Lua continuations (not JSON) do not trigger a format-mismatch warning.
+    lua_orphans = [f"\t[C]: in function 'step_{idx}'" for idx in range(12)]
+    orphan_source = MemorySource(lua_orphans, label="/logs/nginx-error.log")
+    orphan_input = ErrorLogInput(source=orphan_source, log_format="nginx", server="edge")
+    orphan_service, _flushed2 = make_service([orphan_input], batch_size=10, commit_interval=0.05)
+    with capture_logs() as orphan_logs:
+        await orphan_service.start()
+        try:
+            await wait_until(lambda: orphan_input.skipped == 12)
+        finally:
+            await orphan_service.stop(timeout=5.0)
+    assert [log for log in orphan_logs if log["event"] == "error_log_source_lines_skipped"] == []
+
+
+def test_loki_source_satisfies_error_line_source_protocol() -> None:
+    from geometrikks.services.logsources import LokiSource
+
+    source = LokiSource(url="http://loki:3100", query='{job="caddy"}', label="loki:1", server="edge")
+    error_input = ErrorLogInput(source=source, log_format="caddy-json", server="edge")
+    assert error_input.source is source
+    assert error_input.source.generation == 0

@@ -54,7 +54,9 @@ class CaddyLine(msgspec.Struct, kw_only=True):
 _decoder = msgspec.json.Decoder(CaddyLine)
 
 
-def _parse_timestamp(raw: float | str | None) -> datetime | None:
+def _parse_timestamp(raw: object) -> datetime | None:
+    if isinstance(raw, bool):
+        return None
     if isinstance(raw, (int, float)):
         if raw <= 0:
             return None

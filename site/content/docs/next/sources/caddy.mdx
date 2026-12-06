@@ -51,3 +51,7 @@ Leave the JSON encoder's `time_format` and `duration_format` at their defaults. 
 - **Timestamps.** A numeric `ts` works in seconds, milliseconds or nanoseconds, because GeoMetrikks picks the unit from the size of the number. A text `ts` must be ISO 8601 with a UTC offset, such as the `iso8601` or `rfc3339` formats. GeoMetrikks skips every line written with `wall`, `common_log` or another layout, so that file records nothing.
 - **Request time.** GeoMetrikks reads the numeric `duration` field as seconds, which is what the default `duration_format` writes, so request times come out right. With a text format such as `string`, the duration isn't a number, and requests have no request time. The numeric `ms` and `ns` variants look the same as seconds to GeoMetrikks, so it stores them 1,000 or 1,000,000,000 times too large, and the response-time charts show those values.
 - **Upstream time.** The appended `upstream_duration_ms` is always milliseconds, whatever `duration_format` says.
+
+## Error logs
+
+To also ingest Caddy's JSON error logs into the Error Logs page, write them to a separate `error.log` file with `exclude http.log.access` and set `LOGPARSER_ERROR_LOG_FORMATS=caddy-json`. See [Proxy error logs](./error-logs.mdx#caddy).

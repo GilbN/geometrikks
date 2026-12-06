@@ -508,8 +508,8 @@ class ErrorSourceStatsView(msgspec.Struct, kw_only=True, rename="camel"):
         int,
         msgspec.Meta(
             description=(
-                "Raw lines from this file skipped since error ingestion last started, either unparsed head "
-                "lines or continuation lines with no open entry."
+                "Raw lines from this source skipped since error ingestion last started: unparsed lines, "
+                "orphaned continuation lines, or access-log entries skipped by JSON error formats."
             )
         ),
     ]

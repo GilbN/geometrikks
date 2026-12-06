@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils"
 
 const SEVERE = new Set(["emerg", "alert", "crit", "error"])
 
-/** Tailwind classes for an nginx level chip, in the HTTP status chips' tones. */
+/** Tailwind classes for an error level chip, in the HTTP status chips' tones. */
 export function levelBadgeClass(level: string): string {
   if (SEVERE.has(level)) return "bg-red-500/15 text-red-600 dark:text-red-400"
   if (level === "warn") return "bg-amber-500/15 text-amber-600 dark:text-amber-400"

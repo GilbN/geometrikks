@@ -60,7 +60,7 @@ Most installs set these. The compose file sets `DB_HOST` for you.
 | `LOGPARSER_STORE_DEBUG_LINES` | `false` | Store all raw log lines in AccessLogDebug table. When False, only malformed requests are stored. |
 | `LOGPARSER_IGNORE_IPS` | *(empty)* | IPs/CIDRs the parser drops entirely (no geo event, access log, or debug row). Use for your own traffic hitting the reverse proxy. Env accepts one value, comma-separated values, or a JSON list. Empty (default): nothing is ignored. |
 | `LOGPARSER_ERROR_LOG_PATHS` | *(empty)* | Error log files to tail. Env accepts a single path or a JSON list of paths. Empty (default), or a blank string, turns error logs off on this instance. |
-| `LOGPARSER_ERROR_LOG_FORMATS` | `nginx` | Format per error log path. Env accepts one value for every path, or a JSON list matching LOGPARSER_ERROR_LOG_PATHS by position. Only `nginx` in this version. |
+| `LOGPARSER_ERROR_LOG_FORMATS` | `nginx` | Format per error log path: 'nginx' (default), 'traefik-json', or 'caddy-json'. Env accepts one value for every path, or a JSON list matching LOGPARSER_ERROR_LOG_PATHS by position. |
 | `LOGPARSER_ERROR_LOG_TIMEZONES` | `TZ`, else UTC | IANA time zone per error log path, for timestamps written in local time with no offset. Env accepts one value for every path, or a JSON list matching LOGPARSER_ERROR_LOG_PATHS by position. Default: the zone named by the `TZ` environment variable when it is a valid IANA name (a leading `:` is dropped), else UTC. |
 | `LOGPARSER_ERROR_LOG_SERVER_NAMES` | first server name | Server name recorded per error log path. Env accepts one value for every path, or a JSON list matching LOGPARSER_ERROR_LOG_PATHS by position. Default: the first LOGPARSER_SERVER_NAME. |
 

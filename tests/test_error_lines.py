@@ -9,18 +9,20 @@ import pytest
 import structlog
 
 from geometrikks.services.logparser import error_lines
-from geometrikks.services.logparser.error_lines import (
+from geometrikks.services.logparser.error_formats import parse_error_line
+from geometrikks.services.logparser.error_formats.nginx import (
     LINE_CAP_BYTES,
+    is_at_cap,
+    looks_like_head,
+    parse_trailing_fields,
+)
+from geometrikks.services.logparser.error_lines import (
     ErrorFields,
     ErrorLine,
     clip_utf8,
-    is_at_cap,
-    looks_like_head,
     normalize_client,
     normalize_host,
     normalize_upstream,
-    parse_error_line,
-    parse_trailing_fields,
 )
 from geometrikks.services.logparser.error_signature import problem_key
 
@@ -303,9 +305,11 @@ def test_dst_overlap_takes_first() -> None:
     assert parsed.timestamp == datetime(2026, 10, 25, 0, 30, tzinfo=UTC)
 
 
-def test_log_format_is_passed_through() -> None:
-    parsed = parse_error_line("2026/07/01 12:00:00 [warn] 1#1: hello", UTC_ZONE, log_format="openresty")
-    assert parsed is not None and parsed.log_format == "openresty"
+def test_unknown_log_format_rejected_and_known_formats_stamped() -> None:
+    with pytest.raises(ValueError, match="openresty"):
+        parse_error_line("2026/07/01 12:00:00 [warn] 1#1: hello", UTC_ZONE, log_format="openresty")
+    parsed = parse_error_line("2026/07/01 12:00:00 [warn] 1#1: hello", UTC_ZONE, log_format="nginx")
+    assert parsed is not None and parsed.log_format == "nginx"
 
 
 def test_nul_bytes_stripped() -> None:

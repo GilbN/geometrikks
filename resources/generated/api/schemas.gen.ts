@@ -3700,14 +3700,14 @@ export const ErrorLogFacetsSchema = {
   description: "The filter values that have error lines in the range.",
   properties: {
     hosts: {
-      description: "`host:` values, sorted.",
+      description: "Host values, sorted.",
       items: {
         type: "string",
       },
       type: "array",
     },
     levels: {
-      description: "nginx levels, most severe first.",
+      description: "Error levels, most severe first.",
       items: {
         type: "string",
       },
@@ -3721,7 +3721,7 @@ export const ErrorLogFacetsSchema = {
       type: "array",
     },
     upstreams: {
-      description: "Upstream origins, sorted.",
+      description: "Upstream origins and service names, sorted.",
       items: {
         type: "string",
       },
@@ -3735,7 +3735,7 @@ export const ErrorLogFacetsSchema = {
 
 export const ErrorLogLineSchema = {
   description:
-    "One proxy error log line with the request fields nginx wrote after the message.",
+    "One proxy error log line with the request and context fields the proxy wrote.",
   properties: {
     autonomousSystemNumber: {
       description: "The client's autonomous system number from GeoLite2 ASN.",
@@ -3771,7 +3771,7 @@ export const ErrorLogLineSchema = {
       ],
     },
     clientIp: {
-      description: "The `client:` address. Null when nginx wrote none.",
+      description: "The client IP address. Null when the proxy logged none.",
       oneOf: [
         {
           type: "string",
@@ -3794,7 +3794,7 @@ export const ErrorLogLineSchema = {
     },
     context: {
       description:
-        "The `context:` value ngx_lua wrote, the Lua phase the line came from, such as `ngx.timer` or `rewrite_by_lua*`. nginx's own `while ...` phase stays in `message`. Null when the line has none.",
+        "Proxy component or phase context: ngx_lua `context:` phase (such as `ngx.timer`), Caddy `logger` (such as `http.log.error` or `tls.obtain`), or Traefik `routerName`, `middlewareName`, `providerName` or `entryPointName`. Null when the line has none.",
       oneOf: [
         {
           type: "string",
@@ -3827,7 +3827,7 @@ export const ErrorLogLineSchema = {
       ],
     },
     host: {
-      description: "The `host:` value nginx wrote.",
+      description: "The request host or TLS SNI hostname, when logged.",
       oneOf: [
         {
           type: "string",
@@ -3838,7 +3838,7 @@ export const ErrorLogLineSchema = {
       ],
     },
     httpVersion: {
-      description: "The HTTP version from `request:`.",
+      description: "The HTTP protocol version, when logged.",
       oneOf: [
         {
           type: "string",
@@ -3854,20 +3854,20 @@ export const ErrorLogLineSchema = {
       type: "integer",
     },
     level: {
-      description: "The nginx level, such as `error` or `crit`.",
+      description: "The normalized error level, such as `error` or `crit`.",
       type: "string",
     },
     logFormat: {
       description:
-        "The error log format the line was read with, such as `nginx`.",
+        "The error log format the line was read with (`nginx`, `traefik-json`, or `caddy-json`).",
       type: "string",
     },
     message: {
-      description: "The message as written, without the request fields.",
+      description: "The error message text, without trailing request fields.",
       type: "string",
     },
     method: {
-      description: "The request method from `request:`.",
+      description: "The HTTP request method, when logged.",
       oneOf: [
         {
           type: "string",
@@ -3878,8 +3878,15 @@ export const ErrorLogLineSchema = {
       ],
     },
     pid: {
-      description: "The nginx worker's process id.",
-      type: "integer",
+      description: "The worker process id (nginx). Null for JSON formats.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
     },
     problemKey: {
       description: "The key of the problem the line belongs to.",
@@ -3890,7 +3897,7 @@ export const ErrorLogLineSchema = {
       type: "string",
     },
     referrer: {
-      description: "The `referrer:` value nginx wrote.",
+      description: "The HTTP Referer value, when logged.",
       oneOf: [
         {
           type: "string",
@@ -3912,7 +3919,8 @@ export const ErrorLogLineSchema = {
       ],
     },
     serverName: {
-      description: "nginx's `server:` value, the matched server block.",
+      description:
+        "The matched server block or router name (nginx `server:`, Caddy TLS `server_name`, or Traefik `routerName`).",
       oneOf: [
         {
           type: "string",
@@ -3923,21 +3931,36 @@ export const ErrorLogLineSchema = {
       ],
     },
     sourceTimezone: {
-      description: "The IANA zone the source's local timestamps were read in.",
-      type: "string",
+      description:
+        "The IANA zone used to read local timestamps without an offset (nginx). Null for formats whose timestamps carry UTC or an explicit offset.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
     },
     tid: {
-      description: "The nginx worker's thread id.",
-      type: "integer",
+      description: "The worker thread id (nginx). Null for JSON formats.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
     },
     timestamp: {
-      description: "When nginx wrote the line, in UTC.",
+      description: "When the proxy wrote the line, in UTC.",
       format: "date-time",
       type: "string",
     },
     upstream: {
       description:
-        "The upstream's origin, such as `http://127.0.0.1:8051`, without a path.",
+        "The upstream origin, such as `http://127.0.0.1:8051` or `10.0.0.5:8080`, or the proxy's service name when the format logs no origin.",
       oneOf: [
         {
           type: "string",
@@ -3948,7 +3971,7 @@ export const ErrorLogLineSchema = {
       ],
     },
     url: {
-      description: "The request path and query from `request:`.",
+      description: "The request path and query, when logged.",
       oneOf: [
         {
           type: "string",
@@ -4043,7 +4066,7 @@ export const ErrorLogRecordProblemSchema = {
       type: "string",
     },
     level: {
-      description: "The problem's nginx level.",
+      description: "The problem's error level.",
       type: "string",
     },
     signature: {
@@ -4126,7 +4149,7 @@ export const ErrorMatchSchema = {
     "The error line matched to an access log request, with its problem.",
   properties: {
     level: {
-      description: "The problem's nginx level.",
+      description: "The problem's error level.",
       type: "string",
     },
     line: {
@@ -4201,11 +4224,12 @@ export const ErrorSourceReportSchema = {
     linesRead: {
       default: 0,
       description:
-        "Lines read from this file since error ingestion last started.",
+        "Lines read from this source since error ingestion last started.",
       type: "integer",
     },
     logFormat: {
-      description: "The error log format, such as `nginx`. Null when omitted.",
+      description:
+        "The error log format (`nginx`, `traefik-json`, or `caddy-json`). Null when omitted.",
       oneOf: [
         {
           type: "string",
@@ -4252,7 +4276,7 @@ export const ErrorSourceReportSchema = {
     skippedLines: {
       default: 0,
       description:
-        "Raw lines from this file skipped since error ingestion last started, either unparsed head lines or continuation lines with no open entry.",
+        "Raw lines from this source skipped since error ingestion last started: unparsed lines, orphaned continuation lines, or access-log entries skipped by JSON error formats.",
       type: "integer",
     },
   },
@@ -4304,7 +4328,7 @@ export const ErrorSourceStatsViewSchema = {
     },
     skippedLines: {
       description:
-        "Raw lines from this file skipped since error ingestion last started, either unparsed head lines or continuation lines with no open entry.",
+        "Raw lines from this source skipped since error ingestion last started: unparsed lines, orphaned continuation lines, or access-log entries skipped by JSON error formats.",
       type: "integer",
     },
   },
@@ -4314,7 +4338,7 @@ export const ErrorSourceStatsViewSchema = {
 } as const;
 
 export const ErrorTimelineBucketSchema = {
-  description: "The error lines logged in one hour or day, by nginx level.",
+  description: "The error lines logged in one hour or day, by error level.",
   properties: {
     alert: {
       description:
@@ -8076,7 +8100,7 @@ export const ProblemDetailSchema = {
       ],
     },
     level: {
-      description: "The problem's nginx level.",
+      description: "The problem's error level.",
       type: "string",
     },
     lines: {
@@ -8114,7 +8138,8 @@ export const ProblemDetailSchema = {
       type: "array",
     },
     upstreams: {
-      description: "Up to 10 upstream origins with the most lines, most first.",
+      description:
+        "Up to 10 upstream origins or service names with the most lines, most first.",
       items: {
         $ref: "#/components/schemas/ProblemTop",
       },
@@ -8316,7 +8341,7 @@ export const ProblemSummarySchema = {
       type: "string",
     },
     level: {
-      description: "The problem's nginx level.",
+      description: "The problem's error level.",
       type: "string",
     },
     lines: {
@@ -8339,14 +8364,16 @@ export const ProblemSummarySchema = {
       type: "array",
     },
     topUpstreams: {
-      description: "Up to 3 upstream origins with the most lines, most first.",
+      description:
+        "Up to 3 upstream origins or service names with the most lines, most first.",
       items: {
         $ref: "#/components/schemas/ProblemTop",
       },
       type: "array",
     },
     upstreamCount: {
-      description: "Distinct upstream origins among the lines.",
+      description:
+        "Distinct upstream origins or service names among the lines.",
       type: "integer",
     },
   },

@@ -1,10 +1,12 @@
-"""nginx error log lines: head, trailing request fields and field values."""
+"""Shared error log record types, field normalizers, protocols and finalizer."""
 from __future__ import annotations
 
 import ipaddress
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Protocol, runtime_checkable
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -14,8 +16,8 @@ from geometrikks.services.logparser.formats.base import ascii_lower
 
 logger = get_logger(__name__)
 
-LINE_CAP_BYTES = 2047
 RAW_LINE_MAX_BYTES = 2048
+MESSAGE_MAX_BYTES = 2048
 
 # error_logs varchar widths for the fields a line fills with free text.
 ERROR_LOG_COLUMN_WIDTHS: dict[str, int] = {
@@ -27,34 +29,35 @@ ERROR_LOG_COLUMN_WIDTHS: dict[str, int] = {
     "context": 64,
 }
 
+_OPTIONAL_FIELD_NAMES = (
+    "client_ip",
+    "server_name",
+    "method",
+    "url",
+    "http_version",
+    "upstream",
+    "host",
+    "referrer",
+    "context",
+)
+
 # Fields already reported at warning level; later clips of a field log at debug.
 _clipped_fields_warned: set[str] = set()
 
-HEAD_PREFIX = re.compile(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d \[")
-_HEAD = re.compile(
-    r"(\d{4})/(\d\d)/(\d\d) (\d\d):(\d\d):(\d\d) "
-    r"\[(emerg|alert|crit|error|warn|notice|info|debug)\] (\d+)#(\d+): (?:\*(\d+) )?"
-)
-
-FIELD_ORDER = ("client", "server", "request", "subrequest", "upstream", "host", "referrer")
-_QUOTED = frozenset({"request", "subrequest", "upstream", "host", "referrer"})
-_CONTEXT = "context"
-_ORDER_INDEX = {name: index for index, name in enumerate(FIELD_ORDER)}
-_MARKER = re.compile(r", (client|server|request|subrequest|upstream|host|referrer|context): ")
-_PARTIAL_MARKERS = frozenset(
-    f", {name}: "[:length]
-    for name in (*FIELD_ORDER, _CONTEXT)
-    for length in range(1, len(f", {name}: "))
-)
-_LONGEST_MARKER = max(len(f", {name}: ") for name in (*FIELD_ORDER, _CONTEXT))
-_CONTEXT_VALUE = re.compile(r"[A-Za-z0-9_.]+\*?")
-_CUT_ADDRESS = re.compile(r"[0-9A-Fa-f:.]+(?:%\S*)?")
 _SPACE_OR_CONTROL = re.compile(r"[\s\x00-\x1f\x7f]")
+
+
+class SkipReason(StrEnum):
+    """Why an error log adapter skipped a raw line."""
+
+    ACCESS_LINE = "access_line"
+    WRONG_SHAPE = "wrong_shape"
+    INVALID = "invalid"
 
 
 @dataclass(slots=True)
 class ErrorFields:
-    """Request fields nginx appends to an error message."""
+    """Request and proxy context fields attached to an error log line."""
 
     client_ip: str | None = None
     server_name: str | None = None
@@ -74,8 +77,8 @@ class ErrorLine:
 
     timestamp: datetime
     level: str
-    pid: int
-    tid: int
+    pid: int | None
+    tid: int | None
     connection: int | None
     message: str
     fields: ErrorFields
@@ -83,7 +86,7 @@ class ErrorLine:
     signature: str = ""
     problem_key: str = ""
     log_format: str = "nginx"
-    source_timezone: str = "UTC"
+    source_timezone: str | None = "UTC"
     server: str = ""
     sealed: bool = False
     country_code: str | None = None
@@ -93,29 +96,77 @@ class ErrorLine:
     autonomous_system_organization: str | None = None
 
 
-@dataclass(slots=True)
-class _Walk:
-    """A candidate start that parsed to the end of the line."""
+@dataclass(slots=True, kw_only=True)
+class ParsedError:
+    """Semantic parse output from one format adapter before finalization."""
 
-    start: int
-    values: dict[str, str | None] = field(default_factory=dict)
-    cut: bool = False
-
-
-def looks_like_head(line: str) -> bool:
-    """True when the line starts like an error log head, parsed or not, after the NULs parsing drops."""
-    return HEAD_PREFIX.match(line.replace("\x00", "")) is not None
-
-
-def written_bytes(line: str) -> int:
-    """Bytes nginx wrote for the line without its newline, estimating bytes lost to U+FFFD."""
-    stripped = line.rstrip("\r\n")
-    return len(stripped.encode("utf-8")) - 2 * stripped.count("\ufffd")
+    timestamp: datetime
+    level: str
+    message: str
+    fields: ErrorFields
+    raw_line: str
+    pid: int | None = None
+    tid: int | None = None
+    connection: int | None = None
 
 
-def is_at_cap(line: str) -> bool:
-    """Whether the line reached nginx's line cap, estimating bytes lost to U+FFFD."""
-    return written_bytes(line) >= LINE_CAP_BYTES
+class ErrorLogFormat(Protocol):
+    """One proxy error log format adapter."""
+
+    name: str
+    uses_source_timezone: bool
+
+    def parse(self, line: str, zone: ZoneInfo) -> ParsedError | SkipReason: ...
+
+
+@runtime_checkable
+class MultilineErrorLogFormat(ErrorLogFormat, Protocol):
+    """Error log format whose records can span multiple lines."""
+
+    def looks_like_head(self, line: str) -> bool: ...
+
+    def written_bytes(self, line: str) -> int: ...
+
+    def continue_record(self, record: ErrorLine, line: str, record_bytes: int) -> int: ...
+
+
+def strip_nul(text: str) -> str:
+    """Remove NUL bytes, which PostgreSQL rejects in text columns."""
+    return text.replace("\x00", "")
+
+
+def clean_str(value: object) -> str | None:
+    """Strip NUL bytes and outer whitespace from a string; None for non-strings or blanks."""
+    if not isinstance(value, str):
+        return None
+    cleaned = strip_nul(value).strip()
+    return cleaned or None
+
+
+def combine_error_message(base: object, error: object) -> str | None:
+    """Join a structured log's message and error strings without duplicating wrapped text."""
+    left = clean_str(base)
+    right = clean_str(error)
+    if left and right:
+        if left in right:
+            return right
+        if right in left:
+            return left
+        return f"{left}: {right}"
+    return left or right
+
+
+def parse_iso_utc(raw: object) -> datetime | None:
+    """Parse an ISO 8601 or RFC 3339 timestamp with an explicit offset into UTC."""
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw)
+        if parsed.tzinfo is None:
+            return None
+        return parsed.astimezone(UTC)
+    except (ValueError, OverflowError):
+        return None
 
 
 def clip_utf8(text: str, max_bytes: int = RAW_LINE_MAX_BYTES) -> str:
@@ -126,196 +177,34 @@ def clip_utf8(text: str, max_bytes: int = RAW_LINE_MAX_BYTES) -> str:
     return encoded[:max_bytes].decode("utf-8", errors="ignore")
 
 
-def parse_error_line(line: str, zone: ZoneInfo, *, log_format: str = "nginx") -> ErrorLine | None:
-    """Parse a head line, or return None when it does not parse as one."""
-    # The cap counts the bytes nginx wrote, NULs included.
-    at_cap = is_at_cap(line)
-    text = line.replace("\x00", "").rstrip("\r\n")
-    head = _HEAD.match(text)
-    if head is None:
-        return None
-    year, month, day, hour, minute, second = (int(part) for part in head.group(1, 2, 3, 4, 5, 6))
-    try:
-        local = datetime(year, month, day, hour, minute, second, tzinfo=zone, fold=0)
-    except ValueError:
-        return None
-    message, fields = parse_trailing_fields(text[head.end():], at_cap=at_cap)
-    connection = head.group(10)
-    level = head.group(7)
+def finalize_error_line(
+    parsed: ParsedError, *, log_format: str, source_timezone: str | None
+) -> ErrorLine:
+    """Sanitize NULs, bound message/raw_line sizes, sign the message, and clip varchar columns."""
+    error_fields = parsed.fields
+    for name in _OPTIONAL_FIELD_NAMES:
+        value = getattr(error_fields, name)
+        if value is not None:
+            setattr(error_fields, name, strip_nul(value) or None)
+    message = clip_utf8(strip_nul(parsed.message), MESSAGE_MAX_BYTES)
+    raw_line = clip_utf8(strip_nul(parsed.raw_line), RAW_LINE_MAX_BYTES)
     signature = error_signature(message)
     error_line = ErrorLine(
-        timestamp=local.astimezone(UTC),
-        level=level,
-        pid=int(head.group(8)),
-        tid=int(head.group(9)),
-        connection=int(connection) if connection is not None else None,
+        timestamp=parsed.timestamp,
+        level=parsed.level,
+        pid=parsed.pid,
+        tid=parsed.tid,
+        connection=parsed.connection,
         message=message,
-        fields=fields,
-        raw_line=clip_utf8(text),
+        fields=error_fields,
+        raw_line=raw_line,
         signature=signature,
-        problem_key=problem_key(log_format, level, signature),
+        problem_key=problem_key(log_format, parsed.level, signature),
         log_format=log_format,
-        source_timezone=zone.key,
+        source_timezone=source_timezone,
     )
     clip_columns(error_line)
     return error_line
-
-
-def parse_trailing_fields(text: str, *, at_cap: bool) -> tuple[str, ErrorFields]:
-    """Split a message from the request fields nginx appended to it."""
-    starts = [marker.start() for marker in _MARKER.finditer(text)]
-    if not starts:
-        return text, ErrorFields()
-    end = len(text)
-    dropped_partial = False
-    if at_cap:
-        end = _end_without_partial_marker(text)
-        dropped_partial = end < len(text)
-
-    best: _Walk | None = None
-    for start in starts:
-        if start >= end:
-            break
-        walk = _walk(text, start, end, at_cap=at_cap, dropped_partial=dropped_partial)
-        if walk is None:
-            continue
-        if best is None or (len(walk.values), not walk.cut) > (len(best.values), not best.cut):
-            best = walk
-    if best is None:
-        return text, ErrorFields()
-    fields = _fields_from(best)
-    fields.cut = best.cut or dropped_partial
-    return text[:best.start], fields
-
-
-def _end_without_partial_marker(text: str) -> int:
-    for length in range(min(_LONGEST_MARKER, len(text)), 0, -1):
-        if text[-length:] in _PARTIAL_MARKERS:
-            return len(text) - length
-    return len(text)
-
-
-def _allowed(name: str, last_index: int, context_seen: bool) -> bool:
-    if name == _CONTEXT:
-        return not context_seen
-    return _ORDER_INDEX[name] > last_index
-
-
-def _walk(text: str, start: int, end: int, *, at_cap: bool, dropped_partial: bool) -> _Walk | None:
-    walk = _Walk(start=start)
-    last_index = -1
-    context_seen = False
-    position = start
-    # A cut value is one that runs into the real end of a line at the cap.
-    runs_off = at_cap and not dropped_partial
-    while position < end:
-        marker = _MARKER.match(text, position, end)
-        if marker is None:
-            return None
-        name = marker.group(1)
-        if not _allowed(name, last_index, context_seen):
-            return None
-        if name == _CONTEXT:
-            context_seen = True
-        else:
-            last_index = _ORDER_INDEX[name]
-        value_start = marker.end()
-
-        if value_start == end:
-            if not runs_off and (name in _QUOTED or name in {"client", _CONTEXT}):
-                return None
-            walk.values[name] = None
-            walk.cut = walk.cut or runs_off
-            return walk
-
-        if name in _QUOTED:
-            if text[value_start] != '"':
-                return None
-            close = _closing_quote(text, value_start + 1, end, last_index, context_seen)
-            if close is None:
-                if not at_cap:
-                    return None
-                walk.values[name] = None if name in {"host", "upstream"} else text[value_start + 1:end]
-                walk.cut = True
-                return walk
-            walk.values[name] = text[value_start + 1:close]
-            position = close + 1
-            continue
-
-        next_marker = _MARKER.search(text, value_start, end)
-        value_end = next_marker.start() if next_marker is not None else end
-        value = text[value_start:value_end]
-        is_cut = next_marker is None and runs_off
-        if name == "client":
-            if is_cut:
-                unix_prefix = value.startswith("unix:") or "unix:".startswith(value)
-                if not unix_prefix and _CUT_ADDRESS.fullmatch(value) is None:
-                    return None
-                walk.values[name] = None
-            elif _is_client(value):
-                walk.values[name] = value
-            else:
-                return None
-        elif name == _CONTEXT:
-            if _CONTEXT_VALUE.fullmatch(value) is None:
-                return None
-            walk.values[name] = None if is_cut else value
-        else:
-            walk.values[name] = value or None
-        if is_cut:
-            walk.cut = True
-        position = value_end
-
-    return walk
-
-
-def _closing_quote(text: str, search_from: int, end: int, last_index: int, context_seen: bool) -> int | None:
-    quote = text.find('"', search_from, end)
-    while quote != -1:
-        if quote + 1 == end:
-            return quote
-        marker = _MARKER.match(text, quote + 1, end)
-        if marker is not None and _allowed(marker.group(1), last_index, context_seen):
-            return quote
-        quote = text.find('"', quote + 1, end)
-    return None
-
-
-def _is_client(value: str) -> bool:
-    if value.startswith("unix:"):
-        return True
-    try:
-        ipaddress.ip_address(value)
-    except ValueError:
-        return False
-    return True
-
-
-def _fields_from(walk: _Walk) -> ErrorFields:
-    values = walk.values
-    fields = ErrorFields()
-    if (client := values.get("client")) is not None:
-        fields.client_ip = normalize_client(client)
-    fields.server_name = values.get("server")
-    if (request := values.get("request")) is not None:
-        fields.method, fields.url, fields.http_version = _split_request(request)
-    if (upstream := values.get("upstream")) is not None:
-        fields.upstream = normalize_upstream(upstream)
-    if (host := values.get("host")) is not None:
-        fields.host = normalize_host(host)
-    fields.referrer = values.get("referrer") or None
-    fields.context = values.get(_CONTEXT)
-    return fields
-
-
-def _split_request(request: str) -> tuple[str | None, str | None, str | None]:
-    method, separator, rest = request.partition(" ")
-    if not separator:
-        return method or None, None, None
-    target, separator, protocol = rest.rpartition(" ")
-    if separator and protocol.startswith("HTTP/"):
-        return method or None, target or None, protocol
-    return method or None, rest or None, None
 
 
 def normalize_client(value: str) -> str | None:
@@ -368,14 +257,14 @@ def normalize_host(value: str) -> str | None:
 
 def clip_columns(line: ErrorLine) -> None:
     """Clip fields to their varchar widths, so one long value never fails a flush."""
-    fields = line.fields
+    error_fields = line.fields
     for name, width in ERROR_LOG_COLUMN_WIDTHS.items():
-        value = getattr(fields, name)
+        value = getattr(error_fields, name)
         if value is not None and len(value) > width:
-            setattr(fields, name, value[:width])
+            setattr(error_fields, name, value[:width])
             log = logger.debug if name in _clipped_fields_warned else logger.warning
             _clipped_fields_warned.add(name)
             log(
                 "log_field_clipped",
-                field=name, length=len(value), width=width, ip_address=fields.client_ip,
+                field=name, length=len(value), width=width, ip_address=error_fields.client_ip,
             )

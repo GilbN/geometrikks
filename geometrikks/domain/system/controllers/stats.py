@@ -46,7 +46,8 @@ def _loki_sources(service: LogIngestionService) -> list[LokiSourceStats]:
 def _error_sources(
     request: Request, settings: Settings, service: ErrorLogIngestionService | None
 ) -> list[ErrorSourceStatsView]:
-    if not settings.logparser.error_log_paths:
+    configured = settings.error_log_source_configs()
+    if not configured:
         return []
     if service is not None:
         return [
@@ -63,18 +64,18 @@ def _error_sources(
     reason = runtime.error_ingestion_fallback_reason(request.app)
     return [
         ErrorSourceStatsView(
-            name=str(path),
+            name=source.name,
             available=False,
             reason=reason,
             lines_read=0,
             skipped_lines=0,
         )
-        for path in settings.logparser.error_log_paths
+        for source in configured
     ]
 
 
 def _error_totals(settings: Settings, service: ErrorLogIngestionService | None) -> tuple[int, int]:
-    if not settings.logparser.error_log_paths or service is None:
+    if service is None or not settings.error_logs_enabled:
         return 0, 0
     return service.ignored_lines, service.dropped_lines
 
