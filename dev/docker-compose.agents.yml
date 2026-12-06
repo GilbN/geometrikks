@@ -59,7 +59,7 @@ services:
     image: timescale/timescaledb-ha:pg18
     restart: unless-stopped
     shm_size: 256mb
-    # Worker pool sized for the app's ~32 background jobs, whose CAGG
+    # Worker pool sized for the app's 37 background jobs, whose CAGG
     # refresh policies all fire on the same tick; see docker-compose.yml.
     command:
       - -c

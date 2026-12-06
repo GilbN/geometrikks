@@ -16,6 +16,7 @@ CAGG Structure:
 - user_agent_{hourly,daily}_stats: Per-user-agent counts (top user agents)
 - host_daily_stats / server_daily_stats: Daily host and server rollups for facet dropdowns
 - log_source_daily_stats: Daily server/log_format rollups for source facets
+- error_log_facets_daily_stats: Daily level/host/server/upstream rollups for error log facets
 """
 
 from __future__ import annotations
@@ -827,6 +828,35 @@ async def _create_host_facet_caggs(conn: AsyncConnection) -> None:
     """))
 
 
+async def _create_error_log_facet_cagg(conn: AsyncConnection) -> None:
+    """Create the daily error-log facet rollup for GET /api/v1/error-logs/facets.
+
+    level and upstream have no index on error_logs, so distinct queries over
+    long ranges scan every line. Grouping by UTC day and the four facet columns
+    keeps multi-day reads proportional to distinct daily values. Group indexes
+    are disabled because reads filter only on bucket.
+    """
+    await conn.execute(text("""
+        CREATE MATERIALIZED VIEW IF NOT EXISTS error_log_facets_daily_stats
+        WITH (timescaledb.continuous, timescaledb.create_group_indexes = false) AS
+        SELECT
+            time_bucket('1 day', timestamp) AS bucket,
+            level,
+            host,
+            server,
+            upstream,
+            COUNT(*) AS lines
+        FROM error_logs
+        GROUP BY bucket, level, host, server, upstream
+        WITH NO DATA
+    """))
+    logger.info("CAGG created/verified: error_log_facets_daily_stats")
+    await conn.execute(text("""
+        CREATE INDEX IF NOT EXISTS ix_error_log_facets_daily_stats_bucket
+        ON error_log_facets_daily_stats (bucket DESC)
+    """))
+
+
 # =============================================================================
 # Policy Configuration
 # =============================================================================
@@ -858,6 +888,7 @@ CAGG_REFRESH_CONFIG = [
     ("host_daily_stats", "3 days", "1 hour"),
     ("server_daily_stats", "3 days", "1 hour"),
     ("log_source_daily_stats", "3 days", "1 hour"),
+    ("error_log_facets_daily_stats", "3 days", "1 hour"),
 ]
 
 HOURLY_CAGGS = [
@@ -952,13 +983,18 @@ async def _add_retention_policies(
     debug_retention_days: int,
     hourly_retention_days: int,
 ) -> None:
-    """Add retention policies for hypertables and hourly CAGGs, and point
-    the ones that already exist at the configured drop_after."""
+    """Add retention policies for hypertables, hourly CAGGs and the error-log
+    facets CAGG, and point the ones that already exist at the configured
+    drop_after."""
     retention_configs = [
         ("geo_events", raw_retention_days),
         ("access_logs", raw_retention_days),
         ("access_log_debug", debug_retention_days),
         ("error_logs", raw_retention_days),
+        # Error logs have no history beyond raw retention, so drop old facet
+        # chunks at raw_retention_days too. Materialization chunks span 10 days,
+        # so expired values clear within about 10 days of their raw lines.
+        ("error_log_facets_daily_stats", raw_retention_days),
         *((cagg, hourly_retention_days) for cagg in HOURLY_CAGGS),
     ]
 
@@ -1135,6 +1171,7 @@ ALL_CAGGS = [
     "host_daily_stats",
     "server_daily_stats",
     "log_source_daily_stats",
+    "error_log_facets_daily_stats",
 ]
 
 
@@ -1657,6 +1694,7 @@ async def setup_timescaledb(
         await _drop_unbounded_group_indexes(conn)
         await _create_asn_caggs(conn)
         await _create_host_facet_caggs(conn)
+        await _create_error_log_facet_cagg(conn)
 
         _set_location_caggs_have_server(
             not await _location_caggs_need_upgrade(conn)
@@ -1876,6 +1914,7 @@ CAGG_SOURCE_TABLES: dict[str, str] = {
     "host_daily_stats": "access_logs",
     "server_daily_stats": "geo_events",
     "log_source_daily_stats": "access_logs",
+    "error_log_facets_daily_stats": "error_logs",
 }
 
 

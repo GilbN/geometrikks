@@ -11,13 +11,13 @@ Every start sets up these jobs, or updates them when a setting has changed:
 
 | Jobs | Count | Runs |
 | --- | --- | --- |
-| Refresh of each continuous aggregate | 19 | Every `ANALYTICS_CAGG_REFRESH_INTERVAL_MINUTES`, 5 by default |
-| Retention on the raw tables and the hourly aggregates | 11 | Once a day |
-| Compression on the raw tables, named `Columnstore Policy` in the log | 3 | Every 12 hours |
+| Refresh of each continuous aggregate | 20 | Every `ANALYTICS_CAGG_REFRESH_INTERVAL_MINUTES`, 5 by default |
+| Retention on the raw tables, hourly aggregates and error log facets | 13 | Once a day |
+| Compression on the raw tables, named `Columnstore Policy` in the log | 4 | Every 12 hours |
 
 TimescaleDB adds two jobs of its own, telemetry and the cleanup of its job history. The image installs TimescaleDB in the `postgres` database as well as `geometrikks`, so those two run in both.
 
-The app creates the 19 refreshes in one go at startup, so they come due within a few seconds of each other. The `timescaledb-ha` image sizes the pool at 16 background workers, which can't hold them all, and PostgreSQL logs:
+The app creates the 20 refreshes in one go at startup, so they come due within a few seconds of each other. The `timescaledb-ha` image sizes the pool at 16 background workers, which can't hold them all, and PostgreSQL logs:
 
 ```text
 WARNING:  failed to launch job 1015 "Refresh Continuous Aggregate Policy [1015]": out of background workers
@@ -43,7 +43,7 @@ services:
 
 | Setting | Value | What it limits |
 | --- | --- | --- |
-| `timescaledb.max_background_workers` | `40` | Processes TimescaleDB may use: its launcher, one scheduler per database with TimescaleDB installed, and the jobs running at once. The 19 refreshes, the launcher and the schedulers for the `postgres` and `geometrikks` databases take 22. The other 18 cover the 11 retention jobs, the 3 compression jobs and the 4 TimescaleDB jobs. |
+| `timescaledb.max_background_workers` | `40` | Processes TimescaleDB may use: its launcher, one scheduler per database with TimescaleDB installed, and the jobs running at once. The 20 refreshes, the launcher and the schedulers for the `postgres` and `geometrikks` databases take 23. The other 17 slots are left for the 13 retention jobs, the 4 compression jobs and the 4 TimescaleDB jobs, which run once a day or every 12 hours and finish in seconds. |
 | `max_parallel_workers` | `8` | Processes the whole server may use for parallel operations, such as parallel queries and index builds. When the image first creates the database, it sets this to the number of CPUs the container sees. The compose file pins it at 8 so that 40 + 8 + 3 still fits in `max_worker_processes` on a host with more CPUs. |
 | `max_worker_processes` | `51` | Every background worker PostgreSQL may start, from both pools above and its own, such as the logical replication launcher. 51 is 40 + 8 + 3. The 3 spare slots come from the image, which sets 16 + CPU count + 3 when it tunes a new database, so 27 on an 8-core host. |
 
