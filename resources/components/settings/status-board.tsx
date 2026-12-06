@@ -357,7 +357,9 @@ export function Cell({
       <dt className="truncate text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
         {label}
       </dt>
-      <dd className="mt-1 truncate text-[15px] font-semibold tabular-nums">{children}</dd>
+      <dd className="mt-1 truncate text-[15px] font-semibold tabular-nums has-data-[slot=tone-label]:overflow-visible">
+        {children}
+      </dd>
     </dl>
   )
 }
@@ -365,7 +367,7 @@ export function Cell({
 /** A light and a label, for a state inside a panel table. */
 export function ToneLabel({ tone, children }: { tone: LedTone; children: React.ReactNode }) {
   return (
-    <span className="flex min-w-0 items-center gap-2">
+    <span data-slot="tone-label" className="flex min-w-0 items-center gap-2">
       <StatusLed tone={tone} />
       <span className="min-w-0 truncate">{children}</span>
     </span>

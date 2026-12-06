@@ -962,7 +962,8 @@ function recentErrorsRow({ recentErrors, logsError, logsLoaded }: StatusData): B
 
 // border-t! beats TableBody's rule that clears the last row's borders.
 const ROW = "border-t! border-b-0 border-border/70 hover:bg-transparent"
-const CELL = "h-9 truncate py-0 pr-4 pl-0 tabular-nums"
+// ToneLabel truncates its own text; leaving the cell overflow-visible keeps the LED glow intact.
+const CELL = "h-9 truncate py-0 pr-4 pl-0 tabular-nums has-data-[slot=tone-label]:overflow-visible"
 
 /** A path that keeps its file name whole and lets the folder before it truncate, so paths in
  *  one folder stay apart. */
