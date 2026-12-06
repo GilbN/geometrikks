@@ -36,7 +36,7 @@ from geometrikks.domain.logs.schemas import (
     TimelineBucket,
 )
 from geometrikks.domain.logs.services import AccessLogService
-from geometrikks.domain.logs.sorting import nulls_last_for_timings
+from geometrikks.domain.logs.sorting import access_log_sort_filters
 from geometrikks.domain.logs.timeline import (
     bucket_grid,
     fill_buckets,
@@ -334,7 +334,7 @@ class AccessLogController(Controller):
         in_filters: NamedDependency[SkipValidation[list[FilterTypes]]],
     ) -> OffsetPagination[AccessLog]:
         """List access logs newest-first, with optional search/filter/sort."""
-        all_filters = nulls_last_for_timings([*filters, *time_window.filters, *in_filters])
+        all_filters = access_log_sort_filters([*filters, *time_window.filters, *in_filters])
         results, total = await access_log_service.get_many_and_count(*all_filters)
         headers = {}
         if time_window.start is not None:

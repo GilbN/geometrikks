@@ -54,7 +54,6 @@ from geometrikks.domain.error_logs.services import (
 )
 from geometrikks.domain.exceptions import DomainValidationError
 from geometrikks.domain.logs.services import AccessLogService
-from geometrikks.domain.logs.sorting import NullsLastOrderBy
 from geometrikks.domain.logs.timeline import (
     TimelineGranularity,
     bucket_grid,
@@ -113,7 +112,10 @@ def _sort(order_by: OrderBy) -> list[FilterTypes]:
     if order_by.field_name == "level":
         return [cast("FilterTypes", LevelSeverityOrderBy(order_by.sort_order)), tie_breaker]
     if isinstance(order_by.field_name, str) and order_by.field_name in NULLABLE_SORT_FIELDS:
-        return [cast("FilterTypes", NullsLastOrderBy(order_by.field_name, order_by.sort_order)), tie_breaker]
+        return [
+            OrderBy(field_name=order_by.field_name, sort_order=order_by.sort_order, nulls="last"),
+            tie_breaker,
+        ]
     return [order_by, tie_breaker]
 
 

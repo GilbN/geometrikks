@@ -18,7 +18,6 @@ from geometrikks.domain.geo.services import GeoEventService
 from geometrikks.domain.logs.controllers.access_logs import ACCESS_LOG_SORT_FIELDS
 from geometrikks.domain.logs.models import AccessLog
 from geometrikks.domain.logs.services import AccessLogService
-from geometrikks.domain.logs.sorting import NullsLastOrderBy
 from geometrikks.lib.pagination import (
     MAX_LOG_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -130,8 +129,28 @@ async def test_access_logs_pass_the_page_sort_and_search_to_the_service(captured
         )
     assert resp.status_code == 200
     assert LimitOffset(MAX_LOG_PAGE_SIZE, 2 * MAX_LOG_PAGE_SIZE) in captured_filters
-    assert NullsLastOrderBy("request_time", "asc") in captured_filters
+    assert [f for f in captured_filters if isinstance(f, OrderBy)] == [
+        OrderBy("request_time", "asc", nulls="last"),
+        OrderBy("id", "asc"),
+    ]
     assert any(isinstance(f, SearchFilter) and f.value == "hello" for f in captured_filters)
+
+
+async def test_access_logs_default_sort_adds_id_tiebreak(captured_filters: list[FilterTypes]):
+    async with AsyncTestClient(app=_hermetic_app()) as client:
+        resp = await client.get("/api/v1/access-logs/")
+    assert resp.status_code == 200
+    assert [f for f in captured_filters if isinstance(f, OrderBy)] == [
+        OrderBy("timestamp", "desc"),
+        OrderBy("id", "desc"),
+    ]
+
+
+async def test_access_logs_id_sort_does_not_duplicate_tiebreak(captured_filters: list[FilterTypes]):
+    async with AsyncTestClient(app=_hermetic_app()) as client:
+        resp = await client.get("/api/v1/access-logs/", params={"orderBy": "id", "sortOrder": "asc"})
+    assert resp.status_code == 200
+    assert [f for f in captured_filters if isinstance(f, OrderBy)] == [OrderBy("id", "asc")]
 
 
 async def test_access_log_range_headers_are_optional_and_request_local(captured_filters):
