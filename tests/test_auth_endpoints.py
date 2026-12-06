@@ -22,7 +22,12 @@ from geometrikks.domain.realtime.controllers import crowdsec_feed, live_feed, lo
 from geometrikks.domain.realtime.events import LIVE_EVENTS_CHANNEL
 from geometrikks.server.api_key_auth import api_key_scope_guard
 from geometrikks.server.api_key_store import ApiKeyRepository, install_api_key_store
-from geometrikks.server.auth import AuthState, build_auth_state, create_session_auth
+from geometrikks.server.auth import (
+    NON_API_PATTERN,
+    AuthState,
+    build_auth_state,
+    create_session_auth,
+)
 from geometrikks.server.dependencies import create_settings_provider
 from geometrikks.server.exceptions import EXCEPTION_HANDLERS
 from geometrikks.server.routes import create_api_v1_router
@@ -111,10 +116,12 @@ def test_auth_exclude_patterns_do_not_warn_greedy_match():
             client.get("/health")
             client.get("/api/v1/protected")
         build_exclude_path_pattern(exclude="^/.*", middleware_cls=SessionMiddleware)
+        build_exclude_path_pattern(exclude=[NON_API_PATTERN, "^/.*"], middleware_cls=SessionMiddleware)
 
     greedy = [str(warning.message) for warning in caught if "greedily matches all paths" in str(warning.message)]
-    assert len(greedy) == 1
+    assert len(greedy) == 2
     assert greedy[0].startswith("Middleware 'SessionMiddleware' exclude pattern '^/.*'")
+    assert greedy[1].startswith(f"Middleware 'SessionMiddleware' exclude pattern '{NON_API_PATTERN}|^/.*'")
 
 
 def test_excluded_paths_do_not_require_auth():

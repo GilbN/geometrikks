@@ -385,14 +385,20 @@ def create_session_auth(settings: Settings) -> GeoSessionAuth:
     from geometrikks.server.api_key_auth import ApiKeyAuthMiddleware, GeoSessionAuth
 
     # Litestar flags any exclude pattern that matches both "/" and an
-    # arbitrary path as "effectively disabling this middleware". NON_API_PATTERN
-    # does that on purpose: the SPA shell and its client-side routes stay
-    # public while /api and /ws stay behind auth. The filter is process-wide
-    # because the middleware is built later, when the app assembles its stack,
-    # and it is pinned to our pattern so another greedy pattern still warns.
+    # arbitrary path as "effectively disabling this middleware". Ours do that
+    # on purpose: the SPA shell and its client-side routes stay public while
+    # /api and /ws stay behind auth. Litestar builds these middleware lazily
+    # on the first request to each route, so the filter has to be
+    # process-wide. It is pinned to our exact patterns so any other greedy
+    # pattern still warns.
+    auth_pattern = "|".join(AUTH_EXCLUDE_PATTERNS)
     warnings.filterwarnings(
         "ignore",
-        message=rf"Middleware '(ApiKeyAuthMiddleware|SessionMiddleware)' exclude pattern '{re.escape(NON_API_PATTERN)}",
+        message=(
+            rf"Middleware (?:'ApiKeyAuthMiddleware' exclude pattern {re.escape(repr(auth_pattern))}"
+            rf"|'SessionMiddleware' exclude pattern {re.escape(repr(NON_API_PATTERN))})"
+            r" greedily matches all paths"
+        ),
         category=LitestarWarning,
     )
 
