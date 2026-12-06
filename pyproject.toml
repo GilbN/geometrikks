@@ -82,8 +82,4 @@ filterwarnings = [
     # request that touches an AA session emits this. Not our code; pinned to
     # the exact function and module. Drop when upstream stops calling it.
     "ignore:Call to deprecated function 'set_async_context'.*:DeprecationWarning:advanced_alchemy._listeners",
-    # False positive: our auth exclude pattern deliberately matches everything
-    # outside /api/ (SPA shell, assets, /health). The boundary is verified by
-    # tests/test_auth_endpoints.py (401 on /api/*, 200 on excluded paths).
-    "ignore:.*exclude pattern.*greedily matches all paths.*:litestar.utils.warnings.LitestarWarning",
 ]

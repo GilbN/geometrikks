@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A request path or user agent longer than about 2,700 bytes no longer makes "Full refresh of all CAGGs" fail on every run, or leaves gaps in Top URLs and Top user agents for the hours around it. The next refresh after updating fills those gaps.
 - A log line with an oversized Host header, method, HTTP version or remote user no longer drops the other lines written with it. GeoMetrikks stores the value cut to its column width.
 - Settings > Status no longer raises false Cloudflare or Fastly CDN-peer advisories for visitors on iCloud Private Relay or Cloudflare WARP. For Cloudflare and Fastly, the check now counts only addresses in the ranges they publish for reaching origin servers.
+- Startup no longer logs two `LitestarWarning` lines saying the `ApiKeyAuthMiddleware` and `SessionMiddleware` exclude patterns match all paths. The patterns leave only the web app's pages and files public, and `/api` and `/ws` still need a login or an API key.
 
 ## [0.27.0] - 2026-11-29
 
