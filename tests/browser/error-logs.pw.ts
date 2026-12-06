@@ -546,6 +546,8 @@ test.describe("Settings > Status", () => {
       ]
       return route.fulfill({ json: stats })
     })
+    // A real recent error would close the Ingestion row that holds the sources.
+    await page.route("**/api/v1/logs/tail**", (route) => route.fulfill({ json: { records: [] } }))
     await page.goto("/settings/status")
     const board = page.getByTestId("status-board")
     await expect(board.getByText("Error log sources")).toBeVisible()
