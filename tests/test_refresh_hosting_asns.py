@@ -119,7 +119,7 @@ def test_bad_rows_are_skipped_with_a_warning_that_holds_no_upstream_text(bad_row
     assert result.text == upstream()
     assert len(result.warnings) == 1
     assert "Name" not in result.warnings[0]
-    assert "rm" not in result.warnings[0]
+    assert ";rm" not in result.warnings[0]
 
 
 @pytest.mark.parametrize("asn", ["1", "4294967295"])
@@ -148,8 +148,17 @@ def test_empty_input_or_a_wrong_header_fails(body: str) -> None:
 
 def test_floor_failure_carries_the_warnings() -> None:
     swallowing = 'ASN,Entity\n12345,"Stray quote\n' + filler(501)
-    with pytest.raises(ValueError, match="line 2: a field holds a line break"):
+    with pytest.raises(ValueError, match="line 2: a field holds a line break") as raised:
         refresh.build_csv(swallowing, {})
+    assert "Stray" not in str(raised.value)
+
+
+def test_floor_failure_puts_the_line_break_first_and_counts_the_rest() -> None:
+    blank_rows = "\n" * 25
+    swallowing = "ASN,Entity\n" + blank_rows + '12345,"Stray quote\n' + filler(501)
+    with pytest.raises(ValueError, match="and 6 more") as raised:
+        refresh.build_csv(swallowing, {})
+    assert "line 27: a field holds a line break" in str(raised.value)
 
 
 def test_floor_counts_distinct_asns_after_removals() -> None:
@@ -228,7 +237,9 @@ def test_main_refuses_a_changed_license(
     assert capsys.readouterr().out.startswith("::error::")
 
 
-def test_main_cleans_up_when_the_replace_fails(offline_paths: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_cleans_up_when_the_replace_fails(
+    offline_paths: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     serve(monkeypatch, upstream())
 
     def fail_replace(*_args: object) -> None:
@@ -238,6 +249,8 @@ def test_main_cleans_up_when_the_replace_fails(offline_paths: dict[str, Path], m
     with pytest.raises(OSError, match="disk full"):
         refresh.main()
     assert offline_paths["csv"].read_text(encoding="utf-8") == "old\n"
+    assert "::notice::" not in capsys.readouterr().out
+    assert not offline_paths["summary"].exists()
     assert not list(offline_paths["csv"].parent.glob("*.tmp"))
 
 

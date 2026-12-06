@@ -111,8 +111,12 @@ def build_csv(upstream_text: str, removals: Mapping[int, str] = LOCAL_REMOVALS) 
 
     if len(kept_asns) <= MIN_DISTINCT_ASNS:
         # The warnings often name the cause, such as a stray quote early in
-        # the file, and they hold no upstream text.
-        details = "".join(f"\n  {warning}" for warning in warnings[:20])
+        # the file, and they hold no upstream text. Line breaks go first
+        # because a stray quote is the usual reason a list shrinks.
+        ordered = sorted(warnings, key=lambda warning: "line break" not in warning)
+        details = "".join(f"\n  {warning}" for warning in ordered[:20])
+        if len(warnings) > 20:
+            details += f"\n  and {len(warnings) - 20} more"
         raise ValueError(
             f"only {len(kept_asns)} distinct ASNs after removals. Expected more than {MIN_DISTINCT_ASNS}.{details}"
         )
