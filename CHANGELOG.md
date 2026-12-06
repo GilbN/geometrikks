@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A log line with an oversized Host header, method, HTTP version or remote user no longer drops the other lines written with it. GeoMetrikks stores the value cut to its column width.
 - Settings > Status no longer raises false Cloudflare or Fastly CDN-peer advisories for visitors on iCloud Private Relay or Cloudflare WARP. For Cloudflare and Fastly, the check now counts only addresses in the ranges they publish for reaching origin servers.
 - Startup no longer logs two `LitestarWarning` lines saying the `ApiKeyAuthMiddleware` and `SessionMiddleware` exclude patterns match all paths. The patterns leave only the web app's pages and files public, and `/api` and `/ws` still need a login or an API key.
+- The container no longer restarts in a loop when `/app/data/geoip` or `/app/logs` is a read-only mount, as it is when another container keeps the GeoLite2 files current. The entrypoint now changes ownership only of files `PUID`:`PGID` doesn't already own, and warns instead of exiting when it can't change ownership.
 
 ## [0.27.0] - 2026-11-29
 
