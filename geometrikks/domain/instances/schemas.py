@@ -123,6 +123,15 @@ class ErrorSourceReport(msgspec.Struct, rename="camel", kw_only=True):
             )
         ),
     ] = 0
+    size_bytes: Annotated[
+        int | None,
+        msgspec.Meta(
+            description=(
+                "File size in bytes from the latest stat while the source is available. "
+                "Null while unavailable, before the first stat, or for older agents."
+            )
+        ),
+    ] = None
 
 
 class JobReport(msgspec.Struct, rename="camel", kw_only=True):

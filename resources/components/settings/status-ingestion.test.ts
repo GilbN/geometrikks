@@ -299,6 +299,7 @@ describe("resolveIngestionView", () => {
             available: true,
             linesRead: 42,
             skippedLines: 3,
+            sizeBytes: 8_192,
           },
         ],
         errorIgnoredLines: 2,
@@ -377,6 +378,7 @@ describe("resolveIngestionView", () => {
       instanceName: undefined,
       linesRead: 42,
       skippedLines: 3,
+      sizeBytes: 8_192,
     })
     // Self row's error totals must not be double-counted.
     expect(view.errorTotals).toEqual([

@@ -359,7 +359,14 @@ async def test_bad_head_clears_the_open_record(tmp_path: Path) -> None:
     assert record.raw_line == LUA_HEAD
     assert error_input.skipped == 2
     assert source_stats == [
-        ErrorSourceStats(name=str(path), available=True, reason=None, lines_read=3, skipped_lines=2)
+        ErrorSourceStats(
+            name=str(path),
+            available=True,
+            reason=None,
+            lines_read=3,
+            skipped_lines=2,
+            size_bytes=path.stat().st_size,
+        )
     ]
 
 
@@ -673,7 +680,14 @@ async def test_source_stats_count_lines(tmp_path: Path) -> None:
     await service.stop(timeout=5.0)
 
     assert stats == [
-        ErrorSourceStats(name=str(path), available=True, reason=None, lines_read=2, skipped_lines=0)
+        ErrorSourceStats(
+            name=str(path),
+            available=True,
+            reason=None,
+            lines_read=2,
+            skipped_lines=0,
+            size_bytes=path.stat().st_size,
+        )
     ]
 
 

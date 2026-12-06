@@ -78,6 +78,7 @@ export interface ErrorSourceRow {
   reason: string | null
   linesRead: number
   skippedLines: number
+  sizeBytes: number | null
   live: boolean
 }
 
@@ -405,6 +406,7 @@ function buildErrorSources(
       reason: source.reason ?? null,
       linesRead: source.linesRead,
       skippedLines: source.skippedLines,
+      sizeBytes: source.sizeBytes ?? null,
       live: true,
     })
   }
@@ -422,6 +424,7 @@ function buildErrorSources(
         reason: source.reason ?? null,
         linesRead: source.linesRead ?? 0,
         skippedLines: source.skippedLines ?? 0,
+        sizeBytes: source.sizeBytes ?? null,
         live: agent.checkingIn,
       })
     }
@@ -471,6 +474,7 @@ function buildLocalView(input: ResolveIngestionInput): IngestionView {
     reason: source.reason ?? null,
     linesRead: source.linesRead,
     skippedLines: source.skippedLines,
+    sizeBytes: source.sizeBytes ?? null,
     live: true,
   }))
 

@@ -4237,6 +4237,18 @@ export const ErrorSourceReportSchema = {
       description: "The server name its error lines are recorded under.",
       type: "string",
     },
+    sizeBytes: {
+      description:
+        "File size in bytes from the latest stat while the source is available. Null while unavailable, before the first stat, or for older agents.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     skippedLines: {
       default: 0,
       description:
@@ -4272,6 +4284,18 @@ export const ErrorSourceStatsViewSchema = {
       oneOf: [
         {
           type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    sizeBytes: {
+      description:
+        "File size in bytes from the latest stat while the source is available. Null while unavailable or before the first stat.",
+      oneOf: [
+        {
+          type: "integer",
         },
         {
           type: "null",

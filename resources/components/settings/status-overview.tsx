@@ -522,7 +522,12 @@ export function StatusOverview() {
                   )}
                   {source.available ? (
                     <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-                      {linesText(source.linesRead)}
+                      {[
+                        source.sizeBytes !== null ? formatSize(source.sizeBytes) : null,
+                        linesText(source.linesRead),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </span>
                   ) : (
                     <span

@@ -273,6 +273,7 @@ test("a UI-only head shows agent ingestion counters and sources on the Ingestion
                   available: true,
                   linesRead: 37,
                   skippedLines: 1,
+                  sizeBytes: 12_288,
                 },
               ],
               errorIgnoredLines: 0,
@@ -295,6 +296,7 @@ test("a UI-only head shows agent ingestion counters and sources on the Ingestion
   await expect(ingestion.getByText("18,210")).toBeVisible()
   await expect(ingestion.getByText("access.log")).toBeVisible()
   await expect(ingestion.getByText("error.log")).toBeVisible()
+  await expect(ingestion.getByText("12.0 KB")).toBeVisible()
   await expect(ingestion.getByRole("link", { name: "Open Agents" })).toHaveAttribute(
     "href",
     "/settings/agents?instance=nostromo-agent",

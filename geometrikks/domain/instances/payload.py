@@ -71,6 +71,7 @@ def _build_error_sources(app: Litestar, settings: Settings) -> tuple[list[ErrorS
                 reason=stat.reason,
                 lines_read=stat.lines_read,
                 skipped_lines=stat.skipped_lines,
+                size_bytes=stat.size_bytes,
             )
             for error_input, stat in zip(
                 error_ingestion_service.inputs,

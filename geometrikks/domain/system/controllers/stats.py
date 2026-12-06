@@ -56,6 +56,7 @@ def _error_sources(
                 reason=source.reason,
                 lines_read=source.lines_read,
                 skipped_lines=source.skipped_lines,
+                size_bytes=source.size_bytes,
             )
             for source in service.source_stats()
         ]

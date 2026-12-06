@@ -572,7 +572,9 @@ def test_decode_error_source_tolerates_partial_and_future_keys() -> None:
 
 def _error_service_with_two_sources() -> ErrorLogIngestionService:
     first = FileSource(Path("/var/log/nginx/error.log"), server="edge-01")
+    first.size_bytes = 4096
     second = FileSource(Path("/var/log/nginx/other-error.log"), server="edge-02")
+    second.size_bytes = 512
     second._unavailable_reason = "missing"
     inputs = [
         ErrorLogInput(source=first, zone=ZoneInfo("UTC"), log_format="nginx", server="edge-01"),
@@ -619,6 +621,7 @@ def test_build_payload_reports_running_error_sources_and_round_trips() -> None:
             reason=None,
             lines_read=12,
             skipped_lines=3,
+            size_bytes=4096,
         ),
         ErrorSourceReport(
             path="/var/log/nginx/other-error.log",
@@ -628,6 +631,7 @@ def test_build_payload_reports_running_error_sources_and_round_trips() -> None:
             reason="missing",
             lines_read=0,
             skipped_lines=0,
+            size_bytes=None,
         ),
     ]
     assert payload.error_ignored_lines == 5
@@ -635,6 +639,8 @@ def test_build_payload_reports_running_error_sources_and_round_trips() -> None:
     raw = msgspec.to_builtins(payload)
     assert raw["errorSources"][0]["linesRead"] == 12
     assert raw["errorSources"][0]["skippedLines"] == 3
+    assert raw["errorSources"][0]["sizeBytes"] == 4096
+    assert raw["errorSources"][1]["sizeBytes"] is None
     assert raw["errorIgnoredLines"] == 5
     assert raw["errorDroppedLines"] == 2
     assert decode_payload(raw) == payload

@@ -2242,6 +2242,10 @@ export type ErrorSourceReport = {
    */
   serverName?: string;
   /**
+   * File size in bytes from the latest stat while the source is available. Null while unavailable, before the first stat, or for older agents.
+   */
+  sizeBytes?: number | null;
+  /**
    * Raw lines from this file skipped since error ingestion last started, either unparsed head lines or continuation lines with no open entry.
    */
   skippedLines?: number;
@@ -2269,6 +2273,10 @@ export type ErrorSourceStatsView = {
    * `missing` or `unreadable` while the file cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.
    */
   reason: string | null;
+  /**
+   * File size in bytes from the latest stat while the source is available. Null while unavailable or before the first stat.
+   */
+  sizeBytes?: number | null;
   /**
    * Raw lines from this file skipped since error ingestion last started, either unparsed head lines or continuation lines with no open entry.
    */
