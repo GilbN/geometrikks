@@ -640,6 +640,112 @@ def test_open_reader_of_type_returns_none_for_an_unreadable_file(tmp_path: Path)
     assert not [log for log in logs if log["event"] == "wrong_city"]
 
 
+def test_open_reader_of_type_rejects_non_string_database_type(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import MagicMock
+
+    from structlog.testing import capture_logs
+
+    import geometrikks.services.ingestion.service as service_module
+
+    fake_reader = MagicMock()
+    fake_reader.metadata.return_value.database_type = None
+    monkeypatch.setattr(service_module, "create_reader", lambda *_args, **_kwargs: fake_reader)
+
+    with capture_logs() as logs:
+        reader = open_reader_of_type("fake.mmdb", CITY_DATABASE_TYPE, wrong_type_event="wrong_city")
+
+    assert reader is None
+    fake_reader.close.assert_called_once_with()
+    [wrong_type] = [log for log in logs if log["event"] == "wrong_city"]
+    assert wrong_type["database_type"] is None
+
+
+def test_open_reader_of_type_closes_reader_when_metadata_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import MagicMock
+
+    import geometrikks.services.ingestion.service as service_module
+
+    fake_reader = MagicMock()
+    fake_reader.metadata.side_effect = RuntimeError("bad metadata")
+    monkeypatch.setattr(service_module, "create_reader", lambda *_args, **_kwargs: fake_reader)
+
+    with pytest.raises(RuntimeError, match="bad metadata"):
+        open_reader_of_type("fake.mmdb", CITY_DATABASE_TYPE, wrong_type_event="wrong_city")
+
+    fake_reader.close.assert_called_once_with()
+
+
+async def test_wrong_type_city_database_is_recorded_as_start_failure() -> None:
+    from structlog.testing import capture_logs
+
+    service, _repos, _sessions = make_service([], geoip_path=ASN_DB_PATH, asn_db_path=ASN_DB_PATH)
+
+    with capture_logs() as logs:
+        await service.start(skip_validation=True)
+
+    assert service.is_running is False
+    assert service.unexpected_stop is False
+    assert service.start_failure == "geoip"
+    assert service._city_fingerprint is None
+    assert service._asn_fingerprint is None
+    assert service.readers_stale() is True
+    [wrong_type] = [log for log in logs if log["event"] == "geoip_city_database_wrong_type"]
+    assert wrong_type["path"] == ASN_DB_PATH
+    assert wrong_type["database_type"] == "GeoLite2-ASN"
+    assert wrong_type["expected"] == CITY_DATABASE_TYPE
+
+
+async def test_wrong_type_asn_database_starts_without_asn_enrichment() -> None:
+    from structlog.testing import capture_logs
+
+    service, _repos, _sessions = make_service([], geoip_path=GEOIP_DB_PATH, asn_db_path=GEOIP_DB_PATH)
+
+    with capture_logs() as logs:
+        await service.start(skip_validation=True)
+    try:
+        assert service.is_running is True
+        assert service.start_failure is None
+        assert service._lookups is not None
+        assert service._lookups.asn is None
+        assert service._lookups.asn_reader is None
+        assert service._asn_fingerprint is None
+        assert service._lookups.city("81.2.69.142") is not None
+        [wrong_type] = [log for log in logs if log["event"] == "geoip_asn_database_wrong_type"]
+        assert wrong_type["path"] == GEOIP_DB_PATH
+        assert wrong_type["database_type"] == "GeoLite2-City"
+        assert wrong_type["expected"] == ASN_DATABASE_TYPE
+    finally:
+        await service.stop(timeout=5.0)
+
+
+async def test_install_lookups_closes_both_readers_when_build_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import MagicMock
+
+    import geometrikks.services.ingestion.service as service_module
+
+    service, _repos, _sessions = make_service([], geoip_path=GEOIP_DB_PATH, asn_db_path=ASN_DB_PATH)
+    city_reader = MagicMock()
+    asn_reader = MagicMock()
+    asn_reader.metadata.return_value.database_type = "GeoLite2-ASN"
+    monkeypatch.setattr(service_module, "create_reader", lambda *_args, **_kwargs: asn_reader)
+
+    def fail_build(cls, *_args, **_kwargs):
+        raise RuntimeError("build failed")
+
+    monkeypatch.setattr(service_module.GeoLookups, "build", classmethod(fail_build))
+
+    with pytest.raises(RuntimeError, match="build failed"):
+        service._install_lookups(city_reader)
+
+    city_reader.close.assert_called_once_with()
+    asn_reader.close.assert_called_once_with()
+    assert service._lookups is None
+    assert service._city_fingerprint is None
+    assert service._asn_fingerprint is None
+
+
 async def test_last_record_at_tracks_ingestion_activity(tmp_path: Path) -> None:
     """last_record_at is None until a record is consumed, then a recent UTC
     timestamp (surfaced in /health as the last-event-ingested signal)."""

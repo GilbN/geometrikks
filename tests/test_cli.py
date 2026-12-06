@@ -602,7 +602,38 @@ def test_backfill_asn_fails_without_asn_database(monkeypatch) -> None:
     )
 
     assert result.exit_code != 0
-    assert "No GeoLite2 ASN database" in result.output
+    assert "No usable GeoLite2 ASN database" in result.output
+
+
+def test_backfill_asn_rejects_wrong_database_type(monkeypatch) -> None:
+    import click
+    from structlog.testing import capture_logs
+
+    import geometrikks.server.plugins as plugins_module
+    from geometrikks.cli import ImportLogsCLIPlugin
+    from geometrikks.config.settings import get_settings
+
+    get_config = MagicMock(side_effect=AssertionError("DB config must not run on wrong ASN DB"))
+    monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", get_config)
+    monkeypatch.setenv("GEOIP_ASN_DB_PATH", "tests/GeoLite2-City-Test.mmdb")
+    get_settings.cache_clear()
+
+    @click.group()
+    def cli() -> None: ...
+
+    ImportLogsCLIPlugin().on_cli_init(cli)
+    with capture_logs() as logs:
+        try:
+            result = CliRunner().invoke(cli, ["backfill-asn", "--table", "access-logs", "--yes"])
+        finally:
+            get_settings.cache_clear()
+
+    assert result.exit_code != 0
+    assert "No usable GeoLite2 ASN database" in result.output
+    assert "GEOIP_ASN_DB_PATH" in result.output
+    get_config.assert_not_called()
+    [wrong_type] = [log for log in logs if log["event"] == "geoip_asn_database_wrong_type"]
+    assert wrong_type["database_type"] == "GeoLite2-City"
 
 
 def test_backfill_asn_exits_nonzero_when_cagg_refresh_fails(monkeypatch) -> None:
@@ -788,6 +819,14 @@ def test_geo_server_backfill_options(monkeypatch) -> None:
     run.assert_awaited_once_with(yes=True)
 
 
+def _fake_create_reader(path, locales=None):
+    reader = MagicMock()
+    reader.metadata.return_value.database_type = (
+        "GeoLite2-ASN" if "ASN" in str(path) else "GeoLite2-City"
+    )
+    return reader
+
+
 def test_import_logs_reports_an_earlier_cutoff_as_a_failed_file(tmp_path, monkeypatch) -> None:
     import click
 
@@ -809,7 +848,7 @@ def test_import_logs_reports_an_earlier_cutoff_as_a_failed_file(tmp_path, monkey
     config = MagicMock()
     config.get_engine.return_value = engine
     monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", lambda: config)
-    monkeypatch.setattr(ingestion_module, "create_reader", lambda *args, **kwargs: MagicMock())
+    monkeypatch.setattr(ingestion_module, "create_reader", _fake_create_reader)
     monkeypatch.setattr(ingestion_module, "LogIngestionService", MagicMock())
     monkeypatch.setattr(importer_module, "import_file", AsyncMock(
         side_effect=importer_module.ImportCutoffConflictError(f"{log}: already imported up to X")
@@ -851,7 +890,7 @@ def test_import_logs_exits_nonzero_when_cagg_refresh_fails(tmp_path, monkeypatch
     config = MagicMock()
     config.get_engine.return_value = engine
     monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", lambda: config)
-    monkeypatch.setattr(ingestion_module, "create_reader", lambda *args, **kwargs: MagicMock())
+    monkeypatch.setattr(ingestion_module, "create_reader", _fake_create_reader)
     monkeypatch.setattr(ingestion_module, "LogIngestionService", MagicMock())
     monkeypatch.setattr(importer_module, "import_file", AsyncMock(return_value=SimpleNamespace(
         file_path=Path(log), skipped=False, lines_total=1, lines_skipped=0,
@@ -1147,7 +1186,7 @@ def _patch_loki_run(
     config = MagicMock()
     config.get_engine.return_value = engine
     monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", lambda: config)
-    monkeypatch.setattr(ingestion_module, "create_reader", lambda *args, **kwargs: MagicMock())
+    monkeypatch.setattr(ingestion_module, "create_reader", _fake_create_reader)
     monkeypatch.setattr(cli_module, "_covered_from", covered_from)
     monkeypatch.setattr(
         cli_module, "_written_span", written_span or AsyncMock(return_value=(None, None))
@@ -1310,3 +1349,287 @@ def test_import_loki_continues_after_an_unexpected_error(monkeypatch) -> None:
     assert refresh.await_args.kwargs["start"] == first_line
     assert refresh.await_args.kwargs["end"] == last_line + timedelta(microseconds=1)
     engine.dispose.assert_awaited()
+
+
+def test_import_logs_rejects_wrong_city_database_type(tmp_path, monkeypatch) -> None:
+    import click
+    from structlog.testing import capture_logs
+
+    import geometrikks.config.settings as settings_module
+    import geometrikks.server.plugins as plugins_module
+    from geometrikks.cli import ImportLogsCLIPlugin
+
+    log = tmp_path / "a.log"
+    log.write_text("", encoding="utf-8")
+
+    settings = MagicMock()
+    settings.geoip.db_path = "tests/GeoLite2-ASN-Test.mmdb"
+    settings.geoip.locales = ["en"]
+    settings.geoip.asn_enabled = False
+    monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
+    get_config = MagicMock(side_effect=AssertionError("DB config must not run on wrong City DB"))
+    monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", get_config)
+
+    @click.group()
+    def cli() -> None: ...
+
+    ImportLogsCLIPlugin().on_cli_init(cli)
+    with capture_logs() as logs:
+        result = CliRunner().invoke(cli, ["import-logs", str(log)])
+
+    assert result.exit_code != 0
+    assert "No usable GeoLite2 City database" in result.output
+    assert "GEOIP_DB_PATH" in result.output
+    get_config.assert_not_called()
+    [wrong_type] = [log_entry for log_entry in logs if log_entry["event"] == "geoip_city_database_wrong_type"]
+    assert wrong_type["database_type"] == "GeoLite2-ASN"
+
+
+def test_import_logs_warns_and_drops_asn_on_wrong_asn_database_type(tmp_path, monkeypatch) -> None:
+    from datetime import datetime
+    from pathlib import Path
+
+    import click
+    from structlog.testing import capture_logs
+
+    import geometrikks.config.settings as settings_module
+    import geometrikks.server.plugins as plugins_module
+    import geometrikks.server.timescale as timescale_module
+    import geometrikks.services.importer as importer_module
+    import geometrikks.services.ingestion.service as ingestion_module
+    from geometrikks.cli import ImportLogsCLIPlugin
+
+    log = tmp_path / "a.log"
+    log.write_text("", encoding="utf-8")
+
+    settings = MagicMock()
+    settings.geoip.db_path = "tests/GeoLite2-City-Test.mmdb"
+    settings.geoip.locales = ["en"]
+    settings.geoip.asn_enabled = True
+    settings.geoip.asn_db_path = "tests/GeoLite2-City-Test.mmdb"
+    settings.ingest_server_names.return_value = ["vps-1"]
+    monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
+
+    engine = MagicMock()
+    engine.dispose = AsyncMock()
+    config = MagicMock()
+    config.get_engine.return_value = engine
+    monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", lambda: config)
+    monkeypatch.setattr(ingestion_module, "LogIngestionService", MagicMock())
+    import_file_mock = AsyncMock(
+        return_value=SimpleNamespace(
+            file_path=Path(log),
+            skipped=False,
+            lines_total=1,
+            lines_skipped=0,
+            records_written=1,
+            lines_after_cutoff=0,
+            lines_already_imported=0,
+            time_start=datetime(2026, 1, 5, 12, tzinfo=UTC),
+            time_end=datetime(2026, 1, 5, 12, tzinfo=UTC),
+            duration_seconds=1.0,
+        )
+    )
+    monkeypatch.setattr(importer_module, "import_file", import_file_mock)
+    monkeypatch.setattr(timescale_module, "refresh_caggs_range", AsyncMock(return_value=[]))
+
+    @click.group()
+    def cli() -> None: ...
+
+    ImportLogsCLIPlugin().on_cli_init(cli)
+    with capture_logs() as logs:
+        result = CliRunner().invoke(cli, ["import-logs", str(log)])
+
+    assert result.exit_code == 0, result.output
+    assert "No usable GeoLite2 ASN database" in result.output
+    assert import_file_mock.await_args is not None
+    assert import_file_mock.await_args.kwargs["asn_reader"] is None
+    city_reader = import_file_mock.await_args.kwargs["reader"]
+    with pytest.raises(ValueError):
+        city_reader.city("81.2.69.142")
+    [wrong_type] = [log_entry for log_entry in logs if log_entry["event"] == "geoip_asn_database_wrong_type"]
+    assert wrong_type["database_type"] == "GeoLite2-City"
+
+
+def test_import_logs_closes_readers_when_db_config_raises(tmp_path, monkeypatch) -> None:
+    import click
+
+    import geometrikks.config.settings as settings_module
+    import geometrikks.server.plugins as plugins_module
+    import geometrikks.services.ingestion.service as ingestion_module
+    from geometrikks.cli import ImportLogsCLIPlugin
+
+    log = tmp_path / "a.log"
+    log.write_text("", encoding="utf-8")
+
+    settings = MagicMock()
+    settings.geoip.db_path = "GeoLite2-City.mmdb"
+    settings.geoip.locales = ["en"]
+    settings.geoip.asn_enabled = True
+    settings.geoip.asn_db_path = "GeoLite2-ASN.mmdb"
+    monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
+
+    opened: list[MagicMock] = []
+
+    def tracked_reader(path, locales=None):
+        reader = _fake_create_reader(path, locales)
+        opened.append(reader)
+        return reader
+
+    monkeypatch.setattr(ingestion_module, "create_reader", tracked_reader)
+    monkeypatch.setattr(
+        plugins_module,
+        "get_sqlalchemy_config",
+        MagicMock(side_effect=RuntimeError("db config boom")),
+    )
+
+    @click.group()
+    def cli() -> None: ...
+
+    ImportLogsCLIPlugin().on_cli_init(cli)
+    result = CliRunner().invoke(cli, ["import-logs", str(log)])
+
+    assert result.exit_code != 0
+    assert len(opened) == 2
+    for reader in opened:
+        reader.close.assert_called_once_with()
+
+
+def test_open_import_readers_closes_city_reader_when_asn_open_raises(monkeypatch) -> None:
+    from pathlib import Path
+
+    import geometrikks.services.ingestion.service as ingestion_module
+    from geometrikks.cli import _open_import_readers
+    from geometrikks.config.settings import GeoIPSettings
+
+    city_reader = _fake_create_reader("GeoLite2-City.mmdb")
+
+    def fake_create(path, locales=None):
+        if "ASN" in str(path):
+            raise RuntimeError("asn open failed")
+        return city_reader
+
+    monkeypatch.setattr(ingestion_module, "create_reader", fake_create)
+    geoip = GeoIPSettings(
+        _env_file=None,
+        db_path=Path("GeoLite2-City.mmdb"),
+        asn_db_path=Path("GeoLite2-ASN.mmdb"),
+        asn_enabled=True,
+    )
+
+    with pytest.raises(RuntimeError, match="asn open failed"):
+        _open_import_readers(geoip)
+
+    city_reader.close.assert_called_once_with()
+
+
+def test_import_loki_rejects_wrong_city_database_type(monkeypatch) -> None:
+    from pathlib import Path
+
+    from structlog.testing import capture_logs
+
+    import geometrikks.config.settings as settings_module
+    import geometrikks.server.plugins as plugins_module
+    from geometrikks.config.settings import (
+        GeoIPSettings,
+        LogParserSettings,
+        LokiSettings,
+        Settings,
+    )
+
+    settings = Settings(
+        _env_file=None,
+        geoip=GeoIPSettings(
+            _env_file=None,
+            db_path=Path("tests/GeoLite2-ASN-Test.mmdb"),
+            asn_enabled=False,
+        ),
+        logparser=LogParserSettings(_env_file=None, server_name=["head"]),
+        loki=LokiSettings(_env_file=None, url="http://loki:3100", queries=['{job="nginx"}']),
+    )
+    monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
+    get_config = MagicMock(side_effect=AssertionError("DB config must not run on wrong City DB"))
+    monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", get_config)
+
+    with capture_logs() as logs:
+        result = CliRunner().invoke(
+            _loki_cli(), ["import-loki", "--since", "2026-09-01", "--before", "2026-10-01"]
+        )
+
+    assert result.exit_code != 0
+    assert "No usable GeoLite2 City database" in result.output
+    assert "GEOIP_DB_PATH" in result.output
+    get_config.assert_not_called()
+    [wrong_type] = [log_entry for log_entry in logs if log_entry["event"] == "geoip_city_database_wrong_type"]
+    assert wrong_type["database_type"] == "GeoLite2-ASN"
+
+
+def test_import_loki_warns_and_drops_asn_on_wrong_asn_database_type(monkeypatch) -> None:
+    from datetime import datetime
+    from pathlib import Path
+
+    from structlog.testing import capture_logs
+
+    import geometrikks.cli as cli_module
+    import geometrikks.config.settings as settings_module
+    import geometrikks.server.plugins as plugins_module
+    import geometrikks.server.timescale as timescale_module
+    import geometrikks.services.loki_importer as loki_importer_module
+    from geometrikks.config.settings import (
+        GeoIPSettings,
+        LogParserSettings,
+        LokiSettings,
+        Settings,
+    )
+    from geometrikks.services.loki_importer import LokiImportResult
+
+    settings = Settings(
+        _env_file=None,
+        geoip=GeoIPSettings(
+            _env_file=None,
+            db_path=Path("tests/GeoLite2-City-Test.mmdb"),
+            asn_db_path=Path("tests/GeoLite2-City-Test.mmdb"),
+            asn_enabled=True,
+        ),
+        logparser=LogParserSettings(_env_file=None, server_name=["head"]),
+        loki=LokiSettings(_env_file=None, url="http://loki:3100", queries=['{job="nginx"}']),
+    )
+    monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
+
+    engine = MagicMock()
+    engine.dispose = AsyncMock()
+    config = MagicMock()
+    config.get_engine.return_value = engine
+    monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", lambda: config)
+    monkeypatch.setattr(cli_module, "_covered_from", AsyncMock(return_value=(None, None, None, None)))
+    monkeypatch.setattr(cli_module, "_written_span", AsyncMock(return_value=(None, None)))
+    moment = datetime(2026, 9, 1, 12, tzinfo=UTC)
+    import_loki_range = AsyncMock(
+        return_value=LokiImportResult(
+            lines_total=1,
+            lines_skipped=0,
+            records_written=1,
+            time_start=moment,
+            time_end=moment,
+            duration_seconds=0.1,
+            resumed_from=None,
+        )
+    )
+    monkeypatch.setattr(loki_importer_module, "import_loki_range", import_loki_range)
+    monkeypatch.setattr(loki_importer_module, "claim_loki_range", AsyncMock())
+    monkeypatch.setattr(timescale_module, "refresh_caggs_range", AsyncMock(return_value=[]))
+
+    with capture_logs() as logs:
+        result = CliRunner().invoke(
+            _loki_cli(), ["import-loki", "--since", "2026-09-01", "--before", "2026-10-01"]
+        )
+
+    assert result.exit_code == 0, result.output
+    assert "No usable GeoLite2 ASN database" in result.output
+    assert import_loki_range.await_args is not None
+    assert import_loki_range.await_args.kwargs["asn_reader"] is None
+    city_reader = import_loki_range.await_args.kwargs["reader"]
+    with pytest.raises(ValueError):
+        city_reader.city("81.2.69.142")
+    [wrong_type] = [log_entry for log_entry in logs if log_entry["event"] == "geoip_asn_database_wrong_type"]
+    assert wrong_type["database_type"] == "GeoLite2-City"

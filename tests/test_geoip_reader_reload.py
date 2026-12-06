@@ -393,6 +393,127 @@ async def test_reload_drops_an_asn_database_that_disappeared(tmp_path: Path) -> 
         await service.stop()
 
 
+async def test_reload_recovers_after_wrong_type_city_database_at_start(tmp_path: Path) -> None:
+    from structlog.testing import capture_logs
+
+    city = tmp_path / "city.mmdb"
+    shutil.copyfile(ASN_SRC, city)
+    service = make_service(city)
+    with capture_logs() as logs:
+        await service.start(skip_validation=True)
+    assert service.is_running is False
+    assert service.start_failure == "geoip"
+    assert service.readers_stale() is True
+    assert [log["database_type"] for log in logs if log["event"] == "geoip_city_database_wrong_type"] == [
+        "GeoLite2-ASN"
+    ]
+
+    replace_file(CITY_SRC, city)
+    assert service.readers_stale() is True
+    await service.reload_readers()
+    try:
+        assert service.is_running is True
+        assert service.start_failure is None
+        assert service.readers_stale() is False
+        assert service._lookups is not None and service._lookups.city(TEST_DB_IPS[0]) is not None
+    finally:
+        await service.stop()
+
+
+async def test_reload_keeps_the_old_readers_when_city_path_has_wrong_database_type(
+    tmp_path: Path,
+) -> None:
+    from structlog.testing import capture_logs
+
+    city = tmp_path / "city.mmdb"
+    shutil.copyfile(CITY_SRC, city)
+    service = make_service(city)
+    await service.start(skip_validation=True)
+    try:
+        old = service._lookups
+        replace_file(ASN_SRC, city)
+
+        with capture_logs() as logs:
+            await service.reload_readers()
+
+        assert service._lookups is old
+        assert old is not None and old.city(TEST_DB_IPS[0]) is not None
+        assert service.is_running is True
+        assert service.readers_stale() is True
+        assert [log["database_type"] for log in logs if log["event"] == "geoip_city_database_wrong_type"] == [
+            "GeoLite2-ASN"
+        ]
+        assert [log["path"] for log in logs if log["event"] == "geoip_reader_reload_failed"] == [str(city)]
+    finally:
+        await service.stop()
+
+
+async def test_reload_drops_asn_enrichment_when_asn_path_has_wrong_database_type(
+    tmp_path: Path,
+) -> None:
+    from structlog.testing import capture_logs
+
+    city = tmp_path / "city.mmdb"
+    asn = tmp_path / "asn.mmdb"
+    shutil.copyfile(CITY_SRC, city)
+    shutil.copyfile(ASN_SRC, asn)
+    service = make_service(city, asn)
+    await service.start(skip_validation=True)
+    try:
+        old = service._lookups
+        assert old is not None and old.asn_reader is not None
+
+        replace_file(CITY_SRC, asn)
+        with capture_logs() as logs:
+            await service.reload_readers()
+
+        assert service.is_running is True
+        assert service._lookups is not None and service._lookups is not old
+        assert service._lookups.asn is None
+        assert service._lookups.asn_reader is None
+        assert service.readers_stale() is True
+        assert [log["database_type"] for log in logs if log["event"] == "geoip_asn_database_wrong_type"] == [
+            "GeoLite2-City"
+        ]
+        with pytest.raises(ValueError):
+            old.asn_reader.asn(ASN_TEST_IP)
+
+        replace_file(ASN_SRC, asn)
+        await service.reload_readers()
+
+        assert service._lookups is not None and service._lookups.asn is not None
+        assert service.readers_stale() is False
+    finally:
+        await service.stop()
+
+
+async def test_reload_picks_up_asn_after_wrong_type_asn_at_start(tmp_path: Path) -> None:
+    from structlog.testing import capture_logs
+
+    city = tmp_path / "city.mmdb"
+    asn = tmp_path / "asn.mmdb"
+    shutil.copyfile(CITY_SRC, city)
+    shutil.copyfile(CITY_SRC, asn)
+    service = make_service(city, asn)
+    with capture_logs() as logs:
+        await service.start(skip_validation=True)
+    try:
+        assert service.is_running is True
+        assert service._lookups is not None and service._lookups.asn is None
+        assert service.readers_stale() is True
+        assert [log["database_type"] for log in logs if log["event"] == "geoip_asn_database_wrong_type"] == [
+            "GeoLite2-City"
+        ]
+
+        replace_file(ASN_SRC, asn)
+        await service.reload_readers()
+
+        assert service._lookups is not None and service._lookups.asn is not None
+        assert service.readers_stale() is False
+    finally:
+        await service.stop()
+
+
 async def test_reload_leaves_source_status_alone(tmp_path: Path) -> None:
     city = tmp_path / "city.mmdb"
     shutil.copyfile(CITY_SRC, city)
