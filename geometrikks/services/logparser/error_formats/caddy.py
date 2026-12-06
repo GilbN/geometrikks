@@ -29,9 +29,7 @@ from geometrikks.services.logparser.formats.base import (
     convert_dash_to_none,
     host_from_addr,
 )
-from geometrikks.services.logparser.formats.caddy import (
-    _parse_timestamp as _parse_caddy_access_timestamp,
-)
+from geometrikks.services.logparser.formats.caddy import parse_caddy_timestamp
 
 _LEVEL_MAP: dict[str, str] = {
     "fatal": "emerg",
@@ -68,9 +66,7 @@ _decoder = msgspec.json.Decoder(CaddyErrorEntry)
 
 
 def _parse_caddy_timestamp_utc(raw: object) -> datetime | None:
-    if isinstance(raw, bool):
-        return None
-    ts = _parse_caddy_access_timestamp(raw)
+    ts = parse_caddy_timestamp(raw)
     if ts is None:
         return None
     try:
@@ -98,18 +94,21 @@ def _extract_referer(headers: object) -> str | None:
     return convert_dash_to_none(clean_str(values[0]))
 
 
-def _extract_upstream(entry: CaddyErrorEntry) -> str | None:
+def _extract_upstream(entry: CaddyErrorEntry, logger_name: str | None) -> str | None:
     raw_upstream = convert_dash_to_none(clean_str(entry.upstream))
     if raw_upstream is not None:
         normalized = normalize_upstream(raw_upstream)
         if normalized is not None:
             return normalized
+    if logger_name != "http.log.error":
+        return None
     err_trace = clean_str(entry.err_trace)
-    error_text = clean_str(entry.error)
-    if err_trace is not None and err_trace.startswith("reverseproxy.") and error_text is not None:
-        if match := _REVERSEPROXY_DIAL_TCP_UDP.match(error_text):
+    # Caddy's errLogValues puts HandlerError text in msg and omits an "error" key.
+    dial_text = clean_str(entry.error) or clean_str(entry.msg)
+    if err_trace is not None and err_trace.startswith("reverseproxy.") and dial_text is not None:
+        if match := _REVERSEPROXY_DIAL_TCP_UDP.match(dial_text):
             return normalize_upstream(match.group(1))
-        if match := _REVERSEPROXY_DIAL_UNIX.match(error_text):
+        if match := _REVERSEPROXY_DIAL_UNIX.match(dial_text):
             return normalize_upstream(f"unix:{match.group(1)}")
     return None
 
@@ -119,6 +118,10 @@ class CaddyJsonErrorFormat:
 
     name = "caddy-json"
     uses_source_timezone = False
+    wrong_shape_hint = (
+        "Lines are not JSON for caddy-json; check LOGPARSER_ERROR_LOG_FORMATS "
+        "or enable JSON logging in the proxy."
+    )
 
     def parse(self, line: str, zone: ZoneInfo) -> ParsedError | SkipReason:
         _ = zone
@@ -151,7 +154,7 @@ class CaddyJsonErrorFormat:
             return SkipReason.INVALID
 
         error_fields = ErrorFields(
-            upstream=_extract_upstream(entry),
+            upstream=_extract_upstream(entry, logger_name),
             context=logger_name,
         )
         req = entry.request
@@ -174,9 +177,11 @@ class CaddyJsonErrorFormat:
             error_fields.client_ip = _extract_client_ip(entry.remote_ip)
             server_name = clean_str(entry.server_name)
             error_fields.server_name = server_name
-            host_source = server_name or clean_str(entry.identifier)
-            if host_source is not None:
-                error_fields.host = normalize_host(host_source)
+            identifier = clean_str(entry.identifier)
+            error_fields.host = (
+                (normalize_host(server_name) if server_name is not None else None)
+                or (normalize_host(identifier) if identifier is not None else None)
+            )
 
         return ParsedError(
             timestamp=timestamp,

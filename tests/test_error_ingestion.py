@@ -1118,7 +1118,6 @@ async def test_json_error_sources_flush_immediately_without_holding_last_record(
     caddy_line = (
         '{"level":"error","ts":1796552130.5,"logger":"http.log.error",'
         '"msg":"dial tcp 192.0.2.5:8080: connect: connection refused",'
-        '"error":"dial tcp 192.0.2.5:8080: connect: connection refused",'
         '"err_trace":"reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:648)",'
         '"request":{"client_ip":"203.0.113.9","method":"GET","uri":"/api","host":"app.example.com"}}'
     )
@@ -1193,7 +1192,10 @@ async def test_format_mismatch_warns_once_and_ignores_orphaned_lua_continuations
 def test_loki_source_satisfies_error_line_source_protocol() -> None:
     from geometrikks.services.logsources import LokiSource
 
-    source = LokiSource(url="http://loki:3100", query='{job="caddy"}', label="loki:1", server="edge")
-    error_input = ErrorLogInput(source=source, log_format="caddy-json", server="edge")
-    assert error_input.source is source
+    source_a = LokiSource(url="http://loki:3100", query='{job="caddy"}', label="loki:1", server="edge")
+    source_b = LokiSource(url="http://loki:3100", query='{job="traefik"}', label="loki:2", server="edge")
+    error_input = ErrorLogInput(source=source_a, log_format="caddy-json", server="edge")
+    assert error_input.source is source_a
     assert error_input.source.generation == 0
+    source_a.generation = 1
+    assert source_b.generation == 0

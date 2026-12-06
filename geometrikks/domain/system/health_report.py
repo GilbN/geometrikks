@@ -356,22 +356,10 @@ def collect_advisories(app: Litestar, settings: Settings) -> list[Advisory]:
     legacy_env_names = settings.legacy_env_names_in_use()
     if legacy_env_names:
         advisories.append(legacy_env_advisory(legacy_env_names))
-    error_logs_enabled = getattr(
-        settings,
-        "error_logs_enabled",
-        getattr(logparser_settings, "error_logs_enabled", False),
-    )
-    if error_logs_enabled:
-        tz_default = getattr(settings, "error_log_timezone_default", None) or (
-            logparser_settings.error_log_timezone_default if logparser_settings is not None else None
-        )
-        tz_unset = getattr(settings, "error_log_timezone_unset", None) or (
-            logparser_settings.error_log_timezone_unset if logparser_settings is not None else None
-        )
-        if tz_default is not None and tz_unset is not None:
-            _error_log_zone, tz_warning = tz_default()
-            if tz_warning is not None or tz_unset():
-                advisories.append(error_log_timezone_advisory(tz_set=tz_warning is not None))
+    if getattr(settings, "error_logs_enabled", False):
+        _error_log_zone, tz_warning = settings.error_log_timezone_default()
+        if tz_warning is not None or settings.error_log_timezone_unset():
+            advisories.append(error_log_timezone_advisory(tz_set=tz_warning is not None))
     backend = runtime.get_channels_backend(app)
     if (
         backend is not None

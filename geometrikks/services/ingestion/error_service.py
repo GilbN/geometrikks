@@ -32,7 +32,6 @@ from geometrikks.services.logparser.error_lines import (
     ErrorLogFormat,
     MultilineErrorLogFormat,
     SkipReason,
-    strip_nul,
 )
 from geometrikks.services.logparser.error_signature import RULES_VERSION
 from geometrikks.services.logparser.logparser import make_cached_ignore_check
@@ -114,6 +113,7 @@ class ErrorLogInput:
     server: str
     zone: ZoneInfo = UTC_ZONE
     adapter: ErrorLogFormat = field(init=False)
+    multiline_adapter: MultilineErrorLogFormat | None = field(init=False)
     last_record: ErrorLine | None = None
     # nginx caps a whole record, newlines included, so a cut record's last line
     # can be short. Counts the open record's bytes so far.
@@ -128,6 +128,9 @@ class ErrorLogInput:
 
     def __post_init__(self) -> None:
         self.adapter = get_error_format(self.log_format)
+        self.multiline_adapter = (
+            self.adapter if isinstance(self.adapter, MultilineErrorLogFormat) else None
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,7 +281,7 @@ class ErrorLogIngestionService:
         assert self._queue is not None and self._stop_event is not None
         stop = self._stop_event
         source = error_input.source
-        is_multiline = isinstance(error_input.adapter, MultilineErrorLogFormat)
+        is_multiline = error_input.multiline_adapter is not None
         try:
             if not await source.wait_ready(stop):
                 return
@@ -305,8 +308,8 @@ class ErrorLogIngestionService:
 
     def _read_line(self, error_input: ErrorLogInput, line: str) -> ErrorLine | None:
         """A new record for a head line; None for a continuation or a skipped line."""
-        adapter = error_input.adapter
-        if not isinstance(adapter, MultilineErrorLogFormat):
+        multiline = error_input.multiline_adapter
+        if multiline is None:
             record, reason = parse_error_line_result(
                 line, error_input.zone, log_format=error_input.log_format
             )
@@ -317,7 +320,7 @@ class ErrorLogIngestionService:
             record.server = error_input.server
             return record
 
-        if adapter.looks_like_head(line):
+        if multiline.looks_like_head(line):
             record, reason = parse_error_line_result(
                 line, error_input.zone, log_format=error_input.log_format
             )
@@ -328,19 +331,14 @@ class ErrorLogIngestionService:
             error_input.parsed_lines += 1
             record.server = error_input.server
             error_input.last_record = record
-            error_input.record_bytes = adapter.written_bytes(line)
+            error_input.record_bytes = multiline.written_bytes(line)
             return record
 
         record = error_input.last_record
         if record is None or record.sealed:
-            reason = (
-                SkipReason.WRONG_SHAPE
-                if strip_nul(line).lstrip().startswith("{")
-                else SkipReason.INVALID
-            )
-            self._record_skip(error_input, reason)
+            self._record_skip(error_input, multiline.classify_orphan(line))
             return None
-        error_input.record_bytes = adapter.continue_record(record, line, error_input.record_bytes)
+        error_input.record_bytes = multiline.continue_record(record, line, error_input.record_bytes)
         return None
 
     @staticmethod
@@ -354,23 +352,15 @@ class ErrorLogIngestionService:
             return
         hint: str | None = None
         if error_input.shape_mismatch_skipped >= SKIP_WARNING_THRESHOLD:
-            if error_input.log_format == "nginx":
-                hint = (
-                    "Lines look like JSON; set LOGPARSER_ERROR_LOG_FORMATS to "
-                    "caddy-json or traefik-json."
-                )
-            else:
-                hint = (
-                    f"Lines are not JSON for {error_input.log_format}; check "
-                    "LOGPARSER_ERROR_LOG_FORMATS or enable JSON logging in the proxy."
-                )
+            hint = error_input.adapter.wrong_shape_hint
         elif error_input.access_skipped >= SKIP_WARNING_THRESHOLD:
             hint = (
                 f"Lines look like access logs for {error_input.log_format}; point "
                 "LOGPARSER_ERROR_LOG_PATHS at the error log or exclude access logs."
             )
-        elif error_input.skipped >= SKIP_WARNING_THRESHOLD and not isinstance(
-            error_input.adapter, MultilineErrorLogFormat
+        elif (
+            error_input.skipped >= SKIP_WARNING_THRESHOLD
+            and error_input.multiline_adapter is None
         ):
             hint = (
                 f"No lines parsed as {error_input.log_format}; check "

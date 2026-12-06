@@ -233,7 +233,6 @@ async def test_flush_writes_caddy_and_traefik_lines_with_null_pid_tid_timezone(
         "ts": 1796552130.5,
         "logger": "http.log.error",
         "msg": "dial tcp 192.0.2.50:8080: connect: connection refused",
-        "error": "dial tcp 192.0.2.50:8080: connect: connection refused",
         "err_trace": "reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:648)",
         "request": {
             "client_ip": "203.0.113.10",

@@ -113,9 +113,6 @@ class LokiSource:
     """One LogQL stream selector, read by polling query_range."""
 
     kind = "loki"
-    # Loki does not rotate files; keeping generation on the source lets it
-    # satisfy ErrorLineSource directly without a wrapper.
-    generation: int = 0
 
     def __init__(
         self,
@@ -151,6 +148,7 @@ class LokiSource:
         self.query: str = query
         self.label: str = label
         self.server: str = server
+        self.generation: int = 0
         self.poll_interval: float = poll_interval
         self.lookback: float = lookback
         self.tenant_id: str | None = tenant_id

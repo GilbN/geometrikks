@@ -32,6 +32,7 @@ import os
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 from zoneinfo import ZoneInfo
 
@@ -689,24 +690,21 @@ async def ingestion_lifespan(app: Litestar) -> AsyncGenerator[None]:
 
 
 def build_error_log_inputs(settings: Settings) -> list[ErrorLogInput]:
-    """One ErrorLogInput per configured error log path; empty when none are set."""
-    logparser = settings.logparser
+    """One ErrorLogInput per configured error log source; empty when none are set."""
+    poll_interval = settings.logparser.poll_interval
     return [
         ErrorLogInput(
             source=FileSource(
-                path, poll_interval=logparser.poll_interval, server=server_name, missing_during_grace=True
+                Path(source.name),
+                poll_interval=poll_interval,
+                server=source.server_name,
+                missing_during_grace=True,
             ),
-            zone=ZoneInfo(zone_name),
-            log_format=log_format,
-            server=server_name,
+            zone=ZoneInfo(source.zone_name),
+            log_format=source.log_format,
+            server=source.server_name,
         )
-        for path, log_format, zone_name, server_name in zip(
-            logparser.error_log_paths,
-            logparser.resolved_error_log_formats(),
-            logparser.resolved_error_log_timezones(),
-            logparser.resolved_error_log_server_names(),
-            strict=True,
-        )
+        for source in settings.error_log_source_configs()
     ]
 
 

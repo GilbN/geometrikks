@@ -537,19 +537,20 @@ class LogParserSettings(LegacyEnvNamesSettings):
     error_log_formats: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "Format per error log path: 'nginx' (default), 'traefik-json', or "
-            "'caddy-json'. Env accepts one value for every path, or a JSON list "
+            "Format per error log path: `nginx` (default), `traefik-json`, or "
+            "`caddy-json`. Env accepts one value for every path, or a JSON list "
             "matching LOGPARSER_ERROR_LOG_PATHS by position."
         ),
     )
     error_log_timezones: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "IANA time zone per error log path, for timestamps written in local "
-            "time with no offset. Env accepts one value for every path, or a "
-            "JSON list matching LOGPARSER_ERROR_LOG_PATHS by position. Default: "
-            "the zone named by the `TZ` environment variable when it is a valid "
-            "IANA name (a leading `:` is dropped), else UTC."
+            "IANA time zone per error log path, used by local-time formats "
+            "(`nginx`) and ignored by `traefik-json` and `caddy-json`. Env "
+            "accepts one value for every path, or a JSON list matching "
+            "LOGPARSER_ERROR_LOG_PATHS by position. Default: the zone named by "
+            "the `TZ` environment variable when it is a valid IANA name (a "
+            "leading `:` is dropped), else UTC."
         ),
     )
     error_log_server_names: Annotated[list[str], NoDecode] = Field(

@@ -231,12 +231,21 @@ class NginxErrorFormat:
 
     name = "nginx"
     uses_source_timezone = True
+    wrong_shape_hint = (
+        "Lines look like JSON; set LOGPARSER_ERROR_LOG_FORMATS to "
+        "caddy-json or traefik-json."
+    )
 
     def looks_like_head(self, line: str) -> bool:
         return looks_like_head(line)
 
     def written_bytes(self, line: str) -> int:
         return written_bytes(line)
+
+    def classify_orphan(self, line: str) -> SkipReason:
+        if strip_nul(line).lstrip().startswith("{"):
+            return SkipReason.WRONG_SHAPE
+        return SkipReason.INVALID
 
     def parse(self, line: str, zone: ZoneInfo) -> ParsedError | SkipReason:
         # The cap counts the bytes nginx wrote, NULs included.

@@ -657,7 +657,6 @@ async def test_caddy_error_line_matches_access_log_probabilistically(
         "ts": ERROR_AT.timestamp(),
         "logger": "http.log.error",
         "msg": "dial tcp 192.0.2.50:8080: connect: connection refused",
-        "error": "dial tcp 192.0.2.50:8080: connect: connection refused",
         "err_trace": "reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:648)",
         "request": {
             "client_ip": "192.0.2.10",

@@ -86,7 +86,7 @@ class ErrorLine:
     signature: str = ""
     problem_key: str = ""
     log_format: str = "nginx"
-    source_timezone: str | None = "UTC"
+    source_timezone: str | None = None
     server: str = ""
     sealed: bool = False
     country_code: str | None = None
@@ -115,6 +115,7 @@ class ErrorLogFormat(Protocol):
 
     name: str
     uses_source_timezone: bool
+    wrong_shape_hint: str
 
     def parse(self, line: str, zone: ZoneInfo) -> ParsedError | SkipReason: ...
 
@@ -126,6 +127,8 @@ class MultilineErrorLogFormat(ErrorLogFormat, Protocol):
     def looks_like_head(self, line: str) -> bool: ...
 
     def written_bytes(self, line: str) -> int: ...
+
+    def classify_orphan(self, line: str) -> SkipReason: ...
 
     def continue_record(self, record: ErrorLine, line: str, record_bytes: int) -> int: ...
 

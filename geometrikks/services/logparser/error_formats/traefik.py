@@ -90,6 +90,10 @@ class TraefikJsonErrorFormat:
 
     name = "traefik-json"
     uses_source_timezone = False
+    wrong_shape_hint = (
+        "Lines are not JSON for traefik-json; check LOGPARSER_ERROR_LOG_FORMATS "
+        "or enable JSON logging in the proxy."
+    )
 
     def parse(self, line: str, zone: ZoneInfo) -> ParsedError | SkipReason:
         _ = zone

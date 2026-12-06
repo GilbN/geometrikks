@@ -18,6 +18,7 @@ from geometrikks.services.logparser.error_lines import MESSAGE_MAX_BYTES, SkipRe
 UTC_ZONE = ZoneInfo("UTC")
 
 # Captured Caddy v2 http.log.error line for a 502 reverse_proxy dial failure.
+# Caddy's errLogValues emits msg, status, err_id and err_trace with no "error" key.
 CADDY_HTTP_ERROR = json.dumps({
     "level": "error",
     "ts": 1796552130.456789,
@@ -45,7 +46,6 @@ CADDY_HTTP_ERROR = json.dumps({
     "status": 502,
     "err_id": "8q2v1x9a4",
     "err_trace": "reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:648)",
-    "error": "dial tcp 192.0.2.50:8080: connect: connection refused",
 })
 
 # Captured Caddy v2 http.handlers.reverse_proxy mid-stream abort line.
@@ -107,52 +107,83 @@ def test_parse_caddy_reverse_proxy_abort_uses_structured_upstream() -> None:
 
 
 @pytest.mark.parametrize(
-    ("error_text", "err_trace", "expected_upstream"),
+    ("logger_name", "msg", "error_field", "err_trace", "expected_upstream"),
     [
         (
+            "http.log.error",
             "dial tcp [2001:db8::5]:8080: i/o timeout",
+            None,
             "reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:648)",
             "[2001:db8::5]:8080",
         ),
         (
+            "http.log.error",
             "dial udp4 192.0.2.53:53: connect: network is unreachable",
+            None,
             "reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:648)",
             "192.0.2.53:53",
         ),
         (
+            "http.log.error",
             "dial unix /run/app.sock: connect: no such file or directory",
+            None,
             "reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:648)",
             "unix:/run/app.sock",
         ),
         (
-            "dial tcp: lookup backend.internal on 127.0.0.11:53: no such host",
+            "http.log.error",
+            "upstream failed",
+            "dial tcp 192.0.2.51:9000: connect: connection refused",
+            "reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:648)",
+            "192.0.2.51:9000",
+        ),
+        (
+            "http.handlers.reverse_proxy",
+            "dial tcp 192.0.2.50:8080: connect: connection refused",
+            None,
             "reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:648)",
             None,
         ),
         (
+            "http.log.error",
+            "dial tcp: lookup backend.internal on 127.0.0.11:53: no such host",
+            None,
+            "reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:648)",
+            None,
+        ),
+        (
+            "http.log.error",
             "dial tcp 192.0.2.50:8080: connect: connection refused",
+            None,
             "fileserver.(*FileServer).ServeHTTP (staticfiles.go:210)",
             None,
         ),
         (
+            "http.log.error",
             "EOF",
+            None,
             "reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:648)",
             None,
         ),
     ],
 )
 def test_caddy_gated_reverseproxy_dial_upstream_extraction(
-    error_text: str, err_trace: str, expected_upstream: str | None
+    logger_name: str,
+    msg: str,
+    error_field: str | None,
+    err_trace: str,
+    expected_upstream: str | None,
 ) -> None:
-    raw = json.dumps({
+    payload: dict[str, object] = {
         "level": "error",
         "ts": 1796552130.0,
-        "logger": "http.log.error",
-        "msg": error_text,
-        "error": error_text,
+        "logger": logger_name,
+        "msg": msg,
         "err_trace": err_trace,
-    })
-    line = parse_error_line(raw, UTC_ZONE, log_format="caddy-json")
+    }
+    if error_field is not None:
+        payload["error"] = error_field
+    line = parse_error_line(json.dumps(payload), UTC_ZONE, log_format="caddy-json")
     assert line is not None
     assert line.fields.upstream == expected_upstream
 
@@ -190,6 +221,18 @@ def test_caddy_tls_handshake_and_acme_logs_extract_non_request_fields() -> None:
     assert acme_line.message == (
         "could not get certificate from issuer: HTTP 429 urn:ietf:params:acme:error:rateLimited"
     )
+
+    fallback = json.dumps({
+        "level": "error",
+        "ts": 1796552130.0,
+        "logger": "tls.obtain",
+        "msg": "certificate error",
+        "server_name": "invalid host with spaces",
+        "identifier": "Fallback.Example.com",
+    })
+    fallback_line = parse_error_line(fallback, UTC_ZONE, log_format="caddy-json")
+    assert fallback_line is not None
+    assert fallback_line.fields.host == "fallback.example.com"
 
 
 def test_caddy_client_ip_falls_back_to_remote_ip_and_ignores_xff() -> None:
