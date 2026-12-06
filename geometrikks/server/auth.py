@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import re
 import time
+import warnings
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from litestar.datastructures import Cookie, MutableScopeHeaders
-from litestar.exceptions import ServiceUnavailableException
+from litestar.exceptions import LitestarWarning, ServiceUnavailableException
 from litestar.middleware.session.server_side import (
     ServerSideSessionBackend,
     ServerSideSessionConfig,
@@ -381,6 +383,18 @@ def create_session_auth(settings: Settings) -> GeoSessionAuth:
     middleware, so keys and cookies share one exclude list.
     """
     from geometrikks.server.api_key_auth import ApiKeyAuthMiddleware, GeoSessionAuth
+
+    # Litestar flags any exclude pattern that matches both "/" and an
+    # arbitrary path as "effectively disabling this middleware". NON_API_PATTERN
+    # does that on purpose: the SPA shell and its client-side routes stay
+    # public while /api and /ws stay behind auth. The filter is process-wide
+    # because the middleware is built later, when the app assembles its stack,
+    # and it is pinned to our pattern so another greedy pattern still warns.
+    warnings.filterwarnings(
+        "ignore",
+        message=rf"Middleware '(ApiKeyAuthMiddleware|SessionMiddleware)' exclude pattern '{re.escape(NON_API_PATTERN)}",
+        category=LitestarWarning,
+    )
 
     session_auth = GeoSessionAuth(
         retrieve_user_handler=retrieve_user_handler,

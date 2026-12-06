@@ -1,6 +1,7 @@
 """Endpoint tests for login/logout/me and the auth middleware boundary."""
 from __future__ import annotations
 
+import warnings
 from collections.abc import Sequence
 from typing import Any
 
@@ -9,6 +10,8 @@ from litestar import Litestar, get
 from litestar.channels import ChannelsPlugin
 from litestar.channels.backends.memory import MemoryChannelsBackend
 from litestar.logging.config import BaseLoggingConfig
+from litestar.middleware._utils import build_exclude_path_pattern
+from litestar.middleware.session import SessionMiddleware
 from litestar.stores.base import Store
 from litestar.stores.memory import MemoryStore
 from litestar.testing import TestClient
@@ -99,6 +102,19 @@ def make_disabled_app(*, extra_handlers: Sequence[Any] = ()) -> Litestar:
 def test_protected_route_401_without_session():
     with TestClient(app=make_app()) as client:
         assert client.get("/api/v1/protected").status_code == 401
+
+
+def test_auth_exclude_patterns_do_not_warn_greedy_match():
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with TestClient(app=make_app()) as client:
+            client.get("/health")
+            client.get("/api/v1/protected")
+        build_exclude_path_pattern(exclude="^/.*", middleware_cls=SessionMiddleware)
+
+    greedy = [str(warning.message) for warning in caught if "greedily matches all paths" in str(warning.message)]
+    assert len(greedy) == 1
+    assert greedy[0].startswith("Middleware 'SessionMiddleware' exclude pattern '^/.*'")
 
 
 def test_excluded_paths_do_not_require_auth():
