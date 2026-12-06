@@ -145,4 +145,4 @@ An agent serves only these two routes.
 
 ## Logging
 
-Granian logs its own startup and shutdown at info level, and its access log is off, as litestar-granian has it by default. The app logs each request through its structlog pipeline as two records: one for the request, with the path, method, query and path parameters, and one for the response, with the status code. `LOG_LEVEL` sets the level; see [Logging](../reference/configuration.mdx#logging).
+Granian logs its own startup and shutdown at info level, and its access log is off, as litestar-granian has it by default. The app logs each request through its structlog pipeline as two records: one for the request, with the path, method, query and path parameters, and one for the response, with the status code. Both are debug records, so they show only with `LOG_LEVEL=DEBUG`; see [Logging](../reference/configuration.mdx#logging).
