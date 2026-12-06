@@ -21,6 +21,8 @@ ERROR_LOG_OPERATIONS = {
     "/api/v1/error-logs/status",
     "/api/v1/error-logs/{log_id}",
     "/api/v1/error-logs/problems",
+    "/api/v1/error-logs/problems/options",
+    "/api/v1/error-logs/problems/labels",
     "/api/v1/error-logs/problems/{key}",
 }
 
@@ -83,6 +85,100 @@ def test_problem_detail_takes_the_scope_and_tz(openapi_document: dict[str, Any])
     assert {"key", "fromTimestamp", "window", "excludeMutedIps", "tz"} <= set(parameters)
     assert not {"orderBy", "pageSize", "currentPage"} & set(parameters)
     assert "404" in openapi_document["paths"]["/api/v1/error-logs/problems/{key}"]["get"]["responses"]
+
+
+def test_problem_options_take_the_scope_q_and_limit(openapi_document: dict[str, Any]) -> None:
+    parameters = _parameters(openapi_document, "/api/v1/error-logs/problems/options")
+    expected = {
+        "fromTimestamp", "toTimestamp", "window", "problemKeyIn", "levelIn", "hostIn", "serverIn",
+        "clientIpIn", "clientIpNotIn", "upstreamIn", "searchString", "excludeMutedIps",
+        "q", "limit",
+    }
+    assert set(parameters) == expected
+    assert parameters["q"]["schema"]["maxLength"] == 512
+    assert parameters["limit"]["schema"]["minimum"] == 1
+    assert parameters["limit"]["schema"]["maximum"] == 100
+    assert not {"tz", "orderBy", "pageSize", "currentPage"} & set(parameters)
+
+
+def test_problem_labels_take_only_keys(openapi_document: dict[str, Any]) -> None:
+    parameters = _parameters(openapi_document, "/api/v1/error-logs/problems/labels")
+    assert set(parameters) == {"key"}
+    assert parameters["key"]["required"] is True
+    assert parameters["key"]["schema"]["minItems"] == 1
+    assert parameters["key"]["schema"]["maxItems"] == 100
+
+
+def test_static_problem_routes_precede_key_route() -> None:
+    from litestar import Litestar
+
+    from geometrikks.domain.error_logs.schemas import (
+        ProblemLabel,
+        ProblemOption,
+        ProblemOptionList,
+    )
+    from geometrikks.domain.error_logs.services import (
+        ErrorLogService,
+        ErrorProblemService,
+    )
+    from geometrikks.server.exceptions import EXCEPTION_HANDLERS
+
+    class StubErrorLogService(ErrorLogService):
+        def __init__(self) -> None:
+            pass
+
+        async def problem_options(
+            self, filters: Any, *, query: str | None = None, limit: int = 100
+        ) -> ProblemOptionList:
+            return ProblemOptionList(
+                items=[ProblemOption(key="a" * 32, signature="stub signature", lines=3)],
+                total=1,
+            )
+
+    class StubErrorProblemService(ErrorProblemService):
+        def __init__(self) -> None:
+            pass
+
+        async def get_labels(self, keys: Any) -> list[ProblemLabel]:
+            return [ProblemLabel(key="a" * 32, signature="stub signature")]
+
+        async def get_one_or_none(self, *args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("static route must not reach get_problem")
+
+    def provide_log_service() -> Any:
+        return StubErrorLogService()
+
+    def provide_problem_service() -> Any:
+        return StubErrorProblemService()
+
+    class StubController(ErrorLogController):
+        dependencies = {
+            **(ErrorLogController.dependencies or {}),
+            "error_log_service": Provide(provide_log_service, sync_to_thread=False),
+            "error_problem_service": Provide(provide_problem_service, sync_to_thread=False),
+            "muted_networks": Provide(lambda: None, sync_to_thread=False),
+            "db_session": Provide(lambda: None, sync_to_thread=False),
+            "settings": Provide(lambda: None, sync_to_thread=False),
+        }
+
+    app = Litestar(
+        route_handlers=[Router(path=API_V1_PREFIX, route_handlers=[StubController])],
+        exception_handlers=EXCEPTION_HANDLERS,
+    )
+    with TestClient(app=app) as client:
+        options = client.get("/api/v1/error-logs/problems/options", params={"window": "24h"})
+        assert options.status_code == 200
+        assert options.json() == {"items": [{"key": "a" * 32, "signature": "stub signature", "lines": 3}], "total": 1}
+
+        bad_q = client.get("/api/v1/error-logs/problems/options", params={"window": "24h", "q": "bad\x00query"})
+        assert bad_q.status_code == 400
+
+        labels = client.get("/api/v1/error-logs/problems/labels", params={"key": "a" * 32})
+        assert labels.status_code == 200
+        assert labels.json() == {"items": [{"key": "a" * 32, "signature": "stub signature"}]}
+
+        bad_key = client.get("/api/v1/error-logs/problems/labels", params={"key": "not-a-valid-key"})
+        assert bad_key.status_code == 400
 
 
 def test_status_takes_no_parameters(openapi_document: dict[str, Any]) -> None:

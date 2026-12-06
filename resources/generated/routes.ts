@@ -105,6 +105,8 @@ export type RouteName =
   | "list_geo_locations"
   | "list_instances"
   | "list_muted_ips"
+  | "list_problem_labels"
+  | "list_problem_options"
   | "list_problems"
   | "list_report_history"
   | "list_reported_ips"
@@ -244,6 +246,8 @@ export interface RoutePathParams {
   "list_geo_locations": Record<string, never>;
   "list_instances": Record<string, never>;
   "list_muted_ips": Record<string, never>;
+  "list_problem_labels": Record<string, never>;
+  "list_problem_options": Record<string, never>;
   "list_problems": Record<string, never>;
   "list_report_history": Record<string, never>;
   "list_reported_ips": Record<string, never>;
@@ -774,6 +778,25 @@ export interface RouteQueryParams {
   };
   "list_instances": Record<string, never>;
   "list_muted_ips": Record<string, never>;
+  "list_problem_labels": {
+    key: string[];
+  };
+  "list_problem_options": {
+    clientIpIn?: string[];
+    clientIpNotIn?: string[];
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    levelIn?: string[];
+    limit?: number;
+    problemKeyIn?: string[];
+    q?: string;
+    searchString?: string;
+    serverIn?: string[];
+    toTimestamp?: DateTime;
+    upstreamIn?: string[];
+    window?: string;
+  };
   "list_problems": {
     clientIpIn?: string[];
     clientIpNotIn?: string[];
@@ -1424,6 +1447,20 @@ export const routeDefinitions = {
     method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
+  },
+  "list_problem_labels": {
+    path: "/api/v1/error-logs/problems/labels",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["key"] as const,
+  },
+  "list_problem_options": {
+    path: "/api/v1/error-logs/problems/options",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["clientIpIn", "clientIpNotIn", "excludeMutedIps", "fromTimestamp", "hostIn", "levelIn", "limit", "problemKeyIn", "q", "searchString", "serverIn", "toTimestamp", "upstreamIn", "window"] as const,
   },
   "list_problems": {
     path: "/api/v1/error-logs/problems",

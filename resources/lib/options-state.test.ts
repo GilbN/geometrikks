@@ -83,6 +83,17 @@ describe("pickerStatusText", () => {
     expect(pickerStatusText(status("ready"), { empty: true })).toBe("No matches")
     expect(pickerStatusText(status("ready"), { empty: false, emptyText: "No levels" })).toBe("")
   })
+
+  it("reads Searching… only when a ready list is empty while a remote search is pending", () => {
+    const searching: PickerStatus = { ...status("ready"), searching: true }
+    expect(pickerStatusText(searching, { empty: true, emptyText: "No problems" })).toBe(
+      "Searching…",
+    )
+    expect(pickerStatusText(searching, { empty: false, emptyText: "No problems" })).toBe("")
+    expect(pickerStatusText({ ...status("failed"), searching: true }, { empty: true })).toBe(
+      "Could not load the options.",
+    )
+  })
 })
 
 describe("nativeListDisabled", () => {

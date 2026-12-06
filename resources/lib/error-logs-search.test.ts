@@ -8,14 +8,12 @@ import {
   decodeErrorLogsSearch,
   encodeErrorLogFilters,
   errorLogsSearchSchema,
-  problemOptionsEnabled,
   problemRecordKey,
   switchTab,
   tabParams,
   type ErrorLogFilterState,
 } from "./error-logs-search"
 import { LINE_SORT_COLUMNS } from "@/lib/api"
-import { refetchOptionsOnOpen } from "@/lib/options-state"
 
 function parseUrl(query: string) {
   return errorLogsSearchSchema.parse(defaultParseSearch(query))
@@ -178,22 +176,5 @@ describe("LINE_SORT_COLUMNS", () => {
       "upstream",
       "server",
     ])
-  })
-})
-
-describe("problemOptionsEnabled", () => {
-  it("loads the Problem options for a picker or for a problem filter in the URL", () => {
-    expect(problemOptionsEnabled(false, EMPTY_ERROR_LOG_FILTERS)).toBe(false)
-    expect(problemOptionsEnabled(true, EMPTY_ERROR_LOG_FILTERS)).toBe(true)
-    expect(problemOptionsEnabled(false, { ...EMPTY_ERROR_LOG_FILTERS, problems: ["k1"] })).toBe(
-      true,
-    )
-  })
-
-  it("refetches stale options on the first open when the URL already loaded them", () => {
-    const wanted = problemOptionsEnabled(false, { ...EMPTY_ERROR_LOG_FILTERS, problems: ["k1"] })
-    expect(refetchOptionsOnOpen({ wanted, state: "ready", isStale: true, isFetching: false })).toBe(
-      true,
-    )
   })
 })

@@ -41,6 +41,8 @@ const ACCESS_TIME = new Date(NOW - 2 * 3600_000 + 500).toISOString()
 const PROBLEM_KEY = "5f0c1a2b3c4d5e6f708192a3b4c5d6e7"
 const SIGNATURE =
   "connect() to <ip>:<n> failed (111: Connection refused) while connecting to upstream"
+const QUIET_PROBLEM_KEY = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+const QUIET_SIGNATURE = "upstream timed out while reading response header from upstream"
 const CLIENT = "198.51.100.23"
 const ERROR_ONLY_CLIENT = "203.0.113.45"
 
@@ -219,6 +221,20 @@ async function routeErrorLogs(page: Page, status: ErrorLogStatus, record: ErrorL
           },
         })
       }
+      if (where === "/api/v1/error-logs/problems/options") {
+        const q = (params(route).get("q") ?? "").trim().toLowerCase()
+        const all = [{ key: PROBLEM_KEY, signature: SIGNATURE, lines: 12 }]
+        const items = q ? all.filter((item) => item.signature.toLowerCase().includes(q)) : all
+        return route.fulfill({ json: { items, total: items.length } })
+      }
+      if (where === "/api/v1/error-logs/problems/labels") {
+        const keys = new Set(params(route).getAll("key"))
+        const catalog = [
+          { key: PROBLEM_KEY, signature: SIGNATURE },
+          { key: QUIET_PROBLEM_KEY, signature: QUIET_SIGNATURE },
+        ]
+        return route.fulfill({ json: { items: catalog.filter((item) => keys.has(item.key)) } })
+      }
       if (where === "/api/v1/error-logs/problems") {
         return route.fulfill({
           json: {
@@ -300,13 +316,34 @@ function countOptionRequests(page: Page) {
   page.on("request", (request) => {
     const url = new URL(request.url())
     if (url.pathname === "/api/v1/error-logs/facets") optionRequests.push("facets")
-    if (
-      url.pathname === "/api/v1/error-logs/problems" &&
-      url.searchParams.get("pageSize") === "100"
-    )
-      optionRequests.push("problems")
+    if (url.pathname === "/api/v1/error-logs/problems/options") optionRequests.push("problems")
   })
   return optionRequests
+}
+
+/** Serves a truncated top list (total > items) plus a quiet problem found only by remote search. */
+async function routeTruncatedProblemOptions(page: Page) {
+  const queries: string[] = []
+  const all = [
+    { key: PROBLEM_KEY, signature: SIGNATURE, lines: 120 },
+    { key: QUIET_PROBLEM_KEY, signature: QUIET_SIGNATURE, lines: 2 },
+  ]
+  await page.route(
+    (url) => url.pathname.replace(/\/$/, "") === "/api/v1/error-logs/problems/options",
+    (route) => {
+      const q = (params(route).get("q") ?? "").trim()
+      queries.push(q)
+      if (!q) {
+        return route.fulfill({
+          json: { items: [all[0]], total: 150 },
+        })
+      }
+      const lower = q.toLowerCase()
+      const matched = all.filter((item) => item.signature.toLowerCase().includes(lower))
+      return route.fulfill({ json: { items: matched, total: matched.length } })
+    },
+  )
+  return queries
 }
 
 async function routeTimelineWithMarker(page: Page) {
@@ -490,6 +527,115 @@ test.describe("on a desktop", () => {
     await expect.poll(() => optionRequests).toEqual(["facets", "problems"])
     await page.waitForTimeout(500)
     expect(optionRequests).toEqual(["facets", "problems"])
+  })
+
+  test("the desktop Problem picker searches remotely, keeps the picked label, and resets draft search on Escape", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    const queries = await routeTruncatedProblemOptions(page)
+    await page.goto("/error-logs")
+
+    const bar = page.getByRole("region", { name: "Error log filters" })
+    const addFilter = bar.getByRole("button", { name: "Add a filter" })
+
+    // Open unpinned draft picker, type a query, dismiss with Escape, reopen -> search resets.
+    await addFilter.click()
+    await page.getByRole("option", { name: /Problem/ }).click()
+    const popup = page
+      .getByRole("dialog", { name: "Problem is" })
+      .or(page.locator('[data-slot="combobox-content"]'))
+    await expect(popup.getByText("Showing 1 of 150. Type to search.")).toBeVisible()
+    const input = popup.locator("input")
+    await input.fill("timed out")
+    await expect(popup.getByRole("option", { name: QUIET_SIGNATURE })).toBeVisible()
+    await page.keyboard.press("Escape")
+
+    await addFilter.click()
+    await page.getByRole("option", { name: /Problem/ }).click()
+    await expect(popup.getByRole("option", { name: SIGNATURE })).toBeVisible()
+    await expect(popup.getByText("Showing 1 of 150. Type to search.")).toBeVisible()
+
+    // Search for the quiet problem and pick it; Base UI clears the input and the chip keeps its signature.
+    await input.fill("timed out")
+    const quietOption = popup.getByRole("option", { name: QUIET_SIGNATURE })
+    await expect(quietOption).toBeVisible()
+    await quietOption.click()
+
+    await expect(input).toHaveValue("")
+    await expect(bar.getByRole("combobox", { name: `Problem is ${QUIET_SIGNATURE}` })).toBeVisible()
+    await expect(popup.getByRole("option", { name: QUIET_SIGNATURE })).toBeVisible()
+    expect(queries).toContain("timed out")
+  })
+
+  test("a deep link with a quiet problem labels the chip through /problems/labels without loading options", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    const optionRequests = countOptionRequests(page)
+    const labelRequests: string[] = []
+    page.on("request", (request) => {
+      const url = new URL(request.url())
+      if (url.pathname === "/api/v1/error-logs/problems/labels") {
+        labelRequests.push(...url.searchParams.getAll("key"))
+      }
+    })
+    const problem = encodeURIComponent(JSON.stringify([QUIET_PROBLEM_KEY]))
+    await page.goto(`/error-logs?tab=lines&problem=${problem}`)
+
+    const bar = page.getByRole("region", { name: "Error log filters" })
+    await expect(bar.getByRole("combobox", { name: `Problem is ${QUIET_SIGNATURE}` })).toBeVisible()
+    await page.waitForTimeout(300)
+    expect(labelRequests).toContain(QUIET_PROBLEM_KEY)
+    expect(optionRequests).toEqual([])
+  })
+
+  test("a long pasted query clamps to 512 characters and a failed remote search shows the error", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    const longSignature = `${"x".repeat(500)} tail-marker`
+    const longKey = "c".repeat(32)
+    const seenQueries: string[] = []
+    await page.route(
+      (url) => url.pathname.replace(/\/$/, "") === "/api/v1/error-logs/problems/options",
+      (route) => {
+        const q = params(route).get("q") ?? ""
+        seenQueries.push(q)
+        if (q === "explode") {
+          return route.fulfill({ status: 500, json: { detail: "Down" } })
+        }
+        if (q === longSignature) {
+          return route.fulfill({
+            json: { items: [{ key: longKey, signature: longSignature, lines: 3 }], total: 1 },
+          })
+        }
+        return route.fulfill({
+          json: { items: [{ key: PROBLEM_KEY, signature: SIGNATURE, lines: 12 }], total: 1 },
+        })
+      },
+    )
+
+    await page.goto("/error-logs")
+    const bar = page.getByRole("region", { name: "Error log filters" })
+    await bar.getByRole("button", { name: "Add a filter" }).click()
+    await page.getByRole("option", { name: /Problem/ }).click()
+    const popup = page
+      .getByRole("dialog", { name: "Problem is" })
+      .or(page.locator('[data-slot="combobox-content"]'))
+    const input = popup.locator("input")
+
+    // Pasting >512 chars clamps both the outgoing query and local filter to 512 code points.
+    await input.fill(`${longSignature} extra text beyond the 512 character cap`)
+    await expect(popup.getByRole("option", { name: longSignature })).toBeVisible()
+    expect(seenQueries).toContain(longSignature)
+
+    // A failed search reports the error rather than "No matches" or stale options.
+    await input.fill("explode")
+    await expect(popup.getByText("Could not load the options.")).toBeVisible()
   })
 
   test("an Access Logs 502 links to its error line and its problem, and Back returns", async ({
@@ -756,6 +902,35 @@ test.describe("on a phone", () => {
     // Nothing to wait for when nothing is sent: give a refetch time to show up.
     await page.waitForTimeout(500)
     expect(optionRequests).toHaveLength(2)
+  })
+
+  test("the phone Problem picker searches remotely and resets search when leaving the page", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeTruncatedProblemOptions(page)
+    await page.goto("/error-logs")
+
+    await page.getByRole("button", { name: /^Filters/ }).click()
+    const drawer = page.getByRole("dialog", { name: "Filters" })
+    await drawer.getByRole("button", { name: /^Problem:/ }).click()
+
+    const problemPage = page.getByRole("dialog", { name: "Problem" })
+    await expect(problemPage.getByText("Showing 1 of 150. Type to search.")).toBeVisible()
+    const search = problemPage.getByRole("textbox", { name: "Search problem" })
+    await search.fill("timed out")
+    const quietButton = problemPage.getByRole("button", { name: QUIET_SIGNATURE })
+    await expect(quietButton).toBeVisible()
+    await quietButton.click()
+
+    await problemPage.getByRole("button", { name: "Filters" }).click()
+    await expect(drawer.getByRole("button", { name: `Problem: ${QUIET_SIGNATURE}` })).toBeVisible()
+
+    // Reopening the Problem page shows the unfiltered list again.
+    await drawer.getByRole("button", { name: `Problem: ${QUIET_SIGNATURE}` }).click()
+    await expect(problemPage.getByRole("button", { name: SIGNATURE })).toBeVisible()
+    await expect(problemPage.getByText("Showing 1 of 150. Type to search.")).toBeVisible()
   })
 
   test.describe("with a phone browser's one-line system lists", () => {

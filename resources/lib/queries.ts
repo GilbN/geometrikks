@@ -94,11 +94,15 @@ import {
   fetchAccessErrorMatch,
   fetchErrorLogRecord,
   fetchErrorProblem,
+  fetchErrorProblemLabels,
+  fetchErrorProblemOptions,
   fetchErrorProblems,
   type ErrorLogFilterParams,
   type ErrorLogLinesPage,
   LINE_SORT_COLUMNS,
+  type ErrorProblemOptionsPage,
   type ErrorProblemsPage,
+  type ProblemLabel,
   fetchReportedIps,
   fetchAbuseIpdbReportHistory,
   fetchAbuseIpdbReports,
@@ -147,6 +151,7 @@ import {
 } from "./sparklines"
 import { canonicalIp } from "./abuseipdb"
 import { holdWhenFailed } from "./options-state"
+import { normalizeProblemLabelKeys, PROBLEM_OPTIONS_LIMIT } from "./error-problem-options"
 import { securityNavStatus } from "./security-tabs"
 import {
   buildDropIndex,
@@ -201,6 +206,9 @@ export const queryKeys = {
     status: ERROR_LOGS_STATUS_KEY,
     problems: (params: Record<string, unknown>, refreshKey?: number) =>
       ["error-logs", "problems", params, refreshKey] as const,
+    problemOptions: (scope: Record<string, unknown>, q: string, refreshKey?: number) =>
+      ["error-logs", "problem-options", scope, q, refreshKey] as const,
+    problemLabels: (keys: readonly string[]) => ["error-logs", "problem-labels", keys] as const,
     problem: (key: string, params: Record<string, unknown>, refreshKey?: number) =>
       ["error-logs", "problem", key, params, refreshKey] as const,
     lines: (params: Record<string, unknown>, refreshKey?: number) =>
@@ -2653,18 +2661,8 @@ export function useErrorProblems(options: {
   orderBy: "lastSeen" | "lines"
   muted: MutedScope
   enabled?: boolean
-  /** For a picker's options: see `holdWhenFailed`. */
-  holdWhenFailed?: boolean
 }) {
-  const {
-    filters,
-    currentPage,
-    pageSize,
-    orderBy,
-    muted,
-    enabled = true,
-    holdWhenFailed: hold = false,
-  } = options
+  const { filters, currentPage, pageSize, orderBy, muted, enabled = true } = options
   const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
   return useQuery<ErrorProblemsPage>({
     queryKey: queryKeys.errorLogs.problems(
@@ -2676,9 +2674,6 @@ export function useErrorProblems(options: {
         orderBy,
         ...filters,
         ...mutedKeyFields(muted),
-        // A table page can ask for the same rows; sharing its query would let the table's
-        // polls refetch a failed picker.
-        ...(hold && { picker: true }),
       },
       lastRefresh,
     ),
@@ -2697,7 +2692,58 @@ export function useErrorProblems(options: {
     enabled,
     placeholderData: keepIfSameMuted(mutedKeyFields(muted)),
     staleTime: 15 * 1000,
-    ...(hold ? holdWhenFailed(refetchInterval) : { refetchInterval }),
+    refetchInterval,
+  })
+}
+
+/** Matching problems in scope for the Problem filter picker, busiest first. */
+export function useErrorProblemOptions(options: {
+  filters: ErrorLogFilterFields
+  q: string
+  limit?: number
+  muted: MutedScope
+  enabled?: boolean
+}) {
+  const { filters, q, limit = PROBLEM_OPTIONS_LIMIT, muted, enabled = true } = options
+  const { range, customRange, lastRefresh } = useTimeRange()
+  const scope = { range, customRange, limit, ...filters, ...mutedKeyFields(muted) }
+  return useQuery<ErrorProblemOptionsPage>({
+    queryKey: queryKeys.errorLogs.problemOptions(scope, q, lastRefresh),
+    queryFn: ({ signal }) => {
+      const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
+      return fetchErrorProblemOptions(
+        {
+          ...filters,
+          fromTimestamp: startDate,
+          toTimestamp: endDate,
+          excludeMutedIps: muted.flag || undefined,
+          q,
+          limit,
+        },
+        signal,
+      )
+    },
+    enabled,
+    // Keep previous results across q changes and manual Refresh within the same scope,
+    // not across range, filter or mute changes.
+    placeholderData: (previous, previousQuery) =>
+      JSON.stringify(previousQuery?.queryKey[2]) === JSON.stringify(scope) ? previous : undefined,
+    staleTime: 60 * 1000,
+    ...holdWhenFailed(false),
+  })
+}
+
+/** Signatures for selected problem keys, regardless of the active range or filters. */
+export function useErrorProblemLabels(keys: readonly string[]) {
+  const normalized = normalizeProblemLabelKeys(keys)
+  return useQuery<ProblemLabel[]>({
+    queryKey: queryKeys.errorLogs.problemLabels(normalized),
+    queryFn: ({ signal }) => fetchErrorProblemLabels(normalized, signal),
+    enabled: normalized.length > 0,
+    staleTime: Infinity,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   })
 }
 

@@ -1,6 +1,7 @@
 """Error log API endpoints."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from ipaddress import IPv4Network, IPv6Network
@@ -41,7 +42,9 @@ from geometrikks.domain.error_logs.schemas import (
     ErrorTimelineBucket,
     ProblemClient,
     ProblemDetail,
+    ProblemLabelList,
     ProblemList,
+    ProblemOptionList,
     ProblemSummary,
     ProblemTop,
 )
@@ -73,7 +76,7 @@ from geometrikks.lib.pagination import (
     limit_offset_provider,
     order_by_provider,
 )
-from geometrikks.lib.parameters import BIGINT_MAX
+from geometrikks.lib.parameters import BIGINT_MAX, REPEAT_NOTE
 from geometrikks.lib.time import ensure_utc
 from geometrikks.lib.time_ranges import (
     LogTimeWindow,
@@ -89,6 +92,9 @@ RANGE_REQUIRED_NOTE = (
     "`toTimestamp` or `window` the range also ends then, and lines stamped later still count."
 )
 MAX_PROBLEM_PAGE_SIZE = 100
+MAX_PROBLEM_QUERY_LENGTH = 512
+MAX_PROBLEM_LABEL_KEYS = 100
+PROBLEM_KEY_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 LIST_TOP_VALUES = 3
 DETAIL_TOP_VALUES = 10
 
@@ -464,6 +470,85 @@ class ErrorLogController(Controller):
             limit=limit_offset_filter.limit,
             offset=limit_offset_filter.offset,
         )
+
+    @get(
+        "/problems/options",
+        summary="Search error log problem options",
+        description=(
+            "Returns problems with lines in scope for the Problem filter picker, most lines first, ties by key. "
+            "Takes the same filters as the list, without pagination or sparklines; omit `problemKeyIn` when "
+            "populating a picker. "
+            f"{RANGE_REQUIRED_NOTE} When `q` is set, matches masked signatures (`<n>`, `<ip>`, `<url>`) that "
+            "hold `q` literally, ignoring case (`%`, `_` and `\\` are not wildcards, unlike `searchString`)."
+        ),
+        response_headers=[ResponseHeader(name="Cache-Control", value="no-store")],
+    )
+    async def list_problem_options(
+        self,
+        error_log_service: NamedDependency[ErrorLogService],
+        error_log_scope: NamedDependency[SkipValidation[LogTimeWindow]],
+        q: Annotated[
+            str | None,
+            QueryParameter(
+                max_length=MAX_PROBLEM_QUERY_LENGTH,
+                required=False,
+                description=(
+                    "Literal case-insensitive substring to match against masked problem signatures (`<n>`, "
+                    "`<ip>`, `<url>`), up to 512 characters. Leading and trailing whitespace is trimmed; "
+                    "blank text leaves signatures unfiltered."
+                ),
+            ),
+        ] = None,
+        limit: Annotated[
+            int,
+            QueryParameter(
+                ge=1,
+                le=MAX_PROBLEM_PAGE_SIZE,
+                required=False,
+                description="Maximum number of problems to return, from 1 to 100. Defaults to 100.",
+            ),
+        ] = MAX_PROBLEM_PAGE_SIZE,
+    ) -> ProblemOptionList:
+        """Problems in scope matching an optional signature substring, for the Problem filter picker."""
+        start = _required_start(error_log_scope)
+        end = ensure_utc(error_log_scope.end or datetime.now(UTC))
+        reject_inverted_range(start, end)
+        if q is not None and "\x00" in q:
+            raise DomainValidationError("q must not contain NUL characters.")
+        search = q.strip() if q else ""
+        return await error_log_service.problem_options(
+            error_log_scope.filters,
+            query=search or None,
+            limit=limit,
+        )
+
+    @get(
+        "/problems/labels",
+        summary="Look up error log problem signatures",
+        description=(
+            "Returns signatures for up to 100 problem keys from the problem catalog, ordered by key, "
+            "regardless of the active time range or filters. Unknown keys are omitted."
+        ),
+    )
+    async def list_problem_labels(
+        self,
+        error_problem_service: NamedDependency[ErrorProblemService],
+        key: Annotated[
+            list[str],
+            QueryParameter(
+                min_items=1,
+                max_items=MAX_PROBLEM_LABEL_KEYS,
+                description=(
+                    f"Problem keys to look up, each 32 lowercase hex characters, up to {MAX_PROBLEM_LABEL_KEYS}. "
+                    f"{REPEAT_NOTE}"
+                ),
+            ),
+        ],
+    ) -> ProblemLabelList:
+        """Signatures for selected problem keys, so filter chips show names outside the current range."""
+        if any(not PROBLEM_KEY_PATTERN.fullmatch(value) for value in key):
+            raise DomainValidationError("Each problem key must be 32 lowercase hex characters.")
+        return ProblemLabelList(items=await error_problem_service.get_labels(key))
 
     @get(
         "/problems/{key:str}",

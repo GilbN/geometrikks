@@ -174,9 +174,15 @@ import type {
   ApiV1ErrorLogsProblemsKeyGetProblemData,
   ApiV1ErrorLogsProblemsKeyGetProblemErrors,
   ApiV1ErrorLogsProblemsKeyGetProblemResponses,
+  ApiV1ErrorLogsProblemsLabelsListProblemLabelsData,
+  ApiV1ErrorLogsProblemsLabelsListProblemLabelsErrors,
+  ApiV1ErrorLogsProblemsLabelsListProblemLabelsResponses,
   ApiV1ErrorLogsProblemsListProblemsData,
   ApiV1ErrorLogsProblemsListProblemsErrors,
   ApiV1ErrorLogsProblemsListProblemsResponses,
+  ApiV1ErrorLogsProblemsOptionsListProblemOptionsData,
+  ApiV1ErrorLogsProblemsOptionsListProblemOptionsErrors,
+  ApiV1ErrorLogsProblemsOptionsListProblemOptionsResponses,
   ApiV1ErrorLogsStatusGetErrorLogStatusData,
   ApiV1ErrorLogsStatusGetErrorLogStatusResponses,
   ApiV1ErrorLogsTimelineGetErrorLogTimelineData,
@@ -2095,6 +2101,74 @@ export const apiV1ErrorLogsProblemsListProblems = <
       { scheme: "bearer", type: "http" },
     ],
     url: "/api/v1/error-logs/problems",
+    ...options,
+  });
+
+/**
+ * Look up error log problem signatures
+ *
+ * Returns signatures for up to 100 problem keys from the problem catalog, ordered by key, regardless of the active time range or filters. Unknown keys are omitted.
+ */
+export const apiV1ErrorLogsProblemsLabelsListProblemLabels = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<
+    ApiV1ErrorLogsProblemsLabelsListProblemLabelsData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1ErrorLogsProblemsLabelsListProblemLabelsResponses,
+  ApiV1ErrorLogsProblemsLabelsListProblemLabelsErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1ErrorLogsProblemsLabelsListProblemLabelsResponses,
+    ApiV1ErrorLogsProblemsLabelsListProblemLabelsErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/problems/labels",
+    ...options,
+  });
+
+/**
+ * Search error log problem options
+ *
+ * Returns problems with lines in scope for the Problem filter picker, most lines first, ties by key. Takes the same filters as the list, without pagination or sparklines; omit `problemKeyIn` when populating a picker. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. When `q` is set, matches masked signatures (`<n>`, `<ip>`, `<url>`) that hold `q` literally, ignoring case (`%`, `_` and `\` are not wildcards, unlike `searchString`).
+ */
+export const apiV1ErrorLogsProblemsOptionsListProblemOptions = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<
+    ApiV1ErrorLogsProblemsOptionsListProblemOptionsData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1ErrorLogsProblemsOptionsListProblemOptionsResponses,
+  ApiV1ErrorLogsProblemsOptionsListProblemOptionsErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1ErrorLogsProblemsOptionsListProblemOptionsResponses,
+    ApiV1ErrorLogsProblemsOptionsListProblemOptionsErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/problems/options",
     ...options,
   });
 

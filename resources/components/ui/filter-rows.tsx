@@ -103,6 +103,12 @@ interface FilterListRowProps<T extends string | number> {
   emptyText?: string
   /** Set when the field reports failed options; see FilterComboboxBody. */
   status?: PickerStatus
+  /** Fired as the search page's input changes, for remote search. */
+  onSearchChange?: (query: string) => void
+  /** Normalizes the search input for local filtering so it matches the query sent remotely. */
+  normalizeSearch?: (query: string) => string
+  /** Passive note rendered below the status line, outside the live region. */
+  footerNote?: string
   maxSelected?: number
   /** Runs when the row opens its picker. A system list calls it on pointer down and on focus, so a
    *  keyboard or switch control reaches it too; it may run twice for one tap. */
@@ -124,6 +130,9 @@ export function FilterListRow<T extends string | number>({
   disabled = false,
   emptyText,
   status,
+  onSearchChange,
+  normalizeSearch,
+  footerNote,
   maxSelected,
   onOpen,
 }: FilterListRowProps<T>) {
@@ -141,7 +150,7 @@ export function FilterListRow<T extends string | number>({
   // A value set from elsewhere, such as an IP's menu, may not be in this range's facets.
   const all = [...options, ...selected.filter((value) => !options.includes(value))]
 
-  if (!search && opensSystemList()) {
+  if (!search && !onSearchChange && opensSystemList()) {
     const atMax = maxSelected !== undefined && selected.length >= maxSelected
     const listStatus = status && pickerStatusText(status, { empty: false })
     return (
@@ -216,6 +225,9 @@ export function FilterListRow<T extends string | number>({
             loading={loading}
             emptyText={emptyText}
             status={status}
+            onSearchChange={onSearchChange}
+            normalizeSearch={normalizeSearch}
+            footerNote={footerNote}
             maxSelected={maxSelected}
           />,
           pages.host,

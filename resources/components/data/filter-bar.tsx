@@ -510,21 +510,37 @@ function ListChip(
   // Values set elsewhere, such as an excluded host from a row's menu, stay listed.
   const [query, setQuery] = useState("")
   const labelFor = field.labelFor as (value: string | number) => string
+  const remoteSearch = field.onSearchChange !== undefined
   // A value whose name or code is exactly what was typed comes first: "no" finds Norway (NO).
+  // Remote-searched fields keep server order instead.
   const exact = (value: string | number) => {
     const q = query.trim().toLowerCase()
     const label = labelFor(value).toLowerCase()
     return q !== "" && (label === q || label.endsWith(`(${q})`))
   }
-  const options = [
-    ...field.options,
-    ...selected.filter((value) => !field.options.includes(value)),
-  ].sort((a, b) => Number(exact(b)) - Number(exact(a)))
+  const merged = [...field.options, ...selected.filter((value) => !field.options.includes(value))]
+  const options = remoteSearch ? merged : merged.sort((a, b) => Number(exact(b)) - Number(exact(a)))
   const setSelected = (values: (string | number)[]) =>
     setModeValues(field as FilterBarField, mode, values)
+  const onSearchChangeRef = useRef(field.onSearchChange)
+  onSearchChangeRef.current = field.onSearchChange
+  const wasOpenRef = useRef(open)
   useEffect(() => {
-    if (!open) setQuery("")
+    const wasOpen = wasOpenRef.current
+    wasOpenRef.current = open
+    if (!open) {
+      setQuery("")
+      if (wasOpen) onSearchChangeRef.current?.("")
+    }
   }, [open])
+  // Unpinned draft chips unmount immediately on Escape, outside click, X or Clear without
+  // re-rendering with open=false, so reset remote search on unmount when this chip was open.
+  useEffect(
+    () => () => {
+      if (wasOpenRef.current) onSearchChangeRef.current?.("")
+    },
+    [],
+  )
   // A focus return still on its way, such as the Filter menu's to its button, can land after
   // the picker opened, so the picker takes the focus back once it shows.
   const contentRef = useRef<HTMLDivElement>(null)
@@ -555,9 +571,22 @@ function ListChip(
       value={selected}
       onValueChange={(value) => setSelected(value as (string | number)[])}
       itemToStringLabel={field.labelFor as (value: string | number) => string}
+      // Remote-searched fields match literal substrings with the same normalization the server
+      // applies, rather than Base UI's default Intl.Collator filter which ignores punctuation.
+      filter={
+        remoteSearch
+          ? (item, q) => {
+              const normalized = field.normalizeSearch ? field.normalizeSearch(q) : q.trim()
+              return labelFor(item).toLowerCase().includes(normalized.toLowerCase())
+            }
+          : undefined
+      }
       open={open}
       onOpenChange={onOpenChange}
-      onInputValueChange={setQuery}
+      onInputValueChange={(value) => {
+        setQuery(value)
+        onSearchChangeRef.current?.(value)
+      }}
       autoHighlight
     >
       <ChipFace
@@ -588,6 +617,7 @@ function ListChip(
           loading={field.loading}
           emptyText={field.emptyText}
           status={field.status}
+          footerNote={field.footerNote}
           textClassName="text-sm"
           listClassName="max-h-none min-h-0 flex-1"
         />

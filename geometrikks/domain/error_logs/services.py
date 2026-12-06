@@ -41,6 +41,9 @@ from geometrikks.domain.error_logs.schemas import (
     ErrorTimelineBucket,
     ErrorTimelineMarker,
     ProblemClient,
+    ProblemLabel,
+    ProblemOption,
+    ProblemOptionList,
     ProblemTop,
 )
 from geometrikks.domain.logs.models import AccessLog
@@ -490,6 +493,47 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         )
         return int((await self.repository.session.execute(statement)).scalar_one())
 
+    async def problem_options(
+        self,
+        filters: Sequence[FilterTypes],
+        *,
+        query: str | None = None,
+        limit: int,
+    ) -> ProblemOptionList:
+        """Problems in scope matching an optional literal signature substring, most lines first."""
+        grouped_base = select(
+            ErrorLog.problem_key.label("key"),
+            func.count().label("lines"),
+        ).group_by(ErrorLog.problem_key)
+        if query:
+            matching_keys = select(ErrorProblem.key).where(
+                ErrorProblem.signature.icontains(query, autoescape=True)
+            )
+            grouped_base = grouped_base.where(ErrorLog.problem_key.in_(matching_keys))
+        grouped = _apply(grouped_base, filters).cte("grouped")
+        statement = (
+            select(
+                grouped.c.key,
+                ErrorProblem.signature,
+                grouped.c.lines,
+                func.count().over().label("total"),
+            )
+            .select_from(grouped)
+            .join(ErrorProblem, ErrorProblem.key == grouped.c.key)
+            .order_by(grouped.c.lines.desc(), grouped.c.key.asc())
+            .limit(limit)
+        )
+        result = list(await self.repository.session.execute(statement))
+        if not result:
+            return ProblemOptionList(items=[], total=0)
+        return ProblemOptionList(
+            items=[
+                ProblemOption(key=row.key, signature=row.signature, lines=int(row.lines))
+                for row in result
+            ],
+            total=int(result[0].total),
+        )
+
     async def problem_page(
         self,
         filters: Sequence[FilterTypes],
@@ -710,3 +754,18 @@ class ErrorProblemService(SQLAlchemyAsyncRepositoryService[ErrorProblem, ErrorPr
 
     repository_type = ErrorProblemRepository
     count_with_window_function = False
+
+    async def get_labels(self, keys: Sequence[str]) -> list[ProblemLabel]:
+        """Signatures for the requested problem keys, ordered by key."""
+        unique = sorted(set(keys))
+        if not unique:
+            return []
+        statement = (
+            select(ErrorProblem.key, ErrorProblem.signature)
+            .where(ErrorProblem.key.in_(unique))
+            .order_by(ErrorProblem.key.asc())
+        )
+        return [
+            ProblemLabel(key=row.key, signature=row.signature)
+            for row in await self.repository.session.execute(statement)
+        ]
