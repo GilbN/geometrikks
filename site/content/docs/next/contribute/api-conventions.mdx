@@ -20,7 +20,7 @@ Renaming or removing a field, path, query parameter or error code breaks API scr
 Request and response fields are camelCase on the wire. Python attributes stay snake_case.
 
 - Responses built from SQLAlchemy models use Advanced Alchemy DTOs with `rename_strategy="camel"`.
-- Other request and response models are msgspec Structs declared with `rename="camel"`, in the domain package's `schemas.py` or `dtos.py`, or next to their controller. `geometrikks/domain/geo/schemas.py` shows the pattern.
+- Other request and response models are msgspec Structs declared with `rename="camel"`, in the domain package's `schemas.py` or `dtos.py`. `geometrikks/domain/geo/schemas.py` shows the pattern.
 - Names with a digit after an underscore pin their wire name with `msgspec.field(name=...)`. msgspec's camel rename would turn `status_2xx` into `status2Xx`, so the code declares `status_2xx: int = msgspec.field(name="status2xx")`.
 - Query parameters declare their camelCase name explicitly with `name=`, such as `fromTimestamp`, `startDate` or `ipAddressNotIn`. Shared parameters live in `geometrikks/lib/parameters.py`.
 - Path parameters are URL segments, not fields, and stay snake_case: `{location_id}`, `{job_id}`.
