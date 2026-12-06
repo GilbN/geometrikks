@@ -841,7 +841,7 @@ def test_import_logs_reports_an_earlier_cutoff_as_a_failed_file(tmp_path, monkey
 
     settings = MagicMock()
     settings.geoip.asn_enabled = False
-    settings.ingest_server_names.return_value = ["vps-1"]
+    settings.access_server_names.return_value = ["vps-1"]
     monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
     engine = MagicMock()
     engine.dispose = AsyncMock()
@@ -883,7 +883,7 @@ def test_import_logs_exits_nonzero_when_cagg_refresh_fails(tmp_path, monkeypatch
 
     settings = MagicMock()
     settings.geoip.asn_enabled = False
-    settings.ingest_server_names.return_value = ["vps-1"]
+    settings.access_server_names.return_value = ["vps-1"]
     monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
     engine = MagicMock()
     engine.dispose = AsyncMock()
@@ -1407,7 +1407,7 @@ def test_import_logs_warns_and_drops_asn_on_wrong_asn_database_type(tmp_path, mo
     settings.geoip.locales = ["en"]
     settings.geoip.asn_enabled = True
     settings.geoip.asn_db_path = "tests/GeoLite2-City-Test.mmdb"
-    settings.ingest_server_names.return_value = ["vps-1"]
+    settings.access_server_names.return_value = ["vps-1"]
     monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
 
     engine = MagicMock()

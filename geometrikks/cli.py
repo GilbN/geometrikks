@@ -190,7 +190,7 @@ async def _run_import(
         stack.push_async_callback(engine.dispose)
         session_maker = config.create_session_maker()
 
-        server_name = server or settings.ingest_server_names()[0]
+        server_name = server or settings.access_server_names()[0]
         click.echo(f"Stamping server: {server_name}")
         service = LogIngestionService(
             inputs=[],

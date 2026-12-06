@@ -10,12 +10,14 @@ from geometrikks.config.settings import Settings, get_installed_version
 from geometrikks.domain.exceptions import DomainConflictError, DomainNotFoundError
 from geometrikks.domain.geo.models import ServerLocation
 from geometrikks.domain.instances.evaluation import (
+    NOT_CHECKING_IN_AFTER,
     HeadIdentity,
     HeartbeatRow,
     InstanceEvaluation,
     evaluate_instances,
 )
 from geometrikks.domain.instances.repositories import (
+    agent_error_sources_exist,
     database_now,
     delete_heartbeat,
     fetch_heartbeats,
@@ -101,6 +103,11 @@ def _instance_view(
             if server_name in locations_by_server
         ],
     )
+
+
+async def has_checking_in_agent_error_sources(session: AsyncSession) -> bool:
+    """Whether any checking-in agent reports error log sources in its heartbeat."""
+    return await agent_error_sources_exist(session, max_age=NOT_CHECKING_IN_AFTER)
 
 
 async def list_instances(session: AsyncSession, head: HeadIdentity) -> InstancesResponse:

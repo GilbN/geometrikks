@@ -2,7 +2,7 @@
  * The pieces of an agent's details, shared by the expanded table row on wide
  * cards and the bottom drawer on narrow ones.
  */
-import { useEffect, useRef, useState } from "react"
+import { Fragment, useEffect, useRef, useState } from "react"
 import { AlertTriangle, Check, Copy, Lock, LockOpen } from "lucide-react"
 import { toast } from "sonner"
 import type { Advisory, HeadIdentityView, InstanceView } from "@/generated/api/types.gen"
@@ -11,10 +11,20 @@ import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { type LedTone, MonoChip, StatusLed } from "@/components/settings/status-led"
-import { formatRejectionText, formatUptime, relativeTime } from "@/components/settings/status-logic"
+import {
+  errorSourceLabel,
+  errorSourceSkippedText,
+  errorSourceTone,
+  errorTotalsParts,
+  formatRejectionText,
+  formatUptime,
+  relativeTime,
+} from "@/components/settings/status-logic"
 import {
   agentIngestionState,
+  countText,
   databaseLinkState,
+  isErrorOnlyInstance,
   jobReportState,
   type LinkLock,
   liveTone,
@@ -387,67 +397,126 @@ function SourceTime({ at, now }: { at: string | null | undefined; now: number })
 
 export function SourcesList({ instance, now }: { instance: InstanceView; now: number }) {
   const sources = instance.payload?.sources ?? []
-  if (sources.length === 0)
+  const errorSources = instance.payload?.errorSources ?? []
+  const errorTotals = errorTotalsParts(instance.payload)
+  if (sources.length === 0 && errorSources.length === 0)
     return <p className="text-xs text-muted-foreground">No log sources reported.</p>
   return (
-    <ul className="space-y-2 text-xs">
-      {sources.map((source, sourceIndex) => {
-        const rejection =
-          source.available && source.formatRejection
-            ? formatRejectionText(source.formatRejection, source.logFormat, source.detectedFormat)
-            : null
-        const details = [
-          !rejection && (source.logFormat || "format pending"),
-          source.serverName && `server ${source.serverName}`,
-          `${(source.parsedLines ?? 0).toLocaleString()} lines`,
-        ]
-          .filter(Boolean)
-          .join(" · ")
-        let tone: LedTone = "emerald"
-        if (!source.available) tone = "red"
-        else if (rejection) tone = "amber"
-        return (
-          <li
-            key={`${source.kind}:${source.label}:${sourceIndex}`}
-            className="flex items-start gap-2"
-          >
-            <StatusLed tone={liveTone(tone, instance.checkingIn)} className="mt-1" />
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <MonoChip className="break-all">{source.label || "unnamed source"}</MonoChip>
-                {source.kind === "loki" && <Badge variant="outline">Loki</Badge>}
+    <div className="space-y-2">
+      <ul className="space-y-2 text-xs">
+        {sources.map((source, sourceIndex) => {
+          const rejection =
+            source.available && source.formatRejection
+              ? formatRejectionText(source.formatRejection, source.logFormat, source.detectedFormat)
+              : null
+          const details = [
+            !rejection && (source.logFormat || "format pending"),
+            source.serverName && `server ${source.serverName}`,
+            `${(source.parsedLines ?? 0).toLocaleString()} lines`,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+          let tone: LedTone = "emerald"
+          if (!source.available) tone = "red"
+          else if (rejection) tone = "amber"
+          return (
+            <li
+              key={`${source.kind}:${source.label}:${sourceIndex}`}
+              className="flex items-start gap-2"
+            >
+              <StatusLed tone={liveTone(tone, instance.checkingIn)} className="mt-1" />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <MonoChip className="break-all">{source.label || "unnamed source"}</MonoChip>
+                  {source.kind === "loki" && <Badge variant="outline">Loki</Badge>}
+                </div>
+                <p className="text-muted-foreground tabular-nums">
+                  {details}
+                  {!source.available && (
+                    <span className="text-red-500"> · {sourceReasonLabel(source.reason)}</span>
+                  )}
+                  {rejection && (
+                    <span className="text-amber-700 dark:text-amber-400"> · {rejection}</span>
+                  )}
+                </p>
+                <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-muted-foreground tabular-nums">
+                  <dt>Last read</dt>
+                  <dd>
+                    <SourceTime at={source.lastReadAt} now={now} />
+                  </dd>
+                  <dt>Last parsed</dt>
+                  <dd>
+                    <SourceTime at={source.lastParsedAt} now={now} />
+                  </dd>
+                </dl>
               </div>
-              <p className="text-muted-foreground tabular-nums">
-                {details}
-                {!source.available && (
-                  <span className="text-red-500"> · {sourceReasonLabel(source.reason)}</span>
-                )}
-                {rejection && (
-                  <span className="text-amber-700 dark:text-amber-400"> · {rejection}</span>
-                )}
-              </p>
-              <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-muted-foreground tabular-nums">
-                <dt>Last read</dt>
-                <dd>
-                  <SourceTime at={source.lastReadAt} now={now} />
-                </dd>
-                <dt>Last parsed</dt>
-                <dd>
-                  <SourceTime at={source.lastParsedAt} now={now} />
-                </dd>
-              </dl>
-            </div>
-          </li>
-        )
-      })}
-    </ul>
+            </li>
+          )
+        })}
+        {errorSources.map((source, sourceIndex) => {
+          const available = source.available !== false
+          const skippedText = errorSourceSkippedText(source.skippedLines)
+          const details = [
+            source.logFormat,
+            source.serverName && `server ${source.serverName}`,
+            countText(source.linesRead ?? 0, "line read", "lines read"),
+            skippedText,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+          return (
+            <li
+              key={`error:${source.path ?? ""}:${sourceIndex}`}
+              className="flex items-start gap-2"
+            >
+              <StatusLed
+                tone={liveTone(errorSourceTone(source, "drawer"), instance.checkingIn)}
+                className="mt-1"
+              />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <MonoChip className="break-all">{source.path || "unnamed source"}</MonoChip>
+                  <Badge variant="outline">Error log</Badge>
+                </div>
+                <p className="text-muted-foreground tabular-nums">
+                  {details}
+                  {!available && (
+                    <span className="text-red-500"> · {errorSourceLabel(source)}</span>
+                  )}
+                </p>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      {errorTotals.length > 0 && (
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {errorTotals.map((part, index) => (
+            <Fragment key={part.kind}>
+              {index > 0 && " · "}
+              <span
+                className={
+                  part.kind === "dropped" ? "text-amber-700 dark:text-amber-400" : undefined
+                }
+              >
+                {part.text}
+              </span>
+            </Fragment>
+          ))}
+        </p>
+      )}
+    </div>
   )
 }
 
 export function ServerLocationsList({ instance, now }: { instance: InstanceView; now: number }) {
   if (instance.serverLocations.length === 0) {
     return (
-      <p className="text-xs text-muted-foreground">No location recorded for its servers yet.</p>
+      <p className="text-xs text-muted-foreground">
+        {isErrorOnlyInstance(instance)
+          ? "Error-only instances don't record map locations."
+          : "No location recorded for its servers yet."}
+      </p>
     )
   }
   return (

@@ -91,7 +91,7 @@ Compose doesn't act on health status. On plain Docker, `docker ps` shows a stuck
 
 ## Settings > Agents
 
-The head and every agent write a heartbeat to the shared database every 30 seconds. Settings > Agents on the head lists them, the head first. Each row shows the version, the server names, the lines and failures of the last 5 minutes, and when it last checked in. Click a row for the rest of what that process reports: ingestion counters, GeoIP databases, scheduled jobs, each log source with its own light, server locations and the last error. A lock on each row, and a Connection row under Database in the details, show whether that instance's database connection is encrypted, as [The lock and the Connection row](#the-lock-and-the-connection-row) explains.
+The head and every agent write a heartbeat to the shared database every 30 seconds. Settings > Agents on the head lists them, the head first. Each row shows the version, the server names, the lines and failures of the last 5 minutes, and when it last checked in. Click a row for the rest of what that process reports: ingestion counters, GeoIP databases, scheduled jobs, each access and error log source with its own light, server locations and the last error. A lock on each row, and a Connection row under Database in the details, show whether that instance's database connection is encrypted, as [The lock and the Connection row](#the-lock-and-the-connection-row) explains.
 
 An agent that hasn't checked in for 180 seconds is marked not checking in, and only then does its row get a Remove button. If the agent is in fact still running, its next heartbeat brings the row back.
 

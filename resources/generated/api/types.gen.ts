@@ -2126,7 +2126,7 @@ export type ErrorLogRecordProblem = {
  */
 export type ErrorLogStatus = {
   /**
-   * This instance has LOGPARSER_ERROR_LOG_PATHS set.
+   * This instance has LOGPARSER_ERROR_LOG_PATHS set, or a checking-in agent reports error log sources.
    */
   enabled: boolean;
   /**
@@ -2209,6 +2209,42 @@ export type ErrorMatchResponse = {
    * The matched error line with its problem. Null when none matches.
    */
   match: ErrorMatch | null;
+};
+
+/**
+ * ErrorSourceReport
+ *
+ * An error log source the instance tails.
+ */
+export type ErrorSourceReport = {
+  /**
+   * False while the instance cannot read this error log.
+   */
+  available?: boolean;
+  /**
+   * Lines read from this file since error ingestion last started.
+   */
+  linesRead?: number;
+  /**
+   * The error log format, such as `nginx`. Null when omitted.
+   */
+  logFormat?: string | null;
+  /**
+   * The error log path as configured.
+   */
+  path?: string;
+  /**
+   * `missing` or `unreadable` while the file cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.
+   */
+  reason?: string | null;
+  /**
+   * The server name its error lines are recorded under.
+   */
+  serverName?: string;
+  /**
+   * Raw lines from this file skipped since error ingestion last started, either unparsed head lines or continuation lines with no open entry.
+   */
+  skippedLines?: number;
 };
 
 /**
@@ -2834,6 +2870,18 @@ export type HeartbeatPayload = {
    * The TLS state of the instance's database connection. Null from an older release or when the state could not be read.
    */
   databaseLink?: DatabaseLinkReport | null;
+  /**
+   * Error log entries lost to failed database writes since error ingestion last started. A multi-line entry counts once.
+   */
+  errorDroppedLines?: number;
+  /**
+   * Since error ingestion last started, error log entries ignored because the client IP is in LOGPARSER_IGNORE_IPS. A multi-line entry counts once.
+   */
+  errorIgnoredLines?: number;
+  /**
+   * Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set, or for older agents.
+   */
+  errorSources?: Array<ErrorSourceReport>;
   /**
    * Records that failed to write in the last 5 minutes.
    */

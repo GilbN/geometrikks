@@ -4061,7 +4061,8 @@ export const ErrorLogStatusSchema = {
     "Whether error logs are set up or have lines, and how many problems are new.",
   properties: {
     enabled: {
-      description: "This instance has LOGPARSER_ERROR_LOG_PATHS set.",
+      description:
+        "This instance has LOGPARSER_ERROR_LOG_PATHS set, or a checking-in agent reports error log sources.",
       type: "boolean",
     },
     hasLines: {
@@ -4186,6 +4187,65 @@ export const ErrorMatchResponseSchema = {
   },
   required: ["match"],
   title: "ErrorMatchResponse",
+  type: "object",
+} as const;
+
+export const ErrorSourceReportSchema = {
+  description: "An error log source the instance tails.",
+  properties: {
+    available: {
+      default: true,
+      description: "False while the instance cannot read this error log.",
+      type: "boolean",
+    },
+    linesRead: {
+      default: 0,
+      description:
+        "Lines read from this file since error ingestion last started.",
+      type: "integer",
+    },
+    logFormat: {
+      description: "The error log format, such as `nginx`. Null when omitted.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    path: {
+      default: "",
+      description: "The error log path as configured.",
+      type: "string",
+    },
+    reason: {
+      description:
+        "`missing` or `unreadable` while the file cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    serverName: {
+      default: "",
+      description: "The server name its error lines are recorded under.",
+      type: "string",
+    },
+    skippedLines: {
+      default: 0,
+      description:
+        "Raw lines from this file skipped since error ingestion last started, either unparsed head lines or continuation lines with no open entry.",
+      type: "integer",
+    },
+  },
+  required: [],
+  title: "ErrorSourceReport",
   type: "object",
 } as const;
 
@@ -5487,6 +5547,26 @@ export const HeartbeatPayloadSchema = {
           type: "null",
         },
       ],
+    },
+    errorDroppedLines: {
+      default: 0,
+      description:
+        "Error log entries lost to failed database writes since error ingestion last started. A multi-line entry counts once.",
+      type: "integer",
+    },
+    errorIgnoredLines: {
+      default: 0,
+      description:
+        "Since error ingestion last started, error log entries ignored because the client IP is in LOGPARSER_IGNORE_IPS. A multi-line entry counts once.",
+      type: "integer",
+    },
+    errorSources: {
+      description:
+        "Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set, or for older agents.",
+      items: {
+        $ref: "#/components/schemas/ErrorSourceReport",
+      },
+      type: "array",
     },
     failed5M: {
       description: "Records that failed to write in the last 5 minutes.",

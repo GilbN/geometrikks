@@ -647,6 +647,7 @@ export type {
   ErrorLogTimeline,
   ErrorMatch,
   ErrorMatchResponse,
+  ErrorSourceReport,
   ErrorSourceStatsView,
   ErrorTimelineBucket,
   ErrorTimelineMarker,
