@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The sidebar footer and the top of the phone More menu show a Live traffic card in place of the ingestion status. It shows requests per minute over the last 5 minutes from every instance that reports in, with a chart of the last 30 minutes. Settings moves into the page list as its last group. See [App tour](https://geometrikks.dev/docs/features/app-tour).
+- The app log no longer writes an "HTTP Request" and "HTTP Response" line for every request, such as each health check, at the default `INFO` level. Set `LOG_LEVEL=DEBUG` to see them.
 
 ### Fixed
 

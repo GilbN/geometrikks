@@ -748,6 +748,46 @@ class TestAppWiring:
         assert (tmp_path / "applogs" / "geometrikks.log").exists()
 
 
+class TestRequestLogging:
+    """Health probes and UI polling hit the app constantly, so request lines are DEBUG."""
+
+    @staticmethod
+    def _run_request(tmp_path, monkeypatch, level: str):
+        from litestar import Litestar, get
+        from litestar.testing import TestClient
+
+        monkeypatch.setenv("LOG_DIR", str(tmp_path / "logs"))
+        monkeypatch.setenv("LOG_LEVEL", level)
+        from geometrikks.config.settings import get_settings
+        get_settings.cache_clear()
+        from geometrikks.server.logging import get_logger
+        from geometrikks.server.plugins import create_structlog_plugin
+
+        @get("/ping")
+        async def ping() -> str:
+            return "pong"
+
+        app = Litestar(route_handlers=[ping], plugins=[create_structlog_plugin(get_settings())])
+        with TestClient(app=app) as client:
+            assert client.get("/ping").status_code == 200
+        # The queue keeps order, so once this lands any request line is in too.
+        get_logger("geometrikks.test").warning("after_request")
+        main = tmp_path / "logs" / "geometrikks.log"
+        assert _wait_for(lambda: "after_request" in main.read_text(encoding="utf-8"))
+        return [json.loads(line) for line in main.read_text(encoding="utf-8").splitlines()]
+
+    def test_request_and_response_log_at_debug(self, tmp_path, monkeypatch):
+        records = self._run_request(tmp_path, monkeypatch, "DEBUG")
+        levels = {r["event"]: r["level"] for r in records if r["event"] in {"HTTP Request", "HTTP Response"}}
+        assert levels == {"HTTP Request": "debug", "HTTP Response": "debug"}
+
+    def test_info_level_leaves_them_out(self, tmp_path, monkeypatch):
+        records = self._run_request(tmp_path, monkeypatch, "INFO")
+        events = [r["event"] for r in records]
+        assert "HTTP Request" not in events
+        assert "HTTP Response" not in events
+
+
 class TestExceptionLoggingHandler:
     """404, 401 and 503 are routine. They get one warning line, not a traceback."""
 
