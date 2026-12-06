@@ -22,6 +22,7 @@ import {
   instanceSearchValue,
   instanceStatusLabel,
   instancesErrorState,
+  isErrorOnlyInstance,
   jobReportState,
   liveTone,
   problemHeadline,
@@ -602,6 +603,30 @@ describe("instanceRowLine", () => {
       partsText(instanceRowLine(makeInstance({ isSelf: true, payload: { sources: [] } }))),
     ).toBe("Healthy · serves the UI, no log sources")
   })
+  it("describes an error-only agent and head without waiting for 5-minute access counts", () => {
+    const errorAgent = makeInstance({
+      payload: {
+        lines5M: null,
+        sources: [],
+        errorSources: [{ path: "/var/log/nginx/error.log", available: true, linesRead: 4 }],
+      },
+    })
+    expect(partsText(instanceRowLine(errorAgent))).toBe("Healthy · 1 error log source")
+    const errorHead = makeInstance({
+      isSelf: true,
+      payload: {
+        lines5M: null,
+        sources: [],
+        errorSources: [
+          { path: "/var/log/nginx/a-error.log", available: true },
+          { path: "/var/log/nginx/b-error.log", available: true },
+        ],
+      },
+    })
+    expect(partsText(instanceRowLine(errorHead))).toBe(
+      "Healthy · serves the UI, 2 error log sources",
+    )
+  })
   it("adds failed writes in red", () => {
     const failing = makeInstance({
       payload: { lines5M: 87, failed5M: 14, sources: [{ label: "/logs/a.log" }] },
@@ -878,6 +903,193 @@ describe("instanceDetailSections", () => {
     const none = sectionById(makeInstance(), "server-locations")!
     expect(none.tone).toBe("muted")
     expect(partsText(none.summary)).toBe("None recorded yet")
+  })
+  describe("error log sources", () => {
+    const disabledIngestion = {
+      ...makeHealth().ingestion,
+      status: "disabled" as const,
+      running: false,
+    }
+    const startingIngestion = {
+      ...makeHealth().ingestion,
+      status: "starting" as const,
+      running: false,
+    }
+    it("summarizes a single available or unavailable error source", () => {
+      const healthy = makeInstance({
+        health: makeHealth({ ingestion: disabledIngestion }),
+        payload: {
+          sources: [],
+          errorSources: [
+            { path: "/var/log/nginx/error.log", available: true, linesRead: 14, skippedLines: 2 },
+          ],
+        },
+      })
+      const section = sectionById(healthy, "sources")!
+      expect(section.tone).toBe("emerald")
+      expect(partsText(section.summary)).toBe("/var/log/nginx/error.log · 14 lines read")
+
+      const paused = makeInstance({
+        health: makeHealth({ ingestion: disabledIngestion }),
+        payload: {
+          sources: [],
+          errorSources: [
+            { path: "/var/log/nginx/error.log", available: false, reason: "paused", linesRead: 0 },
+          ],
+        },
+      })
+      const pausedSection = sectionById(paused, "sources")!
+      expect(pausedSection.tone).toBe("red")
+      expect(pausedSection.summary).toEqual([
+        { text: "/var/log/nginx/error.log" },
+        { text: "waiting for the database", tone: "red" },
+      ])
+
+      const stopped = makeInstance({
+        checkingIn: false,
+        health: makeHealth({ ingestion: disabledIngestion }),
+        payload: {
+          sources: [],
+          errorSources: [
+            { path: "/var/log/nginx/error.log", available: false, reason: "failed", linesRead: 0 },
+          ],
+        },
+      })
+      const stoppedSection = sectionById(stopped, "sources")!
+      expect(stoppedSection.tone).toBe("muted")
+      expect(stoppedSection.summary).toEqual([
+        { text: "/var/log/nginx/error.log" },
+        { text: "failed, see the server log", tone: undefined },
+      ])
+    })
+
+    it("summarizes multiple error sources with lines read or unavailable count", () => {
+      const healthy = makeInstance({
+        health: makeHealth({ ingestion: disabledIngestion }),
+        payload: {
+          sources: [],
+          errorSources: [
+            { path: "/var/log/nginx/a-error.log", available: true, linesRead: 1 },
+            { path: "/var/log/nginx/b-error.log", linesRead: 0 },
+          ],
+        },
+      })
+      expect(sectionById(healthy, "sources")!.tone).toBe("emerald")
+      expect(partsText(sectionById(healthy, "sources")!.summary)).toBe(
+        "2 error log sources · 1 line read",
+      )
+
+      const missing = makeInstance({
+        health: makeHealth({ ingestion: disabledIngestion }),
+        payload: {
+          sources: [],
+          errorSources: [
+            { path: "/var/log/nginx/a-error.log", available: true, linesRead: 5 },
+            { path: "/var/log/nginx/b-error.log", available: false, reason: "missing" },
+          ],
+        },
+      })
+      expect(sectionById(missing, "sources")!.tone).toBe("red")
+      expect(partsText(sectionById(missing, "sources")!.summary)).toBe(
+        "2 error log sources · 1 unavailable",
+      )
+    })
+
+    it("summarizes mixed access and error sources without combining line counts", () => {
+      const mixed = makeInstance({
+        health: makeHealth(),
+        payload: {
+          sources: [
+            { label: "/logs/access.log", available: true, parsedLines: 42, logFormat: "nginx" },
+          ],
+          errorSources: [
+            { path: "/logs/error.log", available: true, linesRead: 9, logFormat: "nginx" },
+          ],
+        },
+      })
+      const section = sectionById(mixed, "sources")!
+      expect(section.tone).toBe("emerald")
+      expect(partsText(section.summary)).toBe("1 access, 1 error · 42 access lines")
+
+      const multiAccessMixed = makeInstance({
+        health: makeHealth(),
+        payload: {
+          failed5M: 3,
+          sources: [
+            { label: "/logs/a.log", available: true, parsedLines: 30, logFormat: "nginx" },
+            { label: "/logs/b.log", available: true, parsedLines: 12, logFormat: "traefik-json" },
+          ],
+          errorSources: [
+            { path: "/logs/error.log", available: true, linesRead: 9, logFormat: "nginx" },
+          ],
+        },
+      })
+      expect(partsText(sectionById(multiAccessMixed, "sources")!.summary)).toBe(
+        "2 access, 1 error · 42 access lines",
+      )
+
+      const mixedUnavailable = makeInstance({
+        health: makeHealth(),
+        payload: {
+          sources: [
+            {
+              label: "/logs/access.log",
+              available: true,
+              formatRejection: "no-match",
+              logFormat: "traefik-json",
+            },
+          ],
+          errorSources: [{ path: "/logs/error.log", available: false, reason: "missing" }],
+        },
+      })
+      const unavailableSection = sectionById(mixedUnavailable, "sources")!
+      expect(unavailableSection.tone).toBe("red")
+      expect(partsText(unavailableSection.summary)).toBe("1 access, 1 error · 1 unavailable")
+
+      const mixedRejected = makeInstance({
+        health: makeHealth(),
+        payload: {
+          sources: [
+            {
+              label: "/logs/access.log",
+              available: true,
+              formatRejection: "no-match",
+              logFormat: "traefik-json",
+            },
+          ],
+          errorSources: [{ path: "/logs/error.log", available: true, linesRead: 3 }],
+        },
+      })
+      const rejectedSection = sectionById(mixedRejected, "sources")!
+      expect(rejectedSection.tone).toBe("amber")
+      expect(partsText(rejectedSection.summary)).toBe("1 access, 1 error · 1 format rejected")
+    })
+
+    it("notes that error-only instances do not record server locations", () => {
+      const errorOnly = makeInstance({
+        health: makeHealth({ ingestion: disabledIngestion }),
+        payload: {
+          sources: [],
+          errorSources: [{ path: "/logs/error.log", available: true }],
+        },
+      })
+      expect(isErrorOnlyInstance(errorOnly)).toBe(true)
+      expect(partsText(sectionById(errorOnly, "server-locations")!.summary)).toBe(
+        "Not recorded for error-only instances",
+      )
+
+      const accessStarting = makeInstance({
+        health: makeHealth({ ingestion: startingIngestion }),
+        payload: {
+          sources: [],
+          errorSources: [{ path: "/logs/error.log", available: false, reason: "paused" }],
+        },
+      })
+      expect(isErrorOnlyInstance(accessStarting)).toBe(false)
+      expect(partsText(sectionById(accessStarting, "server-locations")!.summary)).toBe(
+        "None recorded yet",
+      )
+    })
   })
 })
 

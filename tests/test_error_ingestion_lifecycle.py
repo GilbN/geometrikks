@@ -734,3 +734,60 @@ async def test_readers_not_stale_with_asn_but_no_city_until_city_appears(tmp_pat
         assert service.readers_stale()
     finally:
         await service.stop()
+
+
+@pytest.mark.parametrize("start_fails", [False, True], ids=["started", "failed"])
+async def test_error_only_lifespan_wakes_heartbeat_writer_after_start_attempt(
+    monkeypatch, tmp_path, start_fails: bool
+) -> None:
+    from geometrikks.domain.instances.heartbeat import HeartbeatWriter
+    from geometrikks.server import lifecycle as lc
+    from geometrikks.server import runtime
+
+    error_log = tmp_path / "error.log"
+    error_log.touch()
+    monkeypatch.setenv("LOGPARSER_ENABLED", "false")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", str(error_log))
+    _patch_startup_collaborators(
+        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
+    )
+    service = _patch_error_service(monkeypatch, lc)
+    if start_fails:
+        service.start.side_effect = RuntimeError("boom")
+
+    app = SimpleNamespace(state=SimpleNamespace())
+    observed: list[tuple[bool, bool]] = []
+
+    def record_wake(_self: HeartbeatWriter) -> None:
+        observed.append(
+            (
+                runtime.get_error_ingestion_service(cast("Any", app)) is service,
+                runtime.is_error_ingestion_failed(cast("Any", app)),
+            )
+        )
+
+    monkeypatch.setattr(HeartbeatWriter, "beat_soon", record_wake)
+
+    async with enter_lifespan(app):
+        pass
+
+    expected = (False, True) if start_fails else (True, False)
+    assert observed == [expected]
+
+
+async def test_disabled_error_lifespan_does_not_wake_heartbeat_writer(monkeypatch) -> None:
+    from geometrikks.domain.instances.heartbeat import HeartbeatWriter
+    from geometrikks.server import lifecycle as lc
+
+    monkeypatch.setenv("LOGPARSER_ENABLED", "false")
+    monkeypatch.delenv("LOGPARSER_ERROR_LOG_PATHS", raising=False)
+    _patch_startup_collaborators(
+        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
+    )
+    beat_soon = MagicMock()
+    monkeypatch.setattr(HeartbeatWriter, "beat_soon", beat_soon)
+
+    app = SimpleNamespace(state=SimpleNamespace())
+    async with enter_lifespan(app):
+        pass
+    beat_soon.assert_not_called()

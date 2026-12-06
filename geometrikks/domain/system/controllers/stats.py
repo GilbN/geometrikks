@@ -59,12 +59,12 @@ def _error_sources(
             )
             for source in service.source_stats()
         ]
-    failed = runtime.is_db_available(request.app) and runtime.is_error_ingestion_failed(request.app)
+    reason = runtime.error_ingestion_fallback_reason(request.app)
     return [
         ErrorSourceStatsView(
             name=str(path),
             available=False,
-            reason="failed" if failed else "paused",
+            reason=reason,
             lines_read=0,
             skipped_lines=0,
         )

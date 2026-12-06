@@ -137,7 +137,14 @@ class ErrorLogFacets(msgspec.Struct, kw_only=True, rename="camel"):
 class ErrorLogStatus(msgspec.Struct, kw_only=True, rename="camel"):
     """Whether error logs are set up or have lines, and how many problems are new."""
 
-    enabled: Annotated[bool, msgspec.Meta(description="This instance has LOGPARSER_ERROR_LOG_PATHS set.")]
+    enabled: Annotated[
+        bool,
+        msgspec.Meta(
+            description=(
+                "This instance has LOGPARSER_ERROR_LOG_PATHS set, or a checking-in agent reports error log sources."
+            )
+        ),
+    ]
     has_lines: Annotated[bool, msgspec.Meta(description="The database holds at least one error line.")]
     new_count: Annotated[
         int,

@@ -8,12 +8,12 @@ New data goes in the payload, never into the upsert's INSERT: a newer agent
 naming a column that an older head's table lacks would stop checking in.
 """
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 import msgspec
-from sqlalchemy import DateTime, String, Uuid, bindparam, delete, select, text
+from sqlalchemy import DateTime, String, Uuid, bindparam, delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from geometrikks.domain.instances.models import InstanceHeartbeat
@@ -126,3 +126,20 @@ async def delete_heartbeat(session: AsyncSession, instance_name: str) -> Instanc
 
 async def database_now(session: AsyncSession) -> datetime:
     return (await session.execute(text("SELECT now()"))).scalar_one()
+
+
+async def agent_error_sources_exist(session: AsyncSession, *, max_age: timedelta) -> bool:
+    """Whether any checking-in agent heartbeat reports at least one error log source."""
+    error_sources = InstanceHeartbeat.payload["errorSources"]
+    statement = select(
+        select(InstanceHeartbeat.id)
+        .where(
+            InstanceHeartbeat.mode == "agent",
+            # Matches the > NOT_CHECKING_IN_AFTER stale check in evaluation.py.
+            InstanceHeartbeat.last_seen >= func.now() - max_age,
+            func.jsonb_typeof(error_sources) == "array",
+            error_sources != text("'[]'::jsonb"),
+        )
+        .exists()
+    )
+    return bool(await session.scalar(statement))

@@ -436,7 +436,7 @@ async def bring_up_database(
         if settings.logparser.enabled:
             await upsert_auto_server_locations(
                 session_maker,
-                settings.ingest_server_names(),
+                settings.access_server_names(),
                 runtime.get_self_location(app),
             )
     except Exception:
@@ -469,7 +469,7 @@ async def database_lifespan(app: Litestar) -> AsyncGenerator[None]:
                 try:
                     await upsert_auto_server_locations(
                         session_maker,
-                        settings.ingest_server_names(),
+                        settings.access_server_names(),
                         runtime.get_self_location(app),
                     )
                 except Exception:
@@ -803,6 +803,9 @@ async def error_ingestion_lifespan(app: Litestar) -> AsyncGenerator[None]:
     try:
         if settings.logparser.error_logs_enabled and runtime.is_db_available(app, default=False):
             await _start_error_ingestion_contained(app)
+            heartbeat_writer = runtime.get_heartbeat_writer(app)
+            if heartbeat_writer is not None:
+                heartbeat_writer.beat_soon()
         yield
     finally:
         app.state.error_ingestion_stop_task = asyncio.create_task(

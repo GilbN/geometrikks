@@ -10,7 +10,7 @@ handlers.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from geometrikks.lib.advisories import AdvisoryRegistry
 from geometrikks.server.scheduler_tracking import JobRunTracker
@@ -47,6 +47,11 @@ def get_error_ingestion_service(app: Litestar) -> ErrorLogIngestionService | Non
 def is_error_ingestion_failed(app: Litestar) -> bool:
     """Whether the last start of error ingestion raised. The next start clears it."""
     return bool(getattr(app.state, "error_ingestion_failed", False))
+
+
+def error_ingestion_fallback_reason(app: Litestar) -> Literal["failed", "paused"]:
+    """Reason for configured error log sources while no ErrorLogIngestionService is attached."""
+    return "failed" if is_db_available(app) and is_error_ingestion_failed(app) else "paused"
 
 
 def is_ingestion_starting(app: Litestar) -> bool:

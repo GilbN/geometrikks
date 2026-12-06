@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
+from zoneinfo import ZoneInfo
 
 import httpx2
 import msgspec
@@ -20,12 +21,17 @@ from geometrikks.domain.instances.evaluation import evaluate_instance
 from geometrikks.domain.instances.payload import RollingCounter, build_payload
 from geometrikks.domain.instances.schemas import (
     DatabaseLinkReport,
+    ErrorSourceReport,
     HeartbeatPayload,
     decode_payload,
     payload_advisories,
 )
 from geometrikks.lib.advisories import LOG_FORMAT_REJECTED_ID
 from geometrikks.services.ingestion import LogIngestionService, LogInput
+from geometrikks.services.ingestion.error_service import (
+    ErrorLogIngestionService,
+    ErrorLogInput,
+)
 from geometrikks.services.ingestion.minute_counter import MinuteCounter
 from geometrikks.services.logparser.logparser import LogParser
 from geometrikks.services.logsources import FileSource, LokiSource
@@ -530,3 +536,233 @@ def test_rejected_agent_payload_evaluates_to_warning(tmp_path: Path) -> None:
 
     assert evaluation.status == "warning"
     assert [problem.id for problem in evaluation.problems] == [LOG_FORMAT_REJECTED_ID]
+
+
+def test_decode_payload_without_error_source_fields_uses_defaults() -> None:
+    payload = decode_payload({})
+    assert payload is not None
+    assert payload.error_sources == []
+    assert payload.error_ignored_lines == 0
+    assert payload.error_dropped_lines == 0
+
+
+def test_decode_error_source_tolerates_partial_and_future_keys() -> None:
+    payload = decode_payload(
+        {
+            "errorSources": [{"path": "/var/log/nginx/error.log", "futureKey": True}],
+            "errorIgnoredLines": 4,
+            "errorDroppedLines": 1,
+        }
+    )
+    assert payload is not None
+    assert payload.error_sources == [
+        ErrorSourceReport(
+            path="/var/log/nginx/error.log",
+            log_format=None,
+            server_name="",
+            available=True,
+            reason=None,
+            lines_read=0,
+            skipped_lines=0,
+        )
+    ]
+    assert payload.error_ignored_lines == 4
+    assert payload.error_dropped_lines == 1
+
+
+def _error_service_with_two_sources() -> ErrorLogIngestionService:
+    first = FileSource(Path("/var/log/nginx/error.log"), server="edge-01")
+    second = FileSource(Path("/var/log/nginx/other-error.log"), server="edge-02")
+    second._unavailable_reason = "missing"
+    inputs = [
+        ErrorLogInput(source=first, zone=ZoneInfo("UTC"), log_format="nginx", server="edge-01"),
+        ErrorLogInput(source=second, zone=ZoneInfo("UTC"), log_format="nginx", server="edge-02"),
+    ]
+    inputs[0].lines_read = 12
+    inputs[0].skipped = 3
+    service = ErrorLogIngestionService(inputs, cast("Any", None), "does-not-exist.mmdb")
+    service.is_running = True
+    service.ignored_lines = 5
+    service.dropped_lines = 2
+    return service
+
+
+def test_build_payload_reports_running_error_sources_and_round_trips() -> None:
+    app = Litestar(route_handlers=[])
+    app.state.error_ingestion_service = _error_service_with_two_sources()
+    settings = Settings(
+        _env_file=None,
+        logparser=LogParserSettings(
+            _env_file=None,
+            error_log_paths=[Path("/var/log/nginx/error.log"), Path("/var/log/nginx/other-error.log")],
+            error_log_server_names=["edge-01", "edge-02"],
+        ),
+    )
+
+    payload = build_payload(
+        app,
+        settings,
+        lines_5m=None,
+        failed_5m=None,
+        written_5m=None,
+        failed_batches_5m=None,
+        recent_starts=[],
+        name_conflict_at=None,
+    )
+
+    assert payload.error_sources == [
+        ErrorSourceReport(
+            path="/var/log/nginx/error.log",
+            log_format="nginx",
+            server_name="edge-01",
+            available=True,
+            reason=None,
+            lines_read=12,
+            skipped_lines=3,
+        ),
+        ErrorSourceReport(
+            path="/var/log/nginx/other-error.log",
+            log_format="nginx",
+            server_name="edge-02",
+            available=False,
+            reason="missing",
+            lines_read=0,
+            skipped_lines=0,
+        ),
+    ]
+    assert payload.error_ignored_lines == 5
+    assert payload.error_dropped_lines == 2
+    raw = msgspec.to_builtins(payload)
+    assert raw["errorSources"][0]["linesRead"] == 12
+    assert raw["errorSources"][0]["skippedLines"] == 3
+    assert raw["errorIgnoredLines"] == 5
+    assert raw["errorDroppedLines"] == 2
+    assert decode_payload(raw) == payload
+
+
+def test_build_payload_error_sources_paused_and_failed_fallbacks() -> None:
+    settings = Settings(
+        _env_file=None,
+        logparser=LogParserSettings(
+            _env_file=None,
+            enabled=False,
+            error_log_paths=[Path("/var/log/nginx/error.log")],
+            error_log_formats=["nginx"],
+            error_log_server_names=["edge-err"],
+        ),
+    )
+
+    paused_app = Litestar(route_handlers=[])
+    paused_app.state.db_available = False
+    paused_app.state.error_ingestion_failed = True
+    paused = build_payload(
+        paused_app,
+        settings,
+        lines_5m=None,
+        failed_5m=None,
+        written_5m=None,
+        failed_batches_5m=None,
+        recent_starts=[],
+        name_conflict_at=None,
+    )
+    assert paused.error_sources == [
+        ErrorSourceReport(
+            path="/var/log/nginx/error.log",
+            log_format="nginx",
+            server_name="edge-err",
+            available=False,
+            reason="paused",
+            lines_read=0,
+            skipped_lines=0,
+        )
+    ]
+    assert paused.error_ignored_lines == 0
+    assert paused.error_dropped_lines == 0
+    assert paused.server_names == ["edge-err"]
+
+    starting_app = Litestar(route_handlers=[])
+    starting_app.state.db_available = True
+    starting_app.state.error_ingestion_failed = False
+    starting = build_payload(
+        starting_app,
+        settings,
+        lines_5m=None,
+        failed_5m=None,
+        written_5m=None,
+        failed_batches_5m=None,
+        recent_starts=[],
+        name_conflict_at=None,
+    )
+    assert starting.error_sources == paused.error_sources
+
+    failed_app = Litestar(route_handlers=[])
+    failed_app.state.db_available = True
+    failed_app.state.error_ingestion_failed = True
+    failed = build_payload(
+        failed_app,
+        settings,
+        lines_5m=None,
+        failed_5m=None,
+        written_5m=None,
+        failed_batches_5m=None,
+        recent_starts=[],
+        name_conflict_at=None,
+    )
+    assert failed.error_sources == [
+        ErrorSourceReport(
+            path="/var/log/nginx/error.log",
+            log_format="nginx",
+            server_name="edge-err",
+            available=False,
+            reason="failed",
+            lines_read=0,
+            skipped_lines=0,
+        )
+    ]
+
+
+def test_error_only_agent_with_missing_error_log_evaluates_healthy(tmp_path: Path) -> None:
+    app = Litestar(route_handlers=[])
+    missing_source = FileSource(Path("/var/log/nginx/missing-error.log"), server="edge-err")
+    missing_source._unavailable_reason = "missing"
+    service = ErrorLogIngestionService(
+        [ErrorLogInput(source=missing_source, zone=ZoneInfo("UTC"), log_format="nginx", server="edge-err")],
+        cast("Any", None),
+        "does-not-exist.mmdb",
+    )
+    service.is_running = True
+    app.state.error_ingestion_service = service
+    agent_settings = Settings(
+        _env_file=None,
+        app=AppSettings(_env_file=None, mode="agent", instance_name="edge-err-agent"),
+        geoip=GeoIPSettings(_env_file=None, db_path=tmp_path / "missing.mmdb", asn_enabled=False),
+        logparser=LogParserSettings(
+            _env_file=None,
+            enabled=False,
+            error_log_paths=[Path("/var/log/nginx/missing-error.log")],
+            error_log_timezones=["UTC"],
+            error_log_server_names=["edge-err"],
+        ),
+    )
+
+    payload = build_payload(
+        app,
+        agent_settings,
+        lines_5m=None,
+        failed_5m=None,
+        written_5m=None,
+        failed_batches_5m=None,
+        recent_starts=[],
+        name_conflict_at=None,
+    )
+    evaluation = evaluate_instance(
+        make_row(name="edge-err-agent", payload=msgspec.to_builtins(payload)), HEAD, NOW
+    )
+
+    assert payload.server_names == ["edge-err"]
+    assert payload.sources == []
+    assert len(payload.error_sources) == 1
+    assert payload.error_sources[0].available is False
+    assert payload.error_sources[0].reason == "missing"
+    assert evaluation.status == "ok"
+    assert evaluation.problems == []

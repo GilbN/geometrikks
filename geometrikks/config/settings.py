@@ -1857,13 +1857,19 @@ class Settings(BaseSettings):
             self.logparser.log_paths = []
         return self
 
-    def ingest_server_names(self) -> list[str]:
-        """Every server name a source stamps: files first, then Loki, no duplicates."""
+    def access_server_names(self) -> list[str]:
+        """Every server name configured for access sources: files first, then Loki, no duplicates."""
         default = self.logparser.server_name[0]
         server_names = (
             self.logparser.resolved_server_names()
             + self.loki.resolved_server_names(default)
         )
+        return list(dict.fromkeys(server_names))
+
+    def ingest_server_names(self) -> list[str]:
+        """Every server name an active source stamps: access files, Loki, then error logs, no duplicates."""
+        server_names = self.access_server_names() if self.logparser.enabled else []
+        server_names.extend(self.logparser.resolved_error_log_server_names())
         return list(dict.fromkeys(server_names))
 
     def legacy_env_names_in_use(self) -> list[LegacyEnvName]:

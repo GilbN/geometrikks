@@ -577,7 +577,7 @@ async def test_agent_schema_ready_triggers_server_location_upsert(monkeypatch):
     upsert.assert_awaited_once()
     assert upsert.await_args is not None
     server_names = upsert.await_args.args[1]
-    assert server_names == Settings().ingest_server_names()
+    assert server_names == Settings().access_server_names()
 
 
 async def test_error_only_agent_skips_server_location_upsert(monkeypatch):

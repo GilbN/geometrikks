@@ -2132,7 +2132,7 @@ export const apiV1ErrorLogsProblemsKeyGetProblem = <
 /**
  * Get the error logs status
  *
- * Returns whether this instance reads error logs, whether any error line is stored, and how many problems are new: first seen in the last 24 hours, with a line in the last 24 hours that muted IPs do not hide.
+ * Returns whether this instance or a checking-in agent reads error logs, whether any error line is stored, and how many problems are new: first seen in the last 24 hours, with a line in the last 24 hours that muted IPs do not hide.
  */
 export const apiV1ErrorLogsStatusGetErrorLogStatus = <
   ThrowOnError extends boolean = false,
