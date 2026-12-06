@@ -36,6 +36,7 @@ from geometrikks.services.logparser.error_lines import (
 )
 from geometrikks.services.logparser.error_signature import RULES_VERSION
 from geometrikks.services.logparser.logparser import make_cached_ignore_check
+from geometrikks.services.logsources import FileSource
 from geometrikks.services.logsources.base import SourceStatus
 
 from .lookups import GeoLookups
@@ -127,6 +128,7 @@ class ErrorSourceStats:
     reason: str | None
     lines_read: int
     skipped_lines: int
+    size_bytes: int | None = None
 
 
 class ErrorLogIngestionService:
@@ -597,6 +599,7 @@ class ErrorLogIngestionService:
                 tail = self._tail_tasks[index] if index < len(self._tail_tasks) else None
                 if tail is not None and tail.done() and not tail.cancelled() and tail.exception() is not None:
                     available, reason = False, "failed"
+            size_bytes = error_input.source.size_bytes if available and isinstance(error_input.source, FileSource) else None
             stats.append(
                 ErrorSourceStats(
                     name=error_input.source.label,
@@ -604,6 +607,7 @@ class ErrorLogIngestionService:
                     reason=reason,
                     lines_read=error_input.lines_read,
                     skipped_lines=error_input.skipped,
+                    size_bytes=size_bytes,
                 )
             )
         return stats

@@ -395,6 +395,28 @@ describe("sidebarIngestionVariant", () => {
     expect(sidebarIngestionVariant(makeHealth(), false)).toBe("running")
     expect(sidebarIngestionVariant(makeHealth(), false, 0)).toBe("running")
   })
+
+  it("uses agentIngestion on a disabled head without overriding degraded or attention", () => {
+    const disabled = makeHealth({ ingestion: disabledIngestion })
+    expect(sidebarIngestionVariant(disabled, false, 0, { agentIngestion: "running" })).toBe(
+      "running",
+    )
+    expect(sidebarIngestionVariant(disabled, false, 0, { agentIngestion: "inactive" })).toBe(
+      "inactive",
+    )
+    expect(sidebarIngestionVariant(disabled, false, 0, { agentIngestion: "none" })).toBe("disabled")
+    expect(sidebarIngestionVariant(disabled, false, 1, { agentIngestion: "running" })).toBe(
+      "attention",
+    )
+    expect(
+      sidebarIngestionVariant(
+        makeHealth({ status: "degraded", ingestion: disabledIngestion }),
+        false,
+        0,
+        { agentIngestion: "running" },
+      ),
+    ).toBe("degraded")
+  })
 })
 
 describe("attentionParts", () => {

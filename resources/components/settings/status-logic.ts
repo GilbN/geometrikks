@@ -66,6 +66,40 @@ export function advisoryCards(health: HealthResponse | undefined): AdvisoryCard[
   }))
 }
 
+export function unavailableIngestionState(
+  sources: readonly { kind: string; reason?: string | null }[],
+): CardState {
+  const onlyFilesWithReason = (reason: string) =>
+    sources.every((source) => source.kind === "file" && source.reason === reason)
+  if (onlyFilesWithReason("missing")) {
+    return {
+      tone: "amber",
+      label: "Running, log file missing",
+      detail: "A configured log file is missing. Ingestion is waiting for it to appear.",
+    }
+  }
+  if (onlyFilesWithReason("unreadable")) {
+    return {
+      tone: "amber",
+      label: "Running, log file not readable",
+      detail:
+        "GeoMetrikks cannot read a configured log file. Check its permissions and those of its directory. Ingestion resumes once it can.",
+    }
+  }
+  if (sources.some((source) => source.kind === "loki" && source.reason === "rejected")) {
+    return {
+      tone: "amber",
+      label: "Running, Loki rejected the query",
+      detail: "Check LOKI_QUERIES and the credentials. Ingestion retries every poll.",
+    }
+  }
+  return {
+    tone: "amber",
+    label: "Running, log source unavailable",
+    detail: "A configured log source is unavailable. Ingestion is waiting for it to come back.",
+  }
+}
+
 export function ingestionState(health: HealthResponse | undefined, isError: boolean): CardState {
   if (isError || !health) return { tone: "muted", label: "Unknown" }
   // Muted, not amber: a deliberate operator setting (UI-head deployments),
@@ -86,37 +120,7 @@ export function ingestionState(health: HealthResponse | undefined, isError: bool
     }
   }
   const unavailable = unavailableSources(health)
-  if (unavailable.length > 0) {
-    const onlyFilesWithReason = (reason: string) =>
-      unavailable.every((source) => source.kind === "file" && source.reason === reason)
-    if (onlyFilesWithReason("missing")) {
-      return {
-        tone: "amber",
-        label: "Running, log file missing",
-        detail: "A configured log file is missing. Ingestion is waiting for it to appear.",
-      }
-    }
-    if (onlyFilesWithReason("unreadable")) {
-      return {
-        tone: "amber",
-        label: "Running, log file not readable",
-        detail:
-          "GeoMetrikks cannot read a configured log file. Check its permissions and those of its directory. Ingestion resumes once it can.",
-      }
-    }
-    if (unavailable.some((source) => source.kind === "loki" && source.reason === "rejected")) {
-      return {
-        tone: "amber",
-        label: "Running, Loki rejected the query",
-        detail: "Check LOKI_QUERIES and the credentials. Ingestion retries every poll.",
-      }
-    }
-    return {
-      tone: "amber",
-      label: "Running, log source unavailable",
-      detail: "A configured log source is unavailable. Ingestion is waiting for it to come back.",
-    }
-  }
+  if (unavailable.length > 0) return unavailableIngestionState(unavailable)
   if (formatRejectedSources(health).length > 0) {
     return {
       tone: "amber",
@@ -128,7 +132,7 @@ export function ingestionState(health: HealthResponse | undefined, isError: bool
   return { tone: "emerald", label: "Running" }
 }
 
-const FORMAT_REJECTED_LABEL = "Running, log format rejected"
+export const FORMAT_REJECTED_LABEL = "Running, log format rejected"
 
 /** Whether the Ingestion row counts toward the board's Degraded verdict. A
  *  rejected format alone doesn't: the advisory already makes it Attention. */
@@ -138,7 +142,9 @@ export function ingestionCounts(health: HealthResponse | undefined): boolean {
 
 type FormatRejectedSource = NonNullable<HealthIngestionStatus["formatRejectedSources"]>[number]
 
-function formatRejectedSources(health: HealthResponse | undefined): FormatRejectedSource[] {
+export function formatRejectedSources(
+  health: { ingestion: Pick<HealthIngestionStatus, "formatRejectedSources"> } | undefined,
+): FormatRejectedSource[] {
   return health?.ingestion.formatRejectedSources ?? []
 }
 
@@ -223,7 +229,11 @@ export function fileHealthLabelMatches(file: LogFileView, label: string): boolea
 
 type UnavailableSource = NonNullable<HealthIngestionStatus["unavailableSources"]>[number]
 
-function unavailableSources(health: HealthResponse | undefined): UnavailableSource[] {
+export function unavailableSources(
+  health:
+    | { ingestion: Pick<HealthIngestionStatus, "unavailableSources" | "missingFiles"> }
+    | undefined,
+): UnavailableSource[] {
   if (!health) return []
   return (
     health.ingestion.unavailableSources ??
@@ -234,6 +244,8 @@ function unavailableSources(health: HealthResponse | undefined): UnavailableSour
     }))
   )
 }
+
+export type AgentSidebarIngestion = "running" | "inactive" | "none"
 
 export type SidebarIngestionVariant =
   | "offline"
@@ -251,12 +263,17 @@ export function sidebarIngestionVariant(
   health: HealthResponse | undefined,
   isError: boolean,
   agentAttentionCount = 0,
+  options?: { agentIngestion?: AgentSidebarIngestion },
 ): SidebarIngestionVariant {
   if (isError) return "offline"
   if (!health) return "inactive"
   if (health.status === "degraded") return "degraded"
   if ((health.advisories ?? []).length > 0 || agentAttentionCount > 0) return "attention"
-  if (health.ingestion.status === "disabled") return "disabled"
+  if (health.ingestion.status === "disabled") {
+    if (options?.agentIngestion === "running") return "running"
+    if (options?.agentIngestion === "inactive") return "inactive"
+    return "disabled"
+  }
   if (health.ingestion.running) return "running"
   return "inactive"
 }
@@ -351,6 +368,12 @@ export function accessLogFiles(files: LogFileView[] | undefined): LogFileView[] 
   return (files ?? []).filter((f) => f.kind === "access")
 }
 
+export function fileUnavailableReasonLabel(reason: string | null | undefined): string {
+  if (reason === "missing") return "missing"
+  if (reason === "unreadable") return "not readable"
+  return "unavailable"
+}
+
 /** Why an unavailable access log cannot be tailed, from its file source's
  *  health entry. */
 export function accessLogUnavailableLabel(
@@ -360,9 +383,7 @@ export function accessLogUnavailableLabel(
   const source = unavailableSources(health).find(
     (candidate) => candidate.kind === "file" && fileHealthLabelMatches(file, candidate.label),
   )
-  if (source?.reason === "missing") return "missing"
-  if (source?.reason === "unreadable") return "not readable"
-  return "unavailable"
+  return fileUnavailableReasonLabel(source?.reason)
 }
 
 type ErrorSourceState = {
@@ -951,9 +972,8 @@ export function sourcesPhrase(total: number, unavailable: number, word: string):
   return `${unavailable} of ${total} ${noun} ${word}`
 }
 
-/** One word for why ingestion's unavailable sources are down, for the row. */
-export function unavailableSourcesWord(health: HealthResponse | undefined): string {
-  const sources = unavailableSources(health)
+/** One word for why a set of unavailable sources is down, for the row fact. */
+export function unavailableReasonWord(sources: readonly { reason?: string | null }[]): string {
   if (sources.length > 0 && sources.every((source) => source.reason === "missing")) {
     return "missing"
   }
@@ -961,6 +981,11 @@ export function unavailableSourcesWord(health: HealthResponse | undefined): stri
     return "not readable"
   }
   return "unavailable"
+}
+
+/** One word for why ingestion's unavailable sources are down, for the row. */
+export function unavailableSourcesWord(health: HealthResponse | undefined): string {
+  return unavailableReasonWord(unavailableSources(health))
 }
 
 export function unavailableSourceCount(health: HealthResponse | undefined): number {

@@ -513,6 +513,15 @@ class ErrorSourceStatsView(msgspec.Struct, kw_only=True, rename="camel"):
             )
         ),
     ]
+    size_bytes: Annotated[
+        int | None,
+        msgspec.Meta(
+            description=(
+                "File size in bytes from the latest stat while the source is available. "
+                "Null while unavailable or before the first stat."
+            )
+        ),
+    ] = None
 
 
 class IngestionStatsResponse(msgspec.Struct, kw_only=True, rename="camel"):

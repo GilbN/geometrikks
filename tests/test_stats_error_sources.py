@@ -74,15 +74,21 @@ async def test_stats_error_sources_from_service() -> None:
     service.is_running = True
     service.inputs[0].lines_read = 4
     service.inputs[0].skipped = 2
+    cast("FileSource", service.inputs[0].source).size_bytes = 2048
     service.ignored_lines = 5
     service.dropped_lines = 3
+    cast("FileSource", service.inputs[1].source).size_bytes = 1024
     cast("FileSource", service.inputs[1].source)._unavailable_reason = "missing"
 
     response = await _stats_response(Litestar(), _settings(FIRST, SECOND), service)
 
     assert response.error_sources == [
-        ErrorSourceStatsView(name=str(FIRST), available=True, reason=None, lines_read=4, skipped_lines=2),
-        ErrorSourceStatsView(name=str(SECOND), available=False, reason="missing", lines_read=0, skipped_lines=0),
+        ErrorSourceStatsView(
+            name=str(FIRST), available=True, reason=None, lines_read=4, skipped_lines=2, size_bytes=2048
+        ),
+        ErrorSourceStatsView(
+            name=str(SECOND), available=False, reason="missing", lines_read=0, skipped_lines=0, size_bytes=None
+        ),
     ]
     assert response.error_ignored_lines == 5
     assert response.error_dropped_lines == 3
@@ -242,7 +248,7 @@ async def test_stats_error_sources_with_logparser_disabled() -> None:
     body = response.json()
     assert body["isRunning"] is False
     assert body["errorSources"] == [
-        {"name": str(FIRST), "available": True, "reason": None, "linesRead": 3, "skippedLines": 1}
+        {"name": str(FIRST), "available": True, "reason": None, "linesRead": 3, "skippedLines": 1, "sizeBytes": None}
     ]
     assert body["errorIgnoredLines"] == 2
     assert body["errorDroppedLines"] == 4

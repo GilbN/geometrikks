@@ -10,24 +10,29 @@ export type LiveTrafficStage = {
   logparserDisabled?: boolean
 }
 
+const stages = new WeakMap<Page, LiveTrafficStage>()
+
 /** Routes /health and /api/v1/instances so the sidebar sees one healthy agent.
- *  Calling it again replaces the earlier fixture. */
+ *  Calling it again updates the staged fixture without unrouting in-flight requests. */
 export async function stageLiveTraffic(page: Page, stage: LiveTrafficStage): Promise<void> {
-  await page.unroute("**/health")
-  await page.unroute("**/api/v1/instances")
+  const alreadyRouted = stages.has(page)
+  stages.set(page, stage)
+  if (alreadyRouted) return
 
   await page.route("**/health", async (route) => {
+    const current = stages.get(page)!
     const response = await route.fetch()
     const health = await response.json()
     health.status = "healthy"
     health.advisories = []
-    if (stage.logparserDisabled) {
+    if (current.logparserDisabled) {
       health.ingestion = { ...health.ingestion, running: false, status: "disabled" }
     }
     return route.fulfill({ response, json: health })
   })
 
   await page.route("**/api/v1/instances", async (route) => {
+    const current = stages.get(page)!
     const response = await route.fetch()
     const instances = await response.json()
     const checkedAt: string = instances.checkedAt
@@ -48,8 +53,8 @@ export async function stageLiveTraffic(page: Page, stage: LiveTrafficStage): Pro
         startedAt: checkedAt,
         status: "ok",
         payload: {
-          written5M: stage.rate ? 320 : null,
-          ...(stage.series && { writtenPerMinute: SERIES, writtenPerMinuteUntil: until }),
+          written5M: current.rate ? 320 : null,
+          ...(current.series && { writtenPerMinute: SERIES, writtenPerMinuteUntil: until }),
         },
       },
     ]

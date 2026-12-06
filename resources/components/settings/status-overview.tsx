@@ -44,14 +44,17 @@ import {
   agentAdvisoryCards,
   agentsNeedingAttention,
   agentSummary,
+  liveTone,
 } from "@/components/settings/agents-logic"
+import {
+  formatIngestionCaptionText,
+  resolveIngestionView,
+} from "@/components/settings/status-ingestion"
 import {
   errorSourceLabel,
   errorSourceSkippedText,
   errorSourceTone,
-  errorTotalsParts,
   accessLogFiles,
-  accessLogUnavailableLabel,
   advisoryCards,
   agentMoreProblemsText,
   authState,
@@ -64,7 +67,6 @@ import {
   formatSize,
   formatUptime,
   geoipState,
-  ingestionState,
   lastEventState,
   liveFeedState,
   loginMethodBadges,
@@ -73,10 +75,6 @@ import {
   relativeTime,
   schedulerJobState,
   schedulerSummary,
-  sourceRejectionText,
-  fileRowState,
-  lokiRowState,
-  type SourceRowState,
   statusProblems,
   verdictTitle,
   type ServerLocationRow,
@@ -93,9 +91,9 @@ export function SectionIcon({ icon: Icon }: { icon: React.ComponentType<{ classN
 
 const REJECTION_TEXT_CLASS = "pl-4 text-amber-700 dark:text-amber-400"
 
-function phoneRowTone(row: SourceRowState): LedTone {
-  if (!row.available) return "red"
-  return row.rejection ? "amber" : "emerald"
+function phoneRowTone(available: boolean, hasRejection: boolean): LedTone {
+  if (!available) return "red"
+  return hasRejection ? "amber" : "emerald"
 }
 
 function Counter({ label, value }: { label: string; value: number | undefined }) {
@@ -275,7 +273,9 @@ export function StatusOverview() {
   const logsQuery = useRecentErrors()
   const { data: logRecords, isError: logsError, isLoading: logsLoading } = logsQuery
   const { data: serverLocations } = useServerLocations()
-  const { data: instances, isError: instancesError, isLoading: instancesLoading } = useInstances()
+  const instancesQuery = useInstances()
+  const { data: instances, isLoading: instancesLoading } = instancesQuery
+  const instancesError = failedSoFar(instancesQuery)
   // The desktop board decides which rows start open from its first look, so
   // it waits for the first answer of every query that can turn a row amber or
   // red, instead of opening Ingestion and closing it when a slower one does.
@@ -310,9 +310,18 @@ export function StatusOverview() {
 
   const now = Date.now()
   const access = accessLogFiles(files)
-  const lokiSources = stats?.lokiSources ?? []
-  const errorSources = stats?.errorSources ?? []
-  const errorTotals = errorTotalsParts(stats)
+  const ingestion = resolveIngestionView({
+    health,
+    healthError,
+    stats,
+    statsError,
+    accessFiles: access,
+    filesLoaded: files !== undefined,
+    filesError,
+    instances,
+    instancesLoading,
+    instancesError,
+  })
   const uptime = formatUptime(health?.startedAt, now)
   const geoipRefreshJob = jobs?.find((j) => j.id === "geoip-refresh")
   const recentErrors = filterErrorRecords(logRecords, 5)
@@ -354,33 +363,39 @@ export function StatusOverview() {
       )}
     </>
   )
+  const phoneCaption =
+    ingestion.caption && ingestion.caption.kind !== "local"
+      ? formatIngestionCaptionText(ingestion.caption, now)
+      : null
   const ingestionBody = (
     <>
-      <StateLine state={ingestionState(health, healthError)} />
-      {statsError ? (
-        <p className="text-xs text-muted-foreground">Statistics unavailable.</p>
-      ) : (
-        <div className="grid grid-cols-2 gap-x-6 gap-y-1">
-          <Counter label="Parsed lines" value={stats?.totalParsedLines} />
-          <Counter label="Processed" value={stats?.totalProcessed} />
-          <Counter label="Skipped lines" value={stats?.totalSkippedLines} />
-          <Counter label="Ignored lines" value={stats?.totalIgnoredLines} />
-          <Counter label="Pending records" value={stats?.totalPendingRecords} />
-          {(health?.ingestion.failedBatches ?? 0) > 0 && (
-            <Counter label="Failed batches" value={health?.ingestion.failedBatches} />
-          )}
-          {(health?.ingestion.failedRecords ?? 0) > 0 && (
-            <Counter label="Dropped records" value={health?.ingestion.failedRecords} />
-          )}
-        </div>
-      )}
-      {health && (
+      <StateLine state={ingestion.state} />
+      {phoneCaption && <p className="text-xs text-muted-foreground">{phoneCaption}</p>}
+      {ingestion.showCounters &&
+        (ingestion.countersError ? (
+          <p className="text-xs text-muted-foreground">Statistics unavailable.</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-x-6 gap-y-1">
+            <Counter label="Parsed lines" value={ingestion.counters.parsedLines} />
+            <Counter label="Processed" value={ingestion.counters.processed} />
+            <Counter label="Skipped lines" value={ingestion.counters.skipped} />
+            <Counter label="Ignored lines" value={ingestion.counters.ignored} />
+            <Counter label="Pending records" value={ingestion.counters.pending} />
+            {ingestion.counters.failedBatches > 0 && (
+              <Counter label="Failed batches" value={ingestion.counters.failedBatches} />
+            )}
+            {ingestion.counters.failedRecords > 0 && (
+              <Counter label="Dropped records" value={ingestion.counters.failedRecords} />
+            )}
+          </div>
+        ))}
+      {ingestion.showCounters && (ingestion.mode !== "local" || health !== undefined) && (
         <div className="flex items-center gap-2 text-xs">
           <span className="text-muted-foreground">Last event</span>
           {(() => {
             const state = lastEventState(
-              health.ingestion.lastRecordAt,
-              health.ingestion.running,
+              ingestion.counters.lastRecordAt,
+              ingestion.counters.running,
               now,
             )
             return (
@@ -395,63 +410,96 @@ export function StatusOverview() {
       )}
       {/* A disabled parser tails nothing by design, so the file list
           (which would only say "No access logs configured.") is noise. */}
-      {health?.ingestion.status !== "disabled" && (
+      {ingestion.showAccessSources && (
         <div className="space-y-2 border-t pt-3">
           <p className="text-xs font-medium text-muted-foreground">Access log sources</p>
-          {filesError && <p className="text-xs text-muted-foreground">File list unavailable.</p>}
-          {!filesError &&
-            stats !== undefined &&
-            !statsError &&
-            access.length === 0 &&
-            lokiSources.length === 0 && (
-              <p className="text-xs text-muted-foreground">No access logs configured.</p>
+          {ingestion.accessFilesError && (
+            <p className="text-xs text-muted-foreground">File list unavailable.</p>
+          )}
+          {!ingestion.accessFilesError &&
+            !ingestion.countersError &&
+            ingestion.accessSourcesKnown &&
+            ingestion.accessFiles.length === 0 &&
+            ingestion.lokiSources.length === 0 && (
+              <p className="text-xs text-muted-foreground">{ingestion.emptyAccessText}</p>
             )}
-          {access.map((f) => {
-            const row = fileRowState(health, f)
+          {ingestion.accessFiles.map((file) => {
+            const tone = liveTone(
+              phoneRowTone(file.available, Boolean(file.rejectionReason)),
+              file.live,
+            )
+            const availableMeta = [
+              file.sizeBytes !== null ? formatSize(file.sizeBytes) : null,
+              file.modifiedAt ? new Date(file.modifiedAt).toLocaleString() : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")
             return (
-              <div key={f.name} className="space-y-0.5 text-xs">
+              <div key={file.key} className="space-y-0.5 text-xs">
                 <div className="flex items-center gap-2">
-                  <StatusLed tone={phoneRowTone(row)} />
-                  <MonoChip>{f.name}</MonoChip>
-                  {row.available ? (
-                    <span className="ml-auto text-muted-foreground tabular-nums">
-                      {formatSize(f.sizeBytes)}
-                      {f.modifiedAt && ` · ${new Date(f.modifiedAt).toLocaleString()}`}
+                  <StatusLed tone={tone} />
+                  <MonoChip className="min-w-0 break-all">
+                    {file.usePathText ? file.path : file.label}
+                  </MonoChip>
+                  {file.instanceName && (
+                    <span className="shrink-0 text-muted-foreground">{file.instanceName}</span>
+                  )}
+                  {file.available ? (
+                    <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
+                      {availableMeta || "-"}
                     </span>
                   ) : (
-                    <span className="ml-auto text-red-500">
-                      {accessLogUnavailableLabel(f, health)}
+                    <span
+                      className={cn(
+                        "ml-auto shrink-0",
+                        file.live ? "text-red-500" : "text-muted-foreground",
+                      )}
+                    >
+                      {file.unavailableLabel}
                     </span>
                   )}
                 </div>
-                {row.rejection && (
-                  <p className={REJECTION_TEXT_CLASS}>{sourceRejectionText(row.rejection)}</p>
+                {file.rejectionText && (
+                  <p className={file.live ? REJECTION_TEXT_CLASS : "pl-4 text-muted-foreground"}>
+                    {file.rejectionText}
+                  </p>
                 )}
               </div>
             )
           })}
-          {lokiSources.map((source) => {
-            const row = lokiRowState(health, source)
+          {ingestion.lokiSources.map((source) => {
+            const tone = liveTone(
+              phoneRowTone(source.available, Boolean(source.rejectionReason)),
+              source.live,
+            )
             return (
-              <div key={source.label} className="space-y-0.5 text-xs">
+              <div key={source.key} className="space-y-0.5 text-xs">
                 <div className="flex items-center gap-2">
-                  <StatusLed tone={phoneRowTone(row)} />
+                  <StatusLed tone={tone} />
                   <MonoChip>{source.query}</MonoChip>
-                  <span className="text-muted-foreground">{source.server}</span>
+                  {source.server && <span className="text-muted-foreground">{source.server}</span>}
+                  {source.instanceName && (
+                    <span className="shrink-0 text-muted-foreground">{source.instanceName}</span>
+                  )}
                   <span className="ml-auto text-muted-foreground tabular-nums">
-                    {source.logFormat ?? row.rejection?.format ?? "format pending"} ·{" "}
-                    {source.parsedLines.toLocaleString()} lines
-                    {!row.available && (
-                      <span className="ml-2 text-red-500">
-                        {(row.unavailableReason ?? source.reason) === "rejected"
-                          ? "rejected"
-                          : "unreachable"}
+                    {source.logFormat ?? "format pending"} · {source.parsedLines.toLocaleString()}{" "}
+                    lines
+                    {!source.available && (
+                      <span
+                        className={cn(
+                          "ml-2",
+                          source.live ? "text-red-500" : "text-muted-foreground",
+                        )}
+                      >
+                        {source.unavailableReason === "rejected" ? "rejected" : "unreachable"}
                       </span>
                     )}
                   </span>
                 </div>
-                {row.rejection && (
-                  <p className={REJECTION_TEXT_CLASS}>{sourceRejectionText(row.rejection)}</p>
+                {source.rejectionText && (
+                  <p className={source.live ? REJECTION_TEXT_CLASS : "pl-4 text-muted-foreground"}>
+                    {source.rejectionText}
+                  </p>
                 )}
               </div>
             )
@@ -459,22 +507,35 @@ export function StatusOverview() {
         </div>
       )}
       {/* Error sources are read whether access tailing is on or not. */}
-      {errorSources.length > 0 && (
+      {ingestion.errorSources.length > 0 && (
         <div className="space-y-2 border-t pt-3">
           <p className="text-xs font-medium text-muted-foreground">Error log sources</p>
-          {errorSources.map((source) => {
+          {ingestion.errorSources.map((source) => {
             const skippedText = errorSourceSkippedText(source.skippedLines)
             return (
-              <div key={source.name} className="space-y-0.5 text-xs">
+              <div key={source.key} className="space-y-0.5 text-xs">
                 <div className="flex items-center gap-2">
-                  <StatusLed tone={errorSourceTone(source, "drawer")} />
-                  <MonoChip className="min-w-0 break-all">{source.name}</MonoChip>
+                  <StatusLed tone={liveTone(errorSourceTone(source, "drawer"), source.live)} />
+                  <MonoChip className="min-w-0 break-all">{source.path}</MonoChip>
+                  {source.instanceName && (
+                    <span className="shrink-0 text-muted-foreground">{source.instanceName}</span>
+                  )}
                   {source.available ? (
                     <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-                      {linesText(source.linesRead)}
+                      {[
+                        source.sizeBytes !== null ? formatSize(source.sizeBytes) : null,
+                        linesText(source.linesRead),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </span>
                   ) : (
-                    <span className="ml-auto shrink-0 text-red-500">
+                    <span
+                      className={cn(
+                        "ml-auto shrink-0",
+                        source.live ? "text-red-500" : "text-muted-foreground",
+                      )}
+                    >
                       {errorSourceLabel(source)}
                     </span>
                   )}
@@ -485,9 +546,9 @@ export function StatusOverview() {
               </div>
             )
           })}
-          {errorTotals.length > 0 && (
+          {ingestion.errorTotals.length > 0 && (
             <p className="text-xs text-muted-foreground tabular-nums">
-              {errorTotals.map((part, index) => (
+              {ingestion.errorTotals.map((part, index) => (
                 <Fragment key={part.kind}>
                   {index > 0 && " · "}
                   <span
@@ -685,12 +746,10 @@ export function StatusOverview() {
         icon: Activity,
         title: "Ingestion",
         description: "Access log tailing and parsing pipeline",
-        state: ingestionState(health, healthError),
-        sub:
-          stats && !statsError
-            ? `${stats.totalParsedLines.toLocaleString()} lines parsed`
-            : undefined,
+        state: ingestion.state,
+        sub: ingestion.tileSub,
         body: ingestionBody,
+        link: ingestion.agentsLink,
       },
       {
         id: "database",
@@ -868,8 +927,7 @@ export function StatusOverview() {
         data={{
           health,
           healthError,
-          stats,
-          statsError,
+          ingestion,
           crowdsec,
           crowdsecError: failedSoFar(crowdsecQuery),
           crowdsecStats,
@@ -877,9 +935,6 @@ export function StatusOverview() {
           meError,
           oidc,
           oidcError,
-          accessFiles: access,
-          filesLoaded: files !== undefined,
-          filesError,
           jobs,
           jobsError: failedSoFar(jobsQuery),
           dbInfo,

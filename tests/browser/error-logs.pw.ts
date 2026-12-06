@@ -729,6 +729,7 @@ test.describe("Settings > Status", () => {
           reason: null,
           linesRead: 1234,
           skippedLines: 7,
+          sizeBytes: 2048,
         },
         {
           name: "/var/log/nginx/gone.log",
@@ -736,6 +737,7 @@ test.describe("Settings > Status", () => {
           reason: "missing",
           linesRead: 0,
           skippedLines: 0,
+          sizeBytes: null,
         },
       ]
       stats.errorIgnoredLines = 3
@@ -750,21 +752,14 @@ test.describe("Settings > Status", () => {
     await expect(board.getByText("/var/log/nginx/error.log")).toBeVisible()
     await expect(board.getByText("/var/log/nginx/gone.log")).toBeVisible()
     await expect(board.getByText("Missing")).toBeVisible()
+    await expect(board.getByRole("columnheader", { name: "Size" })).toBeVisible()
     await expect(board.getByRole("columnheader", { name: "Skipped" })).toBeVisible()
-    await expect(
-      board
-        .getByRole("row")
-        .filter({ hasText: "/var/log/nginx/error.log" })
-        .getByRole("cell")
-        .nth(3),
-    ).toHaveText("7")
-    await expect(
-      board
-        .getByRole("row")
-        .filter({ hasText: "/var/log/nginx/gone.log" })
-        .getByRole("cell")
-        .nth(3),
-    ).toHaveText("0")
+    const errorRow = board.getByRole("row").filter({ hasText: "/var/log/nginx/error.log" })
+    const goneRow = board.getByRole("row").filter({ hasText: "/var/log/nginx/gone.log" })
+    await expect(errorRow.getByRole("cell").nth(2)).toHaveText("2.0 KB")
+    await expect(errorRow.getByRole("cell").nth(4)).toHaveText("7")
+    await expect(goneRow.getByRole("cell").nth(2)).toHaveText("-")
+    await expect(goneRow.getByRole("cell").nth(4)).toHaveText("0")
     await expect(board.getByText("3 entries ignored by LOGPARSER_IGNORE_IPS")).toBeVisible()
     await expect(board.getByText("1 entry lost to failed database writes")).toBeVisible()
   })

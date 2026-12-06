@@ -131,6 +131,8 @@ LOGPARSER_ENABLED=false
 
 Everything else a full instance does keeps running. The sidebar's Live traffic card adds up every instance that reports in, so a head with `LOGPARSER_ENABLED=false` still shows requests per minute from its agents, with a chart of up to the last 30 minutes. The card appears once an agent has run for 5 minutes.
 
+Settings > Status shows your agents' ingestion state, line counters, access log sources and error log sources on the Ingestion row instead of Disabled and zeros. Agent ingestion problems surface as Attention on the head rather than Degraded, matching the Agents row and sidebar.
+
 ## CrowdSec
 
 Point `CROWDSEC_LAPI_URL` and the CrowdSec credentials at the central LAPI on the head only. Agents ignore every `CROWDSEC_*` setting, and bans stay with the head. CrowdSec's own agents on each machine keep reporting to that LAPI as usual. [CrowdSec](../features/crowdsec.mdx) covers the setup.
