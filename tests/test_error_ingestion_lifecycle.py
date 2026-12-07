@@ -67,7 +67,7 @@ async def test_runs_with_logparser_disabled(monkeypatch, tmp_path):
     assert not service.is_running
     assert runtime.get_error_ingestion_service(cast("Any", app)) is None
     [started] = [log for log in logs if log["event"] == "error_ingestion_started"]
-    assert started["sources"] == [{"source": str(error_log), "zone": "Europe/Oslo"}]
+    assert started["sources"] == [{"source": str(error_log), "format": "nginx", "zone": "Europe/Oslo"}]
     assert [log["event"] for log in logs].count("error_ingestion_stopped") == 1
 
 
@@ -104,7 +104,7 @@ async def test_invalid_tz_env_warns(monkeypatch):
     assert warning["log_level"] == "warning"
     assert "CET-1CEST" in warning["detail"]
     [started] = [log for log in logs if log["event"] == "error_ingestion_started"]
-    assert started["sources"] == [{"source": "/logs/error.log", "zone": "UTC"}]
+    assert started["sources"] == [{"source": "/logs/error.log", "format": "nginx", "zone": "UTC"}]
 
 
 async def test_unset_tz_env_warns_that_error_logs_read_as_utc(monkeypatch):
@@ -125,7 +125,7 @@ async def test_unset_tz_env_warns_that_error_logs_read_as_utc(monkeypatch):
     assert "LOGPARSER_ERROR_LOG_TIMEZONES" in warning["detail"]
     assert "error_log_timezone_env_invalid" not in [log["event"] for log in logs]
     [started] = [log for log in logs if log["event"] == "error_ingestion_started"]
-    assert started["sources"] == [{"source": "/logs/error.log", "zone": "UTC"}]
+    assert started["sources"] == [{"source": "/logs/error.log", "format": "nginx", "zone": "UTC"}]
 
 
 async def test_unset_tz_env_does_not_warn_when_every_source_has_a_zone(monkeypatch):
@@ -161,7 +161,7 @@ async def test_invalid_tz_env_does_not_warn_when_every_source_has_a_zone(monkeyp
 
     assert "error_log_timezone_env_invalid" not in [log["event"] for log in logs]
     [started] = [log for log in logs if log["event"] == "error_ingestion_started"]
-    assert started["sources"] == [{"source": "/logs/error.log", "zone": "Europe/Oslo"}]
+    assert started["sources"] == [{"source": "/logs/error.log", "format": "nginx", "zone": "Europe/Oslo"}]
 
 
 async def test_valid_tz_env_does_not_warn(monkeypatch):
@@ -180,7 +180,7 @@ async def test_valid_tz_env_does_not_warn(monkeypatch):
     assert "error_log_timezone_env_invalid" not in [log["event"] for log in logs]
     assert "error_log_timezone_unset" not in [log["event"] for log in logs]
     [started] = [log for log in logs if log["event"] == "error_ingestion_started"]
-    assert started["sources"] == [{"source": "/logs/error.log", "zone": "Europe/Oslo"}]
+    assert started["sources"] == [{"source": "/logs/error.log", "format": "nginx", "zone": "Europe/Oslo"}]
 
 
 async def test_db_degraded_boot_starts_no_error_service(monkeypatch):
@@ -791,3 +791,26 @@ async def test_disabled_error_lifespan_does_not_wake_heartbeat_writer(monkeypatc
     async with enter_lifespan(app):
         pass
     beat_soon.assert_not_called()
+
+
+async def test_json_error_log_omits_zone_in_started_event_and_skips_tz_warning(monkeypatch) -> None:
+    from geometrikks.server import lifecycle as lc
+
+    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/caddy-error.log")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_FORMATS", "caddy-json")
+    _patch_startup_collaborators(
+        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
+    )
+    _patch_error_service(monkeypatch, lc)
+
+    app = SimpleNamespace(state=SimpleNamespace())
+    with capture_logs() as logs:
+        async with enter_lifespan(app):
+            pass
+
+    events = [log["event"] for log in logs]
+    assert "error_log_timezone_unset" not in events
+    assert "error_log_timezone_env_invalid" not in events
+    [started] = [log for log in logs if log["event"] == "error_ingestion_started"]
+    assert started["sources"] == [{"source": "/logs/caddy-error.log", "format": "caddy-json"}]

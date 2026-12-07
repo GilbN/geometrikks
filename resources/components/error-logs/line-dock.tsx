@@ -1,7 +1,7 @@
 /**
  * One error line, opened from its row: the message, its problem with the
- * problem's lines in the range, the request fields nginx wrote, the client,
- * the matched Access Logs request behind it, and the raw line as read.
+ * problem's lines in the range, the request and context fields the proxy wrote,
+ * the client, the matched Access Logs request behind it, and the raw line as read.
  */
 import { ArrowUpRight, Copy, EllipsisVertical, FileText, ScanSearch } from "lucide-react"
 import { toast } from "sonner"
@@ -311,6 +311,7 @@ export function LineDock({
             <DetailField label="Upstream" value={line.upstream} mono />
             <DetailField label="Referrer" value={line.referrer} mono />
             <DetailField label="Server" value={line.server} mono />
+            {line.context != null && <DetailField label="Context" value={line.context} mono />}
             <DetailField
               label="Connection"
               value={
@@ -324,15 +325,17 @@ export function LineDock({
               mono
             />
             <DetailField label="Source format" value={line.logFormat} mono />
-            <DetailField
-              label="Time zone"
-              value={
-                <>
-                  {line.sourceTimezone}
-                  <Note>From the source's setting; nginx writes local time with no offset</Note>
-                </>
-              }
-            />
+            {line.sourceTimezone != null && (
+              <DetailField
+                label="Time zone"
+                value={
+                  <>
+                    {line.sourceTimezone}
+                    <Note>From the source's setting; nginx writes local time with no offset</Note>
+                  </>
+                }
+              />
+            )}
           </dl>
 
           {match && showInAccessLogs && (

@@ -264,7 +264,7 @@ class ErrorLogController(Controller):
         "/timeline",
         summary="Count error log lines per hour or day",
         description=(
-            "Returns how many lines each hour or day of the range holds, split by nginx level, under the same "
+            "Returns how many lines each hour or day of the range holds, split by error level, under the same "
             f"filters as the list, so the buckets add up to its total. {RANGE_REQUIRED_NOTE} Ranges up to 7 days "
             "and 1 hour get hours, longer ones get days that start at midnight in `tz`. `markers` lists the "
             "problems first seen inside the range that have lines in scope, the 20 with the most lines."
@@ -332,7 +332,7 @@ class ErrorLogController(Controller):
         now = datetime.now(UTC)
         muted = await error_log_service.muted_networks()
         enabled = (
-            settings.logparser.error_logs_enabled
+            settings.error_logs_enabled
             or await has_checking_in_agent_error_sources(db_session)
         )
         return ErrorLogStatus(

@@ -642,3 +642,51 @@ async def test_exact_lateral_plan_uses_partial_connection_index(
     plan = "\n".join(plan_lines)
     assert "ix_access_logs_server_connection_ts" in plan, plan
     assert "One-Time Filter: (access_logs.id IS NULL)" in plan, plan
+
+
+async def test_caddy_error_line_matches_access_log_probabilistically(
+    error_logs_client, seed_error_lines, pg_session_maker
+) -> None:
+    import json
+    from zoneinfo import ZoneInfo
+
+    from geometrikks.services.logparser.error_formats import parse_error_line
+
+    caddy_raw = json.dumps({
+        "level": "error",
+        "ts": ERROR_AT.timestamp(),
+        "logger": "http.log.error",
+        "msg": "dial tcp 192.0.2.50:8080: connect: connection refused",
+        "err_trace": "reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:648)",
+        "request": {
+            "client_ip": "192.0.2.10",
+            "method": "GET",
+            "uri": "/caddy-502",
+            "proto": "HTTP/2.0",
+            "host": "example.com",
+        },
+    })
+    caddy_line = parse_error_line(caddy_raw, ZoneInfo("UTC"), log_format="caddy-json")
+    assert caddy_line is not None
+    caddy_line.server = "localhost"
+    await seed_error_lines(caddy_line)
+
+    access_at = ERROR_AT + timedelta(milliseconds=250)
+    access_id = await insert_access(
+        pg_session_maker, at=access_at, ip="192.0.2.10", url="/caddy-502", host="example.com", status=502
+    )
+
+    match = await matched_error(error_logs_client, access_id, access_at)
+    assert match["matchKind"] == "probable"
+    assert match["line"]["logFormat"] == "caddy-json"
+    assert match["line"]["sourceTimezone"] is None
+    assert match["line"]["pid"] is None
+    assert match["line"]["tid"] is None
+    assert match["line"]["context"] == "http.log.error"
+    assert match["line"]["upstream"] == "192.0.2.50:8080"
+
+    [stored] = await stored_error_lines(pg_session_maker)
+    record = await get_json(error_logs_client, f"/{stored.id}", {"at": stored.timestamp.isoformat()})
+    assert record["accessMatch"] is not None
+    assert record["accessMatch"]["id"] == access_id
+    assert record["accessMatch"]["matchKind"] == "probable"

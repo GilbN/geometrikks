@@ -51,7 +51,7 @@ export function dockedProblemKey(
   return rows.find((row) => row.id === lineId)?.problemKey ?? null
 }
 
-/** The method and path from nginx's `request:`, whichever it wrote. */
+/** The method and path from the proxy's logged request, whichever parts it wrote. */
 export function requestText(line: { method: string | null; url: string | null }): string | null {
   return [line.method, line.url].filter(Boolean).join(" ") || null
 }

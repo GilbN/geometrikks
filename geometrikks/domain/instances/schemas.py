@@ -93,7 +93,7 @@ class ErrorSourceReport(msgspec.Struct, rename="camel", kw_only=True):
     path: Annotated[str, msgspec.Meta(description="The error log path as configured.")] = ""
     log_format: Annotated[
         str | None,
-        msgspec.Meta(description="The error log format, such as `nginx`. Null when omitted."),
+        msgspec.Meta(description="The error log format (`nginx`, `traefik-json`, or `caddy-json`). Null when omitted."),
     ] = None
     server_name: Annotated[
         str, msgspec.Meta(description="The server name its error lines are recorded under.")
@@ -112,14 +112,14 @@ class ErrorSourceReport(msgspec.Struct, rename="camel", kw_only=True):
         ),
     ] = None
     lines_read: Annotated[
-        int, msgspec.Meta(description="Lines read from this file since error ingestion last started.")
+        int, msgspec.Meta(description="Lines read from this source since error ingestion last started.")
     ] = 0
     skipped_lines: Annotated[
         int,
         msgspec.Meta(
             description=(
-                "Raw lines from this file skipped since error ingestion last started, either unparsed head "
-                "lines or continuation lines with no open entry."
+                "Raw lines from this source skipped since error ingestion last started: unparsed lines, "
+                "orphaned continuation lines, or access-log entries skipped by JSON error formats."
             )
         ),
     ] = 0

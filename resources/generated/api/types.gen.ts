@@ -1946,11 +1946,11 @@ export type ErrorEnvelope = {
  */
 export type ErrorLogFacets = {
   /**
-   * `host:` values, sorted.
+   * Host values, sorted.
    */
   hosts: Array<string>;
   /**
-   * nginx levels, most severe first.
+   * Error levels, most severe first.
    */
   levels: Array<string>;
   /**
@@ -1958,7 +1958,7 @@ export type ErrorLogFacets = {
    */
   servers: Array<string>;
   /**
-   * Upstream origins, sorted.
+   * Upstream origins and service names, sorted.
    */
   upstreams: Array<string>;
 };
@@ -1966,7 +1966,7 @@ export type ErrorLogFacets = {
 /**
  * ErrorLogLine
  *
- * One proxy error log line with the request fields nginx wrote after the message.
+ * One proxy error log line with the request and context fields the proxy wrote.
  */
 export type ErrorLogLine = {
   /**
@@ -1982,7 +1982,7 @@ export type ErrorLogLine = {
    */
   city: string | null;
   /**
-   * The `client:` address. Null when nginx wrote none.
+   * The client IP address. Null when the proxy logged none.
    */
   clientIp: string | null;
   /**
@@ -1990,7 +1990,7 @@ export type ErrorLogLine = {
    */
   connection: number | null;
   /**
-   * The `context:` value ngx_lua wrote, the Lua phase the line came from, such as `ngx.timer` or `rewrite_by_lua*`. nginx's own `while ...` phase stays in `message`. Null when the line has none.
+   * Proxy component or phase context: ngx_lua `context:` phase (such as `ngx.timer`), Caddy `logger` (such as `http.log.error` or `tls.obtain`), or Traefik `routerName`, `middlewareName`, `providerName` or `entryPointName`. Null when the line has none.
    */
   context: string | null;
   /**
@@ -2002,11 +2002,11 @@ export type ErrorLogLine = {
    */
   countryName: string | null;
   /**
-   * The `host:` value nginx wrote.
+   * The request host or TLS SNI hostname, when logged.
    */
   host: string | null;
   /**
-   * The HTTP version from `request:`.
+   * The HTTP protocol version, when logged.
    */
   httpVersion: string | null;
   /**
@@ -2014,25 +2014,25 @@ export type ErrorLogLine = {
    */
   id: number;
   /**
-   * The nginx level, such as `error` or `crit`.
+   * The normalized error level, such as `error` or `crit`.
    */
   level: string;
   /**
-   * The error log format the line was read with, such as `nginx`.
+   * The error log format the line was read with (`nginx`, `traefik-json`, or `caddy-json`).
    */
   logFormat: string;
   /**
-   * The message as written, without the request fields.
+   * The error message text, without trailing request fields.
    */
   message: string;
   /**
-   * The request method from `request:`.
+   * The HTTP request method, when logged.
    */
   method: string | null;
   /**
-   * The nginx worker's process id.
+   * The worker process id (nginx). Null for JSON formats.
    */
-  pid: number;
+  pid: number | null;
   /**
    * The key of the problem the line belongs to.
    */
@@ -2042,7 +2042,7 @@ export type ErrorLogLine = {
    */
   rawLine: string;
   /**
-   * The `referrer:` value nginx wrote.
+   * The HTTP Referer value, when logged.
    */
   referrer: string | null;
   /**
@@ -2050,27 +2050,27 @@ export type ErrorLogLine = {
    */
   server: string | null;
   /**
-   * nginx's `server:` value, the matched server block.
+   * The matched server block or router name (nginx `server:`, Caddy TLS `server_name`, or Traefik `routerName`).
    */
   serverName: string | null;
   /**
-   * The IANA zone the source's local timestamps were read in.
+   * The IANA zone used to read local timestamps without an offset (nginx). Null for formats whose timestamps carry UTC or an explicit offset.
    */
-  sourceTimezone: string;
+  sourceTimezone: string | null;
   /**
-   * The nginx worker's thread id.
+   * The worker thread id (nginx). Null for JSON formats.
    */
-  tid: number;
+  tid: number | null;
   /**
-   * When nginx wrote the line, in UTC.
+   * When the proxy wrote the line, in UTC.
    */
   timestamp: string;
   /**
-   * The upstream's origin, such as `http://127.0.0.1:8051`, without a path.
+   * The upstream origin, such as `http://127.0.0.1:8051` or `10.0.0.5:8080`, or the proxy's service name when the format logs no origin.
    */
   upstream: string | null;
   /**
-   * The request path and query from `request:`.
+   * The request path and query, when logged.
    */
   url: string | null;
 };
@@ -2110,7 +2110,7 @@ export type ErrorLogRecordProblem = {
    */
   key: string;
   /**
-   * The problem's nginx level.
+   * The problem's error level.
    */
   level: string;
   /**
@@ -2174,7 +2174,7 @@ export type ErrorLogTimeline = {
  */
 export type ErrorMatch = {
   /**
-   * The problem's nginx level.
+   * The problem's error level.
    */
   level: string;
   /**
@@ -2222,11 +2222,11 @@ export type ErrorSourceReport = {
    */
   available?: boolean;
   /**
-   * Lines read from this file since error ingestion last started.
+   * Lines read from this source since error ingestion last started.
    */
   linesRead?: number;
   /**
-   * The error log format, such as `nginx`. Null when omitted.
+   * The error log format (`nginx`, `traefik-json`, or `caddy-json`). Null when omitted.
    */
   logFormat?: string | null;
   /**
@@ -2246,7 +2246,7 @@ export type ErrorSourceReport = {
    */
   sizeBytes?: number | null;
   /**
-   * Raw lines from this file skipped since error ingestion last started, either unparsed head lines or continuation lines with no open entry.
+   * Raw lines from this source skipped since error ingestion last started: unparsed lines, orphaned continuation lines, or access-log entries skipped by JSON error formats.
    */
   skippedLines?: number;
 };
@@ -2278,7 +2278,7 @@ export type ErrorSourceStatsView = {
    */
   sizeBytes?: number | null;
   /**
-   * Raw lines from this file skipped since error ingestion last started, either unparsed head lines or continuation lines with no open entry.
+   * Raw lines from this source skipped since error ingestion last started: unparsed lines, orphaned continuation lines, or access-log entries skipped by JSON error formats.
    */
   skippedLines: number;
 };
@@ -2286,7 +2286,7 @@ export type ErrorSourceStatsView = {
 /**
  * ErrorTimelineBucket
  *
- * The error lines logged in one hour or day, by nginx level.
+ * The error lines logged in one hour or day, by error level.
  */
 export type ErrorTimelineBucket = {
   /**
@@ -4012,7 +4012,7 @@ export type ProblemDetail = {
    */
   latestRawLine: string | null;
   /**
-   * The problem's nginx level.
+   * The problem's error level.
    */
   level: string;
   /**
@@ -4040,7 +4040,7 @@ export type ProblemDetail = {
    */
   topPaths: Array<ProblemTop>;
   /**
-   * Up to 10 upstream origins with the most lines, most first.
+   * Up to 10 upstream origins or service names with the most lines, most first.
    */
   upstreams: Array<ProblemTop>;
 };
@@ -4180,7 +4180,7 @@ export type ProblemSummary = {
    */
   lastSeen: string;
   /**
-   * The problem's nginx level.
+   * The problem's error level.
    */
   level: string;
   /**
@@ -4200,11 +4200,11 @@ export type ProblemSummary = {
    */
   topHosts: Array<ProblemTop>;
   /**
-   * Up to 3 upstream origins with the most lines, most first.
+   * Up to 3 upstream origins or service names with the most lines, most first.
    */
   topUpstreams: Array<ProblemTop>;
   /**
-   * Distinct upstream origins among the lines.
+   * Distinct upstream origins or service names among the lines.
    */
   upstreamCount: number;
 };
@@ -8587,11 +8587,11 @@ export type ApiV1ErrorLogsListErrorLogsData = {
      */
     problemKeyIn?: Array<string> | null;
     /**
-     * Keep only these nginx levels, such as `error` or `crit`. Repeat the parameter to pass more than one.
+     * Keep only these error levels, such as `error` or `crit`. Repeat the parameter to pass more than one.
      */
     levelIn?: Array<string> | null;
     /**
-     * Keep only lines whose `host:` is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
+     * Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
      */
     hostIn?: Array<string> | null;
     /**
@@ -8607,7 +8607,7 @@ export type ApiV1ErrorLogsListErrorLogsData = {
      */
     clientIpNotIn?: Array<string> | null;
     /**
-     * Keep only lines whose upstream origin is one of these, such as `http://127.0.0.1:8051`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
+     * Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
      */
     upstreamIn?: Array<string> | null;
     /**
@@ -8759,11 +8759,11 @@ export type ApiV1ErrorLogsProblemsListProblemsData = {
      */
     problemKeyIn?: Array<string> | null;
     /**
-     * Keep only these nginx levels, such as `error` or `crit`. Repeat the parameter to pass more than one.
+     * Keep only these error levels, such as `error` or `crit`. Repeat the parameter to pass more than one.
      */
     levelIn?: Array<string> | null;
     /**
-     * Keep only lines whose `host:` is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
+     * Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
      */
     hostIn?: Array<string> | null;
     /**
@@ -8779,7 +8779,7 @@ export type ApiV1ErrorLogsProblemsListProblemsData = {
      */
     clientIpNotIn?: Array<string> | null;
     /**
-     * Keep only lines whose upstream origin is one of these, such as `http://127.0.0.1:8051`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
+     * Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
      */
     upstreamIn?: Array<string> | null;
     /**
@@ -8909,11 +8909,11 @@ export type ApiV1ErrorLogsProblemsOptionsListProblemOptionsData = {
      */
     problemKeyIn?: Array<string> | null;
     /**
-     * Keep only these nginx levels, such as `error` or `crit`. Repeat the parameter to pass more than one.
+     * Keep only these error levels, such as `error` or `crit`. Repeat the parameter to pass more than one.
      */
     levelIn?: Array<string> | null;
     /**
-     * Keep only lines whose `host:` is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
+     * Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
      */
     hostIn?: Array<string> | null;
     /**
@@ -8929,7 +8929,7 @@ export type ApiV1ErrorLogsProblemsOptionsListProblemOptionsData = {
      */
     clientIpNotIn?: Array<string> | null;
     /**
-     * Keep only lines whose upstream origin is one of these, such as `http://127.0.0.1:8051`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
+     * Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
      */
     upstreamIn?: Array<string> | null;
     /**
@@ -9011,11 +9011,11 @@ export type ApiV1ErrorLogsProblemsKeyGetProblemData = {
      */
     problemKeyIn?: Array<string> | null;
     /**
-     * Keep only these nginx levels, such as `error` or `crit`. Repeat the parameter to pass more than one.
+     * Keep only these error levels, such as `error` or `crit`. Repeat the parameter to pass more than one.
      */
     levelIn?: Array<string> | null;
     /**
-     * Keep only lines whose `host:` is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
+     * Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
      */
     hostIn?: Array<string> | null;
     /**
@@ -9031,7 +9031,7 @@ export type ApiV1ErrorLogsProblemsKeyGetProblemData = {
      */
     clientIpNotIn?: Array<string> | null;
     /**
-     * Keep only lines whose upstream origin is one of these, such as `http://127.0.0.1:8051`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
+     * Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
      */
     upstreamIn?: Array<string> | null;
     /**
@@ -9125,11 +9125,11 @@ export type ApiV1ErrorLogsTimelineGetErrorLogTimelineData = {
      */
     problemKeyIn?: Array<string> | null;
     /**
-     * Keep only these nginx levels, such as `error` or `crit`. Repeat the parameter to pass more than one.
+     * Keep only these error levels, such as `error` or `crit`. Repeat the parameter to pass more than one.
      */
     levelIn?: Array<string> | null;
     /**
-     * Keep only lines whose `host:` is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
+     * Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
      */
     hostIn?: Array<string> | null;
     /**
@@ -9145,7 +9145,7 @@ export type ApiV1ErrorLogsTimelineGetErrorLogTimelineData = {
      */
     clientIpNotIn?: Array<string> | null;
     /**
-     * Keep only lines whose upstream origin is one of these, such as `http://127.0.0.1:8051`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
+     * Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
      */
     upstreamIn?: Array<string> | null;
     /**

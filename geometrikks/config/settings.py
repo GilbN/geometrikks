@@ -2,6 +2,7 @@ import json
 import os
 import socket
 import unicodedata
+from collections.abc import Sequence
 from functools import lru_cache
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as distribution_version
@@ -387,8 +388,27 @@ class LogSettings(BaseSettings):
     )
 
 
-ERROR_LOG_FORMATS: tuple[str, ...] = ("nginx",)
+ERROR_LOG_FORMATS: tuple[str, ...] = ("nginx", "traefik-json", "caddy-json")
+LOCAL_TIME_ERROR_LOG_FORMATS: frozenset[str] = frozenset({"nginx"})
 ERROR_LOG_SERVER_NAME_MAX_LENGTH = 255
+
+
+class ErrorLogSourceConfig(msgspec.Struct, frozen=True):
+    """One configured error log source, independent of file or remote transport."""
+
+    name: str
+    log_format: str
+    zone_name: str
+    server_name: str
+
+
+def needs_error_log_timezone(formats: Sequence[str], explicit_zones: Sequence[str]) -> bool:
+    """True when at least one local-time format relies on ``TZ`` instead of explicit zones."""
+    return (
+        bool(formats)
+        and not explicit_zones
+        and any(log_format in LOCAL_TIME_ERROR_LOG_FORMATS for log_format in formats)
+    )
 
 
 # /health calls this on every request, and ZoneInfo only caches names it can load.
@@ -517,19 +537,20 @@ class LogParserSettings(LegacyEnvNamesSettings):
     error_log_formats: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "Format per error log path. Env accepts one value for every path, "
-            "or a JSON list matching LOGPARSER_ERROR_LOG_PATHS by position. "
-            "Only `nginx` in this version."
+            "Format per error log path: `nginx` (default), `traefik-json`, or "
+            "`caddy-json`. Env accepts one value for every path, or a JSON list "
+            "matching LOGPARSER_ERROR_LOG_PATHS by position."
         ),
     )
     error_log_timezones: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "IANA time zone per error log path, for timestamps written in local "
-            "time with no offset. Env accepts one value for every path, or a "
-            "JSON list matching LOGPARSER_ERROR_LOG_PATHS by position. Default: "
-            "the zone named by the `TZ` environment variable when it is a valid "
-            "IANA name (a leading `:` is dropped), else UTC."
+            "IANA time zone per error log path, used by local-time formats "
+            "(`nginx`) and ignored by `traefik-json` and `caddy-json`. Env "
+            "accepts one value for every path, or a JSON list matching "
+            "LOGPARSER_ERROR_LOG_PATHS by position. Default: the zone named by "
+            "the `TZ` environment variable when it is a valid IANA name (a "
+            "leading `:` is dropped), else UTC."
         ),
     )
     error_log_server_names: Annotated[list[str], NoDecode] = Field(
@@ -771,18 +792,20 @@ class LogParserSettings(LegacyEnvNamesSettings):
 
         Returns:
             The zone name, and a warning when ``TZ`` is set but not usable and
-            some error log path has no zone of its own.
+            some local-time error log path has no zone of its own.
         """
         default_zone, tz_warning = default_error_log_timezone(os.environ.get("TZ"))
-        if self.error_log_timezones or not self.error_log_paths:
+        if not needs_error_log_timezone(self.resolved_error_log_formats(), self.error_log_timezones):
             tz_warning = None
         return default_zone, tz_warning
 
     def error_log_timezone_unset(self) -> bool:
-        """Whether some error log path falls back to UTC only because ``TZ`` is unset."""
+        """Whether some local-time error log path falls back to UTC only because ``TZ`` is unset."""
         tz_env = os.environ.get("TZ")
         tz_missing = tz_env is None or not tz_env.strip()
-        return tz_missing and bool(self.error_log_paths) and not self.error_log_timezones
+        return tz_missing and needs_error_log_timezone(
+            self.resolved_error_log_formats(), self.error_log_timezones
+        )
 
     def resolved_error_log_timezones(self) -> list[str]:
         """Return one IANA zone per error log path, defaulting to ``TZ``, else UTC."""
@@ -1837,13 +1860,45 @@ class Settings(BaseSettings):
         if (
             self.app.mode == "agent"
             and not self.logparser.enabled
-            and not self.logparser.error_logs_enabled
+            and not self.error_logs_enabled
         ):
             raise ValueError(
                 "APP_MODE=agent requires LOGPARSER_ENABLED=true or "
                 "LOGPARSER_ERROR_LOG_PATHS: an agent that tails nothing does nothing"
             )
         return self
+
+    def error_log_source_configs(self) -> list[ErrorLogSourceConfig]:
+        """Every configured error log source across file and remote transports."""
+        logparser = self.logparser
+        return [
+            ErrorLogSourceConfig(
+                name=str(path),
+                log_format=log_format,
+                zone_name=zone_name,
+                server_name=server_name,
+            )
+            for path, log_format, zone_name, server_name in zip(
+                logparser.error_log_paths,
+                logparser.resolved_error_log_formats(),
+                logparser.resolved_error_log_timezones(),
+                logparser.resolved_error_log_server_names(),
+                strict=True,
+            )
+        ]
+
+    @property
+    def error_logs_enabled(self) -> bool:
+        """True when this instance reads at least one error log source."""
+        return self.logparser.error_logs_enabled
+
+    def error_log_timezone_default(self) -> tuple[str, str | None]:
+        """Default IANA zone and invalid-TZ warning across all configured error log sources."""
+        return self.logparser.error_log_timezone_default()
+
+    def error_log_timezone_unset(self) -> bool:
+        """Whether any configured local-time error log falls back to UTC because ``TZ`` is unset."""
+        return self.logparser.error_log_timezone_unset()
 
     @model_validator(mode="after")
     def validate_loki_replaces_the_default_file(self) -> "Settings":
@@ -1869,7 +1924,7 @@ class Settings(BaseSettings):
     def ingest_server_names(self) -> list[str]:
         """Every server name an active source stamps: access files, Loki, then error logs, no duplicates."""
         server_names = self.access_server_names() if self.logparser.enabled else []
-        server_names.extend(self.logparser.resolved_error_log_server_names())
+        server_names.extend(source.server_name for source in self.error_log_source_configs())
         return list(dict.fromkeys(server_names))
 
     def legacy_env_names_in_use(self) -> list[LegacyEnvName]:

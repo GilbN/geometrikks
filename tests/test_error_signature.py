@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from geometrikks.services.logparser.error_lines import parse_error_line
+from geometrikks.services.logparser.error_formats import parse_error_line
 from geometrikks.services.logparser.error_signature import (
     PHASE_MAX,
     RULES_VERSION,
@@ -76,6 +76,9 @@ TIMING_INPUTS: list[tuple[str, str]] = [
     ("one-double-colon", _fill("1::")),
     ("ipv4-with-ports", _ipv4_with_ports()),
     ("hex-dump", _fill("de:ad:be:ef:01:23:45:67:")),
+    ("durations", _fill("1m2s") + "a"),
+    ("rfc3339", _fill("2026-12-06T10:15:30.123456Z ")),
+    ("caddy-ids", _fill("{id=abc123XYZ} ")),
 ]
 
 SIGNATURE_SHAPES: list[tuple[str, str]] = [
@@ -188,6 +191,30 @@ SIGNATURE_SHAPES: list[tuple[str, str]] = [
         "send() failed, value 'unclosed tail while sending to client",
         "send() failed, value '<s> while sending to client",
     ),
+    (
+        "{id=8q2v1x9a4} reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:648): HTTP 502: dial tcp 192.0.2.5:8080: connect: connection refused",
+        "{id=<id>} reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:<n>): HTTP 502: dial tcp <ip>: connect: connection refused",
+    ),
+    (
+        "'502 Bad Gateway' caused by: dial tcp 192.0.2.5:8080: i/o timeout after 1m30.5s",
+        "'502 Bad Gateway' caused by: dial tcp <ip>: i/o timeout after <duration>",
+    ),
+    (
+        "'504 Gateway Timeout' caused by: context deadline exceeded after 2h15m30s",
+        "'504 Gateway Timeout' caused by: context deadline exceeded after <duration>",
+    ),
+    (
+        "backend returned '413 Request Entity Too Large' and '422 Unprocessable Entity' (418 I'm a teapot)",
+        "backend returned '413 Request Entity Too Large' and '422 Unprocessable Entity' (418 I'm a teapot)",
+    ),
+    (
+        "certificate expired at 2026-12-06T10:15:30.123Z for 192.0.2.5 (512 Bytes)",
+        "certificate expired at <time> for <ip> (<n> Bytes)",
+    ),
+    (
+        "fetch https://acme.example/orders?since=2026-12-06T10:15:30Z failed after 5.002s",
+        "fetch <url> failed after <n>s",
+    ),
 ]
 
 # Unchanged mask_ips cases whose text the crude token check below would misread.
@@ -197,7 +224,7 @@ NOT_ADDRESSES = {
 
 
 def test_rules_version_and_limits() -> None:
-    assert RULES_VERSION == 1
+    assert RULES_VERSION == 2
     assert SIGNATURE_MAX == 512
     assert PHASE_MAX == 200
 

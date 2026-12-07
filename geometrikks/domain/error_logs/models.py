@@ -43,12 +43,12 @@ class ErrorLog(base.BigIntBase):
     context: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     connection: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    pid: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    tid: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    pid: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    tid: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     server: Mapped[str | None] = mapped_column(String(255), nullable=True)
     log_format: Mapped[str] = mapped_column(String(32), nullable=False)
-    source_timezone: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
     raw_line: Mapped[str] = mapped_column(Text, nullable=False)
 
     __table_args__ = (

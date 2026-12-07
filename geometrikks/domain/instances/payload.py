@@ -58,7 +58,8 @@ class RollingCounter:
 
 def _build_error_sources(app: Litestar, settings: Settings) -> tuple[list[ErrorSourceReport], int, int]:
     """Error log source reports and service-wide ignored/dropped counts for this process."""
-    if not settings.logparser.error_log_paths:
+    configured = settings.error_log_source_configs()
+    if not configured:
         return [], 0, 0
     error_ingestion_service = runtime.get_error_ingestion_service(app)
     if error_ingestion_service is not None:
@@ -83,20 +84,15 @@ def _build_error_sources(app: Litestar, settings: Settings) -> tuple[list[ErrorS
     reason = runtime.error_ingestion_fallback_reason(app)
     sources = [
         ErrorSourceReport(
-            path=str(path),
-            log_format=log_format,
-            server_name=server_name,
+            path=source.name,
+            log_format=source.log_format,
+            server_name=source.server_name,
             available=False,
             reason=reason,
             lines_read=0,
             skipped_lines=0,
         )
-        for path, log_format, server_name in zip(
-            settings.logparser.error_log_paths,
-            settings.logparser.resolved_error_log_formats(),
-            settings.logparser.resolved_error_log_server_names(),
-            strict=True,
-        )
+        for source in configured
     ]
     return sources, 0, 0
 

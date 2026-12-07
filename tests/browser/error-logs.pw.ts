@@ -491,6 +491,71 @@ test.describe("on a desktop", () => {
     await expect(recordDock(page).getByText(IP_HINT)).toHaveCount(0)
   })
 
+  test("JSON error lines show Context and hide Time zone in the line dock", async ({ page }) => {
+    const caddyRecord: ErrorLogRecord = {
+      ...RECORD,
+      line: {
+        ...LINE,
+        logFormat: "caddy-json",
+        pid: null,
+        tid: null,
+        connection: null,
+        sourceTimezone: null,
+        context: "http.log.error",
+        upstream: "192.0.2.50:8080",
+      },
+    }
+    const traefikRecord: ErrorLogRecord = {
+      ...RECORD,
+      accessMatch: null,
+      line: {
+        ...LINE,
+        logFormat: "traefik-json",
+        pid: null,
+        tid: null,
+        connection: null,
+        sourceTimezone: null,
+        clientIp: null,
+        method: null,
+        url: null,
+        httpVersion: null,
+        host: null,
+        referrer: null,
+        context: "api-router@docker",
+        upstream: "api-svc@docker",
+      },
+    }
+
+    await login(page)
+    await routeErrorLogs(page, VISIBLE, caddyRecord)
+    await routeAccessLogs(page)
+    await page.goto("/error-logs?tab=lines")
+    await page.getByRole("row", { name: /^Error line 41, error/ }).click()
+    const dock = recordDock(page)
+    await expect(dock).toHaveAccessibleName("Error line #41")
+    await expect(dock.getByText("http.log.error")).toBeVisible()
+    await expect(dock.getByText("192.0.2.50:8080")).toBeVisible()
+    await expect(dock.getByText("Time zone", { exact: true })).toHaveCount(0)
+    await expect(dock).toContainText("Probable access log match")
+    await expect(dock.getByText(IP_HINT)).toBeVisible()
+
+    await page.unrouteAll({ behavior: "ignoreErrors" })
+    await routeErrorLogs(page, VISIBLE, traefikRecord)
+    await page.goto("/error-logs?tab=lines")
+    await page.getByRole("row", { name: /^Error line 41, error/ }).click()
+    await expect(dock).toHaveAccessibleName("Error line #41")
+    await expect(dock.getByText("api-router@docker")).toBeVisible()
+    await expect(dock.getByText("api-svc@docker")).toBeVisible()
+    await expect(dock.getByText("Time zone", { exact: true })).toHaveCount(0)
+    await expect(dock.locator("dt", { hasText: /^Request$/ }).locator("+ dd")).toHaveText(
+      "Not recorded",
+    )
+    await expect(dock.locator("dt", { hasText: /^Client$/ }).locator("+ dd")).toHaveText(
+      "Not recorded",
+    )
+    await expect(dock.getByText(IP_HINT)).toHaveCount(0)
+  })
+
   test("new-problem markers show on the Problems timeline and not on Lines", async ({ page }) => {
     await login(page)
     await routeErrorLogs(page, VISIBLE)

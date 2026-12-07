@@ -9,8 +9,9 @@ import bisect
 import hashlib
 import ipaddress
 import re
+from http import HTTPStatus
 
-RULES_VERSION = 1
+RULES_VERSION = 2
 SIGNATURE_MAX = 512
 PHASE_MAX = 200
 
@@ -32,12 +33,36 @@ _CROWDSEC_DENIED = re.compile(
     r"\[Crowdsec\] denied '[0-9A-Fa-f:.]+' with '([A-Za-z0-9_-]+)' \(by ([A-Za-z0-9_-]+)\)"
 )
 
-_PROTECTED = re.compile(r"\(\d+: [A-Za-z][A-Za-z '/-]*\)|HTTP/\d(?:\.\d)?|TLSv\d(?:\.\d)?")
+# Go's net/http.StatusText differs from Python 3.13's HTTPStatus phrases on five 4xx codes.
+_GO_EXTRA_STATUS_PHRASES = (
+    "413 Request Entity Too Large",
+    "414 Request URI Too Long",
+    "416 Requested Range Not Satisfiable",
+    "418 I'm a teapot",
+    "422 Unprocessable Entity",
+)
+_HTTP_STATUS_PHRASES = sorted(
+    {
+        *(f"{status.value} {status.phrase}" for status in HTTPStatus if 400 <= status.value < 600),
+        *_GO_EXTRA_STATUS_PHRASES,
+    },
+    key=len,
+    reverse=True,
+)
+_PROTECTED = re.compile(
+    r"\(\d+: [A-Za-z][A-Za-z '/-]*\)|HTTP/\d(?:\.\d)?|TLSv\d(?:\.\d)?|\bHTTP [1-5]\d{2}\b|"
+    + "|".join(rf"\b{re.escape(phrase)}\b" for phrase in _HTTP_STATUS_PHRASES)
+)
 _URL = re.compile(r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://[^\s\"',]*")
+_RFC3339 = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})")
 _UUID = re.compile(
     r"(?<![0-9A-Za-z])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![0-9A-Za-z])"
 )
+_CADDY_ERROR_ID = re.compile(r"\{id=[A-Za-z0-9]+\}")
 _HEX = re.compile(r"(?<![0-9A-Za-z_])0[xX][0-9A-Fa-f]+|\b(?=[0-9]*[A-Fa-f])[0-9A-Fa-f]{8,}\b")
+_DURATION = re.compile(
+    r"(?<!\w)\d+(?:\.\d+)?(?:ms|us|µs|μs|ns|h|m|s)(?:\d+(?:\.\d+)?(?:ms|us|µs|μs|ns|h|m|s))+(?!\w)"
+)
 _NUMBER = re.compile(r"(?<!\w)[0-9]+(?:\.[0-9]+)?")
 _WHITESPACE = re.compile(r"\s+")
 
@@ -51,6 +76,9 @@ _UUID_MARK = "\ue002"
 _HEX_MARK = "\ue003"
 _NUMBER_MARK = "\ue004"
 _STRING_MARK = "\ue005"
+_TIME_MARK = "\ue006"
+_DURATION_MARK = "\ue007"
+_CADDY_ID_MARK = "\ue008"
 _MASKS = {
     _IP: "<ip>",
     _URL_MARK: "<url>",
@@ -58,6 +86,9 @@ _MASKS = {
     _HEX_MARK: "<hex>",
     _NUMBER_MARK: "<n>",
     _STRING_MARK: "<s>",
+    _TIME_MARK: "<time>",
+    _DURATION_MARK: "<duration>",
+    _CADDY_ID_MARK: "{id=<id>}",
 }
 _FIRST_PROTECTED = 0xE100
 _LAST_PROTECTED = 0xF8FF
@@ -185,10 +216,13 @@ def _mask_body(body: str) -> str:
     protected: list[str] = []
     text = _protect(body, protected)
     text = _URL.sub(_URL_MARK, text)
+    text = _RFC3339.sub(_TIME_MARK, text)
     text = _mask_ips(text, _IP)
     text = _mask_quoted(text)
     text = _UUID.sub(_UUID_MARK, text)
+    text = _CADDY_ERROR_ID.sub(_CADDY_ID_MARK, text)
     text = _HEX.sub(_HEX_MARK, text)
+    text = _DURATION.sub(_DURATION_MARK, text)
     text = _NUMBER.sub(_NUMBER_MARK, text)
     return _restore(text, protected)
 

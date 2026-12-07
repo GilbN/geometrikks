@@ -435,6 +435,12 @@ def test_health_warns_when_error_logs_fall_back_to_utc(monkeypatch, mode, tz_env
         {"LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log", "TZ": ":UTC"},
         {"LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log", "LOGPARSER_ERROR_LOG_TIMEZONES": "Europe/Oslo"},
         {"LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log", "TZ": "CET-1CEST", "LOGPARSER_ERROR_LOG_TIMEZONES": "UTC"},
+        {"LOGPARSER_ERROR_LOG_PATHS": "/logs/caddy.log", "LOGPARSER_ERROR_LOG_FORMATS": "caddy-json"},
+        {
+            "LOGPARSER_ERROR_LOG_PATHS": "/logs/traefik.log",
+            "LOGPARSER_ERROR_LOG_FORMATS": "traefik-json",
+            "TZ": "CET-1CEST",
+        },
         {},
     ],
 )
@@ -444,6 +450,7 @@ def test_health_has_no_error_log_timezone_warning_when_a_zone_applies(monkeypatc
     monkeypatch.setattr(health_module, "_database_reachable", db_up)
     monkeypatch.delenv("TZ", raising=False)
     monkeypatch.delenv("LOGPARSER_ERROR_LOG_PATHS", raising=False)
+    monkeypatch.delenv("LOGPARSER_ERROR_LOG_FORMATS", raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
 
@@ -451,6 +458,20 @@ def test_health_has_no_error_log_timezone_warning_when_a_zone_applies(monkeypatc
         body = client.get("/health").json()
 
     assert _error_log_timezone_advisories(body) == []
+
+
+def test_health_warns_on_missing_tz_for_mixed_nginx_and_caddy_error_logs(monkeypatch):
+    async def db_up(app, timeout: float = 2.0) -> bool:
+        return True
+    monkeypatch.setattr(health_module, "_database_reachable", db_up)
+    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", '["/logs/nginx.log","/logs/caddy.log"]')
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_FORMATS", '["nginx","caddy-json"]')
+
+    with TestClient(app=make_app()) as client:
+        body = client.get("/health").json()
+
+    assert len(_error_log_timezone_advisories(body)) == 1
 
 
 def test_health_reports_policy_update_failures(monkeypatch):

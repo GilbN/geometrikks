@@ -356,9 +356,9 @@ def collect_advisories(app: Litestar, settings: Settings) -> list[Advisory]:
     legacy_env_names = settings.legacy_env_names_in_use()
     if legacy_env_names:
         advisories.append(legacy_env_advisory(legacy_env_names))
-    if logparser_settings is not None and logparser_settings.error_logs_enabled:
-        _error_log_zone, tz_warning = logparser_settings.error_log_timezone_default()
-        if tz_warning is not None or logparser_settings.error_log_timezone_unset():
+    if getattr(settings, "error_logs_enabled", False):
+        _error_log_zone, tz_warning = settings.error_log_timezone_default()
+        if tz_warning is not None or settings.error_log_timezone_unset():
             advisories.append(error_log_timezone_advisory(tz_set=tz_warning is not None))
     backend = runtime.get_channels_backend(app)
     if (

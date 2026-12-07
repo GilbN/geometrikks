@@ -217,3 +217,57 @@ async def test_failed_late_chunk_rolls_back_the_earlier_chunks(
     assert problems == 0
     assert len(statements) == 3
     assert statements[-1] == ["f" * 32]
+
+
+async def test_flush_writes_caddy_and_traefik_lines_with_null_pid_tid_timezone(
+    pg_session_maker, clean_tables
+) -> None:
+    import json
+    from zoneinfo import ZoneInfo
+
+    from geometrikks.services.logparser.error_formats import parse_error_line
+
+    service = make_service(pg_session_maker)
+    caddy_raw = json.dumps({
+        "level": "error",
+        "ts": 1796552130.5,
+        "logger": "http.log.error",
+        "msg": "dial tcp 192.0.2.50:8080: connect: connection refused",
+        "err_trace": "reverseproxy.(*Handler).ServeHTTP (reverseproxy.go:648)",
+        "request": {
+            "client_ip": "203.0.113.10",
+            "method": "GET",
+            "uri": "/api/items",
+            "proto": "HTTP/2.0",
+            "host": "app.example.com",
+        },
+    })
+    traefik_raw = json.dumps({
+        "level": "error",
+        "time": "2026-12-06T10:15:30Z",
+        "routerName": "api@docker",
+        "serviceName": "api-svc@docker",
+        "message": "500 Internal Server Error",
+        "error": "x509: certificate has expired",
+    })
+    caddy_line = parse_error_line(caddy_raw, ZoneInfo("UTC"), log_format="caddy-json")
+    traefik_line = parse_error_line(traefik_raw, ZoneInfo("UTC"), log_format="traefik-json")
+    assert caddy_line is not None and traefik_line is not None
+    caddy_line.server = "edge-caddy"
+    traefik_line.server = "edge-traefik"
+
+    await service.flush_lines([caddy_line, traefik_line])
+
+    async with pg_session_maker() as session:
+        rows = (await session.execute(select(ErrorLog).order_by(ErrorLog.id))).scalars().all()
+    assert len(rows) == 2
+    assert (rows[0].log_format, rows[0].pid, rows[0].tid, rows[0].source_timezone) == (
+        "caddy-json", None, None, None
+    )
+    assert (rows[0].upstream, rows[0].context) == ("192.0.2.50:8080", "http.log.error")
+    assert (rows[1].log_format, rows[1].pid, rows[1].tid, rows[1].source_timezone) == (
+        "traefik-json", None, None, None
+    )
+    assert (rows[1].upstream, rows[1].context, rows[1].client_ip) == (
+        "api-svc@docker", "api@docker", None
+    )

@@ -148,6 +148,7 @@ class LokiSource:
         self.query: str = query
         self.label: str = label
         self.server: str = server
+        self.generation: int = 0
         self.poll_interval: float = poll_interval
         self.lookback: float = lookback
         self.tenant_id: str | None = tenant_id

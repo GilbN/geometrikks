@@ -32,6 +32,7 @@ import os
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 from zoneinfo import ZoneInfo
 
@@ -689,24 +690,21 @@ async def ingestion_lifespan(app: Litestar) -> AsyncGenerator[None]:
 
 
 def build_error_log_inputs(settings: Settings) -> list[ErrorLogInput]:
-    """One ErrorLogInput per configured error log path; empty when none are set."""
-    logparser = settings.logparser
+    """One ErrorLogInput per configured error log source; empty when none are set."""
+    poll_interval = settings.logparser.poll_interval
     return [
         ErrorLogInput(
             source=FileSource(
-                path, poll_interval=logparser.poll_interval, server=server_name, missing_during_grace=True
+                Path(source.name),
+                poll_interval=poll_interval,
+                server=source.server_name,
+                missing_during_grace=True,
             ),
-            zone=ZoneInfo(zone_name),
-            log_format=log_format,
-            server=server_name,
+            zone=ZoneInfo(source.zone_name),
+            log_format=source.log_format,
+            server=source.server_name,
         )
-        for path, log_format, zone_name, server_name in zip(
-            logparser.error_log_paths,
-            logparser.resolved_error_log_formats(),
-            logparser.resolved_error_log_timezones(),
-            logparser.resolved_error_log_server_names(),
-            strict=True,
-        )
+        for source in settings.error_log_source_configs()
     ]
 
 
@@ -721,10 +719,10 @@ async def start_error_ingestion(app: Litestar) -> None:
     if not inputs:
         return
     app.state.error_ingestion_failed = False
-    _default_zone, tz_warning = settings.logparser.error_log_timezone_default()
+    _default_zone, tz_warning = settings.error_log_timezone_default()
     if tz_warning is not None:
         logger.warning("error_log_timezone_env_invalid", detail=tz_warning)
-    elif settings.logparser.error_log_timezone_unset():
+    elif settings.error_log_timezone_unset():
         logger.warning(
             "error_log_timezone_unset",
             detail=(
@@ -748,7 +746,11 @@ async def start_error_ingestion(app: Litestar) -> None:
     logger.info(
         "error_ingestion_started",
         sources=[
-            {"source": error_input.source.label, "zone": error_input.zone.key}
+            {
+                "source": error_input.source.label,
+                "format": error_input.log_format,
+                **({"zone": error_input.zone.key} if error_input.adapter.uses_source_timezone else {}),
+            }
             for error_input in inputs
         ],
     )
@@ -801,7 +803,7 @@ async def error_ingestion_lifespan(app: Litestar) -> AsyncGenerator[None]:
     settings = _resolve_settings(app)
     app.state.error_ingestion_failed = False
     try:
-        if settings.logparser.error_logs_enabled and runtime.is_db_available(app, default=False):
+        if settings.error_logs_enabled and runtime.is_db_available(app, default=False):
             await _start_error_ingestion_contained(app)
             heartbeat_writer = runtime.get_heartbeat_writer(app)
             if heartbeat_writer is not None:
@@ -898,7 +900,7 @@ async def _recover_database(app: Litestar) -> None:
         if settings.logparser.enabled:
             stage = "ingestion"
             await start_ingestion(app)
-        if settings.logparser.error_logs_enabled:
+        if settings.error_logs_enabled:
             stage = "error ingestion"
             await _start_error_ingestion_contained(app)
     except asyncio.CancelledError:

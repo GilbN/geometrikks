@@ -97,3 +97,7 @@ Set `APP_TRUSTED_PROXIES` to Traefik's Docker network. Left empty, every one of 
 Behind a Cloudflare Tunnel, Traefik's peer is `cloudflared`, not a Cloudflare range. Cloudflare's edge puts the visitor in `X-Forwarded-For` and `cloudflared` passes it on. Trust the address `cloudflared` connects from in two places: under `forwardedHeaders.trustedIPs` on Traefik's entry point, and in `APP_TRUSTED_PROXIES` next to Traefik's network. The app then walks the chain from the right past Traefik and `cloudflared` and records the visitor. Without the `trustedIPs` entry, Traefik strips the header Cloudflare set, and the visitor never reaches the app or Traefik's log. See [Cloudflare Tunnel](./proxy-setup.mdx#cloudflare-tunnel).
 
 `APP_TRUSTED_PROXIES` has no effect on how the log parser reads Traefik's access log. See the [configuration reference](../reference/configuration.mdx#application) for the value format.
+
+## Error logs
+
+To ingest Traefik's JSON operational log (`log.filePath` with `format: json`) into the Error Logs page, set `LOGPARSER_ERROR_LOG_FORMATS=traefik-json`. See [Proxy error logs](./error-logs.mdx#traefik) for setup and what Traefik logs.

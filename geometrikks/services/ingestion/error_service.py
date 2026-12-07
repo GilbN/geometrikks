@@ -10,7 +10,7 @@ import asyncio
 import itertools
 import time
 from collections.abc import AsyncIterator, Callable, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
@@ -23,16 +23,15 @@ from sqlalchemy.sql.dml import ReturningInsert
 
 from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
 from geometrikks.server.logging import get_logger
+from geometrikks.services.logparser.error_formats import (
+    get_error_format,
+    parse_with_adapter,
+)
 from geometrikks.services.logparser.error_lines import (
-    LINE_CAP_BYTES,
-    ErrorFields,
     ErrorLine,
-    clip_columns,
-    clip_utf8,
-    looks_like_head,
-    parse_error_line,
-    parse_trailing_fields,
-    written_bytes,
+    ErrorLogFormat,
+    MultilineErrorLogFormat,
+    SkipReason,
 )
 from geometrikks.services.logparser.error_signature import RULES_VERSION
 from geometrikks.services.logparser.logparser import make_cached_ignore_check
@@ -50,14 +49,14 @@ from .service import (
 logger = get_logger(__name__)
 
 _STATUS_CHECK_INTERVAL = 0.25
+SKIP_WARNING_THRESHOLD = 10
+UTC_ZONE = ZoneInfo("UTC")
 
 # asyncpg refuses a statement with more bind parameters than this, and the
 # problem upsert is one multi-row VALUES statement.
 BIND_PARAMETER_LIMIT = 32_767
 _BIND_PARAMETER_BUDGET = 30_000
 _PROBLEM_UPSERT_BINDS_PER_ROW = 6
-
-_CONTINUATION_FIELDS = tuple(field.name for field in fields(ErrorFields) if field.name != "cut")
 
 
 def problem_rows_per_statement() -> int:
@@ -90,8 +89,9 @@ def problem_upsert_statement(earliest: dict[str, ErrorLine], keys: Sequence[str]
 
 
 class ErrorLineSource(Protocol):
-    """Where an error log's raw lines come from. FileSource satisfies it."""
+    """Where an error log's raw lines come from. FileSource and LokiSource satisfy it."""
 
+    kind: str
     label: str
     # Goes up each time the source opens a new file, before that file's first
     # line is yielded. Read it after a line arrives, never before asking for one.
@@ -104,21 +104,33 @@ class ErrorLineSource(Protocol):
     def lines(self, stop: asyncio.Event) -> AsyncIterator[str]: ...
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, kw_only=True)
 class ErrorLogInput:
     """One error log source and how to read its lines."""
 
     source: ErrorLineSource
-    zone: ZoneInfo
     log_format: str
     server: str
+    zone: ZoneInfo = UTC_ZONE
+    adapter: ErrorLogFormat = field(init=False)
+    multiline_adapter: MultilineErrorLogFormat | None = field(init=False)
     last_record: ErrorLine | None = None
     # nginx caps a whole record, newlines included, so a cut record's last line
     # can be short. Counts the open record's bytes so far.
     record_bytes: int = 0
     generation: int = 0
     lines_read: int = 0
+    parsed_lines: int = 0
     skipped: int = 0
+    shape_mismatch_skipped: int = 0
+    access_skipped: int = 0
+    skip_warning_logged: bool = False
+
+    def __post_init__(self) -> None:
+        self.adapter = get_error_format(self.log_format)
+        self.multiline_adapter = (
+            self.adapter if isinstance(self.adapter, MultilineErrorLogFormat) else None
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,17 +281,23 @@ class ErrorLogIngestionService:
         assert self._queue is not None and self._stop_event is not None
         stop = self._stop_event
         source = error_input.source
+        is_multiline = error_input.multiline_adapter is not None
         try:
             if not await source.wait_ready(stop):
                 return
-            async for line in source.lines(stop):
-                error_input.lines_read += 1
+            async for raw in source.lines(stop):
                 if source.generation != error_input.generation:
                     error_input.last_record = None
                     error_input.generation = source.generation
-                record = self._read_line(error_input, line)
-                if record is not None:
-                    await self._queue.put(record)
+                trimmed = raw.rstrip("\r\n")
+                sublines: Sequence[str] = (
+                    trimmed.split("\n") if (is_multiline and "\n" in trimmed) else (raw,)
+                )
+                for line in sublines:
+                    error_input.lines_read += 1
+                    record = self._read_line(error_input, line)
+                    if record is not None:
+                        await self._queue.put(record)
                 # Lets access ingestion's tasks run between error lines during a flood.
                 await asyncio.sleep(0)
                 if stop.is_set():
@@ -290,32 +308,69 @@ class ErrorLogIngestionService:
 
     def _read_line(self, error_input: ErrorLogInput, line: str) -> ErrorLine | None:
         """A new record for a head line; None for a continuation or a skipped line."""
-        if looks_like_head(line):
-            record = parse_error_line(line, error_input.zone, log_format=error_input.log_format)
+        multiline = error_input.multiline_adapter
+        if multiline is None:
+            record, reason = parse_with_adapter(error_input.adapter, line, error_input.zone)
+            if record is None:
+                self._record_skip(error_input, reason)
+                return None
+            error_input.parsed_lines += 1
+            record.server = error_input.server
+            return record
+
+        if multiline.looks_like_head(line):
+            record, reason = parse_with_adapter(multiline, line, error_input.zone)
             if record is None:
                 error_input.last_record = None
-                error_input.skipped += 1
+                self._record_skip(error_input, reason)
                 return None
+            error_input.parsed_lines += 1
             record.server = error_input.server
             error_input.last_record = record
-            error_input.record_bytes = written_bytes(line)
+            error_input.record_bytes = multiline.written_bytes(line)
             return record
+
         record = error_input.last_record
         if record is None or record.sealed:
-            error_input.skipped += 1
+            self._record_skip(error_input, multiline.classify_orphan(line))
             return None
-        error_input.record_bytes += 1 + written_bytes(line)
-        text = line.replace("\x00", "").rstrip("\r\n")
-        record.raw_line = clip_utf8(f"{record.raw_line}\n{text}")
-        if not text:
-            return None
-        at_cap = error_input.record_bytes >= LINE_CAP_BYTES
-        _message, trailing = parse_trailing_fields(text, at_cap=at_cap)
-        for name in _CONTINUATION_FIELDS:
-            if getattr(record.fields, name) is None:
-                setattr(record.fields, name, getattr(trailing, name))
-        clip_columns(record)
+        error_input.record_bytes = multiline.continue_record(record, line, error_input.record_bytes)
         return None
+
+    @staticmethod
+    def _record_skip(error_input: ErrorLogInput, reason: SkipReason | None) -> None:
+        error_input.skipped += 1
+        if reason == SkipReason.WRONG_SHAPE:
+            error_input.shape_mismatch_skipped += 1
+        elif reason == SkipReason.ACCESS_LINE:
+            error_input.access_skipped += 1
+        if error_input.parsed_lines > 0 or error_input.skip_warning_logged:
+            return
+        hint: str | None = None
+        if error_input.shape_mismatch_skipped >= SKIP_WARNING_THRESHOLD:
+            hint = error_input.adapter.wrong_shape_hint
+        elif error_input.access_skipped >= SKIP_WARNING_THRESHOLD:
+            hint = (
+                f"Lines look like access logs for {error_input.log_format}; point "
+                "LOGPARSER_ERROR_LOG_PATHS at the error log or exclude access logs."
+            )
+        elif (
+            error_input.skipped >= SKIP_WARNING_THRESHOLD
+            and error_input.multiline_adapter is None
+        ):
+            hint = (
+                f"No lines parsed as {error_input.log_format}; check "
+                "LOGPARSER_ERROR_LOG_FORMATS and confirm this file is an error log."
+            )
+        if hint is not None:
+            error_input.skip_warning_logged = True
+            logger.warning(
+                "error_log_source_lines_skipped",
+                source=error_input.source.label,
+                format=error_input.log_format,
+                skipped=error_input.skipped,
+                hint=hint,
+            )
 
     async def _run_consumer(self) -> None:
         """Batch records from the queue and flush them."""

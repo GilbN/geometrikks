@@ -8,21 +8,21 @@ import msgspec
 
 from geometrikks.domain.logs.timeline import TimelineGranularity
 
-# nginx's levels, most severe first.
+# Normalized error levels, most severe first.
 ERROR_LEVELS = ("emerg", "alert", "crit", "error", "warn", "notice", "info", "debug")
 LEVEL_RANK = {level: rank for rank, level in enumerate(ERROR_LEVELS)}
 MatchKind = Literal["exact", "probable"]
 
 
 class ErrorLogLine(msgspec.Struct, kw_only=True, rename="camel"):
-    """One proxy error log line with the request fields nginx wrote after the message."""
+    """One proxy error log line with the request and context fields the proxy wrote."""
 
     id: Annotated[int, msgspec.Meta(description="The line's id. Pass it with `timestamp` as `at` to read it again.")]
-    timestamp: Annotated[datetime, msgspec.Meta(description="When nginx wrote the line, in UTC.")]
-    level: Annotated[str, msgspec.Meta(description="The nginx level, such as `error` or `crit`.")]
-    message: Annotated[str, msgspec.Meta(description="The message as written, without the request fields.")]
+    timestamp: Annotated[datetime, msgspec.Meta(description="When the proxy wrote the line, in UTC.")]
+    level: Annotated[str, msgspec.Meta(description="The normalized error level, such as `error` or `crit`.")]
+    message: Annotated[str, msgspec.Meta(description="The error message text, without trailing request fields.")]
     problem_key: Annotated[str, msgspec.Meta(description="The key of the problem the line belongs to.")]
-    client_ip: Annotated[str | None, msgspec.Meta(description="The `client:` address. Null when nginx wrote none.")]
+    client_ip: Annotated[str | None, msgspec.Meta(description="The client IP address. Null when the proxy logged none.")]
     country_code: Annotated[str | None, msgspec.Meta(description="The client's two-letter country code from GeoIP.")]
     country_name: Annotated[str | None, msgspec.Meta(description="The client's country name from GeoIP.")]
     city: Annotated[str | None, msgspec.Meta(description="The client's city from GeoIP.")]
@@ -32,37 +32,61 @@ class ErrorLogLine(msgspec.Struct, kw_only=True, rename="camel"):
     autonomous_system_organization: Annotated[
         str | None, msgspec.Meta(description="The client's network name from GeoLite2 ASN.")
     ]
-    method: Annotated[str | None, msgspec.Meta(description="The request method from `request:`.")]
-    url: Annotated[str | None, msgspec.Meta(description="The request path and query from `request:`.")]
-    http_version: Annotated[str | None, msgspec.Meta(description="The HTTP version from `request:`.")]
-    host: Annotated[str | None, msgspec.Meta(description="The `host:` value nginx wrote.")]
-    server_name: Annotated[str | None, msgspec.Meta(description="nginx's `server:` value, the matched server block.")]
-    upstream: Annotated[
-        str | None, msgspec.Meta(description="The upstream's origin, such as `http://127.0.0.1:8051`, without a path.")
+    method: Annotated[str | None, msgspec.Meta(description="The HTTP request method, when logged.")]
+    url: Annotated[str | None, msgspec.Meta(description="The request path and query, when logged.")]
+    http_version: Annotated[str | None, msgspec.Meta(description="The HTTP protocol version, when logged.")]
+    host: Annotated[str | None, msgspec.Meta(description="The request host or TLS SNI hostname, when logged.")]
+    server_name: Annotated[
+        str | None,
+        msgspec.Meta(
+            description=(
+                "The matched server block or router name (nginx `server:`, Caddy TLS `server_name`, "
+                "or Traefik `routerName`)."
+            )
+        ),
     ]
-    referrer: Annotated[str | None, msgspec.Meta(description="The `referrer:` value nginx wrote.")]
+    upstream: Annotated[
+        str | None,
+        msgspec.Meta(
+            description=(
+                "The upstream origin, such as `http://127.0.0.1:8051` or `10.0.0.5:8080`, or the proxy's "
+                "service name when the format logs no origin."
+            )
+        ),
+    ]
+    referrer: Annotated[str | None, msgspec.Meta(description="The HTTP Referer value, when logged.")]
     context: Annotated[
         str | None,
         msgspec.Meta(
             description=(
-                "The `context:` value ngx_lua wrote, the Lua phase the line came from, such as `ngx.timer` or "
-                "`rewrite_by_lua*`. nginx's own `while ...` phase stays in `message`. Null when the line has none."
+                "Proxy component or phase context: ngx_lua `context:` phase (such as `ngx.timer`), Caddy "
+                "`logger` (such as `http.log.error` or `tls.obtain`), or Traefik `routerName`, "
+                "`middlewareName`, `providerName` or `entryPointName`. Null when the line has none."
             )
         ),
     ]
     connection: Annotated[int | None, msgspec.Meta(description="nginx's connection number, the `*N` after the pid.")]
-    pid: Annotated[int, msgspec.Meta(description="The nginx worker's process id.")]
-    tid: Annotated[int, msgspec.Meta(description="The nginx worker's thread id.")]
+    pid: Annotated[int | None, msgspec.Meta(description="The worker process id (nginx). Null for JSON formats.")]
+    tid: Annotated[int | None, msgspec.Meta(description="The worker thread id (nginx). Null for JSON formats.")]
     server: Annotated[str | None, msgspec.Meta(description="The GeoMetrikks server name that read the line.")]
-    log_format: Annotated[str, msgspec.Meta(description="The error log format the line was read with, such as `nginx`.")]
+    log_format: Annotated[
+        str,
+        msgspec.Meta(description="The error log format the line was read with (`nginx`, `traefik-json`, or `caddy-json`)."),
+    ]
     source_timezone: Annotated[
-        str, msgspec.Meta(description="The IANA zone the source's local timestamps were read in.")
+        str | None,
+        msgspec.Meta(
+            description=(
+                "The IANA zone used to read local timestamps without an offset (nginx). Null for formats "
+                "whose timestamps carry UTC or an explicit offset."
+            )
+        ),
     ]
     raw_line: Annotated[str, msgspec.Meta(description="The line as read, clipped at 2,048 bytes.")]
 
 
 class ErrorTimelineBucket(msgspec.Struct, kw_only=True, rename="camel"):
-    """The error lines logged in one hour or day, by nginx level."""
+    """The error lines logged in one hour or day, by error level."""
 
     timestamp: Annotated[str, msgspec.Meta(description="The bucket start, as ISO 8601 in UTC.")]
     total: Annotated[int, msgspec.Meta(description="Lines in the bucket, whatever their level.")]
@@ -128,10 +152,10 @@ class ErrorLogTimeline(msgspec.Struct, kw_only=True, rename="camel"):
 class ErrorLogFacets(msgspec.Struct, kw_only=True, rename="camel"):
     """The filter values that have error lines in the range."""
 
-    levels: Annotated[list[str], msgspec.Meta(description="nginx levels, most severe first.")]
-    hosts: Annotated[list[str], msgspec.Meta(description="`host:` values, sorted.")]
+    levels: Annotated[list[str], msgspec.Meta(description="Error levels, most severe first.")]
+    hosts: Annotated[list[str], msgspec.Meta(description="Host values, sorted.")]
     servers: Annotated[list[str], msgspec.Meta(description="GeoMetrikks server names, sorted.")]
-    upstreams: Annotated[list[str], msgspec.Meta(description="Upstream origins, sorted.")]
+    upstreams: Annotated[list[str], msgspec.Meta(description="Upstream origins and service names, sorted.")]
 
 
 class ErrorLogStatus(msgspec.Struct, kw_only=True, rename="camel"):
@@ -161,7 +185,7 @@ class ErrorLogRecordProblem(msgspec.Struct, kw_only=True, rename="camel"):
     """The problem a line belongs to."""
 
     key: Annotated[str, msgspec.Meta(description="The problem's key.")]
-    level: Annotated[str, msgspec.Meta(description="The problem's nginx level.")]
+    level: Annotated[str, msgspec.Meta(description="The problem's error level.")]
     signature: Annotated[str, msgspec.Meta(description="The masked message every line of the problem shares.")]
     first_seen: Annotated[
         datetime,
@@ -212,7 +236,7 @@ class ProblemSummary(msgspec.Struct, kw_only=True, rename="camel"):
     """One problem with lines in scope, as the Problems table shows it."""
 
     key: Annotated[str, msgspec.Meta(description="The problem's key.")]
-    level: Annotated[str, msgspec.Meta(description="The problem's nginx level.")]
+    level: Annotated[str, msgspec.Meta(description="The problem's error level.")]
     log_format: Annotated[str, msgspec.Meta(description="The error log format its lines were read with.")]
     signature: Annotated[str, msgspec.Meta(description="The masked message every line of the problem shares.")]
     lines: Annotated[int, msgspec.Meta(description="The problem's lines in scope.")]
@@ -222,9 +246,10 @@ class ProblemSummary(msgspec.Struct, kw_only=True, rename="camel"):
     ]
     host_count: Annotated[int, msgspec.Meta(description="Distinct hosts among the lines.")]
     top_upstreams: Annotated[
-        list[ProblemTop], msgspec.Meta(description="Up to 3 upstream origins with the most lines, most first.")
+        list[ProblemTop],
+        msgspec.Meta(description="Up to 3 upstream origins or service names with the most lines, most first."),
     ]
-    upstream_count: Annotated[int, msgspec.Meta(description="Distinct upstream origins among the lines.")]
+    upstream_count: Annotated[int, msgspec.Meta(description="Distinct upstream origins or service names among the lines.")]
     first_seen: Annotated[
         datetime,
         msgspec.Meta(
@@ -320,7 +345,7 @@ class ProblemDetail(msgspec.Struct, kw_only=True, rename="camel"):
     """One problem under the list's scope, for its dock."""
 
     key: Annotated[str, msgspec.Meta(description="The problem's key.")]
-    level: Annotated[str, msgspec.Meta(description="The problem's nginx level.")]
+    level: Annotated[str, msgspec.Meta(description="The problem's error level.")]
     log_format: Annotated[str, msgspec.Meta(description="The error log format its lines were read with.")]
     signature: Annotated[str, msgspec.Meta(description="The masked message every line of the problem shares.")]
     is_new: Annotated[bool, msgspec.Meta(description="First seen in the last 24 hours.")]
@@ -352,7 +377,8 @@ class ProblemDetail(msgspec.Struct, kw_only=True, rename="camel"):
     ]
     hosts: Annotated[list[ProblemTop], msgspec.Meta(description="Up to 10 hosts with the most lines, most first.")]
     upstreams: Annotated[
-        list[ProblemTop], msgspec.Meta(description="Up to 10 upstream origins with the most lines, most first.")
+        list[ProblemTop],
+        msgspec.Meta(description="Up to 10 upstream origins or service names with the most lines, most first."),
     ]
     servers: Annotated[
         list[ProblemTop],
@@ -377,7 +403,7 @@ class ErrorMatch(msgspec.Struct, kw_only=True, rename="camel"):
 
     line: Annotated[ErrorLogLine, msgspec.Meta(description="The error line, as the error logs list returns it.")]
     problem_key: Annotated[str, msgspec.Meta(description="The key of the problem the line belongs to.")]
-    level: Annotated[str, msgspec.Meta(description="The problem's nginx level.")]
+    level: Annotated[str, msgspec.Meta(description="The problem's error level.")]
     signature: Annotated[str, msgspec.Meta(description="The masked message every line of the problem shares.")]
     problem_lines: Annotated[
         int,

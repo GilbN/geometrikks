@@ -6,11 +6,14 @@ import pytest
 from pydantic import ValidationError
 
 from geometrikks.config.settings import (
+    ERROR_LOG_FORMATS,
     ERROR_LOG_SERVER_NAME_MAX_LENGTH,
+    LOCAL_TIME_ERROR_LOG_FORMATS,
     LogParserSettings,
     Settings,
     default_error_log_timezone,
 )
+from geometrikks.services.logparser.error_formats import ERROR_FORMAT_ADAPTERS
 
 
 @pytest.fixture(autouse=True)
@@ -287,3 +290,45 @@ def test_error_log_timezone_unset_only_when_error_logs_fall_back_to_utc_without_
     if zones is not None:
         monkeypatch.setenv("LOGPARSER_ERROR_LOG_TIMEZONES", zones)
     assert LogParserSettings().error_log_timezone_unset() is expected
+
+
+def test_error_log_format_constants_match_adapter_registry() -> None:
+    assert set(ERROR_FORMAT_ADAPTERS) == set(ERROR_LOG_FORMATS)
+    assert {
+        name for name, adapter in ERROR_FORMAT_ADAPTERS.items() if adapter.uses_source_timezone
+    } == LOCAL_TIME_ERROR_LOG_FORMATS
+
+
+@pytest.mark.parametrize("log_format", ["caddy-json", "traefik-json"])
+def test_json_error_formats_suppress_timezone_warnings(
+    monkeypatch: pytest.MonkeyPatch, log_format: str
+) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_FORMATS", log_format)
+    settings = Settings()
+    assert settings.logparser.resolved_error_log_formats() == [log_format]
+    assert settings.error_log_timezone_unset() is False
+    zone, warning = settings.error_log_timezone_default()
+    assert zone == "UTC"
+    assert warning is None
+
+    monkeypatch.setenv("TZ", "CET-1CEST")
+    settings_bad_tz = Settings()
+    zone, warning = settings_bad_tz.error_log_timezone_default()
+    assert zone == "UTC"
+    assert warning is None
+    assert settings_bad_tz.error_log_timezone_unset() is False
+
+
+def test_mixed_nginx_and_json_formats_still_warn_on_missing_timezone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", '["/logs/nginx.log","/logs/caddy.log"]')
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_FORMATS", '["nginx","caddy-json"]')
+    settings = Settings()
+    assert settings.error_log_timezone_unset() is True
+    assert [src.log_format for src in settings.error_log_source_configs()] == ["nginx", "caddy-json"]
+
+    monkeypatch.setenv("TZ", "CET-1CEST")
+    _zone, warning = Settings().error_log_timezone_default()
+    assert warning is not None
