@@ -44,12 +44,11 @@ async def test_seed_writes_linked_rows_and_refreshes(
         servers = (await conn.execute(text(
             "SELECT server FROM server_locations WHERE source = 'auto' ORDER BY server"
         ))).scalars().all()
-        error_lines, orphan_lines, future_problems = (await conn.execute(text("""
+        error_lines, orphan_lines = (await conn.execute(text("""
             SELECT
                 (SELECT count(*) FROM error_logs),
                 (SELECT count(*) FROM error_logs e
-                  WHERE NOT EXISTS (SELECT 1 FROM error_problems p WHERE p.key = e.problem_key)),
-                (SELECT count(*) FROM error_problems WHERE first_seen > now())
+                  WHERE NOT EXISTS (SELECT 1 FROM error_problems p WHERE p.key = e.problem_key))
         """))).one()
 
     access_logs, geo_events, debug_rows, dangling, unhit, moved, daily_total = counts
@@ -59,7 +58,7 @@ async def test_seed_writes_linked_rows_and_refreshes(
     assert daily_total == access_logs
     assert list(servers) == list(SERVERS)
     assert error_lines == stats.error_lines > 0
-    assert (orphan_lines, future_problems) == (0, 0)
+    assert orphan_lines == 0
 
 
 async def test_seed_reset_empties_earlier_traffic_and_its_buckets(

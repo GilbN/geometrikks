@@ -2,9 +2,9 @@
 
 The maker writes each line in nginx's error log format and parses it with the
 app's own adapter, so its problem key, signature and request fields are the
-ones live ingestion would store. Opening a 4xx or 5xx request on Access Logs
-shows its line as a Probable proxy error, because the seeded access lines have
-no ``$connection``.
+ones live ingestion would store. Opening a seeded 502, 503 or 504 on Access
+Logs shows its line as a Probable proxy error, because the seeded access lines
+have no ``$connection``.
 """
 
 from __future__ import annotations

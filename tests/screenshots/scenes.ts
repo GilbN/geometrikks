@@ -110,15 +110,17 @@ const MUTED_ENTRIES = MUTED_NOTES.length
 /**
  * The muted list loads after the page, and the page then reloads its rows without the muted
  * addresses. The switch shows once the list is in: as a button with the count on the desktop
- * filter bar, as a count on the phone's Filters button.
+ * filter bar, as a count on the phone's Filters button. A URL that already filters gives the phone
+ * button a count before the list is in, so pass `urlFilters` to wait for one more than that.
  */
-async function mutedSwitch(page: Page, shot: PlannedShot): Promise<void> {
+async function mutedSwitch(page: Page, shot: PlannedShot, urlFilters?: number): Promise<void> {
+  const count = urlFilters === undefined ? "\\d+" : String(urlFilters + 1)
   const control =
     shot.viewport.name === "desktop"
       ? page
           .getByRole("button", { name: "Hide muted IPs", pressed: true })
           .filter({ hasText: String(MUTED_ENTRIES) })
-      : page.getByRole("button", { name: /^Filters\b.*\(\d+\)$/ })
+      : page.getByRole("button", { name: new RegExp(`^Filters\\b.*\\(${count}\\)$`) })
   await expect(control).toBeVisible({ timeout: LOAD_TIMEOUT })
 }
 
@@ -362,11 +364,19 @@ export const STAGES: Record<string, Stage> = {
       .locator(`tr[aria-label^="Error line "][aria-label$=", error, ${OUTAGE_SIGNATURE}"]`)
       .first()
       .click()
-    const sheet = await recordSheet(page, "Request in Access Logs")
-    await expect(sheet.getByText(/^502$/).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
+    const sheet = await recordSheet(page, OUTAGE_SIGNATURE)
+    // On a phone the match sits below the fold, and the footer's Request button also carries
+    // "in Access Logs" as screen-reader text, so wait for the section and scroll it into view.
+    const match = sheet.locator("section").filter({
+      has: page.getByRole("heading", { name: "Request in Access Logs" }),
+    })
+    await expect(match.getByText(/^502$/)).toBeVisible({ timeout: LOAD_TIMEOUT })
+    await match.evaluate((section) => section.scrollIntoView({ block: "end" }))
+    await expect(match).toBeInViewport({ ratio: 1 })
+    await animationsDone(sheet)
   },
   "proxy-error": async (page, shot) => {
-    await mutedSwitch(page, shot)
+    await mutedSwitch(page, shot, 2)
     await tableRows(page)
     await page.locator("tr[data-index]").first().click()
     const sheet = await recordSheet(page, "Probable proxy error")
