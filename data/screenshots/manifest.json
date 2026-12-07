@@ -157,6 +157,110 @@
         }
       }
     },
+    "error-logs": {
+      "title": "Error logs",
+      "alt": "The Error Logs page's Problems tab with a timeline of nginx error lines per hour by level above the problems they group into, a new connection refused problem first.",
+      "variants": {
+        "desktop-dark": {
+          "file": "error-logs-desktop-dark.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "desktop-light": {
+          "file": "error-logs-desktop-light.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "phone-dark": {
+          "file": "error-logs-phone-dark.webp",
+          "width": 786,
+          "height": 1704
+        },
+        "phone-light": {
+          "file": "error-logs-phone-light.webp",
+          "width": 786,
+          "height": 1704
+        }
+      }
+    },
+    "error-problem": {
+      "title": "Error problem",
+      "alt": "An Error Logs problem opened: an upstream refusing connections, marked new, with its lines per hour, client and line counts, host, upstream, the 502 its clients got and the paths it hit.",
+      "variants": {
+        "desktop-dark": {
+          "file": "error-problem-desktop-dark.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "desktop-light": {
+          "file": "error-problem-desktop-light.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "phone-dark": {
+          "file": "error-problem-phone-dark.webp",
+          "width": 786,
+          "height": 1704
+        },
+        "phone-light": {
+          "file": "error-problem-phone-light.webp",
+          "width": 786,
+          "height": 1704
+        }
+      }
+    },
+    "error-line": {
+      "title": "Error line",
+      "alt": "One nginx error line opened from the Lines tab, with its problem, request, client, upstream and connection number, and the 502 request it matched in Access Logs.",
+      "variants": {
+        "desktop-dark": {
+          "file": "error-line-desktop-dark.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "desktop-light": {
+          "file": "error-line-desktop-light.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "phone-dark": {
+          "file": "error-line-phone-dark.webp",
+          "width": 786,
+          "height": 1704
+        },
+        "phone-light": {
+          "file": "error-line-phone-light.webp",
+          "width": 786,
+          "height": 1704
+        }
+      }
+    },
+    "proxy-error": {
+      "title": "Proxy error on a request",
+      "alt": "A 502 request opened on Access Logs, filtered to 502s on one host, with the Probable proxy error card naming the upstream that refused the connection.",
+      "variants": {
+        "desktop-dark": {
+          "file": "proxy-error-desktop-dark.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "desktop-light": {
+          "file": "proxy-error-desktop-light.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "phone-dark": {
+          "file": "proxy-error-phone-dark.webp",
+          "width": 786,
+          "height": 1704
+        },
+        "phone-light": {
+          "file": "proxy-error-phone-light.webp",
+          "width": 786,
+          "height": 1704
+        }
+      }
+    },
     "geo-logs": {
       "title": "Geo logs",
       "alt": "The Geo Logs page with event, unique IP, country and city totals above a map of where the traffic comes from.",

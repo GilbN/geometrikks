@@ -5,7 +5,7 @@ import dataclasses
 import ipaddress
 import json
 import random
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import geohash2
@@ -14,7 +14,8 @@ import pytest
 from geometrikks.services.logparser.formats import FORMATS
 from geometrikks.services.logparser.logparser import check_ip_type
 from tests.seed.config import SeedConfig, SeedError
-from tests.seed.traffic import Batch, TrafficGenerator
+from tests.seed.errors import OUTAGE, OUTAGE_HOST
+from tests.seed.traffic import AccessLogRow, Batch, TrafficGenerator
 from tests.seed.visitors import MaxMindGeoSource, Resolved, Visitor, VisitorBuilder
 from tests.seed_support import FakeGeoSource
 
@@ -127,6 +128,83 @@ def test_debug_lines_parse_back_to_their_rows() -> None:
             log.bytes_sent, log.host, log.user_agent,
         )
         assert line_format.detect_malformed(parsed) == (debug.is_malformed, debug.parse_error)
+
+
+def test_error_lines_belong_to_requests_nginx_logs_them_for() -> None:
+    _, batches = _generate(_config(rows=20_000))
+    expected_status = {
+        "upstream prematurely closed connection while reading response header from upstream": 502,
+        "connect() failed (111: Connection refused) while connecting to upstream": 502,
+        "upstream timed out (110: Connection timed out) while reading response header from upstream": 504,
+        'limiting requests, excess: <n> by zone "perip"': 503,
+        "epoll_wait() reported that client prematurely closed connection, "
+        "so upstream connection is closed too while reading upstream": 499,
+        "an upstream response is buffered to a temporary file <file> while reading upstream": 200,
+    }
+    seen: set[str] = set()
+    for batch in batches:
+        requests: dict[tuple[object, ...], AccessLogRow] = {
+            (log.ip_address, log.method, log.url, log.host, log.server, log.timestamp): log
+            for log in [*batch.access_logs, *(log for log, _ in batch.linked)]
+        }
+        for line in batch.error_lines:
+            if line.fields.method is None:
+                continue
+            log = requests[
+                (line.fields.client_ip, line.fields.method, line.fields.url, line.fields.host, line.server, line.timestamp)
+            ]
+            assert log.status_code == expected_status[line.signature], line.raw_line
+            assert (line.country_code, line.city, line.autonomous_system_number) == (
+                log.country_code, log.city, log.autonomous_system_number,
+            )
+            seen.add(line.signature)
+    assert seen == set(expected_status)
+
+
+def test_only_the_outage_problem_starts_inside_the_last_day() -> None:
+    config = _config(rows=20_000)
+    _, batches = _generate(config)
+    first_seen: dict[str, datetime] = {}
+    for line in (line for batch in batches for line in batch.error_lines):
+        first_seen[line.signature] = min(first_seen.get(line.signature, line.timestamp), line.timestamp)
+        if line.signature.startswith("connect() failed"):
+            assert line.fields.host == OUTAGE_HOST
+    new = {signature for signature, seen in first_seen.items() if seen > config.end - timedelta(hours=24)}
+    assert new == {"connect() failed (111: Connection refused) while connecting to upstream"}
+    assert first_seen[next(iter(new))] >= config.end - OUTAGE
+    assert {line.level for batch in batches for line in batch.error_lines} == {"crit", "error", "warn", "info"}
+
+
+def test_error_lines_change_only_the_outage_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = _config(rows=20_000)
+    _, with_errors = _generate(config)
+    rng = random.Random(config.seed)
+    visitors = VisitorBuilder(config, FakeGeoSource(), rng).build()
+    places = {visitor.resolved.place.geohash for visitor in visitors}
+    location_ids = {geohash: index for index, geohash in enumerate(sorted(places), start=1)}
+    generator = TrafficGenerator(config, visitors, location_ids, rng)
+    monkeypatch.setattr(generator.errors, "in_outage", lambda log: log)
+    monkeypatch.setattr(generator.errors, "for_request", lambda log: None)
+    monkeypatch.setattr(generator.errors, "for_probe", lambda log: None)
+    without = [log for batch in generator.batches() for log in batch.access_logs]
+    changed = 0
+    for seeded, plain in zip(
+        (log for batch in with_errors for log in batch.access_logs), without, strict=True
+    ):
+        if seeded == plain:
+            continue
+        changed += 1
+        assert (seeded.host, seeded.status_code) == (OUTAGE_HOST, 502)
+        assert seeded.timestamp >= config.end - OUTAGE
+        assert seeded.upstream_response_time is not None and seeded.request_time is not None
+        assert seeded.upstream_response_time <= seeded.request_time
+        assert seeded._replace(
+            status_code=plain.status_code,
+            bytes_sent=plain.bytes_sent,
+            request_time=plain.request_time,
+            upstream_response_time=plain.upstream_response_time,
+        ) == plain
+    assert changed > 10
 
 
 def test_maxmind_source_reads_places_like_ingestion() -> None:

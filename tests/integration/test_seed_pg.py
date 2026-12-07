@@ -44,6 +44,12 @@ async def test_seed_writes_linked_rows_and_refreshes(
         servers = (await conn.execute(text(
             "SELECT server FROM server_locations WHERE source = 'auto' ORDER BY server"
         ))).scalars().all()
+        error_lines, orphan_lines = (await conn.execute(text("""
+            SELECT
+                (SELECT count(*) FROM error_logs),
+                (SELECT count(*) FROM error_logs e
+                  WHERE NOT EXISTS (SELECT 1 FROM error_problems p WHERE p.key = e.problem_key))
+        """))).one()
 
     access_logs, geo_events, debug_rows, dangling, unhit, moved, daily_total = counts
     assert (access_logs, geo_events, debug_rows) == (stats.access_logs, stats.geo_events, stats.debug_rows)
@@ -51,6 +57,8 @@ async def test_seed_writes_linked_rows_and_refreshes(
     assert (dangling, unhit, moved) == (0, 0, 0)
     assert daily_total == access_logs
     assert list(servers) == list(SERVERS)
+    assert error_lines == stats.error_lines > 0
+    assert orphan_lines == 0
 
 
 async def test_seed_reset_empties_earlier_traffic_and_its_buckets(
@@ -83,4 +91,6 @@ async def test_seed_reset_empties_earlier_traffic_and_its_buckets(
                 (SELECT sum(total_requests) FROM summary_hourly_stats),
                 (SELECT sum(event_count) FROM server_daily_stats)
         """))).one()
+        error_lines = (await conn.execute(text("SELECT count(*) FROM error_logs"))).scalar_one()
     assert access_logs == daily_total == hourly_total == server_events == stats.access_logs == 500
+    assert error_lines == stats.error_lines

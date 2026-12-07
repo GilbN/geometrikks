@@ -67,6 +67,14 @@ Live tail shows new requests as your proxy logs them. It keeps the most recent f
 
 <Screenshot scene="live-tail" />
 
+## Error Logs
+
+Proxy error logs from nginx, Caddy and Traefik, in two tabs: Problems and Lines. Problems groups repeated messages by shape and level, with a timeline, sparklines, hosts and upstreams. Any problem first seen in the last 24 hours carries a `new` badge. Lines lists each error line with its raw text, request or context fields, client location and, for nginx and Caddy HTTP errors, the matched Access Logs request.
+
+The page appears in the sidebar after Access Logs, and under More on phones, once you set up error log sources on this instance, while a checking-in agent reports them, or once the database holds an error line. Its tab, filters and open record stay in the URL. See [Proxy error logs](../sources/error-logs.mdx) for setup, grouping rules and Access Logs matching.
+
+<Screenshot scene="error-logs" />
+
 ## Geo Logs
 
 Traffic grouped by location and IP: where requests come from, how that changes over time, and which clients come back. The page has a map preview, cards for total events, unique IPs, countries and cities, an event chart, Top IPs, and Top locations with Countries, Cities and ASNs tabs. On desktop, the event chart's Hourly or Daily label opens the bucket choice for all charts. The ASNs tab has an abuse report button on each row; see [Abuse reports](./abuse-reports.mdx). The table below sits under the map and charts, keeps its header and View menu, and lists one row per location and IP.

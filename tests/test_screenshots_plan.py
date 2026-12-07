@@ -39,6 +39,16 @@ EXPECTED_SCENES = [
     ("satellite", "Satellite map", "/map", ("desktop", "phone"), False),
     ("access-logs", "Access logs", "/access-logs", ("desktop", "phone"), False),
     ("filter-drawer", "Filters on a phone", "/access-logs", ("phone",), False),
+    ("error-logs", "Error logs", "/error-logs", ("desktop", "phone"), False),
+    ("error-problem", "Error problem", "/error-logs", ("desktop", "phone"), False),
+    ("error-line", "Error line", "/error-logs?tab=lines", ("desktop", "phone"), False),
+    (
+        "proxy-error",
+        "Proxy error on a request",
+        "/access-logs?status=%5B502%5D&host=%5B%22media.example.com%22%5D",
+        ("desktop", "phone"),
+        False,
+    ),
     ("geo-logs", "Geo logs", "/geo-logs", ("desktop", "phone"), False),
     ("debug-logs", "Debug logs", "/debug-logs", ("desktop", "phone"), False),
     ("analytics", "Analytics", "/analytics", ("desktop", "phone"), False),
@@ -88,7 +98,7 @@ def test_every_scene_has_alt_text_and_a_known_viewport() -> None:
 
 def test_build_shots_counts_and_order() -> None:
     shots = build_shots()
-    assert len(shots) == 94
+    assert len(shots) == 110
     assert sum(shot.scene.live for shot in shots) == 14
     assert [shot.name for shot in shots[:2]] == ["login-desktop-dark", "login-desktop-light"]
     first_live = next(index for index, shot in enumerate(shots) if shot.scene.live)

@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from itertools import accumulate
 from typing import NamedTuple
 
+from geometrikks.services.logparser.error_lines import ErrorLine
 from tests.seed.catalog import (
     BROWSER_METHODS,
     CRAWLER_PATHS,
@@ -25,6 +26,7 @@ from tests.seed.catalog import (
     pick_weighted,
 )
 from tests.seed.config import SeedConfig
+from tests.seed.errors import ErrorLineMaker
 from tests.seed.visitors import Visitor
 
 VISITOR_ZIPF_EXPONENT = 0.9
@@ -97,6 +99,7 @@ class Batch:
     linked: list[tuple[AccessLogRow, DebugRow]] = field(default_factory=list)
     geo_events: list[GeoEventRow] = field(default_factory=list)
     orphan_debug: list[DebugRow] = field(default_factory=list)
+    error_lines: list[ErrorLine] = field(default_factory=list)
 
 
 def debug_row_for(log: AccessLogRow, raw_line: str, parse_error: str | None) -> DebugRow:
@@ -175,13 +178,19 @@ class TrafficGenerator:
         )
         self.servers = [(name, LOG_FORMATS[index % len(LOG_FORMATS)]) for index, name in enumerate(config.servers)]
         self._host_server = {host: self.servers[index % len(self.servers)] for index, host in enumerate(SITES)}
+        self.errors = ErrorLineMaker(config)
 
     def batches(self) -> Iterator[Batch]:
         remaining = self.config.rows
+        first = True
         while remaining > 0:
             size = min(self.config.batch_size, remaining)
             remaining -= size
-            yield self._batch(size)
+            batch = self._batch(size)
+            if first:
+                batch.error_lines.extend(self.errors.server_lines())
+                first = False
+            yield batch
 
     def _batch(self, size: int) -> Batch:
         batch = Batch()
@@ -211,7 +220,14 @@ class TrafficGenerator:
         # Both log formats write whole seconds.
         timestamp = datetime.fromtimestamp(int(self._timestamp(visitor)), tz=UTC)
         probe = visitor.kind == "scanner" and rng.random() < PROBE_SHARE
-        log = self._probe_log(visitor, timestamp) if probe else self._request_log(visitor, timestamp)
+        if probe:
+            log = self._probe_log(visitor, timestamp)
+        else:
+            log = self.errors.in_outage(self._request_log(visitor, timestamp))
+
+        error_line = self.errors.for_probe(log) if probe else self.errors.for_request(log)
+        if error_line is not None:
+            batch.error_lines.append(error_line)
 
         if probe:
             payload, reason = rng.choice(PROBES[log.log_format])
