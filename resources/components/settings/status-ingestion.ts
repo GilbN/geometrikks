@@ -10,7 +10,6 @@ import type {
   LogFileView,
   SourceReport,
 } from "@/generated/api/types.gen"
-import { splitPath } from "@/components/settings/about-logic"
 import { agentInstances, countText } from "@/components/settings/agents-logic"
 import {
   accessLogUnavailableLabel,
@@ -36,12 +35,8 @@ import {
 
 export interface AccessFileRow {
   key: string
-  /** Display name: basename when unique within the owning instance. */
-  label: string
-  /** Full configured path for tooltips and PathText disambiguation. */
   path: string
-  usePathText: boolean
-  /** Shown beside the file name when multiple instances contribute access rows. */
+  /** Shown beside the path when multiple instances contribute access rows. */
   instanceName?: string
   available: boolean
   unavailableLabel: string
@@ -246,9 +241,7 @@ function buildLocalAccessRows(
     const row = fileRowState(health, file)
     return {
       key: `local:file:${file.path ?? file.name}:${index}`,
-      label: file.name,
       path: file.path ?? file.name,
-      usePathText: false,
       available: row.available,
       unavailableLabel: accessLogUnavailableLabel(file, health),
       rejectionReason: row.rejection?.reason,
@@ -298,14 +291,6 @@ function buildAgentAccessRows(agents: readonly InstanceView[]): {
 
   for (const agent of agents) {
     const sources = agent.payload?.sources ?? []
-    const fileSources = sources.filter((source) => (source.kind || "file") === "file")
-    const basenameCounts = new Map<string, number>()
-    for (const source of fileSources) {
-      const path = source.label || "unnamed source"
-      const base = splitPath(path).fileName
-      basenameCounts.set(base, (basenameCounts.get(base) ?? 0) + 1)
-    }
-
     let fileIndex = 0
     let lokiIndex = 0
     for (const source of sources) {
@@ -336,8 +321,6 @@ function buildAgentAccessRows(agents: readonly InstanceView[]): {
       }
 
       const path = source.label || "unnamed source"
-      const base = splitPath(path).fileName
-      const duplicateBase = (basenameCounts.get(base) ?? 0) > 1
       const legacyRejection =
         available && !source.formatRejection ? legacyFileRejection(agent, source) : undefined
       const rejectionReason = available
@@ -352,9 +335,7 @@ function buildAgentAccessRows(agents: readonly InstanceView[]): {
         : undefined
       accessFiles.push({
         key: `${agent.instanceName}:file:${path}:${fileIndex++}`,
-        label: base,
         path,
-        usePathText: duplicateBase,
         instanceName: labelInstances ? agent.instanceName : undefined,
         available,
         unavailableLabel: fileUnavailableReasonLabel(source.reason),

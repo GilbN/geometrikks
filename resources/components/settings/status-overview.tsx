@@ -90,6 +90,10 @@ export function SectionIcon({ icon: Icon }: { icon: React.ComponentType<{ classN
 }
 
 const REJECTION_TEXT_CLASS = "pl-4 text-amber-700 dark:text-amber-400"
+// Rows align to the top so a path that wraps keeps its LED and labels on its
+// first line. These offsets center them on that line of the taller MonoChip.
+const LED_BESIDE_CHIP = "mt-[7px]"
+const TAG_BESIDE_CHIP = "mt-[3px] shrink-0 text-muted-foreground"
 
 function phoneRowTone(available: boolean, hasRejection: boolean): LedTone {
   if (!available) return "red"
@@ -436,29 +440,22 @@ export function StatusOverview() {
               .join(" · ")
             return (
               <div key={file.key} className="space-y-0.5 text-xs">
-                <div className="flex items-center gap-2">
-                  <StatusLed tone={tone} />
-                  <MonoChip className="min-w-0 break-all">
-                    {file.usePathText ? file.path : file.label}
-                  </MonoChip>
+                <div className="flex items-start gap-2">
+                  <StatusLed tone={tone} className={LED_BESIDE_CHIP} />
+                  <MonoChip className="min-w-0 wrap-anywhere">{file.path}</MonoChip>
                   {file.instanceName && (
-                    <span className="shrink-0 text-muted-foreground">{file.instanceName}</span>
-                  )}
-                  {file.available ? (
-                    <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-                      {availableMeta || "-"}
-                    </span>
-                  ) : (
-                    <span
-                      className={cn(
-                        "ml-auto shrink-0",
-                        file.live ? "text-red-500" : "text-muted-foreground",
-                      )}
-                    >
-                      {file.unavailableLabel}
-                    </span>
+                    <span className={TAG_BESIDE_CHIP}>{file.instanceName}</span>
                   )}
                 </div>
+                {file.available ? (
+                  availableMeta && (
+                    <p className="pl-4 text-muted-foreground tabular-nums">{availableMeta}</p>
+                  )
+                ) : (
+                  <p className={cn("pl-4", file.live ? "text-red-500" : "text-muted-foreground")}>
+                    {file.unavailableLabel}
+                  </p>
+                )}
                 {file.rejectionText && (
                   <p className={file.live ? REJECTION_TEXT_CLASS : "pl-4 text-muted-foreground"}>
                     {file.rejectionText}
@@ -474,28 +471,25 @@ export function StatusOverview() {
             )
             return (
               <div key={source.key} className="space-y-0.5 text-xs">
-                <div className="flex items-center gap-2">
-                  <StatusLed tone={tone} />
-                  <MonoChip>{source.query}</MonoChip>
-                  {source.server && <span className="text-muted-foreground">{source.server}</span>}
+                <div className="flex items-start gap-2">
+                  <StatusLed tone={tone} className={LED_BESIDE_CHIP} />
+                  <MonoChip className="min-w-0 wrap-anywhere">{source.query}</MonoChip>
                   {source.instanceName && (
-                    <span className="shrink-0 text-muted-foreground">{source.instanceName}</span>
+                    <span className={TAG_BESIDE_CHIP}>{source.instanceName}</span>
                   )}
-                  <span className="ml-auto text-muted-foreground tabular-nums">
-                    {source.logFormat ?? "format pending"} · {source.parsedLines.toLocaleString()}{" "}
-                    lines
-                    {!source.available && (
-                      <span
-                        className={cn(
-                          "ml-2",
-                          source.live ? "text-red-500" : "text-muted-foreground",
-                        )}
-                      >
+                </div>
+                <p className="pl-4 text-muted-foreground tabular-nums wrap-anywhere">
+                  {source.server && `${source.server} · `}
+                  {source.logFormat ?? "format pending"} · {linesText(source.parsedLines)}
+                  {!source.available && (
+                    <>
+                      {" · "}
+                      <span className={source.live ? "text-red-500" : undefined}>
                         {source.unavailableReason === "rejected" ? "rejected" : "unreachable"}
                       </span>
-                    )}
-                  </span>
-                </div>
+                    </>
+                  )}
+                </p>
                 {source.rejectionText && (
                   <p className={source.live ? REJECTION_TEXT_CLASS : "pl-4 text-muted-foreground"}>
                     {source.rejectionText}
@@ -514,32 +508,30 @@ export function StatusOverview() {
             const skippedText = errorSourceSkippedText(source.skippedLines)
             return (
               <div key={source.key} className="space-y-0.5 text-xs">
-                <div className="flex items-center gap-2">
-                  <StatusLed tone={liveTone(errorSourceTone(source, "drawer"), source.live)} />
-                  <MonoChip className="min-w-0 break-all">{source.path}</MonoChip>
+                <div className="flex items-start gap-2">
+                  <StatusLed
+                    tone={liveTone(errorSourceTone(source, "drawer"), source.live)}
+                    className={LED_BESIDE_CHIP}
+                  />
+                  <MonoChip className="min-w-0 wrap-anywhere">{source.path}</MonoChip>
                   {source.instanceName && (
-                    <span className="shrink-0 text-muted-foreground">{source.instanceName}</span>
-                  )}
-                  {source.available ? (
-                    <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-                      {[
-                        source.sizeBytes !== null ? formatSize(source.sizeBytes) : null,
-                        linesText(source.linesRead),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  ) : (
-                    <span
-                      className={cn(
-                        "ml-auto shrink-0",
-                        source.live ? "text-red-500" : "text-muted-foreground",
-                      )}
-                    >
-                      {errorSourceLabel(source)}
-                    </span>
+                    <span className={TAG_BESIDE_CHIP}>{source.instanceName}</span>
                   )}
                 </div>
+                {source.available ? (
+                  <p className="pl-4 text-muted-foreground tabular-nums">
+                    {[
+                      source.sizeBytes !== null ? formatSize(source.sizeBytes) : null,
+                      linesText(source.linesRead),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                ) : (
+                  <p className={cn("pl-4", source.live ? "text-red-500" : "text-muted-foreground")}>
+                    {errorSourceLabel(source)}
+                  </p>
+                )}
                 {skippedText && (
                   <p className="pl-4 text-muted-foreground tabular-nums">{skippedText}</p>
                 )}

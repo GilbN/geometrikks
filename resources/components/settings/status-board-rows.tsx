@@ -289,8 +289,8 @@ function ingestionRow({ ingestion }: StatusData): BoardRowSpec {
                     <TableRow className={ROW}>
                       <TableCell className={CELL} title={file.path}>
                         <span className="flex min-w-0 items-center gap-1.5">
-                          <span className="min-w-0 truncate font-mono text-[12.5px]">
-                            {file.usePathText ? <PathText path={file.path} /> : file.label}
+                          <span className="min-w-0 flex-1 font-mono text-[12.5px]">
+                            <PathText path={file.path} />
                           </span>
                           {file.instanceName && (
                             <span className="shrink-0 text-xs text-muted-foreground">
@@ -974,15 +974,15 @@ const ROW = "border-t! border-b-0 border-border/70 hover:bg-transparent"
 // ToneLabel truncates its own text; leaving the cell overflow-visible keeps the LED glow intact.
 const CELL = "h-9 truncate py-0 pr-4 pl-0 tabular-nums has-data-[slot=tone-label]:overflow-visible"
 
-/** A path that keeps its file name whole and lets the folder before it truncate, so paths in
- *  one folder stay apart. */
+/** A path whose folder truncates first, so paths in one folder stay apart. A file name wider
+ *  than the cell truncates too, or it would paint over the instance name beside it. */
 function PathText({ path }: { path: string }) {
   const { fileName } = splitPath(path)
   const folder = path.slice(0, path.length - fileName.length)
   return (
     <span className="flex min-w-0">
       {folder && <span className="min-w-0 truncate">{folder}</span>}
-      <span className="shrink-0">{fileName}</span>
+      <span className="max-w-full shrink-0 truncate">{fileName}</span>
     </span>
   )
 }
