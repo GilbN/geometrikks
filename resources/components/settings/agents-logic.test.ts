@@ -1090,6 +1090,26 @@ describe("instanceDetailSections", () => {
         "None recorded yet",
       )
     })
+
+    it("surfaces Loki error source unreachable and rejected reasons in the single-source summary", () => {
+      const rejected = makeInstance({
+        health: makeHealth({ ingestion: disabledIngestion }),
+        payload: {
+          sources: [],
+          errorSources: [
+            {
+              path: '{job="nginx", stream="stderr"}',
+              kind: "loki",
+              available: false,
+              reason: "rejected",
+            },
+          ],
+        },
+      })
+      const section = sectionById(rejected, "sources")!
+      expect(section.tone).toBe("red")
+      expect(partsText(section.summary)).toBe('{job="nginx", stream="stderr"} · rejected by Loki')
+    })
   })
 })
 

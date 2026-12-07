@@ -66,6 +66,7 @@ def _build_error_sources(app: Litestar, settings: Settings) -> tuple[list[ErrorS
         sources = [
             ErrorSourceReport(
                 path=stat.name,
+                kind=stat.kind,
                 log_format=error_input.log_format,
                 server_name=error_input.server,
                 available=stat.available,
@@ -85,6 +86,7 @@ def _build_error_sources(app: Litestar, settings: Settings) -> tuple[list[ErrorS
     sources = [
         ErrorSourceReport(
             path=source.name,
+            kind=source.kind,
             log_format=source.log_format,
             server_name=source.server_name,
             available=False,

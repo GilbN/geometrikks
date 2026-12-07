@@ -112,6 +112,8 @@ class ErrorLogInput:
     log_format: str
     server: str
     zone: ZoneInfo = UTC_ZONE
+    # Path or LogQL query shown on authenticated Status and Agents views; defaults to source.label.
+    display_name: str = ""
     adapter: ErrorLogFormat = field(init=False)
     multiline_adapter: MultilineErrorLogFormat | None = field(init=False)
     last_record: ErrorLine | None = None
@@ -127,6 +129,8 @@ class ErrorLogInput:
     skip_warning_logged: bool = False
 
     def __post_init__(self) -> None:
+        if not self.display_name:
+            self.display_name = self.source.label
         self.adapter = get_error_format(self.log_format)
         self.multiline_adapter = (
             self.adapter if isinstance(self.adapter, MultilineErrorLogFormat) else None
@@ -140,6 +144,7 @@ class ErrorSourceStats:
     reason: str | None
     lines_read: int
     skipped_lines: int
+    kind: str = "file"
     size_bytes: int | None = None
 
 
@@ -298,12 +303,22 @@ class ErrorLogIngestionService:
                     record = self._read_line(error_input, line)
                     if record is not None:
                         await self._queue.put(record)
+                # Loki merges streams by timestamp and polls in batches, so one
+                # Loki entry is one record: continuations come only from embedded
+                # newlines within that entry, never from a later entry.
+                if source.kind == "loki":
+                    error_input.last_record = None
                 # Lets access ingestion's tasks run between error lines during a flood.
                 await asyncio.sleep(0)
                 if stop.is_set():
                     break
         except Exception:
-            logger.exception("error_log_source_unavailable", source=source.label, reason="failed")
+            logger.exception(
+                "error_log_source_unavailable",
+                source=source.label,
+                **({"query": error_input.display_name} if source.kind == "loki" else {}),
+                reason="failed",
+            )
             raise
 
     def _read_line(self, error_input: ErrorLogInput, line: str) -> ErrorLine | None:
@@ -346,27 +361,54 @@ class ErrorLogIngestionService:
             error_input.access_skipped += 1
         if error_input.parsed_lines > 0 or error_input.skip_warning_logged:
             return
+        is_loki = error_input.source.kind == "loki"
+        formats_env = "LOKI_ERROR_LOG_FORMATS" if is_loki else "LOGPARSER_ERROR_LOG_FORMATS"
         hint: str | None = None
         if error_input.shape_mismatch_skipped >= SKIP_WARNING_THRESHOLD:
-            hint = error_input.adapter.wrong_shape_hint
+            hint = error_input.adapter.wrong_shape_hint(formats_env)
         elif error_input.access_skipped >= SKIP_WARNING_THRESHOLD:
-            hint = (
-                f"Lines look like access logs for {error_input.log_format}; point "
-                "LOGPARSER_ERROR_LOG_PATHS at the error log or exclude access logs."
-            )
+            if is_loki:
+                marker = error_input.adapter.access_line_marker
+                filter_tip = (
+                    f' with a LogQL line filter such as `!= "{marker}"`'
+                    if marker is not None
+                    else ""
+                )
+                hint = (
+                    f"Lines look like access logs for {error_input.log_format}; narrow "
+                    f"LOKI_ERROR_LOG_QUERIES{filter_tip} to exclude access logs."
+                )
+            else:
+                hint = (
+                    f"Lines look like access logs for {error_input.log_format}; point "
+                    "LOGPARSER_ERROR_LOG_PATHS at the error log or exclude access logs."
+                )
         elif (
             error_input.skipped >= SKIP_WARNING_THRESHOLD
             and error_input.multiline_adapter is None
         ):
+            if is_loki:
+                hint = (
+                    f"No lines parsed as {error_input.log_format}; check "
+                    "LOKI_ERROR_LOG_FORMATS and confirm LOKI_ERROR_LOG_QUERIES selects an error log."
+                )
+            else:
+                hint = (
+                    f"No lines parsed as {error_input.log_format}; check "
+                    "LOGPARSER_ERROR_LOG_FORMATS and confirm this file is an error log."
+                )
+        elif is_loki and error_input.skipped >= SKIP_WARNING_THRESHOLD:
             hint = (
-                f"No lines parsed as {error_input.log_format}; check "
-                "LOGPARSER_ERROR_LOG_FORMATS and confirm this file is an error log."
+                f"No lines parsed as {error_input.log_format}; check LOKI_ERROR_LOG_FORMATS "
+                "and LOKI_ERROR_LOG_QUERIES, and configure a multiline stage in the shipper "
+                "if multi-line error entries are split across Loki lines."
             )
         if hint is not None:
             error_input.skip_warning_logged = True
             logger.warning(
                 "error_log_source_lines_skipped",
                 source=error_input.source.label,
+                **({"query": error_input.display_name} if is_loki else {}),
                 format=error_input.log_format,
                 skipped=error_input.skipped,
                 hint=hint,
@@ -434,7 +476,10 @@ class ErrorLogIngestionService:
             self._reported_unavailable[index] = reason
             if reason is not None:
                 logger.warning(
-                    "error_log_source_unavailable", source=error_input.source.label, reason=reason
+                    "error_log_source_unavailable",
+                    source=error_input.source.label,
+                    **({"query": error_input.display_name} if error_input.source.kind == "loki" else {}),
+                    reason=reason,
                 )
 
     async def _flush_pending(self, *, hold_open: bool = False) -> None:
@@ -657,11 +702,12 @@ class ErrorLogIngestionService:
             size_bytes = error_input.source.size_bytes if available and isinstance(error_input.source, FileSource) else None
             stats.append(
                 ErrorSourceStats(
-                    name=error_input.source.label,
+                    name=error_input.display_name,
                     available=available,
                     reason=reason,
                     lines_read=error_input.lines_read,
                     skipped_lines=error_input.skipped,
+                    kind=error_input.source.kind,
                     size_bytes=size_bytes,
                 )
             )

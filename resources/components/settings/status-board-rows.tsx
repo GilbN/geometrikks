@@ -208,6 +208,8 @@ function renderIngestionCaption(caption: IngestionCaption) {
 function ingestionRow({ ingestion }: StatusData): BoardRowSpec {
   const { state, counters, accessFiles, lokiSources, errorSources, errorTotals } = ingestion
   const totalAccess = accessFiles.length + lokiSources.length
+  const fileErrorSources = errorSources.filter((source) => source.kind !== "loki")
+  const lokiErrorSources = errorSources.filter((source) => source.kind === "loki")
   const fact = !ingestion.fact
     ? null
     : ingestion.fact.kind === "text"
@@ -381,47 +383,87 @@ function ingestionRow({ ingestion }: StatusData): BoardRowSpec {
             <PanelSeparator />
           )}
           <PanelCaption>Error log sources</PanelCaption>
-          <PanelTable
-            columns={[
-              ["File", 2],
-              ["State", 1],
-              ["Size", 1],
-              ["Lines read", 1],
-              ["Skipped", 1, "Raw lines that did not parse or had no open error entry"],
-            ]}
-          >
-            {errorSources.map((source) => {
-              const stateLabel = capitalize(errorSourceLabel(source))
-              return (
-                <TableRow key={source.key} className={ROW}>
-                  <TableCell className={CELL} title={source.path}>
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="min-w-0 flex-1 font-mono text-[12.5px]">
-                        <PathText path={source.path} />
-                      </span>
-                      {source.instanceName && (
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          {source.instanceName}
+          {fileErrorSources.length > 0 && (
+            <PanelTable
+              columns={[
+                ["File", 2],
+                ["State", 1],
+                ["Size", 1],
+                ["Lines read", 1],
+                ["Skipped", 1, "Raw lines that did not parse or had no open error entry"],
+              ]}
+            >
+              {fileErrorSources.map((source) => {
+                const stateLabel = capitalize(errorSourceLabel(source))
+                return (
+                  <TableRow key={source.key} className={ROW}>
+                    <TableCell className={CELL} title={source.path}>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="min-w-0 flex-1 font-mono text-[12.5px]">
+                          <PathText path={source.path} />
                         </span>
-                      )}
-                    </span>
-                  </TableCell>
-                  <TableCell className={CELL} title={stateLabel}>
-                    <ToneLabel tone={liveTone(errorSourceTone(source, "board"), source.live)}>
-                      {stateLabel}
-                    </ToneLabel>
-                  </TableCell>
-                  <TableCell className={CELL}>
-                    {source.available && source.sizeBytes !== null
-                      ? formatSize(source.sizeBytes)
-                      : dash}
-                  </TableCell>
-                  <TableCell className={CELL}>{source.linesRead.toLocaleString()}</TableCell>
-                  <TableCell className={CELL}>{source.skippedLines.toLocaleString()}</TableCell>
-                </TableRow>
-              )
-            })}
-          </PanelTable>
+                        {source.instanceName && (
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {source.instanceName}
+                          </span>
+                        )}
+                      </span>
+                    </TableCell>
+                    <TableCell className={CELL} title={stateLabel}>
+                      <ToneLabel tone={liveTone(errorSourceTone(source, "board"), source.live)}>
+                        {stateLabel}
+                      </ToneLabel>
+                    </TableCell>
+                    <TableCell className={CELL}>
+                      {source.available && source.sizeBytes !== null
+                        ? formatSize(source.sizeBytes)
+                        : dash}
+                    </TableCell>
+                    <TableCell className={CELL}>{source.linesRead.toLocaleString()}</TableCell>
+                    <TableCell className={CELL}>{source.skippedLines.toLocaleString()}</TableCell>
+                  </TableRow>
+                )
+              })}
+            </PanelTable>
+          )}
+          {lokiErrorSources.length > 0 && (
+            <PanelTable
+              className={fileErrorSources.length > 0 ? "mt-3" : undefined}
+              columns={[
+                ["Loki query", 3],
+                ["State", 1],
+                ["Lines read", 1],
+                ["Skipped", 1, "Raw lines that did not parse or had no open error entry"],
+              ]}
+            >
+              {lokiErrorSources.map((source) => {
+                const stateLabel = capitalize(errorSourceLabel(source))
+                return (
+                  <TableRow key={source.key} className={ROW}>
+                    <TableCell className={CELL} title={source.path}>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="min-w-0 flex-1 truncate font-mono text-[12.5px]">
+                          {source.path}
+                        </span>
+                        {source.instanceName && (
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {source.instanceName}
+                          </span>
+                        )}
+                      </span>
+                    </TableCell>
+                    <TableCell className={CELL} title={stateLabel}>
+                      <ToneLabel tone={liveTone(errorSourceTone(source, "board"), source.live)}>
+                        {stateLabel}
+                      </ToneLabel>
+                    </TableCell>
+                    <TableCell className={CELL}>{source.linesRead.toLocaleString()}</TableCell>
+                    <TableCell className={CELL}>{source.skippedLines.toLocaleString()}</TableCell>
+                  </TableRow>
+                )
+              })}
+            </PanelTable>
+          )}
           {errorTotals.length > 0 && (
             <p className="mt-2.5 text-xs text-muted-foreground tabular-nums">
               {errorTotals.map((part, index) => (

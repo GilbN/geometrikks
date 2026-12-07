@@ -666,7 +666,9 @@ async def test_unavailable_source_is_reported_once() -> None:
     assert events[0]["source"] == "memory#0"
     assert events[0]["reason"] == "missing"
     assert stats == [
-        ErrorSourceStats(name="memory#0", available=False, reason="missing", lines_read=0, skipped_lines=0)
+        ErrorSourceStats(
+            name="memory#0", available=False, reason="missing", lines_read=0, skipped_lines=0, kind="memory"
+        )
     ]
 
 
@@ -1199,3 +1201,238 @@ def test_loki_source_satisfies_error_line_source_protocol() -> None:
     assert error_input.source.generation == 0
     source_a.generation = 1
     assert source_b.generation == 0
+
+
+async def test_loki_source_ingests_nginx_multiline_and_isolates_separate_entries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx2
+
+    from geometrikks.services.logsources import loki as loki_module
+    from geometrikks.services.logsources.loki import LokiSource
+
+    now_ns = 1_765_000_000_000_000_000
+    monkeypatch.setattr(loki_module, "_now_ns", lambda: now_ns)
+    delivered = False
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        nonlocal delivered
+        if delivered:
+            return httpx2.Response(
+                200, request=request, json={"status": "success", "data": {"resultType": "streams", "result": []}}
+            )
+        delivered = True
+        multiline_entry = f"{LUA_HEAD}\n{TRACEBACK}\n{LUA_TAIL}"
+        stray_access_line = '198.51.100.1 - - [04/Dec/2026:10:00:01 +0000] "GET / HTTP/1.1" 200 12 "-" "-"'
+        return httpx2.Response(
+            200,
+            request=request,
+            json={
+                "status": "success",
+                "data": {
+                    "resultType": "streams",
+                    "result": [
+                        {
+                            "stream": {"job": "nginx", "stream": "stderr"},
+                            "values": [
+                                [str(now_ns + 1), multiline_entry],
+                                [str(now_ns + 2), stray_access_line],
+                            ],
+                        }
+                    ],
+                },
+            },
+        )
+
+    source = LokiSource(
+        url="http://loki:3100",
+        query='{job="nginx", stream="stderr"}',
+        label="loki-error:1",
+        server="edge-loki",
+        poll_interval=0.02,
+        queries_env="LOKI_ERROR_LOG_QUERIES",
+        unavailable_log_level="warning",
+        transport=httpx2.MockTransport(handler),
+    )
+    error_input = ErrorLogInput(
+        source=source,
+        log_format="nginx",
+        server="edge-loki",
+        display_name=source.query,
+    )
+    service, flushed = make_service([error_input], batch_size=10, commit_interval=0.05)
+
+    await service.start()
+    try:
+        await wait_until(lambda: len(all_lines(flushed)) == 1 and error_input.skipped == 1)
+        stats = service.source_stats()
+    finally:
+        await service.stop(timeout=5.0)
+
+    [record] = all_lines(flushed)
+    assert record.server == "edge-loki"
+    assert record.fields.client_ip == "192.0.2.9"
+    assert "stack traceback:" in record.raw_line
+    # Stray line arriving as a separate Loki entry must not attach to the earlier record.
+    assert "198.51.100.1" not in record.raw_line
+    assert stats == [
+        ErrorSourceStats(
+            name='{job="nginx", stream="stderr"}',
+            available=True,
+            reason=None,
+            lines_read=4,
+            skipped_lines=1,
+            kind="loki",
+            size_bytes=None,
+        )
+    ]
+
+
+async def test_loki_source_ingests_caddy_and_traefik_json_and_tracks_outage_recovery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx2
+
+    from geometrikks.services.logsources import loki as loki_module
+    from geometrikks.services.logsources.loki import LokiSource
+
+    now_ns = 1_765_000_000_000_000_000
+    monkeypatch.setattr(loki_module, "_now_ns", lambda: now_ns)
+    phase = {"step": 0}
+    caddy_line = (
+        '{"level":"error","ts":1796552130.0,"logger":"http.log.error","msg":"dial tcp 10.0.0.5:8080: '
+        'connect: connection refused","err_trace":"reverseproxy.statusError","request":{"remote_ip":"198.51.100.9",'
+        '"method":"GET","host":"app.example.com","uri":"/api"}}'
+    )
+    traefik_line = (
+        '{"level":"error","time":"2026-12-04T10:00:00Z","message":"Unable to obtain ACME certificate",'
+        '"routerName":"web@docker","serviceName":"backend@docker"}'
+    )
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        query = request.url.params["query"]
+        if phase["step"] == 0:
+            return httpx2.Response(503, request=request)
+        if phase["step"] == 1:
+            return httpx2.Response(400, request=request)
+        if phase["step"] == 2:
+            line = caddy_line if "caddy" in query else traefik_line
+            return httpx2.Response(
+                200,
+                request=request,
+                json={
+                    "status": "success",
+                    "data": {
+                        "resultType": "streams",
+                        "result": [{"stream": {"job": query}, "values": [[str(now_ns + 1), line]]}],
+                    },
+                },
+            )
+        return httpx2.Response(
+            200, request=request, json={"status": "success", "data": {"resultType": "streams", "result": []}}
+        )
+
+    transport = httpx2.MockTransport(handler)
+    caddy_source = LokiSource(
+        url="http://loki:3100",
+        query='{job="caddy"}',
+        label="loki-error:1",
+        server="edge-caddy",
+        poll_interval=0.02,
+        queries_env="LOKI_ERROR_LOG_QUERIES",
+        unavailable_log_level="warning",
+        transport=transport,
+    )
+    traefik_source = LokiSource(
+        url="http://loki:3100",
+        query='{job="traefik"}',
+        label="loki-error:2",
+        server="edge-traefik",
+        poll_interval=0.02,
+        queries_env="LOKI_ERROR_LOG_QUERIES",
+        unavailable_log_level="warning",
+        transport=transport,
+    )
+    service, flushed = make_service(
+        [
+            ErrorLogInput(source=caddy_source, log_format="caddy-json", server="edge-caddy", display_name=caddy_source.query),
+            ErrorLogInput(source=traefik_source, log_format="traefik-json", server="edge-traefik", display_name=traefik_source.query),
+        ],
+        batch_size=10,
+        commit_interval=0.05,
+    )
+
+    await service.start()
+    try:
+        await wait_until(lambda: all(s.reason == "unreachable" for s in service.source_stats()))
+        phase["step"] = 1
+        await wait_until(lambda: all(s.reason == "rejected" for s in service.source_stats()))
+        phase["step"] = 2
+        await wait_until(lambda: len(all_lines(flushed)) == 2)
+        phase["step"] = 3
+        stats = service.source_stats()
+    finally:
+        await service.stop(timeout=5.0)
+
+    assert [(s.name, s.kind, s.available, s.reason, s.size_bytes) for s in stats] == [
+        ('{job="caddy"}', "loki", True, None, None),
+        ('{job="traefik"}', "loki", True, None, None),
+    ]
+    by_format = {record.log_format: record for record in all_lines(flushed)}
+    assert by_format["caddy-json"].fields.client_ip == "198.51.100.9"
+    assert by_format["traefik-json"].fields.context == "web@docker"
+
+
+async def test_loki_skip_hints_name_loki_env_vars_and_line_filters() -> None:
+    class FakeLokiSource(MemorySource):
+        kind = "loki"
+
+    # 1. Wrong shape (JSON fed into nginx): names LOKI_ERROR_LOG_FORMATS and includes query.
+    wrong_shape_source = FakeLokiSource(
+        ['{"level":"error","ts":1796552130.0,"logger":"http.log.error","msg":"boom"}' for _ in range(10)],
+        label="loki-error:1",
+    )
+    wrong_shape_input = ErrorLogInput(
+        source=wrong_shape_source, log_format="nginx", server="edge", display_name='{job="caddy"}'
+    )
+    # 2. Access lines fed into caddy-json: suggests LogQL line filter != "http.log.access".
+    caddy_access_source = FakeLokiSource(
+        ['{"level":"info","ts":1796552130.0,"logger":"http.log.access.log0","msg":"handled request"}' for _ in range(10)],
+        label="loki-error:2",
+    )
+    caddy_access_input = ErrorLogInput(
+        source=caddy_access_source, log_format="caddy-json", server="edge", display_name='{container="caddy"}'
+    )
+    # 3. Orphaned nginx continuations over Loki: warns about multiline shipper stage.
+    orphan_source = FakeLokiSource([f"\t[C]: in function 'step_{idx}'" for idx in range(10)], label="loki-error:3")
+    orphan_input = ErrorLogInput(
+        source=orphan_source, log_format="nginx", server="edge", display_name='{job="nginx"}'
+    )
+
+    service, _flushed = make_service(
+        [wrong_shape_input, caddy_access_input, orphan_input], batch_size=10, commit_interval=0.05
+    )
+    with capture_logs() as logs:
+        await service.start()
+        try:
+            await wait_until(
+                lambda: (
+                    wrong_shape_input.skipped == 10
+                    and caddy_access_input.skipped == 10
+                    and orphan_input.skipped == 10
+                )
+            )
+        finally:
+            await service.stop(timeout=5.0)
+
+    by_source = {
+        log["source"]: log for log in logs if log["event"] == "error_log_source_lines_skipped"
+    }
+    assert set(by_source) == {"loki-error:1", "loki-error:2", "loki-error:3"}
+    assert "LOKI_ERROR_LOG_FORMATS" in by_source["loki-error:1"]["hint"]
+    assert by_source["loki-error:1"]["query"] == '{job="caddy"}'
+    assert '!= "http.log.access"' in by_source["loki-error:2"]["hint"]
+    assert "LOKI_ERROR_LOG_QUERIES" in by_source["loki-error:2"]["hint"]
+    assert by_source["loki-error:2"]["query"] == '{container="caddy"}'
+    assert "multiline" in by_source["loki-error:3"]["hint"]
+    assert by_source["loki-error:3"]["query"] == '{job="nginx"}'

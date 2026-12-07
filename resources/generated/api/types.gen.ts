@@ -2126,7 +2126,7 @@ export type ErrorLogRecordProblem = {
  */
 export type ErrorLogStatus = {
   /**
-   * This instance has LOGPARSER_ERROR_LOG_PATHS set, or a checking-in agent reports error log sources.
+   * This instance has LOGPARSER_ERROR_LOG_PATHS or LOKI_ERROR_LOG_QUERIES set, or a checking-in agent reports error log sources.
    */
   enabled: boolean;
   /**
@@ -2214,13 +2214,17 @@ export type ErrorMatchResponse = {
 /**
  * ErrorSourceReport
  *
- * An error log source the instance tails.
+ * An error log source the instance reads.
  */
 export type ErrorSourceReport = {
   /**
    * False while the instance cannot read this error log.
    */
   available?: boolean;
+  /**
+   * `file` or `loki`.
+   */
+  kind?: string;
   /**
    * Lines read from this source since error ingestion last started.
    */
@@ -2230,11 +2234,11 @@ export type ErrorSourceReport = {
    */
   logFormat?: string | null;
   /**
-   * The error log path as configured.
+   * The error log path or Loki LogQL query as configured.
    */
   path?: string;
   /**
-   * `missing` or `unreadable` while the file cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.
+   * `missing` or `unreadable` while a file cannot be read, `unreachable` or `rejected` while a Loki query cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.
    */
   reason?: string | null;
   /**
@@ -2242,7 +2246,7 @@ export type ErrorSourceReport = {
    */
   serverName?: string;
   /**
-   * File size in bytes from the latest stat while the source is available. Null while unavailable, before the first stat, or for older agents.
+   * File size in bytes from the latest stat while the source is available. Null for Loki sources, while unavailable, before the first stat, or for older agents.
    */
   sizeBytes?: number | null;
   /**
@@ -2254,7 +2258,7 @@ export type ErrorSourceReport = {
 /**
  * ErrorSourceStatsView
  *
- * One path from LOGPARSER_ERROR_LOG_PATHS and how error ingestion is reading it.
+ * One error log source (file path or Loki query) and how error ingestion is reading it.
  */
 export type ErrorSourceStatsView = {
   /**
@@ -2262,19 +2266,23 @@ export type ErrorSourceStatsView = {
    */
   available: boolean;
   /**
-   * Lines read from this file since error ingestion last started.
+   * The source type, `file` or `loki`.
+   */
+  kind?: string;
+  /**
+   * Lines read from this source since error ingestion last started.
    */
   linesRead: number;
   /**
-   * The error log path as configured.
+   * The error log path or Loki LogQL query as configured.
    */
   name: string;
   /**
-   * `missing` or `unreadable` while the file cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.
+   * `missing` or `unreadable` while a file cannot be read, `unreachable` or `rejected` while a Loki query cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.
    */
   reason: string | null;
   /**
-   * File size in bytes from the latest stat while the source is available. Null while unavailable or before the first stat.
+   * File size in bytes from the latest stat while the source is available. Null for Loki sources, while unavailable, or before the first stat.
    */
   sizeBytes?: number | null;
   /**
@@ -2887,7 +2895,7 @@ export type HeartbeatPayload = {
    */
   errorIgnoredLines?: number;
   /**
-   * Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set, or for older agents.
+   * Each configured error log source in LOGPARSER_ERROR_LOG_PATHS and LOKI_ERROR_LOG_QUERIES, files first then Loki queries. Empty when none are set, or for older agents.
    */
   errorSources?: Array<ErrorSourceReport>;
   /**
@@ -3074,7 +3082,7 @@ export type IngestionStatsResponse = {
    */
   errorIgnoredLines: number;
   /**
-   * Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set.
+   * Each configured error log source from LOGPARSER_ERROR_LOG_PATHS and LOKI_ERROR_LOG_QUERIES, files first then Loki queries. Empty when none are set.
    */
   errorSources?: Array<ErrorSourceStatsView>;
   /**

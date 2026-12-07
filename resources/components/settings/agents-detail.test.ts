@@ -137,6 +137,36 @@ describe("SourcesList", () => {
     expect(html).toContain("/var/log/nginx/error.log")
     expect(html).toContain("1 line read")
   })
+
+  it("renders a Loki badge and Loki error state for Loki error log sources", () => {
+    const html = renderToStaticMarkup(
+      createElement(SourcesList, {
+        instance: makeInstance({
+          health: makeHealth("disabled"),
+          payload: {
+            sources: [],
+            errorSources: [
+              {
+                path: '{job="caddy", container="caddy"} != "http.log.access"',
+                kind: "loki",
+                logFormat: "caddy-json",
+                serverName: "edge-01",
+                available: false,
+                reason: "rejected",
+                linesRead: 0,
+                skippedLines: 0,
+              },
+            ],
+          },
+        }),
+        now: NOW,
+      }),
+    )
+    expect(html).toContain("Error log")
+    expect(html).toContain(">Loki<")
+    expect(html).toContain("caddy-json")
+    expect(html).toContain("rejected by Loki")
+  })
 })
 
 describe("ServerLocationsList", () => {

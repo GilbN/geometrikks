@@ -518,20 +518,27 @@ export function StatusOverview() {
                     <span className={TAG_BESIDE_CHIP}>{source.instanceName}</span>
                   )}
                 </div>
-                {source.available ? (
-                  <p className="pl-4 text-muted-foreground tabular-nums">
-                    {[
-                      source.sizeBytes !== null ? formatSize(source.sizeBytes) : null,
-                      linesText(source.linesRead),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                ) : (
-                  <p className={cn("pl-4", source.live ? "text-red-500" : "text-muted-foreground")}>
-                    {errorSourceLabel(source)}
-                  </p>
-                )}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-4">
+                  {source.kind === "loki" && (
+                    <Badge variant="outline" className="shrink-0">
+                      Loki
+                    </Badge>
+                  )}
+                  {source.available ? (
+                    <span className="text-muted-foreground tabular-nums">
+                      {[
+                        source.sizeBytes !== null ? formatSize(source.sizeBytes) : null,
+                        linesText(source.linesRead),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  ) : (
+                    <span className={source.live ? "text-red-500" : "text-muted-foreground"}>
+                      {errorSourceLabel(source)}
+                    </span>
+                  )}
+                </div>
                 {skippedText && (
                   <p className="pl-4 text-muted-foreground tabular-nums">{skippedText}</p>
                 )}

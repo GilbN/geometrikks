@@ -474,6 +474,90 @@ def test_health_warns_on_missing_tz_for_mixed_nginx_and_caddy_error_logs(monkeyp
     assert len(_error_log_timezone_advisories(body)) == 1
 
 
+@pytest.mark.parametrize(
+    ("env", "expects_warning"),
+    [
+        ({"LOKI_URL": "http://loki:3100", "LOKI_ERROR_LOG_QUERIES": '{job="nginx"}'}, True),
+        (
+            {
+                "LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log",
+                "LOGPARSER_ERROR_LOG_TIMEZONES": "Europe/Oslo",
+                "LOKI_URL": "http://loki:3100",
+                "LOKI_ERROR_LOG_QUERIES": '{job="nginx"}',
+            },
+            True,
+        ),
+        (
+            {
+                "LOKI_URL": "http://loki:3100",
+                "LOKI_ERROR_LOG_QUERIES": '{job="caddy"}',
+                "LOKI_ERROR_LOG_FORMATS": "caddy-json",
+            },
+            False,
+        ),
+        (
+            {
+                "LOKI_URL": "http://loki:3100",
+                "LOKI_ERROR_LOG_QUERIES": '{job="traefik"}',
+                "LOKI_ERROR_LOG_FORMATS": "traefik-json",
+                "TZ": "CET-1CEST",
+            },
+            False,
+        ),
+        (
+            {
+                "LOKI_URL": "http://loki:3100",
+                "LOKI_ERROR_LOG_QUERIES": '{job="nginx"}',
+                "LOKI_ERROR_LOG_TIMEZONES": "Europe/Oslo",
+            },
+            False,
+        ),
+    ],
+)
+def test_health_loki_error_log_timezone_advisory_and_opacity(monkeypatch, env, expects_warning):
+    from typing import cast
+
+    from geometrikks.services.ingestion.error_service import (
+        ErrorLogIngestionService,
+        ErrorLogInput,
+    )
+    from geometrikks.services.logsources import LokiSource
+
+    async def db_up(app, timeout: float = 2.0) -> bool:
+        return True
+
+    monkeypatch.setattr(health_module, "_database_reachable", db_up)
+    monkeypatch.delenv("TZ", raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    loki_source = LokiSource(
+        url="http://loki:3100",
+        query='{job="secret-error-selector"}',
+        label="loki-error:1",
+    )
+    loki_source._unavailable_reason = "rejected"
+    error_service = ErrorLogIngestionService(
+        [ErrorLogInput(source=loki_source, log_format="nginx", server="edge", display_name=loki_source.query)],
+        cast("Any", None),
+        "does-not-exist.mmdb",
+    )
+    error_service.is_running = True
+
+    app = make_app()
+    app.state.error_ingestion_service = error_service
+
+    with TestClient(app=app) as client:
+        response = client.get("/health")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert bool(_error_log_timezone_advisories(body)) is expects_warning
+    assert body["ingestion"]["unavailableSources"] == []
+    assert "secret-error-selector" not in response.text
+    assert "loki-error:1" not in response.text
+
+
 def test_health_reports_policy_update_failures(monkeypatch):
     async def db_up(app, timeout: float = 2.0) -> bool:
         return True

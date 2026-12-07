@@ -248,7 +248,15 @@ async def test_stats_error_sources_with_logparser_disabled() -> None:
     body = response.json()
     assert body["isRunning"] is False
     assert body["errorSources"] == [
-        {"name": str(FIRST), "available": True, "reason": None, "linesRead": 3, "skippedLines": 1, "sizeBytes": None}
+        {
+            "name": str(FIRST),
+            "kind": "file",
+            "available": True,
+            "reason": None,
+            "linesRead": 3,
+            "skippedLines": 1,
+            "sizeBytes": None,
+        }
     ]
     assert body["errorIgnoredLines"] == 2
     assert body["errorDroppedLines"] == 4
@@ -305,3 +313,57 @@ def test_source_stats_failed_after_a_reload_failure_while_running() -> None:
     service.reload_failed = True
 
     assert _source_states(service) == [(False, "failed", 0, 0)]
+
+
+async def test_stats_reports_loki_error_sources_running_and_paused() -> None:
+    from geometrikks.config.settings import LokiSettings
+    from geometrikks.services.logsources import LokiSource
+
+    loki_query = '{job="caddy", container="caddy"} != "http.log.access"'
+    settings = Settings(
+        _env_file=None,
+        logparser=LogParserSettings(_env_file=None, enabled=False),
+        loki=LokiSettings(
+            _env_file=None,
+            url="http://loki:3100",
+            error_log_queries=[loki_query],
+            error_log_formats=["caddy-json"],
+        ),
+    )
+    source = LokiSource(url="http://loki:3100", query=loki_query, label="loki-error:1", server="edge")
+    source._unavailable_reason = "rejected"
+    error_input = ErrorLogInput(
+        source=source, log_format="caddy-json", server="edge", display_name=loki_query
+    )
+    error_input.lines_read = 6
+    error_input.skipped = 2
+    service = ErrorLogIngestionService([error_input], cast("Any", None), "does-not-exist.mmdb")
+    service.is_running = True
+
+    running = await _stats_response(Litestar(), settings, service)
+    assert running.error_sources == [
+        ErrorSourceStatsView(
+            name=loki_query,
+            kind="loki",
+            available=False,
+            reason="rejected",
+            lines_read=6,
+            skipped_lines=2,
+            size_bytes=None,
+        )
+    ]
+
+    paused_app = Litestar()
+    paused_app.state.db_available = False
+    paused = await _stats_response(paused_app, settings, None)
+    assert paused.error_sources == [
+        ErrorSourceStatsView(
+            name=loki_query,
+            kind="loki",
+            available=False,
+            reason="paused",
+            lines_read=0,
+            skipped_lines=0,
+            size_bytes=None,
+        )
+    ]

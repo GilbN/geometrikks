@@ -231,10 +231,10 @@ class NginxErrorFormat:
 
     name = "nginx"
     uses_source_timezone = True
-    wrong_shape_hint = (
-        "Lines look like JSON; set LOGPARSER_ERROR_LOG_FORMATS to "
-        "caddy-json or traefik-json."
-    )
+    access_line_marker: str | None = None
+
+    def wrong_shape_hint(self, formats_env: str) -> str:
+        return f"Lines look like JSON; set {formats_env} to caddy-json or traefik-json."
 
     def looks_like_head(self, line: str) -> bool:
         return looks_like_head(line)

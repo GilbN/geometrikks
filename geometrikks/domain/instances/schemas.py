@@ -88,9 +88,10 @@ class SourceReport(msgspec.Struct, rename="camel", kw_only=True):
 
 
 class ErrorSourceReport(msgspec.Struct, rename="camel", kw_only=True):
-    """An error log source the instance tails."""
+    """An error log source the instance reads."""
 
-    path: Annotated[str, msgspec.Meta(description="The error log path as configured.")] = ""
+    path: Annotated[str, msgspec.Meta(description="The error log path or Loki LogQL query as configured.")] = ""
+    kind: Annotated[str, msgspec.Meta(description="`file` or `loki`.")] = "file"
     log_format: Annotated[
         str | None,
         msgspec.Meta(description="The error log format (`nginx`, `traefik-json`, or `caddy-json`). Null when omitted."),
@@ -105,9 +106,10 @@ class ErrorSourceReport(msgspec.Struct, rename="camel", kw_only=True):
         str | None,
         msgspec.Meta(
             description=(
-                "`missing` or `unreadable` while the file cannot be read, `paused` while error ingestion "
-                "waits for the database, `failed` when it failed to start, stopped on its own or failed a "
-                "GeoIP reload. Null while the source is available."
+                "`missing` or `unreadable` while a file cannot be read, `unreachable` or `rejected` while a "
+                "Loki query cannot be read, `paused` while error ingestion waits for the database, `failed` "
+                "when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source "
+                "is available."
             )
         ),
     ] = None
@@ -128,7 +130,7 @@ class ErrorSourceReport(msgspec.Struct, rename="camel", kw_only=True):
         msgspec.Meta(
             description=(
                 "File size in bytes from the latest stat while the source is available. "
-                "Null while unavailable, before the first stat, or for older agents."
+                "Null for Loki sources, while unavailable, before the first stat, or for older agents."
             )
         ),
     ] = None
@@ -240,7 +242,8 @@ class HeartbeatPayload(msgspec.Struct, rename="camel", kw_only=True):
         list[ErrorSourceReport],
         msgspec.Meta(
             description=(
-                "Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set, or for older agents."
+                "Each configured error log source in LOGPARSER_ERROR_LOG_PATHS and LOKI_ERROR_LOG_QUERIES, "
+                "files first then Loki queries. Empty when none are set, or for older agents."
             )
         ),
     ] = msgspec.field(default_factory=list)

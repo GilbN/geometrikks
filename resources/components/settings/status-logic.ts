@@ -391,7 +391,7 @@ type ErrorSourceState = {
   reason?: string | null
 }
 
-/** Green while the file can be read, else the tone the access sources use on
+/** Green while the source can be read, else the tone the access sources use on
  *  that surface: amber on the desktop board, red in the phone drawer. */
 export function errorSourceTone(source: ErrorSourceState, surface: "board" | "drawer"): LedTone {
   if (source.available !== false) return "emerald"
@@ -408,6 +408,10 @@ export function errorSourceLabel(source: ErrorSourceState): string {
       return "missing"
     case "unreadable":
       return "not readable"
+    case "unreachable":
+      return "unreachable"
+    case "rejected":
+      return "rejected by Loki"
     case "paused":
       return "waiting for the database"
     case "failed":

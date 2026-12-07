@@ -105,6 +105,10 @@ Set these only for a feature you use, or to change a default.
 | `LOKI_QUERIES` | *(empty)* | LogQL stream selectors, one source each, e.g. \{job="traefik"\}. Env accepts a single selector or a JSON list. Empty (default): no Loki source. |
 | `LOKI_FORMATS` | `auto` | Log format per query, same values as LOGPARSER_LOG_FORMATS. Env accepts one value for every query, or a JSON list matching LOKI_QUERIES by position. |
 | `LOKI_SERVER_NAMES` | *(empty)* | Server name per query. Env accepts one value or a JSON list matching LOKI_QUERIES by position. Empty (default): the first LOGPARSER_SERVER_NAME. |
+| `LOKI_ERROR_LOG_QUERIES` | *(empty)* | LogQL queries (stream selector plus optional line filters) for proxy error logs, one source each, e.g. `{job="nginx", stream="stderr"}`. Env accepts a single query or a JSON list. Empty (default): no Loki error log source. Reads live from startup; `import-loki` does not import error queries. |
+| `LOKI_ERROR_LOG_FORMATS` | `nginx` | Format per Loki error log query: `nginx` (default), `traefik-json`, or `caddy-json`. Env accepts one value for every query, or a JSON list matching LOKI_ERROR_LOG_QUERIES by position. |
+| `LOKI_ERROR_LOG_TIMEZONES` | `TZ`, else UTC | IANA time zone per Loki error log query, used by local-time formats (`nginx`) and ignored by `traefik-json` and `caddy-json`. Env accepts one value for every query, or a JSON list matching LOKI_ERROR_LOG_QUERIES by position. Default: the zone named by the `TZ` environment variable when it is a valid IANA name (a leading `:` is dropped), else UTC. |
+| `LOKI_ERROR_LOG_SERVER_NAMES` | single `LOKI_SERVER_NAMES`, else first server name | Server name recorded per Loki error log query. Env accepts one value for every query, or a JSON list matching LOKI_ERROR_LOG_QUERIES by position. Default: the single LOKI_SERVER_NAMES entry when LOKI_QUERIES is set with one server name, else the first LOGPARSER_SERVER_NAME. |
 | `LOKI_TENANT_ID` | - | Sent as X-Scope-OrgID, for a multi-tenant Loki. Unset (default): no header. |
 | `LOKI_USERNAME` | - | Basic auth username, with LOKI_PASSWORD. |
 | `LOKI_PASSWORD` | - | Basic auth password, with LOKI_USERNAME. |
