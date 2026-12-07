@@ -52,35 +52,69 @@ The [configuration reference](../reference/configuration.mdx#loki) lists every L
 
 ## Error logs
 
-Set `LOKI_ERROR_LOG_QUERIES` alongside `LOKI_URL` to read `nginx`, `traefik-json` or `caddy-json` error logs from Loki. Error queries share `LOKI_URL`, the tenant header, basic auth, `LOKI_POLL_INTERVAL` and `LOKI_LOOKBACK` with access queries.
+Set `LOKI_ERROR_LOG_QUERIES` alongside `LOKI_URL` to read `nginx`, `caddy-json` or `traefik-json` error logs from Loki. Error queries share `LOKI_URL`, `LOKI_TENANT_ID`, `LOKI_USERNAME`, `LOKI_PASSWORD`, `LOKI_POLL_INTERVAL` and `LOKI_LOOKBACK` with `LOKI_QUERIES`. Error queries read live from process startup; `import-loki` does not backfill them. See [Proxy error logs](./error-logs.mdx) for what each proxy logs and how error lines match Access Logs rows.
 
-One proxy with access and error logs in Loki:
+### nginx
+
+Point `LOKI_ERROR_LOG_QUERIES` at your nginx error stream (for the official Docker image, `stream="stderr"` keeps access lines on `stdout` out) and set `TZ` or `LOKI_ERROR_LOG_TIMEZONES` to the proxy's IANA time zone:
 
 ```dotenv
 LOKI_URL=http://loki:3100
-LOKI_QUERIES={job="nginx-access"}
+LOKI_QUERIES={job="nginx", stream="stdout"}
 LOKI_SERVER_NAMES=edge-01
-LOKI_ERROR_LOG_QUERIES={job="nginx-error"}
+LOKI_ERROR_LOG_QUERIES={job="nginx", stream="stderr"}
 LOKI_ERROR_LOG_FORMATS=nginx
 TZ=Europe/Oslo
 ```
 
-Several proxies with per-query formats and server names:
+- **Time zones.** `nginx` error log timestamps carry no time zone, so set `TZ` or `LOKI_ERROR_LOG_TIMEZONES`. See [Proxy error logs](./error-logs.mdx#time-zones).
+- **Multi-line errors.** GeoMetrikks parses each Loki entry as one error record so separate entries never attach to an earlier record. To keep multi-line errors such as Lua tracebacks together, merge continuation lines in the shipper (for example Alloy `stage.multiline` with `firstline = "^\\d{4}/\\d{2}/\\d{2} "`).
+
+### Caddy
+
+Enable JSON logging in Caddy (see [Caddy error logs](./error-logs.mdx#caddy)) and set `LOKI_ERROR_LOG_FORMATS=caddy-json`.
+
+When Caddy writes access and error logs to the same container stream, add `!= "http.log.access"` so Loki filters out access lines before GeoMetrikks polls them (avoiding a rising Skipped count):
 
 ```dotenv
 LOKI_URL=http://loki:3100
-LOKI_QUERIES=["{job=\"nginx-access\"}", "{job=\"caddy\", container=\"caddy\"}"]
-LOKI_SERVER_NAMES=["edge-01", "edge-02"]
-LOKI_ERROR_LOG_QUERIES=["{job=\"nginx-error\"}", "{job=\"caddy\", container=\"caddy\"} != \"http.log.access\""]
-LOKI_ERROR_LOG_FORMATS=["nginx", "caddy-json"]
-LOKI_ERROR_LOG_SERVER_NAMES=["edge-01", "edge-02"]
-LOKI_ERROR_LOG_TIMEZONES=["Europe/Oslo", "UTC"]
+LOKI_QUERIES={job="caddy"}
+LOKI_SERVER_NAMES=edge-01
+LOKI_ERROR_LOG_QUERIES={job="caddy"} != "http.log.access"
+LOKI_ERROR_LOG_FORMATS=caddy-json
 ```
 
-- **Mixed container streams (Caddy and Traefik).** Containers often write access and error JSON lines to the same stream. You can point `LOKI_QUERIES` and `LOKI_ERROR_LOG_QUERIES` at the same selector, though Loki then polls that stream twice. Adding a LogQL line filter to the error query (`!= "http.log.access"` for Caddy, `!= "RequestMethod"` for Traefik) keeps access lines out of the error query and avoids a rising Skipped count.
-- **nginx multi-line errors.** Each Loki entry is parsed as one error record, so lines from separate entries never attach to an earlier record. For nginx multi-line errors such as Lua tracebacks, merge continuation lines in the shipper (for example Alloy `stage.multiline` with `firstline = "^\\d{4}/\\d{2}/\\d{2} "`) and select only the error stream (such as `stream="stderr"` for the official nginx image).
-- **Time zones.** `nginx` error logs need `TZ` or `LOKI_ERROR_LOG_TIMEZONES` in the proxy's IANA time zone. `caddy-json` and `traefik-json` carry UTC or offset-aware timestamps and ignore both. See [Proxy error logs](./error-logs.mdx#time-zones).
-- **Live only.** Error queries start at process startup like a tailed file. `import-loki` imports only `LOKI_QUERIES` and does not backfill error logs.
+If you ship Caddy's error log file to its own stream, use that selector without a line filter (for example `{job="caddy-error"}`). Caddy timestamps include Unix epoch or UTC offsets, so `TZ` and `LOKI_ERROR_LOG_TIMEZONES` are ignored.
+
+### Traefik
+
+Enable JSON operational logging in Traefik (`log.format: json` in `traefik.yml` or `--log.format=json`; see [Traefik error logs](./error-logs.mdx#traefik)) and set `LOKI_ERROR_LOG_FORMATS=traefik-json`.
+
+When Traefik writes access and error logs to the same container stream, add `!= "RequestMethod"` so Loki filters out access lines:
+
+```dotenv
+LOKI_URL=http://loki:3100
+LOKI_QUERIES={job="traefik"}
+LOKI_SERVER_NAMES=edge-01
+LOKI_ERROR_LOG_QUERIES={job="traefik"} != "RequestMethod"
+LOKI_ERROR_LOG_FORMATS=traefik-json
+```
+
+If you ship Traefik's `log.filePath` to its own stream, use that selector without a line filter (for example `{job="traefik-error"}`). Traefik timestamps include UTC or explicit offsets, so `TZ` and `LOKI_ERROR_LOG_TIMEZONES` are ignored.
+
+### Multiple proxies
+
+Pass JSON lists in `LOKI_ERROR_LOG_QUERIES`, `LOKI_ERROR_LOG_FORMATS` and `LOKI_ERROR_LOG_SERVER_NAMES` in matching order (and `LOKI_ERROR_LOG_TIMEZONES` when any `nginx` query uses a different zone from `TZ`):
+
+```dotenv
+LOKI_URL=http://loki:3100
+LOKI_QUERIES=["{job=\"nginx\", stream=\"stdout\"}", "{job=\"caddy\"}", "{job=\"traefik\"}"]
+LOKI_SERVER_NAMES=["edge-01", "edge-02", "edge-03"]
+LOKI_ERROR_LOG_QUERIES=["{job=\"nginx\", stream=\"stderr\"}", "{job=\"caddy\"} != \"http.log.access\"", "{job=\"traefik\"} != \"RequestMethod\""]
+LOKI_ERROR_LOG_FORMATS=["nginx", "caddy-json", "traefik-json"]
+LOKI_ERROR_LOG_SERVER_NAMES=["edge-01", "edge-02", "edge-03"]
+LOKI_ERROR_LOG_TIMEZONES=["Europe/Oslo", "UTC", "UTC"]
+```
 
 ## Shipping requirements
 
