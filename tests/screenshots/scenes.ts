@@ -132,7 +132,8 @@ const outageProblem = (page: Page) =>
   page.locator(`tr[aria-label^="error problem, ${OUTAGE_SIGNATURE}, "]`)
 
 /** The Problems tab loaded, with the outage's problem marked new. */
-async function errorProblems(page: Page): Promise<void> {
+async function errorProblems(page: Page, shot: PlannedShot): Promise<void> {
+  await mutedSwitch(page, shot)
   await expect(page.getByRole("tab", { name: "Problems", selected: true })).toBeVisible({
     timeout: LOAD_TIMEOUT,
   })
@@ -344,14 +345,15 @@ export const STAGES: Record<string, Stage> = {
   },
   "debug-logs": tableRows,
   "error-logs": errorProblems,
-  "error-problem": async (page) => {
-    await errorProblems(page)
+  "error-problem": async (page, shot) => {
+    await errorProblems(page, shot)
     await outageProblem(page).click()
     const sheet = await recordSheet(page, OUTAGE_SIGNATURE)
     await expect(sheet.getByText("Paths", { exact: true })).toBeVisible({ timeout: LOAD_TIMEOUT })
     await expect(sheet.getByText(/^502$/).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
   },
-  "error-line": async (page) => {
+  "error-line": async (page, shot) => {
+    await mutedSwitch(page, shot)
     await expect(page.getByRole("tab", { name: "Lines", selected: true })).toBeVisible({
       timeout: LOAD_TIMEOUT,
     })
@@ -368,7 +370,7 @@ export const STAGES: Record<string, Stage> = {
     await tableRows(page)
     await page.locator("tr[data-index]").first().click()
     const sheet = await recordSheet(page, "Probable proxy error")
-    await expect(sheet.getByText(OUTAGE_SIGNATURE)).toBeVisible({ timeout: LOAD_TIMEOUT })
+    await expect(sheet.getByText(OUTAGE_SIGNATURE).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
   },
   analytics: async (page, shot) => {
     await mutedSwitch(page, shot)

@@ -11,11 +11,10 @@ from pathlib import Path
 import geohash2
 import pytest
 
-from geometrikks.services.ingestion.error_service import _error_log_row
 from geometrikks.services.logparser.formats import FORMATS
 from geometrikks.services.logparser.logparser import check_ip_type
 from tests.seed.config import SeedConfig, SeedError
-from tests.seed.errors import OUTAGE, OUTAGE_HOST, error_log_row
+from tests.seed.errors import OUTAGE, OUTAGE_HOST
 from tests.seed.traffic import AccessLogRow, Batch, TrafficGenerator
 from tests.seed.visitors import MaxMindGeoSource, Resolved, Visitor, VisitorBuilder
 from tests.seed_support import FakeGeoSource
@@ -176,14 +175,6 @@ def test_only_the_outage_problem_starts_inside_the_last_day() -> None:
     assert {line.level for batch in batches for line in batch.error_lines} == {"crit", "error", "warn", "info"}
 
 
-def test_error_rows_hold_what_ingestion_writes() -> None:
-    _, batches = _generate(_config())
-    lines = [line for batch in batches for line in batch.error_lines]
-    assert lines
-    for line in lines:
-        assert error_log_row(line)._asdict() == _error_log_row(line)
-
-
 def test_error_lines_change_only_the_outage_requests(monkeypatch: pytest.MonkeyPatch) -> None:
     config = _config(rows=20_000)
     _, with_errors = _generate(config)
@@ -205,6 +196,8 @@ def test_error_lines_change_only_the_outage_requests(monkeypatch: pytest.MonkeyP
         changed += 1
         assert (seeded.host, seeded.status_code) == (OUTAGE_HOST, 502)
         assert seeded.timestamp >= config.end - OUTAGE
+        assert seeded.upstream_response_time is not None and seeded.request_time is not None
+        assert seeded.upstream_response_time <= seeded.request_time
         assert seeded._replace(
             status_code=plain.status_code,
             bytes_sent=plain.bytes_sent,

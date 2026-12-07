@@ -11,11 +11,11 @@ from itertools import cycle
 import asyncpg
 
 from geometrikks.server.timescale import ALL_CAGGS, open_bucket_start
+from geometrikks.services.ingestion.error_service import _error_log_row
 from geometrikks.services.logparser.error_lines import ErrorLine
 from geometrikks.services.logparser.error_signature import RULES_VERSION
 from tests.seed.catalog import SERVER_SITES
 from tests.seed.config import SeedError
-from tests.seed.errors import ErrorLogRow, error_log_row
 from tests.seed.traffic import AccessLogRow, Batch, DebugRow, GeoEventRow
 from tests.seed.visitors import Place
 
@@ -171,9 +171,8 @@ class SeedWriter:
                 await self._copy("access_log_debug", debug_rows, DebugRow._fields)
             if batch.error_lines:
                 await self._upsert_problems(batch)
-                await self._copy(
-                    "error_logs", [error_log_row(line) for line in batch.error_lines], ErrorLogRow._fields
-                )
+                rows = [_error_log_row(line) for line in batch.error_lines]
+                await self._copy("error_logs", [tuple(row.values()) for row in rows], tuple(rows[0]))
         return WriteCounts(
             access_logs=len(batch.access_logs) + len(batch.linked),
             geo_events=len(batch.geo_events),
@@ -182,7 +181,11 @@ class SeedWriter:
         )
 
     async def _upsert_problems(self, batch: Batch) -> None:
-        """Add each new problem and move first_seen back to the batch's earliest line, as ingestion does."""
+        """Add each new problem and move first_seen back to the batch's earliest line.
+
+        The same rules as problem_upsert_statement in error_service.py: first_seen
+        never lies in the future, and only moves back.
+        """
         earliest: dict[str, ErrorLine] = {}
         for line in batch.error_lines:
             current = earliest.get(line.problem_key)
@@ -192,8 +195,11 @@ class SeedWriter:
         await self.conn.execute(
             """
             INSERT INTO error_problems (key, log_format, level, signature, rules_version, first_seen)
-            SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::int2[], $6::timestamptz[])
-            ON CONFLICT (key) DO UPDATE SET first_seen = least(error_problems.first_seen, excluded.first_seen)
+            SELECT key, log_format, level, signature, rules_version, least(first_seen, now())
+            FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::int2[], $6::timestamptz[])
+                AS t(key, log_format, level, signature, rules_version, first_seen)
+            ON CONFLICT (key) DO UPDATE SET first_seen = excluded.first_seen
+            WHERE excluded.first_seen < error_problems.first_seen
             """,
             [line.problem_key for line in problems],
             [line.log_format for line in problems],

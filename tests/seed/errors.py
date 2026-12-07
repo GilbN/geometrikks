@@ -2,21 +2,20 @@
 
 The maker writes each line in nginx's error log format and parses it with the
 app's own adapter, so its problem key, signature and request fields are the
-ones live ingestion would store. Lines that carry a request match their access log row
-on Access Logs, as a Probable proxy error, because the seeded access lines
-have no ``$connection``.
+ones live ingestion would store. Opening a 4xx or 5xx request on Access Logs
+shows its line as a Probable proxy error, because the seeded access lines have
+no ``$connection``.
 """
 
 from __future__ import annotations
 
 import random
-from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, NamedTuple
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 from geometrikks.services.logparser.error_formats import parse_error_line
 from geometrikks.services.logparser.error_lines import ErrorLine
-from geometrikks.services.logparser.error_signature import RULES_VERSION
 from tests.seed.catalog import SITES
 from tests.seed.config import SeedConfig
 
@@ -48,69 +47,6 @@ RELOAD_EVERY = timedelta(days=3)
 STAPLING_CERT = "/etc/letsencrypt/live/example.com/fullchain.pem"
 
 
-class ErrorLogRow(NamedTuple):
-    """One error_logs row, the columns ErrorLogIngestionService writes."""
-
-    timestamp: datetime
-    level: str
-    message: str
-    problem_key: str
-    rules_version: int
-    client_ip: str | None
-    country_code: str | None
-    country_name: str | None
-    city: str | None
-    autonomous_system_number: int | None
-    autonomous_system_organization: str | None
-    method: str | None
-    url: str | None
-    http_version: str | None
-    host: str | None
-    server_name: str | None
-    upstream: str | None
-    referrer: str | None
-    context: str | None
-    connection: int | None
-    pid: int | None
-    tid: int | None
-    server: str | None
-    log_format: str
-    source_timezone: str | None
-    raw_line: str
-
-
-def error_log_row(line: ErrorLine) -> ErrorLogRow:
-    fields = line.fields
-    return ErrorLogRow(
-        timestamp=line.timestamp,
-        level=line.level,
-        message=line.message,
-        problem_key=line.problem_key,
-        rules_version=RULES_VERSION,
-        client_ip=fields.client_ip,
-        country_code=line.country_code,
-        country_name=line.country_name,
-        city=line.city,
-        autonomous_system_number=line.autonomous_system_number,
-        autonomous_system_organization=line.autonomous_system_organization,
-        method=fields.method,
-        url=fields.url,
-        http_version=fields.http_version,
-        host=fields.host,
-        server_name=fields.server_name,
-        upstream=fields.upstream,
-        referrer=fields.referrer,
-        context=fields.context,
-        connection=line.connection,
-        pid=line.pid,
-        tid=line.tid,
-        server=line.server or None,
-        log_format=line.log_format,
-        source_timezone=line.source_timezone,
-        raw_line=line.raw_line,
-    )
-
-
 class ErrorLineMaker:
     """Writes the nginx error line for a seeded request, when nginx would have logged one.
 
@@ -133,11 +69,12 @@ class ErrorLineMaker:
             or self.rng.random() >= OUTAGE_SHARE
         ):
             return log
+        request_time = round(self.rng.uniform(0.001, 0.004), 3)
         return log._replace(
             status_code=502,
-            bytes_sent=self.rng.randint(150, 600),
-            request_time=round(self.rng.uniform(0.001, 0.004), 3),
-            upstream_response_time=round(self.rng.uniform(0.0005, 0.0025), 3),
+            bytes_sent=0 if log.method == "HEAD" else self.rng.randint(150, 600),
+            request_time=request_time,
+            upstream_response_time=round(request_time * self.rng.uniform(0.3, 0.9), 3),
         )
 
     def for_request(self, log: AccessLogRow) -> ErrorLine | None:
@@ -199,9 +136,10 @@ class ErrorLineMaker:
     def server_lines(self) -> list[ErrorLine]:
         """The warning each config reload logs, with no client, every few days on every server."""
         lines: list[ErrorLine] = []
+        start, end = self.config.start.astimezone(UTC), self.config.end.astimezone(UTC)
         for server in self.config.servers:
-            moment = self.config.start + timedelta(hours=self.rng.uniform(1, 30))
-            while moment < self.config.end:
+            moment = start + timedelta(hours=self.rng.uniform(1, 30))
+            while moment < end:
                 line = (
                     f"{moment:%Y/%m/%d %H:%M:%S} [warn] 1#1: "
                     f'"ssl_stapling" ignored, no OCSP responder URL in the certificate "{STAPLING_CERT}"'
