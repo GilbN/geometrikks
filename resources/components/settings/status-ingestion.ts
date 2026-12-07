@@ -65,6 +65,7 @@ export interface LokiSourceRow {
 
 export interface ErrorSourceRow {
   key: string
+  kind: "file" | "loki"
   path: string
   /** Shown when multiple instances contribute error rows, or when the single
    *  contributor differs from the single access agent named in the caption. */
@@ -381,6 +382,7 @@ function buildErrorSources(
     const source = localSources[index]
     rows.push({
       key: `${headName}:error:${source.name}:${index}`,
+      kind: source.kind === "loki" ? "loki" : "file",
       path: source.name,
       instanceName: shouldLabelOwner(headName) ? headName : undefined,
       available: source.available,
@@ -399,6 +401,7 @@ function buildErrorSources(
       const path = source.path || "unnamed source"
       rows.push({
         key: `${agent.instanceName}:error:${path}:${index}`,
+        kind: source.kind === "loki" ? "loki" : "file",
         path,
         instanceName: shouldLabelOwner(agent.instanceName) ? agent.instanceName : undefined,
         available: source.available !== false,
@@ -450,6 +453,7 @@ function buildLocalView(input: ResolveIngestionInput): IngestionView {
   const localErrorSources = !statsError ? (stats?.errorSources ?? []) : []
   const errorRows: ErrorSourceRow[] = localErrorSources.map((source, index) => ({
     key: `local:error:${source.name}:${index}`,
+    kind: source.kind === "loki" ? "loki" : "file",
     path: source.name,
     available: source.available,
     reason: source.reason ?? null,

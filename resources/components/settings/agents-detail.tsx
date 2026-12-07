@@ -477,6 +477,7 @@ export function SourcesList({ instance, now }: { instance: InstanceView; now: nu
                 <div className="flex flex-wrap items-center gap-1.5">
                   <MonoChip className="break-all">{source.path || "unnamed source"}</MonoChip>
                   <Badge variant="outline">Error log</Badge>
+                  {source.kind === "loki" && <Badge variant="outline">Loki</Badge>}
                 </div>
                 <p className="text-muted-foreground tabular-nums">
                   {details}

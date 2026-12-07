@@ -828,6 +828,65 @@ test.describe("Settings > Status", () => {
     await expect(board.getByText("3 entries ignored by LOGPARSER_IGNORE_IPS")).toBeVisible()
     await expect(board.getByText("1 entry lost to failed database writes")).toBeVisible()
   })
+
+  test("lists Loki error log sources in their own table with Loki states", async ({ page }) => {
+    await login(page)
+    await page.route("**/health", async (route) => {
+      const health = await (await route.fetch()).json()
+      health.ingestion = { ...health.ingestion, status: "disabled", running: false }
+      return route.fulfill({ json: health })
+    })
+    await page.route("**/api/v1/stats", async (route) => {
+      const stats = await (await route.fetch()).json()
+      stats.isRunning = false
+      stats.errorSources = [
+        {
+          name: "/var/log/nginx/error.log",
+          kind: "file",
+          available: true,
+          reason: null,
+          linesRead: 42,
+          skippedLines: 0,
+          sizeBytes: 2048,
+        },
+        {
+          name: '{job="caddy", container="caddy"} != "http.log.access"',
+          kind: "loki",
+          available: true,
+          reason: null,
+          linesRead: 19,
+          skippedLines: 3,
+          sizeBytes: null,
+        },
+        {
+          name: '{job="traefik", env="prod"} != "RequestMethod"',
+          kind: "loki",
+          available: false,
+          reason: "rejected",
+          linesRead: 0,
+          skippedLines: 0,
+          sizeBytes: null,
+        },
+      ]
+      return route.fulfill({ json: stats })
+    })
+    await page.route("**/api/v1/logs/tail**", (route) => route.fulfill({ json: { records: [] } }))
+    await page.goto("/settings/status")
+    const board = page.getByTestId("status-board")
+    await expect(board.getByText("Error log sources")).toBeVisible()
+    await expect(board.getByRole("columnheader", { name: "Loki query" })).toBeVisible()
+    const caddyRow = board
+      .getByRole("row")
+      .filter({ hasText: '{job="caddy", container="caddy"} != "http.log.access"' })
+    const traefikRow = board
+      .getByRole("row")
+      .filter({ hasText: '{job="traefik", env="prod"} != "RequestMethod"' })
+    await expect(caddyRow.getByRole("cell")).toHaveCount(4)
+    await expect(caddyRow.getByRole("cell").nth(1)).toHaveText("Available")
+    await expect(caddyRow.getByRole("cell").nth(2)).toHaveText("19")
+    await expect(caddyRow.getByRole("cell").nth(3)).toHaveText("3")
+    await expect(traefikRow.getByRole("cell").nth(1)).toHaveText("Rejected by Loki")
+  })
 })
 
 test.describe("on a phone", () => {
@@ -1098,5 +1157,44 @@ test.describe("on a phone", () => {
     expect(hintBox!.y).toBeGreaterThanOrEqual(menuBox!.y + menuBox!.height)
     expect(hintBox!.x + hintBox!.width).toBeLessThanOrEqual(sheetBox!.x + sheetBox!.width)
     if (SCREENSHOT_DIR) await page.screenshot({ path: `${SCREENSHOT_DIR}/line-dock-hint-390.png` })
+  })
+
+  test("Loki error sources wrap cleanly inside the phone Status drawer at 320px", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await login(page)
+    await page.route("**/health", async (route) => {
+      const health = await (await route.fetch()).json()
+      health.ingestion = { ...health.ingestion, status: "disabled", running: false }
+      return route.fulfill({ json: health })
+    })
+    const longSelector =
+      '{job="reverse-proxy", container="caddy-edge-eu-west-01", filename="/var/log/caddy/error.log"} != "http.log.access"'
+    await page.route("**/api/v1/stats", async (route) => {
+      const stats = await (await route.fetch()).json()
+      stats.isRunning = false
+      stats.errorSources = [
+        {
+          name: longSelector,
+          kind: "loki",
+          available: false,
+          reason: "rejected",
+          linesRead: 0,
+          skippedLines: 0,
+          sizeBytes: null,
+        },
+      ]
+      return route.fulfill({ json: stats })
+    })
+    await page.route("**/api/v1/logs/tail**", (route) => route.fulfill({ json: { records: [] } }))
+    await page.goto("/settings/status")
+    await page.getByRole("button", { name: /^Ingestion/ }).click()
+    const drawer = page.getByRole("dialog")
+    await expect(drawer.getByText("Error log sources")).toBeVisible()
+    await expect(drawer.getByText("Loki", { exact: true })).toBeVisible()
+    await expect(drawer.getByText("rejected by Loki")).toBeVisible()
+    const overflow = await drawer.evaluate((el) => el.scrollWidth > el.clientWidth)
+    expect(overflow).toBe(false)
   })
 })

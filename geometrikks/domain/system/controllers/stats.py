@@ -53,6 +53,7 @@ def _error_sources(
         return [
             ErrorSourceStatsView(
                 name=source.name,
+                kind=source.kind,
                 available=source.available,
                 reason=source.reason,
                 lines_read=source.lines_read,
@@ -65,6 +66,7 @@ def _error_sources(
     return [
         ErrorSourceStatsView(
             name=source.name,
+            kind=source.kind,
             available=False,
             reason=reason,
             lines_read=0,
@@ -89,8 +91,9 @@ def _error_totals(settings: Settings, service: ErrorLogIngestionService | None) 
         "LOKI_QUERIES. Access counters start at zero when the process starts; error counters start at zero "
         "when error ingestion last started. Without an ingestion service, "
         "as with LOGPARSER_ENABLED=false, every access counter is 0, `isRunning` is false and `lokiSources` "
-        "is empty. `errorSources` lists each path in LOGPARSER_ERROR_LOG_PATHS with its read and skipped line "
-        "counts whether or not access ingestion runs, and is empty when none are set. `errorIgnoredLines` "
+        "is empty. `errorSources` lists each error log source in LOGPARSER_ERROR_LOG_PATHS and "
+        "LOKI_ERROR_LOG_QUERIES with its read and skipped line counts whether or not access ingestion runs, "
+        "and is empty when none are set. `errorIgnoredLines` "
         "counts error log entries ignored by LOGPARSER_IGNORE_IPS and `errorDroppedLines` counts entries "
         "lost to failed database writes across all error log sources."
     ),

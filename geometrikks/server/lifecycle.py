@@ -691,25 +691,49 @@ async def ingestion_lifespan(app: Litestar) -> AsyncGenerator[None]:
 
 def build_error_log_inputs(settings: Settings) -> list[ErrorLogInput]:
     """One ErrorLogInput per configured error log source; empty when none are set."""
-    poll_interval = settings.logparser.poll_interval
-    return [
-        ErrorLogInput(
-            source=FileSource(
+    file_poll_interval = settings.logparser.poll_interval
+    loki = settings.loki
+    loki_password = loki.password.get_secret_value() if loki.password is not None else None
+    inputs: list[ErrorLogInput] = []
+    loki_index = 0
+    for source in settings.error_log_source_configs():
+        if source.kind == "loki":
+            assert loki.url is not None
+            loki_index += 1
+            line_source = LokiSource(
+                url=loki.url,
+                query=source.name,
+                label=f"loki-error:{loki_index}",
+                server=source.server_name,
+                tenant_id=loki.tenant_id,
+                username=loki.username,
+                password=loki_password,
+                poll_interval=loki.poll_interval,
+                lookback=loki.lookback,
+                queries_env="LOKI_ERROR_LOG_QUERIES",
+                unavailable_log_level="warning",
+            )
+        else:
+            line_source = FileSource(
                 Path(source.name),
-                poll_interval=poll_interval,
+                poll_interval=file_poll_interval,
                 server=source.server_name,
                 missing_during_grace=True,
-            ),
-            zone=ZoneInfo(source.zone_name),
-            log_format=source.log_format,
-            server=source.server_name,
+            )
+        inputs.append(
+            ErrorLogInput(
+                source=line_source,
+                zone=ZoneInfo(source.zone_name),
+                log_format=source.log_format,
+                server=source.server_name,
+                display_name=source.name,
+            )
         )
-        for source in settings.error_log_source_configs()
-    ]
+    return inputs
 
 
 async def start_error_ingestion(app: Litestar) -> None:
-    """Build and start the error log ingestion service when error log paths are set.
+    """Build and start the error log ingestion service when error log sources are set.
 
     Raises whatever the start raises; callers contain it. The DB gate is the
     caller's too: recovery calls this before it marks the DB available.
@@ -727,7 +751,7 @@ async def start_error_ingestion(app: Litestar) -> None:
             "error_log_timezone_unset",
             detail=(
                 "TZ is not set, so GeoMetrikks reads error log times as UTC. Set TZ to the "
-                "proxy's time zone, or set LOGPARSER_ERROR_LOG_TIMEZONES."
+                "proxy's time zone, or set LOGPARSER_ERROR_LOG_TIMEZONES or LOKI_ERROR_LOG_TIMEZONES."
             ),
         )
 
@@ -748,6 +772,7 @@ async def start_error_ingestion(app: Litestar) -> None:
         sources=[
             {
                 "source": error_input.source.label,
+                **({"query": error_input.display_name} if error_input.source.kind == "loki" else {}),
                 "format": error_input.log_format,
                 **({"zone": error_input.zone.key} if error_input.adapter.uses_source_timezone else {}),
             }
@@ -793,7 +818,7 @@ async def _stop_error_ingestion_contained(app: Litestar) -> None:
 
 @asynccontextmanager
 async def error_ingestion_lifespan(app: Litestar) -> AsyncGenerator[None]:
-    """Start error ingestion when error log paths are set and the database is available.
+    """Start error ingestion when error log sources are set and the database is available.
 
     Independent of LOGPARSER_ENABLED. A failure here never stops the app or
     access ingestion. Its exit only starts the stop, which ``ingestion_lifespan``

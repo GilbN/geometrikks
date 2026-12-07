@@ -165,7 +165,8 @@ class ErrorLogStatus(msgspec.Struct, kw_only=True, rename="camel"):
         bool,
         msgspec.Meta(
             description=(
-                "This instance has LOGPARSER_ERROR_LOG_PATHS set, or a checking-in agent reports error log sources."
+                "This instance has LOGPARSER_ERROR_LOG_PATHS or LOKI_ERROR_LOG_QUERIES set, "
+                "or a checking-in agent reports error log sources."
             )
         ),
     ]

@@ -487,22 +487,24 @@ class LokiSourceStats(msgspec.Struct, rename="camel"):
 
 
 class ErrorSourceStatsView(msgspec.Struct, kw_only=True, rename="camel"):
-    """One path from LOGPARSER_ERROR_LOG_PATHS and how error ingestion is reading it."""
+    """One error log source (file path or Loki query) and how error ingestion is reading it."""
 
-    name: Annotated[str, msgspec.Meta(description="The error log path as configured.")]
+    name: Annotated[str, msgspec.Meta(description="The error log path or Loki LogQL query as configured.")]
+    kind: Annotated[str, msgspec.Meta(description="The source type, `file` or `loki`.")] = "file"
     available: Annotated[bool, msgspec.Meta(description="False while GeoMetrikks cannot read this error log.")]
     reason: Annotated[
         str | None,
         msgspec.Meta(
             description=(
-                "`missing` or `unreadable` while the file cannot be read, `paused` while error ingestion waits "
-                "for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP "
-                "reload. Null while the source is available."
+                "`missing` or `unreadable` while a file cannot be read, `unreachable` or `rejected` while a "
+                "Loki query cannot be read, `paused` while error ingestion waits for the database, `failed` "
+                "when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source "
+                "is available."
             )
         ),
     ]
     lines_read: Annotated[
-        int, msgspec.Meta(description="Lines read from this file since error ingestion last started.")
+        int, msgspec.Meta(description="Lines read from this source since error ingestion last started.")
     ]
     skipped_lines: Annotated[
         int,
@@ -518,7 +520,7 @@ class ErrorSourceStatsView(msgspec.Struct, kw_only=True, rename="camel"):
         msgspec.Meta(
             description=(
                 "File size in bytes from the latest stat while the source is available. "
-                "Null while unavailable or before the first stat."
+                "Null for Loki sources, while unavailable, or before the first stat."
             )
         ),
     ] = None
@@ -551,7 +553,12 @@ class IngestionStatsResponse(msgspec.Struct, kw_only=True, rename="camel"):
     loki_sources: list[LokiSourceStats] = msgspec.field(default_factory=list)
     error_sources: Annotated[
         list[ErrorSourceStatsView],
-        msgspec.Meta(description="Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set."),
+        msgspec.Meta(
+            description=(
+                "Each configured error log source from LOGPARSER_ERROR_LOG_PATHS and LOKI_ERROR_LOG_QUERIES, "
+                "files first then Loki queries. Empty when none are set."
+            )
+        ),
     ] = msgspec.field(default_factory=list)
     error_ignored_lines: Annotated[
         int,

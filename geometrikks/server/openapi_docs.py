@@ -197,7 +197,8 @@ API_TAGS: list[Tag] = [
         name="Error Logs",
         description=(
             "The proxy error log lines, filtered, searched and paged, with a timeline by level, the filter "
-            "values and the new problem count. Needs LOGPARSER_ERROR_LOG_PATHS on this instance or an agent."
+            "values and the new problem count. Needs LOGPARSER_ERROR_LOG_PATHS or LOKI_ERROR_LOG_QUERIES on "
+            "this instance or an agent."
         ),
     ),
     Tag(

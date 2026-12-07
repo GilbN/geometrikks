@@ -4085,7 +4085,7 @@ export const ErrorLogStatusSchema = {
   properties: {
     enabled: {
       description:
-        "This instance has LOGPARSER_ERROR_LOG_PATHS set, or a checking-in agent reports error log sources.",
+        "This instance has LOGPARSER_ERROR_LOG_PATHS or LOKI_ERROR_LOG_QUERIES set, or a checking-in agent reports error log sources.",
       type: "boolean",
     },
     hasLines: {
@@ -4214,12 +4214,17 @@ export const ErrorMatchResponseSchema = {
 } as const;
 
 export const ErrorSourceReportSchema = {
-  description: "An error log source the instance tails.",
+  description: "An error log source the instance reads.",
   properties: {
     available: {
       default: true,
       description: "False while the instance cannot read this error log.",
       type: "boolean",
+    },
+    kind: {
+      default: "file",
+      description: "`file` or `loki`.",
+      type: "string",
     },
     linesRead: {
       default: 0,
@@ -4241,12 +4246,12 @@ export const ErrorSourceReportSchema = {
     },
     path: {
       default: "",
-      description: "The error log path as configured.",
+      description: "The error log path or Loki LogQL query as configured.",
       type: "string",
     },
     reason: {
       description:
-        "`missing` or `unreadable` while the file cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.",
+        "`missing` or `unreadable` while a file cannot be read, `unreachable` or `rejected` while a Loki query cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.",
       oneOf: [
         {
           type: "string",
@@ -4263,7 +4268,7 @@ export const ErrorSourceReportSchema = {
     },
     sizeBytes: {
       description:
-        "File size in bytes from the latest stat while the source is available. Null while unavailable, before the first stat, or for older agents.",
+        "File size in bytes from the latest stat while the source is available. Null for Loki sources, while unavailable, before the first stat, or for older agents.",
       oneOf: [
         {
           type: "integer",
@@ -4287,24 +4292,29 @@ export const ErrorSourceReportSchema = {
 
 export const ErrorSourceStatsViewSchema = {
   description:
-    "One path from LOGPARSER_ERROR_LOG_PATHS and how error ingestion is reading it.",
+    "One error log source (file path or Loki query) and how error ingestion is reading it.",
   properties: {
     available: {
       description: "False while GeoMetrikks cannot read this error log.",
       type: "boolean",
     },
+    kind: {
+      default: "file",
+      description: "The source type, `file` or `loki`.",
+      type: "string",
+    },
     linesRead: {
       description:
-        "Lines read from this file since error ingestion last started.",
+        "Lines read from this source since error ingestion last started.",
       type: "integer",
     },
     name: {
-      description: "The error log path as configured.",
+      description: "The error log path or Loki LogQL query as configured.",
       type: "string",
     },
     reason: {
       description:
-        "`missing` or `unreadable` while the file cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.",
+        "`missing` or `unreadable` while a file cannot be read, `unreachable` or `rejected` while a Loki query cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.",
       oneOf: [
         {
           type: "string",
@@ -4316,7 +4326,7 @@ export const ErrorSourceStatsViewSchema = {
     },
     sizeBytes: {
       description:
-        "File size in bytes from the latest stat while the source is available. Null while unavailable or before the first stat.",
+        "File size in bytes from the latest stat while the source is available. Null for Loki sources, while unavailable, or before the first stat.",
       oneOf: [
         {
           type: "integer",
@@ -5610,7 +5620,7 @@ export const HeartbeatPayloadSchema = {
     },
     errorSources: {
       description:
-        "Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set, or for older agents.",
+        "Each configured error log source in LOGPARSER_ERROR_LOG_PATHS and LOKI_ERROR_LOG_QUERIES, files first then Loki queries. Empty when none are set, or for older agents.",
       items: {
         $ref: "#/components/schemas/ErrorSourceReport",
       },
@@ -5994,7 +6004,7 @@ export const IngestionStatsResponseSchema = {
     },
     errorSources: {
       description:
-        "Each path in LOGPARSER_ERROR_LOG_PATHS, in order. Empty when none are set.",
+        "Each configured error log source from LOGPARSER_ERROR_LOG_PATHS and LOKI_ERROR_LOG_QUERIES, files first then Loki queries. Empty when none are set.",
       items: {
         $ref: "#/components/schemas/ErrorSourceStatsView",
       },

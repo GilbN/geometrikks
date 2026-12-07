@@ -1,4 +1,4 @@
-"""Read access-log lines from Grafana Loki by polling query_range.
+"""Read access-log and error-log lines from Grafana Loki by polling query_range.
 
 A LokiSource is one LogQL stream selector. Every ``poll_interval`` seconds
 it asks Loki for entries stamped between ``lookback`` seconds before the
@@ -26,7 +26,7 @@ import json
 import time
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 import httpx2
 
@@ -126,6 +126,8 @@ class LokiSource:
         password: str | None = None,
         poll_interval: float = 5.0,
         lookback: float = 60.0,
+        queries_env: str = "LOKI_QUERIES",
+        unavailable_log_level: Literal["error", "warning"] = "error",
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         """Set up the source.
@@ -133,15 +135,18 @@ class LokiSource:
         Args:
             url: Loki base URL, e.g. http://loki:3100. A path prefix is kept.
             query: LogQL stream selector, e.g. {job="nginx"}.
-            label: Opaque name served on /health, e.g. loki:1. The selector
-                describes the operator's log setup and stays off the
-                unauthenticated endpoint.
+            label: Opaque name served on /health or internal logs, e.g. loki:1
+                or loki-error:1. The selector describes the operator's log
+                setup and stays off unauthenticated endpoints.
             server: Server name stamped on every record read from this source.
             tenant_id: Sent as X-Scope-OrgID when set.
             username: Basic auth username, with password.
             password: Basic auth password, with username.
             poll_interval: Seconds between reads.
             lookback: Seconds each read looks back for late lines.
+            queries_env: Env var named in rejection hints (LOKI_QUERIES or LOKI_ERROR_LOG_QUERIES).
+            unavailable_log_level: Log level for unreachable/rejected events. Error-log sources
+                pass "warning" so they do not trip Settings > Status Recent errors.
             transport: HTTP transport override (tests).
         """
         self.url: str = url.rstrip("/")
@@ -152,6 +157,8 @@ class LokiSource:
         self.poll_interval: float = poll_interval
         self.lookback: float = lookback
         self.tenant_id: str | None = tenant_id
+        self._queries_env = queries_env
+        self._unavailable_log_level: Literal["error", "warning"] = unavailable_log_level
         self._auth = (
             (username, password) if username is not None and password is not None else None
         )
@@ -198,18 +205,18 @@ class LokiSource:
             return
         if reason is None:
             logger.info("loki_source_available", label=self.label, query=self.query)
-        elif reason == "unreachable":
-            logger.error(
-                "loki_source_unreachable", label=self.label, query=self.query, detail=detail
-            )
         else:
-            logger.error(
-                "loki_source_rejected",
-                label=self.label,
-                query=self.query,
-                detail=detail,
-                hint="Loki answered but refused the request. Check LOKI_URL, LOKI_QUERIES and the credentials.",
-            )
+            log = logger.warning if self._unavailable_log_level == "warning" else logger.error
+            if reason == "unreachable":
+                log("loki_source_unreachable", label=self.label, query=self.query, detail=detail)
+            else:
+                log(
+                    "loki_source_rejected",
+                    label=self.label,
+                    query=self.query,
+                    detail=detail,
+                    hint=f"Loki answered but refused the request. Check LOKI_URL, {self._queries_env} and the credentials.",
+                )
         self._unavailable_reason = reason
 
     async def _request(self, client: httpx2.AsyncClient, params: dict[str, str]) -> list[Entry]:

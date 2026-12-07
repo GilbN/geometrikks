@@ -115,7 +115,9 @@ class ErrorLogFormat(Protocol):
 
     name: str
     uses_source_timezone: bool
-    wrong_shape_hint: str
+    access_line_marker: str | None
+
+    def wrong_shape_hint(self, formats_env: str) -> str: ...
 
     def parse(self, line: str, zone: ZoneInfo) -> ParsedError | SkipReason: ...
 

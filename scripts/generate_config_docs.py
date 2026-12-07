@@ -67,6 +67,9 @@ DEFAULT_LABELS: dict[tuple[type[BaseSettings], str], str] = {
     (settings_module.LogParserSettings, "error_log_formats"): "`nginx`",
     (settings_module.LogParserSettings, "error_log_timezones"): "`TZ`, else UTC",
     (settings_module.LogParserSettings, "error_log_server_names"): "first server name",
+    (settings_module.LokiSettings, "error_log_formats"): "`nginx`",
+    (settings_module.LokiSettings, "error_log_timezones"): "`TZ`, else UTC",
+    (settings_module.LokiSettings, "error_log_server_names"): "single `LOKI_SERVER_NAMES`, else first server name",
 }
 # Never document secrets' defaults verbatim.
 REDACT = {

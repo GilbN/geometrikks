@@ -873,3 +873,100 @@ def test_decode_legacy_payload_leaves_new_access_and_file_fields_none() -> None:
     assert payload.ignored_lines is None
     assert payload.sources[0].size_bytes is None
     assert payload.sources[0].modified_at is None
+
+
+def test_build_payload_reports_loki_error_sources_running_and_fallback() -> None:
+    from geometrikks.config.settings import LokiSettings
+
+    loki_query = '{job="traefik"} != "RequestMethod"'
+    settings = Settings(
+        _env_file=None,
+        logparser=LogParserSettings(_env_file=None, enabled=False),
+        loki=LokiSettings(
+            _env_file=None,
+            url="http://loki:3100",
+            error_log_queries=[loki_query],
+            error_log_formats=["traefik-json"],
+            error_log_server_names=["edge-traefik"],
+        ),
+    )
+    source = LokiSource(
+        url="http://loki:3100",
+        query=loki_query,
+        label="loki-error:1",
+        server="edge-traefik",
+    )
+    source._unavailable_reason = "unreachable"
+    error_input = ErrorLogInput(
+        source=source,
+        zone=ZoneInfo("UTC"),
+        log_format="traefik-json",
+        server="edge-traefik",
+        display_name=loki_query,
+    )
+    error_input.lines_read = 9
+    error_input.skipped = 1
+    service = ErrorLogIngestionService([error_input], cast("Any", None), "does-not-exist.mmdb")
+    service.is_running = True
+
+    app = Litestar(route_handlers=[])
+    app.state.error_ingestion_service = service
+    payload = build_payload(
+        app,
+        settings,
+        lines_5m=None,
+        failed_5m=None,
+        written_5m=None,
+        failed_batches_5m=None,
+        recent_starts=[],
+        name_conflict_at=None,
+    )
+    assert payload.error_sources == [
+        ErrorSourceReport(
+            path=loki_query,
+            kind="loki",
+            log_format="traefik-json",
+            server_name="edge-traefik",
+            available=False,
+            reason="unreachable",
+            lines_read=9,
+            skipped_lines=1,
+            size_bytes=None,
+        )
+    ]
+    raw = msgspec.to_builtins(payload)
+    assert raw["errorSources"][0]["kind"] == "loki"
+    assert decode_payload(raw) == payload
+
+    # Fallback before service attaches still reports kind="loki" and query text.
+    paused_app = Litestar(route_handlers=[])
+    paused_app.state.db_available = False
+    paused = build_payload(
+        paused_app,
+        settings,
+        lines_5m=None,
+        failed_5m=None,
+        written_5m=None,
+        failed_batches_5m=None,
+        recent_starts=[],
+        name_conflict_at=None,
+    )
+    assert paused.error_sources == [
+        ErrorSourceReport(
+            path=loki_query,
+            kind="loki",
+            log_format="traefik-json",
+            server_name="edge-traefik",
+            available=False,
+            reason="paused",
+            lines_read=0,
+            skipped_lines=0,
+            size_bytes=None,
+        )
+    ]
+
+    # Legacy heartbeat without kind decodes as kind="file".
+    legacy = _decoded_with_health(
+        {"errorSources": [{"path": "/var/log/nginx/error.log", "available": True}]}
+    )
+    assert legacy.error_sources[0].kind == "file"

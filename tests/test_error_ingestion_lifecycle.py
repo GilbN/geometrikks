@@ -814,3 +814,33 @@ async def test_json_error_log_omits_zone_in_started_event_and_skips_tz_warning(m
     assert "error_log_timezone_env_invalid" not in events
     [started] = [log for log in logs if log["event"] == "error_ingestion_started"]
     assert started["sources"] == [{"source": "/logs/caddy-error.log", "format": "caddy-json"}]
+
+
+async def test_loki_error_log_starts_with_access_disabled_and_logs_query(monkeypatch) -> None:
+    from geometrikks.server import lifecycle as lc
+
+    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.setenv("LOGPARSER_ENABLED", "false")
+    monkeypatch.setenv("LOKI_URL", "http://loki:3100")
+    monkeypatch.setenv("LOKI_ERROR_LOG_QUERIES", '{job="nginx", stream="stderr"}')
+    _patch_startup_collaborators(
+        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
+    )
+    _patch_error_service(monkeypatch, lc)
+
+    app = SimpleNamespace(state=SimpleNamespace())
+    with capture_logs() as logs:
+        async with enter_lifespan(app):
+            pass
+
+    [warning] = [log for log in logs if log["event"] == "error_log_timezone_unset"]
+    assert "LOKI_ERROR_LOG_TIMEZONES" in warning["detail"]
+    [started] = [log for log in logs if log["event"] == "error_ingestion_started"]
+    assert started["sources"] == [
+        {
+            "source": "loki-error:1",
+            "query": '{job="nginx", stream="stderr"}',
+            "format": "nginx",
+            "zone": "UTC",
+        }
+    ]

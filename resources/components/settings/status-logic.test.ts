@@ -1543,6 +1543,11 @@ describe("errorSourceLabel", () => {
     expect(errorSourceLabel({ available: false, reason: "unreadable" })).toBe("not readable")
   })
 
+  it("names Loki unreachable and rejected states", () => {
+    expect(errorSourceLabel({ available: false, reason: "unreachable" })).toBe("unreachable")
+    expect(errorSourceLabel({ available: false, reason: "rejected" })).toBe("rejected by Loki")
+  })
+
   it("says paused ingestion waits for the database", () => {
     expect(errorSourceLabel({ available: false, reason: "paused" })).toBe(
       "waiting for the database",

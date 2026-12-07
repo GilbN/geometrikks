@@ -118,10 +118,13 @@ class CaddyJsonErrorFormat:
 
     name = "caddy-json"
     uses_source_timezone = False
-    wrong_shape_hint = (
-        "Lines are not JSON for caddy-json; check LOGPARSER_ERROR_LOG_FORMATS "
-        "or enable JSON logging in the proxy."
-    )
+    access_line_marker: str | None = "http.log.access"
+
+    def wrong_shape_hint(self, formats_env: str) -> str:
+        return (
+            f"Lines are not JSON for caddy-json; check {formats_env} "
+            "or enable JSON logging in the proxy."
+        )
 
     def parse(self, line: str, zone: ZoneInfo) -> ParsedError | SkipReason:
         _ = zone

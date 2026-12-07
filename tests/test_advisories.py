@@ -91,6 +91,7 @@ def test_error_log_timezone_advisory_names_the_fix(tz_set: bool, reason: str) ->
     assert advisory.detail is not None
     assert "TZ=UTC" in advisory.detail
     assert "LOGPARSER_ERROR_LOG_TIMEZONES" in advisory.detail
+    assert "LOKI_ERROR_LOG_TIMEZONES" in advisory.detail
     assert ("CET-1CEST" in advisory.detail) is tz_set
     assert ("mounted /etc/localtime" in advisory.detail) is not tz_set
     assert advisory.docs_url == "https://geometrikks.dev/docs/sources/error-logs/#time-zones"

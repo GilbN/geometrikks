@@ -794,6 +794,92 @@ describe("resolveIngestionView", () => {
     ])
     expect(mixedErrorView.agentsLink).toEqual({ to: "/settings/agents", label: "Open Agents" })
   })
+
+  it("carries kind for local and agent Loki error sources and defaults omitted kind to file", () => {
+    const lokiAgent = makeInstance({
+      instanceName: "edge-loki",
+      health: {
+        ...makeInstance().health!,
+        ingestion: { ...makeInstance().health!.ingestion, running: false, status: "disabled" },
+      },
+      payload: {
+        sources: [],
+        errorSources: [
+          {
+            path: '{job="caddy"} != "http.log.access"',
+            kind: "loki",
+            available: false,
+            reason: "rejected",
+            linesRead: 4,
+            skippedLines: 1,
+            sizeBytes: null,
+          },
+          {
+            path: "/var/log/nginx/legacy-error.log",
+            available: true,
+            linesRead: 2,
+            skippedLines: 0,
+          },
+        ],
+      },
+    })
+
+    const delegated = resolveIngestionView(
+      baseInput({
+        stats: {
+          ...EMPTY_STATS,
+          errorSources: [
+            {
+              name: '{job="nginx", stream="stderr"}',
+              kind: "loki",
+              available: true,
+              reason: null,
+              linesRead: 7,
+              skippedLines: 0,
+              sizeBytes: null,
+            },
+          ],
+        },
+        instances: makeInstancesResponse([lokiAgent], "my-head"),
+      }),
+    )
+    expect(delegated.errorSources.map((s) => [s.kind, s.path, s.instanceName])).toEqual([
+      ["loki", '{job="nginx", stream="stderr"}', "my-head"],
+      ["loki", '{job="caddy"} != "http.log.access"', "edge-loki"],
+      ["file", "/var/log/nginx/legacy-error.log", "edge-loki"],
+    ])
+
+    const local = resolveIngestionView(
+      baseInput({
+        health: {
+          ...HEAD_HEALTH_DISABLED,
+          ingestion: { ...HEAD_HEALTH_DISABLED.ingestion, status: "running", running: true },
+        },
+        stats: {
+          ...EMPTY_STATS,
+          errorSources: [
+            {
+              name: '{job="traefik"}',
+              kind: "loki",
+              available: false,
+              reason: "unreachable",
+              linesRead: 0,
+              skippedLines: 0,
+              sizeBytes: null,
+            },
+          ],
+        },
+      }),
+    )
+    expect(local.errorSources).toEqual([
+      expect.objectContaining({
+        kind: "loki",
+        path: '{job="traefik"}',
+        available: false,
+        reason: "unreachable",
+      }),
+    ])
+  })
 })
 
 describe("agentSidebarIngestion", () => {

@@ -202,8 +202,8 @@ def error_log_timezone_advisory(*, tz_set: bool) -> Advisory:
     else:
         detail += " GeoMetrikks reads only TZ, not a mounted /etc/localtime."
     detail += (
-        " If the proxy logs in UTC, set TZ=UTC. LOGPARSER_ERROR_LOG_TIMEZONES sets a zone for "
-        "each error log path instead."
+        " If the proxy logs in UTC, set TZ=UTC. LOGPARSER_ERROR_LOG_TIMEZONES or "
+        "LOKI_ERROR_LOG_TIMEZONES sets a zone for each error log source instead."
     )
     return Advisory(
         id="error-log-timezone-fallback",
