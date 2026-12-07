@@ -199,7 +199,7 @@ describe("resolveIngestionView", () => {
     expect(view.counters.processed).toBe(400)
     expect(view.tileSub).toBe("420 lines parsed")
     expect(view.accessFiles).toHaveLength(1)
-    expect(view.accessFiles[0].label).toBe("access.log")
+    expect(view.accessFiles[0].path).toBe("/logs/access.log")
     expect(view.agentsLink).toBeUndefined()
   })
 
@@ -358,8 +358,7 @@ describe("resolveIngestionView", () => {
     expect(view.tileSub).toBe("1,200 lines parsed")
     expect(view.accessFiles).toHaveLength(1)
     expect(view.accessFiles[0]).toMatchObject({
-      label: "access.log",
-      usePathText: false,
+      path: "/var/log/nginx/access.log",
       instanceName: undefined,
       sizeBytes: 512_000,
       modifiedAt: "2026-12-06T18:29:40Z",
@@ -392,7 +391,7 @@ describe("resolveIngestionView", () => {
     })
   })
 
-  it("combines multiple agents with per-agent basename uniqueness, unique keys, and newest lastRecordAt", () => {
+  it("combines multiple agents with full paths, unique keys, and newest lastRecordAt", () => {
     const edge1 = makeInstance({
       instanceName: "edge-01",
       health: {
@@ -477,11 +476,10 @@ describe("resolveIngestionView", () => {
     })
     expect(view.agentsLink).toEqual({ to: "/settings/agents", label: "Open Agents" })
 
-    // edge-01 has a single access.log so usePathText stays false; edge-02 has two so both expand.
-    expect(view.accessFiles.map((f) => [f.instanceName, f.label, f.usePathText])).toEqual([
-      ["edge-01", "access.log", false],
-      ["edge-02", "access.log", true],
-      ["edge-02", "access.log", true],
+    expect(view.accessFiles.map((f) => [f.instanceName, f.path])).toEqual([
+      ["edge-01", "/var/log/nginx/access.log"],
+      ["edge-02", "/srv/site-a/access.log"],
+      ["edge-02", "/srv/site-b/access.log"],
     ])
     expect(new Set(view.accessFiles.map((f) => f.key)).size).toBe(3)
     // Loki row omits instanceName when it matches server.
