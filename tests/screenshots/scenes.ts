@@ -122,6 +122,36 @@ async function mutedSwitch(page: Page, shot: PlannedShot): Promise<void> {
   await expect(control).toBeVisible({ timeout: LOAD_TIMEOUT })
 }
 
+/**
+ * The problem the seed's media.example.com outage starts inside the last day, so the page marks it
+ * new. OUTAGE_HOST in tests/seed/errors.py.
+ */
+const OUTAGE_SIGNATURE = "connect() failed (111: Connection refused) while connecting to upstream"
+
+const outageProblem = (page: Page) =>
+  page.locator(`tr[aria-label^="error problem, ${OUTAGE_SIGNATURE}, "]`)
+
+/** The Problems tab loaded, with the outage's problem marked new. */
+async function errorProblems(page: Page): Promise<void> {
+  await expect(page.getByRole("tab", { name: "Problems", selected: true })).toBeVisible({
+    timeout: LOAD_TIMEOUT,
+  })
+  const row = outageProblem(page)
+  await expect(row).toBeVisible({ timeout: LOAD_TIMEOUT })
+  await expect(row.getByText(/^new\b/i).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
+  await noSkeletons(page)
+}
+
+/** The record sheet a row opens: a side sheet on a desktop, full screen on a phone. */
+async function recordSheet(page: Page, text: string | RegExp): Promise<Locator> {
+  const sheet = inspectorSheet(page)
+  await expect(sheet).toBeVisible({ timeout: LOAD_TIMEOUT })
+  await expect(sheet.getByText(text).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
+  await noSkeletons(sheet)
+  await animationsDone(sheet)
+  return sheet
+}
+
 /** The inspector beside the page, from 1600 px wide. */
 const inspectorDock = (page: Page) => page.locator('[data-slot="inspector-dock"]')
 
@@ -313,6 +343,33 @@ export const STAGES: Record<string, Stage> = {
     await charts(page)
   },
   "debug-logs": tableRows,
+  "error-logs": errorProblems,
+  "error-problem": async (page) => {
+    await errorProblems(page)
+    await outageProblem(page).click()
+    const sheet = await recordSheet(page, OUTAGE_SIGNATURE)
+    await expect(sheet.getByText("Paths", { exact: true })).toBeVisible({ timeout: LOAD_TIMEOUT })
+    await expect(sheet.getByText(/^502$/).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
+  },
+  "error-line": async (page) => {
+    await expect(page.getByRole("tab", { name: "Lines", selected: true })).toBeVisible({
+      timeout: LOAD_TIMEOUT,
+    })
+    await tableRows(page)
+    await page
+      .locator(`tr[aria-label^="Error line "][aria-label$=", error, ${OUTAGE_SIGNATURE}"]`)
+      .first()
+      .click()
+    const sheet = await recordSheet(page, "Request in Access Logs")
+    await expect(sheet.getByText(/^502$/).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
+  },
+  "proxy-error": async (page, shot) => {
+    await mutedSwitch(page, shot)
+    await tableRows(page)
+    await page.locator("tr[data-index]").first().click()
+    const sheet = await recordSheet(page, "Probable proxy error")
+    await expect(sheet.getByText(OUTAGE_SIGNATURE)).toBeVisible({ timeout: LOAD_TIMEOUT })
+  },
   analytics: async (page, shot) => {
     await mutedSwitch(page, shot)
     await charts(page)

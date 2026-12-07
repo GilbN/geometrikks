@@ -90,6 +90,46 @@ SCENES: tuple[Scene, ...] = (
         viewports=("phone",),
     ),
     Scene(
+        id="error-logs",
+        title="Error logs",
+        alt=(
+            "The Error Logs page's Problems tab with a timeline of nginx error lines per hour by level above the "
+            "problems they group into, a new connection refused problem first."
+        ),
+        path="/error-logs",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="error-problem",
+        title="Error problem",
+        alt=(
+            "An Error Logs problem opened: an upstream refusing connections, marked new, with its lines per hour, "
+            "client and line counts, host, upstream, the 502 its clients got and the paths it hit."
+        ),
+        path="/error-logs",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="error-line",
+        title="Error line",
+        alt=(
+            "One nginx error line opened from the Lines tab, with its problem, request, client, upstream and "
+            "connection number, and the 502 request it matched in Access Logs."
+        ),
+        path="/error-logs?tab=lines",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="proxy-error",
+        title="Proxy error on a request",
+        alt=(
+            "A 502 request opened on Access Logs, filtered to 502s on one host, with the Probable proxy error card "
+            "naming the upstream that refused the connection."
+        ),
+        path="/access-logs?status=%5B502%5D&host=%5B%22media.example.com%22%5D",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
         id="geo-logs",
         title="Geo logs",
         alt="The Geo Logs page with event, unique IP, country and city totals above a map of where the traffic comes from.",

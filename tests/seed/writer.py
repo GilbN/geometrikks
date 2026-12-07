@@ -11,14 +11,18 @@ from itertools import cycle
 import asyncpg
 
 from geometrikks.server.timescale import ALL_CAGGS, open_bucket_start
+from geometrikks.services.logparser.error_lines import ErrorLine
+from geometrikks.services.logparser.error_signature import RULES_VERSION
 from tests.seed.catalog import SERVER_SITES
 from tests.seed.config import SeedError
+from tests.seed.errors import ErrorLogRow, error_log_row
 from tests.seed.traffic import AccessLogRow, Batch, DebugRow, GeoEventRow
 from tests.seed.visitors import Place
 
 # summary_daily_stats stands in for the continuous aggregates, which only app startup creates.
 REQUIRED_TABLES = (
-    "access_logs", "geo_events", "geo_locations", "access_log_debug", "server_locations", "summary_daily_stats",
+    "access_logs", "geo_events", "geo_locations", "access_log_debug", "server_locations", "error_logs",
+    "error_problems", "summary_daily_stats",
 )
 
 
@@ -27,6 +31,7 @@ class WriteCounts:
     access_logs: int = 0
     geo_events: int = 0
     debug_rows: int = 0
+    error_lines: int = 0
 
 
 class SeedWriter:
@@ -51,7 +56,7 @@ class SeedWriter:
         app's cached location ids point at no row instead of at a seeded place.
         """
         async with self.conn.transaction():
-            for table in ("access_logs", "geo_events", "access_log_debug"):
+            for table in ("access_logs", "geo_events", "access_log_debug", "error_logs", "error_problems"):
                 await self.conn.execute(f"TRUNCATE {table}")
             await self.conn.execute("TRUNCATE geo_locations CASCADE")
             await self.conn.execute("TRUNCATE import_jobs, loki_imports")
@@ -164,10 +169,38 @@ class SeedWriter:
                 await self._copy("geo_events", batch.geo_events, GeoEventRow._fields)
             if debug_rows:
                 await self._copy("access_log_debug", debug_rows, DebugRow._fields)
+            if batch.error_lines:
+                await self._upsert_problems(batch)
+                await self._copy(
+                    "error_logs", [error_log_row(line) for line in batch.error_lines], ErrorLogRow._fields
+                )
         return WriteCounts(
             access_logs=len(batch.access_logs) + len(batch.linked),
             geo_events=len(batch.geo_events),
             debug_rows=len(debug_rows),
+            error_lines=len(batch.error_lines),
+        )
+
+    async def _upsert_problems(self, batch: Batch) -> None:
+        """Add each new problem and move first_seen back to the batch's earliest line, as ingestion does."""
+        earliest: dict[str, ErrorLine] = {}
+        for line in batch.error_lines:
+            current = earliest.get(line.problem_key)
+            if current is None or line.timestamp < current.timestamp:
+                earliest[line.problem_key] = line
+        problems = [earliest[key] for key in sorted(earliest)]
+        await self.conn.execute(
+            """
+            INSERT INTO error_problems (key, log_format, level, signature, rules_version, first_seen)
+            SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::int2[], $6::timestamptz[])
+            ON CONFLICT (key) DO UPDATE SET first_seen = least(error_problems.first_seen, excluded.first_seen)
+            """,
+            [line.problem_key for line in problems],
+            [line.log_format for line in problems],
+            [line.level for line in problems],
+            [line.signature for line in problems],
+            [RULES_VERSION] * len(problems),
+            [line.timestamp for line in problems],
         )
 
     async def _copy(self, table: str, records: Iterable[tuple], columns: tuple[str, ...]) -> None:

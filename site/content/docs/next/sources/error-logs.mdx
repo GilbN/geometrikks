@@ -11,6 +11,8 @@ Access logs show that a request returned 502. The proxy's error log says why. Ge
 | [Caddy](#caddy) | `caddy-json` | No | [Probable](#access-logs-matching) | [Setup](./loki.mdx#caddy) |
 | [Traefik](#traefik) | `traefik-json` | No | No (operational log only) | [Setup](./loki.mdx#traefik) |
 
+<Screenshot scene="error-logs" />
+
 ## Set up your proxy
 
 Mount the **directory** holding the error log read-only into the GeoMetrikks container, not the single file. Mounting one file pins Docker to its inode, so tailing stops after logrotate renames it. If your error log sits in the same folder as `ACCESS_LOG_DIR` (`/var/log/access`), no extra mount is needed. To skip file mounts entirely, see [Grafana Loki](./loki.mdx#error-logs).
@@ -173,12 +175,18 @@ Stored lines age out after `ANALYTICS_RAW_RETENTION_DAYS` (180 days by default),
 
 GeoMetrikks normalizes variable tokens in each message (IPs to `<ip>`, URLs to `<url>`, timestamps to `<time>`, quoted strings to `"<s>"`, UUIDs to `<uuid>`, Caddy `{id=...}`, hex runs, Go durations, numbers to `<n>`, and Lua line numbers) while keeping HTTP status codes, errno text and nginx's `while ...` phase. Common nginx messages (`open()`, `limiting requests`, upstream buffering and CrowdSec Lua notices) keep their key fields. Problems are keyed by format, level and normalized signature, and upstreams roll up by origin (or Traefik service name).
 
+<Screenshot scene="error-problem" />
+
 ### Access Logs matching
 
 An error line and an access row pair when `server`, `client_ip` (including IPv4-mapped `::ffff:` forms), `method`, `url` and `host` (when present on both) match, and the error timestamp falls within `[access time - request time - 1 s, access time + 1 s]` (capped at 300 s lookback).
 
 - **Exact match (nginx).** When your access log uses [`geometrikks-json`](./nginx.mdx#add-the-log-format) with `"connection":"$connection"`, matching connection numbers produce an exact **Proxy error** link, and conflicting connection numbers reject false pairs (for example an HTTP 301 on one connection and an HTTPS 502 on another).
 - **Probable match.** Caddy lines and nginx configs without `"connection"` match on the shared request fields and closest timestamp (**Probable proxy error**).
+
+<Screenshot scene="proxy-error" />
+
+<Screenshot scene="error-line" />
 
 Common reasons a line has no match: the line has no request fields (startup, TLS/ACME, Traefik), the client is private or unplaced by GeoIP (access ingestion drops those while error ingestion keeps them), nginx's `TZ` or server name doesn't match the access log, the request lasted over 5 minutes, or positional `nginx` access logs escaped special characters that error logs wrote raw (switching to [`geometrikks-json`](./nginx.mdx) fixes that).
 

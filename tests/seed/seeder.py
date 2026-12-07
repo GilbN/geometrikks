@@ -24,6 +24,7 @@ class SeedStats:
     access_logs: int = 0
     geo_events: int = 0
     debug_rows: int = 0
+    error_lines: int = 0
     seconds: float = 0.0
     failed_caggs: list[str] = field(default_factory=list)
 
@@ -84,6 +85,7 @@ async def run_seed(
             stats.access_logs += counts.access_logs
             stats.geo_events += counts.geo_events
             stats.debug_rows += counts.debug_rows
+            stats.error_lines += counts.error_lines
             rate = stats.access_logs / max(time.monotonic() - started, 1e-6)
             progress(f"  {stats.access_logs:,} / {config.rows:,} requests ({rate:,.0f}/s)")
 
