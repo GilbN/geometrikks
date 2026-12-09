@@ -203,11 +203,33 @@ class LocationTopIPs:
     unique_ips: int
 
 
-@dataclass
-class LocationWithEventCount:
-    """GeoLocation with aggregated event count."""
+@dataclass(frozen=True, slots=True)
+class LocationSummary:
+    """Lightweight GeoLocation projection for GeoJSON and map reads.
 
-    location: GeoLocation
+    Avoids instantiating thousands of SQLAlchemy ORM objects and transferring
+    unused PostGIS geography blobs when building the map FeatureCollection.
+    """
+
+    id: int
+    latitude: float
+    longitude: float
+    geohash: str
+    country_code: str
+    country_name: str
+    state: str | None
+    state_code: str | None
+    city: str | None
+    postal_code: str | None
+    timezone: str | None
+    last_hit: datetime | None
+
+
+@dataclass(slots=True)
+class LocationWithEventCount:
+    """GeoLocation summary with aggregated event count."""
+
+    location: LocationSummary
     event_count: int
 
 
@@ -303,32 +325,33 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
             to_timestamp,
         )
 
-        filters_sql = ""
+        location_filters_sql = ""
+        event_filters_sql = ""
         params: dict[str, object] = {"from_ts": from_timestamp, "to_ts": to_timestamp}
         if country_codes:
-            filters_sql += " AND gl.country_code = ANY(:country_codes)"
+            location_filters_sql += " AND gl.country_code = ANY(:country_codes)"
             params["country_codes"] = [c.upper() for c in country_codes]
         if cities:
-            filters_sql += " AND gl.city = ANY(:cities)"
+            location_filters_sql += " AND gl.city = ANY(:cities)"
             params["cities"] = cities
         # ge-aliased IP conditions are safe here: an IP filter always forces
         # the RAW branch above, and only that branch joins geo_events as ge.
         if ip_addresses:
             clause, ip_params = ip_match_sql("ge.ip_address", ip_addresses, "filter_ips")
-            filters_sql += f" AND {clause}"
+            event_filters_sql += f" AND {clause}"
             params.update(ip_params)
         if ip_addresses_exclude:
             clause, ip_params = ip_match_sql("ge.ip_address", ip_addresses_exclude, "filter_ips_excl")
-            filters_sql += f" AND NOT ({clause})"
+            event_filters_sql += f" AND NOT ({clause})"
             params.update(ip_params)
         if muted_networks:
-            filters_sql += " AND NOT (ge.ip_address <<= ANY(CAST(:muted_networks AS cidr[])))"
+            event_filters_sql += " AND NOT (ge.ip_address <<= ANY(CAST(:muted_networks AS cidr[])))"
             params["muted_networks"] = list(muted_networks)
         if asns:
-            filters_sql += " AND ge.autonomous_system_number = ANY(CAST(:filter_asns AS bigint[]))"
+            event_filters_sql += " AND ge.autonomous_system_number = ANY(CAST(:filter_asns AS bigint[]))"
             params["filter_asns"] = [int(a) for a in asns]
         if asns_exclude:
-            filters_sql += (
+            event_filters_sql += (
                 " AND (ge.autonomous_system_number IS NULL OR NOT "
                 "(ge.autonomous_system_number = ANY(CAST(:filter_asns_excl AS bigint[]))))"
             )
@@ -343,35 +366,54 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
             server_sql = " AND ge.server = ANY(:filter_servers)"
             cagg_server_sql = " AND ls.server = ANY(:filter_servers)"
 
+        location_cols = (
+            "gl.id, gl.latitude, gl.longitude, gl.geohash, "
+            "gl.country_code, gl.country_name, gl.state, gl.state_code, "
+            "gl.city, gl.postal_code, gl.timezone, gl.last_hit"
+        )
         if granularity == StatsGranularity.RAW:
             # Query raw geo_events table for exact time range granularity
             stmt = text(f"""
                 SELECT
-                    gl.*,
+                    {location_cols},
                     CAST(COUNT(ge.id) AS INTEGER) AS event_count
                 FROM geo_locations gl
                 JOIN geo_events ge ON ge.location_id = gl.id
-                WHERE ge.timestamp >= :from_ts AND ge.timestamp < :to_ts{filters_sql}{server_sql}
+                WHERE ge.timestamp >= :from_ts AND ge.timestamp < :to_ts{location_filters_sql}{event_filters_sql}{server_sql}
                 GROUP BY gl.id
                 ORDER BY event_count DESC, gl.id
             """)
         else:
-            # Query appropriate CAGG
+            assert not event_filters_sql, "Event-level filters require the raw geo_events path"
+            # Query appropriate CAGG; aggregate per location before joining
+            # geo_locations so Postgres joins thousands of groups instead of
+            # hundreds of thousands of hourly buckets.
             table = f"location_{granularity.value}_stats"
             bucket_interval = "1 hour" if granularity == StatsGranularity.HOURLY else "1 day"
 
             # Floor start time to bucket boundary for CAGG queries
             # Use CAST() instead of :: to avoid SQLAlchemy parameter parsing issues
+            cagg_location_sql = (
+                f" AND ls.location_id IN (SELECT id FROM geo_locations gl WHERE TRUE{location_filters_sql})"
+                if location_filters_sql
+                else ""
+            )
             stmt = text(f"""
+                WITH counts AS (
+                    SELECT
+                        ls.location_id,
+                        CAST(COALESCE(SUM(ls.event_count), 0) AS INTEGER) AS event_count
+                    FROM {table} ls
+                    WHERE ls.bucket >= time_bucket('{bucket_interval}', CAST(:from_ts AS timestamptz))
+                      AND ls.bucket < :to_ts{cagg_server_sql}{cagg_location_sql}
+                    GROUP BY ls.location_id
+                )
                 SELECT
-                    gl.*,
-                    CAST(COALESCE(SUM(ls.event_count), 0) AS INTEGER) AS event_count
-                FROM geo_locations gl
-                JOIN {table} ls ON ls.location_id = gl.id
-                WHERE ls.bucket >= time_bucket('{bucket_interval}', CAST(:from_ts AS timestamptz))
-                  AND ls.bucket < :to_ts{filters_sql}{cagg_server_sql}
-                GROUP BY gl.id
-                ORDER BY event_count DESC, gl.id
+                    {location_cols},
+                    c.event_count
+                FROM counts c
+                JOIN geo_locations gl ON gl.id = c.location_id
+                ORDER BY c.event_count DESC, gl.id
             """)
 
         result = await self.session.execute(stmt, params)
@@ -382,12 +424,11 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
 
         return [
             LocationWithEventCount(
-                location=GeoLocation(
+                location=LocationSummary(
                     id=row.id,
                     latitude=row.latitude,
                     longitude=row.longitude,
                     geohash=row.geohash,
-                    geographic_point=row.geographic_point,
                     country_code=row.country_code,
                     country_name=row.country_name,
                     state=row.state,
@@ -396,8 +437,6 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
                     postal_code=row.postal_code,
                     timezone=row.timezone,
                     last_hit=row.last_hit,
-                    created_at=row.created_at,
-                    updated_at=row.updated_at,
                 ),
                 event_count=row.event_count,
             )

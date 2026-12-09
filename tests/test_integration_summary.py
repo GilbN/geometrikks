@@ -32,7 +32,7 @@ class TrafficReader:
         self.error = error
         self.calls = []
 
-    async def get_summary(self, start, end):
+    async def get_summary(self, start, end, *, include_percentiles=True):
         self.calls.append((start, end))
         if self.error:
             raise self.error
@@ -178,7 +178,7 @@ async def test_stalled_traffic_is_cancelled_before_other_sections(monkeypatch):
     from geometrikks.domain.integrations import services
 
     class StalledTraffic(TrafficReader):
-        async def get_summary(self, start, end):
+        async def get_summary(self, start, end, *, include_percentiles=True):
             await asyncio.Event().wait()
 
     monkeypatch.setattr(services, "DATABASE_SECTION_TIMEOUT", 0.01)

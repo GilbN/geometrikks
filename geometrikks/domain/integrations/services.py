@@ -66,7 +66,9 @@ class IntegrationSummaryService:
             return SummarySection(available=False, reason=self.database_unavailable_reason)
         try:
             async with asyncio.timeout(DATABASE_SECTION_TIMEOUT):
-                stats = await self.traffic_repo.get_summary(time_range.start, time_range.end)
+                stats = await self.traffic_repo.get_summary(
+                    time_range.start, time_range.end, include_percentiles=False
+                )
                 latest = await self.traffic_repo.latest_event_at(time_range.start, time_range.end)
         except (*_OUTAGE_ERRORS, DBAPIError) as error:
             if (

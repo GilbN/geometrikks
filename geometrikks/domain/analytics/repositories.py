@@ -35,6 +35,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from geometrikks.lib.ip_filters import ip_match_sql
+from geometrikks.lib.scan_planning import (
+    plan_for_wide_scan,
+    reset_bucketed_scan_overrides,
+)
 from geometrikks.lib.time import ensure_utc, postgres_zone_name
 from geometrikks.server.logging import get_logger
 from geometrikks.server.timescale import LATENCY_FILTER, latency_filter
@@ -128,35 +132,6 @@ LATENCY_PCT = latency_col("latency_pct_agg", "pct_agg")
 URL_LATENCY_HITS = "COALESCE(latency_hits, timed_hits, hits)"
 URL_LATENCY_TOTAL = latency_col("total_latency", "total_request_time", count="latency_hits")
 
-# TimescaleDB costs a compressed-chunk scan far below what decompressing it
-# takes, so Postgres keeps wide scans on one core. Zero worker costs restore
-# the parallel plans. The Analytics page sends its wide scans together, and
-# without a cap the first one took every worker and left the chart serial,
-# so each takes a quarter of the pool. 64MB keeps the parallel sorts and
-# hashes in memory; 128MB measured slower on a 12M-row install. asyncpg
-# reuses prepared statements. After five runs on one connection Postgres may
-# switch to a cached generic plan, made without the request's range and
-# maybe before these settings applied, so each run is planned fresh. The
-# settings end with the transaction.
-_WIDE_SCAN_PLANNER_SQL = text("""
-    SELECT set_config('plan_cache_mode', 'force_custom_plan', true),
-           set_config('parallel_setup_cost', '0', true),
-           set_config('parallel_tuple_cost', '0', true),
-           set_config('max_parallel_workers_per_gather', LEAST(
-               current_setting('max_parallel_workers_per_gather')::int,
-               GREATEST(1, current_setting('max_parallel_workers')::int / 4)
-           )::text, true),
-           set_config('work_mem', CASE
-               WHEN pg_size_bytes(current_setting('work_mem')) < pg_size_bytes('64MB') THEN '64MB'
-               ELSE current_setting('work_mem')
-           END, true)
-""")
-
-
-async def plan_for_wide_scan(session: AsyncSession) -> None:
-    """Let the next access_logs scan in this transaction run in parallel."""
-    await session.execute(_WIDE_SCAN_PLANNER_SQL)
-
 
 @dataclass
 class SummaryStatsRow:
@@ -235,6 +210,8 @@ class SummaryStatsRepository:
         self,
         start: datetime,
         end: datetime,
+        *,
+        include_percentiles: bool = True,
     ) -> SummaryStats | None:
         """Get combined summary stats for a time range.
 
@@ -246,6 +223,9 @@ class SummaryStatsRepository:
         Args:
             start: Start datetime.
             end: End datetime.
+            include_percentiles: Compute p50/p95/p99 latency percentiles.
+                Callers that discard percentiles pass False to avoid sorting
+                raw rows or merging percentile sketches.
         Returns:
             SummaryStats or None if no data.
         Raises:
@@ -259,99 +239,27 @@ class SummaryStatsRepository:
         granularity = get_stats_granularity(start, end)
 
         logger.debug(f"Fetching summary stats from {granularity.value} source for range {start} to {end}")
-        
+
         if granularity == StatsGranularity.RAW:
-            return await self._get_summary_from_raw(start, end)
+            return await self._get_summary_from_raw(start, end, include_percentiles=include_percentiles)
         else:
-            return await self._get_summary_from_cagg(start, end, granularity)
+            return await self._get_summary_from_cagg(
+                start, end, granularity, include_percentiles=include_percentiles
+            )
 
     async def _get_summary_from_raw(
         self,
         start: datetime,
         end: datetime,
+        *,
+        include_percentiles: bool = True,
     ) -> SummaryStats | None:
         """Get summary stats by querying raw hypertables.
 
         Provides exact time range granularity for short ranges.
         """
-        # Query AccessLog for request metrics
-        access_stmt = text(f"""
-            SELECT
-                COUNT(*) AS total_log_records,
-                COALESCE(SUM(bytes_sent), 0) AS total_bytes,
-                COUNT(*) FILTER (WHERE status_code >= 200 AND status_code < 300) AS status_2xx,
-                COUNT(*) FILTER (WHERE status_code >= 300 AND status_code < 400) AS status_3xx,
-                COUNT(*) FILTER (WHERE status_code >= 400 AND status_code < 500) AS status_4xx,
-                COUNT(*) FILTER (WHERE status_code >= 500 AND status_code < 600) AS status_5xx,
-                COUNT(request_time) FILTER (WHERE {LATENCY_FILTER}) AS timed_requests,
-                AVG(request_time) FILTER (WHERE {LATENCY_FILTER}) AS avg_request_time,
-                MAX(request_time) FILTER (WHERE {LATENCY_FILTER}) AS max_request_time,
-                PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY request_time) FILTER (WHERE {LATENCY_FILTER}) AS p50_request_time,
-                PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY request_time) FILTER (WHERE {LATENCY_FILTER}) AS p95_request_time,
-                PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY request_time) FILTER (WHERE {LATENCY_FILTER}) AS p99_request_time
-            FROM access_logs
-            WHERE timestamp >= :start AND timestamp < :end
-        """)
-
-        access_result = await self.session.execute(access_stmt, {"start": start, "end": end})
-        access_row = access_result.one_or_none()
-
-        # Query GeoEvent + GeoLocation for geo metrics with accurate unique counts
-        geo_stmt = text("""
-            SELECT
-                COUNT(*) AS total_geo_records,
-                COUNT(DISTINCT ge.ip_address) AS unique_ips,
-                COUNT(DISTINCT gl.country_code) AS unique_countries,
-                COUNT(DISTINCT gl.city) AS unique_cities
-            FROM geo_events ge
-            JOIN geo_locations gl ON ge.location_id = gl.id
-            WHERE ge.timestamp >= :start AND ge.timestamp < :end
-        """)
-
-        geo_result = await self.session.execute(geo_stmt, {"start": start, "end": end})
-        geo_row = geo_result.one_or_none()
-
-        # Query malformed requests from debug table
-        malformed_stmt = text("""
-            SELECT COUNT(*) AS malformed_requests
-            FROM access_log_debug
-            WHERE created_at >= :start AND created_at < :end
-              AND is_malformed = true
-        """)
-
-        malformed_result = await self.session.execute(malformed_stmt, {"start": start, "end": end})
-        malformed_row = malformed_result.one_or_none()
-
-        total_log_records = access_row.total_log_records if access_row else 0
-        total_geo_records = geo_row.total_geo_records if geo_row else 0
-
-        if total_log_records == 0 and total_geo_records == 0:
-            return None
-
-        total_errors = ((access_row.status_4xx or 0) + (access_row.status_5xx or 0)) if access_row else 0
-        error_rate = total_errors / total_log_records if total_log_records > 0 else 0.0
-        avg_bytes = float(access_row.total_bytes if access_row else 0) / total_log_records if total_log_records > 0 else 0.0
-
-        return SummaryStats(
-            total_log_records=total_log_records,
-            total_bytes=int(access_row.total_bytes) if access_row else 0,
-            avg_bytes_per_request=float(avg_bytes),
-            status_2xx=access_row.status_2xx if access_row else 0,
-            status_3xx=access_row.status_3xx if access_row else 0,
-            status_4xx=access_row.status_4xx if access_row else 0,
-            status_5xx=access_row.status_5xx if access_row else 0,
-            timed_requests=int(access_row.timed_requests) if access_row else 0,
-            avg_request_time=_optional_float(access_row.avg_request_time) if access_row else None,
-            max_request_time=_optional_float(access_row.max_request_time) if access_row else None,
-            p50_request_time=_optional_float(access_row.p50_request_time) if access_row else None,
-            p95_request_time=_optional_float(access_row.p95_request_time) if access_row else None,
-            p99_request_time=_optional_float(access_row.p99_request_time) if access_row else None,
-            error_rate=error_rate,
-            total_geo_records=total_geo_records,
-            unique_ips=geo_row.unique_ips if geo_row else 0,
-            unique_countries=geo_row.unique_countries if geo_row else 0,
-            unique_cities=geo_row.unique_cities if geo_row else 0,
-            malformed_requests=malformed_row.malformed_requests if malformed_row else 0,
+        return await LiveStatsRepository(self.session).get_summary(
+            start, end, include_percentiles=include_percentiles
         )
 
     async def _get_summary_from_cagg(
@@ -359,6 +267,8 @@ class SummaryStatsRepository:
         start: datetime,
         end: datetime,
         granularity: StatsGranularity,
+        *,
+        include_percentiles: bool = True,
     ) -> SummaryStats | None:
         """Get summary stats from continuous aggregates.
 
@@ -367,6 +277,20 @@ class SummaryStatsRepository:
         summary_table = f"summary_{granularity.value}_stats"
         geo_table = f"geo_summary_{granularity.value}_stats"
         bucket_interval = "1 hour" if granularity == StatsGranularity.HOURLY else "1 day"
+
+        outer_pct_cols = (
+            ",\n                log.p50_request_time,\n                log.p95_request_time,\n                log.p99_request_time"
+            if include_percentiles
+            else ""
+        )
+        inner_pct_cols = (
+            f""",
+                    approx_percentile(0.50, rollup({LATENCY_PCT})) AS p50_request_time,
+                    approx_percentile(0.95, rollup({LATENCY_PCT})) AS p95_request_time,
+                    approx_percentile(0.99, rollup({LATENCY_PCT})) AS p99_request_time"""
+            if include_percentiles
+            else ""
+        )
 
         # Combined query for access log, geo metrics, and malformed requests
         # Floor start time to bucket boundary for CAGG queries
@@ -384,10 +308,7 @@ class SummaryStatsRepository:
                 log.status_5xx,
                 log.timed_requests,
                 log.avg_request_time,
-                log.max_request_time,
-                log.p50_request_time,
-                log.p95_request_time,
-                log.p99_request_time,
+                log.max_request_time{outer_pct_cols},
                 geo.total_geo_records,
                 geo.unique_ips,
                 geo.unique_countries,
@@ -404,10 +325,7 @@ class SummaryStatsRepository:
                     COALESCE(SUM({LATENCY_COUNT}), 0) AS timed_requests,
                     SUM({LATENCY_AVG} * {LATENCY_COUNT})
                         / NULLIF(SUM({LATENCY_COUNT}), 0) AS avg_request_time,
-                    MAX({LATENCY_MAX}) AS max_request_time,
-                    approx_percentile(0.50, rollup({LATENCY_PCT})) AS p50_request_time,
-                    approx_percentile(0.95, rollup({LATENCY_PCT})) AS p95_request_time,
-                    approx_percentile(0.99, rollup({LATENCY_PCT})) AS p99_request_time
+                    MAX({LATENCY_MAX}) AS max_request_time{inner_pct_cols}
                 FROM {summary_table}
                 WHERE bucket >= time_bucket('{bucket_interval}', CAST(:start AS timestamptz))
                 AND bucket < :end
@@ -451,9 +369,9 @@ class SummaryStatsRepository:
             timed_requests=int(row.timed_requests),
             avg_request_time=_optional_float(row.avg_request_time),
             max_request_time=_optional_float(row.max_request_time),
-            p50_request_time=_optional_float(row.p50_request_time),
-            p95_request_time=_optional_float(row.p95_request_time),
-            p99_request_time=_optional_float(row.p99_request_time),
+            p50_request_time=_optional_float(row.p50_request_time) if include_percentiles else None,
+            p95_request_time=_optional_float(row.p95_request_time) if include_percentiles else None,
+            p99_request_time=_optional_float(row.p99_request_time) if include_percentiles else None,
             error_rate=error_rate,
             total_geo_records=row.total_geo_records,
             unique_ips=row.unique_ips,
@@ -1034,6 +952,7 @@ class SummaryStatsRepository:
             ORDER BY hits DESC, ip_address
             LIMIT :limit
         """)
+        await plan_for_wide_scan(self.session)
         result = await self.session.execute(
             stmt, {**_stitch_params(start, end, granularity), "limit": limit, **filter_params}
         )
@@ -1104,20 +1023,34 @@ class SummaryStatsRepository:
                 start, end, limit, filters=filters
             )
         filter_sql, filter_params = filters.sql_conditions()
+        # Pre-aggregate by (country_code, ip_address) so Postgres runs a parallel
+        # HashAggregate instead of a single-threaded disk-spilling sort for
+        # COUNT(DISTINCT ip_address).
         stmt = text(f"""
-            {self._log_ip_combined_cte(granularity)}
+            {self._log_ip_combined_cte(granularity)},
+            per_country_ip AS (
+                SELECT
+                    country_code,
+                    ip_address,
+                    MAX(country_name) AS country_name,
+                    SUM(hits) AS hits,
+                    SUM(error_hits) AS error_hits
+                FROM combined
+                WHERE country_code IS NOT NULL {filter_sql}
+                GROUP BY country_code, ip_address
+            )
             SELECT
                 country_code,
                 MAX(country_name) AS country_name,
                 CAST(SUM(hits) AS BIGINT) AS hits,
                 CAST(SUM(error_hits) AS BIGINT) AS error_hits,
-                CAST(COUNT(DISTINCT ip_address) AS BIGINT) AS unique_ips
-            FROM combined
-            WHERE country_code IS NOT NULL {filter_sql}
+                CAST(COUNT(*) AS BIGINT) AS unique_ips
+            FROM per_country_ip
             GROUP BY country_code
             ORDER BY hits DESC, country_code
             LIMIT :limit
         """)
+        await plan_for_wide_scan(self.session)
         result = await self.session.execute(
             stmt, {**_stitch_params(start, end, granularity), "limit": limit, **filter_params}
         )
@@ -1135,18 +1068,28 @@ class SummaryStatsRepository:
             )
         filter_sql, filter_params = filters.sql_conditions()
         stmt = text(f"""
-            {self._log_ip_combined_cte(granularity)}
+            {self._log_ip_combined_cte(granularity)},
+            per_city_ip AS (
+                SELECT
+                    city,
+                    ip_address,
+                    MAX(country_code) AS country_code,
+                    SUM(hits) AS hits
+                FROM combined
+                WHERE city IS NOT NULL {filter_sql}
+                GROUP BY city, ip_address
+            )
             SELECT
                 city,
                 MAX(country_code) AS country_code,
                 CAST(SUM(hits) AS BIGINT) AS hits,
-                CAST(COUNT(DISTINCT ip_address) AS BIGINT) AS unique_ips
-            FROM combined
-            WHERE city IS NOT NULL {filter_sql}
+                CAST(COUNT(*) AS BIGINT) AS unique_ips
+            FROM per_city_ip
             GROUP BY city
             ORDER BY hits DESC, city
             LIMIT :limit
         """)
+        await plan_for_wide_scan(self.session)
         result = await self.session.execute(
             stmt, {**_stitch_params(start, end, granularity), "limit": limit, **filter_params}
         )
@@ -1384,24 +1327,42 @@ class LiveStatsRepository:
         self,
         start: datetime,
         end: datetime,
+        *,
+        include_percentiles: bool = True,
     ) -> SummaryStats | None:
-        """Get live summary stats by querying raw hypertables.
+        """Get exact summary stats by querying raw hypertables directly.
 
-        Unlike SummaryStatsRepository.get_summary which uses continuous
-        aggregates with HyperLogLog, this queries the raw tables directly
-        for maximum accuracy.
+        Used for live summary endpoints and for SummaryStatsRepository's <= 24h
+        raw window. Callers that feed PeriodSummary pass
+        ``include_percentiles=False`` to skip three PERCENTILE_CONT sorts and
+        keep the access_logs scan on parallel TimescaleDB VectorAgg. Geo
+        counts pre-aggregate by (location_id, ip_address) in parallel before
+        joining geo_locations so COUNT(DISTINCT ...) runs over unique pairs
+        instead of sorting millions of raw events.
 
         Args:
             start: Start datetime.
             end: End datetime.
+            include_percentiles: Compute p50/p95/p99 latency percentiles.
+                Callers that discard percentiles pass False to avoid sorting
+                raw rows.
 
         Returns:
             SummaryStats with live values, or None if no data.
         """
-        # Query AccessLog for request metrics
+        await plan_for_wide_scan(self.session)
+
+        percentile_cols = (
+            f""",
+                PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY request_time) FILTER (WHERE {LATENCY_FILTER}) AS p50_request_time,
+                PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY request_time) FILTER (WHERE {LATENCY_FILTER}) AS p95_request_time,
+                PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY request_time) FILTER (WHERE {LATENCY_FILTER}) AS p99_request_time"""
+            if include_percentiles
+            else ""
+        )
         access_stmt = text(f"""
             SELECT
-                COUNT(*) AS total_requests,
+                COUNT(*) AS total_log_records,
                 COALESCE(SUM(bytes_sent), 0) AS total_bytes,
                 COUNT(*) FILTER (WHERE status_code >= 200 AND status_code < 300) AS status_2xx,
                 COUNT(*) FILTER (WHERE status_code >= 300 AND status_code < 400) AS status_3xx,
@@ -1409,55 +1370,56 @@ class LiveStatsRepository:
                 COUNT(*) FILTER (WHERE status_code >= 500 AND status_code < 600) AS status_5xx,
                 COUNT(request_time) FILTER (WHERE {LATENCY_FILTER}) AS timed_requests,
                 AVG(request_time) FILTER (WHERE {LATENCY_FILTER}) AS avg_request_time,
-                MAX(request_time) FILTER (WHERE {LATENCY_FILTER}) AS max_request_time,
-                PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY request_time) FILTER (WHERE {LATENCY_FILTER}) AS p50_request_time,
-                PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY request_time) FILTER (WHERE {LATENCY_FILTER}) AS p95_request_time,
-                PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY request_time) FILTER (WHERE {LATENCY_FILTER}) AS p99_request_time
+                MAX(request_time) FILTER (WHERE {LATENCY_FILTER}) AS max_request_time{percentile_cols}
             FROM access_logs
             WHERE timestamp >= :start AND timestamp < :end
         """)
-
         access_result = await self.session.execute(access_stmt, {"start": start, "end": end})
         access_row = access_result.one_or_none()
 
-        # Query GeoEvent + GeoLocation for geo metrics with accurate unique counts
         geo_stmt = text("""
+            WITH per_loc_ip AS (
+                SELECT location_id, ip_address, COUNT(*) AS event_count
+                FROM geo_events
+                WHERE timestamp >= :start AND timestamp < :end
+                GROUP BY location_id, ip_address
+            )
             SELECT
-                COUNT(*) AS total_events,
-                COUNT(DISTINCT ge.ip_address) AS unique_ips,
+                CAST(COALESCE(SUM(p.event_count), 0) AS BIGINT) AS total_geo_records,
+                COUNT(DISTINCT p.ip_address) AS unique_ips,
                 COUNT(DISTINCT gl.country_code) AS unique_countries,
                 COUNT(DISTINCT gl.city) AS unique_cities
-            FROM geo_events ge
-            JOIN geo_locations gl ON ge.location_id = gl.id
-            WHERE ge.timestamp >= :start AND ge.timestamp < :end
+            FROM per_loc_ip p
+            JOIN geo_locations gl ON p.location_id = gl.id
         """)
-
         geo_result = await self.session.execute(geo_stmt, {"start": start, "end": end})
         geo_row = geo_result.one_or_none()
 
-        # Query malformed requests from debug table
         malformed_stmt = text("""
             SELECT COUNT(*) AS malformed_requests
             FROM access_log_debug
             WHERE created_at >= :start AND created_at < :end
               AND is_malformed = true
         """)
-
         malformed_result = await self.session.execute(malformed_stmt, {"start": start, "end": end})
         malformed_row = malformed_result.one_or_none()
 
-        total_requests = access_row.total_requests if access_row else 0
-        total_events = geo_row.total_events if geo_row else 0
+        total_log_records = access_row.total_log_records if access_row else 0
+        total_geo_records = geo_row.total_geo_records if geo_row else 0
 
-        if total_requests == 0 and total_events == 0:
+        if total_log_records == 0 and total_geo_records == 0:
             return None
 
         total_errors = ((access_row.status_4xx or 0) + (access_row.status_5xx or 0)) if access_row else 0
-        error_rate = total_errors / total_requests if total_requests > 0 else 0.0
-        avg_bytes = float(access_row.total_bytes if access_row else 0) / float(total_requests) if total_requests > 0 else 0.0
+        error_rate = total_errors / total_log_records if total_log_records > 0 else 0.0
+        avg_bytes = (
+            float(access_row.total_bytes if access_row else 0) / total_log_records
+            if total_log_records > 0
+            else 0.0
+        )
 
         return SummaryStats(
-            total_log_records=total_requests,
+            total_log_records=total_log_records,
             total_bytes=int(access_row.total_bytes) if access_row else 0,
             avg_bytes_per_request=float(avg_bytes),
             status_2xx=access_row.status_2xx if access_row else 0,
@@ -1467,11 +1429,17 @@ class LiveStatsRepository:
             timed_requests=int(access_row.timed_requests) if access_row else 0,
             avg_request_time=_optional_float(access_row.avg_request_time) if access_row else None,
             max_request_time=_optional_float(access_row.max_request_time) if access_row else None,
-            p50_request_time=_optional_float(access_row.p50_request_time) if access_row else None,
-            p95_request_time=_optional_float(access_row.p95_request_time) if access_row else None,
-            p99_request_time=_optional_float(access_row.p99_request_time) if access_row else None,
+            p50_request_time=(
+                _optional_float(access_row.p50_request_time) if access_row and include_percentiles else None
+            ),
+            p95_request_time=(
+                _optional_float(access_row.p95_request_time) if access_row and include_percentiles else None
+            ),
+            p99_request_time=(
+                _optional_float(access_row.p99_request_time) if access_row and include_percentiles else None
+            ),
             error_rate=error_rate,
-            total_geo_records=total_events,
+            total_geo_records=total_geo_records,
             unique_ips=geo_row.unique_ips if geo_row else 0,
             unique_countries=geo_row.unique_countries if geo_row else 0,
             unique_cities=geo_row.unique_cities if geo_row else 0,
@@ -1549,10 +1517,13 @@ class LiveStatsRepository:
             GROUP BY bucket
             ORDER BY bucket ASC
         """)
-        await plan_for_wide_scan(self.session)
-        result = await self.session.execute(
-            stmt, {"start": start, "end": end, **filter_params}
-        )
+        await plan_for_wide_scan(self.session, mode="bucketed")
+        try:
+            result = await self.session.execute(
+                stmt, {"start": start, "end": end, **filter_params}
+            )
+        finally:
+            await reset_bucketed_scan_overrides(self.session)
         return [
             SummaryStatsRow(
                 bucket=row.bucket,
@@ -1705,15 +1676,25 @@ class LiveStatsRepository:
         """Top countries by hit count from raw access_logs (time-bounded)."""
         filter_sql, filter_params = (filters or AnalyticsFilters()).sql_conditions()
         stmt = text(f"""
+            WITH per_country_ip AS (
+                SELECT
+                    country_code,
+                    ip_address,
+                    MAX(country_name) AS country_name,
+                    COUNT(*) AS hits,
+                    COUNT(*) FILTER (WHERE status_code >= 400) AS error_hits
+                FROM access_logs
+                WHERE timestamp >= :start AND timestamp < :end AND country_code IS NOT NULL
+                {filter_sql}
+                GROUP BY country_code, ip_address
+            )
             SELECT
                 country_code,
                 MAX(country_name) AS country_name,
-                CAST(COUNT(*) AS BIGINT) AS hits,
-                CAST(COUNT(*) FILTER (WHERE status_code >= 400) AS BIGINT) AS error_hits,
-                CAST(COUNT(DISTINCT ip_address) AS BIGINT) AS unique_ips
-            FROM access_logs
-            WHERE timestamp >= :start AND timestamp < :end AND country_code IS NOT NULL
-            {filter_sql}
+                CAST(SUM(hits) AS BIGINT) AS hits,
+                CAST(SUM(error_hits) AS BIGINT) AS error_hits,
+                CAST(COUNT(*) AS BIGINT) AS unique_ips
+            FROM per_country_ip
             GROUP BY country_code
             ORDER BY hits DESC, country_code
             LIMIT :limit
@@ -1730,14 +1711,23 @@ class LiveStatsRepository:
         """Top cities by hit count from raw access_logs (time-bounded)."""
         filter_sql, filter_params = (filters or AnalyticsFilters()).sql_conditions()
         stmt = text(f"""
+            WITH per_city_ip AS (
+                SELECT
+                    city,
+                    ip_address,
+                    MAX(country_code) AS country_code,
+                    COUNT(*) AS hits
+                FROM access_logs
+                WHERE timestamp >= :start AND timestamp < :end AND city IS NOT NULL
+                {filter_sql}
+                GROUP BY city, ip_address
+            )
             SELECT
                 city,
                 MAX(country_code) AS country_code,
-                CAST(COUNT(*) AS BIGINT) AS hits,
-                CAST(COUNT(DISTINCT ip_address) AS BIGINT) AS unique_ips
-            FROM access_logs
-            WHERE timestamp >= :start AND timestamp < :end AND city IS NOT NULL
-            {filter_sql}
+                CAST(SUM(hits) AS BIGINT) AS hits,
+                CAST(COUNT(*) AS BIGINT) AS unique_ips
+            FROM per_city_ip
             GROUP BY city
             ORDER BY hits DESC, city
             LIMIT :limit

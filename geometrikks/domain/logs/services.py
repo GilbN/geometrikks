@@ -17,7 +17,6 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
-from geometrikks.domain.analytics.repositories import plan_for_wide_scan
 from geometrikks.domain.exceptions import DomainValidationError
 from geometrikks.domain.logs.filter_value_search import (
     FilterValueTotals,
@@ -39,6 +38,10 @@ from geometrikks.domain.logs.schemas import (
 )
 from geometrikks.domain.logs.timeline import TimelineGranularity, count_by_bucket
 from geometrikks.lib.ip_filters import ip_match_clause
+from geometrikks.lib.scan_planning import (
+    plan_for_wide_scan,
+    reset_bucketed_scan_overrides,
+)
 from geometrikks.server.logging import get_logger
 
 logger = get_logger(__name__)
@@ -159,10 +162,13 @@ class AccessLogService(SQLAlchemyAsyncRepositoryService[AccessLog]):
                 for low in (200, 300, 400, 500)
             },
         }
-        await plan_for_wide_scan(self.repository.session)
-        sums_by_bucket = await count_by_bucket(
-            self.repository.session, AccessLog, counts, filters, granularity=granularity, tz=tz
-        )
+        await plan_for_wide_scan(self.repository.session, mode="bucketed")
+        try:
+            sums_by_bucket = await count_by_bucket(
+                self.repository.session, AccessLog, counts, filters, granularity=granularity, tz=tz
+            )
+        finally:
+            await reset_bucketed_scan_overrides(self.repository.session)
         return {
             bucket: TimelineBucket(
                 timestamp=bucket.isoformat(),
