@@ -452,12 +452,13 @@ are stubs that point to the site. Run site commands inside `site/`.
   CAGGs up to 30 days, daily beyond), so time each range your change
   touches. For a query change, show `EXPLAIN (ANALYZE, BUFFERS)` from both
   sides.
-- Add a short entry under `[Unreleased]` in `CHANGELOG.md` for every change a
-  user can see. Users read it, so implementation details go in code
-  comments. No issue or PR numbers. A feature gets two or three short
-  sentences, the change and then what the user must do or know. A fix to a
-  feature that hasn't shipped yet gets none. After rebasing across a
-  release, check your entries are still under `[Unreleased]`.
+- Add a one-sentence entry under `[Unreleased]` in `CHANGELOG.md` for every
+  change a user can see. State what changed and link to the docs page or
+  section for setup, env vars and details instead of explaining them inline.
+  Combine a feature's UI and API changes into one bullet when they ship
+  together. Skip implementation details, issue or PR numbers, and fixes to
+  features that haven't shipped yet. After rebasing across a release, check
+  your entries are still under `[Unreleased]`.
 - A comment must name a real trap. No restating the code and no decision
   records, in `description=` strings and docstrings too. Code you move keeps
   its comments.
