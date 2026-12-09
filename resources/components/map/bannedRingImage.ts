@@ -19,7 +19,9 @@ function ensureRingImage(map: MapLibreMap, id: string, color: string): void {
   const canvas = document.createElement("canvas")
   canvas.width = SIZE
   canvas.height = SIZE
-  const context = canvas.getContext("2d")
+  // Read back once into MapLibre's texture store; keeping the tiny 2D canvas
+  // on the CPU avoids a synchronous GPU pipeline stall on map startup.
+  const context = canvas.getContext("2d", { willReadFrequently: true })
   if (!context) return
 
   context.strokeStyle = color

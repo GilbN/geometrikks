@@ -1,5 +1,6 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
+import { measureContentBox, observeSettledResize } from "@/lib/layout-transition"
 import * as RechartsPrimitive from "recharts"
 import type { TooltipValueType } from "recharts"
 
@@ -36,12 +37,36 @@ function useChart() {
   return context
 }
 
+/**
+ * Keeps Recharts animations active on mount and whenever `data` or `view`
+ * changes, while disabling them on container resizes so toggling the sidebar or
+ * resizing the window redraws in one pass instead of replaying the sweep.
+ */
+function useChartResizeAnimation(
+  data: unknown,
+  view?: unknown,
+): {
+  isAnimationActive: boolean | "auto"
+  onResize: () => void
+} {
+  const [suppressed, setSuppressed] = React.useState(false)
+  const [prev, setPrev] = React.useState({ data, view })
+  if (prev.data !== data || prev.view !== view) {
+    setPrev({ data, view })
+    if (suppressed) setSuppressed(false)
+  }
+  const onResize = React.useCallback(() => setSuppressed(true), [])
+  return { isAnimationActive: suppressed ? false : "auto", onResize }
+}
+
 function ChartContainer({
   id,
   className,
   children,
   config,
   initialDimension = INITIAL_DIMENSION,
+  onResize,
+  ref,
   ...props
 }: React.ComponentProps<"div"> & {
   config: ChartConfig
@@ -50,13 +75,121 @@ function ChartContainer({
     width: number
     height: number
   }
+  /** Called right before a container resize commits new chart dimensions. */
+  onResize?: () => void
 }) {
   const uniqueId = React.useId()
   const chartId = `chart-${id ?? uniqueId.replace(/:/g, "")}`
+  const containerRef = React.useRef<HTMLDivElement | null>(null)
+  const scalerRef = React.useRef<HTMLDivElement | null>(null)
+  const [size, setSize] = React.useState<{ width: number; height: number } | null>(() =>
+    typeof ResizeObserver === "undefined" ? initialDimension : null,
+  )
+  const sizeRef = React.useRef(size)
+  sizeRef.current = size
+  const hasMeasuredRef = React.useRef(false)
+  const onResizeRef = React.useRef(onResize)
+  onResizeRef.current = onResize
+
+  const setRefs = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      containerRef.current = node
+      if (typeof ref === "function") {
+        const cleanup = ref(node)
+        if (typeof cleanup === "function") {
+          return () => {
+            containerRef.current = null
+            cleanup()
+          }
+        }
+        return undefined
+      }
+      if (ref) ref.current = node
+      return undefined
+    },
+    [ref],
+  )
+
+  React.useLayoutEffect(() => {
+    const node = containerRef.current
+    if (!node || typeof ResizeObserver === "undefined") return
+
+    const clearScale = () => {
+      const scaler = scalerRef.current
+      if (scaler) scaler.style.transform = ""
+      node.style.overflowX = ""
+    }
+
+    const applySize = (next: { width: number; height: number }, isResize: boolean) => {
+      if (next.width <= 0 || next.height <= 0) return
+      const current = sizeRef.current
+      if (current && current.width === next.width && current.height === next.height) {
+        clearScale()
+        return
+      }
+      if (isResize) onResizeRef.current?.()
+      sizeRef.current = next
+      setSize(next)
+    }
+
+    const initial = measureContentBox(node)
+    if (initial.width > 0 && initial.height > 0) {
+      hasMeasuredRef.current = true
+      applySize(initial, false)
+    }
+
+    const disconnect = observeSettledResize(node, {
+      onTransitionResize: (next) => {
+        if (next.width <= 0 || next.height <= 0) return
+        if (!hasMeasuredRef.current) {
+          hasMeasuredRef.current = true
+          applySize(next, false)
+          return
+        }
+        const current = sizeRef.current
+        if (!current) return
+        if (next.width === current.width && next.height === current.height) {
+          clearScale()
+          return
+        }
+        const scaler = scalerRef.current
+        if (scaler && current.width > 0 && current.height > 0) {
+          const sx = next.width / current.width
+          const sy = next.height / current.height
+          scaler.style.transform = sy === 1 ? `scaleX(${sx})` : `scale(${sx}, ${sy})`
+          node.style.overflowX = "clip"
+        }
+      },
+      onResize: (next) => {
+        if (!hasMeasuredRef.current) {
+          if (next.width > 0 && next.height > 0) {
+            hasMeasuredRef.current = true
+            applySize(next, false)
+          }
+          return
+        }
+        applySize(next, true)
+      },
+    })
+
+    return () => {
+      disconnect()
+      clearScale()
+    }
+  }, [])
+
+  const measuredWidth = size?.width ?? 0
+  const measuredHeight = size?.height ?? 0
+  React.useLayoutEffect(() => {
+    const scaler = scalerRef.current
+    if (scaler) scaler.style.transform = ""
+    if (containerRef.current) containerRef.current.style.overflowX = ""
+  }, [measuredWidth, measuredHeight])
 
   return (
     <ChartContext.Provider value={{ config }}>
       <div
+        ref={setRefs}
         data-slot="chart"
         data-chart={chartId}
         className={cn(
@@ -66,9 +199,13 @@ function ChartContainer({
         {...props}
       >
         <ChartStyle id={chartId} config={config} />
-        <RechartsPrimitive.ResponsiveContainer initialDimension={initialDimension}>
-          {children}
-        </RechartsPrimitive.ResponsiveContainer>
+        <div ref={scalerRef} className="size-full min-w-0 origin-top-left">
+          {size && (
+            <RechartsPrimitive.ResponsiveContainer width={size.width} height={size.height}>
+              {children}
+            </RechartsPrimitive.ResponsiveContainer>
+          )}
+        </div>
       </div>
     </ChartContext.Provider>
   )
@@ -333,4 +470,5 @@ export {
   ChartLegend,
   ChartLegendContent,
   ChartStyle,
+  useChartResizeAnimation,
 }

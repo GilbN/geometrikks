@@ -171,6 +171,7 @@ import {
   apiV1SystemDatabaseGetDatabaseInfo,
 } from "@/generated/api/sdk.gen"
 import type { LogRecord } from "./logstream"
+import { shouldRefetchOnFocus } from "./polling-hold"
 import { useTimeRange } from "./time-range-context"
 import { hasUnseenChanges, pageBuildKey, saveSeenBuild, useSeenBuild } from "./changelog-seen"
 import { useAnalyticsFilters } from "./analytics-filters-context"
@@ -411,7 +412,7 @@ export function useAbout() {
     queryFn: fetchAbout,
     staleTime: ABOUT_STALE_MS,
     refetchInterval: ABOUT_STALE_MS,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: () => shouldRefetchOnFocus(),
   })
 }
 
@@ -509,7 +510,7 @@ export function useClientIp() {
     queryKey: queryKeys.system.clientIp,
     queryFn: fetchClientIp,
     staleTime: 30_000,
-    refetchOnWindowFocus: "always",
+    refetchOnWindowFocus: () => (shouldRefetchOnFocus() ? "always" : false),
   })
 }
 
@@ -824,7 +825,7 @@ export function useDropNetworks(
     enabled: active && status?.enabled === true,
     placeholderData: keepPreviousData,
     refetchInterval: DROP_NETWORKS_REFETCH_MS,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: () => shouldRefetchOnFocus(),
   })
 }
 
@@ -937,7 +938,7 @@ export function useCrowdsecAlerts(params: AlertHistoryParams) {
     // A past day can't change on its own: it refetches only once invalidated.
     staleTime: past ? Number.POSITIVE_INFINITY : 0,
     refetchInterval: (query) => (!past && onePage(query) ? 60_000 : false),
-    refetchOnWindowFocus: (query) => !past && onePage(query),
+    refetchOnWindowFocus: (query) => !past && onePage(query) && shouldRefetchOnFocus(),
     refetchOnReconnect: (query) => !past && onePage(query),
     refetchOnMount: (query) => past || onePage(query),
     placeholderData: keepPreviousData,

@@ -23,5 +23,5 @@ it("refetches About every five minutes and on window focus, so the DROP state do
   expect(options.staleTime).toBe(ABOUT_STALE_MS)
   expect(ABOUT_STALE_MS).toBe(5 * 60_000)
   expect(options.refetchInterval).toBe(ABOUT_STALE_MS)
-  expect(options.refetchOnWindowFocus).toBe(true)
+  expect((options.refetchOnWindowFocus as () => boolean)()).toBe(true)
 })

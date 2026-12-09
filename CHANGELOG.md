@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The container no longer restarts in a loop when `/app/data/geoip` or `/app/logs` is mounted read-only.
 - Paging through Access Logs no longer skips or repeats rows with tied sort values.
 - Daily charts on Analytics, Geo Logs and the IP inspector no longer start an hour late during summer time in CET, EET, MET and WET.
+- Collapsing or expanding the desktop sidebar now snaps immediately without stalling on Access Logs, Analytics, Geo Logs, Error Logs or Map, and charts and maps redraw once the sidebar settles without replaying their animation.
+- Opening a row actions menu, switching bar chart views or dragging across a chart on long hourly ranges no longer stalls the page.
+- Scrolling through Access Logs, Geo Logs, Error Logs and Debug Logs stays smooth even with 1,000 rows per page, and panning or zooming the map stays smooth.
 
 ## [0.27.0] - 2026-11-29
 

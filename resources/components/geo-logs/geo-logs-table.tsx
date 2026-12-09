@@ -40,7 +40,7 @@ import { geoRecord, geoRowCountedForRecord, parseGeoRecord } from "@/lib/record-
 import type { GeoLogEntry } from "@/generated/api/types.gen"
 import { formatNumber, type GeoLogSortField, type GeoLogSortOrder } from "@/lib/api"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
-import { IpLabel } from "@/components/ip-actions/ip-label"
+import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
 import { geoLogFilterTargets, type IpRowValues } from "@/lib/ip-filter-targets"
 import { queryKeys, useGeoLogRecord, useGeoLogs } from "@/lib/queries"
 import { pageToClamp } from "@/lib/use-muted-page"
@@ -261,50 +261,52 @@ const GeoLogTableBody = memo(function GeoLogTableBody({
   onSelect: (row: GeoLogEntry) => boolean
 }) {
   return (
-    <VirtualTableBody
-      rows={rows}
-      columnCount={
-        narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length
-      }
-      getRowKey={getRowKey}
-      shortcutValues={shortcutValues}
-      openedKey={openedKey}
-      onOpen={onSelect}
-    >
-      {(row) => (
-        <TableRow
-          key={`${row.locationId}-${row.ipAddress}`}
-          aria-label={`${row.city ?? row.countryName}, ${row.ipAddress}, ${formatNumber(row.eventCount)} events`}
-          {...rowActivation<HTMLTableRowElement>(() => onSelect(row))}
-        >
-          {narrow ? (
-            <GeoLogNarrowCell row={row} timeFormat={timeFormat} />
-          ) : layout === "combined" ? (
-            combinedColumns.map((c) => (
-              <TableCell
-                key={c.key}
-                data-filter-noun={combinedFilterNoun(c)}
-                className={cn(c.grow && "max-w-0 truncate", c.align === "right" && "text-right")}
-                style={c.minWidth ? { minWidth: c.minWidth } : undefined}
-              >
-                {renderCombinedCell(c, row, timeFormat)}
-              </TableCell>
-            ))
-          ) : (
-            shownColumns.map((c) => (
-              <TableCell
-                key={c.key}
-                data-filter-noun={FILTER_NOUNS[c.key]}
-                className={cn(c.grow && "max-w-0 truncate", c.align === "right" && "text-right")}
-              >
-                {renderCell(c, row, timeFormat)}
-                {c.key === "ipAddress" && <GeoLogIpActions row={row} />}
-              </TableCell>
-            ))
-          )}
-        </TableRow>
-      )}
-    </VirtualTableBody>
+    <IpMarksProvider>
+      <VirtualTableBody
+        rows={rows}
+        columnCount={
+          narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length
+        }
+        getRowKey={getRowKey}
+        shortcutValues={shortcutValues}
+        openedKey={openedKey}
+        onOpen={onSelect}
+      >
+        {(row) => (
+          <TableRow
+            key={`${row.locationId}-${row.ipAddress}`}
+            aria-label={`${row.city ?? row.countryName}, ${row.ipAddress}, ${formatNumber(row.eventCount)} events`}
+            {...rowActivation<HTMLTableRowElement>(() => onSelect(row))}
+          >
+            {narrow ? (
+              <GeoLogNarrowCell row={row} timeFormat={timeFormat} />
+            ) : layout === "combined" ? (
+              combinedColumns.map((c) => (
+                <TableCell
+                  key={c.key}
+                  data-filter-noun={combinedFilterNoun(c)}
+                  className={cn(c.grow && "max-w-0 truncate", c.align === "right" && "text-right")}
+                  style={c.minWidth ? { minWidth: c.minWidth } : undefined}
+                >
+                  {renderCombinedCell(c, row, timeFormat)}
+                </TableCell>
+              ))
+            ) : (
+              shownColumns.map((c) => (
+                <TableCell
+                  key={c.key}
+                  data-filter-noun={FILTER_NOUNS[c.key]}
+                  className={cn(c.grow && "max-w-0 truncate", c.align === "right" && "text-right")}
+                >
+                  {renderCell(c, row, timeFormat)}
+                  {c.key === "ipAddress" && <GeoLogIpActions row={row} />}
+                </TableCell>
+              ))
+            )}
+          </TableRow>
+        )}
+      </VirtualTableBody>
+    </IpMarksProvider>
   )
 })
 

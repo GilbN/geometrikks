@@ -2,6 +2,7 @@ import {
   cloneElement,
   createContext,
   Fragment,
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -141,6 +142,30 @@ export function VirtualTable({
   )
 }
 
+const VirtualRow = memo(function VirtualRow({
+  row,
+  index,
+  ariaRowIndex,
+  inspected,
+  measureElement,
+  renderRow,
+}: {
+  row: unknown
+  index: number
+  ariaRowIndex: number
+  inspected: boolean
+  measureElement: (node: HTMLElement | null) => void
+  renderRow: (row: never) => ReactElement<ComponentProps<"tr">>
+}) {
+  return cloneElement(renderRow(row as never), {
+    ref: measureElement,
+    "data-index": index,
+    "aria-rowindex": ariaRowIndex,
+    role: "row",
+    ...(inspected ? { "data-inspected": "", "aria-current": "true" } : {}),
+  } as ComponentProps<"tr">)
+})
+
 /**
  * Measure rows because IP controls and touch targets can change their height.
  * Give it a key that changes with the table's `narrow` prop, because the
@@ -232,7 +257,10 @@ export function VirtualTableBody<T>({
     initialOffset: () => (pageScroller ?? scrollElement)?.scrollTop ?? 0,
     getItemKey,
     estimateSize: () => rowEstimate,
-    overscan: 15,
+    overscan: 8,
+    // Keep scroll events off React's synchronous flushSync path so rapid wheel
+    // events batch into one commit per animation frame.
+    useFlushSync: false,
     scrollMargin: margin,
     onChange: (instance) => {
       if (!onAwayFromTopChangeRef.current) return
@@ -398,15 +426,14 @@ export function VirtualTableBody<T>({
             item.start - (items[index - 1]?.end ?? margin + headerHeight),
             `before-${item.key}`,
           )}
-          {cloneElement(children(rows[item.index]), {
-            ref: virtualizer.measureElement,
-            "data-index": item.index,
-            "aria-rowindex": item.index + (narrow ? 1 : 2),
-            role: "row",
-            ...(markedKey !== null && getRowKey(rows[item.index]) === markedKey
-              ? { "data-inspected": "", "aria-current": "true" }
-              : {}),
-          } as ComponentProps<"tr">)}
+          <VirtualRow
+            row={rows[item.index]}
+            index={item.index}
+            ariaRowIndex={item.index + (narrow ? 1 : 2)}
+            inspected={markedKey !== null && getRowKey(rows[item.index]) === markedKey}
+            measureElement={virtualizer.measureElement}
+            renderRow={children as (row: never) => ReactElement<ComponentProps<"tr">>}
+          />
         </Fragment>
       ))}
       {spacer(totalSize + margin - (items.at(-1)?.end ?? margin + headerHeight), "after")}

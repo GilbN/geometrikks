@@ -1,5 +1,5 @@
-import { createContext, useContext, useState, useCallback, useEffect } from "react"
-import { focusManager } from "@tanstack/react-query"
+import { createContext, useContext, useState, useCallback, useEffect, useMemo } from "react"
+import { holdPolling } from "./polling-hold"
 import type { ChartGranularity, CustomTimeRange, TimeRangeValue } from "./api"
 
 const STORAGE_KEY = "geometrikks-time-range"
@@ -17,8 +17,8 @@ interface TimeRangeState {
 }
 
 interface TimeRangeContextValue extends TimeRangeState {
-  /** What queries poll with: the auto refresh setting, or false while it is
-   *  off or held. The pollInterval field stays the setting, for the controls. */
+  /** What queries poll with: the auto refresh setting, or false while auto
+   *  refresh is off. Holds pause polling through TanStack's focusManager. */
   refetchInterval: number | false
   /** Pauses auto refresh until the returned release runs. See usePollingHold. */
   holdPolling: () => () => void
@@ -100,44 +100,33 @@ export function TimeRangeProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({ ...prev, lastRefresh: Date.now() }))
   }, [])
 
-  const [holds, setHolds] = useState(0)
-  const holdPolling = useCallback(() => {
-    setHolds((count) => count + 1)
-    let released = false
-    return () => {
-      if (released) return
-      released = true
-      setHolds((count) => count - 1)
-    }
-  }, [])
-  const refetchInterval = holds === 0 && state.pollInterval > 0 ? state.pollInterval : false
-  // A held page also skips the refetch on returning to the tab. Reporting the
-  // window as unfocused stops it; on release TanStack checks focus again and
-  // refreshes what went stale.
-  const held = holds > 0
-  useEffect(() => {
-    if (!held) return
-    focusManager.setFocused(false)
-    return () => focusManager.setFocused(undefined)
-  }, [held])
+  const refetchInterval = state.pollInterval > 0 ? state.pollInterval : false
 
-  return (
-    <TimeRangeContext.Provider
-      value={{
-        ...state,
-        refetchInterval,
-        holdPolling,
-        setRange,
-        setPollInterval,
-        setGranularity,
-        setCustomRange,
-        restoreRange,
-        refresh,
-      }}
-    >
-      {children}
-    </TimeRangeContext.Provider>
+  const value = useMemo<TimeRangeContextValue>(
+    () => ({
+      ...state,
+      refetchInterval,
+      holdPolling,
+      setRange,
+      setPollInterval,
+      setGranularity,
+      setCustomRange,
+      restoreRange,
+      refresh,
+    }),
+    [
+      state,
+      refetchInterval,
+      setRange,
+      setPollInterval,
+      setGranularity,
+      setCustomRange,
+      restoreRange,
+      refresh,
+    ],
   )
+
+  return <TimeRangeContext.Provider value={value}>{children}</TimeRangeContext.Provider>
 }
 
 export function useTimeRange() {

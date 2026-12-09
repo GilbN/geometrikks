@@ -47,7 +47,7 @@ import { lineRecord, NO_RECORD, parseLineRecord } from "@/lib/record-search"
 import { useNavigate } from "@tanstack/react-router"
 import { ACCESS_TIMELINE_CONFIG, LogTimeline, useTimelineShown } from "@/components/log-timeline"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
-import { IpLabel } from "@/components/ip-actions/ip-label"
+import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
 import { accessLogFilterTargets, type IpRowValues } from "@/lib/ip-filter-targets"
 import {
   formatBytes,
@@ -350,53 +350,55 @@ const AccessLogTableBody = memo(function AccessLogTableBody({
 }) {
   const showFlag = shownColumns.some((column) => column.key === "country")
   return (
-    <VirtualTableBody
-      rows={rows}
-      columnCount={
-        narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length
-      }
-      getRowKey={getRowKey}
-      shortcutValues={shortcutValues}
-      openedKey={openedKey}
-      onOpen={onSelect}
-    >
-      {(row) => (
-        <TableRow
-          key={row.id}
-          aria-label={`Request ${row.id}, ${row.method ?? ""} ${row.url ?? ""}, HTTP ${row.statusCode}`}
-          {...rowActivation<HTMLTableRowElement>(() => onSelect(row))}
-        >
-          {narrow ? (
-            <AccessLogNarrowCell row={row} timeFormat={timeFormat} />
-          ) : layout === "combined" ? (
-            combinedColumns.map((c) => (
-              <TableCell
-                key={c.key}
-                data-filter-noun={combinedFilterNoun(c)}
-                className={cn(
-                  (c.grow || c.width) && "max-w-0 truncate",
-                  c.align === "right" && "text-right",
-                )}
-                style={c.minWidth ? { minWidth: c.minWidth } : undefined}
-              >
-                {renderCombinedCell(c, row, timeFormat, showFlag)}
-              </TableCell>
-            ))
-          ) : (
-            shownColumns.map((c) => (
-              <TableCell
-                key={c.key}
-                data-filter-noun={FILTER_NOUNS[c.key]}
-                className={cn(c.grow && "max-w-0 truncate", c.align === "right" && "text-right")}
-              >
-                {renderCell(c, row, timeFormat)}
-                {c.key === "ipAddress" && <AccessLogIpActions row={row} />}
-              </TableCell>
-            ))
-          )}
-        </TableRow>
-      )}
-    </VirtualTableBody>
+    <IpMarksProvider>
+      <VirtualTableBody
+        rows={rows}
+        columnCount={
+          narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length
+        }
+        getRowKey={getRowKey}
+        shortcutValues={shortcutValues}
+        openedKey={openedKey}
+        onOpen={onSelect}
+      >
+        {(row) => (
+          <TableRow
+            key={row.id}
+            aria-label={`Request ${row.id}, ${row.method ?? ""} ${row.url ?? ""}, HTTP ${row.statusCode}`}
+            {...rowActivation<HTMLTableRowElement>(() => onSelect(row))}
+          >
+            {narrow ? (
+              <AccessLogNarrowCell row={row} timeFormat={timeFormat} />
+            ) : layout === "combined" ? (
+              combinedColumns.map((c) => (
+                <TableCell
+                  key={c.key}
+                  data-filter-noun={combinedFilterNoun(c)}
+                  className={cn(
+                    (c.grow || c.width) && "max-w-0 truncate",
+                    c.align === "right" && "text-right",
+                  )}
+                  style={c.minWidth ? { minWidth: c.minWidth } : undefined}
+                >
+                  {renderCombinedCell(c, row, timeFormat, showFlag)}
+                </TableCell>
+              ))
+            ) : (
+              shownColumns.map((c) => (
+                <TableCell
+                  key={c.key}
+                  data-filter-noun={FILTER_NOUNS[c.key]}
+                  className={cn(c.grow && "max-w-0 truncate", c.align === "right" && "text-right")}
+                >
+                  {renderCell(c, row, timeFormat)}
+                  {c.key === "ipAddress" && <AccessLogIpActions row={row} />}
+                </TableCell>
+              ))
+            )}
+          </TableRow>
+        )}
+      </VirtualTableBody>
+    </IpMarksProvider>
   )
 })
 

@@ -12,7 +12,6 @@ import Map, {
   NavigationControl,
   Source,
   type MapRef,
-  type ViewStateChangeEvent,
 } from "react-map-gl/maplibre"
 import "maplibre-gl/dist/maplibre-gl.css"
 import type { FeatureCollection, Point } from "geojson"
@@ -23,6 +22,7 @@ import { SignalPanel } from "@/components/data/signal-panel"
 import { dataState } from "@/components/data/types"
 import { useMapStartFailure } from "@/components/map/hooks/useMapStartFailure"
 import { useMapStyle } from "@/components/map/hooks/useMapStyle"
+import { useMapResize } from "@/components/map/hooks/useMapResize"
 import { MapAttribution } from "@/components/map/MapAttribution"
 import { LocationPanel, MapPopup, type PopupInfo } from "@/components/map/MapPopup"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
@@ -49,10 +49,10 @@ const INITIAL_VIEW_STATE = {
 
 export default function GeoLogsMap() {
   const mapRef = useRef<MapRef>(null)
+  const mapResizeRef = useMapResize(mapRef)
   const { mapStyle, transformRequest, ready: mapReady } = useMapStyle()
   const { failure: mapFailure, onError: onMapError } = useMapStartFailure()
   const { data: geojson, error, isLoading, isError, refetch } = useGeoLogsGeoJSON()
-  const [viewState, setViewState] = useState(INITIAL_VIEW_STATE)
   const [popup, setPopup] = useState<PopupInfo | null>(null)
   const { muted } = useGeoLogFilters()
   useEffect(() => {
@@ -60,10 +60,6 @@ export default function GeoLogsMap() {
   }, [muted.flag, muted.version])
   const phone = usePhoneLayout()
   const didFitRef = useRef(false)
-
-  const onMove = useCallback((evt: ViewStateChangeEvent) => {
-    setViewState(evt.viewState)
-  }, [])
 
   const fitToBounds = useCallback(() => {
     if (!geojson?.features.length || !mapRef.current) return
@@ -160,12 +156,12 @@ export default function GeoLogsMap() {
   return (
     <MapProvider>
       <section aria-label="Spatial preview" className={cn(FRAME_SURFACE, "relative min-h-[320px]")}>
-        <div className="absolute inset-0">
+        <div ref={mapResizeRef} className="absolute inset-0">
           <Map
             ref={mapRef}
+            trackResize={false}
             workerUrl={MAPLIBRE_WORKER_URL}
-            {...viewState}
-            onMove={onMove}
+            initialViewState={INITIAL_VIEW_STATE}
             onClick={onClick}
             onLoad={fitOnce}
             onError={onMapError}

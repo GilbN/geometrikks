@@ -47,6 +47,7 @@ import {
 } from "@/lib/map-initial-view"
 import { useMapStyle } from "./hooks/useMapStyle"
 import { useMapStartFailure } from "./hooks/useMapStartFailure"
+import { useMapResize } from "./hooks/useMapResize"
 import { MapAttribution } from "./MapAttribution"
 import { MapStartFailureNotice } from "./MapStartFailureNotice"
 import {
@@ -363,11 +364,12 @@ function GeoMapInner({
 
   const isLoading = isLoadingGeoJSON || isLoadingTopIPs
 
-  const [viewState, setViewState] = useState(INITIAL_VIEW_STATE)
+  const [initialView, setInitialView] = useState(INITIAL_VIEW_STATE)
   // The map mounts once the first view is known, so it doesn't open on a
   // placeholder and jump. On failure, both queries settle after one retry.
   const [initialViewResolved, setInitialViewResolved] = useState(false)
   const mapContainerRef = useRef<HTMLDivElement>(null)
+  const mapResizeRef = useMapResize(mapRef)
   const [projection, setProjection] = useState<MapProjection>(loadMapProjectionPreference)
   const [routeEffectsEnabled, setRouteEffectsEnabled] = useState(loadRouteEffectsPreference)
   const [frameRateEnabled, setFrameRateEnabled] = useState(loadFrameRatePreference)
@@ -639,7 +641,7 @@ function GeoMapInner({
         size,
         padding,
       })
-    setViewState((previous) => ({ ...previous, ...view }))
+    setInitialView((previous) => ({ ...previous, ...view }))
     mercatorZoomRef.current = view.zoom
     setInitialViewResolved(true)
   }, [
@@ -722,11 +724,6 @@ function GeoMapInner({
     }
   }, [facets])
 
-  // Handle view state changes
-  const onMove = useCallback((evt: ViewStateChangeEvent) => {
-    setViewState(evt.viewState)
-  }, [])
-
   // Fit the map to the data: all of it when it fits across the map, else
   // the stretch of longitude with the most traffic. A plain bounding box
   // of traffic from the US to Japan centred a phone on the South Atlantic.
@@ -787,10 +784,11 @@ function GeoMapInner({
       if (nextProjection === projection) return
 
       if (nextProjection === "globe") {
-        mercatorZoomRef.current = viewState.zoom
+        const currentZoom = mapRef.current?.getZoom() ?? initialView.zoom
+        mercatorZoomRef.current = currentZoom
         setProjection("globe")
         mapRef.current?.easeTo({
-          zoom: Math.min(viewState.zoom, 2.2),
+          zoom: Math.min(currentZoom, 2.2),
           pitch: 0,
           duration: 900,
         })
@@ -804,7 +802,7 @@ function GeoMapInner({
         duration: 900,
       })
     },
-    [projection, viewState.zoom],
+    [projection, initialView.zoom],
   )
 
   const changeLiveOverlay = useCallback((key: keyof LiveOverlayPreferences, enabled: boolean) => {
@@ -1032,6 +1030,18 @@ function GeoMapInner({
     closeLocation()
   })
 
+  const hasBannedLocations = bannedLocations != null
+  const interactiveLayerIds = useMemo(
+    () => [
+      ...(activeLayer === "markers" ? ["clusters", "unclustered-point"] : []),
+      ...(activeLayer === "banned" && hasBannedLocations
+        ? ["banned-clusters", "banned-points"]
+        : []),
+      ...(liveMode && routeEffectsEnabled ? ["live-origin-core", "live-packet-core"] : []),
+    ],
+    [activeLayer, hasBannedLocations, liveMode, routeEffectsEnabled],
+  )
+
   if (!mapReady || !initialViewResolved) {
     return (
       <div ref={mapContainerRef} className="relative h-full w-full overflow-hidden bg-background">
@@ -1043,6 +1053,7 @@ function GeoMapInner({
   return (
     <MapProvider>
       <div
+        ref={mapResizeRef}
         data-geo-map=""
         data-phone-side={phoneSide ? "" : undefined}
         data-satellite={typeof mapStyle === "string" ? undefined : ""}
@@ -1050,24 +1061,18 @@ function GeoMapInner({
       >
         <Map
           ref={mapRef}
+          trackResize={false}
           workerUrl={MAPLIBRE_WORKER_URL}
-          {...viewState}
+          initialViewState={initialView}
           onLoad={() => setMapLoaded(true)}
           onError={onMapError}
           onMoveStart={onMoveStart}
-          onMove={onMove}
           onClick={onClick}
           mapStyle={mapStyle}
           transformRequest={transformRequest}
           projection={projection}
           renderWorldCopies={projection === "mercator"}
-          interactiveLayerIds={[
-            ...(activeLayer === "markers" ? ["clusters", "unclustered-point"] : []),
-            ...(activeLayer === "banned" && bannedLocations
-              ? ["banned-clusters", "banned-points"]
-              : []),
-            ...(liveMode && routeEffectsEnabled ? ["live-origin-core", "live-packet-core"] : []),
-          ]}
+          interactiveLayerIds={interactiveLayerIds}
           cursor={activeLayer !== "heatmap" ? "pointer" : "grab"}
           attributionControl={false}
         >

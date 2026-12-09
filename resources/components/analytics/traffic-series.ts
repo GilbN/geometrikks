@@ -215,6 +215,19 @@ export function byteTicks(top: number): { ticks: number[]; domain: [number, numb
   return { ticks, domain: [0, ticks[ticks.length - 1]] }
 }
 
+/** Whole-count y-axis ticks and domain for unclipped bar charts. */
+export function countTicks(top: number): { ticks: number[]; domain: [number, number] } {
+  if (!(top > 0)) return { ticks: [0, 1], domain: [0, 1] }
+  const magnitude = 10 ** Math.floor(Math.log10(top / 4))
+  // Drop 2.5 at small counts so whole-number rounding does not produce 0, 3, 6, 9, 12.
+  const steps = magnitude < 10 ? [1, 2, 5, 10] : [1, 2, 2.5, 5, 10]
+  const nice = steps.find((s) => top / 4 / magnitude <= s) ?? 10
+  const step = Math.max(Math.round(nice * magnitude), 1)
+  const count = Math.ceil(top / step - 1e-9)
+  const ticks = Array.from({ length: count + 1 }, (_, index) => index * step)
+  return { ticks, domain: [0, ticks[ticks.length - 1]] }
+}
+
 export type DragSelection = {
   /** Start of the first selected bucket, or of the page's range when that starts later. */
   startMs: number

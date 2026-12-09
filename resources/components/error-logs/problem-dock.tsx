@@ -27,6 +27,7 @@ import { levelColor } from "@/components/error-logs/timeline-config"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart"
+import { measureContentBox, observeSettledResize } from "@/lib/layout-transition"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -108,10 +109,10 @@ function ProblemChart({ problem }: { problem: ErrorProblemDetail }) {
   const [plotWidth, setPlotWidth] = useState(0)
   const measure = useCallback((node: HTMLDivElement | null) => {
     if (!node) return
-    setPlotWidth(node.clientWidth)
-    const observer = new ResizeObserver(([entry]) => setPlotWidth(entry.contentRect.width))
-    observer.observe(node)
-    return () => observer.disconnect()
+    setPlotWidth(measureContentBox(node).width)
+    return observeSettledResize(node, {
+      onResize: ({ width }) => setPlotWidth(width),
+    })
   }, [])
   const rows = problem.buckets.map((timestamp, index) => ({
     timestamp,

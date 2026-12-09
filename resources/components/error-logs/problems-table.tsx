@@ -73,6 +73,15 @@ const noShortcutValues = () => null
 function Sparkline({ counts, level }: { counts: number[]; level: string }) {
   const max = Math.max(1, ...counts)
   const color = levelColor(level)
+  let path = ""
+  for (let index = 0; index < counts.length; index++) {
+    const count = counts[index]
+    if (count <= 0) continue
+    const height = Math.max(2, (count / max) * 20)
+    const y = Math.round((20 - height) * 10) / 10
+    const h = Math.round(height * 10) / 10
+    path += `M${index + 0.15} ${y}h0.7v${h}h-0.7Z`
+  }
   return (
     <svg
       aria-hidden="true"
@@ -89,18 +98,7 @@ function Sparkline({ counts, level }: { counts: number[]; level: string }) {
         strokeDasharray="1 1"
         vectorEffect="non-scaling-stroke"
       />
-      {counts.map((count, index) =>
-        count > 0 ? (
-          <rect
-            key={index}
-            x={index + 0.15}
-            width={0.7}
-            y={20 - Math.max(2, (count / max) * 20)}
-            height={Math.max(2, (count / max) * 20)}
-            fill={color}
-          />
-        ) : null,
-      )}
+      {path && <path d={path} fill={color} />}
     </svg>
   )
 }

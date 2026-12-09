@@ -1,3 +1,5 @@
+import { shouldRefetchOnFocus } from "./polling-hold"
+
 /** Whether a filter picker's options are on screen, on their way, or failed. */
 export type OptionsState = "ready" | "loading" | "retrying" | "failed"
 
@@ -30,7 +32,8 @@ export function holdWhenFailed(refetchInterval: number | false) {
   return {
     refetchInterval: (query: { state: { status: string } }) =>
       failed(query) ? false : refetchInterval,
-    refetchOnWindowFocus: (query: { state: { status: string } }) => !failed(query),
+    refetchOnWindowFocus: (query: { state: { status: string } }) =>
+      !failed(query) && shouldRefetchOnFocus(),
   }
 }
 
