@@ -58,6 +58,9 @@ WIDE_SCANS: dict[str, ScanCall] = {
     ),
     "raw top cities": lambda s: LiveStatsRepository(session=s).get_top_cities(HOURS_AGO, NOW, filters=EXCLUDE),
     "stitched top urls": lambda s: SummaryStatsRepository(session=s).get_top_urls(DAYS_AGO, NOW),
+    "stitched top ips": lambda s: SummaryStatsRepository(session=s).get_top_ips(DAYS_AGO, NOW),
+    "stitched top countries": lambda s: SummaryStatsRepository(session=s).get_top_countries(DAYS_AGO, NOW),
+    "stitched top cities": lambda s: SummaryStatsRepository(session=s).get_top_cities(DAYS_AGO, NOW),
     "filtered request totals": lambda s: SummaryStatsRepository(session=s).get_request_totals(
         DAYS_AGO, NOW, filters=EXCLUDE
     ),
@@ -70,9 +73,12 @@ async def test_wide_scans_set_the_planner_up_before_scanning(scan: ScanCall) -> 
 
     await scan(session)
 
-    assert len(session.sql) == 2, session.sql
+    # Bucketed scans issue a third statement in finally to restore defaults.
+    assert len(session.sql) in (2, 3), session.sql
     assert "parallel_setup_cost" in session.sql[0]
     assert "access_logs" in session.sql[1]
+    if len(session.sql) == 3:
+        assert "set_config('enable_indexscan', NULL, true)" in session.sql[2]
 
 
 SMALL_CAGG_READS: dict[str, ScanCall] = {
@@ -89,3 +95,22 @@ async def test_small_cagg_reads_keep_the_default_planner(read: ScanCall) -> None
     await read(session)
 
     assert not any("parallel_setup_cost" in sql for sql in session.sql), session.sql
+
+
+async def test_default_scan_mode_resets_bucketed_overrides() -> None:
+    from geometrikks.lib.scan_planning import (
+        plan_for_wide_scan,
+        reset_bucketed_scan_overrides,
+    )
+
+    session: Any = CaptureSession()
+    await plan_for_wide_scan(session, mode="bucketed")
+    await plan_for_wide_scan(session)
+    await reset_bucketed_scan_overrides(session)
+
+    assert "set_config('enable_indexscan', 'off', true)" in session.sql[0]
+    assert "pg_size_bytes('512MB')" in session.sql[0]
+    assert "set_config('enable_indexscan', NULL, true)" in session.sql[1]
+    assert "set_config('hash_mem_multiplier', NULL, true)" in session.sql[1]
+    assert "set_config('enable_indexscan', NULL, true)" in session.sql[2]
+    assert "set_config('hash_mem_multiplier', NULL, true)" in session.sql[2]

@@ -116,7 +116,7 @@ async def test_raw_summary_filters_every_latency_aggregate() -> None:
     ):
         session = CaptureSession()
         await make(session)(NOW - timedelta(hours=6), NOW)
-        sql = session.sql[0]
+        sql = next(stmt for stmt in session.sql if "FROM access_logs" in stmt)
         assert sql.count(FILTER) == 6, sql  # count, avg, max, p50, p95, p99
         assert f"COUNT(request_time) {FILTER} AS timed_requests" in sql
         assert f"MAX(request_time) {FILTER} AS max_request_time" in sql
@@ -124,12 +124,22 @@ async def test_raw_summary_filters_every_latency_aggregate() -> None:
         assert "COUNT(*) FILTER (WHERE status_code >= 200 AND status_code < 300)" in sql
 
 
+async def test_raw_summary_without_percentiles_skips_percentile_cont() -> None:
+    session = CaptureSession()
+    await LiveStatsRepository(session=session).get_summary(  # ty: ignore[invalid-argument-type]
+        NOW - timedelta(hours=6), NOW, include_percentiles=False
+    )
+    sql = next(stmt for stmt in session.sql if "FROM access_logs" in stmt)
+    assert sql.count(FILTER) == 3, sql  # count, avg, max
+    assert "PERCENTILE_CONT" not in sql
+
+
 async def test_raw_time_series_filters_every_latency_aggregate() -> None:
     session = CaptureSession()
     await LiveStatsRepository(session=session).get_time_series(  # ty: ignore[invalid-argument-type]
         NOW - timedelta(hours=6), NOW, bucket_interval="1 hour"
     )
-    sql = session.sql[-1]
+    sql = session.sql[1]
     assert sql.count(FILTER) == 4  # count, sum, max, percentile_agg
     assert f"COUNT(request_time) {FILTER} AS timed_requests" in sql
     assert f"percentile_agg(request_time) {FILTER} AS pct_agg" in sql
@@ -140,7 +150,7 @@ async def test_raw_time_series_rolls_quarter_hours_into_buckets() -> None:
     await LiveStatsRepository(session=session).get_time_series(  # ty: ignore[invalid-argument-type]
         NOW - timedelta(days=3), NOW, bucket_interval="1 day", tz="Asia/Kathmandu"
     )
-    sql = session.sql[-1]
+    sql = session.sql[1]
     assert "time_bucket('15 minutes', timestamp)" in sql
     assert "time_bucket('1 day', quarter, CAST(:tz AS TEXT))" in sql
     assert "PERCENTILE_CONT" not in sql

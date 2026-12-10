@@ -93,8 +93,9 @@ class _RecordingSession:
         if "COUNT(DISTINCT url)" in sql:
             return _Result([_Row(
                 total_requests=0, status_2xx=0, status_3xx=0, status_4xx=0, status_5xx=0,
-                total_bytes=0, timed_requests=0, avg_request_time=None, p95_request_time=None,
+                total_bytes=0, timed_requests=0, avg_request_time=None,
                 first_seen=None, last_seen=None, distinct_paths=0,
+                series=[], hosts=[], paths=[], user_agents=[],
             )])
         if "access_log_debug" in sql:
             return _Result([3])
@@ -116,8 +117,9 @@ async def test_empty_ip_skips_the_access_breakdowns():
     assert profile.malformed_requests == 3
     assert profile.series == [] and profile.hosts == [] and profile.paths == []
     assert not [sql for sql in session.statements if "FROM access_logs" in sql and "COUNT(DISTINCT url)" not in sql]
-    # Totals, malformed lines and proxy errors.
-    assert len(session.statements) == 3
+    # Planner setup, rollup, malformed lines and proxy errors.
+    data_statements = [sql for sql in session.statements if "set_config" not in sql]
+    assert len(data_statements) == 3
 
 
 async def test_empty_ip_still_gets_its_proxy_errors():
@@ -144,6 +146,8 @@ async def test_every_statement_binds_the_ip_as_inet():
         "10.0.0.1", NOW - timedelta(hours=6), NOW
     )
     for sql in session.statements:
+        if "set_config" in sql:
+            continue
         assert "CAST(:ip AS inet)" in sql or "CAST(:error_ip AS inet[])" in sql
 
 

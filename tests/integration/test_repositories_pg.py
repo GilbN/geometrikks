@@ -179,3 +179,42 @@ async def test_geojson_country_filter_cagg_path(pg_engine, pg_session_maker, cle
             NOW - timedelta(days=3, hours=2), NOW, country_codes=[one_code]
         )
     assert filtered and all(r.location.country_code == one_code for r in filtered)
+
+
+async def test_scan_planning_bucketed_resets_overrides(pg_session_maker):
+    """Verify Postgres actually restores enable_indexscan and hash_mem_multiplier."""
+    from geometrikks.lib.scan_planning import (
+        plan_for_wide_scan,
+        reset_bucketed_scan_overrides,
+    )
+
+    async with pg_session_maker() as session:
+        before_idx = (await session.execute(text("SELECT current_setting('enable_indexscan')"))).scalar_one()
+        before_hmm = (await session.execute(text("SELECT current_setting('hash_mem_multiplier')"))).scalar_one()
+
+        await plan_for_wide_scan(session, mode="bucketed")
+        during_idx = (await session.execute(text("SELECT current_setting('enable_indexscan')"))).scalar_one()
+        during_hmm = float(
+            (await session.execute(text("SELECT current_setting('hash_mem_multiplier')"))).scalar_one()
+        )
+        assert during_idx == "off"
+        assert during_hmm >= float(before_hmm)
+
+        await reset_bucketed_scan_overrides(session)
+        after_reset_idx = (await session.execute(text("SELECT current_setting('enable_indexscan')"))).scalar_one()
+        after_reset_hmm = (
+            await session.execute(text("SELECT current_setting('hash_mem_multiplier')"))
+        ).scalar_one()
+        assert after_reset_idx == before_idx
+        assert after_reset_hmm == before_hmm
+
+        await plan_for_wide_scan(session, mode="bucketed")
+        await plan_for_wide_scan(session)
+        after_default_idx = (
+            await session.execute(text("SELECT current_setting('enable_indexscan')"))
+        ).scalar_one()
+        after_default_hmm = (
+            await session.execute(text("SELECT current_setting('hash_mem_multiplier')"))
+        ).scalar_one()
+        assert after_default_idx == before_idx
+        assert after_default_hmm == before_hmm

@@ -263,22 +263,8 @@ class GeoEventFilters:
         """True when the query cannot be served from any CAGG."""
         return bool(self.servers)
 
-    def sql_conditions(
-        self,
-        events_alias: str,
-        locations_alias: str,
-        *,
-        asn_column: str = "autonomous_system_number",
-    ) -> tuple[str, dict]:
-        """WHERE-clause fragment (leading ``AND``) plus bound params.
-
-        ``events_alias`` is the geo_events (or stitched ``combined``) alias
-        carrying ip_address/server; ``locations_alias`` the joined
-        geo_locations alias. ``asn_column`` is the ASN column on
-        ``events_alias``: ``autonomous_system_number`` on raw geo_events,
-        ``asn`` on ``combined``. Callers must have validated the IP values
-        with ``validate_ip_filter`` first.
-        """
+    def location_sql_conditions(self, locations_alias: str) -> tuple[str, dict]:
+        """WHERE-clause fragment (leading ``AND``) for geo_locations filters."""
         clauses: list[str] = []
         params: dict = {}
         if self.country_codes:
@@ -287,6 +273,32 @@ class GeoEventFilters:
         if self.cities:
             clauses.append(f"AND {locations_alias}.city = ANY(:filter_cities)")
             params["filter_cities"] = list(self.cities)
+        return " ".join(clauses), params
+
+    def location_id_condition(self, column: str, *, require_city: bool = False) -> tuple[str, dict]:
+        """Subquery WHERE fragment restricting ``column`` to matching geo_locations.
+
+        Returns an empty string when no country or city filter is active so
+        unfiltered queries skip the semi-join entirely. ``require_city`` only
+        narrows that semi-join when a location filter is active; callers that
+        exclude NULL cities must still keep ``gl.city IS NOT NULL`` on the
+        outer join.
+        """
+        loc_sql, loc_params = self.location_sql_conditions("gl")
+        if not loc_sql:
+            return "", {}
+        base = "gl.city IS NOT NULL" if require_city else "TRUE"
+        return f"AND {column} IN (SELECT id FROM geo_locations gl WHERE {base} {loc_sql})", loc_params
+
+    def event_sql_conditions(
+        self,
+        events_alias: str,
+        *,
+        asn_column: str = "autonomous_system_number",
+    ) -> tuple[str, dict]:
+        """WHERE-clause fragment (leading ``AND``) for event/CAGG filters."""
+        clauses: list[str] = []
+        params: dict = {}
         if self.ip_include:
             clause, ip_params = ip_match_sql(f"{events_alias}.ip_address", self.ip_include, "filter_ips")
             clauses.append(f"AND {clause}")
@@ -313,3 +325,24 @@ class GeoEventFilters:
             )
             params["filter_asns_excl"] = [int(a) for a in self.asn_exclude]
         return " ".join(clauses), params
+
+    def sql_conditions(
+        self,
+        events_alias: str,
+        locations_alias: str,
+        *,
+        asn_column: str = "autonomous_system_number",
+    ) -> tuple[str, dict]:
+        """WHERE-clause fragment (leading ``AND``) plus bound params.
+
+        ``events_alias`` is the geo_events (or stitched ``combined``) alias
+        carrying ip_address/server; ``locations_alias`` the joined
+        geo_locations alias. ``asn_column`` is the ASN column on
+        ``events_alias``: ``autonomous_system_number`` on raw geo_events,
+        ``asn`` on ``combined``. Callers must have validated the IP values
+        with ``validate_ip_filter`` first.
+        """
+        loc_sql, loc_params = self.location_sql_conditions(locations_alias)
+        event_sql, event_params = self.event_sql_conditions(events_alias, asn_column=asn_column)
+        combined = " ".join(part for part in (loc_sql, event_sql) if part)
+        return combined, {**loc_params, **event_params}

@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Live traffic card with a 30-minute requests-per-minute chart replaces the sidebar ingestion status, and Settings moves into the main page list. See [App tour](https://geometrikks.dev/docs/features/app-tour).
 - Settings > Status shows full paths for access log sources and stacks source details on phones.
 - Per-request HTTP log lines now require `LOG_LEVEL=DEBUG` instead of logging at `INFO`. See [Deployment](https://geometrikks.dev/docs/operate/deployment#logging).
+- Faster API responses on large databases across Analytics summaries, top lists, filtered charts, the IP inspector, Geo Logs, the map, and Access Logs timelines.
 
 ### Fixed
 

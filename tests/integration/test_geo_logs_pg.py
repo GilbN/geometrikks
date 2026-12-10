@@ -835,3 +835,15 @@ class TestTieOrdering:
         assert [(r.ip_address, r.event_count) for r in rows] == [
             ("5.5.5.5", 2), ("6.6.6.6", 2)
         ]
+
+    async def test_grouped_logs_empty_page_past_offset_returns_exact_total(
+        self, pg_session_maker, clean_tables
+    ):
+        """Empty page beyond the last group still reports the exact group total."""
+        await seed_raw(pg_session_maker)
+        async with pg_session_maker() as session:
+            rows, total = await GeoEventService(session=session).get_grouped_logs(
+                RAW_START, NOW, GeoEventFilters(), limit=50, offset=100
+            )
+        assert rows == []
+        assert total == 4

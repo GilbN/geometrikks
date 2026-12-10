@@ -95,6 +95,10 @@ async def test_analytics_daily_queries_bind_mapped_postgres_zone_name(
         first_seen=start,
         last_seen=start,
         distinct_paths=1,
+        series=[],
+        hosts=[],
+        paths=[],
+        user_agents=[],
     )
     session = _ParamCaptureSession(totals_row=totals_row)
 
