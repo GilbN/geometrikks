@@ -1,0 +1,69 @@
+---
+title: FAQ
+description: Short answers to the questions that come up most, each with a link to the page that has the details.
+---
+
+## I use Nginx Proxy Manager. What log path do I use?
+
+Set `ACCESS_LOG_DIR` to the host folder where NPM writes its logs, usually its `data/logs` folder. Then set `LOGPARSER_LOG_PATHS` to the file inside it as the container sees it, starting with `/var/log/access/`, not the host path. GeoMetrikks doesn't tail NPM's own per-host logs. Set up the extra JSON log and point at that one. [`import-logs`](./cli/import-logs.mdx) can backfill the old per-host logs. See [Nginx Proxy Manager](../sources/nginx-proxy-manager.mdx).
+
+## Can I read logs from Loki instead of mounting files?
+
+Yes, if Loki holds the raw access-log lines. Set `LOKI_URL` and `LOKI_QUERIES`, and comment out the `LOGPARSER_LOG_PATHS` line in `.env`. Left in, GeoMetrikks keeps waiting for that file too. See [Grafana Loki](../sources/loki.mdx#loki-only-or-loki-and-files).
+
+## Permission denied reading my log files?
+
+The app runs as `PUID`:`PGID`, 1000:1000 by default, and mounts your logs read-only. Make the log files and their parent folder readable by that user on the host, with `chmod`, `chown` or an ACL entry. GeoMetrikks never writes to your access logs. See [Container user and hardening](./deployment.mdx#container-user-and-hardening).
+
+## Does it run on arm64?
+
+Yes. The image on GHCR is built for `linux/amd64` and `linux/arm64`. See the [Quickstart](../get-started/quickstart.mdx).
+
+## The map is empty
+
+Check these in order:
+
+1. The geo-degraded banner. If it shows, GeoMetrikks has no GeoLite2 database and records no traffic. See [What does the geo-degraded banner mean?](#what-does-the-geo-degraded-banner-mean)
+2. A source is receiving traffic in a format GeoMetrikks reads: a file in `LOGPARSER_LOG_PATHS` or a selector in `LOKI_QUERIES`. Settings > Status lists each source with its state. NPM's own per-host logs can only be imported, never tailed. See [Point it at your logs](../get-started/quickstart.mdx#point-it-at-your-logs).
+3. New lines have arrived since the app started. GeoMetrikks starts reading a file at its end, so lines written before that only show up after an [`import-logs`](./cli/import-logs.mdx) run.
+4. Your proxy logs the visitor's address, not a CDN, tunnel or upstream proxy. Settings > Status shows an advisory when it doesn't. See [Real client IP behind a proxy](../sources/proxy-setup.mdx).
+
+## Settings says a log format was rejected
+
+At startup, GeoMetrikks checks each source's newest lines against its configured format, `LOGPARSER_LOG_FORMATS` for files or `LOKI_FORMATS` for Loki. When a source fails that check, its row turns amber on [Settings > Status](../features/app-tour.mdx#status) for this instance or on [Settings > Agents](../sources/multiple-sources.mdx#settings--agents) for an agent. The row shows the configured format and what the lines look like, such as `traefik-json rejected, looks like geometrikks-json`. A warning advisory turns the sidebar status dot amber, and on a multi-source head the agent turns amber too. Access log rows from that source stay off until GeoMetrikks restarts.
+
+A rejection happens for one of two reasons:
+
+- **Doesn't match.** The lines fail even the format's relaxed IP and timestamp pattern. They don't reach the map, and GeoMetrikks stores them on [Debug Logs](../features/app-tour.mdx#debug-logs).
+- **Matches only on its relaxed pattern.** The lines carry the client IP and time, so they can still reach the map, but they lack fields the full format needs.
+
+The advisory says what to change. When the format setting is wrong, set `LOGPARSER_LOG_FORMATS` or `LOKI_FORMATS` to the format your proxy writes, or to `auto` when the advisory offers it. With more than one path or Loki query, write the setting as a JSON list matching `LOGPARSER_LOG_PATHS` or `LOKI_QUERIES` by position. Loki sources count from 1, as `loki:1`, `loki:2` and so on. See the [Log parser](../reference/configuration.mdx#log-parser) and [Loki](../reference/configuration.mdx#loki) settings.
+
+When a source matches only on its relaxed pattern, configure your proxy to log the fields the format needs. The pages for [nginx](../sources/nginx.mdx#rules-for-the-format), [Traefik](../sources/traefik.mdx#fields-geometrikks-reads), [Caddy](../sources/caddy.mdx) and [Nginx Proxy Manager](../sources/nginx-proxy-manager.mdx) list them. If you only want the map, set `LOGPARSER_SEND_LOGS=false` instead. That turns access log rows off for every source on the instance and stops this warning for sources that only lacked fields.
+
+Restart GeoMetrikks after any fix. A rejection lasts for the life of the process, so changing a setting or the proxy config won't clear it until a restart.
+
+In a few cases GeoMetrikks won't warn, or the status rows behave differently:
+
+- A pinned format whose startup sample is empty, such as a new file that gets its first lines after the check, raises no warning.
+- A pinned format with `LOGPARSER_SKIP_VALIDATION=true` skips the startup check and raises nothing. Auto mode still sniffs live lines then, so its relaxed-pattern-only case still warns.
+- Auto mode raises nothing when no format ever matches.
+- If your proxy's log format changes while GeoMetrikks keeps running, after the startup check passed, nothing warns. Restart GeoMetrikks after you change your proxy's log format so the startup check runs against the new lines.
+- If the same path is configured twice with different formats, both rows on Settings > Status show the rejection, because the path is the only key that ties them together.
+
+## The database log says out of background workers
+
+TimescaleDB has too few background workers for the jobs GeoMetrikks registers, so some aggregate refreshes start late. The shipped compose file raises the pool with a `command:` block on the database service. See [TimescaleDB background workers](./timescaledb-workers.mdx).
+
+## The map says my browser could not start WebGL2
+
+The map draws with WebGL2, and the message adds the browser's own reason when it gives one. Usually graphics acceleration is off or blocked. Turn hardware acceleration back on in the browser settings, or try another browser or device. The rest of the app works without it. See [Map](../features/map.mdx).
+
+## What does the geo-degraded banner mean?
+
+The app has no usable GeoLite2 City database. The UI and API stay up and show the data already stored, but ingestion waits, so no new traffic is recorded. The sidebar's status dot also shows Degraded. There are two causes:
+
+- `MAXMINDDB_USER_ID` or `MAXMINDDB_LICENSE_KEY` is missing. Set both in `.env` and run `docker compose up -d`, which recreates the container and downloads the database at startup.
+- The keys are set, but the download hasn't finished, for example because it failed at startup. Ingestion starts by itself once the file is there, with no restart. The GeoLite2 refresh job runs every `GEOIP_REFRESH_DAYS` days, 7 by default, and downloads it on its next run. To get it today, open Settings > Scheduler and use Run now on that job.
+
+See [Geo-degraded mode](../get-started/geolite2.mdx#geo-degraded-mode).
