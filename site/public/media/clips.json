@@ -9,39 +9,39 @@
       "chapters": [
         {
           "label": "Overview",
-          "start": 0.004
+          "start": 0.003
         },
         {
           "label": "Map",
-          "start": 4.468
+          "start": 4.469
         },
         {
           "label": "Analytics",
-          "start": 17.243
+          "start": 16.933
         },
         {
           "label": "Access logs",
-          "start": 29.845
+          "start": 29.389
         },
         {
           "label": "Search",
-          "start": 42.442
+          "start": 42.305
         },
         {
           "label": "Error logs",
-          "start": 51.346
+          "start": 51.218
         },
         {
           "label": "Geo logs",
-          "start": 63.52
+          "start": 63.545
         },
         {
           "label": "Security",
-          "start": 67.854
+          "start": 67.845
         },
         {
           "label": "Status",
-          "start": 76.439
+          "start": 76.443
         }
       ],
       "files": {
@@ -53,7 +53,7 @@
     "tour-phone": {
       "width": 590,
       "height": 1280,
-      "duration": 45.03,
+      "duration": 45.33,
       "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Error logs, Security and Status on a phone.",
       "chapters": [
         {
@@ -62,31 +62,31 @@
         },
         {
           "label": "Map",
-          "start": 3.806
+          "start": 3.803
         },
         {
           "label": "Analytics",
-          "start": 10.166
+          "start": 10.058
         },
         {
           "label": "Access logs",
-          "start": 16.317
+          "start": 16.264
         },
         {
           "label": "Search",
-          "start": 21.751
+          "start": 21.694
         },
         {
           "label": "Error logs",
-          "start": 28.124
+          "start": 28.058
         },
         {
           "label": "Security",
-          "start": 35.164
+          "start": 35.429
         },
         {
           "label": "Status",
-          "start": 39.868
+          "start": 40.148
         }
       ],
       "files": {

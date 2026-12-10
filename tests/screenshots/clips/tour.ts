@@ -6,7 +6,7 @@ import { LOAD_TIMEOUT, chartsReady, liveMarkers, mapReady, navLink, rowsReady } 
 /** The start of the documentation range the inspected fixture scanner sits in. */
 const SEARCH = "198.51.100"
 
-/** The seed's media.example.com outage, listed on Error Logs and marked new. */
+/** The seed's media.example.com outage, listed on Error Logs. */
 async function outageReady(page: Page) {
   const problem = outageProblem(page)
   await expect(problem).toBeVisible({ timeout: LOAD_TIMEOUT })
@@ -23,6 +23,13 @@ async function problemOpen(page: Page) {
     .filter({ hasText: OUTAGE_SIGNATURE })
   await expect(panel.getByText("Paths", { exact: true })).toBeVisible({ timeout: LOAD_TIMEOUT })
   return panel
+}
+
+/** A closing sheet still covers the phone's bottom bar until its exit animation unmounts it. */
+async function sheetGone(page: Page): Promise<void> {
+  await expect(page.locator('[data-slot="sheet-content"]')).toHaveCount(0, {
+    timeout: LOAD_TIMEOUT,
+  })
 }
 
 async function desktop({ page, director, record, poster }: ClipContext): Promise<void> {
@@ -104,7 +111,7 @@ async function desktop({ page, director, record, poster }: ClipContext): Promise
   const panel = await problemOpen(page)
   await director.dwell(2_800)
   // Opens the Lines tab filtered to this problem. The Problems rows stay up until the tab switches.
-  await director.click(panel.getByRole("button", { name: /^Show [\d,]+ lines?$/ }))
+  await director.click(panel.getByRole("button", { name: /^Show .+ lines?$/ }))
   await expect(page.getByRole("tab", { name: "Lines", selected: true })).toBeVisible({
     timeout: LOAD_TIMEOUT,
   })
@@ -198,10 +205,7 @@ async function phone({ page, director, record, poster }: ClipContext): Promise<v
   await search(SEARCH, /^\d/)
   await director.dwell(3_500)
   await page.keyboard.press("Escape")
-  // The closing inspector sheet still covers More until its exit animation unmounts it.
-  await expect(page.locator('[data-slot="sheet-content"]')).toHaveCount(0, {
-    timeout: LOAD_TIMEOUT,
-  })
+  await sheetGone(page)
 
   director.chapter("Error logs")
   await more("Error Logs")
@@ -211,6 +215,7 @@ async function phone({ page, director, record, poster }: ClipContext): Promise<v
   await problemOpen(page)
   await director.dwell(3_000)
   await page.keyboard.press("Escape")
+  await sheetGone(page)
   await director.dwell(600)
 
   director.chapter("Security")
