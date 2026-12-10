@@ -1,6 +1,6 @@
 import { siCaddy, siGrafana, siNginx, siNginxproxymanager, siTraefikproxy } from "simple-icons";
 import styles from "./Hero.module.css";
-import { Terminal } from "./Terminal";
+import { ClipHero } from "./Clip";
 
 const sources = [
   { name: "nginx", icon: siNginx.path },
@@ -10,7 +10,7 @@ const sources = [
   { name: "Loki", icon: siGrafana.path },
 ];
 
-// Headline beside the pipeline terminal, over a faint dot-grid world
+// Headline beside the tour clip, over a faint dot-grid world
 // (Natural Earth 110m land, equirectangular, 1000x500). The dots live in
 // public/land-dots.svg, written by scripts/prepare.ts, so they stay out of the HTML.
 export function Hero() {
@@ -55,7 +55,7 @@ export function Hero() {
           </a>
           <p className={styles.facts}>MIT licensed. One Docker image for amd64 and arm64. No telemetry.</p>
         </div>
-        <Terminal />
+        <ClipHero desktop="tour-desktop" phone="tour-phone" path="" />
       </div>
     </header>
   );

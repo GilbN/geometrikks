@@ -39,6 +39,7 @@ SCRUB_NAMES: frozenset[str] = frozenset(
         "HTTPS_PROXY",
         "ALL_PROXY",
         "NO_PROXY",
+        "TZ",
     }
 )
 PASSTHROUGH: frozenset[str] = frozenset(
@@ -203,6 +204,24 @@ class Facts:
     """Containers and networks labelled for a screenshot run."""
     database_reachable: bool
     """Whether the shared database server answered; a run with ``--own-db`` does not ask it."""
+    clips_planned: bool = False
+    gpu_renderer: str | None = None
+    """The WebGL renderer Chromium reports with the clip launch args; None when it could not be read."""
+    games_running: tuple[str, ...] = ()
+
+
+SOFTWARE_RENDERERS: tuple[str, ...] = ("swiftshader", "llvmpipe", "softpipe")
+
+
+def gpu_problem(renderer: str | None, games: Sequence[str]) -> str | None:
+    """Why the clips cannot be recorded here, or None. Software WebGL draws the map at a few frames a second."""
+    if renderer is None:
+        return "Chromium reported no WebGL renderer with the GPU launch args, so the clips cannot be recorded."
+    if any(name in renderer.lower() for name in SOFTWARE_RENDERERS):
+        return f"Chromium renders WebGL in software ({renderer}), so the clips would play at a few frames a second."
+    if games:
+        return f"A game is running ({', '.join(games)}) and holds the GPU; record the clips after it closes."
+    return None
 
 
 def preflight_problems(facts: Facts) -> list[str]:
@@ -228,8 +247,8 @@ def preflight_problems(facts: Facts) -> list[str]:
         problems.append(f"No CARTO key: export {CARTO_VAR} or pass --carto-key.")
     if facts.esri_key_needed and not facts.esri_key_set:
         problems.append(
-            f"No Esri key: the {SATELLITE_SCENE} scene needs one. Export {ESRI_VAR} or pass --esri-key, "
-            f"or leave the scene out with --only."
+            f"No Esri key: the {SATELLITE_SCENE} scene and the tour clip need one. Export {ESRI_VAR} "
+            f"or pass --esri-key, or leave them out with --only."
         )
     if not facts.site_deps_installed:
         problems.append("site/node_modules has no sharp: run bun install in site/.")
@@ -239,6 +258,10 @@ def preflight_problems(facts: Facts) -> list[str]:
             "npx playwright install chromium, missing system libraries need npx playwright install-deps chromium, "
             "and a missing @playwright/test needs bun install at the repo root."
         )
+    if facts.clips_planned:
+        problem = gpu_problem(facts.gpu_renderer, facts.games_running)
+        if problem is not None:
+            problems.append(f"{problem} The stills can still run: leave the clips out with --only.")
     if facts.vite_dev_running:
         problems.append("A Vite dev server is running (public/hot exists): stop the dev server first.")
     if facts.ledger_exists:

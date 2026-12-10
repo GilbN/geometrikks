@@ -145,7 +145,7 @@ export function AddFilterMenu({
           label="Filter by"
           shouldFilter={false}
           vimBindings={false}
-          className="rounded-none! p-0"
+          className="min-h-0 flex-1 rounded-none! p-0"
           loop
         >
           <CommandInput
@@ -154,7 +154,7 @@ export function AddFilterMenu({
             placeholder="Filter by…"
             aria-label="Filter by"
           />
-          <CommandList className="max-h-[28rem] min-h-0 flex-1">
+          <CommandList className="scroll-hints max-h-none min-h-0 flex-1">
             <CommandEmpty className="py-3 text-xs text-muted-foreground">
               {searching ? "Searching…" : "No matches"}
             </CommandEmpty>

@@ -1,73 +1,24 @@
 """Stats API endpoint for log parser statistics."""
 from __future__ import annotations
 
-from typing import Annotated
-
-import msgspec
-from litestar import get
+from litestar import Request, get
 from litestar.di import NamedDependency, Provide
+from litestar.params import SkipValidation
 
-from geometrikks.domain.system.dependencies import provide_ingestion_service as pis
+from geometrikks.config.settings import Settings
+from geometrikks.domain.system.dependencies import (
+    provide_error_ingestion_service,
+    provide_ingestion_service,
+)
+from geometrikks.domain.system.schemas import (
+    ErrorSourceStatsView,
+    IngestionStatsResponse,
+    LokiSourceStats,
+)
+from geometrikks.server import runtime
 from geometrikks.services.ingestion import LogIngestionService
+from geometrikks.services.ingestion.error_service import ErrorLogIngestionService
 from geometrikks.services.logsources import LokiSource
-
-
-# The selector and the server name describe the operator's log setup, so
-# they are served here, behind auth, and never on /health.
-class LokiSourceStats(msgspec.Struct, rename="camel"):
-    """One query from LOKI_QUERIES and how ingestion is reading it."""
-
-    query: Annotated[str, msgspec.Meta(description="The LogQL selector as configured.")]
-    label: Annotated[
-        str,
-        msgspec.Meta(
-            description=(
-                "`loki:` and the query's position in LOKI_QUERIES, counted from 1. `/health` names an "
-                "unavailable source by this label."
-            )
-        ),
-    ]
-    server: Annotated[str, msgspec.Meta(description="The server name GeoMetrikks stores this query's lines under.")]
-    available: Annotated[
-        bool, msgspec.Meta(description="False while GeoMetrikks cannot reach Loki or Loki rejects the query.")
-    ]
-    reason: Annotated[
-        str | None,
-        msgspec.Meta(description="`unreachable` or `rejected` while the source is unavailable, otherwise null."),
-    ]
-    log_format: Annotated[
-        str | None,
-        msgspec.Meta(
-            description=(
-                "The log format in use, such as `traefik-json`, either configured or detected from the lines. "
-                "Null while a detected format has not been found yet."
-            )
-        ),
-    ]
-    parsed_lines: Annotated[int, msgspec.Meta(description="Lines from this query that parsed.")]
-
-
-class IngestionStatsResponse(msgspec.Struct, rename="camel"):
-    """The log ingestion counters of this process. They start at zero when the process starts."""
-
-    total_parsed_lines: Annotated[int, msgspec.Meta(description="Log lines that parsed, across all sources.")]
-    total_skipped_lines: Annotated[int, msgspec.Meta(description="Log lines that did not match the log format.")]
-    total_pending_records: Annotated[
-        int, msgspec.Meta(description="Parsed records held in memory until the next database write.")
-    ]
-    total_ignored_lines: Annotated[
-        int, msgspec.Meta(description="Log lines GeoMetrikks dropped because the client IP is in LOGPARSER_IGNORE_IPS.")
-    ]
-    total_processed: Annotated[
-        int, msgspec.Meta(description="Parsed records that ingestion has passed to a database write.")
-    ]
-    is_running: Annotated[
-        bool,
-        msgspec.Meta(
-            description="False when LOGPARSER_ENABLED is false, or when ingestion failed to start or stopped."
-        ),
-    ]
-    loki_sources: list[LokiSourceStats] = msgspec.field(default_factory=list)
 
 
 def _loki_sources(service: LogIngestionService) -> list[LokiSourceStats]:
@@ -92,24 +43,77 @@ def _loki_sources(service: LogIngestionService) -> list[LokiSourceStats]:
     return sources
 
 
+def _error_sources(
+    request: Request, settings: Settings, service: ErrorLogIngestionService | None
+) -> list[ErrorSourceStatsView]:
+    configured = settings.error_log_source_configs()
+    if not configured:
+        return []
+    if service is not None:
+        return [
+            ErrorSourceStatsView(
+                name=source.name,
+                kind=source.kind,
+                available=source.available,
+                reason=source.reason,
+                lines_read=source.lines_read,
+                skipped_lines=source.skipped_lines,
+                size_bytes=source.size_bytes,
+            )
+            for source in service.source_stats()
+        ]
+    reason = runtime.error_ingestion_fallback_reason(request.app)
+    return [
+        ErrorSourceStatsView(
+            name=source.name,
+            kind=source.kind,
+            available=False,
+            reason=reason,
+            lines_read=0,
+            skipped_lines=0,
+        )
+        for source in configured
+    ]
+
+
+def _error_totals(settings: Settings, service: ErrorLogIngestionService | None) -> tuple[int, int]:
+    if service is None or not settings.error_logs_enabled:
+        return 0, 0
+    return service.ignored_lines, service.dropped_lines
+
+
 @get(
     "/stats",
     tags=["Analytics"],
     summary="Get the log ingestion counters",
     description=(
         "Returns the line and record counters of this process, and the state of each Loki query in "
-        "LOKI_QUERIES. The counters start at zero when the process starts. Without an ingestion service, "
-        "as with LOGPARSER_ENABLED=false, every counter is 0, `isRunning` is false and `lokiSources` is empty."
+        "LOKI_QUERIES. Access counters start at zero when the process starts; error counters start at zero "
+        "when error ingestion last started. Without an ingestion service, "
+        "as with LOGPARSER_ENABLED=false, every access counter is 0, `isRunning` is false and `lokiSources` "
+        "is empty. `errorSources` lists each error log source in LOGPARSER_ERROR_LOG_PATHS and "
+        "LOKI_ERROR_LOG_QUERIES with its read and skipped line counts whether or not access ingestion runs, "
+        "and is empty when none are set. `errorIgnoredLines` "
+        "counts error log entries ignored by LOGPARSER_IGNORE_IPS and `errorDroppedLines` counts entries "
+        "lost to failed database writes across all error log sources."
     ),
-    dependencies={"ingestion_service": Provide(pis, sync_to_thread=False)},
+    dependencies={
+        "ingestion_service": Provide(provide_ingestion_service, sync_to_thread=False),
+        "error_ingestion_service": Provide(provide_error_ingestion_service, sync_to_thread=False),
+    },
 )
 async def stats(
+    request: Request,
+    settings: NamedDependency[SkipValidation[Settings]],
     ingestion_service: NamedDependency[LogIngestionService | None],
+    error_ingestion_service: NamedDependency[ErrorLogIngestionService | None],
 ) -> IngestionStatsResponse:
     """Get log parser and ingestion statistics.
 
     Returns zeros if the ingestion service is not available (degraded mode).
     """
+    error_sources = _error_sources(request, settings, error_ingestion_service)
+    error_ignored_lines, error_dropped_lines = _error_totals(settings, error_ingestion_service)
     if ingestion_service is None:
         return IngestionStatsResponse(
             total_parsed_lines=0,
@@ -118,6 +122,9 @@ async def stats(
             total_ignored_lines=0,
             total_processed=0,
             is_running=False,
+            error_sources=error_sources,
+            error_ignored_lines=error_ignored_lines,
+            error_dropped_lines=error_dropped_lines,
         )
 
     return IngestionStatsResponse(
@@ -128,4 +135,7 @@ async def stats(
         total_processed=ingestion_service.total_processed,
         is_running=ingestion_service.is_running,
         loki_sources=_loki_sources(ingestion_service),
+        error_sources=error_sources,
+        error_ignored_lines=error_ignored_lines,
+        error_dropped_lines=error_dropped_lines,
     )

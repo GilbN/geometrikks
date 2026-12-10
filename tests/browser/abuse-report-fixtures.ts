@@ -9,6 +9,7 @@ export function minutesAgo(minutes: number) {
 
 // Fixed once, so a minute that turns mid-test can't move what the test expects.
 export const FIRST_SEEN = minutesAgo(180)
+export const LAST_SEEN = minutesAgo(30)
 
 export function ipEvidence(overrides: Partial<ReportIpDto> = {}): ReportIpDto {
   return {
@@ -44,7 +45,7 @@ export function ipEvidence(overrides: Partial<ReportIpDto> = {}): ReportIpDto {
     distinctPaths: 2,
     dropNetwork: null,
     firstSeen: FIRST_SEEN,
-    lastSeen: minutesAgo(30),
+    lastSeen: LAST_SEEN,
     lines: [],
     malformedRequests: 0,
     paths: [

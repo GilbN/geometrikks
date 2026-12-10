@@ -54,7 +54,9 @@ class CaddyLine(msgspec.Struct, kw_only=True):
 _decoder = msgspec.json.Decoder(CaddyLine)
 
 
-def _parse_timestamp(raw: float | str | None) -> datetime | None:
+def parse_caddy_timestamp(raw: object) -> datetime | None:
+    if isinstance(raw, bool):
+        return None
     if isinstance(raw, (int, float)):
         if raw <= 0:
             return None
@@ -104,7 +106,7 @@ def _header(headers: dict[str, list[str]] | None, name: str) -> str | None:
 
 
 def _has_timestamp(value: object) -> bool:
-    return isinstance(value, (int, float, str)) and _parse_timestamp(value) is not None
+    return isinstance(value, (int, float, str)) and parse_caddy_timestamp(value) is not None
 
 
 def _has_duration(value: object) -> bool:
@@ -161,7 +163,7 @@ class CaddyJsonFormat:
             return None
 
         ip = convert_dash_to_none(req.client_ip) or convert_dash_to_none(req.remote_ip)
-        ts = _parse_timestamp(data.ts)
+        ts = parse_caddy_timestamp(data.ts)
         if ip is None or ts is None:
             return None
 

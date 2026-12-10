@@ -13,6 +13,9 @@ from geometrikks.services.crowdsec import Alert
 # clocks agree to within the margin; count_by_day drops the extra alerts.
 SINCE_MARGIN = timedelta(minutes=5)
 
+# One LAPI request for the per-day counts, and the most alerts it reads.
+DAILY_ALERT_LIMIT = 2000
+
 
 def _parse(value: str | None) -> datetime | None:
     if not value:
@@ -29,6 +32,32 @@ def day_window(now: datetime, zone: ZoneInfo, days: int) -> tuple[list[date], da
     today = now.astimezone(zone).date()
     dates = [today - timedelta(days=offset) for offset in range(days - 1, -1, -1)]
     return dates, datetime.combine(dates[0], time.min, tzinfo=zone)
+
+
+# Go's time.Duration holds about 292 years; the LAPI rejects anything longer.
+MAX_LAPI_SINCE = timedelta(days=36500)
+
+
+def alert_started_at(alert: Alert) -> datetime | None:
+    """When an alert's first event happened, else when the LAPI stored it."""
+    return _parse(alert.start_at) or _parse(alert.created_at)
+
+
+def window_lapi_durations(
+    now: datetime, start: datetime, end: datetime | None
+) -> tuple[str, str | None] | None:
+    """The LAPI ``since`` and ``until`` that cover ``[start, end)`` widened
+    by SINCE_MARGIN on both sides, or None when nothing in it can exist yet
+    or it lies beyond what the LAPI can be asked for."""
+    if start >= now + SINCE_MARGIN:
+        return None
+    if end is not None and now - end - SINCE_MARGIN > MAX_LAPI_SINCE:
+        return None
+    since = since_duration(now, max(start, now - MAX_LAPI_SINCE))
+    if end is None or end >= now - SINCE_MARGIN:
+        return since, None
+    seconds = math.floor((now - end - SINCE_MARGIN).total_seconds())
+    return since, f"{seconds}s" if seconds > 0 else None
 
 
 def since_duration(now: datetime, start: datetime) -> str:
@@ -52,7 +81,7 @@ def count_by_day(alerts: list[Alert], dates: list[date], zone: ZoneInfo) -> list
             if alert.id in seen:
                 continue
             seen.add(alert.id)
-        started = _parse(alert.start_at) or _parse(alert.created_at)
+        started = alert_started_at(alert)
         if started is None:
             continue
         day = min(started.astimezone(zone).date(), dates[-1])

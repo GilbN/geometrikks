@@ -161,3 +161,144 @@ test("a check that never answers does not hide the board", async ({ page }) => {
   await expect(checkNow).toHaveAttribute("aria-disabled", "true")
   await expect(checkNow).not.toHaveAttribute("aria-disabled", "true", { timeout: 15_000 })
 })
+
+test("a UI-only head shows agent ingestion counters and sources on the Ingestion row", async ({
+  page,
+}) => {
+  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
+  if (!password) throw new Error("Administrator credentials are required")
+  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
+  expect(
+    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
+  ).toBe(true)
+
+  const now = new Date()
+  const startedAt = new Date(now.getTime() - 2 * 60 * 60_000).toISOString()
+  const lastEventAt = new Date(now.getTime() - 8_000).toISOString()
+  await page.route("**/health", async (route) => {
+    const health = await (await route.fetch()).json()
+    health.status = "healthy"
+    health.advisories = []
+    health.geoip.available = true
+    health.ingestion = {
+      ...health.ingestion,
+      status: "disabled",
+      running: false,
+      parsedLines: 0,
+      pendingRecords: 0,
+      missingFiles: [],
+      unavailableSources: [],
+      lastRecordAt: null,
+    }
+    return route.fulfill({ json: health })
+  })
+  await page.route("**/api/v1/crowdsec/status", (route) => route.fulfill({ json: reachable }))
+  await page.route("**/api/v1/logs/tail**", (route) => route.fulfill({ json: { records: [] } }))
+  await page.route("**/api/v1/system/scheduler/jobs", async (route) => {
+    const body = await (await route.fetch()).json()
+    for (const job of body.jobs) {
+      if (job.lastStatus === "error" || job.lastStatus === "missed") job.lastStatus = "success"
+    }
+    return route.fulfill({ json: body })
+  })
+  await page.route("**/api/v1/instances", (route) =>
+    route.fulfill({
+      json: {
+        checkedAt: now.toISOString(),
+        head: { instanceName: "nostromo-head", appVersion: "0.28.0", schemaRevision: "0026" },
+        instances: [
+          {
+            instanceName: "nostromo-agent",
+            mode: "agent",
+            appVersion: "0.28.0",
+            schemaRevision: "0026",
+            bootId: "agent-boot-1",
+            startedAt,
+            lastSeen: lastEventAt,
+            isSelf: false,
+            checkingIn: true,
+            status: "ok",
+            problems: [],
+            health: {
+              status: "healthy",
+              startedAt,
+              timestamp: lastEventAt,
+              mode: "agent",
+              schemaWait: "ready",
+              ingestion: {
+                running: true,
+                parsedLines: 18_420,
+                pendingRecords: 3,
+                missingFiles: [],
+                unavailableSources: [],
+                formatRejectedSources: [],
+                lastRecordAt: lastEventAt,
+                status: "running",
+                failedBatches: 0,
+                failedRecords: 0,
+                publishDropped: 0,
+              },
+              database: { reachable: true, servicesActive: true },
+              geoip: {
+                available: true,
+                dbBuildDate: startedAt,
+                asnAvailable: true,
+                asnDbBuildDate: startedAt,
+              },
+              crowdsec: { enabled: false, lapiReachable: null },
+              advisories: [],
+            },
+            payload: {
+              processedRecords: 18_210,
+              skippedLines: 14,
+              ignoredLines: 196,
+              sources: [
+                {
+                  kind: "file",
+                  label: "/var/log/nginx/access.log",
+                  serverName: "nostromo",
+                  logFormat: "geometrikks-json",
+                  available: true,
+                  parsedLines: 18_420,
+                  sizeBytes: 4_823_450,
+                  modifiedAt: lastEventAt,
+                  lastReadAt: lastEventAt,
+                },
+              ],
+              errorSources: [
+                {
+                  path: "/var/log/nginx/error.log",
+                  logFormat: "nginx",
+                  serverName: "nostromo",
+                  available: true,
+                  linesRead: 37,
+                  skippedLines: 1,
+                  sizeBytes: 12_288,
+                },
+              ],
+              errorIgnoredLines: 0,
+              errorDroppedLines: 0,
+            },
+            serverLocations: [],
+          },
+        ],
+      },
+    }),
+  )
+
+  await page.goto("/settings/status")
+  await expect(page.getByTestId("status-board")).toBeVisible()
+  const ingestion = row(page, "ingestion")
+  await expect(ingestion).toHaveAttribute("data-tone", "emerald")
+  await expect(ingestion.getByText("Running", { exact: true })).toBeVisible()
+  await expect(ingestion.getByText("via nostromo-agent", { exact: true })).toBeVisible()
+  await expect(ingestion.getByText("18,420")).toBeVisible()
+  await expect(ingestion.getByText("18,210")).toBeVisible()
+  await expect(ingestion.getByText("access.log")).toBeVisible()
+  await expect(ingestion.getByText("error.log")).toBeVisible()
+  await expect(ingestion.getByText("12.0 KB")).toBeVisible()
+  await expect(ingestion.getByRole("link", { name: "Open Agents" })).toHaveAttribute(
+    "href",
+    "/settings/agents?instance=nostromo-agent",
+  )
+})

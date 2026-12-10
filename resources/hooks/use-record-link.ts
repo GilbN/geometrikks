@@ -9,6 +9,9 @@ import { useCallback, useLayoutEffect, useMemo, useRef } from "react"
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { useIpInspectorDock, useShownRecordRef } from "@/lib/ip-inspector"
 import { useOverlayEntry, useOverlayHistory } from "@/lib/overlay-history"
+import type { AccessLogsSearch } from "@/lib/access-logs-search"
+import { crossRouteSearch, type OpenOnRoute } from "@/lib/error-log-links"
+import type { ErrorLogsSearch } from "@/lib/error-logs-search"
 import { NO_RECORD, type RecordSearch } from "@/lib/record-search"
 
 const RECORD_OVERLAY = "record"
@@ -32,7 +35,12 @@ export function useRecordLink() {
   const close = useCloseRecord()
   const current = useSearch({
     strict: false,
-    select: (search) => ({ record: search.record, at: search.at }),
+    select: (search) => ({
+      record: search.record,
+      at: search.at,
+      decision: search.decision,
+      decisionIp: search.decisionIp,
+    }),
     structuralSharing: true,
   })
   const { docked } = useIpInspectorDock()
@@ -63,7 +71,34 @@ export function useRecordLink() {
     [navigate, overlays, shownRecord],
   )
 
-  return useMemo(() => ({ search: current, open, close }), [current, open, close])
+  // No history state: the overlay history keeps the record's entry on a
+  // replace that still opens a record.
+  const replace = useCallback(
+    (next: RecordSearch) => {
+      void navigate({
+        to: ".",
+        search: (prev: Record<string, unknown>) => ({ ...prev, ...NO_RECORD, ...next }),
+        replace: true,
+      })
+    },
+    [navigate],
+  )
+
+  /** Opens a record or filtered view on another log page. The search starts
+   *  from nothing, so this page's params never leak there and `inspect`
+   *  closes. It always pushes with no record overlay state, so Back returns
+   *  here and closing the record there only drops the record. */
+  const openOnRoute: OpenOnRoute = useCallback(
+    (to: "/error-logs" | "/access-logs", search: ErrorLogsSearch | AccessLogsSearch) => {
+      void navigate({ to, search: crossRouteSearch(search) })
+    },
+    [navigate],
+  )
+
+  return useMemo(
+    () => ({ search: current, open, close, replace, openOnRoute }),
+    [current, open, close, replace, openOnRoute],
+  )
 }
 
 /** Registers the record's history entry for the whole app. A page's table
@@ -72,12 +107,16 @@ export function useRecordLink() {
  *  skip the record. */
 export function RecordOverlayEntry() {
   const close = useCloseRecord()
-  const open = useSearch({ strict: false, select: (search) => search.record !== undefined })
+  const open = useSearch({
+    strict: false,
+    select: (search) => search.record !== undefined || search.decision !== undefined,
+  })
   useOverlayEntry(RECORD_OVERLAY, open, close, { adopt: true, openAt: hrefOpensRecord })
   return null
 }
 
 function hrefOpensRecord(href: string): boolean {
   const query = href.split("#")[0].split("?")[1] ?? ""
-  return new URLSearchParams(query).has("record")
+  const params = new URLSearchParams(query)
+  return params.has("record") || params.has("decision")
 }

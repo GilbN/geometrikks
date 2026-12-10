@@ -36,6 +36,19 @@ describe("card charts preference", () => {
     expect(data.get("geometrikks-overview-charts")).toBe("false")
   })
 
+  it("keeps the Access Logs and Error Logs timelines apart", () => {
+    const data = stubStorage()
+    setCardCharts("error-logs", false)
+    expect(data.get("geometrikks-error-logs-timeline")).toBe("false")
+    expect(data.has("geometrikks-access-logs-timeline")).toBe(false)
+    expect(loadCardChartsPreference("access-logs")).toBe(true)
+    expect(loadCardChartsPreference("error-logs")).toBe(false)
+    setCardCharts("access-logs", false)
+    setCardCharts("error-logs", true)
+    expect(loadCardChartsPreference("access-logs")).toBe(false)
+    expect(loadCardChartsPreference("error-logs")).toBe(true)
+  })
+
   it("stays on when storage is blocked", () => {
     vi.stubGlobal("localStorage", {
       getItem: () => {

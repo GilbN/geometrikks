@@ -18,6 +18,7 @@ export type ShortcutId =
   | "go-overview"
   | "go-map"
   | "go-access-logs"
+  | "go-error-logs"
   | "go-geo-logs"
   | "go-debug-logs"
   | "go-analytics"
@@ -73,6 +74,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "go-overview", group: "goto", label: "Overview", keys: ["g", "o"] },
   { id: "go-map", group: "goto", label: "Map", keys: ["g", "m"] },
   { id: "go-access-logs", group: "goto", label: "Access Logs", keys: ["g", "a"] },
+  { id: "go-error-logs", group: "goto", label: "Error Logs", keys: ["g", "e"] },
   { id: "go-geo-logs", group: "goto", label: "Geo Logs", keys: ["g", "g"] },
   { id: "go-debug-logs", group: "goto", label: "Debug Logs", keys: ["g", "d"] },
   { id: "go-analytics", group: "goto", label: "Analytics", keys: ["g", "n"] },
@@ -104,6 +106,7 @@ export const GO_TO_PATHS: Partial<Record<ShortcutId, string>> = {
   "go-overview": "/",
   "go-map": "/map",
   "go-access-logs": "/access-logs",
+  "go-error-logs": "/error-logs",
   "go-geo-logs": "/geo-logs",
   "go-debug-logs": "/debug-logs",
   "go-analytics": "/analytics",

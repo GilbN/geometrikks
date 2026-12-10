@@ -56,7 +56,8 @@ async def test_country_filtered_summary_uses_ip_location_cagg():
     await _service(session).get_summary(
         WEEK_START, NOW, GeoEventFilters(country_codes=["NO"])
     )
-    assert "ip_location_hourly_stats" in session.statements[0]
+    assert "parallel_setup_cost" in session.statements[0]
+    assert "ip_location_hourly_stats" in session.statements[-1]
 
 
 async def test_server_filtered_summary_stays_raw():
@@ -64,8 +65,9 @@ async def test_server_filtered_summary_stays_raw():
     await _service(session).get_summary(
         WEEK_START, NOW, GeoEventFilters(servers=["web1"])
     )
-    assert "ip_location_hourly_stats" not in session.statements[0]
-    assert "FROM geo_events" in session.statements[0]
+    assert "parallel_setup_cost" in session.statements[0]
+    assert "ip_location_hourly_stats" not in session.statements[-1]
+    assert "FROM geo_events" in session.statements[-1]
 
 
 async def test_ip_filtered_time_series_uses_ip_location_cagg():
@@ -79,6 +81,7 @@ async def test_ip_filtered_time_series_uses_ip_location_cagg():
 async def test_unfiltered_summary_keeps_hll_cagg():
     session = _RecordingSession()
     await _service(session).get_summary(WEEK_START, NOW, GeoEventFilters())
+    assert len(session.statements) == 1
     assert "geo_summary_hourly_stats" in session.statements[0]
 
 
@@ -108,7 +111,7 @@ async def test_stitched_sql_binds_bounds_as_params():
     await _service(session).get_summary(
         WEEK_START, NOW, GeoEventFilters(country_codes=["NO"])
     )
-    sql = session.statements[0]
+    sql = session.statements[-1]
     assert "bounds" not in sql
     assert ":a_start" in sql and ":a_end" in sql
 

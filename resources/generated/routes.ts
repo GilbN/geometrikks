@@ -4,12 +4,13 @@
 // API base URL - only needed for separate dev servers
 // Set VITE_API_URL=http://localhost:8000 when running Vite separately
 const API_URL = (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_URL) ?? '';
+export const WS_SERVER_URL = (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_WS_URL) || API_URL || "";
 
 /** Configured CSRF cookie name (static fallback) */
-export const CSRF_COOKIE_NAME = 'csrftoken';
+export const CSRF_COOKIE_NAME = "csrftoken";
 
 /** Configured CSRF header name (static fallback) */
-export const CSRF_HEADER_NAME = 'x-csrftoken';
+export const CSRF_HEADER_NAME = "x-csrftoken";
 
 /** Semantic string aliases derived from OpenAPI `format`. */
 /** RFC 3339 date-time string */
@@ -21,253 +22,286 @@ export type UUID = string;
 
 /** All available route names */
 export type RouteName =
-  | 'ban'
-  | 'ban_networks'
-  | 'check_ip'
-  | 'connection'
-  | 'count_alerts_per_day'
-  | 'create_api_key'
-  | 'create_muted_ip'
-  | 'create_reports'
-  | 'delete_instance'
-  | 'delete_muted_ip'
-  | 'delete_server_location'
-  | 'download'
-  | 'get_about'
-  | 'get_abuse_contact'
-  | 'get_abuse_report'
-  | 'get_abuseipdb_status'
-  | 'get_access_log'
-  | 'get_access_log_debug'
-  | 'get_access_log_debug_stats'
-  | 'get_access_log_facets'
-  | 'get_alert'
-  | 'get_asn_classification'
-  | 'get_blacklist'
-  | 'get_changelog'
-  | 'get_client_ip'
-  | 'get_cumulative_time_series'
-  | 'get_database_info'
-  | 'get_decision_alert'
-  | 'get_drop_lists'
-  | 'get_geo_log_facets'
-  | 'get_geo_log_summary'
-  | 'get_geo_log_time_series'
-  | 'get_geo_log_top_asns'
-  | 'get_geo_log_top_cities'
-  | 'get_geo_log_top_countries'
-  | 'get_geo_log_top_ips'
-  | 'get_geo_logs'
-  | 'get_geo_time_series'
-  | 'get_geojson'
-  | 'get_global_top_ips'
-  | 'get_ip_profile'
-  | 'get_live_summary'
-  | 'get_location_top_ips'
-  | 'get_release_check'
-  | 'get_scheduler_jobs'
-  | 'get_stats'
-  | 'get_status'
-  | 'get_summary'
-  | 'get_system_settings'
-  | 'get_time_series'
-  | 'get_top_asns'
-  | 'get_top_cities'
-  | 'get_top_countries'
-  | 'get_top_countries_api_v1_geo_locations_top_countries'
-  | 'get_top_ips'
-  | 'get_top_urls'
-  | 'get_top_user_agents'
-  | 'health'
-  | 'health_ready'
-  | 'list_access_log_debug'
-  | 'list_access_logs'
-  | 'list_alert_scenarios'
-  | 'list_alerts'
-  | 'list_api_keys'
-  | 'list_banned_ips'
-  | 'list_banned_locations'
-  | 'list_banned_ranges'
-  | 'list_decisions'
-  | 'list_drop_networks'
-  | 'list_files'
-  | 'list_geo_events'
-  | 'list_geo_locations'
-  | 'list_instances'
-  | 'list_muted_ips'
-  | 'list_report_history'
-  | 'list_reported_ips'
-  | 'list_reports'
-  | 'login'
-  | 'logout'
-  | 'lookup_decisions'
-  | 'me'
-  | 'oidc_callback'
-  | 'oidc_start'
-  | 'oidc_status'
-  | 'openapi.json'
-  | 'options'
-  | 'read_settings'
-  | 'revoke_api_key'
-  | 'rotate'
-  | 'run_scheduler_job'
-  | 'search_access_log_facets'
-  | 'server_locations'
-  | 'service_worker'
-  | 'stats'
-  | 'summary'
-  | 'tail'
-  | 'unban';
+  | "ban"
+  | "ban_networks"
+  | "check_ip"
+  | "connection"
+  | "count_alerts_per_day"
+  | "create_api_key"
+  | "create_muted_ip"
+  | "create_reports"
+  | "crowdsec_feed"
+  | "delete_instance"
+  | "delete_muted_ip"
+  | "delete_server_location"
+  | "download"
+  | "get_about"
+  | "get_abuse_contact"
+  | "get_abuse_report"
+  | "get_abuseipdb_status"
+  | "get_access_log"
+  | "get_access_log_debug"
+  | "get_access_log_debug_stats"
+  | "get_access_log_error_match"
+  | "get_access_log_facets"
+  | "get_access_log_timeline"
+  | "get_alert"
+  | "get_asn_classification"
+  | "get_blacklist"
+  | "get_changelog"
+  | "get_client_ip"
+  | "get_cumulative_time_series"
+  | "get_database_info"
+  | "get_decision_alert"
+  | "get_drop_lists"
+  | "get_error_log"
+  | "get_error_log_facets"
+  | "get_error_log_status"
+  | "get_error_log_timeline"
+  | "get_geo_log_facets"
+  | "get_geo_log_summary"
+  | "get_geo_log_time_series"
+  | "get_geo_log_top_asns"
+  | "get_geo_log_top_cities"
+  | "get_geo_log_top_countries"
+  | "get_geo_log_top_ips"
+  | "get_geo_logs"
+  | "get_geo_time_series"
+  | "get_geojson"
+  | "get_global_top_ips"
+  | "get_ip_profile"
+  | "get_live_summary"
+  | "get_location_top_ips"
+  | "get_problem"
+  | "get_release_check"
+  | "get_scheduler_jobs"
+  | "get_stats"
+  | "get_status"
+  | "get_summary"
+  | "get_system_settings"
+  | "get_time_series"
+  | "get_top_asns"
+  | "get_top_cities"
+  | "get_top_countries"
+  | "get_top_countries_api_v1_geo_locations_top_countries"
+  | "get_top_ips"
+  | "get_top_urls"
+  | "get_top_user_agents"
+  | "health"
+  | "health_ready"
+  | "list_access_log_debug"
+  | "list_access_logs"
+  | "list_alert_scenarios"
+  | "list_alerts"
+  | "list_api_keys"
+  | "list_banned_ips"
+  | "list_banned_locations"
+  | "list_banned_ranges"
+  | "list_decisions"
+  | "list_drop_networks"
+  | "list_error_logs"
+  | "list_files"
+  | "list_geo_events"
+  | "list_geo_locations"
+  | "list_instances"
+  | "list_muted_ips"
+  | "list_problem_labels"
+  | "list_problem_options"
+  | "list_problems"
+  | "list_report_history"
+  | "list_reported_ips"
+  | "list_reports"
+  | "live_feed"
+  | "login"
+  | "logout"
+  | "logs_feed"
+  | "lookup_decisions"
+  | "me"
+  | "oidc_status"
+  | "options"
+  | "read_settings"
+  | "revoke_api_key"
+  | "rotate"
+  | "run_scheduler_job"
+  | "search_access_log_facets"
+  | "server_locations"
+  | "stats"
+  | "summary"
+  | "tail"
+  | "unban";
+
+/** WebSocket route names */
+export type WebSocketRouteName =
+  | "crowdsec_feed"
+  | "live_feed"
+  | "logs_feed";
 
 /** Path parameter definitions per route */
 export interface RoutePathParams {
-  'ban': Record<string, never>;
-  'ban_networks': Record<string, never>;
-  'check_ip': Record<string, never>;
-  'connection': Record<string, never>;
-  'count_alerts_per_day': Record<string, never>;
-  'create_api_key': Record<string, never>;
-  'create_muted_ip': Record<string, never>;
-  'create_reports': Record<string, never>;
-  'delete_instance': {
+  "ban": Record<string, never>;
+  "ban_networks": Record<string, never>;
+  "check_ip": Record<string, never>;
+  "connection": Record<string, never>;
+  "count_alerts_per_day": Record<string, never>;
+  "create_api_key": Record<string, never>;
+  "create_muted_ip": Record<string, never>;
+  "create_reports": Record<string, never>;
+  "crowdsec_feed": Record<string, never>;
+  "delete_instance": {
     instance_name: string;
   };
-  'delete_muted_ip': {
+  "delete_muted_ip": {
     entry_id: UUID;
   };
-  'delete_server_location': {
+  "delete_server_location": {
     server: string;
   };
-  'download': {
+  "download": {
     kind: string;
     name: string;
   };
-  'get_about': Record<string, never>;
-  'get_abuse_contact': Record<string, never>;
-  'get_abuse_report': Record<string, never>;
-  'get_abuseipdb_status': Record<string, never>;
-  'get_access_log': {
+  "get_about": Record<string, never>;
+  "get_abuse_contact": Record<string, never>;
+  "get_abuse_report": Record<string, never>;
+  "get_abuseipdb_status": Record<string, never>;
+  "get_access_log": {
     log_id: number;
   };
-  'get_access_log_debug': {
+  "get_access_log_debug": {
     line_id: number;
   };
-  'get_access_log_debug_stats': Record<string, never>;
-  'get_access_log_facets': Record<string, never>;
-  'get_alert': {
+  "get_access_log_debug_stats": Record<string, never>;
+  "get_access_log_error_match": {
+    log_id: number;
+  };
+  "get_access_log_facets": Record<string, never>;
+  "get_access_log_timeline": Record<string, never>;
+  "get_alert": {
     alert_id: number;
   };
-  'get_asn_classification': Record<string, never>;
-  'get_blacklist': Record<string, never>;
-  'get_changelog': Record<string, never>;
-  'get_client_ip': Record<string, never>;
-  'get_cumulative_time_series': Record<string, never>;
-  'get_database_info': Record<string, never>;
-  'get_decision_alert': {
+  "get_asn_classification": Record<string, never>;
+  "get_blacklist": Record<string, never>;
+  "get_changelog": Record<string, never>;
+  "get_client_ip": Record<string, never>;
+  "get_cumulative_time_series": Record<string, never>;
+  "get_database_info": Record<string, never>;
+  "get_decision_alert": {
     decision_id: number;
   };
-  'get_drop_lists': Record<string, never>;
-  'get_geo_log_facets': Record<string, never>;
-  'get_geo_log_summary': Record<string, never>;
-  'get_geo_log_time_series': Record<string, never>;
-  'get_geo_log_top_asns': Record<string, never>;
-  'get_geo_log_top_cities': Record<string, never>;
-  'get_geo_log_top_countries': Record<string, never>;
-  'get_geo_log_top_ips': Record<string, never>;
-  'get_geo_logs': Record<string, never>;
-  'get_geo_time_series': Record<string, never>;
-  'get_geojson': Record<string, never>;
-  'get_global_top_ips': Record<string, never>;
-  'get_ip_profile': Record<string, never>;
-  'get_live_summary': Record<string, never>;
-  'get_location_top_ips': {
+  "get_drop_lists": Record<string, never>;
+  "get_error_log": {
+    log_id: number;
+  };
+  "get_error_log_facets": Record<string, never>;
+  "get_error_log_status": Record<string, never>;
+  "get_error_log_timeline": Record<string, never>;
+  "get_geo_log_facets": Record<string, never>;
+  "get_geo_log_summary": Record<string, never>;
+  "get_geo_log_time_series": Record<string, never>;
+  "get_geo_log_top_asns": Record<string, never>;
+  "get_geo_log_top_cities": Record<string, never>;
+  "get_geo_log_top_countries": Record<string, never>;
+  "get_geo_log_top_ips": Record<string, never>;
+  "get_geo_logs": Record<string, never>;
+  "get_geo_time_series": Record<string, never>;
+  "get_geojson": Record<string, never>;
+  "get_global_top_ips": Record<string, never>;
+  "get_ip_profile": Record<string, never>;
+  "get_live_summary": Record<string, never>;
+  "get_location_top_ips": {
     location_id: number;
   };
-  'get_release_check': Record<string, never>;
-  'get_scheduler_jobs': Record<string, never>;
-  'get_stats': Record<string, never>;
-  'get_status': Record<string, never>;
-  'get_summary': Record<string, never>;
-  'get_system_settings': Record<string, never>;
-  'get_time_series': Record<string, never>;
-  'get_top_asns': Record<string, never>;
-  'get_top_cities': Record<string, never>;
-  'get_top_countries': Record<string, never>;
-  'get_top_countries_api_v1_geo_locations_top_countries': Record<string, never>;
-  'get_top_ips': Record<string, never>;
-  'get_top_urls': Record<string, never>;
-  'get_top_user_agents': Record<string, never>;
-  'health': Record<string, never>;
-  'health_ready': Record<string, never>;
-  'list_access_log_debug': Record<string, never>;
-  'list_access_logs': Record<string, never>;
-  'list_alert_scenarios': Record<string, never>;
-  'list_alerts': Record<string, never>;
-  'list_api_keys': Record<string, never>;
-  'list_banned_ips': Record<string, never>;
-  'list_banned_locations': Record<string, never>;
-  'list_banned_ranges': Record<string, never>;
-  'list_decisions': Record<string, never>;
-  'list_drop_networks': Record<string, never>;
-  'list_files': Record<string, never>;
-  'list_geo_events': Record<string, never>;
-  'list_geo_locations': Record<string, never>;
-  'list_instances': Record<string, never>;
-  'list_muted_ips': Record<string, never>;
-  'list_report_history': Record<string, never>;
-  'list_reported_ips': Record<string, never>;
-  'list_reports': Record<string, never>;
-  'login': Record<string, never>;
-  'logout': Record<string, never>;
-  'lookup_decisions': Record<string, never>;
-  'me': Record<string, never>;
-  'oidc_callback': Record<string, never>;
-  'oidc_start': Record<string, never>;
-  'oidc_status': Record<string, never>;
-  'openapi.json': Record<string, never>;
-  'options': Record<string, never>;
-  'read_settings': Record<string, never>;
-  'revoke_api_key': {
+  "get_problem": {
+    key: string;
+  };
+  "get_release_check": Record<string, never>;
+  "get_scheduler_jobs": Record<string, never>;
+  "get_stats": Record<string, never>;
+  "get_status": Record<string, never>;
+  "get_summary": Record<string, never>;
+  "get_system_settings": Record<string, never>;
+  "get_time_series": Record<string, never>;
+  "get_top_asns": Record<string, never>;
+  "get_top_cities": Record<string, never>;
+  "get_top_countries": Record<string, never>;
+  "get_top_countries_api_v1_geo_locations_top_countries": Record<string, never>;
+  "get_top_ips": Record<string, never>;
+  "get_top_urls": Record<string, never>;
+  "get_top_user_agents": Record<string, never>;
+  "health": Record<string, never>;
+  "health_ready": Record<string, never>;
+  "list_access_log_debug": Record<string, never>;
+  "list_access_logs": Record<string, never>;
+  "list_alert_scenarios": Record<string, never>;
+  "list_alerts": Record<string, never>;
+  "list_api_keys": Record<string, never>;
+  "list_banned_ips": Record<string, never>;
+  "list_banned_locations": Record<string, never>;
+  "list_banned_ranges": Record<string, never>;
+  "list_decisions": Record<string, never>;
+  "list_drop_networks": Record<string, never>;
+  "list_error_logs": Record<string, never>;
+  "list_files": Record<string, never>;
+  "list_geo_events": Record<string, never>;
+  "list_geo_locations": Record<string, never>;
+  "list_instances": Record<string, never>;
+  "list_muted_ips": Record<string, never>;
+  "list_problem_labels": Record<string, never>;
+  "list_problem_options": Record<string, never>;
+  "list_problems": Record<string, never>;
+  "list_report_history": Record<string, never>;
+  "list_reported_ips": Record<string, never>;
+  "list_reports": Record<string, never>;
+  "live_feed": Record<string, never>;
+  "login": Record<string, never>;
+  "logout": Record<string, never>;
+  "logs_feed": Record<string, never>;
+  "lookup_decisions": Record<string, never>;
+  "me": Record<string, never>;
+  "oidc_status": Record<string, never>;
+  "options": Record<string, never>;
+  "read_settings": Record<string, never>;
+  "revoke_api_key": {
     key_id: UUID;
   };
-  'rotate': Record<string, never>;
-  'run_scheduler_job': {
+  "rotate": Record<string, never>;
+  "run_scheduler_job": {
     job_id: string;
   };
-  'search_access_log_facets': Record<string, never>;
-  'server_locations': Record<string, never>;
-  'service_worker': Record<string, never>;
-  'stats': Record<string, never>;
-  'summary': Record<string, never>;
-  'tail': Record<string, never>;
-  'unban': Record<string, never>;
+  "search_access_log_facets": Record<string, never>;
+  "server_locations": Record<string, never>;
+  "stats": Record<string, never>;
+  "summary": Record<string, never>;
+  "tail": Record<string, never>;
+  "unban": Record<string, never>;
 }
 
 /** Query parameter definitions per route */
 export interface RouteQueryParams {
-  'ban': Record<string, never>;
-  'ban_networks': Record<string, never>;
-  'check_ip': {
+  "ban": Record<string, never>;
+  "ban_networks": Record<string, never>;
+  "check_ip": {
     ipAddress: string;
   };
-  'connection': Record<string, never>;
-  'count_alerts_per_day': {
+  "connection": Record<string, never>;
+  "count_alerts_per_day": {
     days?: number;
     tz?: string;
   };
-  'create_api_key': Record<string, never>;
-  'create_muted_ip': Record<string, never>;
-  'create_reports': Record<string, never>;
-  'delete_instance': Record<string, never>;
-  'delete_muted_ip': Record<string, never>;
-  'delete_server_location': Record<string, never>;
-  'download': Record<string, never>;
-  'get_about': Record<string, never>;
-  'get_abuse_contact': {
+  "create_api_key": Record<string, never>;
+  "create_muted_ip": Record<string, never>;
+  "create_reports": Record<string, never>;
+  "crowdsec_feed": Record<string, never>;
+  "delete_instance": Record<string, never>;
+  "delete_muted_ip": Record<string, never>;
+  "delete_server_location": Record<string, never>;
+  "download": Record<string, never>;
+  "get_about": Record<string, never>;
+  "get_abuse_contact": {
     asn?: number;
     ipAddress?: string;
   };
-  'get_abuse_report': {
+  "get_abuse_report": {
     asn?: number;
     endDate: DateTime;
     ipAddress?: string;
@@ -275,35 +309,104 @@ export interface RouteQueryParams {
     maxIps?: number;
     startDate: DateTime;
   };
-  'get_abuseipdb_status': Record<string, never>;
-  'get_access_log': {
+  "get_abuseipdb_status": Record<string, never>;
+  "get_access_log": {
     at: DateTime;
   };
-  'get_access_log_debug': {
+  "get_access_log_debug": {
     at: DateTime;
   };
-  'get_access_log_debug_stats': {
+  "get_access_log_debug_stats": {
     fromTimestamp?: DateTime;
     toTimestamp?: DateTime;
   };
-  'get_access_log_facets': Record<string, never>;
-  'get_alert': Record<string, never>;
-  'get_asn_classification': Record<string, never>;
-  'get_blacklist': Record<string, never>;
-  'get_changelog': Record<string, never>;
-  'get_client_ip': Record<string, never>;
-  'get_cumulative_time_series': {
+  "get_access_log_error_match": {
+    at: DateTime;
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    toTimestamp?: DateTime;
+  };
+  "get_access_log_facets": Record<string, never>;
+  "get_access_log_timeline": {
+    asnIn?: number[];
+    asnNotIn?: number[];
+    cityIn?: string[];
+    countryCodeIn?: string[];
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    hostNotIn?: string[];
+    ipAddressIn?: string[];
+    ipAddressNotIn?: string[];
+    logFormatIn?: string[];
+    methodIn?: string[];
+    searchIgnoreCase?: boolean;
+    searchString?: string;
+    serverIn?: string[];
+    serverNotIn?: string[];
+    statusIn?: number[];
+    toTimestamp?: DateTime;
+    tz?: string;
+    window?: string;
+  };
+  "get_alert": Record<string, never>;
+  "get_asn_classification": Record<string, never>;
+  "get_blacklist": Record<string, never>;
+  "get_changelog": Record<string, never>;
+  "get_client_ip": Record<string, never>;
+  "get_cumulative_time_series": {
     endDate?: DateTime;
     startDate?: DateTime;
     window?: string;
   };
-  'get_database_info': Record<string, never>;
-  'get_decision_alert': {
+  "get_database_info": Record<string, never>;
+  "get_decision_alert": {
     ip: string;
   };
-  'get_drop_lists': Record<string, never>;
-  'get_geo_log_facets': Record<string, never>;
-  'get_geo_log_summary': {
+  "get_drop_lists": Record<string, never>;
+  "get_error_log": {
+    at: DateTime;
+  };
+  "get_error_log_facets": {
+    fromTimestamp?: DateTime;
+    toTimestamp?: DateTime;
+    window?: string;
+  };
+  "get_error_log_status": Record<string, never>;
+  "get_error_log_timeline": {
+    asnIn?: number[];
+    asnNotIn?: number[];
+    cityIn?: string[];
+    clientIpIn?: string[];
+    clientIpNotIn?: string[];
+    connectionIn?: number[];
+    contextIn?: string[];
+    contextNotIn?: string[];
+    countryCodeIn?: string[];
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    hostNotIn?: string[];
+    httpVersionIn?: string[];
+    levelIn?: string[];
+    levelNotIn?: string[];
+    logFormatIn?: string[];
+    logFormatNotIn?: string[];
+    methodIn?: string[];
+    problemKeyIn?: string[];
+    searchString?: string;
+    serverIn?: string[];
+    serverNameIn?: string[];
+    serverNameNotIn?: string[];
+    serverNotIn?: string[];
+    toTimestamp?: DateTime;
+    tz?: string;
+    upstreamIn?: string[];
+    upstreamNotIn?: string[];
+    window?: string;
+  };
+  "get_geo_log_facets": Record<string, never>;
+  "get_geo_log_summary": {
     asnIn?: number[];
     asnNotIn?: number[];
     cityIn?: string[];
@@ -316,7 +419,7 @@ export interface RouteQueryParams {
     serverIn?: string[];
     toTimestamp: DateTime;
   };
-  'get_geo_log_time_series': {
+  "get_geo_log_time_series": {
     asnIn?: number[];
     asnNotIn?: number[];
     cityIn?: string[];
@@ -330,7 +433,7 @@ export interface RouteQueryParams {
     toTimestamp: DateTime;
     tz?: string;
   };
-  'get_geo_log_top_asns': {
+  "get_geo_log_top_asns": {
     asnIn?: number[];
     asnNotIn?: number[];
     cityIn?: string[];
@@ -343,7 +446,7 @@ export interface RouteQueryParams {
     serverIn?: string[];
     toTimestamp: DateTime;
   };
-  'get_geo_log_top_cities': {
+  "get_geo_log_top_cities": {
     asnIn?: number[];
     asnNotIn?: number[];
     cityIn?: string[];
@@ -356,7 +459,7 @@ export interface RouteQueryParams {
     serverIn?: string[];
     toTimestamp: DateTime;
   };
-  'get_geo_log_top_countries': {
+  "get_geo_log_top_countries": {
     asnIn?: number[];
     asnNotIn?: number[];
     cityIn?: string[];
@@ -369,7 +472,7 @@ export interface RouteQueryParams {
     serverIn?: string[];
     toTimestamp: DateTime;
   };
-  'get_geo_log_top_ips': {
+  "get_geo_log_top_ips": {
     asnIn?: number[];
     asnNotIn?: number[];
     cityIn?: string[];
@@ -382,7 +485,7 @@ export interface RouteQueryParams {
     serverIn?: string[];
     toTimestamp: DateTime;
   };
-  'get_geo_logs': {
+  "get_geo_logs": {
     asnIn?: number[];
     asnNotIn?: number[];
     cityIn?: string[];
@@ -398,14 +501,14 @@ export interface RouteQueryParams {
     sortOrder?: "asc" | "desc";
     toTimestamp: DateTime;
   };
-  'get_geo_time_series': {
+  "get_geo_time_series": {
     endDate?: DateTime;
     granularity?: "hourly" | "daily";
     startDate?: DateTime;
     tz?: string;
     window?: string;
   };
-  'get_geojson': {
+  "get_geojson": {
     asnIn?: number[];
     asnNotIn?: number[];
     city?: string[];
@@ -417,41 +520,73 @@ export interface RouteQueryParams {
     serverIn?: string[];
     toTimestamp: DateTime;
   };
-  'get_global_top_ips': {
+  "get_global_top_ips": {
     fromTimestamp: DateTime;
     limit?: number;
     toTimestamp: DateTime;
   };
-  'get_ip_profile': {
+  "get_ip_profile": {
     endDate?: DateTime;
     ipAddress: string;
     startDate?: DateTime;
     tz?: string;
     window?: string;
   };
-  'get_live_summary': {
+  "get_live_summary": {
     comparePrevious?: boolean;
     endDate?: DateTime;
     startDate?: DateTime;
     window?: string;
   };
-  'get_location_top_ips': {
+  "get_location_top_ips": {
     fromTimestamp: DateTime;
     limit?: number;
     toTimestamp: DateTime;
   };
-  'get_release_check': Record<string, never>;
-  'get_scheduler_jobs': Record<string, never>;
-  'get_stats': Record<string, never>;
-  'get_status': Record<string, never>;
-  'get_summary': {
+  "get_problem": {
+    asnIn?: number[];
+    asnNotIn?: number[];
+    cityIn?: string[];
+    clientIpIn?: string[];
+    clientIpNotIn?: string[];
+    connectionIn?: number[];
+    contextIn?: string[];
+    contextNotIn?: string[];
+    countryCodeIn?: string[];
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    hostNotIn?: string[];
+    httpVersionIn?: string[];
+    levelIn?: string[];
+    levelNotIn?: string[];
+    logFormatIn?: string[];
+    logFormatNotIn?: string[];
+    methodIn?: string[];
+    problemKeyIn?: string[];
+    searchString?: string;
+    serverIn?: string[];
+    serverNameIn?: string[];
+    serverNameNotIn?: string[];
+    serverNotIn?: string[];
+    toTimestamp?: DateTime;
+    tz?: string;
+    upstreamIn?: string[];
+    upstreamNotIn?: string[];
+    window?: string;
+  };
+  "get_release_check": Record<string, never>;
+  "get_scheduler_jobs": Record<string, never>;
+  "get_stats": Record<string, never>;
+  "get_status": Record<string, never>;
+  "get_summary": {
     comparePrevious?: boolean;
     endDate?: DateTime;
     startDate?: DateTime;
     window?: string;
   };
-  'get_system_settings': Record<string, never>;
-  'get_time_series': {
+  "get_system_settings": Record<string, never>;
+  "get_time_series": {
     asnIn?: number[];
     asnNotIn?: number[];
     city?: string[];
@@ -467,7 +602,7 @@ export interface RouteQueryParams {
     tz?: string;
     window?: string;
   };
-  'get_top_asns': {
+  "get_top_asns": {
     asnIn?: number[];
     asnNotIn?: number[];
     city?: string[];
@@ -482,7 +617,7 @@ export interface RouteQueryParams {
     startDate?: DateTime;
     window?: string;
   };
-  'get_top_cities': {
+  "get_top_cities": {
     asnIn?: number[];
     asnNotIn?: number[];
     city?: string[];
@@ -497,7 +632,7 @@ export interface RouteQueryParams {
     startDate?: DateTime;
     window?: string;
   };
-  'get_top_countries': {
+  "get_top_countries": {
     asnIn?: number[];
     asnNotIn?: number[];
     city?: string[];
@@ -512,12 +647,12 @@ export interface RouteQueryParams {
     startDate?: DateTime;
     window?: string;
   };
-  'get_top_countries_api_v1_geo_locations_top_countries': {
+  "get_top_countries_api_v1_geo_locations_top_countries": {
     fromTimestamp: DateTime;
     limit?: number;
     toTimestamp: DateTime;
   };
-  'get_top_ips': {
+  "get_top_ips": {
     asnIn?: number[];
     asnNotIn?: number[];
     city?: string[];
@@ -532,7 +667,7 @@ export interface RouteQueryParams {
     startDate?: DateTime;
     window?: string;
   };
-  'get_top_urls': {
+  "get_top_urls": {
     asnIn?: number[];
     asnNotIn?: number[];
     city?: string[];
@@ -547,7 +682,7 @@ export interface RouteQueryParams {
     startDate?: DateTime;
     window?: string;
   };
-  'get_top_user_agents': {
+  "get_top_user_agents": {
     asnIn?: number[];
     asnNotIn?: number[];
     city?: string[];
@@ -562,9 +697,9 @@ export interface RouteQueryParams {
     startDate?: DateTime;
     window?: string;
   };
-  'health': Record<string, never>;
-  'health_ready': Record<string, never>;
-  'list_access_log_debug': {
+  "health": Record<string, never>;
+  "health_ready": Record<string, never>;
+  "list_access_log_debug": {
     cityIn?: string[];
     countryCodeIn?: string[];
     currentPage?: number;
@@ -578,7 +713,7 @@ export interface RouteQueryParams {
     sortOrder?: "asc" | "desc";
     toTimestamp?: DateTime;
   };
-  'list_access_logs': {
+  "list_access_logs": {
     asnIn?: number[];
     asnNotIn?: number[];
     cityIn?: string[];
@@ -603,42 +738,81 @@ export interface RouteQueryParams {
     toTimestamp?: DateTime;
     window?: string;
   };
-  'list_alert_scenarios': {
+  "list_alert_scenarios": {
+    fromTimestamp?: DateTime;
     kind?: string;
     since?: string;
+    toTimestamp?: DateTime;
   };
-  'list_alerts': {
+  "list_alerts": {
     before?: string;
+    fromTimestamp?: DateTime;
     hasActiveDecision?: boolean;
     ip?: string;
     kind?: string;
     limit?: number;
     scenario?: string[];
     since?: string;
+    toTimestamp?: DateTime;
   };
-  'list_api_keys': Record<string, never>;
-  'list_banned_ips': Record<string, never>;
-  'list_banned_locations': {
+  "list_api_keys": Record<string, never>;
+  "list_banned_ips": Record<string, never>;
+  "list_banned_locations": {
     city?: string[];
     countryCode?: string[];
     fromTimestamp?: DateTime;
     serverIn?: string[];
     toTimestamp?: DateTime;
   };
-  'list_banned_ranges': Record<string, never>;
-  'list_decisions': {
+  "list_banned_ranges": Record<string, never>;
+  "list_decisions": {
     currentPage?: number;
     origins?: string;
     pageSize?: number;
     q?: string;
   };
-  'list_drop_networks': {
+  "list_drop_networks": {
     days?: 7 | 30 | 90;
     page?: number;
     pageSize?: number;
   };
-  'list_files': Record<string, never>;
-  'list_geo_events': {
+  "list_error_logs": {
+    asnIn?: number[];
+    asnNotIn?: number[];
+    cityIn?: string[];
+    clientIpIn?: string[];
+    clientIpNotIn?: string[];
+    connectionIn?: number[];
+    contextIn?: string[];
+    contextNotIn?: string[];
+    countryCodeIn?: string[];
+    currentPage?: number;
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    hostNotIn?: string[];
+    httpVersionIn?: string[];
+    levelIn?: string[];
+    levelNotIn?: string[];
+    logFormatIn?: string[];
+    logFormatNotIn?: string[];
+    methodIn?: string[];
+    orderBy?: string;
+    pageSize?: number;
+    problemKeyIn?: string[];
+    searchString?: string;
+    serverIn?: string[];
+    serverNameIn?: string[];
+    serverNameNotIn?: string[];
+    serverNotIn?: string[];
+    sortOrder?: "asc" | "desc";
+    toTimestamp?: DateTime;
+    upstreamIn?: string[];
+    upstreamNotIn?: string[];
+    window?: string;
+  };
+  "list_files": Record<string, never>;
+  "list_geo_events": {
     currentPage?: number;
     fromTimestamp?: DateTime;
     ipAddressIn?: string[];
@@ -649,57 +823,122 @@ export interface RouteQueryParams {
     sortOrder?: "asc" | "desc";
     toTimestamp?: DateTime;
   };
-  'list_geo_locations': {
+  "list_geo_locations": {
     currentPage?: number;
     pageSize?: number;
   };
-  'list_instances': Record<string, never>;
-  'list_muted_ips': Record<string, never>;
-  'list_report_history': {
+  "list_instances": Record<string, never>;
+  "list_muted_ips": Record<string, never>;
+  "list_problem_labels": {
+    key: string[];
+  };
+  "list_problem_options": {
+    asnIn?: number[];
+    asnNotIn?: number[];
+    cityIn?: string[];
+    clientIpIn?: string[];
+    clientIpNotIn?: string[];
+    connectionIn?: number[];
+    contextIn?: string[];
+    contextNotIn?: string[];
+    countryCodeIn?: string[];
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    hostNotIn?: string[];
+    httpVersionIn?: string[];
+    levelIn?: string[];
+    levelNotIn?: string[];
+    limit?: number;
+    logFormatIn?: string[];
+    logFormatNotIn?: string[];
+    methodIn?: string[];
+    problemKeyIn?: string[];
+    q?: string;
+    searchString?: string;
+    serverIn?: string[];
+    serverNameIn?: string[];
+    serverNameNotIn?: string[];
+    serverNotIn?: string[];
+    toTimestamp?: DateTime;
+    upstreamIn?: string[];
+    upstreamNotIn?: string[];
+    window?: string;
+  };
+  "list_problems": {
+    asnIn?: number[];
+    asnNotIn?: number[];
+    cityIn?: string[];
+    clientIpIn?: string[];
+    clientIpNotIn?: string[];
+    connectionIn?: number[];
+    contextIn?: string[];
+    contextNotIn?: string[];
+    countryCodeIn?: string[];
+    currentPage?: number;
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    hostIn?: string[];
+    hostNotIn?: string[];
+    httpVersionIn?: string[];
+    levelIn?: string[];
+    levelNotIn?: string[];
+    logFormatIn?: string[];
+    logFormatNotIn?: string[];
+    methodIn?: string[];
+    orderBy?: "lastSeen" | "lines";
+    pageSize?: number;
+    problemKeyIn?: string[];
+    searchString?: string;
+    serverIn?: string[];
+    serverNameIn?: string[];
+    serverNameNotIn?: string[];
+    serverNotIn?: string[];
+    toTimestamp?: DateTime;
+    tz?: string;
+    upstreamIn?: string[];
+    upstreamNotIn?: string[];
+    window?: string;
+  };
+  "list_report_history": {
     categoryIn?: number[];
     currentPage?: number;
     pageSize?: number;
     q?: string;
     statusIn?: ("unconfirmed" | "sent")[];
   };
-  'list_reported_ips': Record<string, never>;
-  'list_reports': {
+  "list_reported_ips": Record<string, never>;
+  "list_reports": {
     ipAddress: string;
   };
-  'login': Record<string, never>;
-  'logout': Record<string, never>;
-  'lookup_decisions': {
+  "live_feed": Record<string, never>;
+  "login": Record<string, never>;
+  "logout": Record<string, never>;
+  "logs_feed": Record<string, never>;
+  "lookup_decisions": {
     ip: string;
   };
-  'me': Record<string, never>;
-  'oidc_callback': {
-    code?: string;
-    error?: string;
-    state?: string;
-  };
-  'oidc_start': Record<string, never>;
-  'oidc_status': Record<string, never>;
-  'openapi.json': Record<string, never>;
-  'options': Record<string, never>;
-  'read_settings': Record<string, never>;
-  'revoke_api_key': Record<string, never>;
-  'rotate': Record<string, never>;
-  'run_scheduler_job': Record<string, never>;
-  'search_access_log_facets': {
+  "me": Record<string, never>;
+  "oidc_status": Record<string, never>;
+  "options": Record<string, never>;
+  "read_settings": Record<string, never>;
+  "revoke_api_key": Record<string, never>;
+  "rotate": Record<string, never>;
+  "run_scheduler_job": Record<string, never>;
+  "search_access_log_facets": {
     limit?: number;
     q: string;
   };
-  'server_locations': Record<string, never>;
-  'service_worker': Record<string, never>;
-  'stats': Record<string, never>;
-  'summary': {
+  "server_locations": Record<string, never>;
+  "stats": Record<string, never>;
+  "summary": {
     window?: string;
   };
-  'tail': {
+  "tail": {
     lines?: number;
     source?: "app" | "login";
   };
-  'unban': Record<string, never>;
+  "unban": Record<string, never>;
 }
 
 type EmptyParams = Record<string, never>
@@ -711,682 +950,758 @@ export type RouteParams<T extends RouteName> = MergeParams<RoutePathParams[T], R
 
 /** Route metadata */
 export const routeDefinitions = {
-  'ban': {
-    path: '/api/v1/crowdsec/ban',
-    methods: ['POST'] as const,
-    method: 'post',
+  "ban": {
+    path: "/api/v1/crowdsec/ban",
+    methods: ["POST"] as const,
+    method: "post",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'ban_networks': {
-    path: '/api/v1/crowdsec/ban-networks',
-    methods: ['POST'] as const,
-    method: 'post',
+  "ban_networks": {
+    path: "/api/v1/crowdsec/ban-networks",
+    methods: ["POST"] as const,
+    method: "post",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'check_ip': {
-    path: '/api/v1/abuseipdb/check',
-    methods: ['GET'] as const,
-    method: 'get',
+  "check_ip": {
+    path: "/api/v1/abuseipdb/check",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
-    queryParams: ['ipAddress'] as const,
+    queryParams: ["ipAddress"] as const,
   },
-  'connection': {
-    path: '/api/v1/auth/connection',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: [] as const,
-  },
-  'count_alerts_per_day': {
-    path: '/api/v1/crowdsec/alerts/daily',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['days', 'tz'] as const,
-  },
-  'create_api_key': {
-    path: '/api/v1/auth/api-keys',
-    methods: ['POST'] as const,
-    method: 'post',
+  "connection": {
+    path: "/api/v1/auth/connection",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'create_muted_ip': {
-    path: '/api/v1/muted-ips',
-    methods: ['POST'] as const,
-    method: 'post',
+  "count_alerts_per_day": {
+    path: "/api/v1/crowdsec/alerts/daily",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["days", "tz"] as const,
+  },
+  "create_api_key": {
+    path: "/api/v1/auth/api-keys",
+    methods: ["POST"] as const,
+    method: "post",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'create_reports': {
-    path: '/api/v1/abuseipdb/reports',
-    methods: ['POST'] as const,
-    method: 'post',
+  "create_muted_ip": {
+    path: "/api/v1/muted-ips",
+    methods: ["POST"] as const,
+    method: "post",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'delete_instance': {
-    path: '/api/v1/instances/{instance_name}',
-    methods: ['DELETE'] as const,
-    method: 'delete',
-    pathParams: ['instance_name'] as const,
-    queryParams: [] as const,
-  },
-  'delete_muted_ip': {
-    path: '/api/v1/muted-ips/{entry_id}',
-    methods: ['DELETE'] as const,
-    method: 'delete',
-    pathParams: ['entry_id'] as const,
-    queryParams: [] as const,
-  },
-  'delete_server_location': {
-    path: '/api/v1/geo-locations/server-locations/{server}',
-    methods: ['DELETE'] as const,
-    method: 'delete',
-    pathParams: ['server'] as const,
-    queryParams: [] as const,
-  },
-  'download': {
-    path: '/api/v1/logs/files/{kind}/{name}',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: ['kind', 'name'] as const,
-    queryParams: [] as const,
-  },
-  'get_about': {
-    path: '/api/v1/system/about',
-    methods: ['GET'] as const,
-    method: 'get',
+  "create_reports": {
+    path: "/api/v1/abuseipdb/reports",
+    methods: ["POST"] as const,
+    method: "post",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'get_abuse_contact': {
-    path: '/api/v1/reports/abuse-contact',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asn', 'ipAddress'] as const,
-  },
-  'get_abuse_report': {
-    path: '/api/v1/reports/abuse',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asn', 'endDate', 'ipAddress', 'linesPerIp', 'maxIps', 'startDate'] as const,
-  },
-  'get_abuseipdb_status': {
-    path: '/api/v1/abuseipdb/status',
-    methods: ['GET'] as const,
-    method: 'get',
+  "crowdsec_feed": {
+    path: "/ws/crowdsec",
+    methods: ["WS"] as const,
+    method: "ws",
+    protocol: "websocket" as const,
+    channelKey: "ws__crowdsec",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'get_access_log': {
-    path: '/api/v1/access-logs/{log_id}',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: ['log_id'] as const,
-    queryParams: ['at'] as const,
+  "delete_instance": {
+    path: "/api/v1/instances/{instance_name}",
+    methods: ["DELETE"] as const,
+    method: "delete",
+    pathParams: ["instance_name"] as const,
+    queryParams: [] as const,
   },
-  'get_access_log_debug': {
-    path: '/api/v1/access-log-debug/{line_id}',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: ['line_id'] as const,
-    queryParams: ['at'] as const,
+  "delete_muted_ip": {
+    path: "/api/v1/muted-ips/{entry_id}",
+    methods: ["DELETE"] as const,
+    method: "delete",
+    pathParams: ["entry_id"] as const,
+    queryParams: [] as const,
   },
-  'get_access_log_debug_stats': {
-    path: '/api/v1/access-log-debug/stats',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['fromTimestamp', 'toTimestamp'] as const,
+  "delete_server_location": {
+    path: "/api/v1/geo-locations/server-locations/{server}",
+    methods: ["DELETE"] as const,
+    method: "delete",
+    pathParams: ["server"] as const,
+    queryParams: [] as const,
   },
-  'get_access_log_facets': {
-    path: '/api/v1/access-logs/facets',
-    methods: ['GET'] as const,
-    method: 'get',
+  "download": {
+    path: "/api/v1/logs/files/{kind}/{name}",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["kind", "name"] as const,
+    queryParams: [] as const,
+  },
+  "get_about": {
+    path: "/api/v1/system/about",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'get_alert': {
-    path: '/api/v1/crowdsec/alerts/{alert_id}',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: ['alert_id'] as const,
-    queryParams: [] as const,
+  "get_abuse_contact": {
+    path: "/api/v1/reports/abuse-contact",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asn", "ipAddress"] as const,
   },
-  'get_asn_classification': {
-    path: '/api/v1/system/asn-classification',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_abuse_report": {
+    path: "/api/v1/reports/abuse",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asn", "endDate", "ipAddress", "linesPerIp", "maxIps", "startDate"] as const,
+  },
+  "get_abuseipdb_status": {
+    path: "/api/v1/abuseipdb/status",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'get_blacklist': {
-    path: '/api/v1/abuseipdb/blacklist',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_access_log": {
+    path: "/api/v1/access-logs/{log_id}",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["log_id"] as const,
+    queryParams: ["at"] as const,
+  },
+  "get_access_log_debug": {
+    path: "/api/v1/access-log-debug/{line_id}",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["line_id"] as const,
+    queryParams: ["at"] as const,
+  },
+  "get_access_log_debug_stats": {
+    path: "/api/v1/access-log-debug/stats",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["fromTimestamp", "toTimestamp"] as const,
+  },
+  "get_access_log_error_match": {
+    path: "/api/v1/access-logs/{log_id}/error-match",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["log_id"] as const,
+    queryParams: ["at", "excludeMutedIps", "fromTimestamp", "toTimestamp"] as const,
+  },
+  "get_access_log_facets": {
+    path: "/api/v1/access-logs/facets",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'get_changelog': {
-    path: '/api/v1/system/changelog',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_access_log_timeline": {
+    path: "/api/v1/access-logs/timeline",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "countryCodeIn", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "ipAddressIn", "ipAddressNotIn", "logFormatIn", "methodIn", "searchIgnoreCase", "searchString", "serverIn", "serverNotIn", "statusIn", "toTimestamp", "tz", "window"] as const,
+  },
+  "get_alert": {
+    path: "/api/v1/crowdsec/alerts/{alert_id}",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["alert_id"] as const,
+    queryParams: [] as const,
+  },
+  "get_asn_classification": {
+    path: "/api/v1/system/asn-classification",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'get_client_ip': {
-    path: '/api/v1/system/client-ip',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_blacklist": {
+    path: "/api/v1/abuseipdb/blacklist",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'get_cumulative_time_series': {
-    path: '/api/v1/analytics/time-series/cumulative',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['endDate', 'startDate', 'window'] as const,
-  },
-  'get_database_info': {
-    path: '/api/v1/system/database',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_changelog": {
+    path: "/api/v1/system/changelog",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'get_decision_alert': {
-    path: '/api/v1/crowdsec/decisions/{decision_id}/alert',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: ['decision_id'] as const,
-    queryParams: ['ip'] as const,
-  },
-  'get_drop_lists': {
-    path: '/api/v1/drop/lists',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_client_ip": {
+    path: "/api/v1/system/client-ip",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'get_geo_log_facets': {
-    path: '/api/v1/geo-events/facets',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_cumulative_time_series": {
+    path: "/api/v1/analytics/time-series/cumulative",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["endDate", "startDate", "window"] as const,
+  },
+  "get_database_info": {
+    path: "/api/v1/system/database",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'get_geo_log_summary': {
-    path: '/api/v1/geo-events/summary',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'cityIn', 'comparePrevious', 'countryCodeIn', 'excludeMutedIps', 'fromTimestamp', 'ipAddressIn', 'ipAddressNotIn', 'serverIn', 'toTimestamp'] as const,
+  "get_decision_alert": {
+    path: "/api/v1/crowdsec/decisions/{decision_id}/alert",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["decision_id"] as const,
+    queryParams: ["ip"] as const,
   },
-  'get_geo_log_time_series': {
-    path: '/api/v1/geo-events/time-series',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'cityIn', 'countryCodeIn', 'excludeMutedIps', 'fromTimestamp', 'granularity', 'ipAddressIn', 'ipAddressNotIn', 'serverIn', 'toTimestamp', 'tz'] as const,
-  },
-  'get_geo_log_top_asns': {
-    path: '/api/v1/geo-events/top-asns',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'cityIn', 'countryCodeIn', 'excludeMutedIps', 'fromTimestamp', 'ipAddressIn', 'ipAddressNotIn', 'limit', 'serverIn', 'toTimestamp'] as const,
-  },
-  'get_geo_log_top_cities': {
-    path: '/api/v1/geo-events/top-cities',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'cityIn', 'countryCodeIn', 'excludeMutedIps', 'fromTimestamp', 'ipAddressIn', 'ipAddressNotIn', 'limit', 'serverIn', 'toTimestamp'] as const,
-  },
-  'get_geo_log_top_countries': {
-    path: '/api/v1/geo-events/top-countries',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'cityIn', 'countryCodeIn', 'excludeMutedIps', 'fromTimestamp', 'ipAddressIn', 'ipAddressNotIn', 'limit', 'serverIn', 'toTimestamp'] as const,
-  },
-  'get_geo_log_top_ips': {
-    path: '/api/v1/geo-events/top-ips',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'cityIn', 'countryCodeIn', 'excludeMutedIps', 'fromTimestamp', 'ipAddressIn', 'ipAddressNotIn', 'limit', 'serverIn', 'toTimestamp'] as const,
-  },
-  'get_geo_logs': {
-    path: '/api/v1/geo-events/logs',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'cityIn', 'countryCodeIn', 'currentPage', 'excludeMutedIps', 'fromTimestamp', 'ipAddressIn', 'ipAddressNotIn', 'orderBy', 'pageSize', 'serverIn', 'sortOrder', 'toTimestamp'] as const,
-  },
-  'get_geo_time_series': {
-    path: '/api/v1/analytics/geo-time-series',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['endDate', 'granularity', 'startDate', 'tz', 'window'] as const,
-  },
-  'get_geojson': {
-    path: '/api/v1/geo-locations/geojson',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'city', 'countryCode', 'excludeMutedIps', 'fromTimestamp', 'ipAddressIn', 'ipAddressNotIn', 'serverIn', 'toTimestamp'] as const,
-  },
-  'get_global_top_ips': {
-    path: '/api/v1/geo-locations/top-ips',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['fromTimestamp', 'limit', 'toTimestamp'] as const,
-  },
-  'get_ip_profile': {
-    path: '/api/v1/analytics/ip-profile',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['endDate', 'ipAddress', 'startDate', 'tz', 'window'] as const,
-  },
-  'get_live_summary': {
-    path: '/api/v1/analytics/live-summary',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['comparePrevious', 'endDate', 'startDate', 'window'] as const,
-  },
-  'get_location_top_ips': {
-    path: '/api/v1/geo-locations/{location_id}/top-ips',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: ['location_id'] as const,
-    queryParams: ['fromTimestamp', 'limit', 'toTimestamp'] as const,
-  },
-  'get_release_check': {
-    path: '/api/v1/system/release-check',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_drop_lists": {
+    path: "/api/v1/drop/lists",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'get_scheduler_jobs': {
-    path: '/api/v1/system/scheduler/jobs',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_error_log": {
+    path: "/api/v1/error-logs/{log_id}",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["log_id"] as const,
+    queryParams: ["at"] as const,
+  },
+  "get_error_log_facets": {
+    path: "/api/v1/error-logs/facets",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["fromTimestamp", "toTimestamp", "window"] as const,
+  },
+  "get_error_log_status": {
+    path: "/api/v1/error-logs/status",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'get_stats': {
-    path: '/api/v1/crowdsec/stats',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_error_log_timeline": {
+    path: "/api/v1/error-logs/timeline",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "clientIpIn", "clientIpNotIn", "connectionIn", "contextIn", "contextNotIn", "countryCodeIn", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "httpVersionIn", "levelIn", "levelNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "problemKeyIn", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "toTimestamp", "tz", "upstreamIn", "upstreamNotIn", "window"] as const,
+  },
+  "get_geo_log_facets": {
+    path: "/api/v1/geo-events/facets",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'get_status': {
-    path: '/api/v1/crowdsec/status',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_geo_log_summary": {
+    path: "/api/v1/geo-events/summary",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "comparePrevious", "countryCodeIn", "excludeMutedIps", "fromTimestamp", "ipAddressIn", "ipAddressNotIn", "serverIn", "toTimestamp"] as const,
+  },
+  "get_geo_log_time_series": {
+    path: "/api/v1/geo-events/time-series",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "countryCodeIn", "excludeMutedIps", "fromTimestamp", "granularity", "ipAddressIn", "ipAddressNotIn", "serverIn", "toTimestamp", "tz"] as const,
+  },
+  "get_geo_log_top_asns": {
+    path: "/api/v1/geo-events/top-asns",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "countryCodeIn", "excludeMutedIps", "fromTimestamp", "ipAddressIn", "ipAddressNotIn", "limit", "serverIn", "toTimestamp"] as const,
+  },
+  "get_geo_log_top_cities": {
+    path: "/api/v1/geo-events/top-cities",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "countryCodeIn", "excludeMutedIps", "fromTimestamp", "ipAddressIn", "ipAddressNotIn", "limit", "serverIn", "toTimestamp"] as const,
+  },
+  "get_geo_log_top_countries": {
+    path: "/api/v1/geo-events/top-countries",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "countryCodeIn", "excludeMutedIps", "fromTimestamp", "ipAddressIn", "ipAddressNotIn", "limit", "serverIn", "toTimestamp"] as const,
+  },
+  "get_geo_log_top_ips": {
+    path: "/api/v1/geo-events/top-ips",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "countryCodeIn", "excludeMutedIps", "fromTimestamp", "ipAddressIn", "ipAddressNotIn", "limit", "serverIn", "toTimestamp"] as const,
+  },
+  "get_geo_logs": {
+    path: "/api/v1/geo-events/logs",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "countryCodeIn", "currentPage", "excludeMutedIps", "fromTimestamp", "ipAddressIn", "ipAddressNotIn", "orderBy", "pageSize", "serverIn", "sortOrder", "toTimestamp"] as const,
+  },
+  "get_geo_time_series": {
+    path: "/api/v1/analytics/geo-time-series",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["endDate", "granularity", "startDate", "tz", "window"] as const,
+  },
+  "get_geojson": {
+    path: "/api/v1/geo-locations/geojson",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "city", "countryCode", "excludeMutedIps", "fromTimestamp", "ipAddressIn", "ipAddressNotIn", "serverIn", "toTimestamp"] as const,
+  },
+  "get_global_top_ips": {
+    path: "/api/v1/geo-locations/top-ips",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["fromTimestamp", "limit", "toTimestamp"] as const,
+  },
+  "get_ip_profile": {
+    path: "/api/v1/analytics/ip-profile",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["endDate", "ipAddress", "startDate", "tz", "window"] as const,
+  },
+  "get_live_summary": {
+    path: "/api/v1/analytics/live-summary",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["comparePrevious", "endDate", "startDate", "window"] as const,
+  },
+  "get_location_top_ips": {
+    path: "/api/v1/geo-locations/{location_id}/top-ips",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["location_id"] as const,
+    queryParams: ["fromTimestamp", "limit", "toTimestamp"] as const,
+  },
+  "get_problem": {
+    path: "/api/v1/error-logs/problems/{key}",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["key"] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "clientIpIn", "clientIpNotIn", "connectionIn", "contextIn", "contextNotIn", "countryCodeIn", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "httpVersionIn", "levelIn", "levelNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "problemKeyIn", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "toTimestamp", "tz", "upstreamIn", "upstreamNotIn", "window"] as const,
+  },
+  "get_release_check": {
+    path: "/api/v1/system/release-check",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'get_summary': {
-    path: '/api/v1/analytics/summary',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['comparePrevious', 'endDate', 'startDate', 'window'] as const,
-  },
-  'get_system_settings': {
-    path: '/api/v1/system/settings',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_scheduler_jobs": {
+    path: "/api/v1/system/scheduler/jobs",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'get_time_series': {
-    path: '/api/v1/analytics/time-series',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'city', 'countryCode', 'endDate', 'excludeMutedIps', 'granularity', 'hostIn', 'hostNotIn', 'ipAddress', 'ipAddressNotIn', 'startDate', 'tz', 'window'] as const,
-  },
-  'get_top_asns': {
-    path: '/api/v1/analytics/top-asns',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'city', 'countryCode', 'endDate', 'excludeMutedIps', 'hostIn', 'hostNotIn', 'ipAddress', 'ipAddressNotIn', 'limit', 'startDate', 'window'] as const,
-  },
-  'get_top_cities': {
-    path: '/api/v1/analytics/top-cities',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'city', 'countryCode', 'endDate', 'excludeMutedIps', 'hostIn', 'hostNotIn', 'ipAddress', 'ipAddressNotIn', 'limit', 'startDate', 'window'] as const,
-  },
-  'get_top_countries': {
-    path: '/api/v1/analytics/top-countries',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'city', 'countryCode', 'endDate', 'excludeMutedIps', 'hostIn', 'hostNotIn', 'ipAddress', 'ipAddressNotIn', 'limit', 'startDate', 'window'] as const,
-  },
-  'get_top_countries_api_v1_geo_locations_top_countries': {
-    path: '/api/v1/geo-locations/top-countries',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['fromTimestamp', 'limit', 'toTimestamp'] as const,
-  },
-  'get_top_ips': {
-    path: '/api/v1/analytics/top-ips',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'city', 'countryCode', 'endDate', 'excludeMutedIps', 'hostIn', 'hostNotIn', 'ipAddress', 'ipAddressNotIn', 'limit', 'startDate', 'window'] as const,
-  },
-  'get_top_urls': {
-    path: '/api/v1/analytics/top-urls',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'city', 'countryCode', 'endDate', 'excludeMutedIps', 'hostIn', 'hostNotIn', 'ipAddress', 'ipAddressNotIn', 'limit', 'startDate', 'window'] as const,
-  },
-  'get_top_user_agents': {
-    path: '/api/v1/analytics/top-user-agents',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'city', 'countryCode', 'endDate', 'excludeMutedIps', 'hostIn', 'hostNotIn', 'ipAddress', 'ipAddressNotIn', 'limit', 'startDate', 'window'] as const,
-  },
-  'health': {
-    path: '/health',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_stats": {
+    path: "/api/v1/crowdsec/stats",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'health_ready': {
-    path: '/health/ready',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_status": {
+    path: "/api/v1/crowdsec/status",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'list_access_log_debug': {
-    path: '/api/v1/access-log-debug',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_summary": {
+    path: "/api/v1/analytics/summary",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
-    queryParams: ['cityIn', 'countryCodeIn', 'currentPage', 'fromTimestamp', 'ipAddressIn', 'malformed', 'orderBy', 'pageSize', 'searchIgnoreCase', 'searchString', 'sortOrder', 'toTimestamp'] as const,
+    queryParams: ["comparePrevious", "endDate", "startDate", "window"] as const,
   },
-  'list_access_logs': {
-    path: '/api/v1/access-logs',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['asnIn', 'asnNotIn', 'cityIn', 'countryCodeIn', 'currentPage', 'excludeMutedIps', 'fromTimestamp', 'hostIn', 'hostNotIn', 'ipAddressIn', 'ipAddressNotIn', 'logFormatIn', 'methodIn', 'orderBy', 'pageSize', 'searchIgnoreCase', 'searchString', 'serverIn', 'serverNotIn', 'sortOrder', 'statusIn', 'toTimestamp', 'window'] as const,
-  },
-  'list_alert_scenarios': {
-    path: '/api/v1/crowdsec/alerts/scenarios',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['kind', 'since'] as const,
-  },
-  'list_alerts': {
-    path: '/api/v1/crowdsec/alerts',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['before', 'hasActiveDecision', 'ip', 'kind', 'limit', 'scenario', 'since'] as const,
-  },
-  'list_api_keys': {
-    path: '/api/v1/auth/api-keys',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_system_settings": {
+    path: "/api/v1/system/settings",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'list_banned_ips': {
-    path: '/api/v1/crowdsec/banned-ips',
-    methods: ['GET'] as const,
-    method: 'get',
+  "get_time_series": {
+    path: "/api/v1/analytics/time-series",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "city", "countryCode", "endDate", "excludeMutedIps", "granularity", "hostIn", "hostNotIn", "ipAddress", "ipAddressNotIn", "startDate", "tz", "window"] as const,
+  },
+  "get_top_asns": {
+    path: "/api/v1/analytics/top-asns",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "city", "countryCode", "endDate", "excludeMutedIps", "hostIn", "hostNotIn", "ipAddress", "ipAddressNotIn", "limit", "startDate", "window"] as const,
+  },
+  "get_top_cities": {
+    path: "/api/v1/analytics/top-cities",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "city", "countryCode", "endDate", "excludeMutedIps", "hostIn", "hostNotIn", "ipAddress", "ipAddressNotIn", "limit", "startDate", "window"] as const,
+  },
+  "get_top_countries": {
+    path: "/api/v1/analytics/top-countries",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "city", "countryCode", "endDate", "excludeMutedIps", "hostIn", "hostNotIn", "ipAddress", "ipAddressNotIn", "limit", "startDate", "window"] as const,
+  },
+  "get_top_countries_api_v1_geo_locations_top_countries": {
+    path: "/api/v1/geo-locations/top-countries",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["fromTimestamp", "limit", "toTimestamp"] as const,
+  },
+  "get_top_ips": {
+    path: "/api/v1/analytics/top-ips",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "city", "countryCode", "endDate", "excludeMutedIps", "hostIn", "hostNotIn", "ipAddress", "ipAddressNotIn", "limit", "startDate", "window"] as const,
+  },
+  "get_top_urls": {
+    path: "/api/v1/analytics/top-urls",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "city", "countryCode", "endDate", "excludeMutedIps", "hostIn", "hostNotIn", "ipAddress", "ipAddressNotIn", "limit", "startDate", "window"] as const,
+  },
+  "get_top_user_agents": {
+    path: "/api/v1/analytics/top-user-agents",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "city", "countryCode", "endDate", "excludeMutedIps", "hostIn", "hostNotIn", "ipAddress", "ipAddressNotIn", "limit", "startDate", "window"] as const,
+  },
+  "health": {
+    path: "/health",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'list_banned_locations': {
-    path: '/api/v1/crowdsec/banned-locations',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['city', 'countryCode', 'fromTimestamp', 'serverIn', 'toTimestamp'] as const,
-  },
-  'list_banned_ranges': {
-    path: '/api/v1/crowdsec/banned-ranges',
-    methods: ['GET'] as const,
-    method: 'get',
+  "health_ready": {
+    path: "/health/ready",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'list_decisions': {
-    path: '/api/v1/crowdsec/decisions',
-    methods: ['GET'] as const,
-    method: 'get',
+  "list_access_log_debug": {
+    path: "/api/v1/access-log-debug",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
-    queryParams: ['currentPage', 'origins', 'pageSize', 'q'] as const,
+    queryParams: ["cityIn", "countryCodeIn", "currentPage", "fromTimestamp", "ipAddressIn", "malformed", "orderBy", "pageSize", "searchIgnoreCase", "searchString", "sortOrder", "toTimestamp"] as const,
   },
-  'list_drop_networks': {
-    path: '/api/v1/crowdsec/drop-networks',
-    methods: ['GET'] as const,
-    method: 'get',
+  "list_access_logs": {
+    path: "/api/v1/access-logs",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
-    queryParams: ['days', 'page', 'pageSize'] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "countryCodeIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "ipAddressIn", "ipAddressNotIn", "logFormatIn", "methodIn", "orderBy", "pageSize", "searchIgnoreCase", "searchString", "serverIn", "serverNotIn", "sortOrder", "statusIn", "toTimestamp", "window"] as const,
   },
-  'list_files': {
-    path: '/api/v1/logs/files',
-    methods: ['GET'] as const,
-    method: 'get',
+  "list_alert_scenarios": {
+    path: "/api/v1/crowdsec/alerts/scenarios",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
-    queryParams: [] as const,
+    queryParams: ["fromTimestamp", "kind", "since", "toTimestamp"] as const,
   },
-  'list_geo_events': {
-    path: '/api/v1/geo-events',
-    methods: ['GET'] as const,
-    method: 'get',
+  "list_alerts": {
+    path: "/api/v1/crowdsec/alerts",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
-    queryParams: ['currentPage', 'fromTimestamp', 'ipAddressIn', 'ipAddressNotIn', 'orderBy', 'pageSize', 'serverIn', 'sortOrder', 'toTimestamp'] as const,
+    queryParams: ["before", "fromTimestamp", "hasActiveDecision", "ip", "kind", "limit", "scenario", "since", "toTimestamp"] as const,
   },
-  'list_geo_locations': {
-    path: '/api/v1/geo-locations',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['currentPage', 'pageSize'] as const,
-  },
-  'list_instances': {
-    path: '/api/v1/instances',
-    methods: ['GET'] as const,
-    method: 'get',
+  "list_api_keys": {
+    path: "/api/v1/auth/api-keys",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'list_muted_ips': {
-    path: '/api/v1/muted-ips',
-    methods: ['GET'] as const,
-    method: 'get',
+  "list_banned_ips": {
+    path: "/api/v1/crowdsec/banned-ips",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'list_report_history': {
-    path: '/api/v1/abuseipdb/reports/history',
-    methods: ['GET'] as const,
-    method: 'get',
+  "list_banned_locations": {
+    path: "/api/v1/crowdsec/banned-locations",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
-    queryParams: ['categoryIn', 'currentPage', 'pageSize', 'q', 'statusIn'] as const,
+    queryParams: ["city", "countryCode", "fromTimestamp", "serverIn", "toTimestamp"] as const,
   },
-  'list_reported_ips': {
-    path: '/api/v1/abuseipdb/reported-ips',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: [] as const,
-  },
-  'list_reports': {
-    path: '/api/v1/abuseipdb/reports',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['ipAddress'] as const,
-  },
-  'login': {
-    path: '/api/v1/auth/login',
-    methods: ['POST'] as const,
-    method: 'post',
+  "list_banned_ranges": {
+    path: "/api/v1/crowdsec/banned-ranges",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'logout': {
-    path: '/api/v1/auth/logout',
-    methods: ['POST'] as const,
-    method: 'post',
+  "list_decisions": {
+    path: "/api/v1/crowdsec/decisions",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["currentPage", "origins", "pageSize", "q"] as const,
+  },
+  "list_drop_networks": {
+    path: "/api/v1/crowdsec/drop-networks",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["days", "page", "pageSize"] as const,
+  },
+  "list_error_logs": {
+    path: "/api/v1/error-logs",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "clientIpIn", "clientIpNotIn", "connectionIn", "contextIn", "contextNotIn", "countryCodeIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "httpVersionIn", "levelIn", "levelNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "orderBy", "pageSize", "problemKeyIn", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "sortOrder", "toTimestamp", "upstreamIn", "upstreamNotIn", "window"] as const,
+  },
+  "list_files": {
+    path: "/api/v1/logs/files",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'lookup_decisions': {
-    path: '/api/v1/crowdsec/decisions/lookup',
-    methods: ['GET'] as const,
-    method: 'get',
+  "list_geo_events": {
+    path: "/api/v1/geo-events",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
-    queryParams: ['ip'] as const,
+    queryParams: ["currentPage", "fromTimestamp", "ipAddressIn", "ipAddressNotIn", "orderBy", "pageSize", "serverIn", "sortOrder", "toTimestamp"] as const,
   },
-  'me': {
-    path: '/api/v1/auth/me',
-    methods: ['GET'] as const,
-    method: 'get',
+  "list_geo_locations": {
+    path: "/api/v1/geo-locations",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
-    queryParams: [] as const,
+    queryParams: ["currentPage", "pageSize"] as const,
   },
-  'oidc_callback': {
-    path: '/api/v1/auth/oidc/callback',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['code', 'error', 'state'] as const,
-  },
-  'oidc_start': {
-    path: '/api/v1/auth/oidc/start',
-    methods: ['GET'] as const,
-    method: 'get',
+  "list_instances": {
+    path: "/api/v1/instances",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'oidc_status': {
-    path: '/api/v1/auth/oidc/status',
-    methods: ['GET'] as const,
-    method: 'get',
+  "list_muted_ips": {
+    path: "/api/v1/muted-ips",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'openapi.json': {
-    path: '/schema/openapi.json',
-    methods: ['GET'] as const,
-    method: 'get',
+  "list_problem_labels": {
+    path: "/api/v1/error-logs/problems/labels",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["key"] as const,
+  },
+  "list_problem_options": {
+    path: "/api/v1/error-logs/problems/options",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "clientIpIn", "clientIpNotIn", "connectionIn", "contextIn", "contextNotIn", "countryCodeIn", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "httpVersionIn", "levelIn", "levelNotIn", "limit", "logFormatIn", "logFormatNotIn", "methodIn", "problemKeyIn", "q", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "toTimestamp", "upstreamIn", "upstreamNotIn", "window"] as const,
+  },
+  "list_problems": {
+    path: "/api/v1/error-logs/problems",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "clientIpIn", "clientIpNotIn", "connectionIn", "contextIn", "contextNotIn", "countryCodeIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "httpVersionIn", "levelIn", "levelNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "orderBy", "pageSize", "problemKeyIn", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "toTimestamp", "tz", "upstreamIn", "upstreamNotIn", "window"] as const,
+  },
+  "list_report_history": {
+    path: "/api/v1/abuseipdb/reports/history",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["categoryIn", "currentPage", "pageSize", "q", "statusIn"] as const,
+  },
+  "list_reported_ips": {
+    path: "/api/v1/abuseipdb/reported-ips",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'options': {
-    path: '/api/v1/auth/options',
-    methods: ['GET'] as const,
-    method: 'get',
+  "list_reports": {
+    path: "/api/v1/abuseipdb/reports",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["ipAddress"] as const,
+  },
+  "live_feed": {
+    path: "/ws/live",
+    methods: ["WS"] as const,
+    method: "ws",
+    protocol: "websocket" as const,
+    channelKey: "ws__live",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'read_settings': {
-    path: '/api/v1/settings',
-    methods: ['GET'] as const,
-    method: 'get',
+  "login": {
+    path: "/api/v1/auth/login",
+    methods: ["POST"] as const,
+    method: "post",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'revoke_api_key': {
-    path: '/api/v1/auth/api-keys/{key_id}',
-    methods: ['DELETE'] as const,
-    method: 'delete',
-    pathParams: ['key_id'] as const,
-    queryParams: [] as const,
-  },
-  'rotate': {
-    path: '/api/v1/logs/rotate',
-    methods: ['POST'] as const,
-    method: 'post',
+  "logout": {
+    path: "/api/v1/auth/logout",
+    methods: ["POST"] as const,
+    method: "post",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'run_scheduler_job': {
-    path: '/api/v1/system/scheduler/jobs/{job_id}/run',
-    methods: ['POST'] as const,
-    method: 'post',
-    pathParams: ['job_id'] as const,
-    queryParams: [] as const,
-  },
-  'search_access_log_facets': {
-    path: '/api/v1/access-logs/facets/search',
-    methods: ['GET'] as const,
-    method: 'get',
-    pathParams: [] as const,
-    queryParams: ['limit', 'q'] as const,
-  },
-  'server_locations': {
-    path: '/api/v1/geo-locations/server-locations',
-    methods: ['GET'] as const,
-    method: 'get',
+  "logs_feed": {
+    path: "/ws/logs",
+    methods: ["WS"] as const,
+    method: "ws",
+    protocol: "websocket" as const,
+    channelKey: "ws__logs",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'service_worker': {
-    path: '/sw.js',
-    methods: ['GET'] as const,
-    method: 'get',
+  "lookup_decisions": {
+    path: "/api/v1/crowdsec/decisions/lookup",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["ip"] as const,
+  },
+  "me": {
+    path: "/api/v1/auth/me",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'stats': {
-    path: '/api/v1/stats',
-    methods: ['GET'] as const,
-    method: 'get',
+  "oidc_status": {
+    path: "/api/v1/auth/oidc/status",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
   },
-  'summary': {
-    path: '/api/v1/integration/summary',
-    methods: ['GET'] as const,
-    method: 'get',
+  "options": {
+    path: "/api/v1/auth/options",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
-    queryParams: ['window'] as const,
+    queryParams: [] as const,
   },
-  'tail': {
-    path: '/api/v1/logs/tail',
-    methods: ['GET'] as const,
-    method: 'get',
+  "read_settings": {
+    path: "/api/v1/settings",
+    methods: ["GET"] as const,
+    method: "get",
     pathParams: [] as const,
-    queryParams: ['lines', 'source'] as const,
+    queryParams: [] as const,
   },
-  'unban': {
-    path: '/api/v1/crowdsec/unban',
-    methods: ['POST'] as const,
-    method: 'post',
+  "revoke_api_key": {
+    path: "/api/v1/auth/api-keys/{key_id}",
+    methods: ["DELETE"] as const,
+    method: "delete",
+    pathParams: ["key_id"] as const,
+    queryParams: [] as const,
+  },
+  "rotate": {
+    path: "/api/v1/logs/rotate",
+    methods: ["POST"] as const,
+    method: "post",
+    pathParams: [] as const,
+    queryParams: [] as const,
+  },
+  "run_scheduler_job": {
+    path: "/api/v1/system/scheduler/jobs/{job_id}/run",
+    methods: ["POST"] as const,
+    method: "post",
+    pathParams: ["job_id"] as const,
+    queryParams: [] as const,
+  },
+  "search_access_log_facets": {
+    path: "/api/v1/access-logs/facets/search",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["limit", "q"] as const,
+  },
+  "server_locations": {
+    path: "/api/v1/geo-locations/server-locations",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: [] as const,
+  },
+  "stats": {
+    path: "/api/v1/stats",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: [] as const,
+  },
+  "summary": {
+    path: "/api/v1/integration/summary",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["window"] as const,
+  },
+  "tail": {
+    path: "/api/v1/logs/tail",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["lines", "source"] as const,
+  },
+  "unban": {
+    path: "/api/v1/crowdsec/unban",
+    methods: ["POST"] as const,
+    method: "post",
     pathParams: [] as const,
     queryParams: [] as const,
   },
@@ -1416,6 +1731,113 @@ type RoutesWithRequiredParams = {
 /** Routes without any required parameters */
 type RoutesWithoutRequiredParams = Exclude<RouteName, RoutesWithRequiredParams>;
 
+/** WebSocket routes that require parameters (path or query) */
+type WebSocketRoutesWithRequiredParams = Extract<WebSocketRouteName, RoutesWithRequiredParams>;
+
+/** WebSocket routes without any required parameters */
+type WebSocketRoutesWithoutRequiredParams = Exclude<WebSocketRouteName, WebSocketRoutesWithRequiredParams>;
+
+function encodePathParam(value: unknown, isWildcard: boolean): string {
+  const str = String(value);
+  const segments = isWildcard ? str.split("/") : [str];
+  const invalidSegment = segments.find((segment) => segment === "." || segment === "..");
+  if (invalidSegment !== undefined) {
+    throw new Error(`Invalid path segment "${invalidSegment}" in route parameter`);
+  }
+  return isWildcard ? segments.map((segment) => encodeURIComponent(segment)).join("/") : encodeURIComponent(str);
+}
+
+function formatRoutePath<T extends RouteName>(name: T, params?: RouteParams<T>): string {
+  const def = routeDefinitions[name];
+  const rawPath: string = def.path;
+  const pathWildcards = new Set<string>();
+  for (const match of rawPath.matchAll(/\{([^:}]+):path\}/g)) {
+    if (match[1]) {
+      pathWildcards.add(match[1]);
+    }
+  }
+  let url: string = rawPath.replace(/\{([^:}]+):[^}]+\}/g, "{$1}");
+
+  if (params) {
+    for (const param of def.pathParams) {
+      const value = (params as Record<string, unknown>)[param];
+      if (value !== undefined) {
+        const isWildcard =
+          pathWildcards.has(param) ||
+          ("wildcardParams" in def && (def.wildcardParams as readonly string[]).includes(param));
+        url = url.replaceAll("{" + param + "}", encodePathParam(value, isWildcard));
+      }
+    }
+  }
+
+  if (url.startsWith("//")) {
+    url = "/" + url.replace(/^\/+/, "");
+  }
+
+  if (params) {
+    const queryParts: string[] = [];
+    for (const param of def.queryParams) {
+      const value = (params as Record<string, unknown>)[param];
+      if (value !== undefined) {
+        queryParts.push(encodeURIComponent(param) + "=" + encodeURIComponent(String(value)));
+      }
+    }
+    if (queryParts.length > 0) {
+      url += "?" + queryParts.join("&");
+    }
+  }
+
+  return url;
+}
+
+function resolveWsUrl(path: string, serverUrl: string = WS_SERVER_URL): string {
+  if (/^wss?:\/\//i.test(path)) return path;
+  if (/^https?:\/\//i.test(path)) return path.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
+  const normalizedPath = path.startsWith('/') ? path : '/' + path;
+  if (serverUrl && serverUrl.trim()) {
+    const cleanServer = serverUrl.trim().replace(/\/$/, '');
+    if (/^wss?:\/\//i.test(cleanServer)) return cleanServer + normalizedPath;
+    if (/^https?:\/\//i.test(cleanServer)) {
+      return cleanServer.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:') + normalizedPath;
+    }
+    return 'ws://' + cleanServer + normalizedPath;
+  }
+  if (typeof window !== 'undefined' && window.location && window.location.host) {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return proto + '//' + window.location.host + normalizedPath;
+  }
+  return normalizedPath;
+}
+
+/**
+ * Generate a WebSocket URL (`ws://` or `wss://`) for a named WebSocket route.
+ */
+export function wsRoute<T extends WebSocketRoutesWithoutRequiredParams>(name: T): string;
+export function wsRoute<T extends WebSocketRoutesWithoutRequiredParams>(
+  name: T,
+  params?: RouteParams<T>,
+): string;
+export function wsRoute<T extends WebSocketRoutesWithRequiredParams>(
+  name: T,
+  params: RouteParams<T>,
+): string;
+export function wsRoute<T extends WebSocketRouteName>(
+  name: T,
+  params?: RouteParams<T>,
+): string {
+  const def = routeDefinitions[name] as { protocol?: string; methods?: readonly string[] } | undefined;
+  if (!def) {
+    throw new Error(`Route "${String(name)}" not found`);
+  }
+  const isWsRoute =
+    def.protocol === 'websocket' ||
+    (!def.protocol && Array.isArray(def.methods) && def.methods.some((m) => String(m).toUpperCase() === 'WS'));
+  if (!isWsRoute) {
+    throw new Error(`Route "${String(name)}" is not a WebSocket route`);
+  }
+  return resolveWsUrl(formatRoutePath(name, params));
+}
+
 /**
  * Generate a URL for a named route.
  *
@@ -1440,36 +1862,12 @@ export function route<T extends RouteName>(
   name: T,
   params?: RouteParams<T>,
 ): string {
-  const def = routeDefinitions[name];
-  let url: string = def.path;
-
-  // Replace path parameters (use replaceAll to handle multiple occurrences)
-  if (params) {
-    for (const param of def.pathParams) {
-      const value = (params as Record<string, unknown>)[param];
-      if (value !== undefined) {
-        url = url.replaceAll("{" + param + "}", String(value));
-      }
-    }
-  }
-
-  // Add query parameters
-  if (params) {
-    const queryParts: string[] = [];
-    for (const param of def.queryParams) {
-      const value = (params as Record<string, unknown>)[param];
-      if (value !== undefined) {
-        queryParts.push(encodeURIComponent(param) + "=" + encodeURIComponent(String(value)));
-      }
-    }
-    if (queryParts.length > 0) {
-      url += "?" + queryParts.join("&");
-    }
-  }
+  const url = formatRoutePath(name, params);
 
   // Apply API URL if set (for separate dev servers)
   return API_URL ? API_URL.replace(/\/$/, '') + url : url;
 }
+route.ws = wsRoute;
 
 /** Check if a route exists */
 export function hasRoute(name: string): name is RouteName {

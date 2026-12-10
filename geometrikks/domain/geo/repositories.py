@@ -24,6 +24,7 @@ from advanced_alchemy.repository import SQLAlchemyAsyncRepository
 from sqlalchemy import text
 
 from geometrikks.domain.geo.models import GeoEvent, GeoLocation
+from geometrikks.lib.cagg_coverage import cagg_pair_subtraction_safe
 from geometrikks.lib.ip_filters import ip_match_sql
 from geometrikks.lib.time import ensure_utc
 from geometrikks.server.logging import get_logger
@@ -203,12 +204,40 @@ class LocationTopIPs:
     unique_ips: int
 
 
-@dataclass
-class LocationWithEventCount:
-    """GeoLocation with aggregated event count."""
+@dataclass(frozen=True, slots=True)
+class LocationSummary:
+    """Lightweight GeoLocation projection for GeoJSON and map reads.
 
-    location: GeoLocation
+    Avoids instantiating thousands of SQLAlchemy ORM objects and transferring
+    unused PostGIS geography blobs when building the map FeatureCollection.
+    """
+
+    id: int
+    latitude: float
+    longitude: float
+    geohash: str
+    country_code: str
+    country_name: str
+    state: str | None
+    state_code: str | None
+    city: str | None
+    postal_code: str | None
+    timezone: str | None
+    last_hit: datetime | None
+
+
+@dataclass(slots=True)
+class LocationWithEventCount:
+    """GeoLocation summary with aggregated event count."""
+
+    location: LocationSummary
     event_count: int
+
+
+def _location_subquery_sql(alias: str, location_filters_sql: str) -> str:
+    if not location_filters_sql:
+        return ""
+    return f" AND {alias}.location_id IN (SELECT id FROM geo_locations gl WHERE TRUE{location_filters_sql})"
 
 
 class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
@@ -260,10 +289,14 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
 
         An IP or ASN filter always forces the RAW branch regardless of
         range: the location CAGGs carry neither dimension, and such queries
-        are bounded by raw retention (default 180d). A server filter
-        forces RAW only until the location CAGGs carry the server
-        dimension (see ``timescale.location_caggs_have_server``); once
-        they do, server filters read the CAGGs like any other range-only
+        are bounded by raw retention (default 180d). ``muted_networks`` alone
+        (with optional country/city filters) stays on the CAGG path by
+        subtracting matching ``ip_location_*_stats`` counts from
+        ``location_*_stats``; combining ``muted_networks`` with ``servers``
+        falls back to RAW because ``ip_location_*_stats`` has no per-server
+        counts. A server filter alone forces RAW only until the location CAGGs
+        carry the server dimension (see ``timescale.location_caggs_have_server``);
+        once they do, server filters read the CAGGs like any other range-only
         query.
 
         Args:
@@ -276,7 +309,7 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
             servers: Optional servers to filter to.
             asns: Optional autonomous system numbers to filter to.
             asns_exclude: Optional autonomous system numbers to exclude.
-            muted_networks: Networks to leave out, with their IPv4-mapped twins already added; forces RAW like an IP filter.
+            muted_networks: Networks to leave out, with their IPv4-mapped twins already added; stays on CAGG subtraction unless combined with servers or an IP/ASN filter.
 
         Returns:
             list[LocationWithEventCount]: List containing location and event count.
@@ -292,9 +325,32 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
         granularity = resolve_locations_granularity(
             from_timestamp,
             to_timestamp,
-            has_ip_filter=bool(ip_addresses or ip_addresses_exclude or asns or asns_exclude or muted_networks),
+            has_ip_filter=bool(
+                ip_addresses
+                or ip_addresses_exclude
+                or asns
+                or asns_exclude
+                or (muted_networks and servers)
+            ),
             has_server_filter=bool(servers),
         )
+        if granularity != StatsGranularity.RAW and muted_networks:
+            from_utc = ensure_utc(from_timestamp)
+            bucket_start = (
+                from_utc.replace(hour=0, minute=0, second=0, microsecond=0)
+                if granularity == StatsGranularity.DAILY
+                else from_utc.replace(minute=0, second=0, microsecond=0)
+            )
+            if not await cagg_pair_subtraction_safe(
+                self.session,
+                base_cagg=f"location_{granularity.value}_stats",
+                sub_cagg=f"ip_location_{granularity.value}_stats",
+                raw_table="geo_events",
+                bucket_start=bucket_start,
+                to_ts=to_timestamp,
+                require_base_covers_raw=(granularity == StatsGranularity.HOURLY),
+            ):
+                granularity = StatsGranularity.RAW
 
         logger.debug(
             "get_all_with_event_counts: using %s for range %s to %s",
@@ -303,32 +359,33 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
             to_timestamp,
         )
 
-        filters_sql = ""
+        location_filters_sql = ""
+        event_filters_sql = ""
         params: dict[str, object] = {"from_ts": from_timestamp, "to_ts": to_timestamp}
         if country_codes:
-            filters_sql += " AND gl.country_code = ANY(:country_codes)"
+            location_filters_sql += " AND gl.country_code = ANY(:country_codes)"
             params["country_codes"] = [c.upper() for c in country_codes]
         if cities:
-            filters_sql += " AND gl.city = ANY(:cities)"
+            location_filters_sql += " AND gl.city = ANY(:cities)"
             params["cities"] = cities
         # ge-aliased IP conditions are safe here: an IP filter always forces
         # the RAW branch above, and only that branch joins geo_events as ge.
         if ip_addresses:
             clause, ip_params = ip_match_sql("ge.ip_address", ip_addresses, "filter_ips")
-            filters_sql += f" AND {clause}"
+            event_filters_sql += f" AND {clause}"
             params.update(ip_params)
         if ip_addresses_exclude:
             clause, ip_params = ip_match_sql("ge.ip_address", ip_addresses_exclude, "filter_ips_excl")
-            filters_sql += f" AND NOT ({clause})"
+            event_filters_sql += f" AND NOT ({clause})"
             params.update(ip_params)
-        if muted_networks:
-            filters_sql += " AND NOT (ge.ip_address <<= ANY(CAST(:muted_networks AS cidr[])))"
+        if muted_networks and granularity == StatsGranularity.RAW:
             params["muted_networks"] = list(muted_networks)
+            event_filters_sql += " AND NOT (ge.ip_address <<= ANY(CAST(:muted_networks AS cidr[])))"
         if asns:
-            filters_sql += " AND ge.autonomous_system_number = ANY(CAST(:filter_asns AS bigint[]))"
+            event_filters_sql += " AND ge.autonomous_system_number = ANY(CAST(:filter_asns AS bigint[]))"
             params["filter_asns"] = [int(a) for a in asns]
         if asns_exclude:
-            filters_sql += (
+            event_filters_sql += (
                 " AND (ge.autonomous_system_number IS NULL OR NOT "
                 "(ge.autonomous_system_number = ANY(CAST(:filter_asns_excl AS bigint[]))))"
             )
@@ -343,36 +400,104 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
             server_sql = " AND ge.server = ANY(:filter_servers)"
             cagg_server_sql = " AND ls.server = ANY(:filter_servers)"
 
+        location_cols = (
+            "gl.id, gl.latitude, gl.longitude, gl.geohash, "
+            "gl.country_code, gl.country_name, gl.state, gl.state_code, "
+            "gl.city, gl.postal_code, gl.timezone, gl.last_hit"
+        )
         if granularity == StatsGranularity.RAW:
             # Query raw geo_events table for exact time range granularity
             stmt = text(f"""
                 SELECT
-                    gl.*,
+                    {location_cols},
                     CAST(COUNT(ge.id) AS INTEGER) AS event_count
                 FROM geo_locations gl
                 JOIN geo_events ge ON ge.location_id = gl.id
-                WHERE ge.timestamp >= :from_ts AND ge.timestamp < :to_ts{filters_sql}{server_sql}
+                WHERE ge.timestamp >= :from_ts AND ge.timestamp < :to_ts{location_filters_sql}{event_filters_sql}{server_sql}
                 GROUP BY gl.id
                 ORDER BY event_count DESC, gl.id
             """)
         else:
-            # Query appropriate CAGG
+            assert not event_filters_sql, "Event-level filters require the raw geo_events path"
+            # Query appropriate CAGG; aggregate per location before joining
+            # geo_locations so Postgres joins thousands of groups instead of
+            # hundreds of thousands of hourly buckets.
             table = f"location_{granularity.value}_stats"
             bucket_interval = "1 hour" if granularity == StatsGranularity.HOURLY else "1 day"
 
             # Floor start time to bucket boundary for CAGG queries
             # Use CAST() instead of :: to avoid SQLAlchemy parameter parsing issues
-            stmt = text(f"""
-                SELECT
-                    gl.*,
-                    CAST(COALESCE(SUM(ls.event_count), 0) AS INTEGER) AS event_count
-                FROM geo_locations gl
-                JOIN {table} ls ON ls.location_id = gl.id
-                WHERE ls.bucket >= time_bucket('{bucket_interval}', CAST(:from_ts AS timestamptz))
-                  AND ls.bucket < :to_ts{filters_sql}{cagg_server_sql}
-                GROUP BY gl.id
-                ORDER BY event_count DESC, gl.id
-            """)
+            cagg_location_sql = _location_subquery_sql("ls", location_filters_sql)
+            if muted_networks:
+                assert not cagg_server_sql, "Muted + server filters require the raw geo_events path"
+                ip_table = f"ip_location_{granularity.value}_stats"
+                muted_location_sql = _location_subquery_sql("ip", location_filters_sql)
+                muted_ip_sql, muted_ip_params = ip_match_sql(
+                    "ip.ip_address", [str(network) for network in muted_networks], "muted_ip"
+                )
+                params.update(muted_ip_params)
+                # Join on (bucket, location_id) so buckets retained in ip_location_*_stats
+                # from before a location_*_stats rebuild never over-subtract.
+                stmt = text(f"""
+                    WITH base AS (
+                        SELECT
+                            ls.bucket,
+                            ls.location_id,
+                            SUM(ls.event_count) AS event_count
+                        FROM {table} ls
+                        WHERE ls.bucket >= time_bucket('{bucket_interval}', CAST(:from_ts AS timestamptz))
+                          AND ls.bucket < :to_ts{cagg_location_sql}
+                        GROUP BY ls.bucket, ls.location_id
+                    ),
+                    muted AS (
+                        SELECT
+                            ip.bucket,
+                            ip.location_id,
+                            SUM(ip.event_count) AS event_count
+                        FROM {ip_table} ip
+                        WHERE ip.bucket >= time_bucket('{bucket_interval}', CAST(:from_ts AS timestamptz))
+                          AND ip.bucket < :to_ts
+                          AND {muted_ip_sql}{muted_location_sql}
+                        GROUP BY ip.bucket, ip.location_id
+                    ),
+                    net AS (
+                        SELECT
+                            b.location_id,
+                            CAST(
+                                SUM(GREATEST(0, b.event_count - COALESCE(m.event_count, 0)))
+                                AS INTEGER
+                            ) AS event_count
+                        FROM base b
+                        LEFT JOIN muted m
+                          ON m.bucket = b.bucket AND m.location_id = b.location_id
+                        GROUP BY b.location_id
+                        HAVING SUM(GREATEST(0, b.event_count - COALESCE(m.event_count, 0))) > 0
+                    )
+                    SELECT
+                        {location_cols},
+                        n.event_count
+                    FROM net n
+                    JOIN geo_locations gl ON gl.id = n.location_id
+                    ORDER BY n.event_count DESC, gl.id
+                """)
+            else:
+                stmt = text(f"""
+                    WITH counts AS (
+                        SELECT
+                            ls.location_id,
+                            CAST(COALESCE(SUM(ls.event_count), 0) AS INTEGER) AS event_count
+                        FROM {table} ls
+                        WHERE ls.bucket >= time_bucket('{bucket_interval}', CAST(:from_ts AS timestamptz))
+                          AND ls.bucket < :to_ts{cagg_server_sql}{cagg_location_sql}
+                        GROUP BY ls.location_id
+                    )
+                    SELECT
+                        {location_cols},
+                        c.event_count
+                    FROM counts c
+                    JOIN geo_locations gl ON gl.id = c.location_id
+                    ORDER BY c.event_count DESC, gl.id
+                """)
 
         result = await self.session.execute(stmt, params)
         rows = result.fetchall()
@@ -382,12 +507,11 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
 
         return [
             LocationWithEventCount(
-                location=GeoLocation(
+                location=LocationSummary(
                     id=row.id,
                     latitude=row.latitude,
                     longitude=row.longitude,
                     geohash=row.geohash,
-                    geographic_point=row.geographic_point,
                     country_code=row.country_code,
                     country_name=row.country_name,
                     state=row.state,
@@ -396,8 +520,6 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
                     postal_code=row.postal_code,
                     timezone=row.timezone,
                     last_hit=row.last_hit,
-                    created_at=row.created_at,
-                    updated_at=row.updated_at,
                 ),
                 event_count=row.event_count,
             )

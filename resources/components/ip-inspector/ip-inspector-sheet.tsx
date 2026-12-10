@@ -3,6 +3,7 @@ import {
   useEffect,
   useLayoutEffect,
   useReducer,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactElement,
@@ -25,6 +26,8 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AbuseReportButton } from "@/components/abuse-report/abuse-report-dialog"
 import { AbuseIpdbBadge } from "@/components/abuseipdb/abuseipdb-badge"
+import { AbuseIpdbIcon } from "@/components/abuseipdb/abuseipdb-icon"
+import { AbuseIpdbReportDialog } from "@/components/abuseipdb/abuseipdb-report-dialog"
 import { CountryFlag } from "@/components/country-flag"
 import { DetailSheet } from "@/components/data/detail-sheet"
 import { DecisionBadge } from "@/components/crowdsec/decision-badge"
@@ -79,6 +82,7 @@ import {
 } from "./inspected-row"
 import { IpLatestRequests } from "./ip-latest-requests"
 import { IpLocationsBlock } from "./ip-locations-block"
+import { IpProxyErrors } from "./ip-proxy-errors"
 import { IpSignalsStrip } from "./ip-signals-strip"
 import { IpStatsBlock } from "./ip-stats-block"
 import { IpTopList } from "./ip-top-list"
@@ -460,6 +464,8 @@ function IpInspectorBody({
         )}
       </section>
 
+      {profile && <IpProxyErrors ip={ip} profile={profile} />}
+
       {profile && profile.hosts.some((h) => h.host !== null) && (
         <IpTopList
           title="Targets"
@@ -501,44 +507,81 @@ function IpInspectorBody({
 function IpInspectorFooter({ ip }: { ip: string }) {
   const profile = useIpProfile(ip).data
   const inspect = useInspectOnNavigate(ip)
+  const reporting = useAbuseIpdbStatus().data?.reportingEnabled === true
+  const malformed = profile !== undefined && profile.malformedRequests > 0
+  const abuseIpdb = reporting && isPublicIp(ip)
+  // Below these widths Analytics, Access logs and the report buttons only
+  // share a row without the link icons (a 375px phone with both buttons).
+  // Debug logs sends the buttons to a second row, where every icon fits.
+  const iconClassName = malformed
+    ? undefined
+    : abuseIpdb
+      ? "@max-[22.25rem]/footer:hidden"
+      : "@max-[19.5rem]/footer:hidden"
   return (
-    <footer className="flex flex-wrap gap-2">
-      <FooterLink icon={BarChart3} label="Analytics">
+    <footer className="@container/footer flex flex-wrap gap-2">
+      <FooterLink icon={BarChart3} label="Analytics" iconClassName={iconClassName}>
         <Link to="/analytics" search={{ ip: [ip], inspect }} />
       </FooterLink>
-      <FooterLink icon={FileText} label="Access logs">
+      <FooterLink icon={FileText} label="Access logs" iconClassName={iconClassName}>
         <Link to="/access-logs" search={{ ip: [ip], inspect }} />
       </FooterLink>
-      {profile && profile.malformedRequests > 0 && (
-        <FooterLink icon={Bug} label="Debug logs">
-          <Link to="/debug-logs" search={{ ip, malformed: "malformed", inspect }} />
-        </FooterLink>
-      )}
-      <AbuseReportButton
-        subject={{ kind: "ip", ip, asn: profile?.asn, organization: profile?.asnOrganization }}
-      />
+      {/* Wraps as one piece, so a report button never ends up alone on a row. */}
+      <div className={cn("flex gap-2", malformed && "flex-1")}>
+        {malformed && (
+          <FooterLink icon={Bug} label="Debug logs">
+            <Link to="/debug-logs" search={{ ip, malformed: "malformed", inspect }} />
+          </FooterLink>
+        )}
+        <AbuseReportButton
+          subject={{ kind: "ip", ip, asn: profile?.asn, organization: profile?.asnOrganization }}
+        />
+        {abuseIpdb && <AbuseIpdbReportButton key={ip} ip={ip} />}
+      </div>
     </footer>
   )
 }
 
-/** A footer link, sized like a record sheet's footer buttons. The minimum
- *  width wraps Debug logs onto a second row on a phone. */
+function AbuseIpdbReportButton({ ip }: { ip: string }) {
+  const [open, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  return (
+    <>
+      <Button
+        ref={button}
+        size="icon-lg"
+        variant="outline"
+        onClick={() => setOpen(true)}
+        aria-label="Report to AbuseIPDB"
+        title="Report to AbuseIPDB"
+      >
+        <AbuseIpdbIcon />
+      </Button>
+      <AbuseIpdbReportDialog ip={ip} open={open} onOpenChange={setOpen} returnFocusTo={button} />
+    </>
+  )
+}
+
+/** A footer link, sized like a record sheet's footer buttons. It never
+ *  shrinks below its label, so the row wraps instead of truncating. */
 function FooterLink({
   icon: Icon,
   label,
+  iconClassName,
   children,
 }: {
   icon: LucideIcon
   label: string
+  iconClassName?: string
   children: ReactElement<{ children?: ReactNode }>
 }) {
   return (
-    <Button asChild variant="outline" size="lg" className="min-w-32 flex-1" title={label}>
+    <Button asChild variant="outline" size="lg" className="flex-1" title={label}>
       {cloneElement(
         children,
         undefined,
         <>
-          <Icon data-icon="inline-start" />
+          <Icon data-icon="inline-start" className={iconClassName} />
           <span className="truncate">{label}</span>
         </>,
       )}

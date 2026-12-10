@@ -24,10 +24,8 @@ from geometrikks.domain.integrations.schemas import (
     SummarySection,
     TrafficSummary,
 )
-from geometrikks.domain.system.controllers.health import (
-    IngestionHealth,
-    build_ingestion_health,
-)
+from geometrikks.domain.system.health_report import build_ingestion_health
+from geometrikks.domain.system.schemas import IngestionHealth
 from geometrikks.lib.time_ranges import TimeRange
 from geometrikks.server import runtime
 from geometrikks.server.logging import get_logger
@@ -68,7 +66,9 @@ class IntegrationSummaryService:
             return SummarySection(available=False, reason=self.database_unavailable_reason)
         try:
             async with asyncio.timeout(DATABASE_SECTION_TIMEOUT):
-                stats = await self.traffic_repo.get_summary(time_range.start, time_range.end)
+                stats = await self.traffic_repo.get_summary(
+                    time_range.start, time_range.end, include_percentiles=False
+                )
                 latest = await self.traffic_repo.latest_event_at(time_range.start, time_range.end)
         except (*_OUTAGE_ERRORS, DBAPIError) as error:
             if (

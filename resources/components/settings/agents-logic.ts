@@ -11,7 +11,13 @@ import type {
   JobReport,
 } from "@/generated/api/types.gen"
 import type { LedTone } from "@/components/settings/status-led"
-import { formatUptime, relativeTime, type CardState } from "@/components/settings/status-logic"
+import {
+  errorSourceLabel,
+  formatRejectionText,
+  formatUptime,
+  relativeTime,
+  type CardState,
+} from "@/components/settings/status-logic"
 import { displayVersion, publicVersion, sameRelease } from "@/lib/version"
 
 export type AgentTone = "emerald" | "amber" | "red" | "muted"
@@ -57,6 +63,7 @@ const PROBLEM_KINDS: ProblemKind[] = [
   { matches: ({ id }) => id === "instance-name-conflict", label: "with a name conflict" },
   { matches: ({ id }) => id === "instance-name-not-set", label: "unnamed" },
   { matches: ({ id }) => id === "instance-restart-loop", label: "restarting" },
+  { matches: ({ id }) => id === "log-format-rejected", label: "with a rejected log format" },
   { matches: () => true, label: "needs attention", pluralLabel: "need attention" },
 ]
 
@@ -220,6 +227,9 @@ export function agentIngestionState(
   if ((ingestion.unavailableSources ?? []).length > 0) {
     return { tone: "amber", label: "running, a source is unavailable" }
   }
+  if ((ingestion.formatRejectedSources ?? []).length > 0) {
+    return { tone: "amber", label: "running, log format rejected" }
+  }
   return { tone: "emerald", label: "running" }
 }
 
@@ -284,8 +294,19 @@ export function problemHeadline(
   return capitalize(rest)
 }
 
-function countText(count: number, singular: string, plural = `${singular}s`): string {
+export function countText(count: number, singular: string, plural = `${singular}s`): string {
   return `${count.toLocaleString()} ${count === 1 ? singular : plural}`
+}
+
+/** True when access ingestion is turned off and the instance tails only error logs. */
+export function isErrorOnlyInstance(instance: InstanceView): boolean {
+  const sources = instance.payload?.sources ?? []
+  const errorSources = instance.payload?.errorSources ?? []
+  return (
+    sources.length === 0 &&
+    errorSources.length > 0 &&
+    instance.health?.ingestion.status === "disabled"
+  )
 }
 
 /** The second line of an agent's list row: what is wrong, or "Healthy" and
@@ -300,9 +321,14 @@ export function instanceRowLine(instance: InstanceView): TextPart[] {
   }
   const parts: TextPart[] = [{ text: "Healthy" }]
   const payload = instance.payload
+  const sources = payload?.sources ?? []
+  const errorSources = payload?.errorSources ?? []
   const linesLastFiveMinutes = payload?.lines5M
   const failedLastFiveMinutes = payload?.failed5M ?? 0
-  if ((payload?.sources ?? []).length === 0) {
+  if (sources.length === 0 && errorSources.length > 0) {
+    const errorCount = countText(errorSources.length, "error log source")
+    parts.push({ text: instance.isSelf ? `serves the UI, ${errorCount}` : errorCount })
+  } else if (sources.length === 0) {
     parts.push({ text: instance.isSelf ? "serves the UI, no log sources" : "no log sources" })
   } else if (linesLastFiveMinutes === null || linesLastFiveMinutes === undefined) {
     parts.push({ text: "line count needs 5 minutes of heartbeats" })
@@ -476,11 +502,70 @@ function lastErrorSection(instance: InstanceView): DetailSection | null {
 
 function sourcesSection(instance: InstanceView, ingestionShowsLines: boolean): DetailSection {
   const sources = instance.payload?.sources ?? []
+  const errorSources = instance.payload?.errorSources ?? []
   const title = "Sources"
-  if (sources.length === 0)
+  if (sources.length === 0 && errorSources.length === 0)
     return { id: "sources", title, tone: "muted", summary: [{ text: "None reported" }] }
-  const unavailableCount = sources.filter((source) => !source.available).length
-  const tone = liveTone(unavailableCount > 0 ? "red" : "emerald", instance.checkingIn)
+  const unavailableCount =
+    sources.filter((source) => !source.available).length +
+    errorSources.filter((source) => source.available === false).length
+  const rejectedCount = sources.filter(
+    (source) => source.available && source.formatRejection,
+  ).length
+  let worst: LedTone = "emerald"
+  if (unavailableCount > 0) worst = "red"
+  else if (rejectedCount > 0) worst = "amber"
+  const tone = liveTone(worst, instance.checkingIn)
+  if (sources.length === 0) {
+    if (errorSources.length === 1) {
+      const [source] = errorSources
+      const label = { text: source.path || "unnamed source" }
+      if (source.available === false) {
+        return {
+          id: "sources",
+          title,
+          tone,
+          summary: [label, { text: errorSourceLabel(source), tone: partTone(tone) }],
+        }
+      }
+      return {
+        id: "sources",
+        title,
+        tone,
+        summary: [label, { text: countText(source.linesRead ?? 0, "line read", "lines read") }],
+      }
+    }
+    const totalErrorLines = errorSources.reduce((sum, source) => sum + (source.linesRead ?? 0), 0)
+    return {
+      id: "sources",
+      title,
+      tone,
+      summary: [
+        { text: countText(errorSources.length, "error log source") },
+        unavailableCount > 0
+          ? { text: `${unavailableCount.toLocaleString()} unavailable`, tone: partTone(tone) }
+          : { text: countText(totalErrorLines, "line read", "lines read") },
+      ],
+    }
+  }
+  if (errorSources.length > 0) {
+    const totalAccessLines = sources.reduce((sum, source) => sum + (source.parsedLines ?? 0), 0)
+    return {
+      id: "sources",
+      title,
+      tone,
+      summary: [
+        {
+          text: `${sources.length.toLocaleString()} access, ${errorSources.length.toLocaleString()} error`,
+        },
+        unavailableCount > 0
+          ? { text: `${unavailableCount.toLocaleString()} unavailable`, tone: partTone(tone) }
+          : rejectedCount > 0
+            ? { text: `${countText(rejectedCount, "format")} rejected`, tone: partTone(tone) }
+            : { text: countText(totalAccessLines, "access line") },
+      ],
+    }
+  }
   if (sources.length === 1) {
     const [source] = sources
     const label = { text: source.label || "unnamed source" }
@@ -490,6 +575,23 @@ function sourcesSection(instance: InstanceView, ingestionShowsLines: boolean): D
         title,
         tone,
         summary: [label, { text: sourceReasonLabel(source.reason), tone: partTone(tone) }],
+      }
+    if (source.formatRejection)
+      return {
+        id: "sources",
+        title,
+        tone,
+        summary: [
+          label,
+          {
+            text: formatRejectionText(
+              source.formatRejection,
+              source.logFormat,
+              source.detectedFormat,
+            ),
+            tone: partTone(tone),
+          },
+        ],
       }
     // The Ingestion line already counts the lines when nothing fails.
     const second = ingestionShowsLines
@@ -506,7 +608,9 @@ function sourcesSection(instance: InstanceView, ingestionShowsLines: boolean): D
       { text: countText(sources.length, "source") },
       unavailableCount > 0
         ? { text: `${unavailableCount.toLocaleString()} unavailable`, tone: partTone(tone) }
-        : { text: countText(totalLines, "line") },
+        : rejectedCount > 0
+          ? { text: `${countText(rejectedCount, "format")} rejected`, tone: partTone(tone) }
+          : { text: countText(totalLines, "line") },
     ],
   }
 }
@@ -607,7 +711,13 @@ function serverLocationsSection(instance: InstanceView): DetailSection {
       id: "server-locations",
       title,
       tone: "muted",
-      summary: [{ text: "None recorded yet" }],
+      summary: [
+        {
+          text: isErrorOnlyInstance(instance)
+            ? "Not recorded for error-only instances"
+            : "None recorded yet",
+        },
+      ],
     }
   }
   if (serverLocations.length === 1) {

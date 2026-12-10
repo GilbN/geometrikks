@@ -5,6 +5,7 @@ import asyncio
 import io
 import os
 from collections.abc import AsyncGenerator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import aiofiles
@@ -42,6 +43,7 @@ class FileSource:
         *,
         server: str = "",
         start_at_end: bool = True,
+        missing_during_grace: bool = False,
     ) -> None:
         """Set up the source.
 
@@ -52,20 +54,53 @@ class FileSource:
             start_at_end: If True, reading starts at the position recorded by
                 wait_ready, or at the current end when lines() is called
                 without it. If False, read from the beginning.
+            missing_during_grace: Report a missing file as missing while
+                wait_ready still gives it time to appear, instead of only
+                once the grace ends.
         """
         self.path: Path = path
         self.label: str = str(path)
         self.server: str = server
         self.poll_interval: int | float = poll_interval
         self.start_at_end: bool = start_at_end
+        self.missing_during_grace: bool = missing_during_grace
         # "missing" or "unreadable" while the configured file cannot be
         # tailed, None while it can. This is surfaced through
         # LogIngestionService.unavailable_sources into /health.
         self._unavailable_reason: str | None = None
+        # Cached from the file stats this source already runs, so heartbeats can
+        # report size and mtime without blocking on filesystem I/O.
+        self.size_bytes: int | None = None
+        self._mtime: float | None = None
         # (inode, size) of the file when wait_ready returned. The first open
         # in lines() starts there, so lines written while the service was
         # checking the format are not skipped. None means "start at the end".
         self._ready_position: tuple[int, int] | None = None
+        # Successful opens in lines(), the first one included. It goes up
+        # before the reopened file's first line is yielded, so a reader that
+        # assembles multi-line records reads it after each line arrives: a
+        # changed value means that line came from a new file and must not be
+        # joined to a record from the file it replaced.
+        self.generation: int = 0
+
+    @property
+    def modified_at(self) -> datetime | None:
+        if self._mtime is None:
+            return None
+        try:
+            return datetime.fromtimestamp(self._mtime, tz=UTC)
+        except (ValueError, OverflowError, OSError):
+            return None
+
+    def _record_stat(self, stat_result: os.stat_result) -> None:
+        self.size_bytes = stat_result.st_size
+        # Minimal stat stubs in tests may omit st_mtime.
+        mtime = getattr(stat_result, "st_mtime", None)
+        self._mtime = float(mtime) if mtime is not None else None
+
+    def _clear_stat(self) -> None:
+        self.size_bytes = None
+        self._mtime = None
 
     def status(self) -> SourceStatus:
         if self._unavailable_reason is not None:
@@ -80,6 +115,7 @@ class FileSource:
             at_start: The file has not been tailed yet, so a missing file
                 "does not exist" rather than "no longer exists".
         """
+        self._clear_stat()
         reason = _unavailable_reason(err)
         if self._unavailable_reason == reason:
             return
@@ -120,8 +156,10 @@ class FileSource:
         except OSError:
             # Vanished since the existence check. No real inode matches this
             # one, so whatever appears at the path is read from the start.
+            self._clear_stat()
             self._ready_position = (-1, 0)
             return
+        self._record_stat(stat_result)
         self._ready_position = (stat_result.st_ino, stat_result.st_size)
 
     async def wait_ready(self, stop: asyncio.Event) -> bool:
@@ -131,6 +169,14 @@ class FileSource:
         # directory the service cannot search would be reported as absent.
         err = await self._stat_error()
         if _unavailable_reason(err) == "missing":
+            if self.missing_during_grace:
+                logger.warning(
+                    "Log file does not exist yet: %s - waiting up to %.0f seconds for it to appear",
+                    self.path,
+                    MISSING_FILE_GRACE_SECONDS,
+                )
+                self._clear_stat()
+                self._unavailable_reason = "missing"
             if await wait_for_path(
                 self.path,
                 timeout_seconds=MISSING_FILE_GRACE_SECONDS,
@@ -141,6 +187,10 @@ class FileSource:
                 return False  # shutting down, not a missing-file problem
             else:
                 err = await self._stat_error()
+            if self.missing_during_grace:
+                # Cleared with no await before the marks below, so status() never reads available
+                # in between, and a file still missing logs its error now that the grace is over.
+                self._unavailable_reason = None
         while err is not None:
             self._mark_unavailable(err, at_start=True)
             if await sleep_unless_stopped(self.poll_interval, stop):
@@ -204,6 +254,7 @@ class FileSource:
             self._mark_unavailable(e)
             return False
         self._mark_present()
+        self._record_stat(new_stat)
 
         # Inode changed
         if new_stat.st_ino != prev_stat.st_ino:
@@ -272,6 +323,7 @@ class FileSource:
                 self._mark_unavailable(e)
                 await sleep_unless_stopped(self.poll_interval, stop)
                 continue
+            self.generation += 1
             self._mark_present()
 
             try:
@@ -279,6 +331,7 @@ class FileSource:
                 # rotated between that stat and the open, and the rotation
                 # check must compare against the file being read.
                 stat_result = await aiofiles.os.stat(file.fileno())
+                self._record_stat(stat_result)
                 if seek_to_end:
                     await file.seek(self._start_offset(stat_result, self._ready_position))
                 # After a rotation we always read the new file from the start
@@ -308,6 +361,7 @@ class FileSource:
                     # rotation. If the stat fails, the previous baseline stays.
                     try:
                         stat_result = await aiofiles.os.stat(file.fileno())
+                        self._record_stat(stat_result)
                     except OSError:
                         pass
 

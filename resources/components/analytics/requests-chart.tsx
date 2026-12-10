@@ -3,17 +3,17 @@
  * (default), stacked area, share of responses and error rate.
  */
 import { useMemo } from "react"
-import { Area, Bar, Line } from "recharts"
+import { Area, Line } from "recharts"
 import { SignalPanel } from "@/components/data/signal-panel"
 import { dataState } from "@/components/data/types"
 import type { TimeSeriesDataPoint } from "@/generated/api/types.gen"
-import type { ChartConfig } from "@/components/ui/chart"
+import { useChartResizeAnimation, type ChartConfig } from "@/components/ui/chart"
 import { formatNumber } from "@/lib/api"
 import { useChartOptions } from "@/lib/chart-options"
 import { scaleSeries } from "@/lib/chart-scale"
 import { formatTs } from "@/lib/datetime"
 import { useTimeSeries } from "@/lib/queries"
-import { GranularityBadge } from "@/components/chart-buckets-menu"
+import { useTimeRange } from "@/lib/time-range-context"
 import { ChartOptionsMenu, ScaleNotes } from "./chart-options-menu"
 import {
   ChartReadout,
@@ -43,8 +43,15 @@ import {
   type CountRow,
 } from "./status-series"
 import { useTrafficBuckets } from "./use-traffic-buckets"
+import { StackedBarsLayer } from "./stacked-bars"
 import { isolatedDot, TimeChart, type CursorMarks } from "./time-chart"
-import { chartRangeText, hoursSince, trafficTotals, type TrafficTotals } from "./traffic-series"
+import {
+  chartRangeText,
+  countTicks,
+  hoursSince,
+  trafficTotals,
+  type TrafficTotals,
+} from "./traffic-series"
 
 const TITLE = "Requests"
 const COUNT_CONFIG = { ...statusChartConfig, ...otherChartConfig }
@@ -138,6 +145,7 @@ function RequestsReadout({
 
 export function RequestsChart({ className }: { className?: string }) {
   const { data, error, isLoading, isError, refetch } = useTimeSeries()
+  const { range, customRange } = useTimeRange()
   // The Status classes chart's key: its view ids carry over, the old Requests chart's do not.
   const options = useChartOptions("status", REQUESTS_OPTIONS)
   const cursor = useChartCursor()
@@ -170,19 +178,50 @@ export function RequestsChart({ className }: { className?: string }) {
         ? statusChartConfig
         : COUNT_CONFIG
   const rows = view === "share" ? share : view === "error-rate" ? rate.rows : stacked.rows
+  const { isAnimationActive, onResize } = useChartResizeAnimation(rows, view)
   const clipMax = view === "share" ? null : view === "error-rate" ? rate.clipMax : stacked.clipMax
   const clipLabel =
     clipMax == null ? null : view === "error-rate" ? formatRate(clipMax) : formatNumber(clipMax)
+  const stackedAxis = useMemo(
+    () => countTicks(Math.max(0, ...counted.map((row) => row.totalRequests))),
+    [counted],
+  )
+  const usesStackedBars = view !== "error-rate" && !lines && view !== "area"
   const yAxis =
     view === "share"
-      ? { domain: [0, 1] as [number, number], ticks: SHARE_TICKS, tickFormatter: formatRate }
+      ? {
+          domain: [0, 1] as [number, number],
+          ticks: SHARE_TICKS,
+          allowDataOverflow: true,
+          tickFormatter: formatRate,
+        }
       : view === "error-rate"
         ? { ...rate.axis, tickFormatter: formatRate }
         : {
             ...stacked.axis,
+            ...(usesStackedBars && !stacked.axis.domain
+              ? { ...stackedAxis, allowDataOverflow: true }
+              : usesStackedBars
+                ? { allowDataOverflow: true }
+                : {}),
             tickFormatter:
               options.scale === "log" ? formatLogCount : (v: number) => formatNumber(v),
           }
+
+  const barSeries = useMemo(
+    () =>
+      (view === "share" ? STATUS_KEYS : countKeys).map((key) => ({
+        dataKey: key,
+        fill: `var(--color-${key})`,
+      })),
+    [view, countKeys],
+  )
+  const barSpacerStyle = useMemo(() => barSpacer(buckets.length), [buckets.length])
+  // Key on the user's selection, not echoed request dates, so auto-refresh
+  // updates bar heights in place instead of replaying the rise animation.
+  const rangeKey =
+    range === "custom" ? `${customRange?.from ?? ""}:${customRange?.to ?? ""}` : range
+  const animationKey = `${view}:${options.scale}:${data?.granularity ?? ""}:${rangeKey}`
 
   const rates = rate.rows.map((row) => row.errorRate)
   const marks: CursorMarks =
@@ -202,6 +241,7 @@ export function RequestsChart({ className }: { className?: string }) {
   const series =
     view === "error-rate" ? (
       <Line
+        isAnimationActive={isAnimationActive}
         activeDot={false}
         dataKey="errorRate"
         type="linear"
@@ -213,6 +253,7 @@ export function RequestsChart({ className }: { className?: string }) {
     ) : lines ? (
       countKeys.map((key) => (
         <Line
+          isAnimationActive={isAnimationActive}
           activeDot={false}
           key={key}
           dataKey={key}
@@ -226,6 +267,7 @@ export function RequestsChart({ className }: { className?: string }) {
     ) : view === "area" ? (
       countKeys.map((key) => (
         <Area
+          isAnimationActive={isAnimationActive}
           activeDot={false}
           key={key}
           dataKey={key}
@@ -239,17 +281,14 @@ export function RequestsChart({ className }: { className?: string }) {
         />
       ))
     ) : (
-      (view === "share" ? STATUS_KEYS : countKeys).map((key, i, keys) => (
-        // stroke = card surface: the spacer between stacked segments, dropped when dense
-        <Bar
-          key={key}
-          dataKey={key}
-          stackId="s"
-          fill={`var(--color-${key})`}
-          {...barSpacer(buckets.length)}
-          radius={i === keys.length - 1 ? [2, 2, 0, 0] : undefined}
-        />
-      ))
+      // stroke = card surface: the spacer between stacked segments, dropped when dense
+      <StackedBarsLayer
+        rows={rows}
+        series={barSeries}
+        stackOffset={view === "share" ? "expand" : undefined}
+        spacer={barSpacerStyle}
+        animationKey={animationKey}
+      />
     )
 
   return (
@@ -267,7 +306,6 @@ export function RequestsChart({ className }: { className?: string }) {
             zerosRaised={view === "share" || view === "error-rate" ? 0 : stacked.zerosRaised}
           />
           <CursorStamp cursor={cursor} rows={buckets} granularity={data?.granularity} />
-          <GranularityBadge granularity={data?.granularity} />
           <ChartOptionsMenu title={TITLE} spec={REQUESTS_OPTIONS} options={options} />
         </>
       }
@@ -305,7 +343,7 @@ export function RequestsChart({ className }: { className?: string }) {
           cursor={cursor}
           marks={marks}
           yAxis={{ width: 48, ...yAxis }}
-          stackOffset={view === "share" ? "expand" : undefined}
+          onResize={onResize}
           className="h-[232px] max-md:h-[170px]"
         >
           {series}

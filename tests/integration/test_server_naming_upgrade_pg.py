@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 import structlog
@@ -49,6 +50,11 @@ OWNER_PASSWORD = OWNER_ROLE
 OWNER_URL = f"postgresql+asyncpg://{OWNER_ROLE}:{OWNER_PASSWORD}@{PG_HOST}:{PG_PORT}/{RENAME_DBNAME}"
 DATABASE_URLS = {"superuser": RENAME_URL, "database_owner": OWNER_URL}
 LEGACY_REVISION = "a4d1f0c2b7e9"
+# Hypertables added after LEGACY_REVISION have no table yet in the legacy database.
+LEGACY_HYPERTABLES = [
+    hypertable for hypertable in timescale.HYPERTABLES
+    if hypertable[0] in {"geo_events", "access_logs", "access_log_debug"}
+]
 
 NOW = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
 SEEDED_AT = NOW - timedelta(days=2)
@@ -384,7 +390,8 @@ def _build_legacy_database(
         try:
             async with engine.begin() as conn:
                 await timescale._enable_extensions(conn)
-                await timescale._create_hypertables(conn)
+                with patch.object(timescale, "HYPERTABLES", LEGACY_HYPERTABLES):
+                    await timescale._create_hypertables(conn)
                 location_ddl = LEGACY_LOCATION_DDL if location_has_hostname else PRE_HOSTNAME_LOCATION_DDL
                 for statement in location_ddl + LEGACY_CAGG_DDL:
                     await conn.execute(text(statement))

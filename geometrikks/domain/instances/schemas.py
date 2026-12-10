@@ -57,6 +57,83 @@ class SourceReport(msgspec.Struct, rename="camel", kw_only=True):
             "Null until a record is parsed, or for older agents."
         )),
     ] = None
+    format_rejection: Annotated[
+        str | None,
+        msgspec.Meta(description=(
+            "Why the source's log format was rejected at startup: `no-match` or `geo-only`. "
+            "Null when it wasn't, or for older agents."
+        )),
+    ] = None
+    detected_format: Annotated[
+        str | None,
+        msgspec.Meta(description=(
+            "When the source's format was rejected, another log format that fully parsed a line of "
+            "the startup sample without raising on any. Null when none did, or for older agents."
+        )),
+    ] = None
+    size_bytes: Annotated[
+        int | None,
+        msgspec.Meta(description=(
+            "File size in bytes once the file has been stat'd and while it is available. "
+            "Null for Loki sources, unavailable files, before the first stat, or for older agents."
+        )),
+    ] = None
+    modified_at: Annotated[
+        datetime | None,
+        msgspec.Meta(description=(
+            "When the file was last modified, in UTC, once stat'd and while it is available. "
+            "Null for Loki sources, unavailable files, before the first stat, or for older agents."
+        )),
+    ] = None
+
+
+class ErrorSourceReport(msgspec.Struct, rename="camel", kw_only=True):
+    """An error log source the instance reads."""
+
+    path: Annotated[str, msgspec.Meta(description="The error log path or Loki LogQL query as configured.")] = ""
+    kind: Annotated[str, msgspec.Meta(description="`file` or `loki`.")] = "file"
+    log_format: Annotated[
+        str | None,
+        msgspec.Meta(description="The error log format (`nginx`, `traefik-json`, or `caddy-json`). Null when omitted."),
+    ] = None
+    server_name: Annotated[
+        str, msgspec.Meta(description="The server name its error lines are recorded under.")
+    ] = ""
+    available: Annotated[
+        bool, msgspec.Meta(description="False while the instance cannot read this error log.")
+    ] = True
+    reason: Annotated[
+        str | None,
+        msgspec.Meta(
+            description=(
+                "`missing` or `unreadable` while a file cannot be read, `unreachable` or `rejected` while a "
+                "Loki query cannot be read, `paused` while error ingestion waits for the database, `failed` "
+                "when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source "
+                "is available."
+            )
+        ),
+    ] = None
+    lines_read: Annotated[
+        int, msgspec.Meta(description="Lines read from this source since error ingestion last started.")
+    ] = 0
+    skipped_lines: Annotated[
+        int,
+        msgspec.Meta(
+            description=(
+                "Raw lines from this source skipped since error ingestion last started: unparsed lines, "
+                "orphaned continuation lines, or access-log entries skipped by JSON error formats."
+            )
+        ),
+    ] = 0
+    size_bytes: Annotated[
+        int | None,
+        msgspec.Meta(
+            description=(
+                "File size in bytes from the latest stat while the source is available. "
+                "Null for Loki sources, while unavailable, before the first stat, or for older agents."
+            )
+        ),
+    ] = None
 
 
 class JobReport(msgspec.Struct, rename="camel", kw_only=True):
@@ -114,8 +191,41 @@ class HeartbeatPayload(msgspec.Struct, rename="camel", kw_only=True):
         msgspec.Meta(description="Records that failed to write in the last 5 minutes."),
     ] = None
     written_5m: Annotated[int | None, msgspec.Meta(description="Records written in the last 5 minutes.")] = None
+    written_per_minute: Annotated[
+        list[int] | None,
+        msgspec.Meta(
+            description=(
+                "Records written in each complete minute, oldest first, for up to the last 32 minutes."
+                " Null when the instance does not ingest or has no complete minute yet."
+            )
+        ),
+    ] = None
+    written_per_minute_until: Annotated[
+        datetime | None, msgspec.Meta(description="The end of the newest minute in writtenPerMinute, in UTC.")
+    ] = None
     failed_batches_5m: Annotated[
         int | None, msgspec.Meta(description="Database writes that failed in the last 5 minutes.")
+    ] = None
+    processed_records: Annotated[
+        int | None,
+        msgspec.Meta(description=(
+            "Parsed records passed to a database write since the instance started. "
+            "Null when access ingestion is disabled or for older agents."
+        )),
+    ] = None
+    skipped_lines: Annotated[
+        int | None,
+        msgspec.Meta(description=(
+            "Log lines that did not match the log format since the instance started. "
+            "Null when access ingestion is disabled or for older agents."
+        )),
+    ] = None
+    ignored_lines: Annotated[
+        int | None,
+        msgspec.Meta(description=(
+            "Log lines ignored by LOGPARSER_IGNORE_IPS since the instance started. "
+            "Null when access ingestion is disabled or for older agents."
+        )),
     ] = None
     recent_starts: Annotated[
         list[datetime], msgspec.Meta(description="When the process started, for up to its last 10 starts.")
@@ -128,6 +238,33 @@ class HeartbeatPayload(msgspec.Struct, rename="camel", kw_only=True):
         list[str], msgspec.Meta(description="The server names the instance records log lines under.")
     ] = []
     sources: list[SourceReport] = []
+    error_sources: Annotated[
+        list[ErrorSourceReport],
+        msgspec.Meta(
+            description=(
+                "Each configured error log source in LOGPARSER_ERROR_LOG_PATHS and LOKI_ERROR_LOG_QUERIES, "
+                "files first then Loki queries. Empty when none are set, or for older agents."
+            )
+        ),
+    ] = msgspec.field(default_factory=list)
+    error_ignored_lines: Annotated[
+        int,
+        msgspec.Meta(
+            description=(
+                "Since error ingestion last started, error log entries ignored because the client IP is in "
+                "LOGPARSER_IGNORE_IPS. A multi-line entry counts once."
+            )
+        ),
+    ] = 0
+    error_dropped_lines: Annotated[
+        int,
+        msgspec.Meta(
+            description=(
+                "Error log entries lost to failed database writes since error ingestion last started. "
+                "A multi-line entry counts once."
+            )
+        ),
+    ] = 0
     instance_name_source: Annotated[
         str,
         msgspec.Meta(

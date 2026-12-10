@@ -64,6 +64,15 @@
       ],
       "uri": "/api/v1/abuseipdb/reports"
     },
+    "crowdsec_feed": {
+      "channel_key": "ws__crowdsec",
+      "method": "ws",
+      "methods": [
+        "WS"
+      ],
+      "protocol": "websocket",
+      "uri": "/ws/crowdsec"
+    },
     "delete_instance": {
       "method": "delete",
       "methods": [
@@ -201,12 +210,60 @@
       },
       "uri": "/api/v1/access-log-debug/stats"
     },
+    "get_access_log_error_match": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "parameterTypes": {
+        "log_id": "number"
+      },
+      "parameters": [
+        "log_id"
+      ],
+      "queryParameters": {
+        "at": "DateTime",
+        "excludeMutedIps": "boolean | undefined",
+        "fromTimestamp": "DateTime | undefined",
+        "toTimestamp": "DateTime | undefined"
+      },
+      "uri": "/api/v1/access-logs/{log_id}/error-match"
+    },
     "get_access_log_facets": {
       "method": "get",
       "methods": [
         "GET"
       ],
       "uri": "/api/v1/access-logs/facets"
+    },
+    "get_access_log_timeline": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "asnIn": "number[] | undefined",
+        "asnNotIn": "number[] | undefined",
+        "cityIn": "string[] | undefined",
+        "countryCodeIn": "string[] | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "fromTimestamp": "DateTime | undefined",
+        "hostIn": "string[] | undefined",
+        "hostNotIn": "string[] | undefined",
+        "ipAddressIn": "string[] | undefined",
+        "ipAddressNotIn": "string[] | undefined",
+        "logFormatIn": "string[] | undefined",
+        "methodIn": "string[] | undefined",
+        "searchIgnoreCase": "boolean | undefined",
+        "searchString": "string | undefined",
+        "serverIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
+        "statusIn": "number[] | undefined",
+        "toTimestamp": "DateTime | undefined",
+        "tz": "string | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/access-logs/timeline"
     },
     "get_alert": {
       "method": "get",
@@ -290,6 +347,80 @@
         "GET"
       ],
       "uri": "/api/v1/drop/lists"
+    },
+    "get_error_log": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "parameterTypes": {
+        "log_id": "number"
+      },
+      "parameters": [
+        "log_id"
+      ],
+      "queryParameters": {
+        "at": "DateTime"
+      },
+      "uri": "/api/v1/error-logs/{log_id}"
+    },
+    "get_error_log_facets": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "fromTimestamp": "DateTime | undefined",
+        "toTimestamp": "DateTime | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/error-logs/facets"
+    },
+    "get_error_log_status": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "uri": "/api/v1/error-logs/status"
+    },
+    "get_error_log_timeline": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "asnIn": "number[] | undefined",
+        "asnNotIn": "number[] | undefined",
+        "cityIn": "string[] | undefined",
+        "clientIpIn": "string[] | undefined",
+        "clientIpNotIn": "string[] | undefined",
+        "connectionIn": "number[] | undefined",
+        "contextIn": "string[] | undefined",
+        "contextNotIn": "string[] | undefined",
+        "countryCodeIn": "string[] | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "fromTimestamp": "DateTime | undefined",
+        "hostIn": "string[] | undefined",
+        "hostNotIn": "string[] | undefined",
+        "httpVersionIn": "string[] | undefined",
+        "levelIn": "string[] | undefined",
+        "levelNotIn": "string[] | undefined",
+        "logFormatIn": "string[] | undefined",
+        "logFormatNotIn": "string[] | undefined",
+        "methodIn": "string[] | undefined",
+        "problemKeyIn": "string[] | undefined",
+        "searchString": "string | undefined",
+        "serverIn": "string[] | undefined",
+        "serverNameIn": "string[] | undefined",
+        "serverNameNotIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
+        "toTimestamp": "DateTime | undefined",
+        "tz": "string | undefined",
+        "upstreamIn": "string[] | undefined",
+        "upstreamNotIn": "string[] | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/error-logs/timeline"
     },
     "get_geo_log_facets": {
       "method": "get",
@@ -531,6 +662,51 @@
         "toTimestamp": "DateTime"
       },
       "uri": "/api/v1/geo-locations/{location_id}/top-ips"
+    },
+    "get_problem": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "parameterTypes": {
+        "key": "string"
+      },
+      "parameters": [
+        "key"
+      ],
+      "queryParameters": {
+        "asnIn": "number[] | undefined",
+        "asnNotIn": "number[] | undefined",
+        "cityIn": "string[] | undefined",
+        "clientIpIn": "string[] | undefined",
+        "clientIpNotIn": "string[] | undefined",
+        "connectionIn": "number[] | undefined",
+        "contextIn": "string[] | undefined",
+        "contextNotIn": "string[] | undefined",
+        "countryCodeIn": "string[] | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "fromTimestamp": "DateTime | undefined",
+        "hostIn": "string[] | undefined",
+        "hostNotIn": "string[] | undefined",
+        "httpVersionIn": "string[] | undefined",
+        "levelIn": "string[] | undefined",
+        "levelNotIn": "string[] | undefined",
+        "logFormatIn": "string[] | undefined",
+        "logFormatNotIn": "string[] | undefined",
+        "methodIn": "string[] | undefined",
+        "problemKeyIn": "string[] | undefined",
+        "searchString": "string | undefined",
+        "serverIn": "string[] | undefined",
+        "serverNameIn": "string[] | undefined",
+        "serverNameNotIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
+        "toTimestamp": "DateTime | undefined",
+        "tz": "string | undefined",
+        "upstreamIn": "string[] | undefined",
+        "upstreamNotIn": "string[] | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/error-logs/problems/{key}"
     },
     "get_release_check": {
       "method": "get",
@@ -820,8 +996,10 @@
         "GET"
       ],
       "queryParameters": {
+        "fromTimestamp": "DateTime | undefined",
         "kind": "string | undefined",
-        "since": "string | undefined"
+        "since": "string | undefined",
+        "toTimestamp": "DateTime | undefined"
       },
       "uri": "/api/v1/crowdsec/alerts/scenarios"
     },
@@ -832,12 +1010,14 @@
       ],
       "queryParameters": {
         "before": "string | undefined",
+        "fromTimestamp": "DateTime | undefined",
         "hasActiveDecision": "boolean | undefined",
         "ip": "string | undefined",
         "kind": "string | undefined",
         "limit": "number | undefined",
         "scenario": "string[] | undefined",
-        "since": "string | undefined"
+        "since": "string | undefined",
+        "toTimestamp": "DateTime | undefined"
       },
       "uri": "/api/v1/crowdsec/alerts"
     },
@@ -901,6 +1081,48 @@
       },
       "uri": "/api/v1/crowdsec/drop-networks"
     },
+    "list_error_logs": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "asnIn": "number[] | undefined",
+        "asnNotIn": "number[] | undefined",
+        "cityIn": "string[] | undefined",
+        "clientIpIn": "string[] | undefined",
+        "clientIpNotIn": "string[] | undefined",
+        "connectionIn": "number[] | undefined",
+        "contextIn": "string[] | undefined",
+        "contextNotIn": "string[] | undefined",
+        "countryCodeIn": "string[] | undefined",
+        "currentPage": "number | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "fromTimestamp": "DateTime | undefined",
+        "hostIn": "string[] | undefined",
+        "hostNotIn": "string[] | undefined",
+        "httpVersionIn": "string[] | undefined",
+        "levelIn": "string[] | undefined",
+        "levelNotIn": "string[] | undefined",
+        "logFormatIn": "string[] | undefined",
+        "logFormatNotIn": "string[] | undefined",
+        "methodIn": "string[] | undefined",
+        "orderBy": "string | undefined",
+        "pageSize": "number | undefined",
+        "problemKeyIn": "string[] | undefined",
+        "searchString": "string | undefined",
+        "serverIn": "string[] | undefined",
+        "serverNameIn": "string[] | undefined",
+        "serverNameNotIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
+        "sortOrder": "\"asc\" | \"desc\" | undefined",
+        "toTimestamp": "DateTime | undefined",
+        "upstreamIn": "string[] | undefined",
+        "upstreamNotIn": "string[] | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/error-logs"
+    },
     "list_files": {
       "method": "get",
       "methods": [
@@ -951,6 +1173,98 @@
       ],
       "uri": "/api/v1/muted-ips"
     },
+    "list_problem_labels": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "key": "string[]"
+      },
+      "uri": "/api/v1/error-logs/problems/labels"
+    },
+    "list_problem_options": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "asnIn": "number[] | undefined",
+        "asnNotIn": "number[] | undefined",
+        "cityIn": "string[] | undefined",
+        "clientIpIn": "string[] | undefined",
+        "clientIpNotIn": "string[] | undefined",
+        "connectionIn": "number[] | undefined",
+        "contextIn": "string[] | undefined",
+        "contextNotIn": "string[] | undefined",
+        "countryCodeIn": "string[] | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "fromTimestamp": "DateTime | undefined",
+        "hostIn": "string[] | undefined",
+        "hostNotIn": "string[] | undefined",
+        "httpVersionIn": "string[] | undefined",
+        "levelIn": "string[] | undefined",
+        "levelNotIn": "string[] | undefined",
+        "limit": "number | undefined",
+        "logFormatIn": "string[] | undefined",
+        "logFormatNotIn": "string[] | undefined",
+        "methodIn": "string[] | undefined",
+        "problemKeyIn": "string[] | undefined",
+        "q": "string | undefined",
+        "searchString": "string | undefined",
+        "serverIn": "string[] | undefined",
+        "serverNameIn": "string[] | undefined",
+        "serverNameNotIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
+        "toTimestamp": "DateTime | undefined",
+        "upstreamIn": "string[] | undefined",
+        "upstreamNotIn": "string[] | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/error-logs/problems/options"
+    },
+    "list_problems": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "asnIn": "number[] | undefined",
+        "asnNotIn": "number[] | undefined",
+        "cityIn": "string[] | undefined",
+        "clientIpIn": "string[] | undefined",
+        "clientIpNotIn": "string[] | undefined",
+        "connectionIn": "number[] | undefined",
+        "contextIn": "string[] | undefined",
+        "contextNotIn": "string[] | undefined",
+        "countryCodeIn": "string[] | undefined",
+        "currentPage": "number | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "fromTimestamp": "DateTime | undefined",
+        "hostIn": "string[] | undefined",
+        "hostNotIn": "string[] | undefined",
+        "httpVersionIn": "string[] | undefined",
+        "levelIn": "string[] | undefined",
+        "levelNotIn": "string[] | undefined",
+        "logFormatIn": "string[] | undefined",
+        "logFormatNotIn": "string[] | undefined",
+        "methodIn": "string[] | undefined",
+        "orderBy": "\"lastSeen\" | \"lines\" | undefined",
+        "pageSize": "number | undefined",
+        "problemKeyIn": "string[] | undefined",
+        "searchString": "string | undefined",
+        "serverIn": "string[] | undefined",
+        "serverNameIn": "string[] | undefined",
+        "serverNameNotIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
+        "toTimestamp": "DateTime | undefined",
+        "tz": "string | undefined",
+        "upstreamIn": "string[] | undefined",
+        "upstreamNotIn": "string[] | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/error-logs/problems"
+    },
     "list_report_history": {
       "method": "get",
       "methods": [
@@ -982,6 +1296,15 @@
       },
       "uri": "/api/v1/abuseipdb/reports"
     },
+    "live_feed": {
+      "channel_key": "ws__live",
+      "method": "ws",
+      "methods": [
+        "WS"
+      ],
+      "protocol": "websocket",
+      "uri": "/ws/live"
+    },
     "login": {
       "method": "post",
       "methods": [
@@ -995,6 +1318,15 @@
         "POST"
       ],
       "uri": "/api/v1/auth/logout"
+    },
+    "logs_feed": {
+      "channel_key": "ws__logs",
+      "method": "ws",
+      "methods": [
+        "WS"
+      ],
+      "protocol": "websocket",
+      "uri": "/ws/logs"
     },
     "lookup_decisions": {
       "method": "get",
@@ -1013,38 +1345,12 @@
       ],
       "uri": "/api/v1/auth/me"
     },
-    "oidc_callback": {
-      "method": "get",
-      "methods": [
-        "GET"
-      ],
-      "queryParameters": {
-        "code": "string | undefined",
-        "error": "string | undefined",
-        "state": "string | undefined"
-      },
-      "uri": "/api/v1/auth/oidc/callback"
-    },
-    "oidc_start": {
-      "method": "get",
-      "methods": [
-        "GET"
-      ],
-      "uri": "/api/v1/auth/oidc/start"
-    },
     "oidc_status": {
       "method": "get",
       "methods": [
         "GET"
       ],
       "uri": "/api/v1/auth/oidc/status"
-    },
-    "openapi.json": {
-      "method": "get",
-      "methods": [
-        "GET"
-      ],
-      "uri": "/schema/openapi.json"
     },
     "options": {
       "method": "get",
@@ -1110,13 +1416,6 @@
         "GET"
       ],
       "uri": "/api/v1/geo-locations/server-locations"
-    },
-    "service_worker": {
-      "method": "get",
-      "methods": [
-        "GET"
-      ],
-      "uri": "/sw.js"
     },
     "stats": {
       "method": "get",

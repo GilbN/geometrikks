@@ -18,10 +18,6 @@ type Matches = (properties: GeoJsonProperties) => boolean
 // units: 8192 per 512 pixel tile.
 const TILE_EXTENT = 8192
 const TILE_SIZE = 512
-// The source's default 128 pixel tile buffer is a quarter of the world at
-// zoom 0. Points that far from the antimeridian get a copy on the other
-// side, which clusters with the points across it.
-const WRAP_LONGITUDE = 180 - (128 / TILE_SIZE) * 360
 
 function shifted(feature: Feature<Point>, degrees: number): Feature<Point> {
   const [longitude, ...rest] = feature.geometry.coordinates
@@ -52,17 +48,15 @@ export function clusterIndex(
       extent: TILE_EXTENT,
       radius: (radius * TILE_EXTENT) / TILE_SIZE,
     })
-    // Same order as the source: west copies, the points, east copies.
-    const points = features.filter((feature) => feature.geometry)
-    index.load([
-      ...points
-        .filter((feature) => feature.geometry.coordinates[0] < -WRAP_LONGITUDE)
-        .map((feature) => shifted(feature, 360)),
-      ...points,
-      ...points
-        .filter((feature) => feature.geometry.coordinates[0] >= WRAP_LONGITUDE)
-        .map((feature) => shifted(feature, -360)),
-    ])
+    // The source clusters only the copy of a point inside the world, which
+    // ends just west of 180, so a point on 180 itself clusters as -180.
+    index.load(
+      features
+        .filter((feature) => feature.geometry)
+        .map((feature) =>
+          feature.geometry.coordinates[0] >= 180 ? shifted(feature, -360) : feature,
+        ),
+    )
     indexes.set(features, index)
   }
   return index

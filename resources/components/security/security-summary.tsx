@@ -4,20 +4,30 @@
  * take the full width and the other two share the row below.
  */
 import { Fragment } from "react"
-import { Hand, ShieldBan, Timer } from "lucide-react"
+import { useNavigate, useSearch } from "@tanstack/react-router"
+import { useQueryClient } from "@tanstack/react-query"
+import { ChevronRight, Hand, ShieldBan, Timer } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useLocalDateKey } from "@/hooks/use-local-date-key"
+import { alertWindowParams } from "@/lib/crowdsec-alerts"
+import { NO_RECORD } from "@/lib/record-search"
+import { requestTableSearch } from "@/lib/table-search-request"
 import type { CrowdSecStatusResponse } from "@/lib/api"
 import { formatNumber } from "@/lib/format-number"
-import { useCrowdsecAlertsPerDay, useCrowdsecStats, useCrowdsecStatus } from "@/lib/queries"
+import {
+  resetAlertWindow,
+  useCrowdsecAlertsPerDay,
+  useCrowdsecStats,
+  useCrowdsecStatus,
+} from "@/lib/queries"
 import { scenarioText } from "@/lib/scenario-name"
 import {
   alertTotalText,
   barLabel,
   expiryPhrase,
   scenarioRow,
-  localDateKey,
   originPhrases,
   splitPhrases,
   weekday,
@@ -155,11 +165,47 @@ function DecisionsPart({ status }: { status: CrowdSecStatusResponse | undefined 
   )
 }
 
+const LONG_DAY = new Intl.DateTimeFormat(undefined, {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+})
+
+function longDayLabel(date: string): string {
+  const [year, month, day] = date.split("-").map(Number)
+  return LONG_DAY.format(new Date(year, month - 1, day, 12))
+}
+
 function AlertsPart({ writeEnabled }: { writeEnabled: boolean }) {
   const { data, isPending, isError } = useCrowdsecAlertsPerDay(ALERT_DAYS)
   // A failed refresh keeps the last week in the cache, which would read as current.
   const counts = writeEnabled && !isError ? data : undefined
-  const todayKey = localDateKey(new Date())
+  const todayKey = useLocalDateKey()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const shownDay = useSearch({ strict: false, select: (search) => search.day })
+  const openDay = (date: string) => {
+    // The server's clock can run ahead into a day the browser hasn't reached.
+    const day = date > todayKey ? todayKey : date
+    const window = alertWindowParams(
+      day === todayKey ? { kind: "today" } : { kind: "day", date: day },
+      todayKey,
+    )
+    if ("fromTimestamp" in window) void resetAlertWindow(queryClient, window)
+    void navigate({
+      to: "/security",
+      search: (previous: Record<string, unknown>) => ({
+        ...previous,
+        ...NO_RECORD,
+        tab: "alerts",
+        day,
+      }),
+      hash: "",
+      // Opening the day already shown reloads it without another Back step.
+      replace: shownDay === day,
+      resetScroll: false,
+    })
+  }
   const topDay = Math.max(...(counts?.days.map((day) => day.count) ?? []), 1)
 
   return (
@@ -188,39 +234,55 @@ function AlertsPart({ writeEnabled }: { writeEnabled: boolean }) {
           title={counts.capped ? CAPPED_NOTE : undefined}
         >
           {counts.days.map((day) => {
-            const today = day.date === todayKey
+            const today = day.date >= todayKey
             const names = weekday(day.date)
+            const noun = day.count === 1 ? "alert" : "alerts"
+            const label = today
+              ? `Show today's ${formatNumber(day.count)} ${noun}`
+              : `Show ${formatNumber(day.count)} ${noun} from ${longDayLabel(day.date)}`
             return (
-              <li
-                key={day.date}
-                className="flex flex-col items-center gap-1 text-[11px] phone:text-[10px]"
-              >
-                <span className="sr-only">
-                  {today ? "Today" : names.short}: {formatNumber(day.count)}
-                </span>
-                <span
-                  aria-hidden
-                  className={cn("tabular-nums", today ? "font-semibold" : "text-muted-foreground")}
-                >
-                  {barLabel(day.count)}
-                </span>
-                <span
-                  aria-hidden
-                  className="relative h-14 w-2 rounded-full bg-[color-mix(in_oklab,var(--muted-foreground)_14%,transparent)] phone:h-[46px] phone:w-1.5"
+              <li key={day.date} className="flex">
+                <button
+                  type="button"
+                  aria-label={label}
+                  onClick={() => openDay(day.date)}
+                  className="group/day flex w-full flex-col items-center gap-1 rounded-md py-1 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring phone:text-[10px]"
                 >
                   <span
+                    aria-hidden
                     className={cn(
-                      "absolute inset-x-0 bottom-0 rounded-full bg-chart-5",
-                      day.count > 0 && "min-h-0.5",
-                      !today && "opacity-60",
+                      "tabular-nums",
+                      today ? "font-semibold" : "text-muted-foreground",
                     )}
-                    style={{ height: `${(day.count / topDay) * 100}%` }}
-                  />
-                </span>
-                <span aria-hidden className={today ? "font-semibold" : "text-muted-foreground"}>
-                  <span className="phone:hidden">{names.short}</span>
-                  <span className="hidden phone:inline">{names.initial}</span>
-                </span>
+                  >
+                    {barLabel(day.count)}
+                  </span>
+                  <span
+                    aria-hidden
+                    className="relative h-14 w-2 rounded-full bg-[color-mix(in_oklab,var(--muted-foreground)_14%,transparent)] phone:h-[46px] phone:w-1.5"
+                  >
+                    <span
+                      className={cn(
+                        "absolute inset-x-0 bottom-0 rounded-full bg-chart-5 transition-opacity duration-150",
+                        day.count > 0 && "min-h-0.5",
+                        !today && "opacity-60 group-hover/day:opacity-100",
+                      )}
+                      style={{ height: `${(day.count / topDay) * 100}%` }}
+                    />
+                  </span>
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "transition-colors duration-150",
+                      today
+                        ? "font-semibold"
+                        : "text-muted-foreground group-hover/day:text-foreground",
+                    )}
+                  >
+                    <span className="phone:hidden">{names.short}</span>
+                    <span className="hidden phone:inline">{names.initial}</span>
+                  </span>
+                </button>
               </li>
             )
           })}
@@ -236,6 +298,23 @@ function AlertsPart({ writeEnabled }: { writeEnabled: boolean }) {
 
 function ScenariosPart() {
   const { data: stats, isPending } = useCrowdsecStats()
+  const navigate = useNavigate()
+  const openDecisions = (scenario: string) => {
+    // The card counts decisions from every origin, so the table opens on All
+    // origins. The search takes 200 characters at most; a manual reason can be longer.
+    requestTableSearch("decisions-all", scenario.slice(0, 200))
+    void navigate({
+      to: "/security",
+      search: (previous: Record<string, unknown>) => ({
+        ...previous,
+        ...NO_RECORD,
+        tab: undefined,
+        day: undefined,
+      }),
+      hash: "",
+      resetScroll: false,
+    })
+  }
   const scenarios = stats?.topScenarios ?? []
   const top = Math.max(...scenarios.map((scenario) => scenario.count), 1)
 
@@ -257,43 +336,55 @@ function ScenariosPart() {
                     index === 3 && "phone:hidden",
                   )}
                 >
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    {row.manualType && (
-                      <Badge
-                        variant="outline"
-                        className="h-[17px] gap-1 px-1.5 text-[10.5px] text-muted-foreground"
-                      >
-                        <span
-                          aria-hidden
-                          className={cn(
-                            "size-1.5 rounded-full",
-                            MANUAL_TYPE_DOT[row.manualType] ?? "bg-muted-foreground",
-                          )}
-                        />
-                        {row.manualType}
-                      </Badge>
-                    )}
-                    <span
-                      className={cn(
-                        "min-w-0 truncate",
-                        !row.manualType && "font-mono text-[12.5px] phone:font-sans phone:text-xs",
-                      )}
-                    >
-                      {row.label}
-                    </span>
-                    <span className="ml-auto shrink-0 font-semibold tabular-nums">
-                      {formatNumber(scenario.count)}
-                    </span>
-                  </div>
-                  <div
-                    aria-hidden
-                    className="mt-1 h-1 rounded-full bg-[color-mix(in_oklab,var(--muted-foreground)_14%,transparent)]"
+                  <button
+                    type="button"
+                    aria-label={`Show ${formatNumber(scenario.count)} ${scenario.count === 1 ? "decision" : "decisions"} for ${row.label}`}
+                    onClick={() => openDecisions(scenario.scenario)}
+                    className="group/row -mx-1 block w-[calc(100%+0.5rem)] rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <div
-                      className="h-full min-w-1 rounded-full bg-chart-5"
-                      style={{ width: `${(scenario.count / top) * 100}%` }}
-                    />
-                  </div>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      {row.manualType && (
+                        <Badge
+                          variant="outline"
+                          className="h-[17px] gap-1 px-1.5 text-[10.5px] text-muted-foreground"
+                        >
+                          <span
+                            aria-hidden
+                            className={cn(
+                              "size-1.5 rounded-full",
+                              MANUAL_TYPE_DOT[row.manualType] ?? "bg-muted-foreground",
+                            )}
+                          />
+                          {row.manualType}
+                        </Badge>
+                      )}
+                      <span
+                        className={cn(
+                          "min-w-0 truncate",
+                          !row.manualType &&
+                            "font-mono text-[12.5px] phone:font-sans phone:text-xs",
+                        )}
+                      >
+                        {row.label}
+                      </span>
+                      <span className="ml-auto shrink-0 font-semibold tabular-nums">
+                        {formatNumber(scenario.count)}
+                      </span>
+                      <ChevronRight
+                        aria-hidden
+                        className="-ml-0.5 size-[13px] shrink-0 -translate-x-1 opacity-0 transition duration-150 group-hover/row:translate-x-0 group-hover/row:opacity-80 phone:hidden"
+                      />
+                    </span>
+                    <span
+                      aria-hidden
+                      className="mt-1 block h-1 rounded-full bg-[color-mix(in_oklab,var(--muted-foreground)_14%,transparent)]"
+                    >
+                      <span
+                        className="block h-full min-w-1 rounded-full bg-chart-5"
+                        style={{ width: `${(scenario.count / top) * 100}%` }}
+                      />
+                    </span>
+                  </button>
                 </li>
               )
             })}

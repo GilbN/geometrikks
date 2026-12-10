@@ -9,14 +9,15 @@ from geometrikks.config.settings import Settings
 from geometrikks.domain.instances.schemas import (
     ERROR_MESSAGE_MAX_CHARS,
     DatabaseLinkReport,
+    ErrorSourceReport,
     HeartbeatPayload,
     JobReport,
     LastErrorReport,
     SourceReport,
 )
-from geometrikks.domain.system.controllers.health import build_health_response
+from geometrikks.domain.system.health_report import build_health_response
 from geometrikks.server import runtime
-from geometrikks.services.logsources import LokiSource
+from geometrikks.services.logsources import FileSource, LokiSource
 
 
 class RollingCounter:
@@ -53,6 +54,49 @@ class RollingCounter:
         if at_monotonic - baseline_at < self._window_seconds:
             return None
         return total - baseline_total
+
+
+def _build_error_sources(app: Litestar, settings: Settings) -> tuple[list[ErrorSourceReport], int, int]:
+    """Error log source reports and service-wide ignored/dropped counts for this process."""
+    configured = settings.error_log_source_configs()
+    if not configured:
+        return [], 0, 0
+    error_ingestion_service = runtime.get_error_ingestion_service(app)
+    if error_ingestion_service is not None:
+        sources = [
+            ErrorSourceReport(
+                path=stat.name,
+                kind=stat.kind,
+                log_format=error_input.log_format,
+                server_name=error_input.server,
+                available=stat.available,
+                reason=stat.reason,
+                lines_read=stat.lines_read,
+                skipped_lines=stat.skipped_lines,
+                size_bytes=stat.size_bytes,
+            )
+            for error_input, stat in zip(
+                error_ingestion_service.inputs,
+                error_ingestion_service.source_stats(),
+                strict=True,
+            )
+        ]
+        return sources, error_ingestion_service.ignored_lines, error_ingestion_service.dropped_lines
+    reason = runtime.error_ingestion_fallback_reason(app)
+    sources = [
+        ErrorSourceReport(
+            path=source.name,
+            kind=source.kind,
+            log_format=source.log_format,
+            server_name=source.server_name,
+            available=False,
+            reason=reason,
+            lines_read=0,
+            skipped_lines=0,
+        )
+        for source in configured
+    ]
+    return sources, 0, 0
 
 
 def build_payload(
@@ -96,11 +140,24 @@ def build_payload(
 
     sources: list[SourceReport] = []
     last_error: LastErrorReport | None = None
+    written_per_minute: list[int] | None = None
+    written_per_minute_until: datetime | None = None
+    processed_records: int | None = 0 if settings.logparser.enabled else None
+    skipped_lines: int | None = 0 if settings.logparser.enabled else None
+    ignored_lines: int | None = 0 if settings.logparser.enabled else None
     if ingestion_service is not None:
+        processed_records = ingestion_service.total_processed
+        skipped_lines = ingestion_service.skipped_lines
+        ignored_lines = ingestion_service.ignored_lines
+        minute_counts, minutes_until = ingestion_service.minute_counter.series()
+        if minute_counts:
+            written_per_minute, written_per_minute_until = minute_counts, minutes_until
         for log_input in ingestion_service.inputs:
             source = log_input.source
             source_status = source.status()
             log_format = log_input.parser.format
+            rejection = log_input.parser.format_rejection
+            is_available_file = isinstance(source, FileSource) and source_status.available
             sources.append(
                 SourceReport(
                     kind=source.kind,
@@ -112,11 +169,17 @@ def build_payload(
                     parsed_lines=log_input.parser.parsed_lines,
                     last_read_at=log_input.last_read_at,
                     last_parsed_at=log_input.last_parsed_at,
+                    format_rejection=rejection.reason if rejection else None,
+                    detected_format=rejection.detected if rejection else None,
+                    size_bytes=source.size_bytes if is_available_file else None,
+                    modified_at=source.modified_at if is_available_file else None,
                 )
             )
         batch_error = ingestion_service.last_batch_error
         if batch_error is not None:
             last_error = LastErrorReport(message=batch_error.message, at=batch_error.at)
+
+    error_sources, error_ignored_lines, error_dropped_lines = _build_error_sources(app, settings)
 
     return HeartbeatPayload(
         health=msgspec.to_builtins(health_response),
@@ -125,11 +188,19 @@ def build_payload(
         lines_5m=lines_5m,
         failed_5m=failed_5m,
         written_5m=written_5m,
+        written_per_minute=written_per_minute,
+        written_per_minute_until=written_per_minute_until,
         failed_batches_5m=failed_batches_5m,
+        processed_records=processed_records,
+        skipped_lines=skipped_lines,
+        ignored_lines=ignored_lines,
         recent_starts=recent_starts,
         name_conflict_at=name_conflict_at,
         server_names=settings.ingest_server_names(),
         sources=sources,
+        error_sources=error_sources,
+        error_ignored_lines=error_ignored_lines,
+        error_dropped_lines=error_dropped_lines,
         instance_name_source=settings.instance_name_source,
         database_link=database_link,
     )

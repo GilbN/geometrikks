@@ -91,7 +91,7 @@ export function IpInspectorProvider({ children }: { children: React.ReactNode })
   const recordOpenRef = useRef(false)
   const recordOpen = useSearch({
     strict: false,
-    select: (search) => search.record !== undefined,
+    select: (search) => search.record !== undefined || search.decision !== undefined,
   })
   useLayoutEffect(() => {
     replaceOnOpen.current = docked && inspectedIp !== undefined && !recordOpen

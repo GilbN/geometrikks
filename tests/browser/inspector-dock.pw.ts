@@ -21,6 +21,7 @@ const rows: AccessLog[] = ips.map((ipAddress, index) => ({
   host: "example.test",
   server: null,
   logFormat: null,
+  connection: null,
   countryCode: "NO",
   countryName: "Norway",
   city: "Oslo",
@@ -121,6 +122,8 @@ test("focus follows the inspector between the overlay and the dock", async ({ pa
   await toggle.focus()
   await page.keyboard.press("Enter")
   await expect(dock(page).getByRole("button", { name: "Undock the inspector" })).toBeFocused()
+  // Until the overlay's exit animation ends, its Escape listener takes the key first.
+  await expect(page.getByRole("dialog")).toHaveCount(0)
 
   await page.keyboard.press("Escape")
   await expect(dock(page)).toHaveCount(0)

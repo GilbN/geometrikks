@@ -11,10 +11,15 @@ from geometrikks.server.logging import get_logger
 
 if TYPE_CHECKING:
     from geometrikks.config.settings import LegacyEnvName
+    from geometrikks.server.timescale import OutdatedExtension
 
 logger = get_logger(__name__)
 
 INGESTION_WRITE_FAILURES_ID = "ingestion-write-failures"
+LOG_FORMAT_REJECTED_ID = "log-format-rejected"
+ERROR_LOG_TIME_ZONES_DOCS_URL = "https://geometrikks.dev/docs/sources/error-logs/#time-zones"
+UPGRADING_EXTENSIONS_DOCS_URL = "https://geometrikks.dev/docs/get-started/upgrading/#database-image-updates"
+_EXTENSION_LABELS = {"timescaledb": "TimescaleDB", "timescaledb_toolkit": "TimescaleDB Toolkit"}
 # A bad record fails one batch; a write path that is broken fails every batch.
 # This many failed batches inside the 5-minute window, with nothing written,
 # make failing writes critical.
@@ -117,8 +122,8 @@ CITY_DATABASE_MISSING = Advisory(
     id="geoip-database-missing",
     severity="warning",
     summary=(
-        "The GeoLite2 City database is missing or unreadable, so log ingestion "
-        "cannot start."
+        "The GeoLite2 City database is missing, unreadable, or another database "
+        "type, so log ingestion cannot start."
     ),
     detail=(
         "The app keeps serving the UI, but ingestion stays stopped until a usable "
@@ -178,6 +183,66 @@ def legacy_env_advisory(names: list[LegacyEnvName]) -> Advisory:
             "stops startup."
         ),
         remedy=renames,
+    )
+
+
+def error_log_timezone_advisory(*, tz_set: bool) -> Advisory:
+    """Warn that GeoMetrikks reads error log times as UTC because ``TZ`` is unset or not an IANA name.
+
+    /health is public, so the text names the variables and never quotes their values.
+    """
+    reason = "TZ is not an IANA time zone name" if tz_set else "TZ is not set"
+    detail = (
+        "nginx writes error log times in the proxy's local time with no UTC offset. Unless the "
+        "proxy runs on UTC, error lines are off by the proxy's offset and don't match the "
+        "access log requests they belong to."
+    )
+    if tz_set:
+        detail += " POSIX rules such as CET-1CEST and paths such as /etc/localtime don't work."
+    else:
+        detail += " GeoMetrikks reads only TZ, not a mounted /etc/localtime."
+    detail += (
+        " If the proxy logs in UTC, set TZ=UTC. LOGPARSER_ERROR_LOG_TIMEZONES or "
+        "LOKI_ERROR_LOG_TIMEZONES sets a zone for each error log source instead."
+    )
+    return Advisory(
+        id="error-log-timezone-fallback",
+        severity="warning",
+        summary=f"GeoMetrikks reads error log times as UTC because {reason}.",
+        detail=detail,
+        remedy="Set TZ to the proxy's time zone, such as TZ=Europe/Oslo, then run docker compose up -d.",
+        docs_url=ERROR_LOG_TIME_ZONES_DOCS_URL,
+    )
+
+
+def outdated_extensions_advisory(extensions: list[OutdatedExtension]) -> Advisory:
+    """Warn that the database runs extensions older than the database server's default versions."""
+    labels = " and ".join(
+        f"{_EXTENSION_LABELS.get(extension.name, extension.name)} {extension.installed}"
+        for extension in extensions
+    )
+    available = " and ".join(extension.available for extension in extensions)
+    noun = "version" if len(extensions) == 1 else "versions"
+    statements = "statement" if len(extensions) == 1 else "statements"
+    detail = ["Pulling a new database image does not update the extensions in an existing database."]
+    if any(extension.name == "timescaledb" for extension in extensions):
+        detail.append(
+            "An older TimescaleDB can make every background job report an error on newer "
+            "PostgreSQL releases, which shows as \"cannot drop portal\" errors in the database log."
+        )
+    detail.append(
+        f"Stop GeoMetrikks and its agents, connect to its database as the extension owner, run "
+        f"the {statements} below as the first thing in that session, then start them again. "
+        "Other databases on the server, such as postgres, keep their own copies, so check each "
+        "one and update what is behind."
+    )
+    return Advisory(
+        id="timescaledb-extension-outdated",
+        severity="warning",
+        summary=f"The database runs {labels}, older than the database server's default {noun} {available}.",
+        detail=" ".join(detail),
+        remedy="\n".join(f"ALTER EXTENSION {extension.name} UPDATE;" for extension in extensions),
+        docs_url=UPGRADING_EXTENSIONS_DOCS_URL,
     )
 
 

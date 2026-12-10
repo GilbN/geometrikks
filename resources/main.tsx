@@ -8,8 +8,12 @@ import "@/lib/client"
 import "@/main.css"
 import { registerSW } from "virtual:pwa-register"
 import { swRegisterOptions } from "@/lib/sw-register"
+import { initInstallNotice } from "@/lib/install-notice"
+import { installPollingHoldFocusListener, shouldRefetchOnFocus } from "@/lib/polling-hold"
 
 registerSW(swRegisterOptions())
+// Before React mounts: Chrome can fire beforeinstallprompt that early.
+initInstallNotice()
 
 // The manifest link is injected here instead of index.html: the dev server's
 // HTML transform rewrites root-relative hrefs (prepending the /static/ asset
@@ -25,12 +29,14 @@ if (import.meta.env.PROD) {
   document.head.appendChild(manifestLink)
 }
 
+installPollingHoldFocusListener()
+
 // Create a query client
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: 1,
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: () => shouldRefetchOnFocus(),
     },
   },
 })

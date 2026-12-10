@@ -35,6 +35,7 @@ import {
   reporterLabel,
 } from "@/lib/abuseipdb"
 import { useAbuseIpdbReportHistory } from "@/lib/queries"
+import { useTableSearchRequest } from "@/lib/table-search-request"
 import { formatRowTime } from "@/lib/row-time"
 import { cn } from "@/lib/utils"
 import { ROW_TARGET_VALUE_CLASS, ExpandChevron, RowTarget, TwoLineCell } from "./two-line-cell"
@@ -53,6 +54,7 @@ const statusLabel = (status: ReportStatus) => (status === "sent" ? "Sent" : "Unc
 
 export function AbuseIpdbReportsTable() {
   const [searchInput, setSearchInput] = useState("")
+  useTableSearchRequest("reports", setSearchInput)
   const [categories, setCategories] = useState<number[]>([])
   const [statuses, setStatuses] = useState<ReportStatus[]>([])
   const [page, setPage] = useState(1)

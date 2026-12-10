@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Annotated, Literal
 
-import msgspec
 from litestar import Controller, get, post
 from litestar.di import NamedDependency
 from litestar.exceptions import NotFoundException
@@ -13,60 +11,16 @@ from litestar.params import PathParameter, QueryParameter, SkipValidation
 from litestar.response import File
 
 from geometrikks.config.settings import Settings
-from geometrikks.server.logging import rotate_log_files
-from geometrikks.services.logfiles import (
-    LogFileKind,
-    LogTailRecord,
-    create_log_files_service,
+from geometrikks.domain.system.schemas import (
+    LogFilesResponse,
+    LogFileView,
+    LogRotateResponse,
+    LogTailResponse,
 )
+from geometrikks.server.logging import rotate_log_files
+from geometrikks.services.logfiles import create_log_files_service
 
 MAX_TAIL_LINES = 2000
-
-
-class LogFileView(msgspec.Struct, rename="camel"):
-    """A log file on this server."""
-
-    name: Annotated[
-        str,
-        msgspec.Meta(
-            description=(
-                "The file name the download endpoint takes. A second access log with the same file name "
-                "gets a `.2` suffix, a third `.3`."
-            )
-        ),
-    ]
-    kind: Annotated[
-        LogFileKind,
-        msgspec.Meta(description="`app` for geometrikks.log, `login` for login.log, `access` for a tailed access log."),
-    ]
-    size_bytes: Annotated[int, msgspec.Meta(description="The file size in bytes. Zero when the file is missing.")]
-    modified_at: Annotated[datetime | None, msgspec.Meta(description="Null when the file is missing.")]
-    available: Annotated[
-        bool,
-        msgspec.Meta(
-            description="Whether the file exists and is readable. The download endpoint serves only available files."
-        ),
-    ]
-
-
-class LogFilesResponse(msgspec.Struct, rename="camel"):
-    """The log files on this server."""
-
-    files: list[LogFileView]
-
-
-class LogTailResponse(msgspec.Struct, rename="camel"):
-    """The newest records of one log, oldest first."""
-
-    # LogTailRecord is a TypedDict: app-log records keep their extra
-    # structlog context keys on the wire; the schema documents the stable ones.
-    records: list[LogTailRecord]
-
-
-class LogRotateResponse(msgspec.Struct, rename="camel"):
-    """The log files that rotated."""
-
-    rotated: Annotated[list[str], msgspec.Meta(description="Their file names, such as `geometrikks.log`.")]
 
 
 class LogsController(Controller):
@@ -131,6 +85,7 @@ class LogsController(Controller):
                     size_bytes=e.size_bytes,
                     modified_at=e.modified_at,
                     available=e.available,
+                    path=e.path,
                 )
                 for e in create_log_files_service(settings).list_files()
             ]

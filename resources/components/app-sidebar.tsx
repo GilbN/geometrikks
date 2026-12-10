@@ -19,12 +19,24 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { AlertCircle } from "lucide-react"
 import { NAV_ITEMS, SETTINGS_ITEM, type NavId, type NavItem as NavItemData } from "@/lib/phone-nav"
 import { cn } from "@/lib/utils"
-import { formatNumber } from "@/lib/api"
 import { BrandMark } from "@/components/brand/brand-mark"
 import { Wordmark } from "@/components/brand/wordmark"
 import { useServiceStatus } from "@/hooks/use-service-status"
+import { useErrorLogsStatus } from "@/hooks/use-error-logs-status"
 import { useCrowdsecStats, useCrowdsecStatus, useSecurityNavStatus } from "@/lib/queries"
-import { formatNavCount, formatRequestRate, ingestionInFooter } from "@/lib/sidebar-status"
+import {
+  formatNavCount,
+  formatRateValue,
+  formatRequestRate,
+  ingestionInFooter,
+  liveTrafficDescription,
+  navCountText,
+  newProblemsCount,
+  type NavCount,
+  type TrafficSeries,
+} from "@/lib/sidebar-status"
+import { Sparkline } from "@/components/sparkline"
+import { InstallNoticeCard } from "@/components/install-notice"
 import { ReloadNoticeCard, ReloadNoticeCollapsedButton } from "@/components/reload-notice"
 import { SidebarUserMenu } from "@/components/sidebar-user-menu"
 
@@ -32,14 +44,14 @@ function GeoLogo({ collapsed }: { collapsed: boolean }) {
   return (
     <div
       className={cn(
-        "flex items-center py-1 transition-all duration-200",
+        "flex items-center py-1",
         collapsed ? "justify-center px-0 gap-0" : "justify-start px-2 gap-3",
       )}
     >
       <BrandMark size={40} className="text-sidebar-foreground" decorative />
       <div
         className={cn(
-          "flex flex-col overflow-hidden transition-all duration-200",
+          "flex flex-col overflow-hidden",
           collapsed ? "w-0 opacity-0" : "w-auto opacity-100",
         )}
       >
@@ -58,7 +70,7 @@ function NavItem({
   item: NavItemData
   isActive: boolean
   warning?: string
-  count?: { value: number; label: string }
+  count?: NavCount
 }) {
   const Icon = item.icon
 
@@ -77,16 +89,12 @@ function NavItem({
               {warning && (
                 <span className="text-amber-700 dark:text-amber-400 text-xs">{warning}</span>
               )}
-              {count && (
-                <span className="text-xs">
-                  {formatNumber(count.value)} {count.label}
-                </span>
-              )}
+              {count && <span className="text-xs">{navCountText(count)}</span>}
             </span>
           ),
         }}
         className={cn(
-          "relative group/nav-item transition-all duration-200",
+          "relative group/nav-item transition-colors duration-200",
           isActive && [
             "data-active:bg-[var(--nav-active-bg)]",
             "before:opacity-[var(--nav-indicator-opacity)]",
@@ -124,11 +132,7 @@ function NavItem({
           >
             {item.title}
           </span>
-          {count && (
-            <span className="sr-only">
-              , {formatNumber(count.value)} {count.label}
-            </span>
-          )}
+          {count && <span className="sr-only">, {navCountText(count)}</span>}
         </Link>
       </SidebarMenuButton>
       {count && (
@@ -146,10 +150,11 @@ function NavItem({
 function StatusDot({ color, pulse }: { color: string; pulse: boolean }) {
   return (
     <span className="relative flex size-2 shrink-0 items-center justify-center">
+      {pulse && <span className={cn("absolute -inset-[3px] rounded-full opacity-20", color)} />}
       {pulse && (
         <span
           className={cn(
-            "absolute inline-flex h-full w-full animate-ping rounded-full opacity-75",
+            "absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full opacity-75",
             color,
           )}
         />
@@ -159,12 +164,24 @@ function StatusDot({ color, pulse }: { color: string; pulse: boolean }) {
   )
 }
 
+const LIVE_TRAFFIC_TOOLTIP =
+  "Requests per minute over the last 5 minutes, from every server that reports in."
+
 /** The smoke test finds the status by this link name, so every placement keeps it. */
-function StatusLink({ className, children }: { className: string; children: ReactNode }) {
+function StatusLink({
+  className,
+  tooltip,
+  description,
+  children,
+}: {
+  className: string
+  tooltip: string
+  description: string
+  children: ReactNode
+}) {
   const { tooltipsSuppressed, resetTooltipSuppression } = useSidebar()
-  const { tooltip, statusRoute, requestsPerMinute } = useServiceStatus()
+  const { statusRoute } = useServiceStatus()
   const descriptionId = useId()
-  const rate = requestsPerMinute === null ? null : formatRequestRate(requestsPerMinute)
 
   return (
     <Tooltip>
@@ -181,7 +198,7 @@ function StatusLink({ className, children }: { className: string; children: Reac
         >
           {children}
           <span id={descriptionId} className="sr-only">
-            {[tooltip, rate].filter(Boolean).join(", ")}
+            {description}
           </span>
         </Link>
       </TooltipTrigger>
@@ -194,21 +211,46 @@ function StatusLink({ className, children }: { className: string; children: Reac
   )
 }
 
+function useProblemText() {
+  const { tooltip, requestsPerMinute } = useServiceStatus()
+  const rate = requestsPerMinute === null ? null : formatRequestRate(requestsPerMinute)
+  return { tooltip, description: [tooltip, rate].filter(Boolean).join(", ") }
+}
+
 function CollapsedStatus() {
-  const { variant, color } = useServiceStatus()
+  const { color, footer, traffic } = useServiceStatus()
+  const problem = useProblemText()
+  if (footer === "card" && traffic.rate !== null) {
+    return (
+      <StatusLink
+        className="mx-2 flex items-center justify-center py-2"
+        tooltip={`Live traffic: ${formatRequestRate(traffic.rate)}`}
+        description={liveTrafficDescription(traffic)}
+      >
+        <StatusDot color="bg-primary" pulse />
+      </StatusLink>
+    )
+  }
   return (
-    <StatusLink className="mx-2 flex items-center justify-center py-2">
-      <StatusDot color={color} pulse={variant === "running"} />
+    <StatusLink
+      className="mx-2 flex items-center justify-center py-2"
+      tooltip={problem.tooltip}
+      description={problem.description}
+    >
+      <StatusDot color={color} pulse={false} />
     </StatusLink>
   )
 }
 
 function StatusProblem() {
   const { variant, color, label, requestsPerMinute } = useServiceStatus()
+  const problem = useProblemText()
   const offline = variant === "offline"
 
   return (
     <StatusLink
+      tooltip={problem.tooltip}
+      description={problem.description}
       className={cn(
         "mx-2 flex items-center gap-2 rounded-md border px-3 py-2 transition-colors",
         offline
@@ -244,24 +286,44 @@ function StatusProblem() {
   )
 }
 
-function StatusFooterRow() {
-  const { variant, color, label, requestsPerMinute } = useServiceStatus()
-  const running = variant === "running"
-
+function LiveTrafficCard({ rate, series }: { rate: number; series: TrafficSeries | null }) {
   return (
-    <StatusLink className="flex min-h-[30px] items-center gap-2 rounded-md px-2.5 text-xs text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent/50">
-      <StatusDot color={color} pulse={running} />
-      <span className="font-medium text-sidebar-foreground">{label}</span>
-      {requestsPerMinute !== null && (
-        <span aria-hidden="true" className="ml-auto whitespace-nowrap tabular-nums">
-          {formatRequestRate(requestsPerMinute)}
+    <StatusLink
+      tooltip={LIVE_TRAFFIC_TOOLTIP}
+      description={liveTrafficDescription({ rate, series })}
+      className="flex flex-col gap-1.5 rounded-lg border border-sidebar-border bg-sidebar-accent/40 px-2.5 py-2 transition-colors hover:bg-sidebar-accent/70"
+    >
+      <span aria-hidden="true" className="flex items-center gap-2">
+        <StatusDot color="bg-primary" pulse />
+        <span className="text-[10.5px] font-medium uppercase tracking-wider text-sidebar-foreground/70">
+          Live traffic
+        </span>
+        <span className="ml-auto whitespace-nowrap tabular-nums">
+          <span className="text-sm font-semibold text-sidebar-foreground">
+            {formatRateValue(rate)}
+          </span>{" "}
+          <span className="text-[11px] text-sidebar-foreground/70">req/min</span>
+        </span>
+      </span>
+      {series && (
+        <span aria-hidden="true" className="flex flex-col gap-0.5">
+          <Sparkline
+            values={series.values}
+            smooth={false}
+            baseline="low"
+            className="block h-[30px] w-full"
+          />
+          <span className="flex justify-between text-[10px] text-sidebar-foreground/70">
+            <span>{series.minutes} min ago</span>
+            <span>now</span>
+          </span>
         </span>
       )}
     </StatusLink>
   )
 }
 
-const GROUP_STARTS: ReadonlySet<NavId> = new Set(["access-logs", "security"])
+const GROUP_STARTS: ReadonlySet<NavId> = new Set(["access-logs", "security", "settings"])
 
 function groupNavItems(items: NavItemData[]): NavItemData[][] {
   const groups: NavItemData[][] = []
@@ -279,11 +341,15 @@ export function AppSidebar() {
   const routerState = useRouterState()
   const currentPath = routerState.location.pathname
   const { status: securityStatus } = useSecurityNavStatus()
+  const errorLogs = useErrorLogsStatus()
   const visibleNavigationItems = NAV_ITEMS.filter(
-    (item) => !item.requiresSecurityFeature || securityStatus?.enabled === true,
+    (item) =>
+      (!item.requiresSecurityFeature || securityStatus?.enabled === true) &&
+      (!item.requiresErrorLogs || errorLogs.visible),
   )
+  const newProblems = newProblemsCount(errorLogs.newCount)
 
-  const { variant, crowdsecDown, healthKnown } = useServiceStatus()
+  const { variant, crowdsecDown, healthKnown, footer, traffic } = useServiceStatus()
   const statusInFooter = ingestionInFooter(variant)
   const { data: crowdsecStatus } = useCrowdsecStatus()
   const { data: crowdsecStats, isError: crowdsecStatsError } = useCrowdsecStats()
@@ -316,13 +382,13 @@ export function AppSidebar() {
       <SidebarSeparator className="opacity-50" />
 
       <SidebarContent>
-        {(collapsed || (healthKnown && !statusInFooter)) && (
+        {healthKnown && (!statusInFooter || (collapsed && footer === "card")) && (
           <div className="mt-2">{collapsed ? <CollapsedStatus /> : <StatusProblem />}</div>
         )}
 
         <SidebarGroup className="mt-0.5">
           <SidebarGroupContent>
-            {groupNavItems(visibleNavigationItems).map((group, index) => (
+            {groupNavItems([...visibleNavigationItems, SETTINGS_ITEM]).map((group, index) => (
               <Fragment key={group[0].id}>
                 {index > 0 && <SidebarSeparator className="my-2.5" />}
                 <SidebarMenu>
@@ -338,7 +404,13 @@ export function AppSidebar() {
                           ? "CrowdSec LAPI unreachable"
                           : undefined
                       }
-                      count={item.id === "security" ? activeDecisions : undefined}
+                      count={
+                        item.id === "security"
+                          ? activeDecisions
+                          : item.id === "error-logs"
+                            ? newProblems
+                            : undefined
+                      }
                     />
                   ))}
                 </SidebarMenu>
@@ -346,19 +418,14 @@ export function AppSidebar() {
             ))}
           </SidebarGroupContent>
         </SidebarGroup>
-
-        <SidebarGroup className="mt-auto">
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <NavItem item={SETTINGS_ITEM} isActive={currentPath.startsWith(SETTINGS_ITEM.url)} />
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
       </SidebarContent>
 
       <SidebarFooter className="gap-1.5">
         {collapsed ? <ReloadNoticeCollapsedButton /> : <ReloadNoticeCard />}
-        {healthKnown && !collapsed && statusInFooter && <StatusFooterRow />}
+        {!collapsed && <InstallNoticeCard />}
+        {!collapsed && footer === "card" && traffic.rate !== null && (
+          <LiveTrafficCard rate={traffic.rate} series={traffic.series} />
+        )}
         <SidebarUserMenu />
       </SidebarFooter>
 

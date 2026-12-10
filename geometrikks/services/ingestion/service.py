@@ -48,7 +48,9 @@ from geometrikks.lib.advisories import ONGOING_FAILED_BATCHES
 from geometrikks.lib.geoip import ALLOWED_GEOIP_LOCALES, GEOIP_LOCALES_DEFAULT
 from geometrikks.lib.utils import retries_disabled, sleep_unless_stopped
 from geometrikks.server.logging import get_logger
+from geometrikks.services.ingestion.minute_counter import MinuteCounter
 from geometrikks.services.logparser.logparser import LogParser
+from geometrikks.services.logparser.rejection import FormatRejection
 from geometrikks.services.logparser.schemas import (
     ParsedAccessLog,
     ParsedGeoData,
@@ -78,6 +80,14 @@ class FormatValidation(enum.Enum):
     SOURCE_UNAVAILABLE = "source_unavailable"
 
 
+@dataclass(frozen=True, slots=True)
+class FormatCheck:
+    """A format check's outcome and the last non-empty sample it saw."""
+
+    outcome: FormatValidation
+    sample: list[str]
+
+
 @dataclass(slots=True)
 class LogInput:
     """One source of raw lines and the parser that interprets them."""
@@ -93,6 +103,13 @@ class UnavailableSource:
     kind: str
     label: str
     reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class FormatRejectedSource:
+    kind: str
+    label: str
+    rejection: FormatRejection
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,7 +139,7 @@ class IngestionRepos:
         )
 
 
-def _stat_fingerprint(path: Path | str | None) -> tuple[int, int, int] | None:
+def stat_fingerprint(path: Path | str | None) -> tuple[int, int, int] | None:
     """(st_ino, st_mtime_ns, st_size) of path; None when absent or unreadable.
 
     The downloader replaces the mmdb atomically (tmp.replace), so a refreshed
@@ -150,6 +167,39 @@ def create_reader(path: Path|str, locales: list[str] | None = None) -> Reader|No
     except Exception:
         logger.exception("Failed to create GeoIP2 Reader for path: %s", path)
         return None
+
+
+# The names geoip2's Reader.city() and Reader.asn() look for in the database type.
+CITY_DATABASE_TYPE = "City"
+ASN_DATABASE_TYPE = "GeoLite2-ASN"
+
+
+def open_reader_of_type(
+    path: Path | str,
+    expected: str,
+    locales: list[str] | None = None,
+    *,
+    wrong_type_event: str,
+) -> Reader | None:
+    """Open a GeoIP2 database, or None when it does not open or holds another database type.
+
+    Any MaxMind database opens fine as a Reader, and only its lookups fail, so a
+    database whose type does not contain ``expected`` is closed and logged as
+    ``wrong_type_event``.
+    """
+    reader = create_reader(path, locales)
+    if reader is None:
+        return None
+    try:
+        database_type = reader.metadata().database_type
+    except BaseException:
+        reader.close()
+        raise
+    if isinstance(database_type, str) and expected in database_type:
+        return reader
+    reader.close()
+    logger.warning(wrong_type_event, path=str(path), database_type=database_type, expected=expected)
+    return None
 
 class LogIngestionService:
     """Orchestrates log parsing and persistence.
@@ -223,6 +273,7 @@ class LogIngestionService:
         self.last_batch_error: BatchError | None = None
         self.written_records: int = 0
         self.last_written_at: datetime | None = None
+        self.minute_counter = MinuteCounter()
         self.last_failed_batch_times: deque[datetime] = deque(maxlen=ONGOING_FAILED_BATCHES)
 
         # In-memory cache: geohash -> committed (or pending-commit) GeoLocation id.
@@ -284,10 +335,10 @@ class LogIngestionService:
         self.unexpected_stop = False
         self.start_failure = None
 
-        if not (reader := create_reader(self.geoip_path, self.locales)):
+        if not (reader := self._open_city_reader()):
             self.start_failure = "geoip"
             logger.error(
-                "Cannot start ingestion: failed to create GeoIP2 reader with database at %s",
+                "Cannot start ingestion: no usable GeoIP2 City database at %s",
                 self.geoip_path,
             )
             # No reader open: readers_stale() reads a usable file appearing
@@ -298,6 +349,7 @@ class LogIngestionService:
             return
 
         self._install_lookups(reader)
+        self.minute_counter.start()
 
         # Set synchronously (before any `await`/task scheduling) so a second
         # start() called back-to-back sees is_running=True immediately; it
@@ -365,7 +417,8 @@ class LogIngestionService:
         """Lock the parser's format from the source's newest lines, or degrade."""
         assert self._stop_event is not None
         logger.debug("Validating log format of %s", log_input.source.label)
-        outcome = await self._format_validates(log_input)
+        check = await self._format_validates(log_input)
+        outcome = check.outcome
         if outcome is FormatValidation.VALID or self._stop_event.is_set():
             return
         if outcome is not FormatValidation.INVALID:
@@ -385,18 +438,14 @@ class LogIngestionService:
                 log_input.source.label,
             )
         else:
-            parser.send_logs = False
-            logger.warning(
-                "Log format of %s is invalid. Streaming without access log objects.",
-                log_input.source.label,
-            )
+            parser.reject_format(check.sample)
 
     async def _format_validates(
         self,
         log_input: LogInput,
         timeout_seconds: float = 60.0,
         check_interval: float = 1.0,
-    ) -> FormatValidation:
+    ) -> FormatCheck:
         """Retry the format check until it passes, times out, the source
         reports itself unavailable, or a stop is requested.
 
@@ -418,16 +467,24 @@ class LogIngestionService:
             check_interval: Seconds between attempts.
 
         Returns:
-            VALID once a sampled line parses. INVALID when the wait ran out
-            and lines were sampled but none parsed. STOPPED on a stop request.
+            The outcome and the last non-empty sample. The outcome is VALID
+            once a sampled line parses, INVALID when the wait ran out and
+            lines were sampled but none parsed, STOPPED on a stop request, and
             NO_LINES, SAMPLING_UNSUPPORTED or SOURCE_UNAVAILABLE when there
             was nothing to judge.
         """
         assert self._stop_event is not None
         stop = self._stop_event
+        sample: list[str] = []
+
+        def checked(outcome: FormatValidation) -> FormatCheck:
+            return FormatCheck(outcome=outcome, sample=sample)
 
         async def attempt() -> FormatValidation:
+            nonlocal sample
             lines = await log_input.source.recent_lines(3)
+            if lines and any(line.strip() for line in lines):
+                sample = lines
             if lines is None:
                 return FormatValidation.SAMPLING_UNSUPPORTED
             if log_input.parser.lock_format_from(lines):
@@ -437,28 +494,28 @@ class LogIngestionService:
             return FormatValidation.INVALID if lines else FormatValidation.NO_LINES
 
         if retries_disabled():
-            return await attempt()
+            return checked(await attempt())
 
         deadline = time.monotonic() + timeout_seconds
         saw_lines = False
         while True:
             if stop.is_set():
-                return FormatValidation.STOPPED
+                return checked(FormatValidation.STOPPED)
             outcome = await attempt()
             if outcome not in (FormatValidation.INVALID, FormatValidation.NO_LINES):
-                return outcome
+                return checked(outcome)
             saw_lines = saw_lines or outcome is FormatValidation.INVALID
             if time.monotonic() >= deadline:
                 if not saw_lines:
-                    return FormatValidation.NO_LINES
+                    return checked(FormatValidation.NO_LINES)
                 logger.error(
                     "Timeout of %.0f seconds reached validating the log format of %s",
                     timeout_seconds,
                     log_input.source.label,
                 )
-                return FormatValidation.INVALID
+                return checked(FormatValidation.INVALID)
             if await sleep_unless_stopped(check_interval, stop):
-                return FormatValidation.STOPPED
+                return checked(FormatValidation.STOPPED)
 
     def _close_readers(self, lookups: GeoLookups) -> BaseException | None:
         """Close both readers and log each failure.
@@ -525,6 +582,7 @@ class LogIngestionService:
             )
         finally:
             self.is_running = False
+            self.minute_counter.stop()
 
         # Every task that used the readers is done; release their mmaps.
         cleanup_failure: BaseException | None = None
@@ -549,11 +607,11 @@ class LogIngestionService:
         an external geoipupdate), and the recovery case where a reader failed
         to open but a usable file has since appeared.
         """
-        if _stat_fingerprint(self.geoip_path) != self._city_fingerprint:
+        if stat_fingerprint(self.geoip_path) != self._city_fingerprint:
             return True
         if self.asn_db_path is None:
             return False
-        return _stat_fingerprint(self.asn_db_path) != self._asn_fingerprint
+        return stat_fingerprint(self.asn_db_path) != self._asn_fingerprint
 
     def disable_reloads(self) -> None:
         """Called by lifecycle teardown before stop(): a mid-flight
@@ -569,7 +627,7 @@ class LogIngestionService:
             await self._restart_for_reload()
             return
 
-        reader = create_reader(self.geoip_path, self.locales)
+        reader = self._open_city_reader()
         if reader is None:
             # Fingerprints stay as they are, so the next refresh run retries.
             logger.error("geoip_reader_reload_failed", path=str(self.geoip_path))
@@ -584,24 +642,45 @@ class LogIngestionService:
             raise close_failure  # cancellation or interpreter exit: not ours to swallow
         self._log_readers_reloaded()
 
+    def _open_city_reader(self) -> Reader | None:
+        return open_reader_of_type(
+            self.geoip_path,
+            CITY_DATABASE_TYPE,
+            self.locales,
+            wrong_type_event="geoip_city_database_wrong_type",
+        )
+
     def _install_lookups(self, reader: Reader) -> GeoLookups | None:
         """Open the optional ASN reader, make the bundle current and record
         what is now open. Returns the bundle it replaced."""
-        # ASN enrichment is optional: a missing or unreadable database means
-        # NULL ASN columns, never a failed start.
+        # ASN enrichment is optional: a missing, unreadable or wrong-type database
+        # means NULL ASN columns, never a failed start.
         asn_reader: Reader | None = None
-        if self.asn_db_path:
-            asn_reader = create_reader(self.asn_db_path)
-            if asn_reader is None:
-                logger.warning(
-                    "ASN enrichment disabled: no usable GeoLite2-ASN database at %s",
+        try:
+            if self.asn_db_path:
+                asn_reader = open_reader_of_type(
                     self.asn_db_path,
+                    ASN_DATABASE_TYPE,
+                    wrong_type_event="geoip_asn_database_wrong_type",
                 )
+                if asn_reader is None:
+                    logger.warning(
+                        "ASN enrichment disabled: no usable GeoLite2-ASN database at %s",
+                        self.asn_db_path,
+                    )
+            lookups = GeoLookups.build(reader, asn_reader)
+        except BaseException:
+            try:
+                reader.close()
+            finally:
+                if asn_reader is not None:
+                    asn_reader.close()
+            raise
         old = self._lookups
-        self._lookups = GeoLookups.build(reader, asn_reader)
-        self._city_fingerprint = _stat_fingerprint(self.geoip_path)
+        self._lookups = lookups
+        self._city_fingerprint = stat_fingerprint(self.geoip_path)
         self._asn_fingerprint = (
-            _stat_fingerprint(self.asn_db_path) if asn_reader is not None else None
+            stat_fingerprint(self.asn_db_path) if asn_reader is not None else None
         )
         return old
 
@@ -688,6 +767,7 @@ class LogIngestionService:
             if not self._stop_event.is_set():
                 self.unexpected_stop = True
             self.is_running = False
+            self.minute_counter.stop()
 
     async def _process_record(self, record: ParsedLogRecord, repos: IngestionRepos, flushed: dict[str, int]) -> bool:
         """Process a single parsed record within the current flush session.
@@ -935,6 +1015,7 @@ class LogIngestionService:
                     self._uncommitted_geohashes.clear()
                     if candidates_with_rows:
                         self.written_records += candidates_with_rows
+                        self.minute_counter.add(candidates_with_rows)
                         self.last_written_at = datetime.now(UTC)
                     self._publish(committed_candidates)
         finally:
@@ -1033,6 +1114,7 @@ class LogIngestionService:
             autonomous_system_organization=parsed.autonomous_system_organization,
             server=server or self.server,
             log_format=log_format,
+            connection=parsed.connection,
         )
 
     # Statistics properties for API endpoints
@@ -1068,6 +1150,19 @@ class LogIngestionService:
                     UnavailableSource(kind=source.kind, label=source.label, reason=status.reason)
                 )
         return unavailable
+
+    @property
+    def format_rejected_sources(self) -> list[FormatRejectedSource]:
+        """The sources whose log format was rejected, in input order."""
+        rejected: list[FormatRejectedSource] = []
+        for log_input in self.inputs:
+            rejection = log_input.parser.format_rejection
+            if rejection is not None:
+                source = log_input.source
+                rejected.append(
+                    FormatRejectedSource(kind=source.kind, label=source.label, rejection=rejection)
+                )
+        return rejected
 
     @property
     def missing_files(self) -> list[str]:

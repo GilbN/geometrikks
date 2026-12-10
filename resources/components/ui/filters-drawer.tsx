@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/drawer"
 import { SideDrawerClose } from "@/components/map/SideDrawer"
 import { usePhoneDrawer } from "@/hooks/use-phone-drawer"
+import { useOverlayHistory } from "@/lib/overlay-history"
 import { cn } from "@/lib/utils"
 
 interface FilterPages {
@@ -37,6 +38,13 @@ interface FilterPages {
 const FilterPagesContext = createContext<FilterPages | null>(null)
 
 export const useFilterPages = () => useContext(FilterPagesContext)
+
+const CloseForNavigationContext = createContext<(() => void) | null>(null)
+
+/** Closes the drawer around a control that is about to change the page's
+ *  URL. It releases the drawer's history entry first, so the close doesn't
+ *  go Back over the navigation. Null outside a FiltersDrawer. */
+export const useFiltersDrawerCloseForNavigation = () => useContext(CloseForNavigationContext)
 
 export const FilterPagesProvider = FilterPagesContext.Provider
 
@@ -114,12 +122,15 @@ export function FiltersDrawer({
   activeCount,
   clearCount = activeCount,
   onClear,
+  onOpen,
   children,
 }: {
   activeCount: number
   /** What "Clear filters" can remove; less than activeCount when the badge counts a local switch. */
   clearCount?: number
   onClear?: () => void
+  /** Runs each time the drawer opens, such as to load the options its rows list. */
+  onOpen?: () => void
   children: ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -128,9 +139,15 @@ export function FiltersDrawer({
 
   const changeOpen = (next: boolean) => {
     setOpen(next)
-    if (!next) pageState.reset()
+    if (next) onOpen?.()
+    else pageState.reset()
   }
   const drawer = usePhoneDrawer("filters", open, () => changeOpen(false))
+  const overlays = useOverlayHistory()
+  const closeForNavigation = () => {
+    overlays.release(drawer.overlayId)
+    changeOpen(false)
+  }
 
   return (
     <Drawer
@@ -142,8 +159,9 @@ export function FiltersDrawer({
     >
       <DrawerTrigger asChild>
         <Button variant="outline" size="sm" className="h-8 pointer-coarse:h-11">
-          <SlidersHorizontal className="mr-1 h-3.5 w-3.5" />
-          Filters
+          <SlidersHorizontal className="h-3.5 w-3.5 min-[360px]:mr-1" />
+          {/* Under 360px the row of time range tabs needs the room. */}
+          <span className="max-[359px]:sr-only">Filters</span>
           {activeCount > 0 && (
             <>
               {" "}
@@ -171,16 +189,18 @@ export function FiltersDrawer({
           )}
           {drawer.side && <SideDrawerClose />}
         </DrawerHeader>
-        <FilterPagesProvider value={pageState.pages}>
-          <div
-            className={cn(
-              "flex flex-col gap-2.5 overflow-y-auto overscroll-contain px-4 pb-6 *:shrink-0",
-              page && "hidden",
-            )}
-          >
-            {children}
-          </div>
-        </FilterPagesProvider>
+        <CloseForNavigationContext.Provider value={closeForNavigation}>
+          <FilterPagesProvider value={pageState.pages}>
+            <div
+              className={cn(
+                "flex flex-col gap-2.5 overflow-y-auto overscroll-contain px-4 pb-6 *:shrink-0",
+                page && "hidden",
+              )}
+            >
+              {children}
+            </div>
+          </FilterPagesProvider>
+        </CloseForNavigationContext.Provider>
         <FilterPageHost state={pageState} />
       </DrawerContent>
     </Drawer>

@@ -1,7 +1,8 @@
 /**
  * The controls after an IP in a table cell: a copy button, and a menu that
  * copies, inspects and flies to the IP, filters on the row's IP, host,
- * server, country or ASN, bans or unbans, and reports to AbuseIPDB. They
+ * server, country or ASN, bans or unbans, reports abuse to AbuseIPDB or the
+ * network's owner, and opens the AbuseIPDB reports already sent. They
  * replace the separate inspect, fly-to and ban buttons. Desktop gets a
  * dropdown menu. Phones get the same actions in a drawer, like the Filters
  * drawer: from the bottom, or from the right on a phone held sideways. On a
@@ -11,9 +12,11 @@
 import {
   Fragment,
   createContext,
+  memo,
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -30,6 +33,7 @@ import {
   Flag,
   Loader2,
   LocateFixed,
+  MailWarning,
   ScanSearch,
   ShieldBan,
   ShieldOff,
@@ -65,6 +69,8 @@ import { AbuseIpdbBlacklistBadge } from "@/components/abuseipdb/abuseipdb-blackl
 import { DropBadge } from "@/components/drop/drop-badge"
 import { BanIpDialog } from "@/components/security/ban-ip-dialog"
 import { AbuseIpdbReportDialog } from "@/components/abuseipdb/abuseipdb-report-dialog"
+import { AbuseIpdbIcon } from "@/components/abuseipdb/abuseipdb-icon"
+import { AbuseReportDialog } from "@/components/abuse-report/abuse-report-dialog"
 import { SideDrawerClose } from "@/components/map/SideDrawer"
 import { BanDrawer } from "@/components/map/PanelBanButton"
 import { IpFilterToggles } from "@/components/ip-actions/ip-filter-toggles"
@@ -80,6 +86,7 @@ import { countryLabel, type FilterTarget, type IpRowValues } from "@/lib/ip-filt
 import { useIpInspectorActions } from "@/lib/ip-inspector"
 import { flyToSearch } from "@/lib/map-filters"
 import { NO_RECORD } from "@/lib/record-search"
+import { requestTableSearch } from "@/lib/table-search-request"
 import {
   DROP_NETWORK_STATUS_UNKNOWN_TEXT,
   dropBanReason,
@@ -112,6 +119,7 @@ import {
   useMutedVersion,
 } from "@/lib/muted-ips"
 import { undoIpAction, useIpActions, usePendingIpAction } from "@/lib/pending-ip-actions"
+import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
 
 type FilterTargetsFor = (values: IpRowValues) => FilterTarget[]
@@ -214,6 +222,30 @@ function ActionDetail({ value }: { value?: string }) {
 
 type BanDuration = (typeof BAN_DURATIONS)[number]
 
+const DRAWER_ROW = "h-11 w-full justify-start gap-2 px-3 [&_svg:not([class*='size-'])]:size-5"
+
+function DrawerActionRow({
+  action,
+  onSelect,
+}: {
+  action: IpAction
+  onSelect: (action: IpAction, source: HTMLElement) => void
+}) {
+  return (
+    <DrawerClose asChild>
+      <Button
+        variant="outline"
+        className={DRAWER_ROW}
+        disabled={action.disabled}
+        onClick={(event) => onSelect(action, event.currentTarget)}
+      >
+        {action.icon}
+        {action.label}
+      </Button>
+    </DrawerClose>
+  )
+}
+
 /** Bans and unbans the IP's DROP network, sent at once with a toast. */
 function useDropNetworkBan(dropNetwork: DropNetworkMatch | null, active: boolean) {
   const bannedRanges = useBannedRanges(active)
@@ -301,29 +333,31 @@ function DropNetworkChoices({
           <span className="font-mono text-foreground [overflow-wrap:anywhere]">{cidr}</span> for
         </span>
       </span>
-      <div className="grid grid-cols-3 gap-2">
-        {BAN_DURATIONS.map((duration) => (
-          <DrawerClose key={duration.value} asChild>
+      <div className="@container">
+        <div className="grid grid-cols-2 gap-2 @[24.5rem]:grid-cols-3">
+          {BAN_DURATIONS.map((duration) => (
+            <DrawerClose key={duration.value} asChild>
+              <Button
+                variant="outline"
+                className="h-11"
+                disabled={networkBan.busy}
+                onClick={() => networkBan.ban(duration)}
+              >
+                {duration.label}
+              </Button>
+            </DrawerClose>
+          ))}
+          <DrawerClose asChild>
             <Button
               variant="outline"
               className="h-11"
               disabled={networkBan.busy}
-              onClick={() => networkBan.ban(duration)}
+              onClick={onMoreOptions}
             >
-              {duration.label}
+              More options…
             </Button>
           </DrawerClose>
-        ))}
-        <DrawerClose asChild>
-          <Button
-            variant="outline"
-            className="h-11"
-            disabled={networkBan.busy}
-            onClick={onMoreOptions}
-          >
-            More options…
-          </Button>
-        </DrawerClose>
+        </div>
       </div>
     </div>
   )
@@ -428,14 +462,7 @@ export function IpContext({
   )
 }
 
-export function IpActionsMenu({
-  locationId,
-  className,
-  footer = false,
-  onFilter,
-  muteToggle = false,
-  ...values
-}: IpRowValues & {
+type IpActionsMenuProps = IpRowValues & {
   /** Where Fly to lands; without it the map picks the IP's busiest location. */
   locationId?: number
   className?: string
@@ -444,9 +471,99 @@ export function IpActionsMenu({
   footer?: boolean
   /** Runs after a filter action, so a sheet can close over the filtered table. */
   onFilter?: () => void
-  /** Offers Mute IP or Unmute IP. Only the three pages that can hide muted IPs set it. */
+  /** Offers Mute IP or Unmute IP. Only the pages that can hide muted IPs set it. */
   muteToggle?: boolean
+  /** For a footer with no Show on map button of its own: offers it in the menu. */
+  showOnMap?: boolean
+  /** Actions on the record rather than the IP, in a section of their own at the top. */
+  leading?: readonly IpAction[]
+  /** The trigger's name, when the menu holds more than the IP's actions. */
+  label?: string
+}
+
+/**
+ * Lightweight trigger rendered while a row's menu has never been opened.
+ * Keeps every closed table row from mounting Radix menus, dialogs, drawers
+ * and a dozen query observers during scrolling.
+ */
+function IpActionsMenuIdle({
+  ip,
+  className,
+  footer,
+  label,
+  onActivate,
+}: {
+  ip: string
+  className?: string
+  footer: boolean
+  label?: string
+  onActivate: (fromKeyboard: boolean) => void
 }) {
+  const pendingAction = usePendingIpAction(ip)
+  const isPending = pendingAction !== null
+  const waiting = pendingAction !== null && !pendingAction.sending
+  return (
+    <Button
+      type="button"
+      variant={footer ? "outline" : "ghost"}
+      size={footer ? "icon-lg" : "icon-xs"}
+      className={cn(
+        !footer &&
+          "align-middle text-muted-foreground pointer-coarse:min-h-8 pointer-coarse:min-w-8",
+        className,
+      )}
+      title={label ?? "IP actions"}
+      aria-label={label ?? `Actions for ${ip}`}
+      aria-expanded={false}
+      onClick={(event) => onActivate(event.detail === 0)}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowDown") {
+          event.preventDefault()
+          onActivate(true)
+        }
+      }}
+    >
+      {isPending && !waiting ? <Loader2 className="animate-spin" /> : <EllipsisVertical />}
+    </Button>
+  )
+}
+
+export const IpActionsMenu = memo(function IpActionsMenu(props: IpActionsMenuProps) {
+  const [activation, setActivation] = useState<{ fromKeyboard: boolean } | null>(null)
+  const footer = props.footer ?? false
+  return (
+    // A sheet footer sits in no row, and stopping its keydowns would keep Tab
+    // from reaching the sheet's focus trap.
+    <span {...(footer ? {} : stopRowActivation)}>
+      {!footer && <CopyIpButton ip={props.ip} />}
+      {activation ? (
+        <IpActionsMenuActive {...props} initialOpen initialFocusFirst={activation.fromKeyboard} />
+      ) : (
+        <IpActionsMenuIdle
+          ip={props.ip}
+          className={props.className}
+          footer={footer}
+          label={props.label}
+          onActivate={(fromKeyboard) => setActivation({ fromKeyboard })}
+        />
+      )}
+    </span>
+  )
+})
+
+function IpActionsMenuActive({
+  locationId,
+  className,
+  footer = false,
+  onFilter,
+  muteToggle = false,
+  showOnMap = false,
+  leading = [],
+  label,
+  initialOpen = false,
+  initialFocusFirst = false,
+  ...values
+}: IpActionsMenuProps & { initialOpen?: boolean; initialFocusFirst?: boolean }) {
   const { ip } = values
   const { open: inspect } = useIpInspectorActions()
   const navigate = useNavigate()
@@ -463,6 +580,7 @@ export function IpActionsMenu({
     reason: "",
   })
   const [reportDialogOpen, setReportDialogOpen] = useState(false)
+  const [abuseReportOpen, setAbuseReportOpen] = useState(false)
   // Auto refresh waits while this row's menu, ban drawer or one of its dialogs
   // is open, so new rows can't push the row, and the open menu with it, off the page.
   const [menuOpen, setMenuOpen] = useState(false)
@@ -514,6 +632,7 @@ export function IpActionsMenu({
       banDrawerShown ||
       banQueuedIn !== null ||
       reportDialogOpen ||
+      abuseReportOpen ||
       reportQueuedIn !== null,
   )
   // An action that opens a sheet or dialog runs once the menu or drawer has
@@ -533,8 +652,34 @@ export function IpActionsMenu({
     afterBanClose.current = null
   }, [banDrawer.key])
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuContentRef = useRef<HTMLDivElement>(null)
+  const focusFirstOnOpen = useRef(initialFocusFirst)
+  // Open immediately after lazy activation. Phones click the Vaul trigger so
+  // Vaul marks the drawer as opened; desktop opens the menu before paint.
+  const openedOnMount = useRef(false)
+  useLayoutEffect(() => {
+    if (!initialOpen || openedOnMount.current) return
+    openedOnMount.current = true
+    if (drawer.phone) {
+      triggerRef.current?.click()
+    } else {
+      setReportClock(Date.now())
+      setMenuOpen(true)
+    }
+  }, [initialOpen, drawer.phone])
+  useEffect(() => {
+    if (!menuOpen || drawer.phone || !focusFirstOnOpen.current) return
+    focusFirstOnOpen.current = false
+    const frame = requestAnimationFrame(() => {
+      menuContentRef.current
+        ?.querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])')
+        ?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [menuOpen, drawer.phone])
   const banLabelId = useId()
   const dropBanLabelId = useId()
+  const reportLabelId = useId()
   const runAfterClose = (slot = afterClose) => {
     const run = slot.current
     slot.current = null
@@ -585,6 +730,18 @@ export function IpActionsMenu({
       setReportDialogOpen(true)
     }
   }
+  const queueAbuseReport = () => {
+    setReportQueuedIn(drawer.key)
+    afterClose.current = () => {
+      setReportQueuedIn(null)
+      setAbuseReportOpen(true)
+    }
+  }
+  const openReportsTab = () => {
+    requestTableSearch("reports", ip)
+    void navigate({ to: "/security", search: { tab: "reports" } })
+    onFilter?.()
+  }
   const queueBanDrawer = () => {
     setBanQueuedIn(drawer.key)
     afterClose.current = () => {
@@ -621,6 +778,8 @@ export function IpActionsMenu({
       }),
   }
   const navigation: IpAction[] = footer ? [] : [copyAction, inspectAction, flyToAction]
+  const showOnMapItem: IpAction | null =
+    footer && showOnMap ? { ...flyToAction, label: "Show on map" } : null
   const targets = targetsFor?.(values) ?? []
   const filters = targets
     .flatMap((target) => filterActions(ip, target))
@@ -664,10 +823,12 @@ export function IpActionsMenu({
         run: () => void toggleMute(),
       }
     : null
-  const sections = [navigation, filters, muteItem ? [muteItem] : []].filter(
-    (section) => section.length > 0,
-  )
-  if (footer && sections.length === 0 && !status?.writeEnabled && !reportingEnabled) return null
+  const sections = [
+    leading,
+    navigation,
+    filters,
+    [...(showOnMapItem ? [showOnMapItem] : []), ...(muteItem ? [muteItem] : [])],
+  ].filter((section) => section.length > 0)
   // Report shares the ban rows' section, so it needs a separator only when they are gone.
   const reportSeparated = !status?.writeEnabled && sections.length > 0
 
@@ -681,18 +842,15 @@ export function IpActionsMenu({
           "align-middle text-muted-foreground pointer-coarse:min-h-8 pointer-coarse:min-w-8",
         className,
       )}
-      title="IP actions"
-      aria-label={`Actions for ${ip}`}
+      title={label ?? "IP actions"}
+      aria-label={label ?? `Actions for ${ip}`}
     >
       {isPending && !waiting ? <Loader2 className="animate-spin" /> : <EllipsisVertical />}
     </Button>
   )
 
   return (
-    // A sheet footer sits in no row, and stopping its keydowns would keep Tab
-    // from reaching the sheet's focus trap.
-    <span {...(footer ? {} : stopRowActivation)}>
-      {!footer && <CopyIpButton ip={ip} />}
+    <>
       {drawer.phone ? (
         <Drawer
           key={drawer.key}
@@ -739,6 +897,23 @@ export function IpActionsMenu({
               </DrawerHeader>
             )}
             <div className="flex flex-col gap-3 overflow-y-auto overscroll-contain px-2 pb-6">
+              {leading.length > 0 && (
+                <div className="flex flex-col gap-2 px-2">
+                  {leading.map((action) => (
+                    <DrawerActionRow key={action.key} action={action} onSelect={select} />
+                  ))}
+                </div>
+              )}
+              {leading.length > 0 && (
+                <div className="px-2">
+                  <Separator />
+                </div>
+              )}
+              {showOnMapItem && (
+                <div className="px-2">
+                  <DrawerActionRow action={showOnMapItem} onSelect={select} />
+                </div>
+              )}
               {(!footer || status?.writeEnabled) && (
                 <div className="flex gap-2 px-2 [&_svg:not([class*='size-'])]:size-5">
                   {!footer && (
@@ -808,35 +983,42 @@ export function IpActionsMenu({
               )}
               {muteItem && (
                 <div className="px-2">
-                  <DrawerClose asChild>
-                    <Button
-                      variant="outline"
-                      className="h-11 w-full justify-start gap-2 px-3 [&_svg:not([class*='size-'])]:size-5"
-                      disabled={muteItem.disabled}
-                      onClick={(event) => select(muteItem, event.currentTarget)}
-                    >
-                      {muteItem.icon}
-                      {muteItem.label}
-                    </Button>
-                  </DrawerClose>
+                  <DrawerActionRow action={muteItem} onSelect={select} />
                 </div>
               )}
-              {reportingEnabled && (
-                <div className="px-2">
+              <div className="flex flex-col gap-2 px-2">
+                <h3 className="px-1 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                  Report abuse
+                </h3>
+                {reportingEnabled && (
                   <DrawerClose asChild>
                     <Button
                       variant="outline"
-                      className="h-11 w-full justify-start gap-2 px-3 [&_svg:not([class*='size-'])]:size-5"
+                      className={DRAWER_ROW}
                       disabled={reportState.disabled}
                       onClick={queueReportDialog}
                     >
-                      <Flag />
+                      <AbuseIpdbIcon />
                       Report to AbuseIPDB…
                       <ActionDetail value={reportState.detail ?? undefined} />
                     </Button>
                   </DrawerClose>
-                </div>
-              )}
+                )}
+                <DrawerClose asChild>
+                  <Button variant="outline" className={DRAWER_ROW} onClick={queueAbuseReport}>
+                    <MailWarning />
+                    Report to network owner…
+                  </Button>
+                </DrawerClose>
+                {reportingEnabled && (
+                  <DrawerClose asChild>
+                    <Button variant="outline" className={DRAWER_ROW} onClick={openReportsTab}>
+                      <AbuseIpdbIcon />
+                      AbuseIPDB reports
+                    </Button>
+                  </DrawerClose>
+                )}
+              </div>
             </div>
           </DrawerContent>
         </Drawer>
@@ -844,6 +1026,7 @@ export function IpActionsMenu({
         <DropdownMenu open={drawer.open} onOpenChange={changeMenuOpen}>
           <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
           <DropdownMenuContent
+            ref={menuContentRef}
             align={footer ? "end" : "start"}
             side={footer ? "top" : undefined}
             className={cn("w-auto min-w-48", footer && "max-w-[calc(100vw-2rem)]")}
@@ -1019,15 +1202,59 @@ export function IpActionsMenu({
                   ))}
               </>
             )}
-            {reportingEnabled && (
-              <>
-                {reportSeparated && <DropdownMenuSeparator />}
-                <DropdownMenuItem disabled={reportState.disabled} onSelect={queueReportDialog}>
-                  <Flag />
+            {reportSeparated && <DropdownMenuSeparator />}
+            {reportingEnabled && footer ? (
+              // Inline rather than a submenu, like Ban IP for above.
+              <DropdownMenuGroup aria-labelledby={reportLabelId}>
+                <DropdownMenuLabel
+                  id={reportLabelId}
+                  className="flex items-center gap-2 font-normal"
+                >
+                  <Flag className="size-4" />
+                  Report abuse
+                </DropdownMenuLabel>
+                <DropdownMenuItem
+                  className="pl-8"
+                  disabled={reportState.disabled}
+                  onSelect={queueReportDialog}
+                >
                   Report to AbuseIPDB…
                   <ActionDetail value={reportState.detail ?? undefined} />
                 </DropdownMenuItem>
-              </>
+                <DropdownMenuItem className="pl-8" onSelect={queueAbuseReport}>
+                  Report to network owner…
+                </DropdownMenuItem>
+                <DropdownMenuItem className="pl-8" onSelect={openReportsTab}>
+                  AbuseIPDB reports
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            ) : reportingEnabled ? (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <Flag />
+                  Report abuse
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuItem disabled={reportState.disabled} onSelect={queueReportDialog}>
+                    <AbuseIpdbIcon />
+                    Report to AbuseIPDB…
+                    <ActionDetail value={reportState.detail ?? undefined} />
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={queueAbuseReport}>
+                    <MailWarning />
+                    Report to network owner…
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={openReportsTab}>
+                    <AbuseIpdbIcon />
+                    AbuseIPDB reports
+                  </DropdownMenuItem>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            ) : (
+              <DropdownMenuItem onSelect={queueAbuseReport}>
+                <MailWarning />
+                Report to network owner…
+              </DropdownMenuItem>
             )}
           </DropdownMenuContent>
         </DropdownMenu>
@@ -1070,6 +1297,17 @@ export function IpActionsMenu({
         initialReason={banDialogTarget.reason}
         returnFocusTo={triggerRef}
       />
+      <AbuseReportDialog
+        subject={{
+          kind: "ip",
+          ip,
+          asn: values.asn ?? undefined,
+          organization: values.asOrganization,
+        }}
+        open={abuseReportOpen}
+        onOpenChange={setAbuseReportOpen}
+        returnFocusTo={triggerRef}
+      />
       {reportingEnabled && (
         <AbuseIpdbReportDialog
           ip={ip}
@@ -1078,6 +1316,6 @@ export function IpActionsMenu({
           returnFocusTo={triggerRef}
         />
       )}
-    </span>
+    </>
   )
 }

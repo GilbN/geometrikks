@@ -25,6 +25,7 @@ from geometrikks.domain.analytics.dtos import (
     IpProfileBucketDTO,
     IpProfileHostDTO,
     IpProfilePathDTO,
+    IpProfileProblem,
     IpProfileResponse,
     IpProfileUserAgentDTO,
     PercentChange,
@@ -172,6 +173,17 @@ def _to_ip_profile_response(
         hosts=[IpProfileHostDTO(host=h.host, hits=h.hits, error_hits=h.error_hits) for h in profile.hosts],
         paths=[IpProfilePathDTO(host=p.host, url=p.url, hits=p.hits, error_hits=p.error_hits) for p in profile.paths],
         user_agents=[IpProfileUserAgentDTO(user_agent=u.user_agent, hits=u.hits) for u in profile.user_agents],
+        proxy_errors=[
+            IpProfileProblem(
+                key=problem.key,
+                level=problem.level,
+                signature=problem.signature,
+                lines=problem.lines,
+                hosts=problem.hosts,
+            )
+            for problem in profile.proxy_errors
+        ],
+        total_error_lines=profile.total_error_lines,
     )
 
 
@@ -250,8 +262,10 @@ class AnalyticsController(Controller):
         """
         start_date, end_date = time_range.start, time_range.end
 
-        # Get current period stats
-        current_stats: SummaryStats | None = await summary_stats_repo.get_summary(start_date, end_date)
+        # PeriodSummary has no percentile fields.
+        current_stats: SummaryStats | None = await summary_stats_repo.get_summary(
+            start_date, end_date, include_percentiles=False
+        )
 
         if current_stats is None:
             # Return empty summary if no data
@@ -273,7 +287,9 @@ class AnalyticsController(Controller):
             prev_end: datetime = start_date - timedelta(seconds=1)
             prev_start: datetime = prev_end - period_length
 
-            prev_stats: SummaryStats | None = await summary_stats_repo.get_summary(prev_start, prev_end)
+            prev_stats: SummaryStats | None = await summary_stats_repo.get_summary(
+                prev_start, prev_end, include_percentiles=False
+            )
 
             if prev_stats:
                 previous_period = period_summary(prev_stats)
@@ -336,8 +352,10 @@ class AnalyticsController(Controller):
         """
         start_date, end_date = time_range.start, time_range.end
 
-        # Get current period stats from live data
-        current_stats: SummaryStats | None = await live_stats_repo.get_summary(start_date, end_date)
+        # PeriodSummary has no percentile fields.
+        current_stats: SummaryStats | None = await live_stats_repo.get_summary(
+            start_date, end_date, include_percentiles=False
+        )
 
         if current_stats is None:
             # Return empty summary if no data
@@ -359,7 +377,9 @@ class AnalyticsController(Controller):
             prev_end: datetime = start_date - timedelta(seconds=1)
             prev_start: datetime = prev_end - period_length
 
-            prev_stats: SummaryStats | None = await live_stats_repo.get_summary(prev_start, prev_end)
+            prev_stats: SummaryStats | None = await live_stats_repo.get_summary(
+                prev_start, prev_end, include_percentiles=False
+            )
 
             if prev_stats:
                 previous_period = period_summary(prev_stats)
@@ -922,13 +942,14 @@ class AnalyticsController(Controller):
 
     @get(
         "/ip-profile",
-        summary="Get the access log profile of one IP",
+        summary="Get the access and error log profile of one IP",
         description=(
             "Returns totals, status classes, latency, first and last seen, the top 5 hosts and paths, the top 3 "
-            "user agents and a hit series for one client IP. The series has hourly buckets for ranges up to 7 "
-            "days and daily buckets above, and `tz` sets local days at any range length. It reads the raw rows, "
-            f"{RAW_RETENTION_NOTE}. An IP without requests in the range gets zero request counts and empty lists, not "
-            "a 404."
+            "user agents and a hit series for one client IP, plus its top 5 proxy error problems and its error "
+            "line total. The series has hourly buckets for ranges up to 7 days and daily buckets above, and `tz` "
+            f"sets local days at any range length. It reads the raw rows, {RAW_RETENTION_NOTE}. An IP without "
+            "requests in the range gets zero request counts and empty request lists, not a 404; its proxy errors "
+            "are still filled."
         ),
     )
     async def get_ip_profile(

@@ -11,6 +11,7 @@ the single place where that gets corrected.
 from __future__ import annotations
 
 import math
+import string
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -37,6 +38,8 @@ class NormalizedLine:
     # Raw request-line text ("GET / HTTP/1.1" or probe garbage); nginx only,
     # consumed by malformed-request detection.
     request_raw: str | None = None
+    # nginx's $connection serial number; only geometrikks-json emits it.
+    connection: int | None = None
 
 
 @runtime_checkable
@@ -155,6 +158,15 @@ def parse_seconds(raw: str | None) -> float | None:
     except ValueError:
         return None
     return value if math.isfinite(value) else None
+
+
+# Python and PostgreSQL lowercase some non-ASCII letters differently (İ), so hosts fold only A-Z.
+_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
+def ascii_lower(value: str) -> str:
+    """The value with A-Z lowercased and every other character kept."""
+    return value.translate(_ASCII_LOWER)
 
 
 def host_from_addr(addr: str) -> str:

@@ -25,6 +25,8 @@ interface PaginationFooterProps {
   pageSize?: number
   pageSizes?: readonly number[]
   onPageSizeChange?: (size: number) => void
+  /** Replaces the row count, as on a table whose rows are groups. */
+  summary?: React.ReactNode
   className?: string
 }
 
@@ -37,6 +39,7 @@ export function PaginationFooter({
   pageSize,
   pageSizes,
   onPageSizeChange,
+  summary,
   className,
 }: PaginationFooterProps) {
   return (
@@ -50,7 +53,7 @@ export function PaginationFooter({
       )}
     >
       <span className="whitespace-nowrap">
-        {total.toLocaleString()} rows - page {page} of {pageCount}
+        {summary ?? `${total.toLocaleString()} rows - page ${page} of ${pageCount}`}
       </span>
       <div className="flex grow flex-wrap items-center justify-between gap-x-3 gap-y-2">
         {pageSize !== undefined && pageSizes && onPageSizeChange && (

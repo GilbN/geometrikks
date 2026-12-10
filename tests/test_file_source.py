@@ -206,6 +206,73 @@ async def test_a_rotation_while_old_lines_are_unread_is_still_detected(tmp_path:
     await gen.aclose()
 
 
+async def test_generation_increments_on_rotation(tmp_path: Path) -> None:
+    log = tmp_path / "access.log"
+    log.write_text("first\n", encoding="utf-8")
+    source = make_source(log, start_at_end=False, poll_interval=0.05)
+    stop = asyncio.Event()
+    assert source.generation == 0
+    gen = source.lines(stop)
+
+    assert await next_line(gen) == "first\n"
+    assert source.generation == 1
+
+    os.rename(log, tmp_path / "access.log.1")
+    log.write_text("second\n", encoding="utf-8")
+    assert await next_line(gen) == "second\n"
+    assert source.generation == 2
+
+    stop.set()
+    await gen.aclose()
+
+
+async def test_generation_counts_a_reopen_after_truncation(tmp_path: Path) -> None:
+    log = tmp_path / "error.log"
+    log.write_text("a" * 5000 + "\n", encoding="utf-8")
+    source = make_source(log, start_at_end=False, poll_interval=0.05)
+    stop = asyncio.Event()
+    gen = source.lines(stop)
+
+    await next_line(gen)
+    assert source.generation == 1
+
+    log.write_text("", encoding="utf-8")
+    await asyncio.sleep(0.2)
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write("b\n")
+    assert await next_line(gen) == "b\n"
+    assert source.generation == 2
+
+    stop.set()
+    await gen.aclose()
+
+
+async def test_generation_skips_failed_opens(tmp_path: Path, monkeypatch) -> None:
+    log = tmp_path / "error.log"
+    log.write_text("first\n", encoding="utf-8")
+    real_open = aiofiles.open
+    failures = 2
+
+    def flaky_open(*args, **kwargs):
+        nonlocal failures
+        if failures:
+            failures -= 1
+            raise PermissionError("denied")
+        return real_open(*args, **kwargs)
+
+    monkeypatch.setattr(aiofiles, "open", flaky_open)
+    source = make_source(log, start_at_end=False, poll_interval=0.01)
+    stop = asyncio.Event()
+    gen = source.lines(stop)
+
+    assert await next_line(gen) == "first\n"
+    assert failures == 0
+    assert source.generation == 1
+
+    stop.set()
+    await gen.aclose()
+
+
 async def test_is_rotated_truncation_99pct(tmp_path: Path, monkeypatch) -> None:
     """Rotation detected when size shrinks by >=99%."""
     # Create file and obtain real previous stat
@@ -692,3 +759,116 @@ async def test_a_file_that_vanished_at_readiness_is_read_from_the_start(tmp_path
 
     assert await next_line(gen) == "fresh\n"
     await gen.aclose()
+
+
+async def test_grace_wait_warns_and_a_late_file_logs_no_error(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("DISABLE_WAIT", "false")
+    log = tmp_path / "error.log"
+    source = make_source(log, missing_during_grace=True)
+    stop = asyncio.Event()
+
+    with capture_logs() as logs:
+        ready = asyncio.ensure_future(source.wait_ready(stop))
+        await wait_until(lambda: not source.status().available)
+        assert source.status() == SourceStatus(available=False, reason="missing")
+        log.write_text("", encoding="utf-8")
+        assert await asyncio.wait_for(ready, timeout=10.0) is True
+
+    assert source.status() == SourceStatus(available=True)
+    assert [entry for entry in logs if entry["log_level"] == "error"] == []
+    warnings = [entry["event"] for entry in logs if entry["log_level"] == "warning"]
+    assert len(warnings) == 1
+    assert warnings[0].startswith("Log file does not exist yet:")
+    assert not any(entry["event"].startswith("Log file available again") for entry in logs)
+
+
+async def test_grace_wait_logs_the_error_once_the_grace_runs_out(tmp_path: Path, monkeypatch) -> None:
+    from geometrikks.services.logsources import file as file_module
+
+    monkeypatch.setenv("DISABLE_WAIT", "false")
+    monkeypatch.setattr(file_module, "MISSING_FILE_GRACE_SECONDS", 0.05)
+    log = tmp_path / "error.log"
+    source = make_source(log, missing_during_grace=True)
+    stop = asyncio.Event()
+
+    with capture_logs() as logs:
+        ready = asyncio.ensure_future(source.wait_ready(stop))
+        await wait_until(
+            lambda: any(entry["event"].startswith("Log file does not exist:") for entry in logs)
+        )
+    assert source.status() == SourceStatus(available=False, reason="missing")
+    missing_errors = [
+        entry for entry in logs if entry["log_level"] == "error" and entry["event"].startswith("Log file does")
+    ]
+    assert len(missing_errors) == 1
+
+    log.write_text("", encoding="utf-8")
+    assert await asyncio.wait_for(ready, timeout=10.0) is True
+    assert source.status() == SourceStatus(available=True)
+
+
+async def test_file_source_caches_stat_across_read_poll_and_unavailability(tmp_path: Path) -> None:
+    from datetime import UTC
+
+    log = tmp_path / "access.log"
+    log.write_text("first\n", encoding="utf-8")
+    source = make_source(log, start_at_end=False)
+    assert source.size_bytes is None
+    assert source.modified_at is None
+
+    stop = asyncio.Event()
+    gen = source.lines(stop)
+    assert await next_line(gen) == "first\n"
+    stat_after_first = log.stat()
+    assert source.size_bytes == stat_after_first.st_size
+    assert source.modified_at is not None
+    assert source.modified_at.tzinfo == UTC
+    assert source.modified_at.timestamp() == pytest.approx(stat_after_first.st_mtime)
+
+    # Reading another line updates the cached size from the open descriptor.
+    log.write_text("first\nsecond\n", encoding="utf-8")
+    assert await next_line(gen) == "second\n"
+    assert source.size_bytes == log.stat().st_size
+
+    # Removing the file clears cached stat on unavailability.
+    log.unlink()
+    pending = asyncio.ensure_future(gen.__anext__())
+    await wait_until(lambda: not source.status().available)
+    assert source.size_bytes is None
+    assert source.modified_at is None
+
+    # An out-of-range mtime must return None instead of crashing heartbeat serialization.
+    source._mtime = 253_402_300_800.0
+    assert source.modified_at is None
+
+    stop.set()
+    with pytest.raises(StopAsyncIteration):
+        await asyncio.wait_for(pending, timeout=5.0)
+
+
+async def test_file_source_clears_stat_on_ready_vanish_and_grace_missing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    log = tmp_path / "vanish.log"
+    log.write_text("hello\n", encoding="utf-8")
+    source = make_source(log, missing_during_grace=True)
+
+    await source._record_ready_position()
+    assert source.size_bytes == 6
+    assert source.modified_at is not None
+
+    log.unlink()
+    await source._record_ready_position()
+    assert source.size_bytes is None
+    assert source.modified_at is None
+
+    monkeypatch.setenv("DISABLE_WAIT", "false")
+    source.size_bytes = 10
+    source._mtime = 100.0
+    stop = asyncio.Event()
+    ready = asyncio.ensure_future(source.wait_ready(stop))
+    await wait_until(lambda: not source.status().available)
+    assert source.size_bytes is None
+    assert source.modified_at is None
+    stop.set()
+    assert await asyncio.wait_for(ready, timeout=5.0) is False

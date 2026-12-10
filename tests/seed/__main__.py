@@ -116,7 +116,7 @@ async def main(argv: list[str] | None = None) -> int:
 
     print(
         f"Done in {stats.seconds:.1f}s: {stats.access_logs:,} access logs, {stats.geo_events:,} geo events, "
-        f"{stats.debug_rows:,} debug lines, {stats.locations:,} locations from {stats.visitors:,} visitors"
+        f"{stats.debug_rows:,} debug lines, {stats.error_lines:,} error lines, {stats.locations:,} locations from {stats.visitors:,} visitors"
     )
     if stats.failed_caggs:
         failed = ", ".join(dict.fromkeys(stats.failed_caggs))

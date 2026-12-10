@@ -1,14 +1,15 @@
 import { useMemo } from "react"
-import { Area, Bar } from "recharts"
+import { Area } from "recharts"
 import { SignalPanel } from "@/components/data/signal-panel"
 import { dataState } from "@/components/data/types"
+import { useChartResizeAnimation } from "@/components/ui/chart"
 import type { TimeSeriesDataPoint } from "@/generated/api/types.gen"
 import { formatBytes } from "@/lib/api"
 import { useChartOptions } from "@/lib/chart-options"
 import { scaleSeries, type YAxisScaleProps } from "@/lib/chart-scale"
 import { formatTs } from "@/lib/datetime"
 import { useTimeSeries } from "@/lib/queries"
-import { GranularityBadge } from "@/components/chart-buckets-menu"
+import { useTimeRange } from "@/lib/time-range-context"
 import { ChartOptionsMenu, ScaleNotes } from "./chart-options-menu"
 import {
   ChartReadout,
@@ -20,11 +21,15 @@ import {
 import { useChartCursor, type ChartCursor } from "./chart-cursor"
 import { barSpacer, BYTES_OPTIONS, bytesChartConfig } from "./chart-utils"
 import { useTrafficBuckets } from "./use-traffic-buckets"
+import { StackedBarsLayer } from "./stacked-bars"
 import { TimeChart } from "./time-chart"
 import { byteTicks, chartRangeText, hoursSince } from "./traffic-series"
 
 const TITLE = "Bandwidth"
 const SERIES = ["totalBytesSent"] as const
+const BYTES_BAR_SERIES = [
+  { dataKey: "totalBytesSent", fill: "var(--color-totalBytesSent)" },
+] as const
 
 function BytesReadout({
   cursor,
@@ -64,6 +69,7 @@ function BytesReadout({
 
 export function BytesChart() {
   const { data, error, isLoading, isError, refetch } = useTimeSeries()
+  const { range, customRange } = useTimeRange()
   const options = useChartOptions("bytes", BYTES_OPTIONS)
   const cursor = useChartCursor()
   const buckets = useTrafficBuckets(data)
@@ -90,6 +96,11 @@ export function BytesChart() {
   }, [buckets, options.scale, series])
   const state = dataState(isLoading, isError, buckets.length)
   const bars = options.view.id === "bars"
+  const { isAnimationActive, onResize } = useChartResizeAnimation(series.rows, options.view.id)
+  const barSpacerStyle = useMemo(() => barSpacer(buckets.length), [buckets.length])
+  const rangeKey =
+    range === "custom" ? `${customRange?.from ?? ""}:${customRange?.to ?? ""}` : range
+  const animationKey = `${options.view.id}:${options.scale}:${data?.granularity ?? ""}:${rangeKey}`
 
   return (
     <SignalPanel
@@ -105,7 +116,6 @@ export function BytesChart() {
             zerosRaised={series.zerosRaised}
           />
           <CursorStamp cursor={cursor} rows={buckets} granularity={data?.granularity} />
-          <GranularityBadge granularity={data?.granularity} />
           <ChartOptionsMenu title={TITLE} spec={BYTES_OPTIONS} options={options} />
         </>
       }
@@ -153,19 +163,21 @@ export function BytesChart() {
             scale: axis.scale,
             domain: axis.domain,
             ticks: axis.ticks,
-            allowDataOverflow: axis.allowDataOverflow,
+            allowDataOverflow: bars || axis.allowDataOverflow,
           }}
+          onResize={onResize}
           className="h-[196px] max-md:h-[170px]"
         >
           {bars ? (
-            <Bar
-              dataKey="totalBytesSent"
-              fill="var(--color-totalBytesSent)"
-              radius={[2, 2, 0, 0]}
-              {...barSpacer(buckets.length)}
+            <StackedBarsLayer
+              rows={series.rows}
+              series={BYTES_BAR_SERIES}
+              spacer={barSpacerStyle}
+              animationKey={animationKey}
             />
           ) : (
             <Area
+              isAnimationActive={isAnimationActive}
               activeDot={false}
               dataKey="totalBytesSent"
               type="linear"

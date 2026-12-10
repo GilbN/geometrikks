@@ -187,6 +187,9 @@ async def test_policy_failures_do_not_abort_later_policy_updates() -> None:
         "geo_events",
         "access_logs",
         "access_log_debug",
+        "error_logs",
+        "error_log_facets_daily_stats",
+        "error_log_client_facets_daily_stats",
         *timescale.HOURLY_CAGGS,
     ]
     conn = _PolicyTransactionConn(targets, fail_sync_target="access_logs")
@@ -214,6 +217,9 @@ async def test_missing_policy_add_failure_is_recorded_and_later_targets_continue
         "geo_events",
         "access_logs",
         "access_log_debug",
+        "error_logs",
+        "error_log_facets_daily_stats",
+        "error_log_client_facets_daily_stats",
         *timescale.HOURLY_CAGGS,
     ]
     conn = _PolicyTransactionConn(
@@ -281,6 +287,9 @@ async def test_retention_policy_update_failures_are_recorded(
         "geo_events",
         "access_logs",
         "access_log_debug",
+        "error_logs",
+        "error_log_facets_daily_stats",
+        "error_log_client_facets_daily_stats",
         *timescale.HOURLY_CAGGS,
     ]
     failures = timescale.get_policy_failures()
@@ -305,7 +314,7 @@ async def test_compression_policy_update_failures_are_recorded(
     failures = timescale.get_policy_failures()
     assert [(failure.policy, failure.target, failure.error) for failure in failures] == [
         ("compression", table, "compression update denied")
-        for table in ("geo_events", "access_logs", "access_log_debug")
+        for table in ("geo_events", "access_logs", "access_log_debug", "error_logs")
     ]
 
 
@@ -313,6 +322,7 @@ async def test_successful_setup_resets_previous_policy_failures(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     timescale._record_policy_failure("retention", "geo_events", "old failure")
+    timescale._set_outdated_extensions([timescale.OutdatedExtension("timescaledb", "2.30.2", "2.32.1")])
     conn = MagicMock()
     begin_context = MagicMock()
     begin_context.__aenter__ = AsyncMock(return_value=conn)
@@ -321,7 +331,6 @@ async def test_successful_setup_resets_previous_policy_failures(
     engine.begin.return_value = begin_context
 
     for name in (
-        "_enable_extensions",
         "_create_hypertables",
         "_rename_legacy_server_objects",
         "_create_summary_caggs",
@@ -331,8 +340,11 @@ async def test_successful_setup_resets_previous_policy_failures(
         "_create_log_ip_caggs",
         "_create_url_caggs",
         "_create_user_agent_caggs",
+        "_drop_unbounded_group_indexes",
         "_create_asn_caggs",
         "_create_host_facet_caggs",
+        "_create_error_log_facet_cagg",
+        "_create_error_log_client_facet_cagg",
         "_enable_realtime_aggregation",
         "_add_refresh_policies",
         "_add_retention_policies",
@@ -340,6 +352,15 @@ async def test_successful_setup_resets_previous_policy_failures(
         "backfill_cagg_gaps",
     ):
         monkeypatch.setattr(timescale, name, AsyncMock(return_value=None))
+    calls: list[str] = []
+    monkeypatch.setattr(
+        timescale, "_enable_extensions", AsyncMock(side_effect=lambda _conn: calls.append("enable"))
+    )
+    monkeypatch.setattr(
+        timescale,
+        "_record_outdated_extensions",
+        AsyncMock(side_effect=lambda _conn: calls.append("probe")),
+    )
     monkeypatch.setattr(
         timescale, "_summary_caggs_need_upgrade", AsyncMock(return_value=False)
     )
@@ -351,6 +372,9 @@ async def test_successful_setup_resets_previous_policy_failures(
     )
     monkeypatch.setattr(
         timescale, "_location_caggs_need_upgrade", AsyncMock(return_value=False)
+    )
+    monkeypatch.setattr(
+        timescale, "_error_log_facet_cagg_needs_upgrade", AsyncMock(return_value=False)
     )
     monkeypatch.setattr(
         timescale,
@@ -368,3 +392,5 @@ async def test_successful_setup_resets_previous_policy_failures(
     await timescale.setup_timescaledb(engine, cast("Any", analytics))
 
     assert timescale.get_policy_failures() == []
+    assert timescale.get_outdated_extensions() == []
+    assert calls == ["enable", "probe"]

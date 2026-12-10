@@ -4,15 +4,20 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any, cast
 
+import pytest
+
 from geometrikks.config.settings import LegacyEnvName
 from geometrikks.lib.advisories import (
     Advisory,
     AdvisoryRegistry,
     error_headline,
+    error_log_timezone_advisory,
     last_write_error_sentence,
     legacy_env_advisory,
+    outdated_extensions_advisory,
 )
 from geometrikks.server import runtime
+from geometrikks.server.timescale import OutdatedExtension
 
 
 def _adv(id_: str, severity: str = "warning") -> Advisory:
@@ -68,6 +73,28 @@ def test_legacy_env_advisory_puts_one_rename_per_line() -> None:
         "LOGPARSER_HOST_NAME → LOGPARSER_SERVER_NAME",
         "MAP_HOME_LATITUDE → MAP_SERVER_LATITUDE",
     ]
+
+
+@pytest.mark.parametrize(
+    ("tz_set", "reason"),
+    [(False, "because TZ is not set"), (True, "because TZ is not an IANA time zone name")],
+)
+def test_error_log_timezone_advisory_names_the_fix(tz_set: bool, reason: str) -> None:
+    advisory = error_log_timezone_advisory(tz_set=tz_set)
+
+    assert advisory.id == "error-log-timezone-fallback"
+    assert advisory.severity == "warning"
+    assert advisory.summary == f"GeoMetrikks reads error log times as UTC {reason}."
+    assert advisory.remedy is not None
+    assert "TZ=Europe/Oslo" in advisory.remedy
+    assert "docker compose up -d" in advisory.remedy
+    assert advisory.detail is not None
+    assert "TZ=UTC" in advisory.detail
+    assert "LOGPARSER_ERROR_LOG_TIMEZONES" in advisory.detail
+    assert "LOKI_ERROR_LOG_TIMEZONES" in advisory.detail
+    assert ("CET-1CEST" in advisory.detail) is tz_set
+    assert ("mounted /etc/localtime" in advisory.detail) is not tz_set
+    assert advisory.docs_url == "https://geometrikks.dev/docs/sources/error-logs/#time-zones"
 
 
 def test_last_write_error_sentence_leads_with_the_database_message() -> None:
@@ -139,3 +166,55 @@ def test_scheduled_jobs_failing_counts_and_lists_several_jobs() -> None:
     advisory = scheduled_jobs_failing_advisory(["Alpha", "Beta", "Gamma"])
     assert advisory.summary == '3 scheduled jobs failed: "Alpha", "Beta" and "Gamma".'
     assert advisory.detail is not None and "Settings > Scheduler" in advisory.detail
+
+
+TIMESCALEDB = OutdatedExtension("timescaledb", "2.30.2", "2.32.1")
+TOOLKIT = OutdatedExtension("timescaledb_toolkit", "1.26.0", "1.29.0")
+UPDATE_STEPS = (
+    "Stop GeoMetrikks and its agents, connect to its database as the extension owner, run "
+    "the {} below as the first thing in that session, then start them again. Other databases "
+    "on the server, such as postgres, keep their own copies, so check each one and update what "
+    "is behind."
+)
+NOT_UPDATED = "Pulling a new database image does not update the extensions in an existing database."
+PORTAL_ERRORS = (
+    "An older TimescaleDB can make every background job report an error on newer PostgreSQL "
+    'releases, which shows as "cannot drop portal" errors in the database log.'
+)
+
+
+def test_outdated_extensions_advisory_for_both_extensions() -> None:
+    advisory = outdated_extensions_advisory([TIMESCALEDB, TOOLKIT])
+
+    assert advisory == Advisory(
+        id="timescaledb-extension-outdated",
+        severity="warning",
+        summary=(
+            "The database runs TimescaleDB 2.30.2 and TimescaleDB Toolkit 1.26.0, older than "
+            "the database server's default versions 2.32.1 and 1.29.0."
+        ),
+        detail=f"{NOT_UPDATED} {PORTAL_ERRORS} {UPDATE_STEPS.format('statements')}",
+        remedy="ALTER EXTENSION timescaledb UPDATE;\nALTER EXTENSION timescaledb_toolkit UPDATE;",
+        docs_url="https://geometrikks.dev/docs/get-started/upgrading/#database-image-updates",
+    )
+
+
+def test_outdated_timescaledb_alone_names_the_portal_errors() -> None:
+    advisory = outdated_extensions_advisory([TIMESCALEDB])
+
+    assert advisory.summary == (
+        "The database runs TimescaleDB 2.30.2, older than the database server's default version 2.32.1."
+    )
+    assert advisory.detail == f"{NOT_UPDATED} {PORTAL_ERRORS} {UPDATE_STEPS.format('statement')}"
+    assert advisory.remedy == "ALTER EXTENSION timescaledb UPDATE;"
+
+
+def test_outdated_toolkit_alone_leaves_out_the_portal_errors() -> None:
+    advisory = outdated_extensions_advisory([TOOLKIT])
+
+    assert advisory.summary == (
+        "The database runs TimescaleDB Toolkit 1.26.0, older than the database server's default "
+        "version 1.29.0."
+    )
+    assert advisory.detail == f"{NOT_UPDATED} {UPDATE_STEPS.format('statement')}"
+    assert advisory.remedy == "ALTER EXTENSION timescaledb_toolkit UPDATE;"

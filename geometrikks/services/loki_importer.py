@@ -301,7 +301,7 @@ async def import_loki_range(
                 )
             )
 
-    logger.success(  # ty: ignore[unresolved-attribute]
+    logger.success(  # ty: ignore[missing-attribute]
         "loki_import_completed",
         query=source.query,
         server=source.server,

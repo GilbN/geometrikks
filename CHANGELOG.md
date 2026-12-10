@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-10
+
+### Added
+
+- A new Error Logs page reads nginx, Caddy and Traefik error logs from files or Loki, groups repeated messages into problems, and links matching errors to Access Logs rows and the IP inspector. See [Proxy error logs](https://geometrikks.dev/docs/sources/error-logs) and [Grafana Loki](https://geometrikks.dev/docs/sources/loki#error-logs).
+- Abuse reporting moves into a Report abuse submenu in the IP actions menu, with Report to AbuseIPDB buttons in the IP inspector and single-IP ban toasts. See [AbuseIPDB](https://geometrikks.dev/docs/features/abuseipdb#report-an-ip).
+- IP search in the search and commands palette now opens filtered Geo Logs, Analytics, Debug Logs, Security alerts and AbuseIPDB reports, or starts a new AbuseIPDB report. See [Keyboard shortcuts](https://geometrikks.dev/docs/features/keyboard-shortcuts#ip-search).
+- The Security page's Alerts tab adds Today and single-day filtering, the alerts API endpoints accept `fromTimestamp` and `toTimestamp`, and the summary's daily bars and Top scenarios rows open filtered views. See [CrowdSec](https://geometrikks.dev/docs/features/crowdsec#alert-history).
+- You can now install GeoMetrikks as an app from the sidebar, phone menu, user menu or command palette. See [App tour](https://geometrikks.dev/docs/features/app-tour#install-as-an-app).
+- Access Logs History adds a collapsible status-class timeline strip with drag-to-zoom, backed by `GET /api/v1/access-logs/timeline`. See [App tour](https://geometrikks.dev/docs/features/app-tour#timeline) and the [API reference](https://geometrikks.dev/docs/reference/api).
+- Settings > Status warns when the TimescaleDB or Toolkit extension is behind the database image and shows the update statements. See [Upgrading](https://geometrikks.dev/docs/get-started/upgrading#database-image-updates).
+- CrowdSec alerts opened from Decisions or the map stay in the page URL, dock on wide screens, and step with `J` and `K` on Decisions. See [App tour](https://geometrikks.dev/docs/features/app-tour#access-logs).
+- Log sources whose lines fail their configured format raise a warning on Settings > Status and Settings > Agents. See [FAQ](https://geometrikks.dev/docs/operate/faq#settings-says-a-log-format-was-rejected).
+- `GET /api/v1/instances` adds `writtenPerMinute` and `writtenPerMinuteUntil` for per-minute ingestion history over the last 32 minutes. See the [API reference](https://geometrikks.dev/docs/reference/api).
+
+### Changed
+
+- On a UI-only head with `LOGPARSER_ENABLED=false`, Settings > Status and the collapsed sidebar reflect agent ingestion, and `GET /api/v1/instances` adds per-instance line counts and file metadata. See [Multiple sources](https://geometrikks.dev/docs/sources/multiple-sources#a-head-that-tails-nothing).
+- A Live traffic card with a 30-minute requests-per-minute chart replaces the sidebar ingestion status, and Settings moves into the main page list. See [App tour](https://geometrikks.dev/docs/features/app-tour).
+- Settings > Status shows full paths for access log sources and stacks source details on phones.
+- Per-request HTTP log lines now require `LOG_LEVEL=DEBUG` instead of logging at `INFO`. See [Deployment](https://geometrikks.dev/docs/operate/deployment#logging).
+- Faster API responses on large databases across Analytics summaries, top lists, filtered charts, the IP inspector, Geo Logs, the map, and Access Logs timelines, including when muted IPs are hidden.
+- Analytics and Geo Logs move chart bucket selection off the individual chart headers into one Buckets menu, matching Overview. See [App tour](https://geometrikks.dev/docs/features/app-tour#analytics).
+
+### Fixed
+
+- Ingestion and the `import-logs`, `import-loki` and `backfill-asn` commands check the MaxMind City and ASN database editions instead of failing lookups quietly.
+- The "Banning …" and "Unbanning …" toast has a close button to hide it without cancelling the pending action.
+- "More options…" no longer overflows its button in map popups or phone ban drawers.
+- The dark-mode Reload button on the phone update card matches the app's tinted button style.
+- Request paths or user agents over 2,700 bytes no longer fail CAGG refreshes or leave gaps in Top URLs and Top user agents.
+- GeoMetrikks truncates oversized Host, method, HTTP version and remote user values instead of dropping the whole ingestion batch.
+- Settings > Status no longer raises false Cloudflare or Fastly CDN advisories for iCloud Private Relay or WARP visitors.
+- Startup no longer logs false `LitestarWarning` lines about auth middleware exclude patterns.
+- Pages behind nginx with default proxy buffer sizes no longer fail with 502 errors from an oversized `Link` preload header.
+- The container no longer restarts in a loop when `/app/data/geoip` or `/app/logs` is mounted read-only.
+- Paging through Access Logs no longer skips or repeats rows with tied sort values.
+- Daily charts on Analytics, Geo Logs and the IP inspector no longer start an hour late during summer time in CET, EET, MET and WET.
+- Collapsing or expanding the desktop sidebar now snaps immediately without stalling on Access Logs, Analytics, Geo Logs, Error Logs or Map, and charts and maps redraw once the sidebar settles without replaying their animation.
+- Opening a row actions menu, switching bar chart views or dragging across a chart on long hourly ranges no longer stalls the page.
+- Scrolling through Access Logs, Geo Logs, Error Logs and Debug Logs stays smooth even with 1,000 rows per page, and panning or zooming the map stays smooth.
+
 ## [0.27.0] - 2026-11-29
 
 ### Added
@@ -1398,7 +1440,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings endpoint no longer exposes the full settings tree (database credentials leaked via `model_dump()`); response is now an explicit whitelist.
 - Timestamps in `CALL refresh_continuous_aggregate` are bound as asyncpg parameters instead of interpolated into SQL.
 
-[Unreleased]: https://github.com/GilbN/geometrikks/compare/v0.27.0...develop
+[Unreleased]: https://github.com/GilbN/geometrikks/compare/v0.28.0...develop
+[0.28.0]: https://github.com/GilbN/geometrikks/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/GilbN/geometrikks/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/GilbN/geometrikks/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/GilbN/geometrikks/compare/v0.24.0...v0.25.0

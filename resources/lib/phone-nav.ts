@@ -2,6 +2,7 @@ import {
   BarChart3,
   Bug,
   FileText,
+  FileWarning,
   LayoutDashboard,
   Map,
   MapPinned,
@@ -15,6 +16,7 @@ export type NavId =
   | "overview"
   | "map"
   | "access-logs"
+  | "error-logs"
   | "geo-logs"
   | "debug-logs"
   | "analytics"
@@ -30,6 +32,7 @@ export type NavItem = {
   /** A shorter label for the phone tab bar, where a cell is about 69px wide. */
   barTitle?: string
   requiresSecurityFeature?: true
+  requiresErrorLogs?: true
 }
 
 export type SlotFour = "security" | "analytics" | null
@@ -63,6 +66,14 @@ export const NAV_ITEMS: NavItem[] = [
     url: "/access-logs",
     icon: FileText,
     description: "Request logs",
+  },
+  {
+    id: "error-logs",
+    title: "Error Logs",
+    url: "/error-logs",
+    icon: FileWarning,
+    description: "Proxy errors",
+    requiresErrorLogs: true,
   },
   {
     id: "geo-logs",
@@ -114,8 +125,28 @@ export function barItems(slot: SlotFour): NavItem[] {
   return ids.map(itemById)
 }
 
-export function moreItems(slot: SlotFour): NavItem[] {
+/** Error Logs shows when this instance tails error logs, a checking-in agent reports error sources, or any error line is stored. */
+export function errorLogsVisible(
+  status: { enabled: boolean; hasLines: boolean } | undefined,
+): boolean {
+  return status !== undefined && (status.enabled || status.hasLines)
+}
+
+/** A failed poll keeps the entry from the last answer but drops the count,
+ *  which could be stale. */
+export function errorLogsNavState(
+  status: { enabled: boolean; hasLines: boolean; newCount: number } | undefined,
+  isError: boolean,
+): { visible: boolean; newCount: number | null } {
+  return {
+    visible: errorLogsVisible(status),
+    newCount: isError || status === undefined ? null : status.newCount,
+  }
+}
+
+export function moreItems(slot: SlotFour, showErrorLogs: boolean): NavItem[] {
   const ids: NavId[] = []
+  if (showErrorLogs) ids.push("error-logs")
   if (slot !== "analytics") ids.push("analytics")
   ids.push("geo-logs", "debug-logs", "settings")
   return ids.map(itemById)

@@ -4,6 +4,7 @@
  * on it, its exclude list. The bar draws a chip per list that has values.
  */
 import type { LucideIcon } from "lucide-react"
+import type { PickerStatus } from "@/lib/options-state"
 
 export type FilterMode = "is" | "not"
 
@@ -36,8 +37,16 @@ export interface ListFilterBarField<T extends FilterValue> extends FilterBarFiel
   iconFor?: (value: T) => React.ReactNode
   loading?: boolean
   emptyText?: string
+  /** Set when the field reports failed options; see FilterComboboxOptions. */
+  status?: PickerStatus
   /** Fired when the field's picker opens, to load its options. */
   onOpen?: () => void
+  /** Fired as the picker's search input changes, for remote search; resets to "" on close. */
+  onSearchChange?: (query: string) => void
+  /** Normalizes the search input for local filtering so it matches the query sent remotely. */
+  normalizeSearch?: (query: string) => string
+  /** Passive note rendered below the status line, outside the live region. */
+  footerNote?: string
 }
 
 export interface TypedFilterBarField extends FilterBarFieldBase<string> {

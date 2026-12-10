@@ -16,7 +16,7 @@ services:
     image: timescale/timescaledb-ha:pg18
     restart: unless-stopped
     shm_size: 256mb
-    # GeoMetrikks registers ~32 TimescaleDB background jobs and its CAGG
+    # GeoMetrikks registers 37 TimescaleDB background jobs and its CAGG
     # refresh policies all fire on the same tick; the image's default pool
     # (timescaledb.max_background_workers=16) is too small for that burst
     # and logs "failed to launch job ... out of background workers".

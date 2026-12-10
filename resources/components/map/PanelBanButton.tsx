@@ -266,24 +266,28 @@ export function BanChoices({
       </Button>
     </Close>
   ) : (
-    <div className="grid grid-cols-3 gap-2">
-      {BAN_DURATIONS.map((duration) => (
-        <Close key={duration.value} asChild>
-          <Button
-            variant="outline"
-            className={height}
-            disabled={isPending}
-            onClick={() => ban(ip, duration.value, duration.label)}
-          >
-            {duration.label}
+    // Below 24.5rem a third column is too narrow for "More options…": the map
+    // popover, phone bottom drawers narrower than 424px, and side drawers.
+    <div className="@container">
+      <div className="grid grid-cols-2 gap-2 @[24.5rem]:grid-cols-3">
+        {BAN_DURATIONS.map((duration) => (
+          <Close key={duration.value} asChild>
+            <Button
+              variant="outline"
+              className={height}
+              disabled={isPending}
+              onClick={() => ban(ip, duration.value, duration.label)}
+            >
+              {duration.label}
+            </Button>
+          </Close>
+        ))}
+        <Close asChild>
+          <Button variant="outline" className={height} onClick={onMoreOptions}>
+            More options…
           </Button>
         </Close>
-      ))}
-      <Close asChild>
-        <Button variant="outline" className={height} onClick={onMoreOptions}>
-          More options…
-        </Button>
-      </Close>
+      </div>
     </div>
   )
 }

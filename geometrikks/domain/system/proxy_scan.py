@@ -17,7 +17,11 @@ from typing import TYPE_CHECKING
 import structlog
 from sqlalchemy import bindparam, text
 
-from geometrikks.domain.analytics.cdn_asns import CDN_ASNS
+from geometrikks.domain.analytics.cdn_asns import (
+    CDN_ASNS,
+    cdn_provider,
+    ranged_cdn_asns,
+)
 from geometrikks.domain.system.proxy_detection import ProxyFinding
 from geometrikks.services.logparser.peer_window import (
     PEER_MIN_LINES,
@@ -36,17 +40,15 @@ SCAN_WINDOW_MINUTES = 60
 
 
 @dataclass(frozen=True)
-class ScanGroup:
+class ScanRow:
+    """Hits for one server and format, split by CDN ASN and, for providers
+    with an edge list, by peer address. ``asn`` is None for non-CDN rows and
+    ``ip`` is None unless the ASN's provider has an edge list."""
+
     server: str
     log_format: str | None
-    rows: int
-    cdn_rows: int
-
-
-@dataclass(frozen=True)
-class ScanProvider:
-    server: str
-    asn: int
+    asn: int | None
+    ip: str | None
     hits: int
 
 
@@ -72,23 +74,25 @@ def reset_scan_state() -> None:
     _last_error = None
 
 
-def apply_scan_results(groups: list[ScanGroup], providers: list[ScanProvider]) -> None:
+def apply_scan_results(scan_rows: list[ScanRow]) -> None:
     """Fold one scan's rows into hysteresis state and rebuild the cache."""
     totals: dict[str, tuple[int, int]] = {}
-    formats: dict[str, tuple[int, str | None]] = {}
-    for group in groups:
-        rows, cdn = totals.get(group.server, (0, 0))
-        totals[group.server] = (rows + group.rows, cdn + group.cdn_rows)
-        if group.rows > formats.get(group.server, (0, None))[0]:
-            formats[group.server] = (group.rows, group.log_format)
-
+    format_hits: dict[tuple[str, str | None], int] = {}
     provider_hits: dict[str, dict[str, int]] = {}
-    for provider in providers:
-        provider_name = CDN_ASNS.get(provider.asn)
-        if provider_name is None:
-            continue
-        hits_by_provider = provider_hits.setdefault(provider.server, {})
-        hits_by_provider[provider_name] = hits_by_provider.get(provider_name, 0) + provider.hits
+    for scan_row in scan_rows:
+        provider_name = cdn_provider(scan_row.asn, scan_row.ip)
+        rows, cdn = totals.get(scan_row.server, (0, 0))
+        totals[scan_row.server] = (rows + scan_row.hits, cdn + (scan_row.hits if provider_name else 0))
+        format_key = (scan_row.server, scan_row.log_format)
+        format_hits[format_key] = format_hits.get(format_key, 0) + scan_row.hits
+        if provider_name:
+            hits_by_provider = provider_hits.setdefault(scan_row.server, {})
+            hits_by_provider[provider_name] = hits_by_provider.get(provider_name, 0) + scan_row.hits
+
+    formats: dict[str, tuple[int, str | None]] = {}
+    for (server_name, log_format), hits in format_hits.items():
+        if hits > formats.get(server_name, (0, None))[0]:
+            formats[server_name] = (hits, log_format)
 
     findings: list[ProxyFinding] = []
     seen = set(totals)
@@ -143,48 +147,38 @@ def _log_transition(
     )
 
 
-async def _query_scan_rows(
-    session: AsyncSession, exclude_servers: set[str]
-) -> tuple[list[ScanGroup], list[ScanProvider]]:
+async def _query_scan_rows(session: AsyncSession, exclude_servers: set[str]) -> list[ScanRow]:
+    # One statement, so a server's CDN hits and its total come from the same
+    # snapshot; two queries let a batch committed in between push the share
+    # past 1.0 or across a threshold.
     asns = list(CDN_ASNS)
+    ranged_asns = sorted(ranged_cdn_asns())
     exclude = sorted(exclude_servers)
 
-    groups_sql = (
-        "SELECT server, log_format, COUNT(*) AS row_count, "
-        "COUNT(*) FILTER (WHERE autonomous_system_number IN :asns) AS cdn_rows "
+    sql = (
+        "SELECT server, log_format, "
+        "CASE WHEN autonomous_system_number IN :asns THEN autonomous_system_number END AS asn, "
+        "CASE WHEN autonomous_system_number IN :ranged_asns THEN host(ip_address) END AS ip, "
+        "COUNT(*) AS hits "
         f"FROM access_logs WHERE timestamp > now() - interval '{SCAN_WINDOW_MINUTES} minutes' "
         "AND server IS NOT NULL"
     )
-    providers_sql = (
-        "SELECT server, autonomous_system_number AS asn, COUNT(*) AS hits "
-        f"FROM access_logs WHERE timestamp > now() - interval '{SCAN_WINDOW_MINUTES} minutes' "
-        "AND server IS NOT NULL AND autonomous_system_number IN :asns"
+    params: dict[str, object] = {"asns": asns, "ranged_asns": ranged_asns}
+    if exclude:
+        sql += " AND server NOT IN :excluded"
+        params["excluded"] = exclude
+    sql += " GROUP BY 1, 2, 3, 4"
+
+    stmt = text(sql).bindparams(
+        bindparam("asns", expanding=True), bindparam("ranged_asns", expanding=True)
     )
     if exclude:
-        groups_sql += " AND server NOT IN :excluded"
-        providers_sql += " AND server NOT IN :excluded"
-    groups_sql += " GROUP BY server, log_format"
-    providers_sql += " GROUP BY server, autonomous_system_number"
-
-    params: dict[str, object] = {"asns": asns}
-    if exclude:
-        params["excluded"] = exclude
-
-    stmt = text(groups_sql).bindparams(bindparam("asns", expanding=True))
-    if exclude:
         stmt = stmt.bindparams(bindparam("excluded", expanding=True))
     result = await session.execute(stmt, params)
-    groups = [
-        ScanGroup(row.server, row.log_format, row.row_count, row.cdn_rows)
+    return [
+        ScanRow(row.server, row.log_format, row.asn, row.ip, row.hits)
         for row in result
     ]
-
-    stmt = text(providers_sql).bindparams(bindparam("asns", expanding=True))
-    if exclude:
-        stmt = stmt.bindparams(bindparam("excluded", expanding=True))
-    result = await session.execute(stmt, params)
-    providers = [ScanProvider(row.server, row.asn, row.hits) for row in result]
-    return groups, providers
 
 
 async def run_proxy_scan(
@@ -193,7 +187,8 @@ async def run_proxy_scan(
     global _last_error
     try:
         async with session_factory() as session:
-            groups, providers = await _query_scan_rows(session, exclude_servers)
+            scan_rows = await _query_scan_rows(session, exclude_servers)
+        apply_scan_results(scan_rows)
     except Exception as exc:
         logger.warning("proxy_scan_failed", error=str(exc))
         _last_error = str(exc)
@@ -203,4 +198,3 @@ async def run_proxy_scan(
     _last_error = None
     if had_error:
         logger.info("proxy_scan_recovered", previous_error=previous_error)
-    apply_scan_results(groups, providers)

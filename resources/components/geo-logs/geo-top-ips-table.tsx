@@ -20,7 +20,7 @@ import { formatNumber } from "@/lib/api"
 import { useGeoLogTopIps } from "@/lib/queries"
 import { AsnCell } from "@/components/geo-logs/asn-cell"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
-import { IpLabel } from "@/components/ip-actions/ip-label"
+import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
 import { geoLogFilterTargets } from "@/lib/ip-filter-targets"
 import { useGeoLogFilters } from "@/lib/geo-log-filters-context"
 import { TablePaginationFooter, usePagedRows } from "@/components/analytics/table-pagination"
@@ -68,75 +68,77 @@ export function GeoTopIpsTable() {
             </TableHeader>
           )}
           <IpFilterTargetsProvider targetsFor={filterTargetsFor}>
-            <TableBody>
-              {pageItems.map((row) =>
-                narrow ? (
-                  <TableRow key={row.ipAddress}>
-                    <RankedNarrowCell
-                      primary={
-                        <>
-                          <IpLabel ip={row.ipAddress} className="truncate font-mono text-xs" />
-                          <IpActionsMenu
-                            muteToggle
-                            ip={row.ipAddress}
-                            countryCode={row.countryCode}
-                            city={row.city}
-                            asn={row.asn}
-                            asOrganization={row.asOrganization}
-                          />
-                        </>
-                      }
-                      value={formatNumber(row.eventCount)}
-                      secondary={
-                        <>
-                          {(row.countryCode || row.city) && (
-                            <span className="flex items-center gap-1">
-                              <CountryFlag code={row.countryCode} standalone />
-                              {[row.countryCode, row.city].filter(Boolean).join(", ")}
-                            </span>
-                          )}
-                          {row.asn != null && (
-                            <span className="flex min-w-0 items-center gap-1">
-                              <span
-                                className="min-w-0 truncate"
-                                title={row.asOrganization ?? undefined}
-                              >
-                                {row.asOrganization ?? "Unknown"}
+            <IpMarksProvider>
+              <TableBody>
+                {pageItems.map((row) =>
+                  narrow ? (
+                    <TableRow key={row.ipAddress}>
+                      <RankedNarrowCell
+                        primary={
+                          <>
+                            <IpLabel ip={row.ipAddress} className="truncate font-mono text-xs" />
+                            <IpActionsMenu
+                              muteToggle
+                              ip={row.ipAddress}
+                              countryCode={row.countryCode}
+                              city={row.city}
+                              asn={row.asn}
+                              asOrganization={row.asOrganization}
+                            />
+                          </>
+                        }
+                        value={formatNumber(row.eventCount)}
+                        secondary={
+                          <>
+                            {(row.countryCode || row.city) && (
+                              <span className="flex items-center gap-1">
+                                <CountryFlag code={row.countryCode} standalone />
+                                {[row.countryCode, row.city].filter(Boolean).join(", ")}
                               </span>
-                              <span className="shrink-0 font-mono">· AS{row.asn}</span>
-                            </span>
-                          )}
-                        </>
-                      }
-                    />
-                  </TableRow>
-                ) : (
-                  <TableRow key={row.ipAddress}>
-                    <TableCell className="font-mono text-xs">
-                      <IpLabel ip={row.ipAddress} />
-                      <IpActionsMenu
-                        muteToggle
-                        ip={row.ipAddress}
-                        countryCode={row.countryCode}
-                        city={row.city}
-                        asn={row.asn}
-                        asOrganization={row.asOrganization}
+                            )}
+                            {row.asn != null && (
+                              <span className="flex min-w-0 items-center gap-1">
+                                <span
+                                  className="min-w-0 truncate"
+                                  title={row.asOrganization ?? undefined}
+                                >
+                                  {row.asOrganization ?? "Unknown"}
+                                </span>
+                                <span className="shrink-0 font-mono">· AS{row.asn}</span>
+                              </span>
+                            )}
+                          </>
+                        }
                       />
-                    </TableCell>
-                    <TableCell>
-                      {row.countryCode ? <CountryLabel code={row.countryCode} /> : "-"}
-                    </TableCell>
-                    <TableCell>{row.city ?? "-"}</TableCell>
-                    <TableCell className="max-w-[220px]">
-                      <AsnCell asn={row.asn} organization={row.asOrganization} />
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatNumber(row.eventCount)}
-                    </TableCell>
-                  </TableRow>
-                ),
-              )}
-            </TableBody>
+                    </TableRow>
+                  ) : (
+                    <TableRow key={row.ipAddress}>
+                      <TableCell className="font-mono text-xs">
+                        <IpLabel ip={row.ipAddress} />
+                        <IpActionsMenu
+                          muteToggle
+                          ip={row.ipAddress}
+                          countryCode={row.countryCode}
+                          city={row.city}
+                          asn={row.asn}
+                          asOrganization={row.asOrganization}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        {row.countryCode ? <CountryLabel code={row.countryCode} /> : "-"}
+                      </TableCell>
+                      <TableCell>{row.city ?? "-"}</TableCell>
+                      <TableCell className="max-w-[220px]">
+                        <AsnCell asn={row.asn} organization={row.asOrganization} />
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatNumber(row.eventCount)}
+                      </TableCell>
+                    </TableRow>
+                  ),
+                )}
+              </TableBody>
+            </IpMarksProvider>
           </IpFilterTargetsProvider>
         </Table>
       </DataTableFrame>

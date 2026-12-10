@@ -11,6 +11,10 @@ import type { LogRecord } from "@/lib/logstream"
 import {
   accessLogFiles,
   accessLogUnavailableLabel,
+  errorSourceLabel,
+  errorSourceSkippedText,
+  errorSourceTone,
+  errorTotalsParts,
   advisoryCards,
   agentMoreProblemsText,
   authState,
@@ -18,20 +22,27 @@ import {
   crowdsecState,
   databaseState,
   filterErrorRecords,
+  fileHealthLabelMatches,
   formatApproxRows,
+  formatRejectionText,
   formatSize,
   formatUptime,
   geoipState,
+  ingestionCounts,
   ingestionState,
   lastEventState,
   liveFeedState,
   loginMethodBadges,
   oidcState,
   overallState,
+  rejectedSourceFor,
   relativeTime,
   schedulerJobState,
   sidebarIngestionVariant,
   sidebarStatusTooltip,
+  sourceRejectionText,
+  fileRowState,
+  lokiRowState,
   attentionParts,
   serverLocationRows,
   schedulerSummary,
@@ -383,6 +394,28 @@ describe("sidebarIngestionVariant", () => {
   it("stays running without agent problems", () => {
     expect(sidebarIngestionVariant(makeHealth(), false)).toBe("running")
     expect(sidebarIngestionVariant(makeHealth(), false, 0)).toBe("running")
+  })
+
+  it("uses agentIngestion on a disabled head without overriding degraded or attention", () => {
+    const disabled = makeHealth({ ingestion: disabledIngestion })
+    expect(sidebarIngestionVariant(disabled, false, 0, { agentIngestion: "running" })).toBe(
+      "running",
+    )
+    expect(sidebarIngestionVariant(disabled, false, 0, { agentIngestion: "inactive" })).toBe(
+      "inactive",
+    )
+    expect(sidebarIngestionVariant(disabled, false, 0, { agentIngestion: "none" })).toBe("disabled")
+    expect(sidebarIngestionVariant(disabled, false, 1, { agentIngestion: "running" })).toBe(
+      "attention",
+    )
+    expect(
+      sidebarIngestionVariant(
+        makeHealth({ status: "degraded", ingestion: disabledIngestion }),
+        false,
+        0,
+        { agentIngestion: "running" },
+      ),
+    ).toBe("degraded")
   })
 })
 
@@ -1486,5 +1519,314 @@ describe("the status board", () => {
     expect(untilLabel("2026-11-27T10:00:04Z", now)).toBe("in 4s")
     expect(untilLabel("2026-11-27T09:59:59Z", now)).toBe("now")
     expect(untilLabel("2026-11-27T10:00:00.500Z", now)).toBe("now")
+  })
+})
+
+describe("errorSourceTone", () => {
+  const available = { available: true, reason: null }
+  const missing = { available: false, reason: "missing" }
+
+  it("is green while the file is available, on both surfaces", () => {
+    expect(errorSourceTone(available, "board")).toBe("emerald")
+    expect(errorSourceTone(available, "drawer")).toBe("emerald")
+  })
+
+  it("uses the access sources' tone for an unavailable file", () => {
+    expect(errorSourceTone(missing, "board")).toBe("amber")
+    expect(errorSourceTone(missing, "drawer")).toBe("red")
+  })
+})
+
+describe("errorSourceLabel", () => {
+  it("says a file is missing or unreadable plainly", () => {
+    expect(errorSourceLabel({ available: false, reason: "missing" })).toBe("missing")
+    expect(errorSourceLabel({ available: false, reason: "unreadable" })).toBe("not readable")
+  })
+
+  it("names Loki unreachable and rejected states", () => {
+    expect(errorSourceLabel({ available: false, reason: "unreachable" })).toBe("unreachable")
+    expect(errorSourceLabel({ available: false, reason: "rejected" })).toBe("rejected by Loki")
+  })
+
+  it("says paused ingestion waits for the database", () => {
+    expect(errorSourceLabel({ available: false, reason: "paused" })).toBe(
+      "waiting for the database",
+    )
+  })
+
+  it("points a failure at the server log without saying ingestion stopped", () => {
+    const label = errorSourceLabel({ available: false, reason: "failed" })
+    expect(label).toBe("failed, see the server log")
+    expect(label).not.toMatch(/stop/)
+  })
+
+  it("falls back to unavailable for a reason it does not know", () => {
+    expect(errorSourceLabel({ available: false, reason: null })).toBe("unavailable")
+    expect(errorSourceLabel({ available: false, reason: "other" })).toBe("unavailable")
+  })
+
+  it("reads available for an available file", () => {
+    expect(errorSourceLabel({ available: true, reason: null })).toBe("available")
+  })
+})
+
+describe("rejected log formats", () => {
+  type Ingestion = HealthResponse["ingestion"]
+  type Rejected = NonNullable<Ingestion["formatRejectedSources"]>[number]
+  const rejected = (overrides: Partial<Rejected> = {}): Rejected => ({
+    kind: "file",
+    label: "/b/access.log",
+    reason: "no-match",
+    format: "traefik-json",
+    detectedFormat: "geometrikks-json",
+    ...overrides,
+  })
+  const advisory = { id: "log-format-rejected", severity: "warning" as const, summary: "x" }
+  const healthWith = (ingestion: Partial<Ingestion>, overrides: Partial<HealthResponse> = {}) =>
+    makeHealth({
+      ingestion: {
+        running: true,
+        parsedLines: 10,
+        pendingRecords: 0,
+        missingFiles: [],
+        lastRecordAt: null,
+        ...ingestion,
+      },
+      ...overrides,
+    })
+  const file = (name: string, path?: string | null, available = true): LogFileView => ({
+    name,
+    path,
+    kind: "access",
+    sizeBytes: 0,
+    modifiedAt: null,
+    available,
+  })
+
+  describe("formatRejectionText", () => {
+    it("names the format, the reason and what the lines look like", () => {
+      expect(formatRejectionText("no-match", "traefik-json", "geometrikks-json")).toBe(
+        "traefik-json rejected, looks like geometrikks-json",
+      )
+      expect(formatRejectionText("no-match", "traefik-json", null)).toBe("traefik-json rejected")
+      expect(formatRejectionText("geo-only", "nginx", undefined)).toBe("nginx: access logs off")
+      expect(formatRejectionText("geo-only", "nginx", "caddy-json")).toBe(
+        "nginx: access logs off, looks like caddy-json",
+      )
+    })
+    it("still says what happened when the format is unknown", () => {
+      expect(formatRejectionText("no-match", null, null)).toBe("format rejected")
+      expect(formatRejectionText("geo-only", undefined, null)).toBe("access logs off")
+    })
+  })
+
+  describe("fileHealthLabelMatches", () => {
+    it("compares the full path when the file list has one", () => {
+      const second = file("access.log.2", "/b/access.log")
+      expect(fileHealthLabelMatches(second, "/b/access.log")).toBe(true)
+      expect(fileHealthLabelMatches(second, "/a/access.log")).toBe(false)
+      const first = file("access.log", "/a/access.log")
+      expect(fileHealthLabelMatches(first, "/a/access.log")).toBe(true)
+      expect(fileHealthLabelMatches(first, "/b/access.log")).toBe(false)
+    })
+    it("falls back to the file name for an older backend", () => {
+      expect(fileHealthLabelMatches(file("access.log"), "/var/log/nginx/access.log")).toBe(true)
+      expect(fileHealthLabelMatches(file("access.log", null), "/var/log/caddy.log")).toBe(false)
+    })
+  })
+
+  describe("rejectedSourceFor", () => {
+    it("marks only the rejected file when two share a file name", () => {
+      const health = healthWith({ formatRejectedSources: [rejected()] })
+      const files = [file("access.log", "/a/access.log"), file("access.log.2", "/b/access.log")]
+      const marked = files.filter((candidate) =>
+        rejectedSourceFor(health, "file", (label) => fileHealthLabelMatches(candidate, label)),
+      )
+      expect(marked.map((candidate) => candidate.name)).toEqual(["access.log.2"])
+    })
+    it("matches Loki sources by their loki:N label and keeps kinds apart", () => {
+      const health = healthWith({
+        formatRejectedSources: [rejected({ kind: "loki", label: "loki:1" })],
+      })
+      expect(rejectedSourceFor(health, "loki", (label) => label === "loki:1")?.format).toBe(
+        "traefik-json",
+      )
+      expect(rejectedSourceFor(health, "file", (label) => label === "loki:1")).toBeUndefined()
+      expect(rejectedSourceFor(undefined, "loki", () => true)).toBeUndefined()
+      expect(rejectedSourceFor(healthWith({}), "loki", () => true)).toBeUndefined()
+    })
+  })
+
+  it("words a /health entry with sourceRejectionText", () => {
+    expect(sourceRejectionText(rejected())).toBe(
+      "traefik-json rejected, looks like geometrikks-json",
+    )
+    expect(sourceRejectionText(rejected({ reason: "geo-only", detectedFormat: null }))).toBe(
+      "traefik-json: access logs off",
+    )
+  })
+
+  describe("fileRowState and lokiRowState", () => {
+    it("shows the rejection on an available rejected file", () => {
+      const health = healthWith({ formatRejectedSources: [rejected()] })
+      const row = fileRowState(health, {
+        ...file("access.log.2", "/b/access.log"),
+        available: true,
+      })
+      expect(row.available).toBe(true)
+      expect(row.rejection?.format).toBe("traefik-json")
+    })
+    it("lets /health's unavailable file win over a stale file list", () => {
+      const health = healthWith({
+        formatRejectedSources: [rejected()],
+        unavailableSources: [{ kind: "file", label: "/b/access.log", reason: "missing" }],
+      })
+      const row = fileRowState(health, {
+        ...file("access.log.2", "/b/access.log"),
+        available: true,
+      })
+      expect(row).toEqual({ available: false, unavailableReason: "missing" })
+    })
+    it("lets /health's unavailable Loki query win over a stale source list", () => {
+      const health = healthWith({
+        formatRejectedSources: [rejected({ kind: "loki", label: "loki:1" })],
+        unavailableSources: [{ kind: "loki", label: "loki:1", reason: "rejected" }],
+      })
+      const row = lokiRowState(health, { label: "loki:1", available: true })
+      expect(row).toEqual({ available: false, unavailableReason: "rejected" })
+    })
+    it("keeps a source the list calls unavailable unavailable", () => {
+      const health = healthWith({
+        formatRejectedSources: [rejected({ kind: "loki", label: "loki:1" })],
+      })
+      expect(lokiRowState(health, { label: "loki:1", available: false })).toEqual({
+        available: false,
+      })
+    })
+    it("ignores an unavailable entry of the other kind or another label", () => {
+      const health = healthWith({
+        unavailableSources: [
+          { kind: "loki", label: "/b/access.log", reason: "unreachable" },
+          { kind: "file", label: "/a/access.log", reason: "missing" },
+        ],
+      })
+      expect(fileRowState(health, file("access.log.2", "/b/access.log"))).toEqual({
+        available: true,
+      })
+    })
+    it("keeps an older backend's file list for rows without a path", () => {
+      const health = healthWith({
+        unavailableSources: [{ kind: "file", label: "/b/access.log", reason: "missing" }],
+      })
+      expect(fileRowState(health, file("access.log"))).toEqual({ available: true })
+      expect(fileRowState(health, file("access.log.2", undefined, false))).toEqual({
+        available: false,
+      })
+    })
+  })
+
+  it("resolves an unavailable access.log.2 by its path", () => {
+    const health = healthWith({
+      unavailableSources: [
+        { kind: "file", label: "/a/access.log", reason: "missing" },
+        { kind: "file", label: "/b/access.log", reason: "unreadable" },
+      ],
+    })
+    expect(accessLogUnavailableLabel(file("access.log.2", "/b/access.log", false), health)).toBe(
+      "not readable",
+    )
+    expect(accessLogUnavailableLabel(file("access.log", "/a/access.log", false), health)).toBe(
+      "missing",
+    )
+  })
+
+  describe("ingestionState and ingestionCounts", () => {
+    it("is amber when a format is rejected and nothing is unavailable", () => {
+      const health = healthWith({ formatRejectedSources: [rejected()] })
+      expect(ingestionState(health, false)).toMatchObject({
+        tone: "amber",
+        label: "Running, log format rejected",
+        detail:
+          "GeoMetrikks rejected a source's log format. The advisory names each source and the fix.",
+      })
+      expect(ingestionCounts(health)).toBe(false)
+    })
+    it("lets an unavailable source win and count", () => {
+      const health = healthWith({
+        formatRejectedSources: [rejected()],
+        unavailableSources: [{ kind: "file", label: "/a/access.log", reason: "missing" }],
+      })
+      expect(ingestionState(health, false).label).toBe("Running, log file missing")
+      expect(ingestionCounts(health)).toBe(true)
+    })
+    it("counts every other state", () => {
+      expect(ingestionCounts(healthWith({}))).toBe(true)
+      expect(ingestionCounts(undefined)).toBe(true)
+      expect(ingestionCounts(healthWith({ running: false }))).toBe(true)
+    })
+    it("leaves the board on Attention, not Degraded, for a rejection alone", () => {
+      const health = healthWith({ formatRejectedSources: [rejected()] }, { advisories: [advisory] })
+      const signals: BoardSignal[] = [
+        {
+          id: "ingestion",
+          tone: ingestionState(health, false).tone,
+          counts: ingestionCounts(health),
+        },
+        { id: "database", tone: "emerald", counts: true },
+      ]
+      expect(boardVerdict(overallState(health, false), signals)).toMatchObject({
+        label: "Attention",
+        icon: "warning",
+      })
+    })
+  })
+
+  it("shows attention in the sidebar of a disabled head when an agent's format is rejected", () => {
+    const disabledHeadHealth = healthWith({ running: false, status: "disabled" })
+    expect(sidebarIngestionVariant(disabledHeadHealth, false, 1)).toBe("attention")
+  })
+})
+
+describe("errorSourceSkippedText", () => {
+  it("returns null when missing, zero or negative and formats positive counts", () => {
+    expect(errorSourceSkippedText(undefined)).toBeNull()
+    expect(errorSourceSkippedText(0)).toBeNull()
+    expect(errorSourceSkippedText(-1)).toBeNull()
+    expect(errorSourceSkippedText(1)).toBe("1 skipped")
+    expect(errorSourceSkippedText(1234)).toBe(`${(1234).toLocaleString()} skipped`)
+  })
+})
+
+describe("errorSourceTone and errorSourceLabel defaults", () => {
+  it("treats omitted available as available", () => {
+    expect(errorSourceTone({}, "board")).toBe("emerald")
+    expect(errorSourceTone({}, "drawer")).toBe("emerald")
+    expect(errorSourceLabel({})).toBe("available")
+    expect(errorSourceTone({ available: false, reason: "paused" }, "drawer")).toBe("red")
+    expect(errorSourceLabel({ available: false, reason: "paused" })).toBe(
+      "waiting for the database",
+    )
+  })
+})
+
+describe("errorTotalsParts", () => {
+  it("is empty when stats are missing, null or both counts are zero", () => {
+    expect(errorTotalsParts(undefined)).toEqual([])
+    expect(errorTotalsParts(null)).toEqual([])
+    expect(errorTotalsParts({})).toEqual([])
+    expect(errorTotalsParts({ errorIgnoredLines: 0, errorDroppedLines: 0 })).toEqual([])
+  })
+
+  it("uses singular and plural entry nouns and keeps only non-zero parts", () => {
+    expect(errorTotalsParts({ errorIgnoredLines: 1, errorDroppedLines: 0 })).toEqual([
+      { kind: "ignored", text: "1 entry ignored by LOGPARSER_IGNORE_IPS" },
+    ])
+    expect(errorTotalsParts({ errorIgnoredLines: 0, errorDroppedLines: 1 })).toEqual([
+      { kind: "dropped", text: "1 entry lost to failed database writes" },
+    ])
+    expect(errorTotalsParts({ errorIgnoredLines: 12, errorDroppedLines: 3 })).toEqual([
+      { kind: "ignored", text: "12 entries ignored by LOGPARSER_IGNORE_IPS" },
+      { kind: "dropped", text: "3 entries lost to failed database writes" },
+    ])
   })
 })

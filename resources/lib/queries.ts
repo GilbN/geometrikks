@@ -34,6 +34,8 @@ import {
   fetchTopUserAgents,
   fetchCumulativeTimeSeries,
   fetchAccessLogs,
+  fetchAccessLogTimeline,
+  type AccessLogFilterParams,
   fetchAccessLogLine,
   fetchAccessLogFacets,
   fetchGeoLogs,
@@ -85,6 +87,22 @@ import {
   fetchAbuseContact,
   fetchAbuseIpdbBlacklist,
   fetchAbuseIpdbStatus,
+  fetchErrorLogStatus,
+  fetchErrorLogFacets,
+  fetchErrorLogTimeline,
+  fetchErrorLogLines,
+  fetchAccessErrorMatch,
+  fetchErrorLogRecord,
+  fetchErrorProblem,
+  fetchErrorProblemLabels,
+  fetchErrorProblemOptions,
+  fetchErrorProblems,
+  type ErrorLogFilterParams,
+  type ErrorLogLinesPage,
+  LINE_SORT_COLUMNS,
+  type ErrorProblemOptionsPage,
+  type ErrorProblemsPage,
+  type ProblemLabel,
   fetchReportedIps,
   fetchAbuseIpdbReportHistory,
   fetchAbuseIpdbReports,
@@ -132,6 +150,8 @@ import {
   type OverviewSparklines,
 } from "./sparklines"
 import { canonicalIp } from "./abuseipdb"
+import { holdWhenFailed } from "./options-state"
+import { normalizeProblemLabelKeys, PROBLEM_OPTIONS_LIMIT } from "./error-problem-options"
 import { securityNavStatus } from "./security-tabs"
 import {
   buildDropIndex,
@@ -151,15 +171,18 @@ import {
   apiV1SystemDatabaseGetDatabaseInfo,
 } from "@/generated/api/sdk.gen"
 import type { LogRecord } from "./logstream"
+import { shouldRefetchOnFocus } from "./polling-hold"
 import { useTimeRange } from "./time-range-context"
 import { hasUnseenChanges, pageBuildKey, saveSeenBuild, useSeenBuild } from "./changelog-seen"
 import { useAnalyticsFilters } from "./analytics-filters-context"
 import { useGeoLogFilters } from "./geo-log-filters-context"
+import { useErrorLogFilters } from "./error-log-filters-context"
 import { CLOSE_TRY_AGAIN_LATER } from "./websocket"
-import { ALERT_PAGE_SIZE } from "./crowdsec-alerts"
+import { nextAlertPageParam, type AlertPageParam, type AlertWindowParams } from "./crowdsec-alerts"
 import { refreshCrowdsecAfterWrite } from "./crowdsec-refresh"
 import { isClientError } from "./crowdsec-errors"
 import type { GeoRecordKey } from "./record-search"
+import type { ErrorLogFilterState, LineSort } from "./error-logs-search"
 import {
   DEFAULT_MUTED_SCOPE,
   currentWriteSequence,
@@ -177,9 +200,30 @@ import type { CreateMutedIpPayload } from "@/generated/api/types.gen"
 // Query Keys
 // ============================================================================
 
+export const ERROR_LOGS_STATUS_KEY = ["error-logs", "status"] as const
+
 export const queryKeys = {
+  errorLogs: {
+    status: ERROR_LOGS_STATUS_KEY,
+    problems: (params: Record<string, unknown>, refreshKey?: number) =>
+      ["error-logs", "problems", params, refreshKey] as const,
+    problemOptions: (scope: Record<string, unknown>, q: string, refreshKey?: number) =>
+      ["error-logs", "problem-options", scope, q, refreshKey] as const,
+    problemLabels: (keys: readonly string[]) => ["error-logs", "problem-labels", keys] as const,
+    problem: (key: string, params: Record<string, unknown>, refreshKey?: number) =>
+      ["error-logs", "problem", key, params, refreshKey] as const,
+    lines: (params: Record<string, unknown>, refreshKey?: number) =>
+      ["error-logs", "lines", params, refreshKey] as const,
+    line: (id: number, at: string, params: Record<string, unknown>) =>
+      ["error-logs", "line", id, at, params] as const,
+    timeline: (params: Record<string, unknown>) => ["error-logs", "timeline", params] as const,
+    facets: (params: Record<string, unknown>, refreshKey?: number) =>
+      ["error-logs", "facets", params, refreshKey] as const,
+  },
   records: {
     accessLog: (id: number, at: string) => ["records", "access-log", id, at] as const,
+    accessErrorMatch: (id: number, at: string, params: Record<string, unknown>) =>
+      ["records", "access-error-match", id, at, params] as const,
     debugLine: (id: number, at: string) => ["records", "debug-line", id, at] as const,
     geoLog: (key: GeoRecordKey, filters: GeoLogFilterParams) =>
       ["records", "geo-log", key.locationId, key.ip, key.from, key.to, filters] as const,
@@ -219,11 +263,13 @@ export const queryKeys = {
       ["crowdsec", "banned-locations", params, refreshKey] as const,
     decisions: (params: Record<string, unknown>) => ["crowdsec", "decisions", params] as const,
     alerts: (params: Record<string, unknown>) => ["crowdsec", "alerts", params] as const,
+    alertsProbe: (params: Record<string, unknown>) => ["crowdsec", "alerts-probe", params] as const,
     alertsPerDay: (days: number) => ["crowdsec", "alerts-per-day", days] as const,
     alertScenarios: (params: Record<string, unknown>) =>
       ["crowdsec", "alert-scenarios", params] as const,
     alert: (id: number) => ["crowdsec", "alert", id] as const,
-    decisionAlert: (decisionId: number) => ["crowdsec", "decision-alert", decisionId] as const,
+    decisionAlert: (decisionId: number, ip: string) =>
+      ["crowdsec", "decision-alert", decisionId, ip] as const,
     lookup: (ip: string, refreshKey?: number) => ["crowdsec", "lookup", ip, refreshKey] as const,
     latestAlert: (ip: string, refreshKey?: number) =>
       ["crowdsec", "latest-alert", ip, refreshKey] as const,
@@ -274,6 +320,8 @@ export const queryKeys = {
     list: (params: Record<string, unknown>, refreshKey?: number) =>
       [...queryKeys.accessLogs.all, "list", params, refreshKey] as const,
     facets: () => [...queryKeys.accessLogs.all, "facets"] as const,
+    timeline: (params: Record<string, unknown>) =>
+      [...queryKeys.accessLogs.all, "timeline", params] as const,
   },
   accessLogDebug: {
     all: ["access-log-debug"] as const,
@@ -364,7 +412,7 @@ export function useAbout() {
     queryFn: fetchAbout,
     staleTime: ABOUT_STALE_MS,
     refetchInterval: ABOUT_STALE_MS,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: () => shouldRefetchOnFocus(),
   })
 }
 
@@ -462,7 +510,7 @@ export function useClientIp() {
     queryKey: queryKeys.system.clientIp,
     queryFn: fetchClientIp,
     staleTime: 30_000,
-    refetchOnWindowFocus: "always",
+    refetchOnWindowFocus: () => (shouldRefetchOnFocus() ? "always" : false),
   })
 }
 
@@ -777,7 +825,7 @@ export function useDropNetworks(
     enabled: active && status?.enabled === true,
     placeholderData: keepPreviousData,
     refetchInterval: DROP_NETWORKS_REFETCH_MS,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: () => shouldRefetchOnFocus(),
   })
 }
 
@@ -850,27 +898,49 @@ export function useCrowdsecDecisions(params: {
   })
 }
 
-/** Alert history, one page of ALERT_PAGE_SIZE at a time; fetchNextPage
- *  loads older alerts. Only fetched when machine credentials are set. */
-export function useCrowdsecAlerts(params: {
-  since: string
+export type AlertHistoryParams = AlertWindowParams & {
   kind?: string
   ip?: string
   scenarios?: string[]
-}) {
+  pageSize: number
+}
+
+/** Whether a window ended in the past, so its alerts can no longer change on their own. */
+function pastWindow(params: AlertWindowParams): boolean {
+  return (
+    "toTimestamp" in params && !!params.toTimestamp && Date.parse(params.toTimestamp) <= Date.now()
+  )
+}
+
+/** Alert history, one page at a time; fetchNextPage loads older alerts. A
+ *  day or Today stops at WHOLE_DAY_ROW_CAP rows. Only fetched when machine
+ *  credentials are set. */
+export function useCrowdsecAlerts(params: AlertHistoryParams) {
   const { data: status } = useCrowdsecStatus()
+  const wholeDay = "fromTimestamp" in params
+  const past = pastWindow(params)
+  const onePage = (query: { state: { data?: InfiniteData<AlertPageView, AlertPageParam> } }) =>
+    (query.state.data?.pages.length ?? 0) <= 1
   return useInfiniteQuery({
     queryKey: queryKeys.crowdsec.alerts(params),
     queryFn: ({ pageParam }) =>
-      fetchCrowdsecAlerts({ ...params, limit: ALERT_PAGE_SIZE, before: pageParam }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
+      fetchCrowdsecAlerts({
+        ...params,
+        limit: pageParam.limit ?? params.pageSize,
+        before: pageParam.before,
+      }),
+    initialPageParam: {} as AlertPageParam,
+    getNextPageParam: (_lastPage, pages) => nextAlertPageParam(pages, wholeDay, params.pageSize),
     enabled: status?.writeEnabled === true,
     // A refetch reloads every loaded page in turn, one LAPI request each, so
     // a deep view stops refreshing. Nothing else invalidates this key on new
     // alerts, so the footer says updates pause and offers useTrimCrowdsecAlerts.
-    refetchInterval: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? false : 60_000),
-    refetchOnWindowFocus: (query) => (query.state.data?.pages.length ?? 0) <= 1,
+    // A past day can't change on its own: it refetches only once invalidated.
+    staleTime: past ? Number.POSITIVE_INFINITY : 0,
+    refetchInterval: (query) => (!past && onePage(query) ? 60_000 : false),
+    refetchOnWindowFocus: (query) => !past && onePage(query) && shouldRefetchOnFocus(),
+    refetchOnReconnect: (query) => !past && onePage(query),
+    refetchOnMount: (query) => past || onePage(query),
     placeholderData: keepPreviousData,
     retry: (failureCount, error) => !isClientError(error) && failureCount < 1,
   })
@@ -878,16 +948,11 @@ export function useCrowdsecAlerts(params: {
 
 /** Drops every page but the newest from the alert history and refetches it,
  *  which brings back the 60 s refresh a deep view turns off. */
-export function useTrimCrowdsecAlerts(params: {
-  since: string
-  kind?: string
-  ip?: string
-  scenarios?: string[]
-}) {
+export function useTrimCrowdsecAlerts(params: AlertHistoryParams) {
   const queryClient = useQueryClient()
   return () => {
     const queryKey = queryKeys.crowdsec.alerts(params)
-    queryClient.setQueryData<InfiniteData<AlertPageView, string | undefined>>(
+    queryClient.setQueryData<InfiniteData<AlertPageView, AlertPageParam>>(
       queryKey,
       (data) => data && { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) },
     )
@@ -895,9 +960,48 @@ export function useTrimCrowdsecAlerts(params: {
   }
 }
 
+/** Whether a day holds an alert past the ones the table shows: one alert
+ *  after the last page's cursor, with the same window and filters. */
+export function useCrowdsecAlertProbe(
+  params: AlertHistoryParams,
+  before: string | null,
+  enabled: boolean,
+) {
+  const { pageSize: _pageSize, ...filters } = params
+  return useQuery({
+    queryKey: queryKeys.crowdsec.alertsProbe({ ...filters, before }),
+    queryFn: () => fetchCrowdsecAlerts({ ...filters, limit: 1, before: before ?? undefined }),
+    enabled: enabled && before !== null,
+    staleTime: pastWindow(params) ? Number.POSITIVE_INFINITY : 60_000,
+    refetchOnWindowFocus: false,
+    retry: (failureCount, error) => !isClientError(error) && failureCount < 1,
+  })
+}
+
+/** Drops the cached alert history and cut-off probes for a day, whatever
+ *  their other filters, so a deliberate pick loads it from its first page. */
+export function resetAlertWindow(
+  queryClient: QueryClient,
+  window: { fromTimestamp: string; toTimestamp?: string },
+) {
+  const sameWindow = (query: { queryKey: readonly unknown[] }) => {
+    const params = query.queryKey[2] as Partial<AlertHistoryParams> | undefined
+    return (
+      !!params &&
+      "fromTimestamp" in params &&
+      params.fromTimestamp === window.fromTimestamp &&
+      params.toTimestamp === window.toTimestamp
+    )
+  }
+  return Promise.all([
+    queryClient.resetQueries({ queryKey: ["crowdsec", "alerts"], predicate: sameWindow }),
+    queryClient.resetQueries({ queryKey: ["crowdsec", "alerts-probe"], predicate: sameWindow }),
+  ])
+}
+
 /** Scenario counts for the alert history's scenario picker. */
 export function useCrowdsecAlertScenarios(
-  params: { since: string; kind?: string },
+  params: AlertWindowParams & { kind?: string },
   enabled: boolean,
 ) {
   const { data: status } = useCrowdsecStatus()
@@ -979,7 +1083,7 @@ export function useGeoLogRecord(key: GeoRecordKey | null, filters: GeoLogFilterP
 /** The alert behind a decision, for the sheet an Active decisions row opens. */
 export function useCrowdsecDecisionAlert(decision: { id: number; ip: string } | null) {
   return useQuery({
-    queryKey: queryKeys.crowdsec.decisionAlert(decision?.id ?? 0),
+    queryKey: queryKeys.crowdsec.decisionAlert(decision?.id ?? 0, decision?.ip ?? ""),
     queryFn: () => fetchCrowdsecDecisionAlert(decision!.id, decision!.ip),
     enabled: decision !== null,
     staleTime: 30 * 1000,
@@ -1797,6 +1901,27 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
 }
 
 /**
+ * Lines per hour or day for the timeline above the Access Logs rows. It takes
+ * the window and filters a page of rows was fetched with, and that fetch's
+ * time as `version`, so it refetches whenever the rows do and its buckets add
+ * up to their total. Without them it waits.
+ */
+export function useAccessLogTimeline(
+  sent: AccessLogFilterParams | undefined,
+  version: number,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: queryKeys.accessLogs.timeline({ sent, version }),
+    queryFn: () => fetchAccessLogTimeline(sent!),
+    enabled: enabled && sent !== undefined,
+    // The old bars stay up until the new ones arrive; the strip dims them meanwhile.
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+  })
+}
+
+/**
  * Distinct country/city filter options. Fetched lazily (enable on first
  * dropdown open); staleTime keeps reopen-refetches to at most one per minute.
  */
@@ -2493,6 +2618,319 @@ export function useAbuseIpdbReportHistory(
     queryKey: queryKeys.abuseipdb.reportHistory(params),
     queryFn: () => fetchAbuseIpdbReportHistory(params),
     placeholderData: (previous) => previous,
+    refetchInterval: 60_000,
+  })
+}
+
+// ============================================================================
+// Error logs
+// ============================================================================
+
+type ErrorLogFilterFields = Omit<
+  ErrorLogFilterParams,
+  "fromTimestamp" | "toTimestamp" | "excludeMutedIps"
+>
+
+/** The page's filter state as the API's filter params, without the window. */
+export function errorLogFilterFields(filters: ErrorLogFilterState): ErrorLogFilterFields {
+  return {
+    searchString: filters.search || undefined,
+    levelIn: filters.levels,
+    levelNotIn: filters.levelsExclude,
+    logFormatIn: filters.logFormats,
+    logFormatNotIn: filters.logFormatsExclude,
+    contextIn: filters.contexts,
+    contextNotIn: filters.contextsExclude,
+    methodIn: filters.methods,
+    httpVersionIn: filters.httpVersions,
+    hostIn: filters.hosts,
+    hostNotIn: filters.hostsExclude,
+    serverNameIn: filters.serverNames,
+    serverNameNotIn: filters.serverNamesExclude,
+    serverIn: filters.servers,
+    serverNotIn: filters.serversExclude,
+    clientIpIn: filters.ips,
+    clientIpNotIn: filters.ipsExclude,
+    countryCodeIn: filters.countryCodes,
+    cityIn: filters.cities,
+    asnIn: filters.asns,
+    asnNotIn: filters.asnsExclude,
+    upstreamIn: filters.upstreams,
+    upstreamNotIn: filters.upstreamsExclude,
+    connectionIn: filters.connections,
+    problemKeyIn: filters.problems,
+  }
+}
+
+/** One page of problems with lines in the global range, under the page's filters. */
+export function useErrorProblems(options: {
+  filters: ErrorLogFilterFields
+  currentPage: number
+  pageSize: number
+  orderBy: "lastSeen" | "lines"
+  muted: MutedScope
+  enabled?: boolean
+}) {
+  const { filters, currentPage, pageSize, orderBy, muted, enabled = true } = options
+  const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
+  return useQuery<ErrorProblemsPage>({
+    queryKey: queryKeys.errorLogs.problems(
+      {
+        range,
+        customRange,
+        currentPage,
+        pageSize,
+        orderBy,
+        ...filters,
+        ...mutedKeyFields(muted),
+      },
+      lastRefresh,
+    ),
+    queryFn: () => {
+      const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
+      return fetchErrorProblems({
+        ...filters,
+        fromTimestamp: startDate,
+        toTimestamp: endDate,
+        excludeMutedIps: muted.flag || undefined,
+        currentPage,
+        pageSize,
+        orderBy,
+      })
+    },
+    enabled,
+    placeholderData: keepIfSameMuted(mutedKeyFields(muted)),
+    staleTime: 15 * 1000,
+    refetchInterval,
+  })
+}
+
+/** Matching problems in scope for the Problem filter picker, busiest first. */
+export function useErrorProblemOptions(options: {
+  filters: ErrorLogFilterFields
+  q: string
+  limit?: number
+  muted: MutedScope
+  enabled?: boolean
+}) {
+  const { filters, q, limit = PROBLEM_OPTIONS_LIMIT, muted, enabled = true } = options
+  const { range, customRange, lastRefresh } = useTimeRange()
+  const scope = { range, customRange, limit, ...filters, ...mutedKeyFields(muted) }
+  return useQuery<ErrorProblemOptionsPage>({
+    queryKey: queryKeys.errorLogs.problemOptions(scope, q, lastRefresh),
+    queryFn: ({ signal }) => {
+      const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
+      return fetchErrorProblemOptions(
+        {
+          ...filters,
+          fromTimestamp: startDate,
+          toTimestamp: endDate,
+          excludeMutedIps: muted.flag || undefined,
+          q,
+          limit,
+        },
+        signal,
+      )
+    },
+    enabled,
+    // Keep previous results across q changes and manual Refresh within the same scope,
+    // not across range, filter or mute changes.
+    placeholderData: (previous, previousQuery) =>
+      JSON.stringify(previousQuery?.queryKey[2]) === JSON.stringify(scope) ? previous : undefined,
+    staleTime: 60 * 1000,
+    ...holdWhenFailed(false),
+  })
+}
+
+/** Signatures for selected problem keys, regardless of the active range or filters. */
+export function useErrorProblemLabels(keys: readonly string[]) {
+  const normalized = normalizeProblemLabelKeys(keys)
+  return useQuery<ProblemLabel[]>({
+    queryKey: queryKeys.errorLogs.problemLabels(normalized),
+    queryFn: ({ signal }) => fetchErrorProblemLabels(normalized, signal),
+    enabled: normalized.length > 0,
+    staleTime: Infinity,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/**
+ * A problem under the Error Logs page's range, filters and mute switch: the Problems dock, and the
+ * line dock's count, which must equal what that dock shows when the line's problem link opens it.
+ */
+export function useDockedErrorProblem(key: string | null) {
+  const { filters, muted } = useErrorLogFilters()
+  return useErrorProblem(key, errorLogFilterFields(filters), muted)
+}
+
+function useErrorProblem(key: string | null, filters: ErrorLogFilterFields, muted: MutedScope) {
+  const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
+  return useQuery({
+    queryKey: queryKeys.errorLogs.problem(
+      key ?? "",
+      { range, customRange, ...filters, ...mutedKeyFields(muted) },
+      lastRefresh,
+    ),
+    queryFn: async () => {
+      const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
+      const detail = await fetchErrorProblem(key!, {
+        ...filters,
+        fromTimestamp: startDate,
+        toTimestamp: endDate,
+        excludeMutedIps: muted.flag || undefined,
+      })
+      // A placeholder kept through a range change names the range its count is for.
+      return { ...detail, countedRange: range }
+    },
+    enabled: key !== null,
+    // A poll, a range change or the mute toggle keeps the problem on screen while it refetches;
+    // a step to another problem does not. A filter change closes the dock through the reset rule.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === key ? previous : undefined,
+    staleTime: 15 * 1000,
+    refetchInterval,
+    retry: (failureCount, error) => !isClientError(error) && failureCount < 1,
+  })
+}
+
+/** One page of error lines in the global range, under the page's filters. */
+export function useErrorLogLines(options: {
+  filters: ErrorLogFilterFields
+  currentPage: number
+  pageSize: number
+  sort: LineSort
+  order: SortOrder
+  muted: MutedScope
+}) {
+  const { filters, currentPage, pageSize, sort, order, muted } = options
+  const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
+  return useQuery<ErrorLogLinesPage>({
+    queryKey: queryKeys.errorLogs.lines(
+      {
+        range,
+        customRange,
+        currentPage,
+        pageSize,
+        sort,
+        order,
+        ...filters,
+        ...mutedKeyFields(muted),
+      },
+      lastRefresh,
+    ),
+    queryFn: () => {
+      const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
+      return fetchErrorLogLines({
+        ...filters,
+        fromTimestamp: startDate,
+        toTimestamp: endDate,
+        excludeMutedIps: muted.flag || undefined,
+        currentPage,
+        pageSize,
+        orderBy: LINE_SORT_COLUMNS[sort],
+        sortOrder: order,
+      })
+    },
+    placeholderData: keepIfSameMuted(mutedKeyFields(muted)),
+    staleTime: 15 * 1000,
+    refetchInterval,
+  })
+}
+
+/** The docked error line, with its problem and its matched access request. */
+export function useErrorLogRecord(key: { id: number; at: string } | null) {
+  const { refetchInterval, lastRefresh } = useTimeRange()
+  return useQuery({
+    queryKey: queryKeys.errorLogs.line(key?.id ?? 0, key?.at ?? "", { lastRefresh }),
+    queryFn: () => fetchErrorLogRecord(key!),
+    enabled: key !== null,
+    // A manual Refresh keeps the line on screen while it refetches; a step to another line does not.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === key?.id && previousQuery?.queryKey[3] === key?.at
+        ? previous
+        : undefined,
+    staleTime: 15 * 1000,
+    refetchInterval,
+    retry: (failureCount, error) => !isClientError(error) && failureCount < 1,
+  })
+}
+
+/** The error line matched to a docked access row, with its problem's lines over the global
+ *  range. Pass null to ask for nothing (see `shouldFetchErrorMatch`). */
+export function useAccessErrorMatch(key: { id: number; at: string } | null, muted: MutedScope) {
+  const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
+  return useQuery({
+    queryKey: queryKeys.records.accessErrorMatch(key?.id ?? 0, key?.at ?? "", {
+      range,
+      customRange,
+      lastRefresh,
+      ...mutedKeyFields(muted),
+    }),
+    queryFn: () => {
+      const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
+      return fetchAccessErrorMatch(key!, {
+        fromTimestamp: startDate,
+        toTimestamp: endDate,
+        excludeMutedIps: muted.flag,
+      })
+    },
+    enabled: key !== null,
+    // A range change, the mute switch or a manual Refresh keeps the card while its count
+    // refetches; a step to another row does not.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === key?.id && previousQuery?.queryKey[3] === key?.at
+        ? previous
+        : undefined,
+    staleTime: 15 * 1000,
+    refetchInterval,
+    retry: (failureCount, error) => !isClientError(error) && failureCount < 1,
+  })
+}
+
+/**
+ * Lines per bucket and new-problem markers under the window and filters a page
+ * of problems was fetched with, refetched whenever the problems are.
+ */
+export function useErrorLogTimeline(
+  sent: ErrorLogFilterParams | undefined,
+  version: number,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: queryKeys.errorLogs.timeline({ sent, version }),
+    queryFn: () => fetchErrorLogTimeline(sent!),
+    enabled: enabled && sent !== undefined,
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+  })
+}
+
+/** Levels, hosts, servers and upstreams with lines in the global range, for the filter bar. */
+export function useErrorLogFacets({ enabled = true }: { enabled?: boolean } = {}) {
+  const { range, customRange, lastRefresh } = useTimeRange()
+  const params = { range, customRange }
+  return useQuery({
+    queryKey: queryKeys.errorLogs.facets(params, lastRefresh),
+    queryFn: () => {
+      const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
+      return fetchErrorLogFacets({ fromTimestamp: startDate, toTimestamp: endDate })
+    },
+    enabled,
+    // A Refresh keeps an open picker's values while they refetch; a range change shows "Loading…".
+    placeholderData: (previous, previousQuery) =>
+      JSON.stringify(previousQuery?.queryKey[2]) === JSON.stringify(params) ? previous : undefined,
+    staleTime: 60 * 1000,
+    ...holdWhenFailed(false),
+  })
+}
+
+export function useErrorLogStatusQuery() {
+  return useQuery({
+    queryKey: queryKeys.errorLogs.status,
+    queryFn: fetchErrorLogStatus,
+    staleTime: 60_000,
     refetchInterval: 60_000,
   })
 }

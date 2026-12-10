@@ -130,6 +130,35 @@ async def test_lines_become_rows(tmp_path: Path, pg_session_maker, clean_tables)
     assert await count(pg_session_maker, "geo_locations") == 1  # same IP -> one location
 
 
+async def test_oversized_values_keep_their_batch(tmp_path: Path, pg_session_maker, clean_tables):
+    """A value wider than its column used to fail the insert of its whole batch."""
+    log_file = tmp_path / "access.log"
+    log_file.write_text("")
+
+    service = make_service(log_file, pg_session_maker)
+    await start_tailing(service)
+    try:
+        with log_file.open("a") as f:
+            f.write(make_log_line(TEST_IP) + "\n")
+            f.write(make_log_line(TEST_IP).replace(" example.com ", f" {'h' * 300} ") + "\n")
+            f.write(make_log_line(TEST_IP).replace('"GET ', f'"{"G" * 300} ') + "\n")
+            f.write(make_log_line(TEST_IP) + "\n")
+
+        await wait_for(lambda: _rows_landed(pg_session_maker, 4))
+    finally:
+        await service.stop(timeout=30.0)
+
+    async with pg_session_maker() as session:
+        rows = (await session.execute(text("SELECT host, method FROM access_logs"))).all()
+        parse_errors = (await session.execute(text(
+            "SELECT parse_error FROM access_log_debug WHERE parse_error LIKE 'Invalid HTTP method%'"
+        ))).scalars().all()
+    assert len(rows) == 4
+    assert max(len(row.host) for row in rows) == 255
+    assert max(len(row.method) for row in rows) == 32
+    assert [len(error) for error in parse_errors] == [255]
+
+
 async def test_rotation_is_survived(tmp_path: Path, pg_session_maker, clean_tables):
     log_file = tmp_path / "access.log"
     log_file.write_text("")

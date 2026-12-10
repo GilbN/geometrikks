@@ -8,6 +8,7 @@ loads the logparser package but constructs none of those.
 from __future__ import annotations
 
 import asyncio
+from contextlib import AsyncExitStack
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -20,9 +21,10 @@ from geometrikks.services.logparser.formats import IMPORT_FORMATS
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from geoip2.database import Reader
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from geometrikks.config.settings import Settings
+    from geometrikks.config.settings import GeoIPSettings, Settings
 
 
 _DATETIME_FORMATS = [
@@ -103,6 +105,55 @@ def import_logs_command(
     )
 
 
+def _open_import_readers(geoip: GeoIPSettings) -> tuple[Reader, Reader | None]:
+    from geometrikks.services.ingestion.service import (
+        ASN_DATABASE_TYPE,
+        CITY_DATABASE_TYPE,
+        open_reader_of_type,
+        stat_fingerprint,
+    )
+
+    reader = open_reader_of_type(
+        geoip.db_path,
+        CITY_DATABASE_TYPE,
+        geoip.locales,
+        wrong_type_event="geoip_city_database_wrong_type",
+    )
+    if reader is None:
+        if stat_fingerprint(geoip.db_path) is not None:
+            raise click.ClickException(
+                f"No usable GeoLite2 City database at {geoip.db_path}. "
+                "The file is unreadable or another database type. Check GEOIP_DB_PATH "
+                "or replace it with a GeoLite2 City mmdb."
+            )
+        raise click.ClickException(
+            f"No usable GeoLite2 City database at {geoip.db_path}, cannot import. "
+            "Configure GEOIP_ACCOUNT_ID/GEOIP_LICENSE_KEY and start the app once "
+            "to auto-download, or provide the mmdb manually."
+        )
+
+    try:
+        asn_reader = (
+            open_reader_of_type(
+                geoip.asn_db_path,
+                ASN_DATABASE_TYPE,
+                wrong_type_event="geoip_asn_database_wrong_type",
+            )
+            if geoip.asn_enabled
+            else None
+        )
+        if geoip.asn_enabled and asn_reader is None:
+            click.echo(
+                f"No usable GeoLite2 ASN database at {geoip.asn_db_path}; "
+                "importing without ASN enrichment."
+            )
+    except BaseException:
+        reader.close()
+        raise
+
+    return reader, asn_reader
+
+
 async def _run_import(
     paths: list[Path],
     *,
@@ -112,8 +163,6 @@ async def _run_import(
     server: str | None,
     before: datetime | None,
 ) -> None:
-    from geoip2.database import Reader
-
     from geometrikks.config.settings import get_settings
     from geometrikks.server.plugins import get_sqlalchemy_config
     from geometrikks.server.timescale import refresh_caggs_range
@@ -122,48 +171,35 @@ async def _run_import(
         UnrecognizedLogFormatError,
         import_file,
     )
-    from geometrikks.services.ingestion.service import (
-        LogIngestionService,
-        create_reader,
-    )
+    from geometrikks.services.ingestion.service import LogIngestionService
     from geometrikks.services.logparser.logparser import LogParser
 
     settings = get_settings()
-    config = get_sqlalchemy_config()
-    engine = config.get_engine()
-    session_maker = config.create_session_maker()
-
-    reader: Reader | None = create_reader(settings.geoip.db_path, settings.geoip.locales)
-    if reader is None:
-        await engine.dispose()
-        raise click.ClickException(
-            f"No GeoIP database at {settings.geoip.db_path}, cannot import. "
-            "Configure GEOIP_ACCOUNT_ID/GEOIP_LICENSE_KEY and start the app "
-            "once to auto-download, or provide the mmdb manually."
-        )
-
-    asn_reader: Reader | None = (
-        create_reader(settings.geoip.asn_db_path) if settings.geoip.asn_enabled else None
-    )
-    if settings.geoip.asn_enabled and asn_reader is None:
-        click.echo("No GeoLite2 ASN database found; importing without ASN enrichment.")
-
-    server_name = server or settings.ingest_server_names()[0]
-    click.echo(f"Stamping server: {server_name}")
-    service = LogIngestionService(
-        inputs=[],
-        session_maker=session_maker,
-        geoip_path=settings.geoip.db_path,
-        locales=settings.geoip.locales,
-        server=server_name,
-        store_debug_lines=settings.logparser.store_debug_lines,
-    )
+    reader, asn_reader = _open_import_readers(settings.geoip)
 
     overall_start: datetime | None = None
     overall_end: datetime | None = None
     failed: list[Path] = []
     refresh_failed: list[str] = []
-    try:
+    async with AsyncExitStack() as stack:
+        stack.callback(reader.close)
+        if asn_reader is not None:
+            stack.callback(asn_reader.close)
+        config = get_sqlalchemy_config()
+        engine = config.get_engine()
+        stack.push_async_callback(engine.dispose)
+        session_maker = config.create_session_maker()
+
+        server_name = server or settings.access_server_names()[0]
+        click.echo(f"Stamping server: {server_name}")
+        service = LogIngestionService(
+            inputs=[],
+            session_maker=session_maker,
+            geoip_path=settings.geoip.db_path,
+            locales=settings.geoip.locales,
+            server=server_name,
+            store_debug_lines=settings.logparser.store_debug_lines,
+        )
         for path in paths:
             click.echo(f"Importing {path} ...")
             parser = LogParser(
@@ -230,11 +266,6 @@ async def _run_import(
             )
             if not refresh_failed:
                 click.echo("CAGGs refreshed.")
-    finally:
-        await engine.dispose()
-        reader.close()
-        if asn_reader is not None:
-            asn_reader.close()
 
     problems: list[str] = []
     if failed:
@@ -451,17 +482,13 @@ async def _run_loki_import(
     batch_size: int,
 ) -> None:
     import httpx2
-    from geoip2.database import Reader
 
     from geometrikks.config.settings import get_settings
     from geometrikks.server.logging import get_logger
     from geometrikks.server.plugins import get_sqlalchemy_config
     from geometrikks.server.timescale import refresh_caggs_range
     from geometrikks.services.importer import UnrecognizedLogFormatError
-    from geometrikks.services.ingestion.service import (
-        LogIngestionService,
-        create_reader,
-    )
+    from geometrikks.services.ingestion.service import LogIngestionService
     from geometrikks.services.logparser.logparser import LogParser
     from geometrikks.services.logsources.loki import LokiRejected, LokiSource
     from geometrikks.services.loki_importer import (
@@ -479,32 +506,7 @@ async def _run_loki_import(
     assert loki.url is not None  # select_loki_queries refused the unset case
     password = loki.password.get_secret_value() if loki.password is not None else None
 
-    config = get_sqlalchemy_config()
-    engine = config.get_engine()
-    session_maker = config.create_session_maker()
-
-    reader: Reader | None = create_reader(settings.geoip.db_path, settings.geoip.locales)
-    if reader is None:
-        await engine.dispose()
-        raise click.ClickException(
-            f"No GeoIP database at {settings.geoip.db_path}, cannot import. "
-            "Configure GEOIP_ACCOUNT_ID/GEOIP_LICENSE_KEY and start the app "
-            "once to auto-download, or provide the mmdb manually."
-        )
-    asn_reader: Reader | None = (
-        create_reader(settings.geoip.asn_db_path) if settings.geoip.asn_enabled else None
-    )
-    if settings.geoip.asn_enabled and asn_reader is None:
-        click.echo("No GeoLite2 ASN database found; importing without ASN enrichment.")
-
-    service = LogIngestionService(
-        inputs=[],
-        session_maker=session_maker,
-        geoip_path=settings.geoip.db_path,
-        locales=settings.geoip.locales,
-        server=settings.logparser.server_name[0],
-        store_debug_lines=settings.logparser.store_debug_lines,
-    )
+    reader, asn_reader = _open_import_readers(settings.geoip)
 
     overall_start: datetime | None = None
     overall_end: datetime | None = None
@@ -517,7 +519,22 @@ async def _run_loki_import(
             overall_start = time_start if overall_start is None else min(overall_start, time_start)
             overall_end = time_end if overall_end is None else max(overall_end, time_end)
 
-    try:
+    async with AsyncExitStack() as stack:
+        stack.callback(reader.close)
+        if asn_reader is not None:
+            stack.callback(asn_reader.close)
+        config = get_sqlalchemy_config()
+        engine = config.get_engine()
+        stack.push_async_callback(engine.dispose)
+        session_maker = config.create_session_maker()
+        service = LogIngestionService(
+            inputs=[],
+            session_maker=session_maker,
+            geoip_path=settings.geoip.db_path,
+            locales=settings.geoip.locales,
+            server=settings.logparser.server_name[0],
+            store_debug_lines=settings.logparser.store_debug_lines,
+        )
         ends: list[datetime | None] = []
         for _, query, _, server_name in selected:
             try:
@@ -676,11 +693,6 @@ async def _run_loki_import(
             )
             if not refresh_failed:
                 click.echo("CAGGs refreshed.")
-    finally:
-        await engine.dispose()
-        reader.close()
-        if asn_reader is not None:
-            asn_reader.close()
 
     problems: list[str] = []
     if failed:
@@ -966,17 +978,31 @@ async def _run_backfill_asn(*, yes: bool, tables: tuple[str, ...]) -> None:
         IP_LOCATION_CAGGS_NAMES,
         refresh_caggs_range,
     )
-    from geometrikks.services.ingestion.service import create_reader
+    from geometrikks.services.ingestion.service import (
+        ASN_DATABASE_TYPE,
+        open_reader_of_type,
+        stat_fingerprint,
+    )
 
     if not tables or any(table not in ASN_BACKFILL_TABLES for table in tables):
         raise ValueError(f"Unsupported backfill tables: {tables!r}")
 
     logger = get_logger(__name__)
     settings = get_settings()
-    reader = create_reader(settings.geoip.asn_db_path)
+    reader = open_reader_of_type(
+        settings.geoip.asn_db_path,
+        ASN_DATABASE_TYPE,
+        wrong_type_event="geoip_asn_database_wrong_type",
+    )
     if reader is None:
+        if stat_fingerprint(settings.geoip.asn_db_path) is not None:
+            raise click.ClickException(
+                f"No usable GeoLite2 ASN database at {settings.geoip.asn_db_path}. "
+                "The file is unreadable or another database type. Check "
+                "GEOIP_ASN_DB_PATH or replace it with a GeoLite2 ASN mmdb."
+            )
         raise click.ClickException(
-            f"No GeoLite2 ASN database at {settings.geoip.asn_db_path}. Start "
+            f"No usable GeoLite2 ASN database at {settings.geoip.asn_db_path}. Start "
             "the app once with MaxMind credentials to download it, or place "
             "the mmdb there yourself."
         )
@@ -985,9 +1011,11 @@ async def _run_backfill_asn(*, yes: bool, tables: tuple[str, ...]) -> None:
         "access_logs": ["asn_hourly_stats", "asn_daily_stats"],
         "geo_events": list(IP_LOCATION_CAGGS_NAMES),
     }
-    config = get_sqlalchemy_config()
-    engine = config.get_engine()
-    try:
+    async with AsyncExitStack() as stack:
+        stack.callback(reader.close)
+        config = get_sqlalchemy_config()
+        engine = config.get_engine()
+        stack.push_async_callback(engine.dispose)
         # Cheap EXISTS probes (both ASN columns are indexed) so a rerun with
         # nothing left to fill exits before the expensive scans below.
         async with engine.connect() as conn:
@@ -1112,9 +1140,6 @@ async def _run_backfill_asn(*, yes: bool, tables: tuple[str, ...]) -> None:
                 "until they refresh. Check the app log, then rerun this command (it is "
                 "idempotent) or refresh those aggregates manually."
             )
-    finally:
-        reader.close()
-        await engine.dispose()
 
 
 @click.command(name="backfill-timings")

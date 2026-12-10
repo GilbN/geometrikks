@@ -32,7 +32,9 @@ import os
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
+from zoneinfo import ZoneInfo
 
 from apscheduler.events import EVENT_SCHEDULER_SHUTDOWN
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -75,6 +77,10 @@ from geometrikks.services.geoip.server_locations import (
     upsert_auto_server_locations,
 )
 from geometrikks.services.ingestion import LogIngestionService, LogInput
+from geometrikks.services.ingestion.error_service import (
+    ErrorLogIngestionService,
+    ErrorLogInput,
+)
 from geometrikks.services.logparser.logparser import LogParser
 from geometrikks.services.logparser.peer_window import PeerWindow
 from geometrikks.services.logsources import FileSource, LokiSource
@@ -431,7 +437,7 @@ async def bring_up_database(
         if settings.logparser.enabled:
             await upsert_auto_server_locations(
                 session_maker,
-                settings.ingest_server_names(),
+                settings.access_server_names(),
                 runtime.get_self_location(app),
             )
     except Exception:
@@ -459,15 +465,16 @@ async def database_lifespan(app: Litestar) -> AsyncGenerator[None]:
             )
         else:
             app.state.db_available = True
-            session_maker = get_app_db_config(app).create_session_maker()
-            try:
-                await upsert_auto_server_locations(
-                    session_maker,
-                    settings.ingest_server_names(),
-                    runtime.get_self_location(app),
-                )
-            except Exception:
-                logger.warning("server_locations_startup_write_failed", exc_info=True)
+            if settings.logparser.enabled:
+                session_maker = get_app_db_config(app).create_session_maker()
+                try:
+                    await upsert_auto_server_locations(
+                        session_maker,
+                        settings.access_server_names(),
+                        runtime.get_self_location(app),
+                    )
+                except Exception:
+                    logger.warning("server_locations_startup_write_failed", exc_info=True)
         yield
         return
 
@@ -661,7 +668,10 @@ async def ingestion_lifespan(app: Litestar) -> AsyncGenerator[None]:
     if not settings.logparser.enabled:
         app.state.ingestion_starting = False
         logger.info("ingestion_disabled")
-        yield
+        try:
+            yield
+        finally:
+            await _finish_error_ingestion_stop(app)
         return
 
     try:
@@ -673,7 +683,170 @@ async def ingestion_lifespan(app: Litestar) -> AsyncGenerator[None]:
             heartbeat_writer.beat_soon()
         yield
     finally:
-        await stop_ingestion(app)
+        try:
+            await stop_ingestion(app)
+        finally:
+            await _finish_error_ingestion_stop(app)
+
+
+def build_error_log_inputs(settings: Settings) -> list[ErrorLogInput]:
+    """One ErrorLogInput per configured error log source; empty when none are set."""
+    file_poll_interval = settings.logparser.poll_interval
+    loki = settings.loki
+    loki_password = loki.password.get_secret_value() if loki.password is not None else None
+    inputs: list[ErrorLogInput] = []
+    loki_index = 0
+    for source in settings.error_log_source_configs():
+        if source.kind == "loki":
+            assert loki.url is not None
+            loki_index += 1
+            line_source = LokiSource(
+                url=loki.url,
+                query=source.name,
+                label=f"loki-error:{loki_index}",
+                server=source.server_name,
+                tenant_id=loki.tenant_id,
+                username=loki.username,
+                password=loki_password,
+                poll_interval=loki.poll_interval,
+                lookback=loki.lookback,
+                queries_env="LOKI_ERROR_LOG_QUERIES",
+                unavailable_log_level="warning",
+            )
+        else:
+            line_source = FileSource(
+                Path(source.name),
+                poll_interval=file_poll_interval,
+                server=source.server_name,
+                missing_during_grace=True,
+            )
+        inputs.append(
+            ErrorLogInput(
+                source=line_source,
+                zone=ZoneInfo(source.zone_name),
+                log_format=source.log_format,
+                server=source.server_name,
+                display_name=source.name,
+            )
+        )
+    return inputs
+
+
+async def start_error_ingestion(app: Litestar) -> None:
+    """Build and start the error log ingestion service when error log sources are set.
+
+    Raises whatever the start raises; callers contain it. The DB gate is the
+    caller's too: recovery calls this before it marks the DB available.
+    """
+    settings = _resolve_settings(app)
+    inputs = build_error_log_inputs(settings)
+    if not inputs:
+        return
+    app.state.error_ingestion_failed = False
+    _default_zone, tz_warning = settings.error_log_timezone_default()
+    if tz_warning is not None:
+        logger.warning("error_log_timezone_env_invalid", detail=tz_warning)
+    elif settings.error_log_timezone_unset():
+        logger.warning(
+            "error_log_timezone_unset",
+            detail=(
+                "TZ is not set, so GeoMetrikks reads error log times as UTC. Set TZ to the "
+                "proxy's time zone, or set LOGPARSER_ERROR_LOG_TIMEZONES or LOKI_ERROR_LOG_TIMEZONES."
+            ),
+        )
+
+    service = ErrorLogIngestionService(
+        inputs,
+        get_app_db_config(app).create_session_maker(),
+        settings.geoip.db_path,
+        settings.geoip.locales,
+        settings.geoip.asn_db_path if settings.geoip.asn_enabled else None,
+        ignore_ips=settings.logparser.ignore_ips,
+        batch_size=settings.logparser.batch_size,
+        commit_interval=settings.logparser.commit_interval,
+    )
+    app.state.error_ingestion_service = service
+    await service.start()
+    logger.info(
+        "error_ingestion_started",
+        sources=[
+            {
+                "source": error_input.source.label,
+                **({"query": error_input.display_name} if error_input.source.kind == "loki" else {}),
+                "format": error_input.log_format,
+                **({"zone": error_input.zone.key} if error_input.adapter.uses_source_timezone else {}),
+            }
+            for error_input in inputs
+        ],
+    )
+
+
+async def stop_error_ingestion(app: Litestar) -> None:
+    """Stop and detach the error ingestion service, if any. The service logs its own stop."""
+    service = runtime.get_error_ingestion_service(app)
+    stopped_cleanly = service is None
+    try:
+        if service is not None:
+            service.disable_reloads()
+            await service.stop(timeout=5.0)
+            stopped_cleanly = True
+    finally:
+        if (
+            stopped_cleanly
+            and hasattr(app.state, "error_ingestion_service")
+            and app.state.error_ingestion_service is service
+        ):
+            delattr(app.state, "error_ingestion_service")
+
+
+async def _start_error_ingestion_contained(app: Litestar) -> None:
+    """Start error ingestion; a failure is logged and flagged, never raised."""
+    try:
+        await start_error_ingestion(app)
+    except Exception as exc:
+        app.state.error_ingestion_failed = True
+        logger.exception("error_ingestion_start_failed", error=str(exc))
+        await _stop_error_ingestion_contained(app)
+
+
+async def _stop_error_ingestion_contained(app: Litestar) -> None:
+    try:
+        await stop_error_ingestion(app)
+    except Exception as exc:
+        logger.exception("error_ingestion_stop_failed", error=str(exc))
+
+
+@asynccontextmanager
+async def error_ingestion_lifespan(app: Litestar) -> AsyncGenerator[None]:
+    """Start error ingestion when error log sources are set and the database is available.
+
+    Independent of LOGPARSER_ENABLED. A failure here never stops the app or
+    access ingestion. Its exit only starts the stop, which ``ingestion_lifespan``
+    awaits, so ``ingestion_lifespan`` must sit directly before it in ``LIFESPAN``
+    for its exit to run right after this one.
+    """
+    settings = _resolve_settings(app)
+    app.state.error_ingestion_failed = False
+    try:
+        if settings.error_logs_enabled and runtime.is_db_available(app, default=False):
+            await _start_error_ingestion_contained(app)
+            heartbeat_writer = runtime.get_heartbeat_writer(app)
+            if heartbeat_writer is not None:
+                heartbeat_writer.beat_soon()
+        yield
+    finally:
+        app.state.error_ingestion_stop_task = asyncio.create_task(
+            _stop_error_ingestion_contained(app), name="error-ingestion-stop"
+        )
+
+
+async def _finish_error_ingestion_stop(app: Litestar) -> None:
+    """Await the stop that :func:`error_ingestion_lifespan` started, if any."""
+    task: asyncio.Task[None] | None = getattr(app.state, "error_ingestion_stop_task", None)
+    if task is None:
+        return
+    app.state.error_ingestion_stop_task = None
+    await task
 
 
 _RECOVERY_INITIAL_DELAY = 10.0
@@ -688,7 +861,11 @@ async def _unwind_database_recovery(app: Litestar) -> None:
         logger.warning("crowdsec_stream_poller_deferred")
 
     cancelled: asyncio.CancelledError | None = None
-    for service, stop in (("ingestion", stop_ingestion), ("scheduler", stop_scheduler)):
+    for service, stop in (
+        ("error_ingestion", stop_error_ingestion),
+        ("ingestion", stop_ingestion),
+        ("scheduler", stop_scheduler),
+    ):
         try:
             await stop(app)
         except asyncio.CancelledError as exc:
@@ -748,6 +925,9 @@ async def _recover_database(app: Litestar) -> None:
         if settings.logparser.enabled:
             stage = "ingestion"
             await start_ingestion(app)
+        if settings.error_logs_enabled:
+            stage = "error ingestion"
+            await _start_error_ingestion_contained(app)
     except asyncio.CancelledError:
         logger.info("db_recovery_cancelled", stage=stage)
         await _unwind_database_recovery(app)
@@ -802,6 +982,13 @@ async def db_recovery_lifespan(app: Litestar) -> AsyncGenerator[None]:
 # the head shows it as missing instead of waiting. heartbeat_shutdown_lifespan
 # must stay last so it exits first: the writer stops before ingestion and the
 # scheduler, which keeps the overlap with a replacement process short.
+# db_recovery_lifespan must come after error_ingestion_lifespan, so it exits
+# first and a late recovery cannot start error ingestion after its stop.
+# error_ingestion_lifespan must directly follow ingestion_lifespan: its exit
+# only starts the error stop, and ingestion_lifespan's exit awaits it after
+# the access stop. The two drains run side by side, so a stalled error log
+# never eats into the access drain's share of the kill timeout, and both are
+# done before the scheduler and the database engine close.
 LIFESPAN = [
     core_state_lifespan,
     geoip_lifespan,
@@ -811,6 +998,7 @@ LIFESPAN = [
     database_lifespan,
     scheduler_lifespan,
     ingestion_lifespan,
+    error_ingestion_lifespan,
     db_recovery_lifespan,
     heartbeat_shutdown_lifespan,
 ]

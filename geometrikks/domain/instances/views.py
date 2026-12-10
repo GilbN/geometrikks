@@ -1,7 +1,7 @@
 """Response shapes of the instances API.
 
 Kept apart from schemas.py: the ingestion service imports schemas.py, and
-these structs import the health report, which imports ingestion.
+these structs import the system schemas, which import ingestion.
 """
 from datetime import datetime
 from typing import Annotated, Literal
@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 import msgspec
 
 from geometrikks.domain.instances.schemas import HeartbeatPayload
-from geometrikks.domain.system.controllers.health import HealthResponse
+from geometrikks.domain.system.schemas import HealthResponse
 from geometrikks.lib.advisories import Advisory
 
 

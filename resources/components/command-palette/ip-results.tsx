@@ -3,14 +3,26 @@
  * pages to filter by it, and what to do about it. Searches cover everything
  * kept, not only the selected range, through the per-IP daily rollups.
  */
-import { useEffect, type ReactNode } from "react"
+import { useEffect, type ComponentType, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { ChevronRight, FileText, Mail, ScanSearch, Shield, ShieldBan } from "lucide-react"
-import type { LucideIcon } from "lucide-react"
+import {
+  BarChart3,
+  Bug,
+  ChevronRight,
+  FileText,
+  Globe,
+  Mail,
+  ScanSearch,
+  Shield,
+  ShieldAlert,
+  ShieldBan,
+} from "lucide-react"
 
 import { CommandGroup, CommandItem, CommandShortcut } from "@/components/ui/command"
 import { DecisionBadge } from "@/components/crowdsec/decision-badge"
 import { DropBadge } from "@/components/drop/drop-badge"
+import { AbuseIpdbIcon } from "@/components/abuseipdb/abuseipdb-icon"
+import { isPublicIp } from "@/lib/abuseipdb"
 import { fetchTopIpStats } from "@/lib/api"
 import { countryDisplayName } from "@/lib/country-flags"
 import { timeLeftText } from "@/lib/crowdsec-alerts"
@@ -38,7 +50,9 @@ export const GROUP =
 export const ITEM =
   "min-h-10 gap-3 rounded-lg! px-2.5 text-sm ring-1 ring-transparent data-selected:bg-primary/12 data-selected:ring-primary/50 phone:min-h-14 phone:gap-3.5 phone:px-2 phone:text-[15px] phone:active:bg-muted/60 phone:[&>svg:last-child]:hidden"
 
-export function ItemIcon({ icon: Icon }: { icon: LucideIcon }) {
+type RowIcon = ComponentType<{ className?: string }>
+
+export function ItemIcon({ icon: Icon }: { icon: RowIcon }) {
   return (
     <span className="grid size-7 shrink-0 place-items-center rounded-md bg-muted/60 phone:size-9 phone:rounded-lg">
       <Icon className="size-4 text-muted-foreground phone:size-[18px]" />
@@ -64,6 +78,63 @@ export function PhoneChevron() {
     <CommandShortcut aria-hidden className="hidden phone:flex">
       <ChevronRight className="size-4" />
     </CommandShortcut>
+  )
+}
+
+/** A Filter a page row for a page that takes the typed text's ranges, worded like the Access Logs row. */
+function RangeFilterRow({
+  page,
+  label,
+  icon,
+  typed,
+  onSelect,
+}: {
+  page: string
+  label: string
+  icon: RowIcon
+  typed: string
+  onSelect: () => void
+}) {
+  return (
+    <CommandItem value={`${IP_ROW}filter:${page}`} onSelect={onSelect} className={ITEM}>
+      <ItemIcon icon={icon} />
+      <span className="min-w-0 flex-1 truncate phone:whitespace-normal phone:[overflow-wrap:anywhere]">
+        {label}
+        <span className="phone:hidden"> where</span>
+        <span className="hidden phone:inline">,</span> IP starts with{" "}
+        <span className="font-mono font-semibold text-primary">{typed}</span>
+      </span>
+      <PhoneChevron />
+    </CommandItem>
+  )
+}
+
+/** A Filter a page row for a page that filters on one whole address. */
+function AddressFilterRow({
+  page,
+  label,
+  icon,
+  address,
+  onSelect,
+}: {
+  page: string
+  label: string
+  icon: RowIcon
+  address: string
+  onSelect: (address: string) => void
+}) {
+  return (
+    <CommandItem
+      value={`${IP_ROW}filter:${page}`}
+      onSelect={() => onSelect(address)}
+      className={ITEM}
+    >
+      <ItemIcon icon={icon} />
+      <span className="min-w-0 flex-1 truncate phone:whitespace-normal phone:[overflow-wrap:anywhere]">
+        {label} for <span className="font-mono font-semibold text-primary">{address}</span>
+      </span>
+      <PhoneChevron />
+    </CommandItem>
   )
 }
 
@@ -137,8 +208,14 @@ export interface IpActions {
   inspect: (ip: string) => void
   openInAccessLogs: (ips: string[]) => void
   searchDecisions: (query: string) => void
+  openInGeoLogs: (ips: string[]) => void
+  openInAnalytics: (ips: string[]) => void
+  openInDebugLogs: (ip: string) => void
+  searchAlerts: (ip: string) => void
+  searchReports: (ip: string) => void
   banRange: (target: string) => void
   report: (subject: { ip: string; asn: number | null; organization: string | null }) => void
+  reportToAbuseIpdb: (ip: string) => void
 }
 
 export function IpSearchGroups({
@@ -146,6 +223,8 @@ export function IpSearchGroups({
   actions,
   crowdsecEnabled,
   canBan,
+  alertsEnabled,
+  reportingEnabled,
   enabled,
   current,
   onStatus,
@@ -154,6 +233,9 @@ export function IpSearchGroups({
   actions: IpActions
   crowdsecEnabled: boolean
   canBan: boolean
+  /** Alert history needs CrowdSec machine credentials. */
+  alertsEnabled: boolean
+  reportingEnabled: boolean
   enabled: boolean
   /** False while the typed text is ahead of the query, so no row acts on an older search. */
   current: boolean
@@ -285,6 +367,47 @@ export function IpSearchGroups({
               <PhoneChevron />
             </CommandItem>
           )}
+          <RangeFilterRow
+            page="geo-logs"
+            label="Geo Logs"
+            icon={Globe}
+            typed={label}
+            onSelect={() => actions.openInGeoLogs(query.ranges)}
+          />
+          <RangeFilterRow
+            page="analytics"
+            label="Analytics"
+            icon={BarChart3}
+            typed={label}
+            onSelect={() => actions.openInAnalytics(query.ranges)}
+          />
+          {query.address && (
+            <AddressFilterRow
+              page="debug-logs"
+              label="Debug Logs"
+              icon={Bug}
+              address={query.address}
+              onSelect={actions.openInDebugLogs}
+            />
+          )}
+          {alertsEnabled && query.address && (
+            <AddressFilterRow
+              page="security-alerts"
+              label="Security alerts"
+              icon={ShieldAlert}
+              address={query.address}
+              onSelect={actions.searchAlerts}
+            />
+          )}
+          {reportingEnabled && query.address && (
+            <AddressFilterRow
+              page="abuseipdb-reports"
+              label="AbuseIPDB reports"
+              icon={AbuseIpdbIcon}
+              address={query.address}
+              onSelect={actions.searchReports}
+            />
+          )}
         </CommandGroup>
       )}
       {usable && ((canBan && (query.cidr || query.address)) || reportIp) && (
@@ -317,6 +440,18 @@ export function IpSearchGroups({
               <ItemIcon icon={Mail} />
               <span className="min-w-0 truncate phone:whitespace-normal phone:[overflow-wrap:anywhere]">
                 Write an abuse report for <span className="font-mono">{reportIp}</span>
+              </span>
+            </CommandItem>
+          )}
+          {reportIp && reportingEnabled && isPublicIp(reportIp) && (
+            <CommandItem
+              value={`${IP_ROW}report-abuseipdb`}
+              onSelect={() => actions.reportToAbuseIpdb(reportIp)}
+              className={ITEM}
+            >
+              <ItemIcon icon={AbuseIpdbIcon} />
+              <span className="min-w-0 truncate phone:whitespace-normal phone:[overflow-wrap:anywhere]">
+                Report <span className="font-mono">{reportIp}</span> to AbuseIPDB…
               </span>
             </CommandItem>
           )}

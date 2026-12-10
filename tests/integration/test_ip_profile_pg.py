@@ -1,12 +1,15 @@
 """IpProfileRepository against real TimescaleDB."""
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import text
 
 from geometrikks.domain.analytics.ip_profile import IpProfileRepository
+from geometrikks.services.logparser.error_signature import error_signature
+from tests.support import make_error_line
 
 pytestmark = pytest.mark.anyio
 
@@ -153,3 +156,103 @@ async def test_profile_daily_buckets_follow_the_requested_timezone(pg_session_ma
     assert [b.timestamp for b in utc_days.series] == [datetime(2026, 8, 20, tzinfo=UTC)]
     # Oslo's 21st starts at 22:00 UTC on the 20th.
     assert [b.timestamp for b in oslo_days.series] == [datetime(2026, 8, 20, 22, tzinfo=UTC)]
+
+
+@pytest.mark.parametrize(
+    ("zone_name", "utc_hour"),
+    [("CET", 22), ("MET", 22), ("EET", 21), ("WET", 23)],
+)
+async def test_profile_daily_buckets_follow_summer_dst_for_abbreviation_zones(
+    pg_session_maker, clean_tables, zone_name: str, utc_hour: int
+) -> None:
+    zone = ZoneInfo(zone_name)
+    expected_bucket = datetime.combine(date(2026, 7, 2), time(), zone).astimezone(UTC)
+    async with pg_session_maker() as session:
+        await _insert_log(session, ts=datetime(2026, 7, 1, utc_hour, 30, tzinfo=UTC))
+        await session.commit()
+
+    # Span > 7d so IpProfileRepository selects daily buckets.
+    start, end = datetime(2026, 6, 25, tzinfo=UTC), datetime(2026, 7, 5, tzinfo=UTC)
+    async with pg_session_maker() as session:
+        profile = await IpProfileRepository(session).get_profile(IP, start, end, tz=zone_name)
+
+    assert [b.timestamp for b in profile.series] == [expected_bucket]
+
+
+async def test_ip_profile_error_only_address(pg_session_maker, clean_tables, seed_error_lines):
+    await seed_error_lines(
+        make_error_line(client_ip=IP, timestamp=NOW - timedelta(hours=2)),
+        make_error_line(client_ip=IP, timestamp=NOW - timedelta(hours=1)),
+    )
+
+    async with pg_session_maker() as session:
+        profile = await IpProfileRepository(session).get_profile(IP, NOW - timedelta(hours=6), NOW)
+
+    assert profile.total_requests == 0
+    assert profile.total_error_lines == 2
+    assert len(profile.proxy_errors) == 1
+    problem = profile.proxy_errors[0]
+    assert (problem.level, problem.lines, problem.hosts) == ("error", 2, ["example.com"])
+    assert problem.signature == make_error_line().signature
+
+
+async def test_ip_profile_proxy_errors_include_a_line_at_the_range_end(
+    pg_session_maker, clean_tables, seed_error_lines
+):
+    end = NOW - timedelta(hours=1)
+    await seed_error_lines(
+        make_error_line(client_ip=IP, timestamp=end),
+        make_error_line(client_ip=IP, timestamp=end + timedelta(microseconds=1)),
+    )
+
+    async with pg_session_maker() as session:
+        profile = await IpProfileRepository(session).get_profile(IP, NOW - timedelta(hours=6), end)
+
+    assert profile.total_error_lines == 1
+
+
+async def test_ip_profile_proxy_errors_top_5_and_mapped_twin(pg_session_maker, clean_tables, seed_error_lines):
+    at = NOW - timedelta(hours=1)
+    lines = []
+    for index, name in enumerate(("alpha", "bravo", "charlie", "delta", "echo", "foxtrot")):
+        message = f"test failure {name}"
+        for _ in range(index + 1):
+            lines.append(make_error_line(client_ip=IP, timestamp=at, message=message, host="a.example.com"))
+    lines.append(
+        make_error_line(client_ip=f"::ffff:{IP}", timestamp=at, message="access forbidden by rule", host="b.example.com")
+    )
+    lines.append(make_error_line(client_ip=IP, timestamp=at, message="access forbidden by rule", host="c.example.com"))
+    lines.append(make_error_line(client_ip=IP, timestamp=at, message="access forbidden by rule", host=None))
+    lines.append(make_error_line(client_ip=OTHER_IP, timestamp=at))
+    lines.append(make_error_line(client_ip=IP, timestamp=NOW - timedelta(hours=7)))
+    await seed_error_lines(*lines)
+
+    async with pg_session_maker() as session:
+        profile = await IpProfileRepository(session).get_profile(IP, NOW - timedelta(hours=6), NOW)
+
+    assert profile.total_error_lines == sum(range(1, 7)) + 3
+    assert [problem.lines for problem in profile.proxy_errors] == [6, 5, 4, 3, 3]
+    forbidden = next(p for p in profile.proxy_errors if p.signature == error_signature("access forbidden by rule"))
+    assert forbidden.hosts == ["b.example.com", "c.example.com"]
+    assert all(p.signature != make_error_line().signature for p in profile.proxy_errors)
+
+
+async def test_ip_profile_error_only_address_over_http(error_logs_client, seed_error_lines):
+    await seed_error_lines(
+        make_error_line(client_ip=IP, timestamp=NOW - timedelta(hours=2)),
+        make_error_line(client_ip=IP, timestamp=NOW - timedelta(hours=1)),
+    )
+
+    response = await error_logs_client.get(
+        "/api/v1/analytics/ip-profile",
+        params={
+            "ipAddress": IP,
+            "startDate": (NOW - timedelta(hours=6)).isoformat(),
+            "endDate": NOW.isoformat(),
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["totalRequests"], body["totalErrorLines"]) == (0, 2)
+    assert [(problem["lines"], problem["hosts"]) for problem in body["proxyErrors"]] == [(2, ["example.com"])]

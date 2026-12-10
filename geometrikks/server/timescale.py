@@ -16,6 +16,8 @@ CAGG Structure:
 - user_agent_{hourly,daily}_stats: Per-user-agent counts (top user agents)
 - host_daily_stats / server_daily_stats: Daily host and server rollups for facet dropdowns
 - log_source_daily_stats: Daily server/log_format rollups for source facets
+- error_log_facets_daily_stats: Daily level/host/server_name/server/upstream/log_format/context rollups for error log facets
+- error_log_client_facets_daily_stats: Daily country/city/ASN rollups for error log client facets
 """
 
 from __future__ import annotations
@@ -27,11 +29,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 from geometrikks.server.logging import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
     from geometrikks.config.settings import AnalyticsSettings
@@ -155,6 +159,7 @@ HYPERTABLES = [
     ("geo_events", "timestamp", "1 day", "pk_geo_events"),
     ("access_logs", "timestamp", "1 day", "pk_access_logs"),
     ("access_log_debug", "created_at", "1 week", "pk_access_log_debug"),
+    ("error_logs", "timestamp", "1 day", "pk_error_logs"),
 ]
 
 
@@ -163,6 +168,92 @@ async def _enable_extensions(conn: AsyncConnection) -> None:
     await conn.execute(text("CREATE EXTENSION IF NOT EXISTS timescaledb CASCADE"))
     await conn.execute(text("CREATE EXTENSION IF NOT EXISTS timescaledb_toolkit CASCADE"))
     logger.info("TimescaleDB and toolkit extensions enabled")
+
+
+# =============================================================================
+# Extension Version Check
+# =============================================================================
+
+# timescaledb first: ALTER EXTENSION timescaledb UPDATE must be the first
+# statement of its session, so the remedy lists it before the toolkit.
+CHECKED_EXTENSIONS = ("timescaledb", "timescaledb_toolkit")
+_VERSION_RE = re.compile(r"^(\d+(?:\.\d+)*)(?:[-+~].*)?$")
+
+
+@dataclass(frozen=True)
+class OutdatedExtension:
+    name: str
+    installed: str
+    available: str
+
+
+_outdated_extensions: list[OutdatedExtension] = []
+
+
+def get_outdated_extensions() -> list[OutdatedExtension]:
+    """Extensions older than the database server's default version at the last setup run."""
+    return list(_outdated_extensions)
+
+
+def _set_outdated_extensions(extensions: list[OutdatedExtension]) -> None:
+    _outdated_extensions[:] = extensions
+
+
+def _parse_version(version: str | None) -> tuple[int, ...] | None:
+    match = _VERSION_RE.match(version or "")
+    if match is None:
+        return None
+    return tuple(int(part) for part in match.group(1).split("."))
+
+
+def _is_older(installed: str | None, available: str | None) -> bool:
+    """True when both versions parse and ``installed`` is strictly older."""
+    installed_parts = _parse_version(installed)
+    available_parts = _parse_version(available)
+    if installed_parts is None or available_parts is None:
+        return False
+    width = max(len(installed_parts), len(available_parts))
+    return (installed_parts + (0,) * (width - len(installed_parts))) < (
+        available_parts + (0,) * (width - len(available_parts))
+    )
+
+
+async def _find_outdated_extensions(conn: AsyncConnection) -> list[OutdatedExtension]:
+    """Compare each installed extension with the version ``ALTER EXTENSION ... UPDATE`` targets."""
+    result = await conn.execute(
+        text("""
+            SELECT e.extname, e.extversion, a.default_version
+            FROM pg_extension e
+            JOIN pg_available_extensions a ON a.name = e.extname
+            WHERE e.extname IN :names
+        """).bindparams(bindparam("names", expanding=True)),
+        {"names": list(CHECKED_EXTENSIONS)},
+    )
+    outdated = [
+        OutdatedExtension(row.extname, row.extversion, row.default_version)
+        for row in result
+        if _is_older(row.extversion, row.default_version)
+    ]
+    return sorted(outdated, key=lambda extension: CHECKED_EXTENSIONS.index(extension.name))
+
+
+async def _record_outdated_extensions(conn: AsyncConnection) -> None:
+    """Store outdated extensions for the health advisory; a failed probe never fails setup."""
+    try:
+        async with conn.begin_nested():
+            outdated = await _find_outdated_extensions(conn)
+    except Exception as e:
+        logger.warning("timescaledb_extension_probe_failed", error=str(e))
+        _set_outdated_extensions([])
+        return
+    for extension in outdated:
+        logger.warning(
+            "timescaledb_extension_outdated",
+            extension=extension.name,
+            installed=extension.installed,
+            available=extension.available,
+        )
+    _set_outdated_extensions(outdated)
 
 
 async def _create_hypertables(conn: AsyncConnection) -> None:
@@ -610,6 +701,43 @@ async def _create_user_agent_caggs(conn: AsyncConnection) -> None:
         """))
 
 
+# Views whose GROUP BY holds an unbounded text column: (view, column).
+UNBOUNDED_GROUP_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("url_hourly_stats", "url"),
+    ("url_daily_stats", "url"),
+    ("user_agent_hourly_stats", "user_agent"),
+    ("user_agent_daily_stats", "user_agent"),
+)
+
+
+async def _drop_unbounded_group_indexes(conn: AsyncConnection) -> None:
+    """Drop the (url, bucket) and (user_agent, bucket) indexes TimescaleDB adds.
+
+    A CAGG indexes every GROUP BY column by default. A btree entry caps at
+    2704 bytes, so one long scanner path or user agent fails the whole
+    refresh window, every row in it included. No read filters these views
+    on url or user_agent. Runs after every CREATE because a recreated view
+    gets the indexes back; the (host, bucket) index stays.
+    """
+    for view, column in UNBOUNDED_GROUP_COLUMNS:
+        rows = await conn.execute(text("""
+            SELECT format('%I.%I', idx_ns.nspname, idx.relname) AS qualified_name,
+                   idx.relname AS index_name
+            FROM timescaledb_information.continuous_aggregates ca
+            JOIN pg_namespace mat_ns ON mat_ns.nspname = ca.materialization_hypertable_schema
+            JOIN pg_class mat ON mat.relname = ca.materialization_hypertable_name
+                AND mat.relnamespace = mat_ns.oid
+            JOIN pg_index ind ON ind.indrelid = mat.oid
+            JOIN pg_class idx ON idx.oid = ind.indexrelid
+            JOIN pg_namespace idx_ns ON idx_ns.oid = idx.relnamespace
+            JOIN pg_attribute att ON att.attrelid = mat.oid AND att.attnum = ind.indkey[0]
+            WHERE ca.view_schema = 'public' AND ca.view_name = :view AND att.attname = :column
+        """), {"view": view, "column": column})
+        for index in rows.all():
+            await conn.execute(text(f"DROP INDEX IF EXISTS {index.qualified_name}"))
+            logger.info("cagg_group_index_dropped", view=view, index=index.index_name)
+
+
 async def _create_asn_caggs(conn: AsyncConnection) -> None:
     """Create per-ASN access-log CAGGs (hourly + daily) for /top-asns.
 
@@ -703,6 +831,69 @@ async def _create_host_facet_caggs(conn: AsyncConnection) -> None:
     """))
 
 
+async def _create_error_log_facet_cagg(conn: AsyncConnection) -> None:
+    """Create the daily error-log facet rollup for GET /api/v1/error-logs/facets.
+
+    level, server_name, upstream, log_format and context have no index on
+    error_logs, so distinct queries over long ranges scan every line. Grouping
+    by UTC day and the seven facet columns keeps multi-day reads proportional
+    to distinct daily values. Group indexes are disabled because reads filter
+    only on bucket.
+    """
+    await conn.execute(text("""
+        CREATE MATERIALIZED VIEW IF NOT EXISTS error_log_facets_daily_stats
+        WITH (timescaledb.continuous, timescaledb.create_group_indexes = false) AS
+        SELECT
+            time_bucket('1 day', timestamp) AS bucket,
+            level,
+            host,
+            server_name,
+            server,
+            upstream,
+            log_format,
+            context,
+            COUNT(*) AS lines
+        FROM error_logs
+        GROUP BY bucket, level, host, server_name, server, upstream, log_format, context
+        WITH NO DATA
+    """))
+    logger.info("CAGG created/verified: error_log_facets_daily_stats")
+    await conn.execute(text("""
+        CREATE INDEX IF NOT EXISTS ix_error_log_facets_daily_stats_bucket
+        ON error_log_facets_daily_stats (bucket DESC)
+    """))
+
+
+async def _create_error_log_client_facet_cagg(conn: AsyncConnection) -> None:
+    """Create the daily error-log client geo/ASN facet rollup.
+
+    Kept separate from error_log_facets_daily_stats so country/city/ASN do not
+    cross-multiply with level/host/server/upstream/log_format/context. No WHERE
+    clause is applied so backfill_cagg_gaps sees a materialized bucket on days
+    with only clientless lines instead of re-backfilling on every restart.
+    """
+    await conn.execute(text("""
+        CREATE MATERIALIZED VIEW IF NOT EXISTS error_log_client_facets_daily_stats
+        WITH (timescaledb.continuous, timescaledb.create_group_indexes = false) AS
+        SELECT
+            time_bucket('1 day', timestamp) AS bucket,
+            country_code,
+            city,
+            autonomous_system_number,
+            MAX(country_name) AS country_name,
+            MAX(autonomous_system_organization) AS autonomous_system_organization,
+            COUNT(*) AS lines
+        FROM error_logs
+        GROUP BY bucket, country_code, city, autonomous_system_number
+        WITH NO DATA
+    """))
+    logger.info("CAGG created/verified: error_log_client_facets_daily_stats")
+    await conn.execute(text("""
+        CREATE INDEX IF NOT EXISTS ix_error_log_client_facets_daily_stats_bucket
+        ON error_log_client_facets_daily_stats (bucket DESC)
+    """))
+
+
 # =============================================================================
 # Policy Configuration
 # =============================================================================
@@ -734,6 +925,8 @@ CAGG_REFRESH_CONFIG = [
     ("host_daily_stats", "3 days", "1 hour"),
     ("server_daily_stats", "3 days", "1 hour"),
     ("log_source_daily_stats", "3 days", "1 hour"),
+    ("error_log_facets_daily_stats", "3 days", "1 hour"),
+    ("error_log_client_facets_daily_stats", "3 days", "1 hour"),
 ]
 
 HOURLY_CAGGS = [
@@ -828,12 +1021,19 @@ async def _add_retention_policies(
     debug_retention_days: int,
     hourly_retention_days: int,
 ) -> None:
-    """Add retention policies for hypertables and hourly CAGGs, and point
-    the ones that already exist at the configured drop_after."""
+    """Add retention policies for hypertables, hourly CAGGs and the error-log
+    facet CAGGs, and point the ones that already exist at the configured
+    drop_after."""
     retention_configs = [
         ("geo_events", raw_retention_days),
         ("access_logs", raw_retention_days),
         ("access_log_debug", debug_retention_days),
+        ("error_logs", raw_retention_days),
+        # Error logs have no history beyond raw retention, so drop old facet
+        # chunks at raw_retention_days too. Materialization chunks span 10 days,
+        # so expired values clear within about 10 days of their raw lines.
+        ("error_log_facets_daily_stats", raw_retention_days),
+        ("error_log_client_facets_daily_stats", raw_retention_days),
         *((cagg, hourly_retention_days) for cagg in HOURLY_CAGGS),
     ]
 
@@ -924,6 +1124,7 @@ async def _add_compression_policies(
         ("geo_events", "timestamp"),
         ("access_logs", "timestamp"),
         ("access_log_debug", "created_at"),
+        ("error_logs", "timestamp"),
     ]:
         try:
             async with conn.begin_nested():
@@ -1009,6 +1210,8 @@ ALL_CAGGS = [
     "host_daily_stats",
     "server_daily_stats",
     "log_source_daily_stats",
+    "error_log_facets_daily_stats",
+    "error_log_client_facets_daily_stats",
 ]
 
 
@@ -1397,17 +1600,19 @@ async def _url_caggs_need_upgrade(conn: AsyncConnection) -> bool:
     return with_host < existing
 
 
-async def _drop_url_caggs(conn: AsyncConnection, *, attempts: int = 3) -> None:
-    """Drop both URL CAGGs, retrying a transient catalog error.
+async def _drop_caggs(
+    conn: AsyncConnection, views: Sequence[str], *, attempts: int = 3
+) -> None:
+    """Drop continuous aggregates, retrying a transient catalog error.
 
-    A refresh-policy job running on the view makes the DROP fail with
+    A refresh-policy job running on a view makes the DROP fail with
     "tuple concurrently deleted". Each attempt runs in a savepoint: a
     failed DDL poisons the setup transaction until the savepoint rolls
     back, and without one the retry would hit "current transaction is
     aborted". The last failure propagates and startup fails, the same
     contract as the location upgrade.
     """
-    for cagg in URL_CAGGS:
+    for cagg in views:
         for attempt in range(attempts):
             try:
                 async with conn.begin_nested():
@@ -1417,6 +1622,41 @@ async def _drop_url_caggs(conn: AsyncConnection, *, attempts: int = 3) -> None:
                 if attempt == attempts - 1:
                     raise
                 await asyncio.sleep(0.5 * (attempt + 1))
+
+
+async def _drop_url_caggs(conn: AsyncConnection, *, attempts: int = 3) -> None:
+    """Drop both URL CAGGs, retrying a transient catalog error."""
+    await _drop_caggs(conn, URL_CAGGS, attempts=attempts)
+
+
+ERROR_LOG_FACET_CAGG = "error_log_facets_daily_stats"
+ERROR_LOG_FACET_CAGGS = frozenset({
+    "error_log_facets_daily_stats",
+    "error_log_client_facets_daily_stats",
+})
+_ERROR_LOG_FACET_REQUIRED_COLUMNS = ("log_format", "context", "server_name")
+
+
+async def _error_log_facet_cagg_needs_upgrade(conn: AsyncConnection) -> bool:
+    """True when an existing error_log_facets_daily_stats view lacks log_format, context or server_name."""
+    exists = (await conn.execute(text("""
+        SELECT count(*) FROM information_schema.views
+        WHERE table_name = :view AND table_schema = 'public'
+    """), {"view": ERROR_LOG_FACET_CAGG})).scalar_one()
+    if not exists:
+        return False
+    present = (await conn.execute(text("""
+        SELECT count(DISTINCT column_name) FROM information_schema.columns
+        WHERE table_name = :view
+          AND column_name = ANY(:columns)
+          AND table_schema = 'public'
+    """), {"view": ERROR_LOG_FACET_CAGG, "columns": list(_ERROR_LOG_FACET_REQUIRED_COLUMNS)})).scalar_one()
+    return present < len(_ERROR_LOG_FACET_REQUIRED_COLUMNS)
+
+
+async def _drop_error_log_facet_cagg(conn: AsyncConnection, *, attempts: int = 3) -> None:
+    """Drop error_log_facets_daily_stats, retrying a transient catalog error."""
+    await _drop_caggs(conn, (ERROR_LOG_FACET_CAGG,), attempts=attempts)
 
 
 async def setup_timescaledb(
@@ -1437,11 +1677,13 @@ async def setup_timescaledb(
     """
     check_refresh_offsets(raw_retention_days=analytics.raw_retention_days)
     _reset_policy_failures()
+    _set_outdated_extensions([])
     _server_columns_unavailable.clear()
 
     async with engine.begin() as conn:
         # Enable extensions
         await _enable_extensions(conn)
+        await _record_outdated_extensions(conn)
 
         # Create hypertables
         await _create_hypertables(conn)
@@ -1518,6 +1760,11 @@ async def setup_timescaledb(
                 "discarded."
             )
 
+        error_log_facet_upgrade = await _error_log_facet_cagg_needs_upgrade(conn)
+        if error_log_facet_upgrade:
+            await _drop_error_log_facet_cagg(conn)
+            logger.info("error_log_facet_cagg_recreated", view=ERROR_LOG_FACET_CAGG)
+
         # Create continuous aggregates
         await _create_summary_caggs(conn)
         await _create_geo_summary_caggs(conn)
@@ -1526,8 +1773,11 @@ async def setup_timescaledb(
         await _create_log_ip_caggs(conn)
         await _create_url_caggs(conn)
         await _create_user_agent_caggs(conn)
+        await _drop_unbounded_group_indexes(conn)
         await _create_asn_caggs(conn)
         await _create_host_facet_caggs(conn)
+        await _create_error_log_facet_cagg(conn)
+        await _create_error_log_client_facet_cagg(conn)
 
         _set_location_caggs_have_server(
             not await _location_caggs_need_upgrade(conn)
@@ -1747,6 +1997,8 @@ CAGG_SOURCE_TABLES: dict[str, str] = {
     "host_daily_stats": "access_logs",
     "server_daily_stats": "geo_events",
     "log_source_daily_stats": "access_logs",
+    "error_log_facets_daily_stats": "error_logs",
+    "error_log_client_facets_daily_stats": "error_logs",
 }
 
 
@@ -1807,15 +2059,26 @@ async def backfill_cagg_gaps(
             continue
 
         bucket_width = timedelta(days=1) if "daily" in cagg else timedelta(hours=1)
-        if cagg_min is None or raw_min < cagg_min - bucket_width:
-            # refresh_continuous_aggregate silently skips the bucket
-            # containing an unaligned start (it does not floor it), so
-            # align start to the bucket boundary or the earliest row's
-            # bucket is dropped instead of backfilled.
-            if bucket_width == timedelta(days=1):
-                aligned_start = raw_min.replace(hour=0, minute=0, second=0, microsecond=0)
-            else:
-                aligned_start = raw_min.replace(minute=0, second=0, microsecond=0)
+        # refresh_continuous_aggregate silently skips the bucket
+        # containing an unaligned start (it does not floor it), so
+        # align start to the bucket boundary or the earliest row's
+        # bucket is dropped instead of backfilled.
+        raw_min_utc = raw_min.astimezone(UTC)
+        if bucket_width == timedelta(days=1):
+            aligned_start = raw_min_utc.replace(hour=0, minute=0, second=0, microsecond=0)
+        else:
+            aligned_start = raw_min_utc.replace(minute=0, second=0, microsecond=0)
+        # Error-log facet CAGGs have no WHERE clause, so every day with lines
+        # produces a bucket and an adjacent-day gap is always real. Other CAGGs
+        # filter NULLs and keep the one-bucket margin so an all-NULL earliest
+        # bucket does not re-backfill on every restart.
+        if cagg_min is None:
+            has_gap = aligned_start < open_bucket_start(cagg, now)
+        elif cagg in ERROR_LOG_FACET_CAGGS:
+            has_gap = aligned_start < cagg_min
+        else:
+            has_gap = raw_min < cagg_min - bucket_width
+        if has_gap:
             to_backfill.append((cagg, aligned_start))
 
     for cagg, start in to_backfill:

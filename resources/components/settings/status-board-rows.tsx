@@ -13,14 +13,10 @@ import {
   Trash2,
   TriangleAlert,
 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { Fragment, useEffect, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import type { HealthResponse, MeResponse, OidcStatus } from "@/lib/api"
-import type {
-  CrowdSecStatusResponse,
-  LogFileView,
-  SchedulerJobView,
-} from "@/generated/api/types.gen"
+import type { CrowdSecStatusResponse, SchedulerJobView } from "@/generated/api/types.gen"
 import type { LogRecord } from "@/lib/logstream"
 import type { LiveFeedStatus } from "@/lib/websocket"
 import {
@@ -28,7 +24,6 @@ import {
   useCrowdsecStats,
   useDatabaseInfo,
   useDeleteServerLocation,
-  useStats,
 } from "@/lib/queries"
 import { Button } from "@/components/ui/button"
 import {
@@ -39,7 +34,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { MonoChip } from "@/components/settings/status-led"
+import { type LedTone, MonoChip } from "@/components/settings/status-led"
 import { cn } from "@/lib/utils"
 import { RemoveLocationAlert } from "@/components/settings/status-remove-location"
 import {
@@ -55,9 +50,16 @@ import {
   Ticking,
   ToneLabel,
 } from "@/components/settings/status-board"
-import type { AgentSummary } from "@/components/settings/agents-logic"
+import { liveTone, type AgentSummary } from "@/components/settings/agents-logic"
+import { splitPath } from "@/components/settings/about-logic"
 import {
-  accessLogUnavailableLabel,
+  formatIngestionCaptionText,
+  type IngestionCaption,
+  type IngestionView,
+} from "@/components/settings/status-ingestion"
+import {
+  errorSourceLabel,
+  errorSourceTone,
   ageLabel,
   authState,
   boardVerdict,
@@ -68,10 +70,10 @@ import {
   crowdsecState,
   databaseState,
   formatApproxRows,
+  formatRejectionText,
   formatSize,
   formatUptime,
   geoipState,
-  ingestionState,
   lastEventState,
   liveFeedState,
   locationsFact,
@@ -82,22 +84,17 @@ import {
   schedulerJobState,
   schedulerSummary,
   type ServerLocationRow,
-  sourcesPhrase,
-  unavailableSourceCount,
-  unavailableSourcesWord,
   untilLabel,
   sinceLabel,
 } from "@/components/settings/status-logic"
 
-type Stats = NonNullable<ReturnType<typeof useStats>["data"]>
 type DatabaseInfo = NonNullable<ReturnType<typeof useDatabaseInfo>["data"]>
 type CrowdsecStats = NonNullable<ReturnType<typeof useCrowdsecStats>["data"]>
 
 export interface StatusData {
   health: HealthResponse | undefined
   healthError: boolean
-  stats: Stats | undefined
-  statsError: boolean
+  ingestion: IngestionView
   crowdsec: CrowdSecStatusResponse | undefined
   crowdsecError: boolean
   crowdsecStats: CrowdsecStats | undefined
@@ -105,10 +102,6 @@ export interface StatusData {
   meError: boolean
   oidc: OidcStatus | undefined
   oidcError: boolean
-  accessFiles: LogFileView[]
-  /** False until the file list has answered once. */
-  filesLoaded: boolean
-  filesError: boolean
   jobs: SchedulerJobView[] | undefined
   jobsError: boolean
   dbInfo: DatabaseInfo | undefined
@@ -206,76 +199,77 @@ export function DesktopStatus({ data }: { data: StatusData }) {
   return <StatusBoard verdict={verdict} meta={meta} rows={rows} onCheckNow={checkNow} />
 }
 
-function sinceStarted(startedAt: string | null | undefined) {
-  if (!startedAt) return "Since the app started"
-  return (
-    <Ticking
-      render={(nowMs) =>
-        `Since the app started ${formatUptime(startedAt, nowMs)?.replace(/^up /, "")} ago`
-      }
-    />
-  )
+function renderIngestionCaption(caption: IngestionCaption) {
+  if (caption.kind === "text") return caption.text
+  if (caption.kind === "local" && !caption.startedAt) return "Since the app started"
+  return <Ticking render={(nowMs) => formatIngestionCaptionText(caption, nowMs)} />
 }
 
-function ingestionRow(data: StatusData): BoardRowSpec {
-  const { health, stats } = data
-  const state = ingestionState(health, data.healthError)
-  const disabled = health?.ingestion.status === "disabled"
-  const lokiSources = stats?.lokiSources ?? []
-  const total = data.accessFiles.length + lokiSources.length
-  const lastRecordAt = health?.ingestion.lastRecordAt
-  const unavailable = unavailableSourceCount(health)
-  // The source count comes from the file list and stats, not /health, so it can lag
-  // behind the unavailable count while they load.
-  const sourcesKnown = data.filesLoaded && stats !== undefined
-  const sources = sourcesKnown
-    ? `${sourcesPhrase(Math.max(total, unavailable), unavailable, unavailableSourcesWord(health))} · `
-    : ""
-  const fact = !health ? null : disabled ? (
-    "Log tailing is turned off"
-  ) : (
-    <>
-      {sources ? `${sources}last event` : "Last event"}{" "}
-      <Ticking render={(nowMs) => sinceLabel(lastRecordAt, nowMs)} />
-    </>
-  )
-  const running = health?.ingestion.running ?? false
-  const failedBatches = health?.ingestion.failedBatches ?? 0
-  const failedRecords = health?.ingestion.failedRecords ?? 0
+function ingestionRow({ ingestion }: StatusData): BoardRowSpec {
+  const { state, counters, accessFiles, lokiSources, errorSources, errorTotals } = ingestion
+  const totalAccess = accessFiles.length + lokiSources.length
+  const fileErrorSources = errorSources.filter((source) => source.kind !== "loki")
+  const lokiErrorSources = errorSources.filter((source) => source.kind === "loki")
+  const fact = !ingestion.fact
+    ? null
+    : ingestion.fact.kind === "text"
+      ? ingestion.fact.text
+      : (() => {
+          const { sourcesPrefix, lastRecordAt } = ingestion.fact
+          return (
+            <>
+              {sourcesPrefix ? `${sourcesPrefix}last event` : "Last event"}{" "}
+              <Ticking render={(nowMs) => sinceLabel(lastRecordAt, nowMs)} />
+            </>
+          )
+        })()
   const panel = (
     <BoardPanel sentence={state.detail}>
-      <PanelCaption>{sinceStarted(health?.startedAt)}</PanelCaption>
-      {data.statsError ? (
-        <p className="text-muted-foreground">Statistics unavailable.</p>
-      ) : (
-        <Cells>
-          <Cell label="Parsed lines">{count(stats?.totalParsedLines)}</Cell>
-          <Cell label="Processed">{count(stats?.totalProcessed)}</Cell>
-          <Cell label="Skipped">{count(stats?.totalSkippedLines)}</Cell>
-          <Cell label="Ignored">{count(stats?.totalIgnoredLines)}</Cell>
-          <Cell label="Pending">{count(stats?.totalPendingRecords)}</Cell>
-          <Cell label="Last event">
-            <Ticking render={(nowMs) => sinceLabel(lastRecordAt, nowMs)} />
-          </Cell>
-          {failedBatches > 0 && <Cell label="Failed batches">{count(failedBatches)}</Cell>}
-          {failedRecords > 0 && <Cell label="Dropped records">{count(failedRecords)}</Cell>}
-        </Cells>
+      {ingestion.caption && (
+        <PanelCaption>{renderIngestionCaption(ingestion.caption)}</PanelCaption>
       )}
-      {health && lastEventState(lastRecordAt, running, Date.now()).detail && (
-        <p className="mt-3 text-xs text-muted-foreground">
-          {lastEventState(lastRecordAt, running, Date.now()).detail}
-        </p>
-      )}
+      {ingestion.showCounters &&
+        (ingestion.countersError ? (
+          <p className="text-muted-foreground">Statistics unavailable.</p>
+        ) : (
+          <Cells>
+            <Cell label="Parsed lines">{count(counters.parsedLines)}</Cell>
+            <Cell label="Processed">{count(counters.processed)}</Cell>
+            <Cell label="Skipped">{count(counters.skipped)}</Cell>
+            <Cell label="Ignored">{count(counters.ignored)}</Cell>
+            <Cell label="Pending">{count(counters.pending)}</Cell>
+            <Cell label="Last event">
+              <Ticking render={(nowMs) => sinceLabel(counters.lastRecordAt, nowMs)} />
+            </Cell>
+            {counters.failedBatches > 0 && (
+              <Cell label="Failed batches">{count(counters.failedBatches)}</Cell>
+            )}
+            {counters.failedRecords > 0 && (
+              <Cell label="Dropped records">{count(counters.failedRecords)}</Cell>
+            )}
+          </Cells>
+        ))}
+      {ingestion.showCounters &&
+        lastEventState(counters.lastRecordAt, counters.running, Date.now()).detail && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            {lastEventState(counters.lastRecordAt, counters.running, Date.now()).detail}
+          </p>
+        )}
       {/* A disabled parser tails nothing by design. */}
-      {!disabled && (
+      {ingestion.showAccessSources && (
         <>
-          <PanelSeparator />
+          {(ingestion.showCounters || ingestion.caption) && <PanelSeparator />}
           <PanelCaption>Access log sources</PanelCaption>
-          {data.filesError && <p className="text-muted-foreground">File list unavailable.</p>}
-          {!data.filesError && !data.statsError && sourcesKnown && total === 0 && (
-            <p className="text-muted-foreground">No access logs configured.</p>
+          {ingestion.accessFilesError && (
+            <p className="text-muted-foreground">File list unavailable.</p>
           )}
-          {data.accessFiles.length > 0 && (
+          {!ingestion.accessFilesError &&
+            !ingestion.countersError &&
+            ingestion.accessSourcesKnown &&
+            totalAccess === 0 && (
+              <p className="text-muted-foreground">{ingestion.emptyAccessText}</p>
+            )}
+          {accessFiles.length > 0 && (
             <PanelTable
               columns={[
                 ["File", 2],
@@ -284,33 +278,52 @@ function ingestionRow(data: StatusData): BoardRowSpec {
                 ["Last written", 2],
               ]}
             >
-              {data.accessFiles.map((file) => (
-                <TableRow key={file.name} className={ROW}>
-                  <TableCell className={cn(CELL, "font-mono text-[12.5px]")}>{file.name}</TableCell>
-                  <TableCell className={CELL}>
-                    {file.available ? (
-                      <ToneLabel tone="emerald">Available</ToneLabel>
-                    ) : (
-                      <ToneLabel tone="amber">
-                        {capitalize(accessLogUnavailableLabel(file, health))}
-                      </ToneLabel>
-                    )}
-                  </TableCell>
-                  <TableCell className={CELL}>
-                    {file.available ? formatSize(file.sizeBytes) : dash}
-                  </TableCell>
-                  <TableCell className={CELL}>
-                    {file.available && file.modifiedAt
-                      ? clockOrDate(file.modifiedAt, Date.now())
-                      : dash}
-                  </TableCell>
-                </TableRow>
-              ))}
+              {accessFiles.map((file) => {
+                const stateLabel = file.available
+                  ? rejectionStateLabel(file.rejectionReason)
+                  : capitalize(file.unavailableLabel)
+                const tone = liveTone(
+                  sourceRowTone(file.available, Boolean(file.rejectionReason)),
+                  file.live,
+                )
+                return (
+                  <Fragment key={file.key}>
+                    <TableRow className={ROW}>
+                      <TableCell className={CELL} title={file.path}>
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="min-w-0 flex-1 font-mono text-[12.5px]">
+                            <PathText path={file.path} />
+                          </span>
+                          {file.instanceName && (
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                              {file.instanceName}
+                            </span>
+                          )}
+                        </span>
+                      </TableCell>
+                      <TableCell className={CELL} title={stateLabel}>
+                        <ToneLabel tone={tone}>{stateLabel}</ToneLabel>
+                      </TableCell>
+                      <TableCell className={CELL}>
+                        {file.available && file.sizeBytes !== null
+                          ? formatSize(file.sizeBytes)
+                          : dash}
+                      </TableCell>
+                      <TableCell className={CELL}>
+                        {file.available && file.modifiedAt
+                          ? clockOrDate(file.modifiedAt, Date.now())
+                          : dash}
+                      </TableCell>
+                    </TableRow>
+                    {file.rejectionText && <RejectionRow text={file.rejectionText} />}
+                  </Fragment>
+                )
+              })}
             </PanelTable>
           )}
           {lokiSources.length > 0 && (
             <PanelTable
-              className={data.accessFiles.length > 0 ? "mt-3" : undefined}
+              className={accessFiles.length > 0 ? "mt-3" : undefined}
               columns={[
                 ["Loki query", 2],
                 ["State", 1],
@@ -318,28 +331,163 @@ function ingestionRow(data: StatusData): BoardRowSpec {
                 ["Format", 2],
               ]}
             >
-              {lokiSources.map((source) => (
-                <TableRow key={source.label} className={ROW}>
-                  <TableCell className={CELL} title={source.query}>
-                    <span className="font-mono text-[12.5px]">{source.query}</span>{" "}
-                    <span className="text-muted-foreground">{source.server}</span>
-                  </TableCell>
-                  <TableCell className={CELL}>
-                    {source.available ? (
-                      <ToneLabel tone="emerald">Available</ToneLabel>
-                    ) : (
-                      <ToneLabel tone="amber">
-                        {source.reason === "rejected" ? "Rejected" : "Unreachable"}
-                      </ToneLabel>
-                    )}
-                  </TableCell>
-                  <TableCell className={CELL}>{source.parsedLines.toLocaleString()}</TableCell>
-                  <TableCell className={CELL}>{source.logFormat ?? "format pending"}</TableCell>
-                </TableRow>
-              ))}
+              {lokiSources.map((source) => {
+                const stateLabel = source.available
+                  ? rejectionStateLabel(source.rejectionReason)
+                  : source.unavailableReason === "rejected"
+                    ? "Rejected"
+                    : "Unreachable"
+                const tone = liveTone(
+                  sourceRowTone(source.available, Boolean(source.rejectionReason)),
+                  source.live,
+                )
+                const format = source.logFormat ?? "format pending"
+                return (
+                  <Fragment key={source.key}>
+                    <TableRow className={ROW}>
+                      <TableCell className={CELL} title={source.query}>
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="min-w-0 truncate">
+                            <span className="font-mono text-[12.5px]">{source.query}</span>
+                            {source.server && (
+                              <span className="text-muted-foreground"> {source.server}</span>
+                            )}
+                          </span>
+                          {source.instanceName && (
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                              {source.instanceName}
+                            </span>
+                          )}
+                        </span>
+                      </TableCell>
+                      <TableCell className={CELL} title={stateLabel}>
+                        <ToneLabel tone={tone}>{stateLabel}</ToneLabel>
+                      </TableCell>
+                      <TableCell className={CELL}>{source.parsedLines.toLocaleString()}</TableCell>
+                      <TableCell className={CELL} title={format}>
+                        {format}
+                      </TableCell>
+                    </TableRow>
+                    {source.rejectionText && <RejectionRow text={source.rejectionText} />}
+                  </Fragment>
+                )
+              })}
             </PanelTable>
           )}
         </>
+      )}
+      {/* Error sources are read whether access tailing is on or not. */}
+      {errorSources.length > 0 && (
+        <>
+          {(ingestion.showCounters || ingestion.caption || ingestion.showAccessSources) && (
+            <PanelSeparator />
+          )}
+          <PanelCaption>Error log sources</PanelCaption>
+          {fileErrorSources.length > 0 && (
+            <PanelTable
+              columns={[
+                ["File", 2],
+                ["State", 1],
+                ["Size", 1],
+                ["Lines read", 1],
+                ["Skipped", 1, "Raw lines that did not parse or had no open error entry"],
+              ]}
+            >
+              {fileErrorSources.map((source) => {
+                const stateLabel = capitalize(errorSourceLabel(source))
+                return (
+                  <TableRow key={source.key} className={ROW}>
+                    <TableCell className={CELL} title={source.path}>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="min-w-0 flex-1 font-mono text-[12.5px]">
+                          <PathText path={source.path} />
+                        </span>
+                        {source.instanceName && (
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {source.instanceName}
+                          </span>
+                        )}
+                      </span>
+                    </TableCell>
+                    <TableCell className={CELL} title={stateLabel}>
+                      <ToneLabel tone={liveTone(errorSourceTone(source, "board"), source.live)}>
+                        {stateLabel}
+                      </ToneLabel>
+                    </TableCell>
+                    <TableCell className={CELL}>
+                      {source.available && source.sizeBytes !== null
+                        ? formatSize(source.sizeBytes)
+                        : dash}
+                    </TableCell>
+                    <TableCell className={CELL}>{source.linesRead.toLocaleString()}</TableCell>
+                    <TableCell className={CELL}>{source.skippedLines.toLocaleString()}</TableCell>
+                  </TableRow>
+                )
+              })}
+            </PanelTable>
+          )}
+          {lokiErrorSources.length > 0 && (
+            <PanelTable
+              className={fileErrorSources.length > 0 ? "mt-3" : undefined}
+              columns={[
+                ["Loki query", 3],
+                ["State", 1],
+                ["Lines read", 1],
+                ["Skipped", 1, "Raw lines that did not parse or had no open error entry"],
+              ]}
+            >
+              {lokiErrorSources.map((source) => {
+                const stateLabel = capitalize(errorSourceLabel(source))
+                return (
+                  <TableRow key={source.key} className={ROW}>
+                    <TableCell className={CELL} title={source.path}>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="min-w-0 flex-1 truncate font-mono text-[12.5px]">
+                          {source.path}
+                        </span>
+                        {source.instanceName && (
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {source.instanceName}
+                          </span>
+                        )}
+                      </span>
+                    </TableCell>
+                    <TableCell className={CELL} title={stateLabel}>
+                      <ToneLabel tone={liveTone(errorSourceTone(source, "board"), source.live)}>
+                        {stateLabel}
+                      </ToneLabel>
+                    </TableCell>
+                    <TableCell className={CELL}>{source.linesRead.toLocaleString()}</TableCell>
+                    <TableCell className={CELL}>{source.skippedLines.toLocaleString()}</TableCell>
+                  </TableRow>
+                )
+              })}
+            </PanelTable>
+          )}
+          {errorTotals.length > 0 && (
+            <p className="mt-2.5 text-xs text-muted-foreground tabular-nums">
+              {errorTotals.map((part, index) => (
+                <Fragment key={part.kind}>
+                  {index > 0 && " · "}
+                  <span
+                    className={
+                      part.kind === "dropped" ? "text-amber-600 dark:text-amber-500" : undefined
+                    }
+                  >
+                    {part.text}
+                  </span>
+                </Fragment>
+              ))}
+            </p>
+          )}
+        </>
+      )}
+      {ingestion.agentsLink && (
+        <PanelFooter>
+          <PanelLink to={ingestion.agentsLink.to} search={ingestion.agentsLink.search}>
+            {ingestion.agentsLink.label}
+          </PanelLink>
+        </PanelFooter>
       )}
     </BoardPanel>
   )
@@ -349,7 +497,8 @@ function ingestionRow(data: StatusData): BoardRowSpec {
     name: "Ingestion",
     state,
     fact,
-    counts: true,
+    end: ingestion.end,
+    counts: ingestion.counts,
     defaultOpen: true,
     panel,
   }
@@ -864,7 +1013,46 @@ function recentErrorsRow({ recentErrors, logsError, logsLoaded }: StatusData): B
 
 // border-t! beats TableBody's rule that clears the last row's borders.
 const ROW = "border-t! border-b-0 border-border/70 hover:bg-transparent"
-const CELL = "h-9 truncate py-0 pr-4 pl-0 tabular-nums"
+// ToneLabel truncates its own text; leaving the cell overflow-visible keeps the LED glow intact.
+const CELL = "h-9 truncate py-0 pr-4 pl-0 tabular-nums has-data-[slot=tone-label]:overflow-visible"
+
+/** A path whose folder truncates first, so paths in one folder stay apart. A file name wider
+ *  than the cell truncates too, or it would paint over the instance name beside it. */
+function PathText({ path }: { path: string }) {
+  const { fileName } = splitPath(path)
+  const folder = path.slice(0, path.length - fileName.length)
+  return (
+    <span className="flex min-w-0">
+      {folder && <span className="min-w-0 truncate">{folder}</span>}
+      <span className="max-w-full shrink-0 truncate">{fileName}</span>
+    </span>
+  )
+}
+
+/** "Format rejected" or "Access logs off" for the State column; the row under
+ *  it names the formats. "Available" without a rejection. */
+function rejectionStateLabel(rejectionReason: string | undefined): string {
+  if (!rejectionReason) return "Available"
+  return capitalize(formatRejectionText(rejectionReason, null, null))
+}
+
+function sourceRowTone(available: boolean, hasRejection: boolean): LedTone {
+  return available && !hasRejection ? "emerald" : "amber"
+}
+
+/** The full rejection under its source's row, wrapping instead of truncating. */
+function RejectionRow({ text }: { text: string }) {
+  return (
+    <TableRow className="border-0 hover:bg-transparent">
+      <TableCell
+        colSpan={4}
+        className="pt-0 pr-4 pb-2 pl-0 whitespace-normal text-muted-foreground"
+      >
+        {text}
+      </TableCell>
+    </TableRow>
+  )
+}
 
 /** A table on the panel's six-column grid; each column spans some of the six. */
 function PanelTable({
@@ -872,7 +1060,7 @@ function PanelTable({
   className,
   children,
 }: {
-  columns: readonly (readonly [label: string, span: number])[]
+  columns: readonly (readonly [label: string, span: number, title?: string])[]
   className?: string
   children: React.ReactNode
 }) {
@@ -886,8 +1074,12 @@ function PanelTable({
       </colgroup>
       <TableHeader className="[&_tr]:border-b-0">
         <TableRow className="hover:bg-transparent">
-          {columns.map(([label, _span], index) => (
-            <TableHead key={`${label}-${index}`} className="h-[26px] pr-4 pl-0 align-top">
+          {columns.map(([label, _span, title], index) => (
+            <TableHead
+              key={`${label}-${index}`}
+              title={title}
+              className="h-[26px] pr-4 pl-0 align-top"
+            >
               {label || <span className="sr-only">Actions</span>}
             </TableHead>
           ))}

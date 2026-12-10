@@ -6,8 +6,10 @@ from sqlalchemy import text
 
 pytestmark = pytest.mark.anyio
 
-EXPECTED_TABLES = {"geo_locations", "geo_events", "access_logs", "access_log_debug"}
-EXPECTED_HYPERTABLES = {"geo_events", "access_logs", "access_log_debug"}
+EXPECTED_TABLES = {
+    "geo_locations", "geo_events", "access_logs", "access_log_debug", "error_logs", "error_problems",
+}
+EXPECTED_HYPERTABLES = {"geo_events", "access_logs", "access_log_debug", "error_logs"}
 EXPECTED_CAGGS = {
     "summary_hourly_stats", "summary_daily_stats",
     "geo_summary_hourly_stats", "geo_summary_daily_stats",

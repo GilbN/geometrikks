@@ -2,6 +2,7 @@ import {
   cloneElement,
   createContext,
   Fragment,
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -54,6 +55,7 @@ export function VirtualTable({
   narrow = false,
   density = "comfortable",
   fill = false,
+  onScrollElement,
   children,
   ...props
 }: ComponentProps<"table"> & {
@@ -64,6 +66,8 @@ export function VirtualTable({
   density?: RowDensity
   /** Scroll in whatever height the card gives, instead of a fixed share of the screen. */
   fill?: boolean
+  /** The box the table scrolls in, whose width leaves out a classic scrollbar. */
+  onScrollElement?: (element: HTMLDivElement | null) => void
 }) {
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null)
   // A narrow table reserves its rows' height in the commit that mounts it, and
@@ -73,6 +77,7 @@ export function VirtualTable({
   const attachScrollElement = useCallback(
     (element: HTMLDivElement | null) => {
       setScrollElement(element)
+      onScrollElement?.(element)
       const main = narrow ? element?.closest("main") : null
       if (!main) return
       const previousAnchor = main.style.overflowAnchor
@@ -80,9 +85,10 @@ export function VirtualTable({
       return () => {
         main.style.overflowAnchor = previousAnchor
         setScrollElement(null)
+        onScrollElement?.(null)
       }
     },
-    [narrow],
+    [narrow, onScrollElement],
   )
   const context = useMemo(
     () => ({ scrollElement, resetKey, narrow, density }),
@@ -135,6 +141,30 @@ export function VirtualTable({
     </ScrollContext.Provider>
   )
 }
+
+const VirtualRow = memo(function VirtualRow({
+  row,
+  index,
+  ariaRowIndex,
+  inspected,
+  measureElement,
+  renderRow,
+}: {
+  row: unknown
+  index: number
+  ariaRowIndex: number
+  inspected: boolean
+  measureElement: (node: HTMLElement | null) => void
+  renderRow: (row: never) => ReactElement<ComponentProps<"tr">>
+}) {
+  return cloneElement(renderRow(row as never), {
+    ref: measureElement,
+    "data-index": index,
+    "aria-rowindex": ariaRowIndex,
+    role: "row",
+    ...(inspected ? { "data-inspected": "", "aria-current": "true" } : {}),
+  } as ComponentProps<"tr">)
+})
 
 /**
  * Measure rows because IP controls and touch targets can change their height.
@@ -228,6 +258,11 @@ export function VirtualTableBody<T>({
     getItemKey,
     estimateSize: () => rowEstimate,
     overscan: 15,
+    // Keep desktop wheel scroll events off React's synchronous flushSync path
+    // so rapid wheel events batch into one commit per animation frame. Narrow
+    // mobile tables scroll <main> under sticky headers and rely on synchronous
+    // spacer updates when ResizeObserver adjusts scrollTop for rows above the fold.
+    useFlushSync: narrow,
     scrollMargin: margin,
     onChange: (instance) => {
       if (!onAwayFromTopChangeRef.current) return
@@ -393,15 +428,14 @@ export function VirtualTableBody<T>({
             item.start - (items[index - 1]?.end ?? margin + headerHeight),
             `before-${item.key}`,
           )}
-          {cloneElement(children(rows[item.index]), {
-            ref: virtualizer.measureElement,
-            "data-index": item.index,
-            "aria-rowindex": item.index + (narrow ? 1 : 2),
-            role: "row",
-            ...(markedKey !== null && getRowKey(rows[item.index]) === markedKey
-              ? { "data-inspected": "", "aria-current": "true" }
-              : {}),
-          } as ComponentProps<"tr">)}
+          <VirtualRow
+            row={rows[item.index]}
+            index={item.index}
+            ariaRowIndex={item.index + (narrow ? 1 : 2)}
+            inspected={markedKey !== null && getRowKey(rows[item.index]) === markedKey}
+            measureElement={virtualizer.measureElement}
+            renderRow={children as (row: never) => ReactElement<ComponentProps<"tr">>}
+          />
         </Fragment>
       ))}
       {spacer(totalSize + margin - (items.at(-1)?.end ?? margin + headerHeight), "after")}

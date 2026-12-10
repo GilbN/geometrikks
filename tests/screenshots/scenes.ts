@@ -18,11 +18,28 @@ export type PlannedShot = {
   }
 }
 
+export type PlannedTake = {
+  name: string
+  clip: "tour-clip" | "attack-clip"
+  cut: "desktop" | "phone"
+  chapters: string[]
+  viewport: PlannedShot["viewport"]
+  params: {
+    attackers: [string, string]
+    /** "City, CC" per attacker, as the live feed writes it. */
+    attackerPlaces: Record<string, string>
+    liveDir: string
+    burstDir: string
+    framesDir: string
+  }
+}
+
 export type CapturePlan = {
   baseUrl: string
   pngDir: string
   abuseipdb: { status: unknown; blacklist: unknown; checks: Record<string, unknown> }
   shots: PlannedShot[]
+  clips: PlannedTake[]
 }
 
 export type Stage = (page: Page, shot: PlannedShot) => Promise<void>
@@ -93,16 +110,50 @@ const MUTED_ENTRIES = MUTED_NOTES.length
 /**
  * The muted list loads after the page, and the page then reloads its rows without the muted
  * addresses. The switch shows once the list is in: as a button with the count on the desktop
- * filter bar, as a count on the phone's Filters button.
+ * filter bar, as a count on the phone's Filters button. A URL that already filters gives the phone
+ * button a count before the list is in, so pass `urlFilters` to wait for one more than that.
  */
-async function mutedSwitch(page: Page, shot: PlannedShot): Promise<void> {
+async function mutedSwitch(page: Page, shot: PlannedShot, urlFilters?: number): Promise<void> {
+  const count = urlFilters === undefined ? "\\d+" : String(urlFilters + 1)
   const control =
     shot.viewport.name === "desktop"
       ? page
           .getByRole("button", { name: "Hide muted IPs", pressed: true })
           .filter({ hasText: String(MUTED_ENTRIES) })
-      : page.getByRole("button", { name: /^Filters\b.*\(\d+\)$/ })
+      : page.getByRole("button", { name: new RegExp(`^Filters\\b.*\\(${count}\\)$`) })
   await expect(control).toBeVisible({ timeout: LOAD_TIMEOUT })
+}
+
+/**
+ * The problem the seed's media.example.com outage starts inside the last day, so the page marks it
+ * new. OUTAGE_HOST in tests/seed/errors.py.
+ */
+export const OUTAGE_SIGNATURE =
+  "connect() failed (111: Connection refused) while connecting to upstream"
+
+export const outageProblem = (page: Page) =>
+  page.locator(`tr[aria-label^="error problem, ${OUTAGE_SIGNATURE}, "]`)
+
+/** The Problems tab loaded, with the outage's problem marked new. */
+async function errorProblems(page: Page, shot: PlannedShot): Promise<void> {
+  await mutedSwitch(page, shot)
+  await expect(page.getByRole("tab", { name: "Problems", selected: true })).toBeVisible({
+    timeout: LOAD_TIMEOUT,
+  })
+  const row = outageProblem(page)
+  await expect(row).toBeVisible({ timeout: LOAD_TIMEOUT })
+  await expect(row.getByText(/^new\b/i).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
+  await noSkeletons(page)
+}
+
+/** The record sheet a row opens: a side sheet on a desktop, full screen on a phone. */
+async function recordSheet(page: Page, text: string | RegExp): Promise<Locator> {
+  const sheet = inspectorSheet(page)
+  await expect(sheet).toBeVisible({ timeout: LOAD_TIMEOUT })
+  await expect(sheet.getByText(text).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
+  await noSkeletons(sheet)
+  await animationsDone(sheet)
+  return sheet
 }
 
 /** The inspector beside the page, from 1600 px wide. */
@@ -141,13 +192,14 @@ async function securityTab(page: Page, name: string): Promise<void> {
 
 const reportRows = (page: Page) => page.locator('tr[aria-label^="Report of "]')
 
-/** Opens Report to AbuseIPDB… from the row's actions menu, a dropdown on desktop and a drawer on a phone. */
+/** Opens Report to AbuseIPDB… from the row's actions menu, a dropdown's Report abuse submenu on desktop and a drawer on a phone. */
 async function openReportDialog(page: Page, shot: PlannedShot, ip: string): Promise<void> {
   await reportRows(page)
     .filter({ hasText: ip })
     .first()
     .getByRole("button", { name: `Actions for ${ip}` })
     .click()
+  if (!shot.viewport.isMobile) await page.getByRole("menuitem", { name: "Report abuse" }).click()
   const item = page.getByRole(shot.viewport.isMobile ? "button" : "menuitem", {
     name: /^Report to AbuseIPDB…/,
   })
@@ -295,6 +347,42 @@ export const STAGES: Record<string, Stage> = {
     await charts(page)
   },
   "debug-logs": tableRows,
+  "error-logs": errorProblems,
+  "error-problem": async (page, shot) => {
+    await errorProblems(page, shot)
+    await outageProblem(page).click()
+    const sheet = await recordSheet(page, OUTAGE_SIGNATURE)
+    await expect(sheet.getByText("Paths", { exact: true })).toBeVisible({ timeout: LOAD_TIMEOUT })
+    await expect(sheet.getByText(/^502$/).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
+  },
+  "error-line": async (page, shot) => {
+    await mutedSwitch(page, shot)
+    await expect(page.getByRole("tab", { name: "Lines", selected: true })).toBeVisible({
+      timeout: LOAD_TIMEOUT,
+    })
+    await tableRows(page)
+    await page
+      .locator(`tr[aria-label^="Error line "][aria-label$=", error, ${OUTAGE_SIGNATURE}"]`)
+      .first()
+      .click()
+    const sheet = await recordSheet(page, OUTAGE_SIGNATURE)
+    // On a phone the match sits below the fold, and the footer's Request button also carries
+    // "in Access Logs" as screen-reader text, so wait for the section and scroll it into view.
+    const match = sheet.locator("section").filter({
+      has: page.getByRole("heading", { name: "Request in Access Logs" }),
+    })
+    await expect(match.getByText(/^502$/)).toBeVisible({ timeout: LOAD_TIMEOUT })
+    await match.evaluate((section) => section.scrollIntoView({ block: "end" }))
+    await expect(match).toBeInViewport({ ratio: 1 })
+    await animationsDone(sheet)
+  },
+  "proxy-error": async (page, shot) => {
+    await mutedSwitch(page, shot, 2)
+    await tableRows(page)
+    await page.locator("tr[data-index]").first().click()
+    const sheet = await recordSheet(page, "Probable proxy error")
+    await expect(sheet.getByText(OUTAGE_SIGNATURE).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
+  },
   analytics: async (page, shot) => {
     await mutedSwitch(page, shot)
     await charts(page)

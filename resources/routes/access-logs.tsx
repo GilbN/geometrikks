@@ -19,6 +19,7 @@ import { PageHeader } from "@/components/page-header"
 import { ACCESS_LOGS_TABLE_ID, AccessLogsTable } from "@/components/access-logs/access-logs-table"
 import { AccessLogsFilterBar } from "@/components/access-logs/access-logs-filter-bar"
 import { LiveTail } from "@/components/access-logs/live-tail"
+import { CardChartsSwitch } from "@/components/dashboard/card-charts-switch"
 import { useAccessLogsTabRequest } from "@/lib/live-tail-request"
 import { NO_RECORD } from "@/lib/record-search"
 import { AccessLogFiltersProvider } from "@/lib/access-log-filters-context"
@@ -191,7 +192,10 @@ function AccessLogsPage() {
           {/* Held to the window only while the rows fill it; narrow rows scroll the page. */}
           <div className="flex min-h-full flex-col gap-4 p-4 has-[[data-table-fill]]:h-full has-[[data-table-fill]]:min-h-[22rem]">
             <PageHeader subtitle="Explore request history or follow new traffic as it arrives." />
-            <AccessLogsFilterBar leading={tabs} />
+            <AccessLogsFilterBar
+              leading={tabs}
+              trailing={<CardChartsSwitch page="access-logs" label="Timeline" />}
+            />
             {table}
           </div>
         </FilterBarToolsProvider>

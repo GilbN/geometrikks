@@ -146,28 +146,3 @@ export function trendPercent(sparkline: readonly number[]): number | null {
   if (earlier < MIN_TREND_BASELINE) return null
   return Math.round(((later - earlier) / earlier) * 20) * 5
 }
-
-/**
- * Centred moving average, for display only.
- *
- * The buckets behind the sparkline count one second each, and traffic does
- * not arrive one request per second - it arrives in bursts, so the raw series
- * is a comb of spikes and zeroes that says nothing about the rhythm. Averaging
- * over a few seconds shows the shape the spikes are made of. Edge samples
- * average over the window they have.
- */
-export function smooth(values: readonly number[], window = 5): number[] {
-  if (window <= 1 || values.length === 0) return [...values]
-  const half = Math.floor(window / 2)
-  const smoothed: number[] = []
-
-  for (let index = 0; index < values.length; index += 1) {
-    const from = Math.max(0, index - half)
-    const to = Math.min(values.length - 1, index + half)
-    let sum = 0
-    for (let sample = from; sample <= to; sample += 1) sum += values[sample]
-    smoothed.push(sum / (to - from + 1))
-  }
-
-  return smoothed
-}

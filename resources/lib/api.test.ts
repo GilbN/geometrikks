@@ -8,6 +8,9 @@ import {
   fetchHealthWithin,
   fetchCrowdsecAlertScenarios,
   fetchCrowdsecAlerts,
+  fetchErrorLogLines,
+  fetchAccessErrorMatch,
+  fetchErrorLogRecord,
 } from "./api"
 
 afterEach(() => vi.restoreAllMocks())
@@ -69,6 +72,29 @@ describe("fetchCrowdsecAlertScenarios", () => {
   })
 })
 
+describe("alert windows on the wire", () => {
+  it("sends a window and leaves since out", async () => {
+    const get = vi.spyOn(api, "get").mockResolvedValue({ data: { alerts: [], nextCursor: null } })
+    await fetchCrowdsecAlerts({
+      fromTimestamp: "2026-11-26T23:00:00.000Z",
+      toTimestamp: "2026-11-27T23:00:00.000Z",
+    })
+    expect(sentParams(get, 0)).toMatchObject({
+      fromTimestamp: "2026-11-26T23:00:00.000Z",
+      toTimestamp: "2026-11-27T23:00:00.000Z",
+    })
+    expect(Object.keys(sentParams(get, 0) as object)).not.toContain("since")
+  })
+
+  it("sends no window keys for a since range", async () => {
+    const get = vi.spyOn(api, "get").mockResolvedValue({ data: [] })
+    await fetchCrowdsecAlertScenarios({ since: "24h" })
+    const keys = Object.keys(sentParams(get, 0) as object)
+    expect(keys).not.toContain("fromTimestamp")
+    expect(keys).not.toContain("toTimestamp")
+  })
+})
+
 describe("deleteServerLocation", () => {
   afterEach(() => {
     client.setConfig({ baseUrl: "" })
@@ -108,5 +134,100 @@ describe("fetchHealthWithin", () => {
     const get = vi.spyOn(axios, "get").mockResolvedValue({ data: { status: "healthy" } })
     await fetchHealthWithin(3000)
     expect(get).toHaveBeenCalledExactlyOnceWith("/health", { timeout: 3000 })
+  })
+})
+
+describe("error log lines on the wire", () => {
+  afterEach(() => {
+    client.setConfig({ baseUrl: "" })
+    vi.unstubAllGlobals()
+  })
+
+  function stubFetch(body: unknown) {
+    client.setConfig({ baseUrl: "http://geometrikks.test" })
+    const fetch = vi.fn(
+      async (_request: Request) =>
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    )
+    vi.stubGlobal("fetch", fetch)
+    return fetch
+  }
+
+  it("sends the page and sort, and keeps the window and filters it sent", async () => {
+    const fetch = stubFetch({ items: [], total: 0, limit: 50, offset: 0 })
+    const page = await fetchErrorLogLines({
+      fromTimestamp: "2026-12-01T00:00:00.000Z",
+      toTimestamp: "2026-12-02T00:00:00.000Z",
+      problemKeyIn: ["abc"],
+      levelIn: [],
+      currentPage: 2,
+      pageSize: 100,
+      orderBy: "client_ip",
+      sortOrder: "asc",
+    })
+    const url = new URL(fetch.mock.calls[0][0].url)
+    expect(url.pathname).toBe("/api/v1/error-logs")
+    expect(url.searchParams.get("orderBy")).toBe("client_ip")
+    expect(url.searchParams.get("sortOrder")).toBe("asc")
+    expect(url.searchParams.get("currentPage")).toBe("2")
+    expect(url.searchParams.get("pageSize")).toBe("100")
+    expect(url.searchParams.getAll("problemKeyIn")).toEqual(["abc"])
+    expect(url.searchParams.has("levelIn")).toBe(false)
+    expect(page.sent).toEqual({
+      fromTimestamp: "2026-12-01T00:00:00.000Z",
+      toTimestamp: "2026-12-02T00:00:00.000Z",
+      problemKeyIn: ["abc"],
+      levelIn: [],
+    })
+  })
+
+  it("asks for a line by id and time alone", async () => {
+    const fetch = stubFetch({ line: {}, problem: {}, accessMatch: null })
+    await fetchErrorLogRecord({ id: 42, at: "2026-12-01T10:00:00Z" })
+    const url = new URL(fetch.mock.calls[0][0].url)
+    expect(url.pathname).toBe("/api/v1/error-logs/42")
+    expect(Object.fromEntries(url.searchParams)).toEqual({ at: "2026-12-01T10:00:00Z" })
+  })
+
+  it("asks for the problem count without muted IPs only when told to", async () => {
+    const fetch = stubFetch({ match: null })
+    const window = {
+      fromTimestamp: "2026-11-24T10:00:00.000Z",
+      toTimestamp: "2026-12-01T10:00:00.000Z",
+    }
+    await fetchAccessErrorMatch(
+      { id: 7, at: "2026-12-01T10:00:00Z" },
+      { ...window, excludeMutedIps: true },
+    )
+    await fetchAccessErrorMatch(
+      { id: 7, at: "2026-12-01T10:00:00Z" },
+      { ...window, excludeMutedIps: false },
+    )
+    const sent = fetch.mock.calls.map((call) =>
+      new URL(call[0].url).searchParams.get("excludeMutedIps"),
+    )
+    expect(sent).toEqual(["true", null])
+  })
+
+  it("asks for an access row's error line by id and time, counting over the range", async () => {
+    const fetch = stubFetch({ match: null })
+    const response = await fetchAccessErrorMatch(
+      { id: 7, at: "2026-12-01T10:00:00Z" },
+      {
+        fromTimestamp: "2026-11-24T10:00:00.000Z",
+        toTimestamp: "2026-12-01T10:00:00.000Z",
+      },
+    )
+    expect(response).toEqual({ match: null })
+    const url = new URL(fetch.mock.calls[0][0].url)
+    expect(url.pathname).toBe("/api/v1/access-logs/7/error-match")
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      at: "2026-12-01T10:00:00Z",
+      fromTimestamp: "2026-11-24T10:00:00.000Z",
+      toTimestamp: "2026-12-01T10:00:00.000Z",
+    })
   })
 })

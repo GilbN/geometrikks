@@ -5,7 +5,7 @@
  * checklist body (phones, touch-friendly; from the right held sideways).
  * A phone drawer that holds several filters uses FilterListRow instead.
  */
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Combobox as ComboboxPrimitive } from "@base-ui/react"
 import { Check, ChevronsUpDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/drawer"
 import { SideDrawerClose } from "@/components/map/SideDrawer"
 import { usePhoneDrawer } from "@/hooks/use-phone-drawer"
+import { pickerStatusText, type PickerStatus } from "@/lib/options-state"
 import { cn } from "@/lib/utils"
 
 interface FilterComboboxProps<T extends string | number> {
@@ -50,14 +51,26 @@ interface FilterComboboxProps<T extends string | number> {
   maxSelected?: number
 }
 
+/** Set on a field that reports failed options. Its picker keeps one status line mounted while
+ *  open and lists the options it has while a retry runs; other pickers render as before. */
+interface PickerStatusProps {
+  status?: PickerStatus
+  /** Passive note rendered below the status line, outside the live region. */
+  footerNote?: string
+}
+
 export function FilterComboboxBody<T extends string | number>({
   options,
   selected,
   onChange,
   labelFor,
   iconFor,
-  loading,
+  loading: loadingProp,
   emptyText,
+  status,
+  footerNote,
+  onSearchChange,
+  normalizeSearch,
   label,
   maxSelected,
   fill = false,
@@ -73,31 +86,45 @@ export function FilterComboboxBody<T extends string | number>({
   | "emptyText"
   | "label"
   | "maxSelected"
-> & {
-  labelFor: (value: T) => string
-  /** Stretch the checklist to the height of the parent. */
-  fill?: boolean
-  /** Mute everything after a label's first word, such as an ASN's network name. */
-  splitLabel?: boolean
-}) {
+> &
+  PickerStatusProps & {
+    labelFor: (value: T) => string
+    /** Stretch the checklist to the height of the parent. */
+    fill?: boolean
+    /** Mute everything after a label's first word, such as an ASN's network name. */
+    splitLabel?: boolean
+    /** Fired as the search input changes, for remote search; resets to "" on unmount. */
+    onSearchChange?: (query: string) => void
+    /** Normalizes the search input for local filtering so it matches the query sent remotely. */
+    normalizeSearch?: (query: string) => string
+  }) {
   // ASN stays in capitals.
   const searchName = label === label.toUpperCase() ? label : label.toLowerCase()
   const [query, setQuery] = useState("")
-  const q = query.trim().toLowerCase()
+  const onSearchChangeRef = useRef(onSearchChange)
+  onSearchChangeRef.current = onSearchChange
+  useEffect(() => () => onSearchChangeRef.current?.(""), [])
+  const q = (normalizeSearch ? normalizeSearch(query) : query.trim()).toLowerCase()
   const filtered = options.filter((o) => labelFor(o).toLowerCase().includes(q))
-  const ordered = [...filtered].sort(
-    (a, b) => Number(selected.includes(b)) - Number(selected.includes(a)),
-  )
+  // Remote-searched fields keep server order; local lists put selected items first.
+  const ordered = onSearchChange
+    ? filtered
+    : [...filtered].sort((a, b) => Number(selected.includes(b)) - Number(selected.includes(a)))
   const toggle = (o: T) =>
     onChange(selected.includes(o) ? selected.filter((v) => v !== o) : [...selected, o])
   const atMax = maxSelected !== undefined && selected.length >= maxSelected
+  const loading = status ? false : loadingProp
 
   return (
     <div className={cn("flex flex-col gap-1.5", fill && "min-h-0 flex-1")}>
       <input
         type="text"
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(e) => {
+          const next = e.target.value
+          setQuery(next)
+          onSearchChangeRef.current?.(next)
+        }}
         placeholder={`Search ${searchName}`}
         aria-label={`Search ${searchName}`}
         autoComplete="off"
@@ -112,7 +139,7 @@ export function FilterComboboxBody<T extends string | number>({
       >
         {loading ? (
           <div className="text-muted-foreground px-2.5 py-2 text-xs">Loading…</div>
-        ) : ordered.length === 0 ? (
+        ) : !status && ordered.length === 0 ? (
           <div className="text-muted-foreground px-2.5 py-2 text-xs">
             {emptyText ?? "No matches"}
           </div>
@@ -158,7 +185,33 @@ export function FilterComboboxBody<T extends string | number>({
           })
         )}
       </div>
+      {status && (
+        <PickerStatusLine
+          text={pickerStatusText(status, { empty: ordered.length === 0, emptyText })}
+        />
+      )}
+      {footerNote && <FooterNote note={footerNote} />}
       {atMax && <MaxSelectedNote maxSelected={maxSelected} />}
+    </div>
+  )
+}
+
+// A live region that appears already holding its text is often not read out, so the line
+// mounts empty and takes its text a moment later; later changes are read as they happen.
+function PickerStatusLine({ text }: { text: string }) {
+  const [live, setLive] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLive(true), 100)
+    return () => window.clearTimeout(timer)
+  }, [])
+  const shown = live ? text : ""
+  return (
+    <div
+      role="status"
+      aria-atomic="true"
+      className={cn("text-muted-foreground px-2.5 text-xs", shown && "py-1.5")}
+    >
+      {shown}
     </div>
   )
 }
@@ -169,6 +222,10 @@ function MaxSelectedNote({ maxSelected }: { maxSelected: number }) {
       At most {maxSelected} at a time
     </div>
   )
+}
+
+function FooterNote({ note }: { note: string }) {
+  return <div className="border-t px-2.5 py-1.5 text-xs text-muted-foreground">{note}</div>
 }
 
 /**
@@ -182,18 +239,23 @@ export function FilterComboboxOptions<T extends string | number>({
   iconFor,
   loading = false,
   emptyText,
+  status,
+  footerNote,
   maxSelected,
   textClassName = "text-xs",
   listClassName,
 }: Pick<
   FilterComboboxProps<T>,
   "label" | "selected" | "iconFor" | "loading" | "emptyText" | "maxSelected"
-> & {
-  labelFor: (value: T) => string
-  textClassName?: string
-  listClassName?: string
-}) {
+> &
+  PickerStatusProps & {
+    labelFor: (value: T) => string
+    textClassName?: string
+    listClassName?: string
+  }) {
   const atMax = maxSelected !== undefined && selected.length >= maxSelected
+  const listedCount = ComboboxPrimitive.useFilteredItems<T>().length
+  const statusText = status ? pickerStatusText(status, { empty: listedCount === 0, emptyText }) : ""
   return (
     <>
       <ComboboxInput
@@ -214,7 +276,21 @@ export function FilterComboboxOptions<T extends string | number>({
           </ComboboxItem>
         )}
       </ComboboxList>
-      <ComboboxEmpty>{loading ? "Loading…" : (emptyText ?? "No matches")}</ComboboxEmpty>
+      {status ? (
+        <>
+          {/* Base UI lets Escape on an empty list close a parent popup too unless an Empty part
+              is mounted, so a hidden one stays. */}
+          <ComboboxPrimitive.Empty hidden />
+          <ComboboxPrimitive.Status
+            className={cn("text-muted-foreground px-2.5", textClassName, statusText && "py-2")}
+          >
+            {statusText}
+          </ComboboxPrimitive.Status>
+        </>
+      ) : (
+        <ComboboxEmpty>{loading ? "Loading…" : (emptyText ?? "No matches")}</ComboboxEmpty>
+      )}
+      {footerNote && <FooterNote note={footerNote} />}
       {atMax && <MaxSelectedNote maxSelected={maxSelected} />}
     </>
   )

@@ -322,8 +322,8 @@ test.describe("requests chart", () => {
     const card = panel(page, "Requests")
     await choose(page, card, "Requests", "Share of responses")
     // Share always draws stacked bars; an empty bucket draws none.
-    const success = card.locator(".recharts-bar").first().locator(".recharts-bar-rectangle path")
-    await expect(success).toHaveCount(BUCKETS - EMPTY.size)
+    const success = card.locator(".recharts-bar").first()
+    await expect(success).toHaveAttribute("data-bar-count", String(BUCKETS - EMPTY.size))
     await hoverBar(page, card, 10, BUCKETS)
     await expectReadout(card, "2xx Successn/a")
   })
@@ -337,8 +337,8 @@ test.describe("requests chart", () => {
     await choose(page, card, "Requests", "Error rate")
     await expect(card.locator(".recharts-line-dots circle")).toHaveCount(1)
     await choose(page, card, "Requests", "Share of responses")
-    const success = card.locator(".recharts-bar").first().locator(".recharts-bar-rectangle path")
-    await expect(success).toHaveCount(1)
+    const success = card.locator(".recharts-bar").first()
+    await expect(success).toHaveAttribute("data-bar-count", "1")
   })
 
   test("keyboard: open, move to Stacked area, select, focus returns", async ({ page }) => {
@@ -397,7 +397,9 @@ test.describe("shared cursor and zoom", () => {
     for (const title of ["Requests", "Bandwidth", "Request latency"]) {
       await expectReadout(panel(page, title), stamp)
     }
-    await expect(panel(page, "Bandwidth").locator(".recharts-surface circle")).toHaveCount(1)
+    await expect(panel(page, "Bandwidth").locator('[data-slot="chart-cursor"] circle')).toHaveCount(
+      1,
+    )
   })
 
   test("dragging across hours zooms the page and Zoom out goes back", async ({ page }) => {
@@ -428,9 +430,7 @@ test.describe("shared cursor and zoom", () => {
     await Promise.all([series, topIps])
 
     expect((await storedRange(page)).customRange).toEqual({ from, to })
-    await expect(
-      card.locator(".recharts-bar").first().locator(".recharts-bar-rectangle path"),
-    ).toHaveCount(10)
+    await expect(card.locator(".recharts-bar").first()).toHaveAttribute("data-bar-count", "10")
     const zoomOut = page.getByRole("button", { name: /^Zoom out to / })
     await expect(zoomOut).toBeVisible()
     await zoomOut.click()
@@ -451,6 +451,8 @@ test.describe("shared cursor and zoom", () => {
     await page.goto("/analytics")
     const card = panel(page, "Requests")
     await expect(card.locator(".recharts-bar")).toHaveCount(4)
+    const buckets = page.getByRole("button", { name: /^Buckets/ })
+    await expect(buckets).toHaveCount(1)
     const across = async (from: number, to: number) => {
       await card.scrollIntoViewIfNeeded()
       const grid = (await card.locator(".recharts-cartesian-grid").boundingBox())!
@@ -464,6 +466,7 @@ test.describe("shared cursor and zoom", () => {
     await across(0.3, 0.6)
     const zoomOut = page.getByRole("button", { name: "Zoom out to Last 7 days" })
     await expect(zoomOut).toBeVisible()
+    await expect(buckets).toHaveCount(1)
     const first = (await storedRange(page)).customRange
     await expect(card.locator(".recharts-bar")).toHaveCount(4)
     await across(0.2, 0.8)
@@ -479,6 +482,7 @@ test.describe("shared cursor and zoom", () => {
     await zoomOut.click()
     await expect.poll(async () => (await storedRange(page)).range).toBe("7d")
     await expect(page.getByRole("button", { name: /^Zoom out/ })).toHaveCount(0)
+    await expect(buckets).toHaveCount(1)
     await expect(page.getByRole("button", { name: /^Time range/ })).toBeFocused()
   })
 
@@ -530,20 +534,24 @@ test.describe("geo events chart", () => {
     const card = panel(page, "Geo events over time")
     await choose(page, card, "Geo events over time", "Bars")
 
-    // Bars mount with a 400 ms height animation; re-measure until it settles.
+    const barSpan = (d: string | null, index: number) => {
+      const subpaths = (d ?? "").match(/M[^Z]+Z/g) ?? []
+      const sub = subpaths[index]
+      if (!sub) return null
+      const xs = [...sub.matchAll(/(?:M|H|A[\d.]+,[\d.]+ 0 0 1 )([\d.]+)/g)].map((m) =>
+        Number(m[1]),
+      )
+      if (xs.length < 2) return null
+      const minX = Math.min(...xs)
+      const maxX = Math.max(...xs)
+      return { x: minX, width: maxX - minX }
+    }
+
     await expect(async () => {
-      const events = await card
-        .locator(".recharts-bar")
-        .nth(0)
-        .locator(".recharts-bar-rectangle path")
-        .nth(5)
-        .boundingBox()
-      const ips = await card
-        .locator(".recharts-bar")
-        .nth(1)
-        .locator(".recharts-bar-rectangle path")
-        .nth(5)
-        .boundingBox()
+      const eventsD = await card.locator(".recharts-bar").nth(0).locator("path").getAttribute("d")
+      const ipsD = await card.locator(".recharts-bar").nth(1).locator("path").getAttribute("d")
+      const events = barSpan(eventsD, 5)
+      const ips = barSpan(ipsD, 5)
       expect(events && ips).toBeTruthy()
       expect(ips!.width).toBeLessThan(events!.width)
       expect(

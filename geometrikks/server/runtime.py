@@ -10,7 +10,7 @@ handlers.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from geometrikks.lib.advisories import AdvisoryRegistry
 from geometrikks.server.scheduler_tracking import JobRunTracker
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from geometrikks.services.crowdsec.stream import CrowdSecStreamPoller
     from geometrikks.services.geoip.self_location import SelfLocation
     from geometrikks.services.ingestion import LogIngestionService
+    from geometrikks.services.ingestion.error_service import ErrorLogIngestionService
     from geometrikks.services.oidc import OidcClient
     from geometrikks.services.release_check import ReleaseChecker
 
@@ -36,6 +37,21 @@ if TYPE_CHECKING:
 def get_ingestion_service(app: Litestar) -> LogIngestionService | None:
     """None when ingestion never started (DB- or geo-degraded mode)."""
     return getattr(app.state, "ingestion_service", None)
+
+
+def get_error_ingestion_service(app: Litestar) -> ErrorLogIngestionService | None:
+    """None when no error log paths are set, the DB is down, or the start failed."""
+    return getattr(app.state, "error_ingestion_service", None)
+
+
+def is_error_ingestion_failed(app: Litestar) -> bool:
+    """Whether the last start of error ingestion raised. The next start clears it."""
+    return bool(getattr(app.state, "error_ingestion_failed", False))
+
+
+def error_ingestion_fallback_reason(app: Litestar) -> Literal["failed", "paused"]:
+    """Reason for configured error log sources while no ErrorLogIngestionService is attached."""
+    return "failed" if is_db_available(app) and is_error_ingestion_failed(app) else "paused"
 
 
 def is_ingestion_starting(app: Litestar) -> bool:

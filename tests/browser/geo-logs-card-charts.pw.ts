@@ -157,7 +157,10 @@ test.describe("geo logs card charts", () => {
     await expect(chart.locator(".recharts-area")).toBeVisible()
     await markChart(chart)
 
-    await page.getByRole("button", { name: /^Chart buckets: Auto/ }).click()
+    await page
+      .getByRole("region", { name: "Location filters" })
+      .getByRole("button", { name: /^Buckets/ })
+      .click()
     await page.getByRole("menuitemradio", { name: "Daily", exact: true }).click()
     await expect
       .poll(() => requests.map((request) => request.granularity))

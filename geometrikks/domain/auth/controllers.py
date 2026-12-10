@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-import msgspec
 from litestar import Controller, Request, get, post
 from litestar.di import NamedDependency
 from litestar.exceptions import NotAuthorizedException, NotFoundException
@@ -20,6 +19,16 @@ from litestar.status_codes import (
 
 from geometrikks.config.settings import Settings
 from geometrikks.domain.auth.connection import ConnectionResponse, connection_info
+from geometrikks.domain.auth.schemas import (
+    AuthDisabled,
+    AuthOptions,
+    LoginPayload,
+    LogoutResponse,
+    MeResponse,
+    OidcOption,
+    OidcStatus,
+    SessionUser,
+)
 from geometrikks.lib.client_ip import resolve_client_ip
 from geometrikks.server import runtime
 from geometrikks.server.api_key_auth import (
@@ -44,93 +53,6 @@ from geometrikks.services.oidc import (
 )
 
 login_logger = get_logger(LOGIN_LOGGER_NAME)
-
-
-class LoginPayload(msgspec.Struct, rename="camel"):
-    """The admin username and password."""
-
-    username: str
-    password: str
-
-
-class SessionUser(msgspec.Struct, tag_field="mode", tag="session", rename="camel"):
-    """The user of the current browser session."""
-
-    username: str
-    provider: Annotated[
-        Literal["password", "oidc"],
-        msgspec.Meta(description="How the user logged in, with the admin password or through OIDC single sign-on."),
-    ]
-
-
-class AuthDisabled(msgspec.Struct, tag_field="mode", tag="disabled", rename="camel"):
-    """The server runs with APP_AUTH_DISABLED=true, so there is no session and no user."""
-
-
-# A tagged union rather than one struct with a nullable username: it makes the
-# generated TypeScript a discriminated union, so the UI cannot read username
-# without first narrowing on mode.
-MeResponse = SessionUser | AuthDisabled
-
-
-class OidcOption(msgspec.Struct, rename="camel"):
-    """The OIDC single sign-on login."""
-
-    provider_name: Annotated[
-        str, msgspec.Meta(description="The name in the Sign in with button, from OIDC_PROVIDER_NAME. Defaults to SSO.")
-    ]
-
-
-class AuthOptions(msgspec.Struct, rename="camel"):
-    """The login methods this server offers."""
-
-    password: Annotated[bool, msgspec.Meta(description="Whether the username and password login is on.")]
-    oidc: OidcOption | None
-
-
-class LogoutResponse(msgspec.Struct, rename="camel"):
-    """Where the browser goes after logging out."""
-
-    redirect_to: Annotated[
-        str | None,
-        msgspec.Meta(
-            description=(
-                "The identity provider's sign-out URL. GeoMetrikks sets it when the session came from OIDC, "
-                "OIDC_LOGOUT_IDP is on and the provider's discovery document lists an end_session_endpoint. "
-                "Null means the login page."
-            )
-        ),
-    ]
-
-
-class OidcStatus(msgspec.Struct, rename="camel"):
-    """The state of OIDC single sign-on, as Settings > Status shows it."""
-
-    configured: bool
-    provider_name: str | None
-    issuer: str | None
-    discovery: Annotated[
-        Literal["ok", "failed", "pending"],
-        msgspec.Meta(
-            description=(
-                "Whether reading the issuer's discovery document worked. `pending` means no attempt has "
-                "finished yet, or OIDC is not configured."
-            )
-        ),
-    ]
-    detail: Annotated[
-        str | None, msgspec.Meta(description="The error from the last failed discovery attempt, else null.")
-    ]
-    password_login: Annotated[bool, msgspec.Meta(description="Whether the username and password login is on.")]
-    idp_logout: Annotated[
-        bool,
-        msgspec.Meta(
-            description=(
-                "OIDC_LOGOUT_IDP. When true, logout also ends the identity provider session if the provider "
-                "lists an end_session_endpoint."
-            )
-        ),
-    ]
 
 
 class AuthController(Controller):

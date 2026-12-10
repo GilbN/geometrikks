@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -7,7 +8,7 @@ import {
   type ReactElement,
 } from "react"
 import { createPortal } from "react-dom"
-import { Link, useRouterState } from "@tanstack/react-router"
+import { Link, useRouter, useRouterState } from "@tanstack/react-router"
 import { ChevronRight, LogOut } from "lucide-react"
 import { SiDocker } from "react-icons/si"
 import {
@@ -23,10 +24,14 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Drawer, DrawerContent, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { InstallNoticeMenuCard } from "@/components/install-notice"
+import { Sparkline } from "@/components/sparkline"
 import { ReloadNoticeMenuCard } from "@/components/reload-notice"
 import { useServiceStatus } from "@/hooks/use-service-status"
+import { useErrorLogsStatus } from "@/hooks/use-error-logs-status"
 import { logOut } from "@/lib/log-out"
-import { useOverlayEntry } from "@/lib/overlay-history"
+import { openInstallSteps, takeStepsAfterMore } from "@/lib/install-notice"
+import { afterOverlayEntry, useOverlayEntry } from "@/lib/overlay-history"
 import { usePhoneChrome } from "@/lib/phone-chrome"
 import { moreItems, slotFour } from "@/lib/phone-nav"
 import {
@@ -36,12 +41,74 @@ import {
   useSecurityNavStatus,
   useUnseenRelease,
 } from "@/lib/queries"
+import {
+  formatNavCount,
+  formatRateValue,
+  ingestionInFooter,
+  liveTrafficDescription,
+  navCountText,
+  newProblemsCount,
+  type TrafficSeries,
+} from "@/lib/sidebar-status"
 import { cn } from "@/lib/utils"
 import { containerRuntimeLabel, displayVersion, publicVersion } from "@/lib/version"
 
+/** Named by its visible text; the full sentence sits beside the link so it
+ *  stays out of the name. */
+function LiveTrafficLink({ rate, series }: { rate: number; series: TrafficSeries | null }) {
+  const { statusRoute } = useServiceStatus()
+  const descriptionId = useId()
+
+  return (
+    <>
+      <Link
+        to={statusRoute}
+        replace
+        aria-describedby={descriptionId}
+        className={cn(
+          "mx-3.5 my-1.5 flex items-center gap-2.5 rounded-[10px] border border-border bg-foreground/2 px-3 text-[13px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          series ? "min-h-[72px] py-2" : "h-11",
+        )}
+      >
+        <span aria-hidden className="relative size-2 shrink-0">
+          <span className="absolute -inset-1 rounded-full bg-primary opacity-18 motion-safe:animate-ping" />
+          <span className="absolute inset-0 rounded-full bg-primary" />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <span className="flex items-center gap-2">
+            <span className="text-[11px] font-medium uppercase tracking-wider">Live traffic</span>
+            <span className="ml-auto whitespace-nowrap tabular-nums">
+              <span className="text-sm font-semibold text-foreground">{formatRateValue(rate)}</span>{" "}
+              <span className="text-xs">req/min</span>
+            </span>
+          </span>
+          {series && (
+            <Sparkline
+              values={series.values}
+              smooth={false}
+              baseline="low"
+              className="block h-7 w-full"
+            />
+          )}
+        </span>
+        <ChevronRight aria-hidden className="size-4 shrink-0" />
+      </Link>
+      <span id={descriptionId} className="sr-only">
+        {liveTrafficDescription({ rate, series })}
+      </span>
+    </>
+  )
+}
+
 function StatusLink() {
-  const { variant, color, label, attention, statusRoute } = useServiceStatus()
+  const { variant, color, label, attention, statusRoute, footer, traffic } = useServiceStatus()
   const warn = variant === "degraded" || variant === "attention"
+
+  if (ingestionInFooter(variant)) {
+    return footer === "card" && traffic.rate !== null ? (
+      <LiveTrafficLink rate={traffic.rate} series={traffic.series} />
+    ) : null
+  }
 
   return (
     <Link
@@ -78,10 +145,12 @@ function StatusLink() {
 function Destinations({ compact }: { compact: boolean }) {
   const { status: securityStatus, isError } = useSecurityNavStatus()
   const changelogUnseen = useChangelogUnseen()
+  const errorLogs = useErrorLogsStatus()
 
-  return moreItems(slotFour(securityStatus, isError)).map((item) => {
+  return moreItems(slotFour(securityStatus, isError), errorLogs.visible).map((item) => {
     const Icon = item.icon
     const notice = item.id === "settings" && changelogUnseen
+    const newProblems = item.id === "error-logs" ? newProblemsCount(errorLogs.newCount) : undefined
     return (
       <Link
         key={item.id}
@@ -106,7 +175,16 @@ function Destinations({ compact }: { compact: boolean }) {
           {notice && (
             <small className="-mt-px block text-[11.5px] text-primary">New in the changelog</small>
           )}
+          {newProblems && <span className="sr-only">, {navCountText(newProblems)}</span>}
         </span>
+        {newProblems && (
+          <span
+            aria-hidden
+            className="rounded-full bg-red-500/15 px-[7px] text-[11px] leading-5 font-semibold text-red-700 dark:text-red-400"
+          >
+            {formatNavCount(newProblems.value)}
+          </span>
+        )}
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </Link>
     )
@@ -174,6 +252,7 @@ export function MoreContent({ compact }: { compact: boolean }) {
   const { setMoreOpen } = usePhoneChrome()
   const cards = (
     <>
+      <InstallNoticeMenuCard stacked={compact} onShowSteps={() => setMoreOpen(false)} />
       <StatusLink />
       <ReloadNoticeMenuCard stacked={compact} onLater={() => setMoreOpen(false)} />
     </>
@@ -191,7 +270,7 @@ export function MoreContent({ compact }: { compact: boolean }) {
 
   return (
     <div className="flex min-h-0 flex-1">
-      <div className="w-[290px] shrink-0 overflow-y-auto border-r pt-1.5">{cards}</div>
+      <div className="w-[290px] shrink-0 overflow-y-auto border-r pt-1.5 empty:hidden">{cards}</div>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto pt-1.5">
         <Destinations compact />
         <Footer />
@@ -221,6 +300,7 @@ function readSafeAreaInsets(): SafeAreaInsets {
 export function MoreMenu({ compact, trigger }: { compact: boolean; trigger: ReactElement }) {
   const { moreOpen, setMoreOpen, moreTriggerRef } = usePhoneChrome()
   const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const router = useRouter()
   const openedOn = useRef(pathname)
   const leaving = useRef(false)
   const scrimRef = useRef<HTMLDivElement>(null)
@@ -236,6 +316,7 @@ export function MoreMenu({ compact, trigger }: { compact: boolean; trigger: Reac
     if (open) {
       openedOn.current = pathname
       leaving.current = false
+      takeStepsAfterMore()
       if (compact) setInsets(readSafeAreaInsets())
     }
     setMoreOpen(open)
@@ -248,8 +329,21 @@ export function MoreMenu({ compact, trigger }: { compact: boolean; trigger: Reac
     setMoreOpen(false)
   }
 
+  // The install card's Show me closes More first, and the steps open once More
+  // has gone and its Back has landed. A drawer opened earlier would sit under
+  // More's close animation, or the late Back would close it again.
+  function openInstallStepsAfterClose(): boolean {
+    if (!takeStepsAfterMore()) return false
+    const opener = moreTriggerRef.current
+    afterOverlayEntry(router.history, "more", () => openInstallSteps("ios", opener), {
+      requireLeave: true,
+    })
+    return true
+  }
+
   function onCloseAutoFocus(event: Event) {
     event.preventDefault()
+    if (openInstallStepsAfterClose()) return
     if (!leaving.current && pathname === openedOn.current) moreTriggerRef.current?.focus()
   }
 

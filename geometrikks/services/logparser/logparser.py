@@ -8,13 +8,14 @@ from geoip2.database import Reader
 from geoip2.models import ASN, City
 from IPy import IP
 
-from geometrikks.domain.analytics.cdn_asns import CDN_ASNS
+from geometrikks.domain.analytics.cdn_asns import cdn_edge_ranges, cdn_provider
 from geometrikks.server.logging import get_logger
 
 from .constants import MONITORED_IP_TYPES
 from .formats import FORMATS, IMPORT_ONLY_FORMATS, sniff_format
 from .formats.base import LogLineFormat, NormalizedLine
 from .peer_window import PeerSummary, PeerWindow
+from .rejection import FormatRejection, detect_full_match, relaxed_match
 from .schemas import ParsedAccessLog, ParsedGeoData, ParsedLogRecord
 
 logger = get_logger(__name__)
@@ -151,6 +152,14 @@ class LogParser:
         self.ignore_ips: list[str] = ignore_ips or []
         self._is_ignored: Callable[[str], bool] = make_cached_ignore_check(self.ignore_ips)
         self.peer_window: PeerWindow | None = peer_window
+        if peer_window is not None:
+            # A bad edge list hit on the first CDN line would end this
+            # source's tail task, not just its advisory, so load it here.
+            try:
+                cdn_edge_ranges()
+            except (OSError, ValueError) as exc:
+                logger.error("proxy_advisory_disabled", path=source_label, error=str(exc))
+                self.peer_window = None
 
         if log_format != "auto" and log_format not in formats:
             raise ValueError(f"Unknown log format: {log_format!r}")
@@ -160,6 +169,7 @@ class LogParser:
             formats[log_format] if log_format != "auto" else None
         )
         self._import_only_hint_logged: bool = False
+        self._format_rejection: FormatRejection | None = None
 
         # Statistics
         self.parsed_lines: int = 0
@@ -210,13 +220,48 @@ class LogParser:
             # would fail for every line: the file would produce no geo events,
             # no access logs and one malformed debug row per line. Degrade
             # exactly like a pinned format that fails validation does.
-            self.send_logs = False
-            logger.warning(
-                "Log file %s matched %s only on its geo-only pattern. "
-                "Streaming without access log objects.",
-                self.source_label,
-                sniffed.format.name,
-            )
+            self.reject_format(lines)
+
+    @property
+    def format_rejection(self) -> FormatRejection | None:
+        """The first format rejection recorded on this parser, if any."""
+        return self._format_rejection
+
+    def reject_format(self, sample_lines: list[str]) -> None:
+        """Record that the locked format failed and stop building access logs.
+
+        The first rejection wins: later calls, such as the format check rerun
+        after a reload, leave the record and ``send_logs`` as they are.
+
+        Args:
+            sample_lines: The lines the format was judged on.
+        """
+        if self._format_rejection is not None or self.format is None:
+            return
+        fmt = self.format
+        reason = (
+            "geo-only"
+            if self.send_logs and relaxed_match(fmt, sample_lines)
+            else "no-match"
+        )
+        detected, adapter_raised = detect_full_match(
+            sample_lines, self.formats, exclude=fmt.name
+        )
+        self._format_rejection = FormatRejection(
+            reason=reason,
+            format=fmt.name,
+            detected=detected,
+            auto=self.log_format_setting == "auto",
+            adapter_raised=adapter_raised,
+        )
+        self.send_logs = False
+        logger.warning(
+            "log_format_rejected",
+            source=self.source_label,
+            format=fmt.name,
+            reason=reason,
+            detected=detected,
+        )
 
     def validate_log_line(self, log_line: str) -> NormalizedLine | None:
         """Parse the line with the locked format; sniff-and-lock when auto."""
@@ -453,6 +498,7 @@ class LogParser:
             autonomous_system_organization=(
                 asn_data.autonomous_system_organization if asn_data else None
             ),
+            connection=norm.connection,
         )
 
     def _record_peer(self, ip: str, access_log: ParsedAccessLog | None) -> None:
@@ -464,7 +510,8 @@ class LogParser:
         access-log row - geo-only mode (send_logs=False), or a City-lookup
         miss even in full mode - classify as "other" here even when the peer
         is a CDN edge. Private-peer detection is unaffected since it never
-        needs the ASN.
+        needs the ASN. cdn_provider also needs the address: privacy relays
+        exit on CDN ASNs from addresses outside the CDN's edge list.
         """
         window = self.peer_window
         if window is None:
@@ -475,7 +522,7 @@ class LogParser:
             window.record("private")
         else:
             asn = access_log.autonomous_system_number if access_log else None
-            provider = CDN_ASNS.get(asn) if asn is not None else None
+            provider = cdn_provider(asn, ip)
             if provider:
                 window.record("cdn", provider)
             else:

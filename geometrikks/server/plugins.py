@@ -37,7 +37,11 @@ from sqlalchemy.pool import NullPool
 
 from geometrikks.config.settings import Settings, get_settings
 from geometrikks.domain.realtime.events import LIVE_EVENTS_CHANNEL
-from geometrikks.server.logging import create_logging_config, get_logger
+from geometrikks.server.logging import (
+    DebugLoggingMiddleware,
+    create_logging_config,
+    get_logger,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Iterable
@@ -107,6 +111,12 @@ def create_vite_config(settings: Settings) -> ViteConfig:
             executor="bun",
             start_dev_server=settings.vite.use_server_lifespan,
             is_react=True,
+            # The Link header lists every preloaded chunk (~8 KB), which overflows
+            # nginx's default proxy_buffer_size and fails every page with "upstream
+            # sent too big header". index.html already has the modulepreload tags.
+            # On by default since litestar-vite 0.33 (litestar-org/litestar-vite#390):
+            # https://github.com/litestar-org/litestar-vite/blob/v0.34.0/src/py/litestar_vite/config/_runtime.py#L232
+            link_preload_headers=False,
             # litestar-vite 0.25 executor bug on Windows: it compares run_command[0]
             # against shutil.which("bun") case-sensitively ("bun" vs "bun.EXE"), fails,
             # and prepends the binary — running `bun.EXE bun run dev` (bun's legacy
@@ -142,6 +152,7 @@ def create_structlog_plugin(settings: Settings) -> StructlogPlugin:
             middleware_logging_config=LoggingMiddlewareConfig(
                 response_log_fields=("status_code",),
                 request_log_fields=("path", "method", "query", "path_params"),
+                middleware_class=DebugLoggingMiddleware,
             ),
         )
     )

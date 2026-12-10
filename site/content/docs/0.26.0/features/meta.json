@@ -1,5 +1,0 @@
-{
-  "title": "Features",
-  "defaultOpen": true,
-  "pages": ["map", "app-tour", "crowdsec", "drop-lists", "ip-inspector", "muted-ips", "abuse-reports", "abuseipdb", "chrome-extension", "authentication"]
-}

@@ -11,16 +11,14 @@ from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as dist_version
 from ipaddress import ip_address, ip_network
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated
 
-import msgspec
 from litestar import Controller, Litestar, Request, get, post
 from litestar.di import NamedDependency
 from litestar.exceptions import NotFoundException
 from litestar.params import PathParameter, SkipValidation
 from litestar.status_codes import HTTP_202_ACCEPTED
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from geometrikks.config.introspection import (
     ComputedField,
@@ -41,14 +39,29 @@ from geometrikks.domain.analytics.asn_classification import (
 from geometrikks.domain.drop.schemas import DropListsAboutView, build_drop_lists_about
 from geometrikks.domain.drop.snapshot import ensure_drop_snapshot
 from geometrikks.domain.system import changelog, commit
+from geometrikks.domain.system.database_info import database_stats, database_versions
+from geometrikks.domain.system.schemas import (
+    AboutAppView,
+    AboutLinksView,
+    AboutResponse,
+    AsnClassificationListResponse,
+    AsnClassificationView,
+    ClientIpResponse,
+    DatabaseInfoResponse,
+    HostingAsnEntryView,
+    LatestReleaseView,
+    ReleaseCheckResponse,
+    RuntimeVersionsView,
+    SchedulerJobsResponse,
+    SchedulerJobView,
+)
 from geometrikks.lib.client_ip import resolve_client_ip
-from geometrikks.lib.utils import GeoIPInfoView, geoip_info
+from geometrikks.lib.utils import geoip_info
 from geometrikks.lib.validation import canonical_ip
 from geometrikks.lib.versioning import display_version
 from geometrikks.server import runtime
 from geometrikks.server.logging import get_logger
-from geometrikks.server.scheduler_tracking import JobRunTracker, JobStatus
-from geometrikks.server.schema_wait import bundled_head_revision, bundled_revision_doc
+from geometrikks.server.scheduler_tracking import JobRunTracker
 from geometrikks.services.release_check import release_check_enabled
 
 if TYPE_CHECKING:
@@ -57,204 +70,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-class SchedulerJobView(msgspec.Struct, rename="camel"):
-    """One scheduled job. The last-run fields cover runs since this process started."""
-
-    id: Annotated[str, msgspec.Meta(description="The job id that the run endpoint takes, such as `geoip-refresh`.")]
-    name: str
-    trigger: Annotated[str, msgspec.Meta(description="When the job runs, as APScheduler describes its trigger.")]
-    next_run_time: Annotated[
-        datetime | None, msgspec.Meta(description="Null when no next run is scheduled.")
-    ]
-    running: Annotated[bool, msgspec.Meta(description="Whether a run is in progress.")]
-    last_run_time: Annotated[datetime | None, msgspec.Meta(description="When the last run started.")]
-    last_duration_seconds: Annotated[float | None, msgspec.Meta(description="How long the last run took, in seconds.")]
-    last_status: Annotated[
-        JobStatus | None,
-        msgspec.Meta(
-            description="`missed` means a run came due but could not start in time, so the scheduler skipped it."
-        ),
-    ]
-    last_error: Annotated[str | None, msgspec.Meta(description="The error of the last run when it failed.")]
-
-
-SchedulerStatus = Literal["running", "disabled", "unavailable"]
-
-
-class SchedulerJobsResponse(msgspec.Struct, rename="camel"):
-    """The scheduler and its jobs."""
-
-    scheduler_enabled: Annotated[
-        bool,
-        msgspec.Meta(
-            description=(
-                "Whether the scheduler is turned on in this process. False with SCHEDULER_ENABLED=false and "
-                "whenever the process has no scheduler, such as after a start without the database."
-            )
-        ),
-    ]
-    scheduler_running: bool
-    jobs: list[SchedulerJobView]
-    # "unavailable" means DB-degraded mode never started the scheduler.
-    status: Annotated[
-        SchedulerStatus,
-        msgspec.Meta(
-            description=(
-                "`disabled` with SCHEDULER_ENABLED=false. `unavailable` when the app started without its "
-                "database and has no scheduler."
-            )
-        ),
-    ] = "running"
-
-
 REPO_URL = "https://github.com/GilbN/geometrikks"
-
-
-class AboutAppView(msgspec.Struct, rename="camel"):
-    """The running app."""
-
-    name: str
-    version: str
-    environment: Annotated[
-        str, msgspec.Meta(description="APP_ENVIRONMENT, one of `development`, `staging` or `production`.")
-    ]
-    container: Annotated[bool, msgspec.Meta(description="Whether the app runs from the GeoMetrikks container image.")]
-    image_tag: Annotated[str | None, msgspec.Meta(description="The container image tag. Null outside a container.")]
-    started_at: Annotated[datetime | None, msgspec.Meta(description="When this process started.")]
-    # Changes whenever the shipped changelog does; the UI keys "new since
-    # you last looked" on it. None when the install has no changelog.
-    changelog_digest: Annotated[
-        str | None,
-        msgspec.Meta(
-            description=(
-                "A short hash of the bundled CHANGELOG.md that changes whenever the changelog does. "
-                "Null when the install has no changelog."
-            )
-        ),
-    ]
-    commit: Annotated[str | None, msgspec.Meta(description="The git commit the app was built from, when known.")]
-
-
-class RuntimeVersionsView(msgspec.Struct, rename="camel"):
-    """The Python runtime and the versions of key libraries."""
-
-    python_version: str
-    litestar_version: str | None
-    apscheduler_version: str | None
-
-
-class DatabaseVersionsView(msgspec.Struct, rename="camel"):
-    """The database server, its extensions and the schema version.
-
-    Everything except `migrationHead` is null when the database is unreachable.
-    """
-
-    postgres_version: str | None
-    timescaledb_version: str | None
-    postgis_version: str | None
-    # The alembic revision the database is on versus the one this build
-    # ships. They only differ after a degraded start, a rollback, or an
-    # agent running behind a newer head.
-    migration_revision: Annotated[
-        str | None,
-        msgspec.Meta(description="The migration the database schema is on. Null before the first migration ran."),
-    ]
-    migration_name: Annotated[
-        str | None, msgspec.Meta(description="The title of that migration, when this build knows it.")
-    ]
-    migration_head: Annotated[
-        str,
-        msgspec.Meta(
-            description=(
-                "The newest migration this build ships. It differs from `migrationRevision` only after a start "
-                "without the database, a rollback, or on an agent older than the head."
-            )
-        ),
-    ]
-
-
-class AboutLinksView(msgspec.Struct, rename="camel"):
-    """Links to the GeoMetrikks repository and its issue tracker."""
-
-    repository: str
-    issues: str
-
-
-class AsnClassificationView(msgspec.Struct, rename="camel"):
-    """The bundled list of hosting ASNs that sorts ASNs into hosting and other."""
-
-    dataset: str
-    entries: Annotated[int, msgspec.Meta(description="How many ASNs the list holds.")]
-    license: str
-    source_url: str
-
-
-class HostingAsnEntryView(msgspec.Struct, rename="camel"):
-    """One ASN that counts as a hosting provider."""
-
-    asn: int
-    entity: Annotated[str, msgspec.Meta(description="The organization behind the ASN, as the list names it.")]
-
-
-class AsnClassificationListResponse(msgspec.Struct, rename="camel"):
-    """The bundled list of hosting ASNs, with its source and license."""
-
-    dataset: str
-    source_url: str
-    license: str
-    entries: list[HostingAsnEntryView]
-
-
-class AboutResponse(msgspec.Struct, rename="camel"):
-    """Version, runtime and database details for the About page.
-
-    `geoip` describes the GeoLite2 City database and `geoipAsn` the ASN database. `dropLists` is null
-    with DROP_ENABLED=false, and `abuseipdbBlacklist` with ABUSEIPDB_BLACKLIST_ENABLED=false.
-    When the database cannot answer, `abuseipdbBlacklist` is null, and so is `dropLists` until this process has
-    loaded it once.
-    """
-
-    app: AboutAppView
-    runtime: RuntimeVersionsView
-    database: DatabaseVersionsView
-    geoip: GeoIPInfoView
-    links: AboutLinksView
-    # asn_enabled distinguishes a disabled feature from a missing database.
-    geoip_asn: GeoIPInfoView | None = None
-    geoip_asn_enabled: Annotated[
-        bool,
-        msgspec.Meta(description="Whether ASN lookups are on. With it false, `geoipAsn` may still describe a file."),
-    ] = False
-    asn_classification: AsnClassificationView | None = None
-    # None when DROP_ENABLED is off.
-    drop_lists: DropListsAboutView | None = None
-    abuseipdb_blacklist: AbuseIpdbBlacklistAboutView | None = None
-
-
-ReleaseCheckStatus = Literal["off", "pending", "checked"]
-
-
-class ClientIpResponse(msgspec.Struct, rename="camel"):
-    """The address this server sees for the caller."""
-
-    ip: Annotated[
-        str | None,
-        msgspec.Meta(
-            description=(
-                "The caller's address, read from X-Forwarded-For when the request came through a proxy in "
-                "APP_TRUSTED_PROXIES. Null when the connection has no usable address."
-            )
-        ),
-    ]
-    behind_untrusted_proxy: Annotated[
-        bool,
-        msgspec.Meta(
-            description=(
-                "True when the request carried an X-Forwarded-For header that was not used, so `ip` is most "
-                "likely the reverse proxy's address. Add the proxy to APP_TRUSTED_PROXIES to fix it."
-            )
-        ),
-    ]
 
 
 def _normalized_ip(value: str | None) -> str | None:
@@ -262,43 +78,6 @@ def _normalized_ip(value: str | None) -> str | None:
     if value is None or "%" in value:
         return None
     return canonical_ip(value)
-
-
-class LatestReleaseView(msgspec.Struct, rename="camel"):
-    """The newest GitHub release above the running version."""
-
-    version: str
-    display_version: Annotated[str, msgspec.Meta(description="The version in tag style, such as `v0.22.0-dev.4`.")]
-    url: Annotated[str, msgspec.Meta(description="The release page on GitHub.")]
-    published_at: datetime
-    # Releases above the running version, this one included.
-    newer_release_count: Annotated[
-        int, msgspec.Meta(description="How many releases are newer than the running version, this one included.")
-    ]
-    # False when the release check stopped paging before reaching the running version.
-    newer_release_count_exact: Annotated[
-        bool,
-        msgspec.Meta(
-            description=(
-                "False when the check stopped paging before it reached the running version, so the count is a minimum."
-            )
-        ),
-    ]
-
-
-class ReleaseCheckResponse(msgspec.Struct, rename="camel"):
-    """The result of the last check for a newer release. `latest` is null when none is newer."""
-
-    # "off": this process never checks. "pending": no successful check yet.
-    status: Annotated[
-        ReleaseCheckStatus,
-        msgspec.Meta(
-            description="`off` when this process never checks, `pending` until a check succeeds, then `checked`."
-        ),
-    ]
-    # Only a release newer than the running version, else None.
-    latest: LatestReleaseView | None
-    checked_at: Annotated[datetime | None, msgspec.Meta(description="When the last successful check ran.")]
 
 
 def _dist_version(name: str) -> str | None:
@@ -333,146 +112,6 @@ async def _abuseipdb_blacklist_about(engine: AsyncEngine, settings: Settings) ->
     except Exception:
         logger.warning("abuseipdb_blacklist_about_unavailable", exc_info=True)
         return None
-
-
-async def _database_versions(engine: AsyncEngine) -> DatabaseVersionsView:
-    """Server, extension and migration versions; nulls when the DB is unreachable."""
-    head = bundled_head_revision()
-    try:
-        async with engine.connect() as conn:
-            pg = (await conn.execute(text("SHOW server_version"))).scalar_one()
-            rows = (
-                await conn.execute(
-                    text(
-                        "SELECT extname, extversion FROM pg_extension "
-                        "WHERE extname IN ('timescaledb', 'postgis')"
-                    )
-                )
-            ).all()
-            revision = await _migration_revision(conn)
-        ext = {name: ver for name, ver in rows}
-        return DatabaseVersionsView(
-            postgres_version=pg,
-            timescaledb_version=ext.get("timescaledb"),
-            postgis_version=ext.get("postgis"),
-            migration_revision=revision,
-            migration_name=bundled_revision_doc(revision) if revision else None,
-            migration_head=head,
-        )
-    except Exception:
-        # About must render in DB-degraded mode
-        return DatabaseVersionsView(
-            postgres_version=None,
-            timescaledb_version=None,
-            postgis_version=None,
-            migration_revision=None,
-            migration_name=None,
-            migration_head=head,
-        )
-
-
-async def _migration_revision(conn: AsyncConnection) -> str | None:
-    """``alembic_versions`` row, or None before the first migration ran."""
-    exists = (
-        await conn.execute(text("SELECT to_regclass('alembic_versions') IS NOT NULL"))
-    ).scalar_one()
-    if not exists:
-        return None
-    return (await conn.execute(text("SELECT version_num FROM alembic_versions"))).scalar_one_or_none()
-
-
-class HypertableStatsView(msgspec.Struct, rename="camel"):
-    """Size and row estimates for one of the large time series tables."""
-
-    name: Annotated[str, msgspec.Meta(description="`geo_events`, `access_logs` or `access_log_debug`.")]
-    approx_rows: Annotated[int | None, msgspec.Meta(description="TimescaleDB's estimate of the row count.")]
-    total_bytes: Annotated[
-        int | None,
-        msgspec.Meta(description="The table's size on disk, indexes included, in bytes."),
-    ]
-    # Compression stats; nulls until the compression policy has compressed
-    # at least one chunk.
-    before_compression_bytes: Annotated[
-        int | None,
-        msgspec.Meta(
-            description="Bytes the compressed chunks took before compression. Null until a chunk is compressed."
-        ),
-    ]
-    after_compression_bytes: Annotated[
-        int | None,
-        msgspec.Meta(description="Bytes the compressed chunks take now. Null until a chunk is compressed."),
-    ]
-
-
-class DatabaseInfoResponse(msgspec.Struct, rename="camel"):
-    """Database size, versions, retention and table stats for the Status page."""
-
-    reachable: bool
-    size_bytes: Annotated[int | None, msgspec.Meta(description="The whole database on disk, in bytes.")]
-    postgres_version: str | None
-    timescaledb_version: str | None
-    retention_days: Annotated[int, msgspec.Meta(description="Days to keep raw geo events and access log lines.")]
-    debug_retention_days: Annotated[int, msgspec.Meta(description="Days to keep the access log debug lines.")]
-    hypertables: Annotated[
-        list[HypertableStatsView], msgspec.Meta(description="Empty when the database is unreachable.")
-    ]
-
-
-HYPERTABLE_NAMES = ("geo_events", "access_logs", "access_log_debug")
-
-
-async def _database_stats(engine: AsyncEngine) -> tuple[int | None, list[HypertableStatsView]]:
-    """Database size and per-hypertable stats; (None, []) when unreachable.
-
-    Uses TimescaleDB catalog-backed functions (approximate_row_count,
-    hypertable_size, hypertable_compression_stats), so this stays fast at
-    tens of millions of rows.
-    """
-    try:
-        async with engine.connect() as conn:
-            size = (
-                await conn.execute(text("SELECT pg_database_size(current_database())"))
-            ).scalar_one()
-            tables: list[HypertableStatsView] = []
-            for name in HYPERTABLE_NAMES:
-                try:
-                    approx = (
-                        await conn.execute(
-                            text("SELECT approximate_row_count(CAST(:t AS regclass))"),
-                            {"t": name},
-                        )
-                    ).scalar()
-                    total = (
-                        await conn.execute(
-                            text("SELECT hypertable_size(CAST(:t AS regclass))"),
-                            {"t": name},
-                        )
-                    ).scalar()
-                    compression = (
-                        await conn.execute(
-                            text(
-                                "SELECT before_compression_total_bytes, "
-                                "after_compression_total_bytes "
-                                "FROM hypertable_compression_stats(CAST(:t AS regclass))"
-                            ),
-                            {"t": name},
-                        )
-                    ).first()
-                    tables.append(
-                        HypertableStatsView(
-                            name=name,
-                            approx_rows=approx,
-                            total_bytes=total,
-                            before_compression_bytes=compression[0] if compression else None,
-                            after_compression_bytes=compression[1] if compression else None,
-                        )
-                    )
-                except Exception:
-                    logger.warning("Hypertable stats unavailable for %s", name)
-            return size, tables
-    except Exception:
-        # The Status page must render in DB-degraded mode
-        return None, []
 
 
 def _job_view(job: Job, tracker: JobRunTracker) -> SchedulerJobView:
@@ -563,7 +202,7 @@ class SystemController(Controller):
     ) -> AboutResponse:
         """App, runtime, database, and GeoIP metadata for the About page."""
         s = settings
-        database = await _database_versions(db_engine)
+        database = await database_versions(db_engine)
         return AboutResponse(
             app=AboutAppView(
                 name=s.name,
@@ -714,7 +353,7 @@ class SystemController(Controller):
         summary="Get the database size, retention and table stats",
         description=(
             "Returns the database size, the PostgreSQL and TimescaleDB versions, the retention days, and row "
-            "and size estimates for the geo_events, access_logs and access_log_debug tables. With the "
+            "and size estimates for the geo_events, access_logs, access_log_debug and error_logs tables. With the "
             "database unreachable it still answers 200, with `reachable` false and the stats null or empty."
         ),
     )
@@ -730,8 +369,8 @@ class SystemController(Controller):
         failures surface at query time inside the try/except blocks.
         """
         s = settings
-        versions = await _database_versions(db_engine)
-        size_bytes, hypertables = await _database_stats(db_engine)
+        versions = await database_versions(db_engine)
+        size_bytes, hypertables = await database_stats(db_engine)
         return DatabaseInfoResponse(
             reachable=size_bytes is not None,
             size_bytes=size_bytes,

@@ -10,6 +10,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    text,
 )
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Mapped, mapped_column
@@ -78,6 +79,10 @@ class AccessLog(base.BigIntBase):
     server: Mapped[str | None] = mapped_column(String(255), nullable=True)
     log_format: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
+    # nginx's $connection serial number, emitted by geometrikks-json for exact
+    # error-log matching. NULL on other formats and historical rows.
+    connection: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
     # Indexes for common queries
     # Note: TimescaleDB automatically creates time-based indexes on hypertables
     __table_args__ = (
@@ -87,6 +92,13 @@ class AccessLog(base.BigIntBase):
         Index("ix_access_logs_method_status", "method", "status_code"),
         Index("ix_access_logs_server", "server"),
         Index("ix_access_logs_asn", "autonomous_system_number"),
+        Index(
+            "ix_access_logs_server_connection_ts",
+            "server",
+            "connection",
+            "timestamp",
+            postgresql_where=text("connection IS NOT NULL"),
+        ),
     )
     
     def __repr__(self) -> str:

@@ -2,6 +2,7 @@ import json
 import os
 import socket
 import unicodedata
+from collections.abc import Sequence
 from functools import lru_cache
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as distribution_version
@@ -9,6 +10,7 @@ from ipaddress import ip_network
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote, urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import msgspec
 from pydantic import (
@@ -386,6 +388,144 @@ class LogSettings(BaseSettings):
     )
 
 
+ERROR_LOG_FORMATS: tuple[str, ...] = ("nginx", "traefik-json", "caddy-json")
+LOCAL_TIME_ERROR_LOG_FORMATS: frozenset[str] = frozenset({"nginx"})
+ERROR_LOG_SERVER_NAME_MAX_LENGTH = 255
+
+
+class ErrorLogSourceConfig(msgspec.Struct, frozen=True):
+    """One configured error log source, independent of file or remote transport."""
+
+    name: str
+    log_format: str
+    zone_name: str
+    server_name: str
+    kind: Literal["file", "loki"] = "file"
+
+
+def _validate_error_log_server_name_lengths(
+    server_names: Sequence[str],
+    env_var: str,
+) -> None:
+    """Reject server names longer than the error_logs.server column."""
+    for server_name in server_names:
+        if len(server_name) > ERROR_LOG_SERVER_NAME_MAX_LENGTH:
+            raise ValueError(
+                f"{env_var} has a name of {len(server_name)} characters; "
+                f"error logs store at most {ERROR_LOG_SERVER_NAME_MAX_LENGTH}"
+            )
+
+
+def _validate_error_log_option_lists(
+    *,
+    source_env: str,
+    source_count: int,
+    formats_env: str,
+    formats: list[str],
+    timezones_env: str,
+    timezones: list[str],
+    server_names_env: str,
+    server_names: list[str],
+) -> tuple[list[str], list[str]]:
+    """Validate error-log format, time zone and length rules; return stripped formats and timezones."""
+    stripped_formats = [log_format.strip() for log_format in formats]
+    stripped_timezones = [zone.strip() for zone in timezones]
+    unknown_formats = [f for f in stripped_formats if f not in ERROR_LOG_FORMATS]
+    if unknown_formats:
+        raise ValueError(
+            f"{formats_env} has unknown format(s) {unknown_formats}; "
+            f"allowed: {list(ERROR_LOG_FORMATS)}"
+        )
+    for zone_name in stripped_timezones:
+        try:
+            ZoneInfo(zone_name)
+        except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
+            raise ValueError(
+                f"{timezones_env} entry {zone_name!r} is not an IANA time zone"
+            ) from exc
+    if source_count > 0:
+        for env_var, values in (
+            (formats_env, stripped_formats),
+            (timezones_env, stripped_timezones),
+            (server_names_env, server_names),
+        ):
+            if values and len(values) not in (1, source_count):
+                raise ValueError(
+                    f"{env_var} must be one value or match {source_env} in length ({source_count})"
+                )
+        if server_names:
+            _validate_error_log_server_name_lengths(server_names, server_names_env)
+    return stripped_formats, stripped_timezones
+
+
+def _fan_out_values(values: list[str], count: int, default: str) -> list[str]:
+    if count <= 0:
+        return []
+    if not values:
+        return [default] * count
+    if len(values) == 1:
+        return values * count
+    return list(values)
+
+
+def needs_error_log_timezone(formats: Sequence[str], explicit_zones: Sequence[str]) -> bool:
+    """True when at least one local-time format relies on ``TZ`` instead of explicit zones."""
+    return (
+        bool(formats)
+        and not explicit_zones
+        and any(log_format in LOCAL_TIME_ERROR_LOG_FORMATS for log_format in formats)
+    )
+
+
+# /health calls this on every request, and ZoneInfo only caches names it can load.
+@lru_cache(maxsize=8)
+def default_error_log_timezone(tz_env: str | None) -> tuple[str, str | None]:
+    """The zone error logs default to: ``TZ`` when it names an IANA zone, else UTC.
+
+    Args:
+        tz_env: The ``TZ`` environment variable, or None when unset.
+
+    Returns:
+        The zone name, and a warning when ``TZ`` is set but not usable.
+    """
+    if tz_env is None or not tz_env.strip():
+        return "UTC", None
+    zone_name = tz_env.strip().removeprefix(":")
+    try:
+        ZoneInfo(zone_name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        # POSIX rules such as "CET-1CEST" and file paths such as
+        # "/etc/localtime" are valid TZ values but not IANA names. A name
+        # longer than the OS allows raises OSError.
+        return "UTC", f"TZ={tz_env!r} is not an IANA time zone name; error logs default to UTC"
+    return zone_name, None
+
+
+def _error_log_timezone_default(needs_tz: bool) -> tuple[str, str | None]:
+    default_zone, tz_warning = default_error_log_timezone(os.environ.get("TZ"))
+    if not needs_tz:
+        tz_warning = None
+    return default_zone, tz_warning
+
+
+def _error_log_timezone_unset(needs_tz: bool) -> bool:
+    tz_env = os.environ.get("TZ")
+    tz_missing = tz_env is None or not tz_env.strip()
+    return tz_missing and needs_tz
+
+
+def _parse_error_log_list(value: object) -> object:
+    """Accept a single value or a JSON list; a blank string is an empty list."""
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return []
+        if stripped.startswith("["):
+            return json.loads(stripped)
+        return [stripped]
+    return value
+
+
 class LogParserSettings(LegacyEnvNamesSettings):
     """Log parser configuration settings."""
 
@@ -465,6 +605,41 @@ class LogParserSettings(LegacyEnvNamesSettings):
             "JSON list. Empty (default): nothing is ignored."
         ),
     )
+    error_log_paths: Annotated[list[Path], NoDecode] = Field(
+        default_factory=list,
+        description=(
+            "Error log files to tail. Env accepts a single path or a JSON list "
+            "of paths. Empty (default), or a blank string, turns error logs off "
+            "on this instance."
+        ),
+    )
+    error_log_formats: Annotated[list[str], NoDecode] = Field(
+        default_factory=list,
+        description=(
+            "Format per error log path: `nginx` (default), `traefik-json`, or "
+            "`caddy-json`. Env accepts one value for every path, or a JSON list "
+            "matching LOGPARSER_ERROR_LOG_PATHS by position."
+        ),
+    )
+    error_log_timezones: Annotated[list[str], NoDecode] = Field(
+        default_factory=list,
+        description=(
+            "IANA time zone per error log path, used by local-time formats "
+            "(`nginx`) and ignored by `traefik-json` and `caddy-json`. Env "
+            "accepts one value for every path, or a JSON list matching "
+            "LOGPARSER_ERROR_LOG_PATHS by position. Default: the zone named by "
+            "the `TZ` environment variable when it is a valid IANA name (a "
+            "leading `:` is dropped), else UTC."
+        ),
+    )
+    error_log_server_names: Annotated[list[str], NoDecode] = Field(
+        default_factory=list,
+        description=(
+            "Server name recorded per error log path. Env accepts one value for "
+            "every path, or a JSON list matching LOGPARSER_ERROR_LOG_PATHS by "
+            "position. Default: the first LOGPARSER_SERVER_NAME."
+        ),
+    )
     host_name: Annotated[list[str] | None, NoDecode] = Field(
         default=None,
         min_length=1,
@@ -537,7 +712,7 @@ class LogParserSettings(LegacyEnvNamesSettings):
             return [stripped]
         return value
 
-    @field_validator("server_name", "host_name")
+    @field_validator("server_name", "host_name", "error_log_server_names")
     @classmethod
     def validate_server_name_entries(
         cls, value: list[str] | None, info: ValidationInfo
@@ -598,12 +773,109 @@ class LogParserSettings(LegacyEnvNamesSettings):
                 ) from exc
         return value
 
+    @field_validator("error_log_paths", mode="before")
+    @classmethod
+    def parse_error_log_paths(cls, value: object) -> object:
+        """Accept a single path or a JSON list; reject blank entries.
+
+        Checked before Path coercion: Path("") is ".", which would tail a directory.
+        """
+        if isinstance(value, Path):
+            return [value]
+        parsed = _parse_error_log_list(value)
+        if isinstance(parsed, list) and any(
+            isinstance(entry, str) and not entry.strip() for entry in parsed
+        ):
+            raise ValueError("LOGPARSER_ERROR_LOG_PATHS entries must be non-empty")
+        return parsed
+
+    @field_validator(
+        "error_log_formats", "error_log_timezones", "error_log_server_names", mode="before"
+    )
+    @classmethod
+    def parse_error_log_options(cls, value: object) -> object:
+        """Accept a single value or a JSON list; a blank string means the default."""
+        return _parse_error_log_list(value)
+
+    @model_validator(mode="after")
+    def validate_error_log_options(self) -> "LogParserSettings":
+        """Reject unknown formats and zones, and lists that cannot map to the paths."""
+        self.error_log_formats, self.error_log_timezones = _validate_error_log_option_lists(
+            source_env="LOGPARSER_ERROR_LOG_PATHS",
+            source_count=len(self.error_log_paths),
+            formats_env="LOGPARSER_ERROR_LOG_FORMATS",
+            formats=self.error_log_formats,
+            timezones_env="LOGPARSER_ERROR_LOG_TIMEZONES",
+            timezones=self.error_log_timezones,
+            server_names_env="LOGPARSER_ERROR_LOG_SERVER_NAMES",
+            server_names=self.error_log_server_names,
+        )
+        if not self.error_log_paths:
+            return self
+        seen_paths: set[Path] = set()
+        for error_log_path in self.error_log_paths:
+            # No expanduser: the tail opens the path as written, as the access log tail does.
+            resolved_path = error_log_path.resolve()
+            if resolved_path in seen_paths:
+                raise ValueError(
+                    f"LOGPARSER_ERROR_LOG_PATHS lists {str(resolved_path)!r} more than once"
+                )
+            seen_paths.add(resolved_path)
+        if not self.error_log_server_names:
+            _validate_error_log_server_name_lengths(
+                [self.server_name[0]], "LOGPARSER_SERVER_NAME"
+            )
+        return self
+
+    @property
+    def error_logs_enabled(self) -> bool:
+        """True when this instance tails at least one error log."""
+        return bool(self.error_log_paths)
+
+    def _fan_out_error_log_values(self, values: list[str], default: str) -> list[str]:
+        return _fan_out_values(values, len(self.error_log_paths), default)
+
+    def resolved_error_log_formats(self) -> list[str]:
+        """Return one format per error log path; none configured means ``nginx``."""
+        return self._fan_out_error_log_values(self.error_log_formats, ERROR_LOG_FORMATS[0])
+
+    def _needs_error_log_timezone(self) -> bool:
+        return needs_error_log_timezone(self.resolved_error_log_formats(), self.error_log_timezones)
+
+    def error_log_timezone_default(self) -> tuple[str, str | None]:
+        """The zone error logs without a configured zone use, from ``TZ``, else UTC.
+
+        Returns:
+            The zone name, and a warning when ``TZ`` is set but not usable and
+            some local-time error log path has no zone of its own.
+        """
+        return _error_log_timezone_default(self._needs_error_log_timezone())
+
+    def error_log_timezone_unset(self) -> bool:
+        """Whether some local-time error log path falls back to UTC only because ``TZ`` is unset."""
+        return _error_log_timezone_unset(self._needs_error_log_timezone())
+
+    def resolved_error_log_timezones(self, default: str | None = None) -> list[str]:
+        """Return one IANA zone per error log path, defaulting to ``TZ``, else UTC."""
+        default_zone = default if default is not None else self.error_log_timezone_default()[0]
+        return self._fan_out_error_log_values(self.error_log_timezones, default_zone)
+
+    def resolved_error_log_server_names(self) -> list[str]:
+        """Return one server name per error log path.
+
+        The default is ``server_name[0]``, read after the LOGPARSER_HOST_NAME
+        merge, and not ``resolved_server_names()``, which is empty on a
+        Loki-only install.
+        """
+        return self._fan_out_error_log_values(self.error_log_server_names, self.server_name[0])
+
 
 class LokiSettings(BaseSettings):
-    """Reading access-log lines from Grafana Loki instead of a file.
+    """Reading access-log and error-log lines from Grafana Loki instead of a file.
 
-    Active when ``url`` and at least one ``queries`` entry are set. Each
-    selector is one log source, parsed and geolocated like a tailed file.
+    Active when ``url`` and at least one entry in ``queries`` or
+    ``error_log_queries`` are set. Each selector is one log source, parsed like
+    a tailed file.
     """
 
     model_config = SettingsConfigDict(env_prefix="LOKI_", env_file=_env_file(), extra="ignore")
@@ -639,6 +911,38 @@ class LokiSettings(BaseSettings):
             "LOGPARSER_SERVER_NAME."
         ),
     )
+    error_log_queries: Annotated[list[str], NoDecode] = Field(
+        default_factory=list,
+        description=(
+            'LogQL queries (stream selector plus optional line filters) for proxy error logs, one source each, e.g. `{job="nginx", stream="stderr"}`. '
+            "Env accepts a single query or a JSON list. Empty (default): no Loki error log source. "
+            "Reads live from startup; `import-loki` does not import error queries."
+        ),
+    )
+    error_log_formats: Annotated[list[str], NoDecode] = Field(
+        default_factory=list,
+        description=(
+            "Format per Loki error log query: `nginx` (default), `traefik-json`, or `caddy-json`. "
+            "Env accepts one value for every query, or a JSON list matching LOKI_ERROR_LOG_QUERIES by position."
+        ),
+    )
+    error_log_timezones: Annotated[list[str], NoDecode] = Field(
+        default_factory=list,
+        description=(
+            "IANA time zone per Loki error log query, used by local-time formats (`nginx`) and ignored "
+            "by `traefik-json` and `caddy-json`. Env accepts one value for every query, or a JSON list "
+            "matching LOKI_ERROR_LOG_QUERIES by position. Default: the zone named by the `TZ` environment "
+            "variable when it is a valid IANA name (a leading `:` is dropped), else UTC."
+        ),
+    )
+    error_log_server_names: Annotated[list[str], NoDecode] = Field(
+        default_factory=list,
+        description=(
+            "Server name recorded per Loki error log query. Env accepts one value for every query, or a "
+            "JSON list matching LOKI_ERROR_LOG_QUERIES by position. Default: the single LOKI_SERVER_NAMES "
+            "entry when LOKI_QUERIES is set with one server name, else the first LOGPARSER_SERVER_NAME."
+        ),
+    )
     tenant_id: str | None = Field(
         default=None,
         description="Sent as X-Scope-OrgID, for a multi-tenant Loki. Unset (default): no header.",
@@ -667,7 +971,17 @@ class LokiSettings(BaseSettings):
         ),
         json_schema_extra=ADVANCED_FIELD,
     )
-    @field_validator("queries", "formats", "server_names", mode="before")
+
+    @field_validator(
+        "queries",
+        "formats",
+        "server_names",
+        "error_log_queries",
+        "error_log_formats",
+        "error_log_timezones",
+        "error_log_server_names",
+        mode="before",
+    )
     @classmethod
     def parse_single_or_json_list(cls, value: object) -> object:
         """Accept a single value or a JSON list.
@@ -715,20 +1029,22 @@ class LokiSettings(BaseSettings):
             raise ValueError("LOKI_TENANT_ID must be ASCII")
         return value.strip()
 
-    @field_validator("queries")
+    @field_validator("queries", "error_log_queries")
     @classmethod
-    def validate_query_entries(cls, value: list[str]) -> list[str]:
+    def validate_query_entries(cls, value: list[str], info: ValidationInfo) -> list[str]:
         """Fail at startup on blank selectors, which would turn Loki on with nothing to read."""
         if any(not entry.strip() for entry in value):
-            raise ValueError("LOKI_QUERIES entries must be non-empty")
+            env_var = _env_var_name(cls, info.field_name or "queries")
+            raise ValueError(f"{env_var} entries must be non-empty")
         return [entry.strip() for entry in value]
 
-    @field_validator("server_names")
+    @field_validator("server_names", "error_log_server_names")
     @classmethod
-    def validate_server_name_entries(cls, value: list[str]) -> list[str]:
+    def validate_server_name_entries(cls, value: list[str], info: ValidationInfo) -> list[str]:
         """Fail at startup on blank entries; '' would silently un-stamp records."""
         if any(not server_name.strip() for server_name in value):
-            raise ValueError("LOKI_SERVER_NAMES entries must be non-empty")
+            env_var = _env_var_name(cls, info.field_name or "server_names")
+            raise ValueError(f"{env_var} entries must be non-empty")
         return [server_name.strip() for server_name in value]
 
     @model_validator(mode="after")
@@ -738,8 +1054,12 @@ class LokiSettings(BaseSettings):
 
         if self.queries and not self.url:
             raise ValueError("LOKI_QUERIES needs LOKI_URL")
-        if self.url and not self.queries:
-            raise ValueError("LOKI_URL needs at least one LOKI_QUERIES entry")
+        if self.error_log_queries and not self.url:
+            raise ValueError("LOKI_ERROR_LOG_QUERIES needs LOKI_URL")
+        if self.url and not self.queries and not self.error_log_queries:
+            raise ValueError(
+                "LOKI_URL needs at least one LOKI_QUERIES or LOKI_ERROR_LOG_QUERIES entry"
+            )
         if (self.username is None) != (self.password is None):
             raise ValueError("LOKI_USERNAME and LOKI_PASSWORD must be set together")
         allowed = {"auto", *FORMATS}
@@ -755,7 +1075,27 @@ class LokiSettings(BaseSettings):
             raise ValueError(
                 f"LOKI_SERVER_NAMES must be one value or match LOKI_QUERIES in length ({count})"
             )
+        seen_error_queries: set[str] = set()
+        for query in self.error_log_queries:
+            if query in seen_error_queries:
+                raise ValueError(f"LOKI_ERROR_LOG_QUERIES lists {query!r} more than once")
+            seen_error_queries.add(query)
+        self.error_log_formats, self.error_log_timezones = _validate_error_log_option_lists(
+            source_env="LOKI_ERROR_LOG_QUERIES",
+            source_count=len(self.error_log_queries),
+            formats_env="LOKI_ERROR_LOG_FORMATS",
+            formats=self.error_log_formats,
+            timezones_env="LOKI_ERROR_LOG_TIMEZONES",
+            timezones=self.error_log_timezones,
+            server_names_env="LOKI_ERROR_LOG_SERVER_NAMES",
+            server_names=self.error_log_server_names,
+        )
         return self
+
+    @property
+    def error_logs_enabled(self) -> bool:
+        """True when this instance reads at least one error log selector from Loki."""
+        return bool(self.error_log_queries)
 
     def resolved_formats(self) -> list[str]:
         """One format per query, fanning a single value out."""
@@ -767,13 +1107,22 @@ class LokiSettings(BaseSettings):
 
     def resolved_server_names(self, default: str) -> list[str]:
         """One server name per query; ``default`` when none are configured."""
-        if not self.queries:
-            return []
-        if not self.server_names:
-            return [default] * len(self.queries)
-        if len(self.server_names) == 1:
-            return self.server_names * len(self.queries)
-        return list(self.server_names)
+        return _fan_out_values(self.server_names, len(self.queries), default)
+
+    def resolved_error_log_formats(self) -> list[str]:
+        """One format per Loki error query; none configured means ``nginx``."""
+        return _fan_out_values(self.error_log_formats, len(self.error_log_queries), ERROR_LOG_FORMATS[0])
+
+    def _needs_error_log_timezone(self) -> bool:
+        return needs_error_log_timezone(self.resolved_error_log_formats(), self.error_log_timezones)
+
+    def resolved_error_log_timezones(self, default: str) -> list[str]:
+        """One IANA zone per Loki error query; ``default`` when none are configured."""
+        return _fan_out_values(self.error_log_timezones, len(self.error_log_queries), default)
+
+    def resolved_error_log_server_names(self, default: str) -> list[str]:
+        """One server name per Loki error query; ``default`` when none are configured."""
+        return _fan_out_values(self.error_log_server_names, len(self.error_log_queries), default)
 
 
 class AnalyticsSettings(BaseSettings):
@@ -789,7 +1138,7 @@ class AnalyticsSettings(BaseSettings):
     raw_retention_days: int = Field(
         default=180,
         description=(
-            "Days to keep raw geo_events and access_logs data. At least 4: the "
+            "Days to keep raw geo_events, access_logs and error_logs data. At least 4: the "
             "daily aggregates refresh their last 3 days from raw rows, and a "
             "shorter retention makes each refresh erase those buckets. Startup "
             "refuses lower values."
@@ -803,7 +1152,8 @@ class AnalyticsSettings(BaseSettings):
         default=60,
         description="Days to keep hourly continuous aggregate data",
     )
-    # Daily aggregates are permanent (no retention)
+    # Daily aggregates are permanent (no retention), except the error-log facet CAGGs
+    # (error_log_facets_daily_stats and error_log_client_facets_daily_stats), which use raw_retention_days.
 
     # Continuous aggregate refresh settings
     cagg_refresh_interval_minutes: int = Field(
@@ -1633,13 +1983,95 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_agent_tails_something(self) -> "Settings":
-        """APP_MODE=agent with LOGPARSER_ENABLED=false is a no-op process."""
-        if self.app.mode == "agent" and not self.logparser.enabled:
+        """An agent with access tailing off and no error logs is a no-op process."""
+        if (
+            self.app.mode == "agent"
+            and not self.logparser.enabled
+            and not self.error_logs_enabled
+        ):
             raise ValueError(
-                "APP_MODE=agent requires LOGPARSER_ENABLED=true: an agent "
-                "that tails nothing does nothing"
+                "APP_MODE=agent requires LOGPARSER_ENABLED=true, "
+                "LOGPARSER_ERROR_LOG_PATHS or LOKI_ERROR_LOG_QUERIES: "
+                "an agent that tails nothing does nothing"
             )
         return self
+
+    def _loki_error_log_default_server_name(self) -> tuple[str, str]:
+        """Default server name for Loki error queries and the env var that supplied it."""
+        if self.loki.queries and len(self.loki.server_names) == 1:
+            return self.loki.server_names[0], "LOKI_SERVER_NAMES"
+        return self.logparser.server_name[0], "LOGPARSER_SERVER_NAME"
+
+    @model_validator(mode="after")
+    def validate_loki_error_log_server_names(self) -> "Settings":
+        """Reject resolved Loki error server names longer than the error_logs.server column."""
+        if not self.loki.error_log_queries or self.loki.error_log_server_names:
+            return self
+        default_server, default_env = self._loki_error_log_default_server_name()
+        _validate_error_log_server_name_lengths([default_server], default_env)
+        return self
+
+    def error_log_source_configs(self) -> list[ErrorLogSourceConfig]:
+        """Every configured error log source across file and remote transports."""
+        if not self.error_logs_enabled:
+            return []
+        logparser = self.logparser
+        loki = self.loki
+        default_zone, _ = self.error_log_timezone_default()
+        configs = [
+            ErrorLogSourceConfig(
+                kind="file",
+                name=str(path),
+                log_format=log_format,
+                zone_name=zone_name,
+                server_name=server_name,
+            )
+            for path, log_format, zone_name, server_name in zip(
+                logparser.error_log_paths,
+                logparser.resolved_error_log_formats(),
+                logparser.resolved_error_log_timezones(default_zone),
+                logparser.resolved_error_log_server_names(),
+                strict=True,
+            )
+        ]
+        if loki.error_log_queries:
+            default_server, _ = self._loki_error_log_default_server_name()
+            configs.extend(
+                ErrorLogSourceConfig(
+                    kind="loki",
+                    name=query,
+                    log_format=log_format,
+                    zone_name=zone_name,
+                    server_name=server_name,
+                )
+                for query, log_format, zone_name, server_name in zip(
+                    loki.error_log_queries,
+                    loki.resolved_error_log_formats(),
+                    loki.resolved_error_log_timezones(default_zone),
+                    loki.resolved_error_log_server_names(default_server),
+                    strict=True,
+                )
+            )
+        return configs
+
+    @property
+    def error_logs_enabled(self) -> bool:
+        """True when this instance reads at least one error log source."""
+        return self.logparser.error_logs_enabled or self.loki.error_logs_enabled
+
+    def _needs_error_log_timezone(self) -> bool:
+        return (
+            self.logparser._needs_error_log_timezone()
+            or self.loki._needs_error_log_timezone()
+        )
+
+    def error_log_timezone_default(self) -> tuple[str, str | None]:
+        """Default IANA zone and invalid-TZ warning across all configured error log sources."""
+        return _error_log_timezone_default(self._needs_error_log_timezone())
+
+    def error_log_timezone_unset(self) -> bool:
+        """Whether any configured local-time error log falls back to UTC because ``TZ`` is unset."""
+        return _error_log_timezone_unset(self._needs_error_log_timezone())
 
     @model_validator(mode="after")
     def validate_loki_replaces_the_default_file(self) -> "Settings":
@@ -1653,13 +2085,19 @@ class Settings(BaseSettings):
             self.logparser.log_paths = []
         return self
 
-    def ingest_server_names(self) -> list[str]:
-        """Every server name a source stamps: files first, then Loki, no duplicates."""
+    def access_server_names(self) -> list[str]:
+        """Every server name configured for access sources: files first, then Loki, no duplicates."""
         default = self.logparser.server_name[0]
         server_names = (
             self.logparser.resolved_server_names()
             + self.loki.resolved_server_names(default)
         )
+        return list(dict.fromkeys(server_names))
+
+    def ingest_server_names(self) -> list[str]:
+        """Every server name an active source stamps: access files, Loki, then error logs, no duplicates."""
+        server_names = self.access_server_names() if self.logparser.enabled else []
+        server_names.extend(source.server_name for source in self.error_log_source_configs())
         return list(dict.fromkeys(server_names))
 
     def legacy_env_names_in_use(self) -> list[LegacyEnvName]:

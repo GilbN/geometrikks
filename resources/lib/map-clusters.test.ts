@@ -9,6 +9,35 @@ import {
   type ClusterSource,
 } from "./map-clusters"
 
+/** The index maplibre-gl's worker builds for a clustered Mercator source with
+ *  the default buffer, tolerance, maxzoom and a 50 pixel cluster radius. */
+function sourceIndex(points: Feature<Point>[]): Supercluster {
+  const vt = new GeoJSONVT(
+    { type: "FeatureCollection", features: points },
+    {
+      buffer: 2048,
+      tolerance: 6,
+      extent: 8192,
+      maxZoom: 18,
+      lineMetrics: false,
+      generateId: false,
+      cluster: true,
+      updateable: true,
+      coordinates: "lngLat",
+      wrap: true,
+      clusterOptions: {
+        maxZoom: 14,
+        minPoints: 2,
+        extent: 8192,
+        radius: 800,
+        log: false,
+        generateId: false,
+      },
+    },
+  )
+  return (vt as unknown as { tileIndex: Supercluster }).tileIndex
+}
+
 const point = (id: number): Feature => ({
   type: "Feature",
   geometry: { type: "Point", coordinates: [0, 0] },
@@ -199,6 +228,21 @@ describe("predictUnclusteredZoom", () => {
     expect(zooms.size).toBeGreaterThan(4)
   })
 
+  it("clusters a point on 180 where the source does, on -180", () => {
+    const points = [at(1, 180, 10), at(2, -179.99, 10), at(3, 179.99, 10), at(4, 180, 40)]
+    const clusters = (index: Supercluster) =>
+      [0, 5, 14, 15].map((zoom) =>
+        index
+          .getClusters([-180, -85, 180, 85], zoom)
+          .map((feature) => [
+            feature.properties?.cluster ? feature.properties.point_count : feature.properties?.id,
+            feature.geometry.coordinates.map((coordinate) => Math.round(coordinate * 100)),
+          ])
+          .sort(),
+      )
+    expect(clusters(clusterIndex(points, 50, 14))).toEqual(clusters(sourceIndex(points)))
+  })
+
   it("clusters like the index MapLibre's GeoJSON source builds", () => {
     let seed = 11
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
@@ -209,30 +253,7 @@ describe("predictUnclusteredZoom", () => {
       const lng = longitude + (random() - 0.5) * spread
       return at(i, lng > 180 ? lng - 360 : lng, latitude + (random() - 0.5) * spread)
     })
-    // The options maplibre-gl 6 passes for a clustered source with the
-    // default buffer, tolerance and maxzoom.
-    const vt = new GeoJSONVT(
-      { type: "FeatureCollection", features: points },
-      {
-        buffer: 2048,
-        tolerance: 6,
-        extent: 8192,
-        maxZoom: 18,
-        lineMetrics: false,
-        generateId: false,
-        cluster: true,
-        updateable: true,
-        clusterOptions: {
-          maxZoom: 14,
-          minPoints: 2,
-          extent: 8192,
-          radius: 800,
-          log: false,
-          generateId: false,
-        },
-      },
-    )
-    const worker = (vt as unknown as { tileIndex: Supercluster }).tileIndex
+    const worker = sourceIndex(points)
     const local = clusterIndex(points, 50, 14)
     const zooms = new Set<number>()
     for (const point of points) {

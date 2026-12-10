@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "clips": {
+    "tour-desktop": {
+      "width": 1280,
+      "height": 692,
+      "duration": 82.13,
+      "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Error logs, Geo logs, Security and Status.",
+      "chapters": [
+        {
+          "label": "Overview",
+          "start": 0.003
+        },
+        {
+          "label": "Map",
+          "start": 4.456
+        },
+        {
+          "label": "Analytics",
+          "start": 17.088
+        },
+        {
+          "label": "Access logs",
+          "start": 29.642
+        },
+        {
+          "label": "Search",
+          "start": 42.441
+        },
+        {
+          "label": "Error logs",
+          "start": 51.393
+        },
+        {
+          "label": "Geo logs",
+          "start": 63.495
+        },
+        {
+          "label": "Security",
+          "start": 67.77
+        },
+        {
+          "label": "Status",
+          "start": 76.404
+        }
+      ],
+      "files": {
+        "mp4": "tour-desktop.mp4",
+        "webm": "tour-desktop.webm",
+        "poster": "tour-desktop-poster.jpg"
+      }
+    },
+    "tour-phone": {
+      "width": 590,
+      "height": 1280,
+      "duration": 45.4,
+      "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Error logs, Security and Status on a phone.",
+      "chapters": [
+        {
+          "label": "Overview",
+          "start": 0.002
+        },
+        {
+          "label": "Map",
+          "start": 3.812
+        },
+        {
+          "label": "Analytics",
+          "start": 10.15
+        },
+        {
+          "label": "Access logs",
+          "start": 16.374
+        },
+        {
+          "label": "Search",
+          "start": 21.823
+        },
+        {
+          "label": "Error logs",
+          "start": 28.102
+        },
+        {
+          "label": "Security",
+          "start": 35.462
+        },
+        {
+          "label": "Status",
+          "start": 40.191
+        }
+      ],
+      "files": {
+        "mp4": "tour-phone.mp4",
+        "webm": "tour-phone.webm",
+        "poster": "tour-phone-poster.jpg"
+      }
+    },
+    "attack-desktop": {
+      "width": 1280,
+      "height": 692,
+      "duration": 75.63,
+      "alt": "A scanner shows up on the live map, is looked up in the IP inspector, banned through CrowdSec, reported to AbuseIPDB, and ends on the Banned IPs map.",
+      "chapters": [
+        {
+          "label": "Live map",
+          "start": 0.003
+        },
+        {
+          "label": "A scanner",
+          "start": 5.343
+        },
+        {
+          "label": "IP inspector",
+          "start": 9.612
+        },
+        {
+          "label": "Ban",
+          "start": 17.123
+        },
+        {
+          "label": "Its requests",
+          "start": 27.47
+        },
+        {
+          "label": "Report",
+          "start": 34.804
+        },
+        {
+          "label": "Security",
+          "start": 44.546
+        },
+        {
+          "label": "Banned map",
+          "start": 56.672
+        }
+      ],
+      "files": {
+        "mp4": "attack-desktop.mp4",
+        "webm": "attack-desktop.webm",
+        "poster": "attack-desktop-poster.jpg"
+      }
+    },
+    "attack-phone": {
+      "width": 590,
+      "height": 1280,
+      "duration": 38.33,
+      "alt": "A scanner shows up in the live tail on a phone, is looked up in the IP inspector, banned through CrowdSec, and found on the map with its ban.",
+      "chapters": [
+        {
+          "label": "Live map",
+          "start": 0.003
+        },
+        {
+          "label": "A scanner",
+          "start": 5.003
+        },
+        {
+          "label": "IP inspector",
+          "start": 9.912
+        },
+        {
+          "label": "Ban",
+          "start": 17.215
+        },
+        {
+          "label": "Security",
+          "start": 26.584
+        },
+        {
+          "label": "Banned map",
+          "start": 31.274
+        }
+      ],
+      "files": {
+        "mp4": "attack-phone.mp4",
+        "webm": "attack-phone.webm",
+        "poster": "attack-phone-poster.jpg"
+      }
+    }
+  }
+}

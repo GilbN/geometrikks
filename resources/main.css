@@ -27,6 +27,14 @@
 @custom-variant phone-side (@media (pointer: coarse) and (min-aspect-ratio: 4/3) and (height < 30rem));
 @custom-variant phone-short (@media (pointer: coarse) and (min-aspect-ratio: 4/3) and (height < 22rem));
 
+/* react-remove-scroll-bar writes --removed-body-scroll-bar-size on body when
+   any modal Radix menu or dialog opens. Stopping inheritance keeps the browser
+   from recalculating styles across thousands of chart SVG nodes. */
+@property --removed-body-scroll-bar-size {
+  syntax: "*";
+  inherits: false;
+}
+
 /* The phone refresh button's auto refresh ring: one fill per interval. The
    button sets the interval as an inline animation-duration. */
 @utility refresh-ring {
@@ -40,6 +48,25 @@
   }
   to {
     stroke-dashoffset: 0;
+  }
+}
+
+@keyframes chart-bars-rise {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.chart-bars-rise {
+  animation: chart-bars-rise 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chart-bars-rise {
+    animation: none;
   }
 }
 
@@ -670,15 +697,68 @@
   color: var(--muted-foreground);
 }
 
-.toaster [data-sonner-toast][data-styled="true"] [data-close-button] {
+/* Sonner's close button geometry, for the custom toasts that copy it. */
+.toaster .toast-surface > [data-close-button] {
+  position: absolute;
+  top: 0;
+  left: var(--toast-close-button-start);
+  right: var(--toast-close-button-end);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid;
+  border-radius: 50%;
+  transform: var(--toast-close-button-transform);
+  cursor: pointer;
+  transition:
+    opacity 0.1s,
+    background 0.2s,
+    border-color 0.2s;
+}
+
+.toaster [data-sonner-toast][data-styled="true"] [data-close-button],
+.toaster .toast-surface > [data-close-button] {
   background: var(--card);
   border-color: var(--border);
   color: var(--muted-foreground);
 }
 
-.toaster [data-sonner-toast][data-styled="true"]:hover [data-close-button]:hover {
+.toaster [data-sonner-toast][data-styled="true"]:hover [data-close-button]:hover,
+.toaster .toast-surface > [data-close-button]:hover {
   background: var(--muted);
   color: var(--foreground);
+}
+
+/* Sonner paints its action button in the text colour. These rules give it
+   the default Button variant, like the Undo button. */
+.toaster [data-sonner-toast][data-styled="true"] [data-action] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border: 1px solid transparent;
+  border-radius: min(var(--radius-md), 8px);
+  transition: background-color 150ms;
+}
+
+.toaster [data-sonner-toast][data-styled="true"] [data-action]:hover {
+  background: color-mix(in oklab, var(--primary) 80%, transparent);
+}
+
+.dark .toaster [data-sonner-toast][data-styled="true"] [data-action] {
+  background: color-mix(in oklab, var(--primary) 20%, transparent);
+  border-color: color-mix(in oklab, var(--primary) 30%, transparent);
+  color: var(--primary);
+}
+
+.dark .toaster [data-sonner-toast][data-styled="true"] [data-action]:hover {
+  background: color-mix(in oklab, var(--primary) 30%, transparent);
+}
+
+.toaster [data-sonner-toast][data-styled="true"] [data-action]:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
 }
 
 .toaster [data-sonner-toast][data-type="info"] [data-icon],
@@ -692,4 +772,86 @@
 
 .toaster [data-sonner-toast][data-type="warning"] [data-icon] {
   color: oklch(0.8 0.16 80);
+}
+
+/* Scrollability edge shadows for bounded vertical lists such as the Filter menu. */
+.scroll-hints {
+  --scroll-hint-shadow: rgb(0 0 0 / 0.18);
+  container-type: scroll-state;
+}
+
+.dark .scroll-hints {
+  --scroll-hint-shadow: rgb(0 0 0 / 0.55);
+}
+
+.scroll-hints::before,
+.scroll-hints::after {
+  content: "";
+  display: block;
+  position: sticky;
+  block-size: 1rem;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.scroll-hints::before {
+  inset-block-start: 0;
+  margin-block-end: -1rem;
+  background: radial-gradient(farthest-side at 50% 0, var(--scroll-hint-shadow), transparent);
+}
+
+.scroll-hints::after {
+  inset-block-end: 0;
+  margin-block-start: -1rem;
+  background: radial-gradient(farthest-side at 50% 100%, var(--scroll-hint-shadow), transparent);
+}
+
+@container scroll-state(scrollable: block-start) {
+  .scroll-hints::before {
+    opacity: 1;
+  }
+}
+
+@container scroll-state(scrollable: block-end) {
+  .scroll-hints::after {
+    opacity: 1;
+  }
+}
+
+@supports not (container-type: scroll-state) {
+  .scroll-hints::before,
+  .scroll-hints::after {
+    animation: scroll-hint-reveal linear both;
+    animation-timeline: scroll();
+  }
+
+  .scroll-hints::before {
+    animation-range: 0 2rem;
+  }
+
+  .scroll-hints::after {
+    animation-direction: reverse;
+    animation-range: calc(100% - 2rem) 100%;
+  }
+}
+
+@keyframes scroll-hint-reveal {
+  to {
+    opacity: 1;
+  }
+}
+
+@supports not ((container-type: scroll-state) or (animation-timeline: scroll())) {
+  .scroll-hints {
+    background:
+      linear-gradient(var(--popover) 30%, transparent) top / 100% 2.5rem no-repeat local,
+      linear-gradient(transparent, var(--popover) 70%) bottom / 100% 2.5rem no-repeat local,
+      radial-gradient(farthest-side at 50% 0, var(--scroll-hint-shadow), transparent) top / 100%
+        1rem no-repeat,
+      radial-gradient(farthest-side at 50% 100%, var(--scroll-hint-shadow), transparent) bottom /
+        100% 1rem no-repeat,
+      var(--popover);
+  }
 }

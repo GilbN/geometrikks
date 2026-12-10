@@ -6,7 +6,7 @@ from typing import Annotated, Generic, Literal, TypeVar
 import msgspec
 
 from geometrikks.domain.analytics.dtos import PeriodSummary
-from geometrikks.domain.system.controllers.health import IngestionHealth
+from geometrikks.domain.system.schemas import IngestionHealth
 
 DataT = TypeVar("DataT")
 SummaryReason = Literal[

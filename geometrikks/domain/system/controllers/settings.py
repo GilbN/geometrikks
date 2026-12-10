@@ -1,129 +1,27 @@
 """Read-only, whitelisted application settings for the frontend.
 
 Deliberately NOT settings.model_dump(): the full Settings tree contains
-database credentials and the admin password. Only fields listed here are
-exposed; add new fields consciously.
+database credentials and the admin password. Only the fields in the settings
+views in schemas.py are exposed.
 """
 
 from __future__ import annotations
 
-from typing import Annotated
-
-import msgspec
 from litestar import Request, get
 from litestar.di import NamedDependency
 from litestar.params import SkipValidation
 
 from geometrikks.config.settings import Settings
+from geometrikks.domain.system.schemas import (
+    AnalyticsSettingsView,
+    DefaultMapView,
+    LogparserSettingsView,
+    MapSettingsView,
+    RuntimeSettingsView,
+    SafeSettingsResponse,
+)
 from geometrikks.server import runtime
-from geometrikks.services.geoip.self_location import SelfLocation, SelfLocationSource
-
-
-class LogparserSettingsView(msgspec.Struct, rename="camel"):
-    """The log ingestion settings."""
-
-    log_paths: Annotated[
-        list[str],
-        msgspec.Meta(description="The access log files this server tails, from LOGPARSER_LOG_PATHS."),
-    ]
-    send_logs: Annotated[
-        bool,
-        msgspec.Meta(
-            description=(
-                "Whether ingestion parses each line in full and stores an access log row with its HTTP fields. "
-                "When false, GeoMetrikks still stores geo events but no access log rows."
-            )
-        ),
-    ]
-    store_debug_lines: Annotated[
-        bool,
-        msgspec.Meta(description="Whether every raw line goes to the debug table. When false, only malformed ones do."),
-    ]
-
-
-class AnalyticsSettingsView(msgspec.Struct, rename="camel"):
-    """How many days the database keeps each kind of data, and when it compresses it."""
-
-    raw_retention_days: Annotated[int, msgspec.Meta(description="Days to keep raw geo events and access log lines.")]
-    debug_retention_days: Annotated[int, msgspec.Meta(description="Days to keep the access log debug lines.")]
-    hourly_retention_days: Annotated[
-        int,
-        msgspec.Meta(description="Days to keep the hourly aggregates. GeoMetrikks keeps the daily aggregates forever."),
-    ]
-    compression_after_days: Annotated[
-        int, msgspec.Meta(description="The age in days at which TimescaleDB compresses stored data.")
-    ]
-
-
-class DefaultMapView(msgspec.Struct, rename="camel"):
-    """Where the map opens, from MAP_DEFAULT_VIEW."""
-
-    latitude: float
-    longitude: float
-    zoom: Annotated[float, msgspec.Meta(description="The zoom level, from 0 to 22.")]
-
-
-class MapSettingsView(msgspec.Struct, rename="camel"):
-    """The map setup."""
-
-    server_latitude: Annotated[
-        float | None, msgspec.Meta(description="Where this server sits, in decimal degrees. Null when unknown.")
-    ]
-    server_longitude: Annotated[
-        float | None, msgspec.Meta(description="Where this server sits, in decimal degrees. Null when unknown.")
-    ]
-    server_location_source: Annotated[
-        SelfLocationSource | None,
-        msgspec.Meta(
-            description=(
-                "`configured` when MAP_SERVER_LATITUDE and MAP_SERVER_LONGITUDE set the location, `external_ip` "
-                "when GeoMetrikks looked up its own public IP."
-            )
-        ),
-    ]
-    carto_api_key: Annotated[
-        str | None,
-        msgspec.Meta(
-            description=(
-                "The CARTO basemap key from MAP_CARTO_API_KEY, or null. It is no secret, since the browser sends "
-                "it with every map tile request."
-            )
-        ),
-    ]
-    esri_api_key: Annotated[
-        str | None,
-        msgspec.Meta(
-            description=(
-                "The Esri imagery key from MAP_ESRI_API_KEY, or null. Null turns the map's Satellite view off. It "
-                "is no secret, since the browser sends it with every satellite tile request."
-            )
-        ),
-    ]
-    default_view: Annotated[
-        DefaultMapView | None,
-        msgspec.Meta(description="Null means the map opens on the server locations, or on the whole world."),
-    ]
-
-
-class RuntimeSettingsView(msgspec.Struct, rename="camel"):
-    """Where the app runs."""
-
-    container: Annotated[bool, msgspec.Meta(description="Whether the app runs from the GeoMetrikks container image.")]
-    image_tag: Annotated[str | None, msgspec.Meta(description="The container image tag. Null outside a container.")]
-
-
-class SafeSettingsResponse(msgspec.Struct, rename="camel"):
-    """The settings the web app reads to set itself up. No credentials appear here."""
-
-    name: str
-    version: str
-    environment: Annotated[
-        str, msgspec.Meta(description="APP_ENVIRONMENT, one of `development`, `staging` or `production`.")
-    ]
-    runtime: RuntimeSettingsView
-    logparser: LogparserSettingsView
-    analytics: AnalyticsSettingsView
-    map: MapSettingsView
+from geometrikks.services.geoip.self_location import SelfLocation
 
 
 @get(

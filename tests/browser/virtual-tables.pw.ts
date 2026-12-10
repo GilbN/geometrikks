@@ -20,6 +20,7 @@ const accessRows: AccessLog[] = Array.from({ length: 1_000 }, (_, index) => ({
   host: "example.test",
   server: null,
   logFormat: null,
+  connection: null,
   countryCode: "NO",
   countryName: "Norway",
   city: "Oslo",

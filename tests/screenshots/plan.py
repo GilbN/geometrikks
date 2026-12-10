@@ -78,7 +78,7 @@ SCENES: tuple[Scene, ...] = (
     Scene(
         id="access-logs",
         title="Access logs",
-        alt="The Access Logs request history, each request with its time, status, method, URL and client IP.",
+        alt="The Access Logs request history under a strip of requests per hour, each request with its time, status, method, URL and client IP.",
         path="/access-logs",
         viewports=("desktop", "phone"),
     ),
@@ -88,6 +88,46 @@ SCENES: tuple[Scene, ...] = (
         alt="The Access Logs filter drawer open on a phone with compact filter rows.",
         path="/access-logs",
         viewports=("phone",),
+    ),
+    Scene(
+        id="error-logs",
+        title="Error logs",
+        alt=(
+            "The Error Logs page's Problems tab with a timeline of nginx error lines per hour by level above the "
+            "problems they group into, a new connection refused problem first."
+        ),
+        path="/error-logs",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="error-problem",
+        title="Error problem",
+        alt=(
+            "An Error Logs problem opened: an upstream refusing connections, marked new, with its lines per hour, "
+            "client and line counts, host, upstream, the 502 its clients got and the paths it hit."
+        ),
+        path="/error-logs",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="error-line",
+        title="Error line",
+        alt=(
+            "One nginx error line opened from the Lines tab, with its problem, request, client, upstream and "
+            "connection number, and the 502 request it matched in Access Logs."
+        ),
+        path="/error-logs?tab=lines",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="proxy-error",
+        title="Proxy error on a request",
+        alt=(
+            "A 502 request opened on Access Logs, filtered to 502s on one host, with the Probable proxy error card "
+            "naming the upstream that refused the connection."
+        ),
+        path="/access-logs?status=%5B502%5D&host=%5B%22media.example.com%22%5D",
+        viewports=("desktop", "phone"),
     ),
     Scene(
         id="geo-logs",
@@ -142,7 +182,7 @@ SCENES: tuple[Scene, ...] = (
     Scene(
         id="drop-networks",
         title="DROP networks",
-        alt="The Security page's DROP tab with the DROP networks in your traffic card, listing three documentation-range networks under AS64496, two of them banned.",
+        alt="The Security page's DROP tab with the DROP networks in your traffic card, listing three documentation-range networks under AS64496, two of them banned, and two single addresses from hosting networks.",
         path="/security?tab=drop",
         viewports=("desktop", "phone"),
     ),
@@ -233,6 +273,83 @@ class Shot:
         return f"{self.scene.id}-{self.viewport}-{self.theme}"
 
 
+ClipCut = Literal["desktop", "phone"]
+
+CLIP_CUT_ORDER: tuple[ClipCut, ...] = ("desktop", "phone")
+
+CLIP_VIEWPORTS: dict[ClipCut, ViewportSpec] = {
+    "desktop": ViewportSpec(width=1912, height=1034, device_scale_factor=1, mobile=False, safe_area=None),
+    "phone": ViewportSpec(width=393, height=852, device_scale_factor=2, mobile=True, safe_area=(0, 0, 34, 0)),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Chapter:
+    label: str
+    start: float
+    """Seconds from the start of the clip."""
+
+
+@dataclass(frozen=True, slots=True)
+class Clip:
+    id: str
+    title: str
+    alt: str
+    cuts: tuple[ClipCut, ...]
+    chapters: tuple[str, ...]
+    phone_alt: str | None = None
+    """The phone cut's alt text when it leaves out beats the desktop cut has."""
+
+
+CLIPS: tuple[Clip, ...] = (
+    Clip(
+        id="tour-clip",
+        title="A tour of GeoMetrikks",
+        alt=(
+            "A walk through Overview, the live map, Analytics, Access logs, search, Error logs, Geo logs, Security "
+            "and Status."
+        ),
+        cuts=("desktop", "phone"),
+        chapters=(
+            "Overview", "Map", "Analytics", "Access logs", "Search", "Error logs", "Geo logs", "Security", "Status",
+        ),
+        phone_alt=(
+            "A walk through Overview, the live map, Analytics, Access logs, search, Error logs, Security and Status "
+            "on a phone."
+        ),
+    ),
+    # Last, because its ban and report change the run's state.
+    Clip(
+        id="attack-clip",
+        title="One attack, start to ban",
+        alt=(
+            "A scanner shows up on the live map, is looked up in the IP inspector, banned through CrowdSec, "
+            "reported to AbuseIPDB, and ends on the Banned IPs map."
+        ),
+        cuts=("desktop", "phone"),
+        chapters=("Live map", "A scanner", "IP inspector", "Ban", "Its requests", "Report", "Security", "Banned map"),
+        phone_alt=(
+            "A scanner shows up in the live tail on a phone, is looked up in the IP inspector, banned through "
+            "CrowdSec, and found on the map with its ban."
+        ),
+    ),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Take:
+    clip: Clip
+    cut: ClipCut
+
+    @property
+    def name(self) -> str:
+        return f"{self.clip.id}-{self.cut}"
+
+    @property
+    def media_stem(self) -> str:
+        return f"{self.clip.id.removesuffix('-clip')}-{self.cut}"
+
+
 class UnknownSceneError(ValueError):
     """``--only`` named a scene that is not on the shot list."""
 
@@ -278,6 +395,35 @@ def build_shots(only: Collection[str] | None = None, scenes: Sequence[Scene] = S
     ]
 
 
+def build_takes(only: Collection[str] | None = None, clips: Sequence[Clip] = CLIPS) -> list[Take]:
+    """Every clip take to record, in ``clips`` order, each clip's cuts desktop first."""
+    if only is not None:
+        unknown = sorted(set(only) - {clip.id for clip in clips})
+        if unknown:
+            raise UnknownSceneError(f"unknown clip(s): {', '.join(unknown)}")
+    return [
+        Take(clip=clip, cut=cut)
+        for clip in clips
+        if only is None or clip.id in only
+        for cut in CLIP_CUT_ORDER
+        if cut in clip.cuts
+    ]
+
+
+def split_only(
+    only: Collection[str] | None, scenes: Sequence[Scene] = SCENES, clips: Sequence[Clip] = CLIPS
+) -> tuple[set[str] | None, set[str] | None]:
+    """``--only`` as (scene ids, clip ids); None for both when everything is taken."""
+    if only is None:
+        return None, None
+    scene_ids = {scene.id for scene in scenes}
+    clip_ids = {clip.id for clip in clips}
+    unknown = sorted(set(only) - scene_ids - clip_ids)
+    if unknown:
+        raise UnknownSceneError(f"unknown scene(s) or clip(s): {', '.join(unknown)}")
+    return set(only) & scene_ids, set(only) & clip_ids
+
+
 def resolve_path(scene: Scene, params: Mapping[str, str]) -> str:
     try:
         return scene.path.format_map(params)
@@ -292,10 +438,13 @@ def capture_plan(
     base_url: str,
     png_dir: Path,
     abuseipdb: Mapping[str, object],
+    takes: Sequence[Take] = (),
+    clip_params: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """The JSON the Playwright spec reads; camelCase keys are its contract.
 
     ``abuseipdb`` holds the answers the browser gives for AbuseIPDB status, blacklist and checks.
+    ``clip_params`` is what every clip take reads: the attackers, the live and burst folders, the frames folder.
     """
     return {
         "baseUrl": base_url,
@@ -313,20 +462,38 @@ def capture_plan(
             }
             for shot in shots
         ],
+        "clips": [
+            {
+                "name": take.name,
+                "clip": take.clip.id,
+                "cut": take.cut,
+                "chapters": list(take.clip.chapters),
+                "viewport": _clip_viewport_json(take.cut),
+                "params": dict(clip_params or {}),
+            }
+            for take in takes
+        ],
     }
 
 
 def _viewport_json(viewport: Viewport, scene: Scene) -> dict[str, object]:
     spec = VIEWPORTS[viewport]
-    width, height = spec.width, spec.height
-    if viewport == "desktop" and scene.desktop_size is not None:
-        width, height = scene.desktop_size
+    size = scene.desktop_size if viewport == "desktop" and scene.desktop_size is not None else None
+    return _spec_json(viewport, spec, size)
+
+
+def _clip_viewport_json(cut: ClipCut) -> dict[str, object]:
+    return _spec_json(cut, CLIP_VIEWPORTS[cut], None)
+
+
+def _spec_json(name: str, spec: ViewportSpec, size: tuple[int, int] | None) -> dict[str, object]:
+    width, height = size or (spec.width, spec.height)
     safe_area = None
     if spec.safe_area is not None:
         top, right, bottom, left = spec.safe_area
         safe_area = {"top": top, "right": right, "bottom": bottom, "left": left}
     return {
-        "name": viewport,
+        "name": name,
         "width": width,
         "height": height,
         "deviceScaleFactor": spec.device_scale_factor,

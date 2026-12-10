@@ -8,7 +8,8 @@ import {
   type SidebarIngestionVariant,
 } from "@/components/settings/status-logic"
 import { agentsNeedingAttention } from "@/components/settings/agents-logic"
-import { requestsPerMinute } from "@/lib/sidebar-status"
+import { agentSidebarIngestion } from "@/components/settings/status-ingestion"
+import { footerTraffic, liveTraffic, type LiveTraffic } from "@/lib/sidebar-status"
 
 const INDICATOR_STYLES: Record<
   SidebarIngestionVariant,
@@ -47,6 +48,9 @@ export function useServiceStatus(): {
   crowdsecDown: boolean
   /** Null until an instance reports a 5-minute count, and while the health or instances request fails. */
   requestsPerMinute: number | null
+  /** The rate and the per-minute chart, both null while either request fails. */
+  traffic: LiveTraffic
+  footer: "card" | "none"
   /** False before the first health response or error. Until then the variant is a placeholder. */
   healthKnown: boolean
 } {
@@ -57,13 +61,17 @@ export function useServiceStatus(): {
     retry: 1,
   })
 
-  const { data: instances, isError: instancesError } = useInstances()
+  const { data: instances, isError: instancesError, isLoading: instancesLoading } = useInstances()
   // A failed refetch keeps the last answer cached, so without the isError
   // check the dot would keep reporting agents from a stale answer.
   const agentAttentionCount = instancesError ? 0 : agentsNeedingAttention(instances).length
   const headAdvisoryCount = health?.advisories?.length ?? 0
+  const agentIngestion = agentSidebarIngestion(instances, {
+    isError: instancesError,
+    isLoading: instancesLoading,
+  })
 
-  const variant = sidebarIngestionVariant(health, isError, agentAttentionCount)
+  const variant = sidebarIngestionVariant(health, isError, agentAttentionCount, { agentIngestion })
   const statusRoute =
     variant === "attention" && headAdvisoryCount === 0 ? "/settings/agents" : "/settings/status"
 
@@ -80,7 +88,8 @@ export function useServiceStatus(): {
 
   const crowdsecDown = health?.crowdsec?.enabled === true && health.crowdsec.lapiReachable === false
 
-  const rate = isError || instancesError ? null : requestsPerMinute(instances?.instances)
+  const traffic = liveTraffic(isError || instancesError ? undefined : instances)
+  const healthKnown = health !== undefined || isError
 
   return {
     variant,
@@ -90,7 +99,9 @@ export function useServiceStatus(): {
     attention,
     statusRoute,
     crowdsecDown,
-    requestsPerMinute: rate,
-    healthKnown: health !== undefined || isError,
+    requestsPerMinute: traffic.rate,
+    traffic,
+    footer: footerTraffic(variant, healthKnown, traffic),
+    healthKnown,
   }
 }

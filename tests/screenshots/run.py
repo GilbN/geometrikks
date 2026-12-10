@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import errno
+import ipaddress
 import json
 import os
 import random
@@ -19,7 +20,7 @@ import subprocess
 import sys
 import time
 import traceback
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
@@ -39,11 +40,13 @@ from tests.screenshots.abuseipdb import (
     stored_abuseipdb_problems,
     write_fixture_reports,
 )
+from tests.screenshots.clip_encode import EncodedClip, encode_take, ffmpeg_exe
 from tests.screenshots.doc_traffic import (
     DOC_INSPECT_IP,
     DOC_VISITORS,
     DOCUMENTATION_NETWORKS,
     HOME_VISITORS,
+    is_documentation,
     write_doc_traffic,
 )
 from tests.screenshots.drop import (
@@ -60,6 +63,7 @@ from tests.screenshots.environment import (
     app_env,
     base_env,
     database_url,
+    gpu_problem,
     preflight_problems,
     redacted,
     seed_env,
@@ -87,17 +91,24 @@ from tests.screenshots.lapi import (
 )
 from tests.screenshots.muted import muted_request_ips, write_fixture_mutes
 from tests.screenshots.plan import (
+    CLIPS,
     MissingParamError,
     Shot,
+    Take,
     UnknownSceneError,
     build_shots,
+    build_takes,
     capture_plan,
     shot_filename,
+    split_only,
 )
 from tests.screenshots.publish import (
     BACKUP_NAME,
+    CLIPS_MANIFEST_NAME,
     STAGING_NAME,
     build_manifest,
+    clips_manifest,
+    plan_media_swap,
     plan_swap,
     publish_staged,
     recover_publish,
@@ -131,6 +142,7 @@ from tests.seed.live import live_log_targets
 from tests.seed.seeder import asyncpg_dsn
 
 DATA_SCREENSHOTS: Final = REPO_ROOT / "data" / "screenshots"
+SITE_MEDIA: Final = REPO_ROOT / "site" / "public" / "media"
 BUNDLE_MANIFEST: Final = REPO_ROOT / "public" / "manifest.json"
 # Written by the screenshot Vite config only, so --no-build can tell its bundle from an ordinary build.
 SCREENSHOT_BUNDLE_MARKER: Final = REPO_ROOT / "public" / ".screenshot-bundle"
@@ -180,7 +192,7 @@ def parse_args(argv: Sequence[str], inputs: ShotInputs) -> argparse.Namespace:
     def scene_list(value: str) -> list[str]:
         scenes = [part.strip() for part in value.split(",") if part.strip()]
         try:
-            build_shots(only=scenes)
+            split_only(scenes)
         except UnknownSceneError as error:
             raise argparse.ArgumentTypeError(str(error)) from None
         return scenes
@@ -195,7 +207,7 @@ def parse_args(argv: Sequence[str], inputs: ShotInputs) -> argparse.Namespace:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="check and print what a run would do; start nothing")
     mode.add_argument("--cleanup", action="store_true", help="remove everything a crashed or killed run left")
-    parser.add_argument("--only", type=scene_list, help="retake these scenes only, comma-separated")
+    parser.add_argument("--only", type=scene_list, help="retake these scenes or clips only, comma-separated")
     parser.add_argument("--hold", action="store_true", help="keep the instance up after capture until Enter")
     parser.add_argument("--own-db", action="store_true", help=f"run a private {OWN_DB_IMAGE} container")
     parser.add_argument("--no-build", action="store_true", help="use the frontend bundle already in public/")
@@ -391,6 +403,79 @@ try {
 """
 
 
+GPU_LAUNCH_ARGS: Final = ("--ignore-gpu-blocklist", "--use-gl=angle", "--use-angle=gl-egl")
+
+GPU_PROBE: Final = """
+try {
+  const { chromium } = await import("@playwright/test");
+  const browser = await chromium.launch({ timeout: 30_000, args: JSON.parse(process.argv[1]) });
+  const page = await browser.newPage();
+  const renderer = await page.evaluate(() => {
+    const gl = document.createElement("canvas").getContext("webgl2") ?? document.createElement("canvas").getContext("webgl");
+    if (!gl) return "";
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  });
+  await browser.close();
+  console.log(renderer);
+} catch (error) {
+  console.error(String(error?.message ?? error));
+  process.exit(1);
+}
+"""
+
+GAME_PROGRAMS: Final = frozenset({"gamescope", "proton"})
+
+
+def _gpu_renderer(runner: Runner) -> str | None:
+    """The WebGL renderer Chromium reports with the clip launch args; None when it could not be read."""
+    node = shutil.which("node", path=runner.path)
+    if node is None:
+        return None
+    # The run's teardown and --cleanup kill stray browsers that carry this variable.
+    plan = str(runner.log_dir.parent / "plan.json")
+    try:
+        code = runner.run(
+            [node, "--input-type=module", "-e", GPU_PROBE, json.dumps(list(GPU_LAUNCH_ARGS))],
+            label="gpu probe",
+            log="gpu-probe.log",
+            env={**runner.env, "SHOTS_PLAN": plan},
+            stdout="gpu-probe.out",
+            timeout=BROWSER_SECONDS,
+        )
+    except TimeoutError:
+        code = None
+    finally:
+        sweep_marked(lambda pair: pair == f"SHOTS_PLAN={plan}".encode())
+    out = (runner.log_dir / "gpu-probe.out").read_text(errors="replace").strip() if code == 0 else ""
+    return out.splitlines()[-1] if out else None
+
+
+def _games_running(proc_root: Path = Path("/proc")) -> tuple[str, ...]:
+    """Games that hold the GPU: gamescope, or a Proton launch (``proton`` is the program or its script)."""
+    found: set[str] = set()
+    for folder in proc_root.iterdir():
+        if not folder.name.isdigit():
+            continue
+        try:
+            argv = (folder / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        names = {Path(arg.decode(errors="replace")).name for arg in argv[:2] if arg}
+        found |= names & GAME_PROGRAMS
+    return tuple(sorted(found))
+
+
+def stills_on_gpu(renderer: str | None, games: Sequence[str]) -> bool:
+    """Whether the stills take the GPU too: on hardware WebGL and while no game holds it. Software otherwise."""
+    return gpu_problem(renderer, games) is None
+
+
+def _esri_needed(only: Sequence[str] | None) -> bool:
+    """The satellite scene and the tour clip load Esri imagery."""
+    return not only or bool({SATELLITE_SCENE, "tour-clip"} & set(only))
+
+
 def _browser_starts(runner: Runner) -> bool:
     node = shutil.which("node", path=runner.path)
     if node is None:
@@ -438,6 +523,7 @@ def gather_facts(args: argparse.Namespace, runner: Runner, *, ledger_exists: boo
         except (OSError, asyncpg.PostgresError, TimeoutError) as error:
             say(f"could not check for {RESERVED_DATABASE} on {make_url(args.pg_admin_url)!s}: {error}")
             database_reachable = False
+    clips_planned = bool(_take_list(args.only))
     return Facts(
         in_ci=bool(os.environ.get("CI")),
         mem_available=_mem_available(),
@@ -446,7 +532,7 @@ def gather_facts(args: argparse.Namespace, runner: Runner, *, ledger_exists: boo
         city_db_exists=args.city_db.is_file(),
         asn_db_exists=args.asn_db.is_file(),
         carto_key_set=bool(args.carto_key),
-        esri_key_needed=not args.only or SATELLITE_SCENE in args.only,
+        esri_key_needed=_esri_needed(args.only),
         esri_key_set=bool(args.esri_key),
         site_deps_installed=SITE_SHARP.is_dir(),
         browser_starts=_browser_starts(runner),
@@ -455,6 +541,9 @@ def gather_facts(args: argparse.Namespace, runner: Runner, *, ledger_exists: boo
         database_exists=database_exists,
         containers_exist=tuple(labelled),
         database_reachable=database_reachable,
+        clips_planned=clips_planned,
+        gpu_renderer=_gpu_renderer(runner),
+        games_running=_games_running(),
     )
 
 
@@ -475,12 +564,20 @@ def _shared_ledger_foreign(owned: Sequence[Resource]) -> bool:
 
 
 def _shot_list(only: Sequence[str] | None) -> list[Shot]:
-    return build_shots(only=set(only) if only else None)
+    scenes, _ = split_only(only or None)
+    return build_shots(only=scenes)
 
 
-def _playwright_env(env: dict[str, str], *, plan: Path, output: Path) -> dict[str, str]:
+def _take_list(only: Sequence[str] | None) -> list[Take]:
+    _, clips = split_only(only or None)
+    return build_takes(only=clips)
+
+
+def _playwright_env(env: dict[str, str], *, plan: Path, output: Path, gpu: bool = False) -> dict[str, str]:
+    """``gpu`` sets SHOTS_GPU, which playwright.screenshots.config.ts reads to launch the stills on the GPU."""
     return {
         **env,
+        **({"SHOTS_GPU": "1"} if gpu else {}),
         "SHOTS_PLAN": str(plan),
         "SHOTS_ADMIN_USER": "admin",
         "SHOTS_ADMIN_PASSWORD": "admin",
@@ -513,28 +610,43 @@ def _ledger_left() -> bool:
 
 
 def _retake_problem(only: Sequence[str] | None) -> str | None:
-    """A retake merges into the published manifest, so it needs one it can read."""
+    """A retake merges into what is published, so it needs a manifest it can read for what it keeps.
+
+    Scenes merge into data/screenshots/manifest.json. Some of the clips merge into clips.json; all of
+    them replace it.
+    """
     if not only:
         return None
-    path = DATA_SCREENSHOTS / "manifest.json"
+    scenes, clips = split_only(only)
+    if scenes:
+        problem = _manifest_problem(DATA_SCREENSHOTS / "manifest.json", "scenes")
+        if problem is not None:
+            return problem
+    if clips and clips != {clip.id for clip in CLIPS}:
+        return _manifest_problem(SITE_MEDIA / CLIPS_MANIFEST_NAME, "clips")
+    return None
+
+
+def _manifest_problem(path: Path, key: str) -> str | None:
     try:
         manifest = json.loads(path.read_text())
     except (OSError, ValueError) as error:
         return f"--only needs a readable {path} ({error}): run a full run first."
-    if not isinstance(manifest, dict) or not isinstance(manifest.get("scenes"), dict):
-        return f"--only needs a manifest with scenes, and {path} has none: run a full run first."
+    if not isinstance(manifest, dict) or not isinstance(manifest.get(key), dict):
+        return f"--only needs a manifest with {key}, and {path} has none: run a full run first."
     return None
 
 
 def _recover(prefix: str) -> bool:
     """Run the publish recovery; report and return False when it fails, so the caller still tears down."""
     try:
-        for line in recover_publish(DATA_SCREENSHOTS):
-            say(f"{prefix}: {line}")
+        for target in (DATA_SCREENSHOTS, SITE_MEDIA):
+            for line in recover_publish(target):
+                say(f"{prefix}: {line}")
     except Exception as error:
         say(
-            f"{prefix}: publish recovery failed: {error}; "
-            f"check {DATA_SCREENSHOTS}, {STAGING_NAME} and {BACKUP_NAME} next to it by hand"
+            f"{prefix}: publish recovery failed: {error}; check {DATA_SCREENSHOTS} and {SITE_MEDIA}, "
+            f"and {STAGING_NAME} and {BACKUP_NAME} next to each, by hand"
         )
         return False
     return True
@@ -577,6 +689,10 @@ def dry_run(args: argparse.Namespace) -> int:
                     for shot in shots:
                         say(f"shot: {shot.name}{' (live)' if shot.scene.live else ''}")
                     say(f"{len(shots)} shots")
+                    takes = _take_list(args.only)
+                    for take in takes:
+                        say(f"clip: {take.name}")
+                    say(f"{len(takes)} clip takes")
                     _print_dry_teardown(args)
                     plan_path = scratch / "plan.json"
                     params = {"inspect_ip": DOC_INSPECT_IP, "focus_location": "1"}
@@ -586,6 +702,14 @@ def dry_run(args: argparse.Namespace) -> int:
                         base_url="http://127.0.0.1:8000",
                         png_dir=scratch / "png",
                         abuseipdb=browser_answers(now=datetime.now(UTC)),
+                        takes=takes,
+                        clip_params={
+                            "attackers": ["192.0.2.1", "192.0.2.2"],
+                            "attackerPlaces": {"192.0.2.1": "Oslo, NO", "192.0.2.2": "Bergen, NO"},
+                            "liveDir": str(scratch / "live"),
+                            "burstDir": str(scratch / "bursts"),
+                            "framesDir": str(scratch / "frames"),
+                        },
                     )
                     plan_path.write_text(json.dumps(plan, indent=2))
                     listed = runner.run(
@@ -857,6 +981,9 @@ class FullRun:
         self.env = env
         self.runner = Runner(ledger=ledger, env=env, log_dir=self.logs)
         self.shots = _shot_list(args.only)
+        self.takes = _take_list(args.only)
+        self.clip_failure: Exception | None = None
+        self.stills_gpu = False
         self.plan_path = run_dir / "plan.json"
         self.png_dir = run_dir / "png"
 
@@ -902,12 +1029,21 @@ class FullRun:
         except Exception as error:
             failure = error
         if self.args.hold:
-            self.hold(failure)
+            self.hold(failure or self.clip_failure)
         if failure is not None:
             raise failure
         self.stop_app()
         self.check_abuseipdb()
-        self.publish(self.encode())
+        if self.shots:
+            self.publish(self.encode())
+        if self.takes:
+            if self.clip_failure is not None:
+                reason = self.clip_failure.args[0] if self.clip_failure.args else repr(self.clip_failure)
+                raise RunFailed(
+                    f"the clips failed, so site/public/media/ is unchanged: {reason}",
+                    log=getattr(self.clip_failure, "log", None),
+                )
+            self.publish_media(self.encode_clips())
 
     # Step 1
     def preflight(self) -> None:
@@ -916,6 +1052,8 @@ class FullRun:
         _report_problems(problems)
         if problems:
             raise Refused
+        self.stills_gpu = stills_on_gpu(facts.gpu_renderer, facts.games_running)
+        say(f"stills on the {'GPU' if self.stills_gpu else 'software renderer'} ({facts.gpu_renderer or 'no WebGL'})")
 
     # Step 3
     def build(self) -> None:
@@ -1036,19 +1174,22 @@ class FullRun:
             )
             stats = await load_ip_stats(conn, since=self.now - timedelta(days=7))
             fixture = pick_fixture_ips(stats)
+            problem = attacker_problem(self.takes, fixture)
+            if problem is not None:
+                raise RunFailed(problem)
             events = await load_events(conn, fixture.all_ips())
             say(
                 f"fixtures: {len(fixture.active_bans)} active bans, {len(fixture.expired_bans)} expired, "
                 f"{len(fixture.detections)} detections, 1 captcha, 1 range, {len(fixture.drop_bans)} DROP bans, "
-                f"{len(fixture.drop_networks)} DROP networks"
+                f"{len(fixture.drop_networks)} DROP networks, attackers {', '.join(fixture.attackers)}"
             )
             outcomes = await import_fixture_lists(
                 async_sessionmaker(engine, expire_on_commit=False),
-                feed_bodies(fixture.drop_networks, now=self.now),
+                feed_bodies(fixture.drop_networks, now=self.now, attacker_networks=attacker_networks(fixture)),
                 now=self.now,
             )
             say("DROP import: " + ", ".join(f"{outcome.feed} {outcome.status}" for outcome in outcomes))
-            listed = await documentation_only_drop_lists(conn)
+            listed = await documentation_only_drop_lists(conn, allowed=attacker_networks(fixture))
             if listed:
                 raise RunFailed(f"DROP lists hold non-documentation entries: {', '.join(listed)}")
             say(f"AbuseIPDB: {await write_fixture_reports(conn, now=self.now)} fixture reports written")
@@ -1165,7 +1306,7 @@ class FullRun:
                 raise RunFailed(f"AbuseIPDB is not off on the server: {abuseipdb.status_code} {abuseipdb.text[:200]}")
         self.check_drop_lists()
         say(
-            "app healthy, login ok, DROP marker intact, DROP lists documentation-only, "
+            "app healthy, login ok, DROP marker intact, DROP lists documentation-only but for the attackers, "
             "AbuseIPDB off on the server (no key, so no client)"
         )
 
@@ -1177,7 +1318,7 @@ class FullRun:
     async def _drop_problems(self) -> list[str]:
         conn = await asyncpg.connect(asyncpg_dsn(self.url))
         try:
-            return await _drop_problems(conn)
+            return await _drop_problems(conn, attacker_networks(self.fixture))
         finally:
             await conn.close()
 
@@ -1189,17 +1330,25 @@ class FullRun:
             params,
             base_url=f"http://127.0.0.1:{self.config.app_port}",
             png_dir=self.png_dir,
-            abuseipdb=browser_answers(now=datetime.now(UTC)),
+            abuseipdb=browser_answers(now=datetime.now(UTC), attackers=attacker_isps(self.fixture, self.stats)),
+            takes=self.takes,
+            clip_params={
+                "attackers": list(self.fixture.attackers),
+                "attackerPlaces": attacker_places(self.fixture, self.stats),
+                "liveDir": str(self.config.live_dir),
+                "burstDir": str(self.burst_dir),
+                "framesDir": str(self.frames_dir),
+            },
         )
         self.png_dir.mkdir()
         self.plan_path.write_text(json.dumps(plan, indent=2))
         still = [shot for shot in self.shots if not shot.scene.live]
         live = [shot for shot in self.shots if shot.scene.live]
         if still:
-            self.playwright_pass("pass 1", "--grep-invert")
+            self.playwright_pass("pass 1", "--grep-invert", "@live|@clip")
         live_since = None
-        if live:
-            live_since = self.live_pass()
+        if live or self.takes:
+            live_since = self.live_pass(live_shots=bool(live))
         problems = asyncio.run(self._final_checks(live_since))
         missing = [shot.name for shot in self.shots if not (self.png_dir / f"{shot.name}.png").is_file()]
         if missing:
@@ -1208,20 +1357,34 @@ class FullRun:
             raise RunFailed("; ".join(problems))
         say(f"checks passed again, {len(self.shots)} PNGs in {self.png_dir}")
 
-    def playwright_pass(self, name: str, grep: str) -> None:
+    def playwright_pass(self, name: str, grep: str, tags: str) -> None:
         say(f"capture {name} (logs/{name.replace(' ', '')}.log)")
         log = f"{name.replace(' ', '')}.log"
         code = self.runner.run(
-            [self.runner.which("npx"), "playwright", "test", f"--config={PLAYWRIGHT_CONFIG}", grep, "@live"],
+            [self.runner.which("npx"), "playwright", "test", f"--config={PLAYWRIGHT_CONFIG}", grep, tags],
             label=f"playwright {name}",
             log=log,
-            env=_playwright_env(self.env, plan=self.plan_path, output=self.run_dir / "playwright"),
+            env=_playwright_env(
+                self.env, plan=self.plan_path, output=self.run_dir / "playwright", gpu=self.stills_gpu
+            ),
         )
         say(f"capture {name}: {_tail(self.logs / log, lines=1)}")
         if code != 0:
             raise RunFailed(f"Playwright {name} exited {code}", log=self.logs / log)
 
-    def live_pass(self) -> datetime:
+    @property
+    def frames_dir(self) -> Path:
+        return self.run_dir / "frames"
+
+    @property
+    def burst_dir(self) -> Path:
+        return self.run_dir / "bursts"
+
+    def live_pass(self, *, live_shots: bool = True) -> datetime:
+        """Pass 2 takes the live shots and pass 3 records the clips, both while the feeder writes.
+
+        A clip failure is kept in ``clip_failure``, not raised, so the stills still publish.
+        """
         live_since = datetime.now(UTC)
         argv = [
             sys.executable, "-m", "tests.seed.live",
@@ -1232,6 +1395,7 @@ class FullRun:
             "--rows", str(ROWS),
             "--servers", ",".join(self.config.servers),
             "--rate", str(LIVE_RATE),
+            "--burst-dir", str(self.burst_dir),
         ]  # fmt: skip
         stdout = self.logs / "feeder.out"
         feeder = start_child(
@@ -1248,16 +1412,72 @@ class FullRun:
                 time.sleep(0.5)
             say(f"live feeder writing; warming up for {LIVE_WARMUP_SECONDS} s")
             time.sleep(LIVE_WARMUP_SECONDS)
-            self.playwright_pass("pass 2", "--grep")
+            if live_shots:
+                self.playwright_pass("pass 2", "--grep", "@live")
+            if self.takes:
+                self.clip_pass()
         finally:
             stop_child(feeder, ledger=self.ledger)
         return live_since
+
+    def clip_pass(self) -> None:
+        failure: RunFailed | None = None
+        try:
+            self.playwright_pass("pass 3", "--grep", "@clip")
+        except RunFailed as error:
+            failure = error
+        missing = [take.name for take in self.takes if not (self.frames_dir / take.name / "frames.json").is_file()]
+        if missing:
+            reason = failure.args[0] if failure is not None else "the clip pass ended"
+            failure = RunFailed(
+                f"{reason}; no frames from {', '.join(missing)}", log=failure.log if failure is not None else None
+            )
+        self.clip_failure = failure
+        if self.clip_failure is None:
+            say(f"clips recorded: {', '.join(take.name for take in self.takes)}")
+        else:
+            say(f"clips failed, the stills go on: {self.clip_failure}")
+            # Teardown removes the run folder, so this is the only copy of why.
+            log = getattr(self.clip_failure, "log", None)
+            if isinstance(log, Path) and log.is_file():
+                say(_tail(log, lines=80))
+
+    def encode_clips(self) -> list[EncodedClip]:
+        out_dir = self.run_dir / "media"
+        out_dir.mkdir()
+        ffmpeg = ffmpeg_exe()
+        encoded = []
+        for take in self.takes:
+            clip = encode_take(take, self.frames_dir / take.name, out_dir, ffmpeg=ffmpeg)
+            say(f"encoded {take.name}: {clip.width}x{clip.height}, {clip.duration:.1f} s")
+            encoded.append(clip)
+        return encoded
+
+    def publish_media(self, encoded: Sequence[EncodedClip]) -> None:
+        out_dir = self.run_dir / "media"
+        _, retaken = split_only(self.args.only or None)
+        # Only a partial retake keeps entries from the published clips.json, so only it reads that file.
+        previous_path = SITE_MEDIA / CLIPS_MANIFEST_NAME
+        partial = retaken is not None and retaken != {clip.id for clip in CLIPS}
+        previous = json.loads(previous_path.read_text()) if partial and previous_path.is_file() else None
+        manifest = clips_manifest(encoded, previous=previous, retaken=retaken if partial else None)
+        (out_dir / CLIPS_MANIFEST_NAME).write_text(json.dumps(manifest, indent=2) + "\n")
+        new_files = {name for clip in encoded for name in clip.files}
+        existing = {entry.name for entry in SITE_MEDIA.iterdir()} if SITE_MEDIA.is_dir() else set()
+        plan = plan_media_swap(existing, new_files, retaken=retaken)
+        stage_publish(SITE_MEDIA, plan, out_dir)
+        publish_staged(SITE_MEDIA)
+        total = sum((SITE_MEDIA / name).stat().st_size for name in plan.write)
+        say(
+            f"published clips: {len(plan.write)} written, {len(plan.drop)} dropped ({', '.join(plan.drop) or 'none'}), "
+            f"{len(plan.keep)} kept, {total / 1e6:.1f} MB written"
+        )
 
     async def _final_checks(self, live_since: datetime | None) -> list[str]:
         problems = []
         conn = await asyncpg.connect(asyncpg_dsn(self.url))
         try:
-            problems += await _drop_problems(conn)
+            problems += await _drop_problems(conn, attacker_networks(self.fixture))
             if live_since is not None:
                 problems += await _live_ip_problems(conn, live_since)
         finally:
@@ -1361,11 +1581,34 @@ class FullRun:
         )
 
 
-async def _drop_problems(conn: asyncpg.Connection) -> list[str]:
+def attacker_problem(takes: Sequence[Take], fixture: FixtureIps) -> str | None:
+    """The attack clip needs two city-placed attackers; every other take and the stills do without."""
+    if any(take.clip.id == "attack-clip" for take in takes) and len(fixture.attackers) < 2:
+        return (
+            f"the attack clip needs two detections with a city-level IPv4 location and the seed has "
+            f"{len(fixture.attackers)}: raise --rows, or leave attack-clip out with --only"
+        )
+    return None
+
+
+def attacker_networks(fixture: FixtureIps) -> list[str]:
+    return [str(ipaddress.ip_network(ip)) for ip in fixture.attackers]
+
+
+def attacker_places(fixture: FixtureIps, stats: Mapping[str, IpStats]) -> dict[str, str]:
+    """How the live feed names each attacker's place: ``City, CC``."""
+    return {ip: f"{stats[ip].city}, {stats[ip].country_code}" for ip in fixture.attackers}
+
+
+def attacker_isps(fixture: FixtureIps, stats: Mapping[str, IpStats]) -> dict[str, str]:
+    return {ip: stats[ip].asn_org or "" for ip in fixture.attackers}
+
+
+async def _drop_problems(conn: asyncpg.Connection, allowed: Sequence[str]) -> list[str]:
     problems = []
     if not await drop_marker_intact(conn):
         problems.append("the DROP lists no longer hold the fixture import: the app tried a real download")
-    listed = await documentation_only_drop_lists(conn)
+    listed = await documentation_only_drop_lists(conn, allowed=allowed)
     if listed:
         problems.append(f"DROP lists hold non-documentation entries: {', '.join(listed)}")
     return problems
@@ -1386,12 +1629,19 @@ ORDER BY 1
 """
 
 
+QUIET_VISITORS_ALLOWED: Final = 3
+
+
 async def _live_ip_problems(conn: asyncpg.Connection, live_since: datetime) -> list[str]:
     """The feeder must replay the seeded visitors; a live IP the history lacks means it drifted from the seed."""
     live = await conn.fetchval("SELECT count(*) FROM access_logs WHERE timestamp >= $1", live_since)
     if not live:
         return ["the app ingested no live requests while the feeder ran"]
     strangers = [row["ip"] for row in await conn.fetch(LIVE_STRANGERS_SQL, live_since, list(DOCUMENTATION_NETWORKS))]
-    if strangers:
+    # A seed visitor whose few requests all fell outside the history can turn up live; drift shows as many.
+    seen = await conn.fetchval("SELECT count(DISTINCT ip_address) FROM access_logs WHERE timestamp >= $1", live_since)
+    allowed = max(QUIET_VISITORS_ALLOWED, int(seen * 0.05))
+    documentation = [ip for ip in strangers if is_documentation(ip)]
+    if documentation or len(strangers) > allowed:
         return [f"live requests came from {len(strangers)} IPs the seed never wrote: {', '.join(strangers[:10])}"]
     return []

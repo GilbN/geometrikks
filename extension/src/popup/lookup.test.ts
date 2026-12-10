@@ -83,6 +83,8 @@ function profile(totalRequests: number, extra: Partial<IpProfileResponse> = {}):
     totalBytes: 0,
     totalRequests,
     userAgents: [],
+    proxyErrors: [],
+    totalErrorLines: 0,
     ...extra,
   }
 }

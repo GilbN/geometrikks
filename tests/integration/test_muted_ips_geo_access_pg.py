@@ -178,3 +178,226 @@ async def test_geojson_include_wins(client, traffic):
 async def test_an_empty_list_matches_the_flag_off_answer(client, traffic):
     for path in ("/geo-events/summary", "/geo-events/time-series", "/geo-events/top-ips", "/geo-events/top-cities"):
         assert await get(client, path, traffic, **FLAG) == await get(client, path, traffic)
+
+
+async def test_geojson_drops_fully_muted_location_and_matches_server_country_and_cidr_filters(
+    client, pg_engine, pg_session_maker, clean_tables, clean_muted_ips
+):
+    async with pg_session_maker() as session:
+        oslo = await _insert_location(
+            session, geohash="mutno2", latitude=59.91, longitude=10.75,
+            country_code="NO", country_name="Norway", city="Oslo",
+        )
+        umea = await _insert_location(
+            session, geohash="mutse2", latitude=63.83, longitude=20.26,
+            country_code="SE", country_name="Sweden", city="Umea",
+        )
+        cph = await _insert_location(
+            session, geohash="mutdk", latitude=55.68, longitude=12.57,
+            country_code="DK", country_name="Denmark", city="Copenhagen",
+        )
+        events = [
+            ("198.51.100.1", "web1", oslo, 3),
+            ("198.51.100.2", "web2", umea, 2),
+            (MUTED, "web1", oslo, 4),
+            (MUTED, "web1", cph, 5),
+            (MAPPED, "web1", cph, 2),
+        ]
+        for index, (ip, server, loc_id, hits) in enumerate(events):
+            for hit in range(hits):
+                await session.execute(
+                    text(
+                        "INSERT INTO geo_events (timestamp, ip_address, server, location_id, "
+                        "autonomous_system_number, autonomous_system_organization) "
+                        "VALUES (:ts, :ip, :server, :loc, 64500, 'Org')"
+                    ),
+                    {"ts": SEED_HOUR + timedelta(minutes=index * 10 + hit), "ip": ip, "server": server, "loc": loc_id},
+                )
+        await session.commit()
+    assert await refresh_caggs_range(pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)) == []
+
+    await mute(client, MUTED + "/32")
+    geojson = await get(client, "/geo-locations/geojson", WEEK, **FLAG)
+    assert [(f["properties"]["city"], f["properties"]["eventCount"]) for f in geojson["features"]] == [
+        ("Oslo", 3),
+        ("Umea", 2),
+    ]
+    assert geojson["stats"]["events"] == 5
+
+    # Country filter + muted stays on CAGG and exercises _location_subquery_sql on ip_location_*_stats
+    by_country = await get(client, "/geo-locations/geojson", WEEK, countryCode="NO", **FLAG)
+    assert [(f["properties"]["city"], f["properties"]["eventCount"]) for f in by_country["features"]] == [("Oslo", 3)]
+
+    # Daily (> 30d) CAGG subtraction path
+    window_40d = {"fromTimestamp": (NOW - timedelta(days=40)).isoformat(), "toTimestamp": NOW.isoformat()}
+    daily = await get(client, "/geo-locations/geojson", window_40d, **FLAG)
+    assert [(f["properties"]["city"], f["properties"]["eventCount"]) for f in daily["features"]] == [
+        ("Oslo", 3),
+        ("Umea", 2),
+    ]
+
+    # serverIn + muted routes to RAW and excludes web2's Umea rows
+    with_server = await get(client, "/geo-locations/geojson", WEEK, serverIn="web1", **FLAG)
+    assert [(f["properties"]["city"], f["properties"]["eventCount"]) for f in with_server["features"]] == [("Oslo", 3)]
+
+    # CIDR subnet uses btree-indexable range bounds on ip_location_*_stats
+    existing = (await client.get("/api/v1/muted-ips/")).json()
+    for entry in existing:
+        assert (await client.delete(f"/api/v1/muted-ips/{entry['id']}")).status_code == 204
+    await mute(client, "203.0.113.0/24")
+    cidr_geojson = await get(client, "/geo-locations/geojson", WEEK, **FLAG)
+    assert [(f["properties"]["city"], f["properties"]["eventCount"]) for f in cidr_geojson["features"]] == [
+        ("Oslo", 3),
+        ("Umea", 2),
+    ]
+
+
+async def test_geojson_per_bucket_subtraction_does_not_over_subtract_when_ip_cagg_has_older_history(
+    client, pg_engine, pg_session_maker, clean_tables, clean_muted_ips
+):
+    old_day = NOW - timedelta(days=20)
+    recent_day = NOW - timedelta(days=3)
+    window_40d = {"fromTimestamp": (NOW - timedelta(days=40)).isoformat(), "toTimestamp": NOW.isoformat()}
+    async with pg_session_maker() as session:
+        oslo = await _insert_location(
+            session, geohash="mutno3", latitude=59.91, longitude=10.75,
+            country_code="NO", country_name="Norway", city="Oslo",
+        )
+        # Old day: 10 muted hits; recent day: 3 unmuted + 2 muted hits
+        for idx in range(10):
+            await session.execute(
+                text(
+                    "INSERT INTO geo_events (timestamp, ip_address, server, location_id, "
+                    "autonomous_system_number, autonomous_system_organization) "
+                    "VALUES (:ts, :ip, 'web1', :loc, 64500, 'Org')"
+                ),
+                {"ts": old_day + timedelta(minutes=idx), "ip": MUTED, "loc": oslo},
+            )
+        for idx, ip in enumerate(["198.51.100.1", "198.51.100.1", "198.51.100.1", MUTED, MUTED]):
+            await session.execute(
+                text(
+                    "INSERT INTO geo_events (timestamp, ip_address, server, location_id, "
+                    "autonomous_system_number, autonomous_system_organization) "
+                    "VALUES (:ts, :ip, 'web1', :loc, 64500, 'Org')"
+                ),
+                {"ts": recent_day + timedelta(minutes=idx), "ip": ip, "loc": oslo},
+            )
+        await session.commit()
+
+    # Materialize both CAGGs across the full window, then drop only the old bucket from location_daily_stats
+    # (simulating a location_daily_stats rebuild with shorter history than ip_location_daily_stats).
+    assert await refresh_caggs_range(pg_engine, start=NOW - timedelta(days=25), end=NOW + timedelta(hours=1)) == []
+    async with pg_engine.begin() as conn:
+        await conn.execute(
+            text("SELECT drop_chunks('location_daily_stats', older_than => CAST(:cutoff AS timestamptz))"),
+            {"cutoff": NOW - timedelta(days=10)},
+        )
+
+    await mute(client, MUTED + "/32")
+    geojson = await get(client, "/geo-locations/geojson", window_40d, **FLAG)
+    # Without per-bucket join, recent_day's 5 events minus (10 + 2) muted events would hide Oslo.
+    assert [(f["properties"]["city"], f["properties"]["eventCount"]) for f in geojson["features"]] == [("Oslo", 3)]
+
+
+async def test_geojson_falls_back_to_raw_when_location_cagg_has_older_bucket_in_same_chunk(
+    client, pg_engine, pg_session_maker, clean_tables, clean_muted_ips
+):
+    # Two days inside the same 10-day materialization chunk:
+    # earlier_day has ONLY muted events in Copenhagen; later_day has unmuted events in Oslo.
+    # location_daily_stats is refreshed over both days while ip_location_daily_stats is
+    # refreshed over only later_day, so both share the same physical chunk start yet
+    # ip_location_daily_stats lacks earlier_day.
+    earlier_day = NOW.replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=5)
+    later_day = earlier_day + timedelta(days=2)
+    window_40d = {"fromTimestamp": (NOW - timedelta(days=40)).isoformat(), "toTimestamp": NOW.isoformat()}
+    async with pg_session_maker() as session:
+        oslo = await _insert_location(
+            session, geohash="mutno4", latitude=59.91, longitude=10.75,
+            country_code="NO", country_name="Norway", city="Oslo",
+        )
+        cph = await _insert_location(
+            session, geohash="mutdk4", latitude=55.68, longitude=12.57,
+            country_code="DK", country_name="Denmark", city="Copenhagen",
+        )
+        for idx in range(4):
+            await session.execute(
+                text(
+                    "INSERT INTO geo_events (timestamp, ip_address, server, location_id, "
+                    "autonomous_system_number, autonomous_system_organization) "
+                    "VALUES (:ts, :ip, 'web1', :loc, 64500, 'Org')"
+                ),
+                {"ts": earlier_day + timedelta(minutes=idx), "ip": MUTED, "loc": cph},
+            )
+        for idx in range(3):
+            await session.execute(
+                text(
+                    "INSERT INTO geo_events (timestamp, ip_address, server, location_id, "
+                    "autonomous_system_number, autonomous_system_organization) "
+                    "VALUES (:ts, '198.51.100.1', 'web1', :loc, 64500, 'Org')"
+                ),
+                {"ts": later_day + timedelta(minutes=idx), "loc": oslo},
+            )
+        await session.commit()
+
+    # Refresh location_daily_stats over both days, but ip_location_daily_stats only from later_day.
+    async with pg_engine.connect() as conn:
+        autocommit = await conn.execution_options(isolation_level="AUTOCOMMIT")
+        await autocommit.execute(
+            text(
+                "CALL refresh_continuous_aggregate('location_daily_stats', "
+                "CAST(:start AS timestamptz), CAST(:end AS timestamptz))"
+            ),
+            {"start": earlier_day - timedelta(days=1), "end": NOW},
+        )
+        await autocommit.execute(
+            text(
+                "CALL refresh_continuous_aggregate('ip_location_daily_stats', "
+                "CAST(:start AS timestamptz), CAST(:end AS timestamptz))"
+            ),
+            {"start": later_day - timedelta(hours=12), "end": NOW},
+        )
+
+    await mute(client, MUTED + "/32")
+    geojson = await get(client, "/geo-locations/geojson", window_40d, **FLAG)
+    # Must fall back to raw instead of leaking muted-only Copenhagen from earlier_day.
+    assert [(f["properties"]["city"], f["properties"]["eventCount"]) for f in geojson["features"]] == [("Oslo", 3)]
+
+
+async def test_access_logs_timeline_subtracts_muted_hosts_and_matches_cidr_fallback(
+    client, pg_session_maker, clean_tables, clean_muted_ips
+):
+    mixed_hour = SEED_HOUR
+    muted_only_hour = SEED_HOUR + timedelta(hours=1)
+    async with pg_session_maker() as session:
+        rows = [
+            (mixed_hour, "198.51.100.1", 200, 3),
+            (mixed_hour, MUTED, 404, 4),
+            (mixed_hour, MAPPED, 500, 1),
+            (muted_only_hour, MUTED, 200, 5),
+        ]
+        for index, (hour, ip, status, hits) in enumerate(rows):
+            for hit in range(hits):
+                await session.execute(
+                    text(
+                        "INSERT INTO access_logs (timestamp, ip_address, method, url, status_code, bytes_sent) "
+                        "VALUES (:ts, :ip, 'GET', '/a', :status, 100)"
+                    ),
+                    {"ts": hour + timedelta(minutes=index * 5 + hit), "ip": ip, "status": status},
+                )
+        await session.commit()
+
+    await mute(client, MUTED + "/32")
+    single_host = await get(client, "/access-logs/timeline", WEEK, **FLAG)
+    non_empty = [b for b in single_host["buckets"] if b["totalRequests"] > 0]
+    assert len(non_empty) == 1
+    assert non_empty[0]["totalRequests"] == 3
+    assert non_empty[0]["status2xx"] == 3
+    assert non_empty[0]["status4xx"] == 0
+    assert non_empty[0]["status5xx"] == 0
+
+    existing = (await client.get("/api/v1/muted-ips/")).json()
+    for entry in existing:
+        assert (await client.delete(f"/api/v1/muted-ips/{entry['id']}")).status_code == 204
+    await mute(client, "203.0.113.0/24")
+    cidr_timeline = await get(client, "/access-logs/timeline", WEEK, **FLAG)
+    assert cidr_timeline["buckets"] == single_host["buckets"]

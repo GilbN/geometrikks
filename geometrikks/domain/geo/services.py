@@ -48,6 +48,8 @@ from geometrikks.domain.geo.schemas import (
     TopGeoCountry,
     TopGeoIp,
 )
+from geometrikks.lib.scan_planning import plan_for_wide_scan
+from geometrikks.lib.time import postgres_zone_name
 from geometrikks.server.logging import get_logger
 
 logger = get_logger(__name__)
@@ -128,56 +130,99 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
             "gl.country_code, gl.country_name, gl.latitude, gl.longitude"
         )
         if use_raw:
-            filter_sql, filter_params = filters.sql_conditions("ge", "gl")
+            loc_filter_clause, loc_params = filters.location_id_condition("ge.location_id")
+            event_sql, event_params = filters.event_sql_conditions("ge")
+            filter_params = {**loc_params, **event_params}
+            # Collapse raw events by (location_id, ip_address) before joining
+            # geo_locations so server-filtered 30d/180d scans join thousands of
+            # groups rather than millions of raw rows.
             source = f"""
+                WITH per_loc_ip AS (
+                    SELECT
+                        ge.location_id,
+                        ge.ip_address,
+                        CAST(COUNT(*) AS BIGINT) AS event_count,
+                        MAX(ge.timestamp) AS last_seen,
+                        MAX(ge.autonomous_system_number) AS asn,
+                        MAX(ge.autonomous_system_organization) AS as_organization,
+                        array_agg(DISTINCT ge.server) AS servers
+                    FROM geo_events ge
+                    WHERE ge.timestamp >= :start AND ge.timestamp < :end
+                    {event_sql}
+                    {loc_filter_clause}
+                    GROUP BY ge.location_id, ge.ip_address
+                )
                 SELECT
                     {location_cols},
-                    host(ge.ip_address) AS ip_address,
-                    ge.ip_address AS ip_sort,
-                    CAST(COUNT(*) AS BIGINT) AS event_count,
-                    MAX(ge.timestamp) AS last_seen,
-                    MAX(ge.autonomous_system_number) AS asn,
-                    MAX(ge.autonomous_system_organization) AS as_organization,
-                    array_agg(DISTINCT ge.server) AS servers
-                FROM geo_events ge
-                JOIN geo_locations gl ON ge.location_id = gl.id
-                WHERE ge.timestamp >= :start AND ge.timestamp < :end
-                {filter_sql}
-                GROUP BY gl.id, ge.ip_address
+                    host(p.ip_address) AS ip_address,
+                    p.ip_address AS ip_sort,
+                    p.event_count,
+                    p.last_seen,
+                    p.asn,
+                    p.as_organization,
+                    p.servers
+                FROM per_loc_ip p
+                JOIN geo_locations gl ON p.location_id = gl.id
             """
         else:
-            filter_sql, filter_params = filters.sql_conditions("c", "gl", asn_column="asn")
+            loc_filter_clause, loc_params = filters.location_id_condition("c.location_id")
+            event_sql, event_params = filters.event_sql_conditions("c", asn_column="asn")
+            filter_params = {**loc_params, **event_params}
+            # Collapse hourly/daily buckets by (location_id, ip_address) before
+            # joining geo_locations so the join runs on thousands of groups
+            # rather than hundreds of thousands of per-bucket rows.
             source = f"""
-                {stitched_ip_location_cte(granularity)}
+                {stitched_ip_location_cte(granularity)},
+                per_loc_ip AS (
+                    SELECT
+                        c.location_id,
+                        c.ip_address,
+                        CAST(SUM(c.event_count) AS BIGINT) AS event_count,
+                        MAX(c.last_seen) AS last_seen,
+                        MAX(c.asn) AS asn,
+                        MAX(c.as_org) AS as_organization
+                    FROM combined c
+                    WHERE TRUE
+                    {event_sql}
+                    {loc_filter_clause}
+                    GROUP BY c.location_id, c.ip_address
+                )
                 SELECT
                     {location_cols},
-                    host(c.ip_address) AS ip_address,
-                    c.ip_address AS ip_sort,
-                    CAST(SUM(c.event_count) AS BIGINT) AS event_count,
-                    MAX(c.last_seen) AS last_seen,
-                    MAX(c.asn) AS asn,
-                    MAX(c.as_org) AS as_organization
-                FROM combined c
-                JOIN geo_locations gl ON c.location_id = gl.id
-                WHERE TRUE
-                {filter_sql}
-                GROUP BY gl.id, c.ip_address
+                    host(p.ip_address) AS ip_address,
+                    p.ip_address AS ip_sort,
+                    p.event_count,
+                    p.last_seen,
+                    p.asn,
+                    p.as_organization
+                FROM per_loc_ip p
+                JOIN geo_locations gl ON p.location_id = gl.id
             """
 
         if use_raw:
             params = {"start": start, "end": end, **filter_params}
         else:
             params = {**stitch_params(start, end, granularity), **filter_params}
+        await plan_for_wide_scan(self._session)
+        # COUNT(*) OVER () runs on the already-aggregated groups, eliminating a
+        # full duplicate scan for the total count. Only an empty page past
+        # offset 0 (or an explicit zero-limit request) falls back to a separate
+        # count query.
         stmt = text(
-            f"SELECT * FROM ({source}) grouped "
+            f"SELECT *, CAST(COUNT(*) OVER () AS BIGINT) AS total_count FROM ({source}) grouped "
             f"ORDER BY {sort_col} {sort_order.upper()} NULLS LAST, location_id, ip_sort "
             "LIMIT :limit OFFSET :offset"
         )
         result = await self._session.execute(stmt, {**params, "limit": limit, "offset": offset})
         rows = result.fetchall()
 
-        count_stmt = text(f"SELECT COUNT(*) FROM ({source}) grouped")
-        total = (await self._session.execute(count_stmt, params)).scalar_one()
+        if rows:
+            total = int(rows[0].total_count)
+        elif offset > 0 or limit == 0:
+            count_stmt = text(f"SELECT COUNT(*) FROM ({source}) grouped")
+            total = (await self._session.execute(count_stmt, params)).scalar_one()
+        else:
+            total = 0
 
         servers_by_group: dict[tuple[int, str], list[str]] = {
             (row.location_id, row.ip_address): sorted(row.servers) if row.servers else []
@@ -186,6 +231,7 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
         from geometrikks.server.timescale import server_cagg_available
 
         if not use_raw and rows and server_cagg_available(f"ip_location_{granularity.value}_stats"):
+            server_filter_sql, _ = filters.sql_conditions("c", "gl", asn_column="asn")
             # Expand arrays only for the displayed groups, separately from
             # counts so multiple servers cannot multiply event_count.
             servers_stmt = text(f"""
@@ -199,7 +245,7 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
                 JOIN geo_locations gl ON c.location_id = gl.id
                 CROSS JOIN LATERAL unnest(c.servers) AS recorded(server)
                 WHERE recorded.server IS NOT NULL
-                {filter_sql}
+                {server_filter_sql}
                 GROUP BY c.location_id, c.ip_address
             """)
             server_rows = await self._session.execute(servers_stmt, {
@@ -243,37 +289,54 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
         longer ranges use the HLL geo_summary CAGGs.
         """
         granularity = get_stats_granularity(start, end)
+        wide_scan = False
         if granularity == StatsGranularity.RAW or filters.forces_raw:
-            filter_sql, filter_params = filters.sql_conditions("ge", "gl")
+            wide_scan = True
+            loc_filter_clause, loc_params = filters.location_id_condition("ge.location_id")
+            event_sql, event_params = filters.event_sql_conditions("ge")
             stmt = text(f"""
+                WITH per_loc_ip AS (
+                    SELECT ge.location_id, ge.ip_address, COUNT(*) AS event_count
+                    FROM geo_events ge
+                    WHERE ge.timestamp >= :start AND ge.timestamp < :end
+                    {event_sql}
+                    {loc_filter_clause}
+                    GROUP BY ge.location_id, ge.ip_address
+                )
                 SELECT
-                    CAST(COUNT(*) AS BIGINT) AS total_events,
-                    CAST(COUNT(DISTINCT ge.ip_address) AS BIGINT) AS unique_ips,
+                    CAST(COALESCE(SUM(p.event_count), 0) AS BIGINT) AS total_events,
+                    CAST(COUNT(DISTINCT p.ip_address) AS BIGINT) AS unique_ips,
                     CAST(COUNT(DISTINCT gl.country_code) AS BIGINT) AS unique_countries,
                     CAST(COUNT(DISTINCT gl.city) AS BIGINT) AS unique_cities
-                FROM geo_events ge
-                JOIN geo_locations gl ON ge.location_id = gl.id
-                WHERE ge.timestamp >= :start AND ge.timestamp < :end
-                {filter_sql}
+                FROM per_loc_ip p
+                JOIN geo_locations gl ON p.location_id = gl.id
             """)
-            params = {"start": start, "end": end, **filter_params}
+            params = {"start": start, "end": end, **loc_params, **event_params}
         elif filters.is_active():
-            # Country/city/IP filters: stitched per-IP CAGG read joined to
-            # geo_locations. Keyed by IP, so every unique count is exact.
-            filter_sql, filter_params = filters.sql_conditions("c", "gl", asn_column="asn")
+            wide_scan = True
+            # Country/city/IP filters: stitched per-IP CAGG read collapsed by
+            # (location_id, ip_address) before joining geo_locations.
+            loc_filter_clause, loc_params = filters.location_id_condition("c.location_id")
+            event_sql, event_params = filters.event_sql_conditions("c", asn_column="asn")
             stmt = text(f"""
-                {stitched_ip_location_cte(granularity)}
+                {stitched_ip_location_cte(granularity)},
+                per_loc_ip AS (
+                    SELECT c.location_id, c.ip_address, SUM(c.event_count) AS event_count
+                    FROM combined c
+                    WHERE TRUE
+                    {event_sql}
+                    {loc_filter_clause}
+                    GROUP BY c.location_id, c.ip_address
+                )
                 SELECT
-                    CAST(COALESCE(SUM(c.event_count), 0) AS BIGINT) AS total_events,
-                    CAST(COUNT(DISTINCT c.ip_address) AS BIGINT) AS unique_ips,
+                    CAST(COALESCE(SUM(p.event_count), 0) AS BIGINT) AS total_events,
+                    CAST(COUNT(DISTINCT p.ip_address) AS BIGINT) AS unique_ips,
                     CAST(COUNT(DISTINCT gl.country_code) AS BIGINT) AS unique_countries,
                     CAST(COUNT(DISTINCT gl.city) AS BIGINT) AS unique_cities
-                FROM combined c
-                JOIN geo_locations gl ON c.location_id = gl.id
-                WHERE TRUE
-                {filter_sql}
+                FROM per_loc_ip p
+                JOIN geo_locations gl ON p.location_id = gl.id
             """)
-            params = {**stitch_params(start, end, granularity), **filter_params}
+            params = {**stitch_params(start, end, granularity), **loc_params, **event_params}
         else:
             table = f"geo_summary_{granularity.value}_stats"
             interval = "1 hour" if granularity == StatsGranularity.HOURLY else "1 day"
@@ -289,6 +352,8 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
             """)
             params = {"start": start, "end": end}
 
+        if wide_scan:
+            await plan_for_wide_scan(self._session)
         row = (await self._session.execute(stmt, params)).one()
         return GeoLogPeriod(
             total_events=row.total_events,
@@ -330,9 +395,11 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
         # requested bucket size above: a <= 24h span must stay on raw even
         # when the caller asks for hourly buckets on it.
         data_granularity = get_stats_granularity(start, end)
-        local_days = use_local_days(granularity, start, end, tz)
-        raw_local_days = (
-            granularity == StatsGranularity.DAILY and tz is not None and tz != "UTC"
+        local_tz = postgres_zone_name(tz) if tz is not None and use_local_days(granularity, start, end, tz) else None
+        raw_local_tz = (
+            postgres_zone_name(tz)
+            if granularity == StatsGranularity.DAILY and tz is not None and tz != "UTC"
+            else None
         )
 
         if (
@@ -346,7 +413,7 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
         ):
             bucket_expr = (
                 "time_bucket('1 day', ge.timestamp, CAST(:tz AS TEXT))"
-                if raw_local_days
+                if raw_local_tz is not None
                 else f"time_bucket('{interval}', ge.timestamp)"
             )
             filter_sql, filter_params = filters.sql_conditions("ge", "gl")
@@ -365,8 +432,8 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
                 ORDER BY bucket ASC
             """)
             params = {"start": start, "end": end, **filter_params}
-            if raw_local_days:
-                params["tz"] = tz
+            if raw_local_tz is not None:
+                params["tz"] = raw_local_tz
         elif filters.is_active():
             # Country/city/IP filters: stitched per-IP CAGG rows re-bucketed.
             # CAGG-leg rows carry last_seen = bucket; raw edge rows carry the
@@ -374,11 +441,11 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
             # Local days stitch on the hourly CAGG (a daily-CAGG leg would fold
             # a whole UTC day into one local day).
             stitch_granularity = (
-                StatsGranularity.HOURLY if local_days else granularity
+                StatsGranularity.HOURLY if local_tz is not None else granularity
             )
             bucket_expr = (
                 "time_bucket('1 day', c.last_seen, CAST(:tz AS TEXT))"
-                if local_days
+                if local_tz is not None
                 else f"time_bucket('{interval}', c.last_seen)"
             )
             filter_sql, filter_params = filters.sql_conditions("c", "gl", asn_column="asn")
@@ -398,9 +465,9 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
                 ORDER BY bucket ASC
             """)
             params = {**stitch_params(start, end, stitch_granularity), **filter_params}
-            if local_days:
-                params["tz"] = tz
-        elif local_days:
+            if local_tz is not None:
+                params["tz"] = local_tz
+        elif local_tz is not None:
             # GROUP BY 1: a bare "bucket" would resolve to the source column.
             stmt = text("""
                 SELECT
@@ -415,7 +482,7 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
                 GROUP BY 1
                 ORDER BY 1 ASC
             """)
-            params = {"start": start, "end": end, "tz": tz}
+            params = {"start": start, "end": end, "tz": local_tz}
         else:
             table = f"geo_summary_{granularity.value}_stats"
             stmt = text(f"""
@@ -450,46 +517,71 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
         """Top IPs by event count across all locations."""
         granularity = get_stats_granularity(start, end)
         if granularity == StatsGranularity.RAW or filters.forces_raw:
-            filter_sql, filter_params = filters.sql_conditions("ge", "gl")
+            loc_filter_clause, loc_params = filters.location_id_condition("ge.location_id")
+            event_sql, event_params = filters.event_sql_conditions("ge")
+            filter_params = {**loc_params, **event_params}
             stmt = text(f"""
+                WITH per_loc_ip AS (
+                    SELECT
+                        ge.location_id,
+                        ge.ip_address,
+                        COUNT(*) AS event_count,
+                        MAX(ge.autonomous_system_number) AS asn,
+                        MAX(ge.autonomous_system_organization) AS as_org
+                    FROM geo_events ge
+                    WHERE ge.timestamp >= :start AND ge.timestamp < :end
+                    {event_sql}
+                    {loc_filter_clause}
+                    GROUP BY ge.location_id, ge.ip_address
+                )
                 SELECT
-                    host(ge.ip_address) AS ip_address,
-                    CAST(COUNT(*) AS BIGINT) AS event_count,
+                    host(p.ip_address) AS ip_address,
+                    CAST(SUM(p.event_count) AS BIGINT) AS event_count,
                     MAX(gl.country_code) AS country_code,
                     MAX(gl.city) AS city,
-                    MAX(ge.autonomous_system_number) AS asn,
-                    MAX(ge.autonomous_system_organization) AS as_organization
-                FROM geo_events ge
-                JOIN geo_locations gl ON ge.location_id = gl.id
-                WHERE ge.timestamp >= :start AND ge.timestamp < :end
-                {filter_sql}
-                GROUP BY ge.ip_address
+                    MAX(p.asn) AS asn,
+                    MAX(p.as_org) AS as_organization
+                FROM per_loc_ip p
+                JOIN geo_locations gl ON p.location_id = gl.id
+                GROUP BY p.ip_address
                 ORDER BY event_count DESC, ip_address
                 LIMIT :limit
             """)
-        else:
-            filter_sql, filter_params = filters.sql_conditions("c", "gl", asn_column="asn")
-            stmt = text(f"""
-                {stitched_ip_location_cte(granularity)}
-                SELECT
-                    host(c.ip_address) AS ip_address,
-                    CAST(SUM(c.event_count) AS BIGINT) AS event_count,
-                    MAX(gl.country_code) AS country_code,
-                    MAX(gl.city) AS city,
-                    MAX(c.asn) AS asn,
-                    MAX(c.as_org) AS as_organization
-                FROM combined c
-                JOIN geo_locations gl ON c.location_id = gl.id
-                WHERE TRUE
-                {filter_sql}
-                GROUP BY c.ip_address
-                ORDER BY event_count DESC, ip_address
-                LIMIT :limit
-            """)
-        if granularity == StatsGranularity.RAW or filters.forces_raw:
             window_params: dict = {"start": start, "end": end}
         else:
+            loc_filter_clause, loc_params = filters.location_id_condition("c.location_id")
+            event_sql, event_params = filters.event_sql_conditions("c", asn_column="asn")
+            filter_params = {**loc_params, **event_params}
+            stmt = text(f"""
+                {stitched_ip_location_cte(granularity)},
+                per_loc_ip AS (
+                    SELECT
+                        c.location_id,
+                        c.ip_address,
+                        SUM(c.event_count) AS event_count,
+                        MAX(c.asn) AS asn,
+                        MAX(c.as_org) AS as_org
+                    FROM combined c
+                    WHERE TRUE
+                    {event_sql}
+                    {loc_filter_clause}
+                    GROUP BY c.location_id, c.ip_address
+                )
+                SELECT
+                    host(p.ip_address) AS ip_address,
+                    CAST(SUM(p.event_count) AS BIGINT) AS event_count,
+                    MAX(gl.country_code) AS country_code,
+                    MAX(gl.city) AS city,
+                    MAX(p.asn) AS asn,
+                    MAX(p.as_org) AS as_organization
+                FROM per_loc_ip p
+                JOIN geo_locations gl ON p.location_id = gl.id
+                GROUP BY p.ip_address
+                ORDER BY event_count DESC, ip_address
+                LIMIT :limit
+            """)
             window_params = stitch_params(start, end, granularity)
+        await plan_for_wide_scan(self._session)
         result = await self._session.execute(
             stmt, {**window_params, "limit": limit, **filter_params}
         )
@@ -511,43 +603,59 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
         """Top countries by event count with exact unique-IP counts."""
         granularity = get_stats_granularity(start, end)
         if granularity == StatsGranularity.RAW or filters.forces_raw:
-            filter_sql, filter_params = filters.sql_conditions("ge", "gl")
+            loc_filter_clause, loc_params = filters.location_id_condition("ge.location_id")
+            event_sql, event_params = filters.event_sql_conditions("ge")
+            filter_params = {**loc_params, **event_params}
             stmt = text(f"""
+                WITH per_loc_ip AS (
+                    SELECT ge.location_id, ge.ip_address, COUNT(*) AS event_count
+                    FROM geo_events ge
+                    WHERE ge.timestamp >= :start AND ge.timestamp < :end
+                    {event_sql}
+                    {loc_filter_clause}
+                    GROUP BY ge.location_id, ge.ip_address
+                )
                 SELECT
                     gl.country_code,
                     MAX(gl.country_name) AS country_name,
-                    CAST(COUNT(*) AS BIGINT) AS event_count,
-                    CAST(COUNT(DISTINCT ge.ip_address) AS BIGINT) AS unique_ips
-                FROM geo_events ge
-                JOIN geo_locations gl ON ge.location_id = gl.id
-                WHERE ge.timestamp >= :start AND ge.timestamp < :end
-                {filter_sql}
+                    CAST(SUM(p.event_count) AS BIGINT) AS event_count,
+                    CAST(COUNT(DISTINCT p.ip_address) AS BIGINT) AS unique_ips
+                FROM per_loc_ip p
+                JOIN geo_locations gl ON p.location_id = gl.id
                 GROUP BY gl.country_code
                 ORDER BY event_count DESC, country_code
                 LIMIT :limit
             """)
-        else:
-            # The CAGG is keyed by IP, so COUNT(DISTINCT) stays exact here.
-            filter_sql, filter_params = filters.sql_conditions("c", "gl", asn_column="asn")
-            stmt = text(f"""
-                {stitched_ip_location_cte(granularity)}
-                SELECT
-                    gl.country_code,
-                    MAX(gl.country_name) AS country_name,
-                    CAST(SUM(c.event_count) AS BIGINT) AS event_count,
-                    CAST(COUNT(DISTINCT c.ip_address) AS BIGINT) AS unique_ips
-                FROM combined c
-                JOIN geo_locations gl ON c.location_id = gl.id
-                WHERE TRUE
-                {filter_sql}
-                GROUP BY gl.country_code
-                ORDER BY event_count DESC, country_code
-                LIMIT :limit
-            """)
-        if granularity == StatsGranularity.RAW or filters.forces_raw:
             window_params: dict = {"start": start, "end": end}
         else:
+            # Collapse per-bucket rows to (location_id, ip_address) in parallel
+            # before joining geo_locations and counting distinct IPs.
+            loc_filter_clause, loc_params = filters.location_id_condition("c.location_id")
+            event_sql, event_params = filters.event_sql_conditions("c", asn_column="asn")
+            filter_params = {**loc_params, **event_params}
+            stmt = text(f"""
+                {stitched_ip_location_cte(granularity)},
+                per_loc_ip AS (
+                    SELECT c.location_id, c.ip_address, SUM(c.event_count) AS event_count
+                    FROM combined c
+                    WHERE TRUE
+                    {event_sql}
+                    {loc_filter_clause}
+                    GROUP BY c.location_id, c.ip_address
+                )
+                SELECT
+                    gl.country_code,
+                    MAX(gl.country_name) AS country_name,
+                    CAST(SUM(p.event_count) AS BIGINT) AS event_count,
+                    CAST(COUNT(DISTINCT p.ip_address) AS BIGINT) AS unique_ips
+                FROM per_loc_ip p
+                JOIN geo_locations gl ON p.location_id = gl.id
+                GROUP BY gl.country_code
+                ORDER BY event_count DESC, country_code
+                LIMIT :limit
+            """)
             window_params = stitch_params(start, end, granularity)
+        await plan_for_wide_scan(self._session)
         result = await self._session.execute(
             stmt, {**window_params, "limit": limit, **filter_params}
         )
@@ -567,43 +675,63 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
         """Top cities by event count (NULL cities excluded)."""
         granularity = get_stats_granularity(start, end)
         if granularity == StatsGranularity.RAW or filters.forces_raw:
-            filter_sql, filter_params = filters.sql_conditions("ge", "gl")
+            loc_filter_clause, loc_params = filters.location_id_condition(
+                "ge.location_id", require_city=True
+            )
+            event_sql, event_params = filters.event_sql_conditions("ge")
+            filter_params = {**loc_params, **event_params}
             stmt = text(f"""
+                WITH per_loc_ip AS (
+                    SELECT ge.location_id, ge.ip_address, COUNT(*) AS event_count
+                    FROM geo_events ge
+                    WHERE ge.timestamp >= :start AND ge.timestamp < :end
+                    {event_sql}
+                    {loc_filter_clause}
+                    GROUP BY ge.location_id, ge.ip_address
+                )
                 SELECT
                     gl.city,
                     MAX(gl.country_code) AS country_code,
-                    CAST(COUNT(*) AS BIGINT) AS event_count,
-                    CAST(COUNT(DISTINCT ge.ip_address) AS BIGINT) AS unique_ips
-                FROM geo_events ge
-                JOIN geo_locations gl ON ge.location_id = gl.id
-                WHERE ge.timestamp >= :start AND ge.timestamp < :end
-                  AND gl.city IS NOT NULL
-                {filter_sql}
-                GROUP BY gl.city
-                ORDER BY event_count DESC, city
-                LIMIT :limit
-            """)
-        else:
-            filter_sql, filter_params = filters.sql_conditions("c", "gl", asn_column="asn")
-            stmt = text(f"""
-                {stitched_ip_location_cte(granularity)}
-                SELECT
-                    gl.city,
-                    MAX(gl.country_code) AS country_code,
-                    CAST(SUM(c.event_count) AS BIGINT) AS event_count,
-                    CAST(COUNT(DISTINCT c.ip_address) AS BIGINT) AS unique_ips
-                FROM combined c
-                JOIN geo_locations gl ON c.location_id = gl.id
+                    CAST(SUM(p.event_count) AS BIGINT) AS event_count,
+                    CAST(COUNT(DISTINCT p.ip_address) AS BIGINT) AS unique_ips
+                FROM per_loc_ip p
+                JOIN geo_locations gl ON p.location_id = gl.id
                 WHERE gl.city IS NOT NULL
-                {filter_sql}
                 GROUP BY gl.city
                 ORDER BY event_count DESC, city
                 LIMIT :limit
             """)
-        if granularity == StatsGranularity.RAW or filters.forces_raw:
             window_params: dict = {"start": start, "end": end}
         else:
+            loc_filter_clause, loc_params = filters.location_id_condition(
+                "c.location_id", require_city=True
+            )
+            event_sql, event_params = filters.event_sql_conditions("c", asn_column="asn")
+            filter_params = {**loc_params, **event_params}
+            stmt = text(f"""
+                {stitched_ip_location_cte(granularity)},
+                per_loc_ip AS (
+                    SELECT c.location_id, c.ip_address, SUM(c.event_count) AS event_count
+                    FROM combined c
+                    WHERE TRUE
+                    {event_sql}
+                    {loc_filter_clause}
+                    GROUP BY c.location_id, c.ip_address
+                )
+                SELECT
+                    gl.city,
+                    MAX(gl.country_code) AS country_code,
+                    CAST(SUM(p.event_count) AS BIGINT) AS event_count,
+                    CAST(COUNT(DISTINCT p.ip_address) AS BIGINT) AS unique_ips
+                FROM per_loc_ip p
+                JOIN geo_locations gl ON p.location_id = gl.id
+                WHERE gl.city IS NOT NULL
+                GROUP BY gl.city
+                ORDER BY event_count DESC, city
+                LIMIT :limit
+            """)
             window_params = stitch_params(start, end, granularity)
+        await plan_for_wide_scan(self._session)
         result = await self._session.execute(
             stmt, {**window_params, "limit": limit, **filter_params}
         )
@@ -629,44 +757,66 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
         """Top autonomous systems by event count; rows without ASN data excluded."""
         granularity = get_stats_granularity(start, end)
         if granularity == StatsGranularity.RAW or filters.forces_raw:
-            filter_sql, filter_params = filters.sql_conditions("ge", "gl")
+            loc_filter_clause, loc_params = filters.location_id_condition("ge.location_id")
+            event_sql, event_params = filters.event_sql_conditions("ge")
+            filter_params = {**loc_params, **event_params}
             stmt = text(f"""
+                WITH per_asn_ip AS (
+                    SELECT
+                        ge.autonomous_system_number AS asn,
+                        ge.ip_address,
+                        MAX(ge.autonomous_system_organization) AS organization,
+                        COUNT(*) AS event_count
+                    FROM geo_events ge
+                    WHERE ge.timestamp >= :start AND ge.timestamp < :end
+                      AND ge.autonomous_system_number IS NOT NULL
+                    {event_sql}
+                    {loc_filter_clause}
+                    GROUP BY ge.autonomous_system_number, ge.ip_address
+                )
                 SELECT
-                    ge.autonomous_system_number AS asn,
-                    MAX(ge.autonomous_system_organization) AS organization,
-                    CAST(COUNT(*) AS BIGINT) AS event_count,
-                    CAST(COUNT(DISTINCT ge.ip_address) AS BIGINT) AS unique_ips
-                FROM geo_events ge
-                JOIN geo_locations gl ON ge.location_id = gl.id
-                WHERE ge.timestamp >= :start AND ge.timestamp < :end
-                  AND ge.autonomous_system_number IS NOT NULL
-                {filter_sql}
-                GROUP BY ge.autonomous_system_number
+                    asn,
+                    MAX(organization) AS organization,
+                    CAST(SUM(event_count) AS BIGINT) AS event_count,
+                    CAST(COUNT(*) AS BIGINT) AS unique_ips
+                FROM per_asn_ip
+                GROUP BY asn
                 ORDER BY event_count DESC, asn
                 LIMIT :limit
             """)
-        else:
-            # Keyed by IP on every leg, so COUNT(DISTINCT) stays exact.
-            filter_sql, filter_params = filters.sql_conditions("c", "gl", asn_column="asn")
-            stmt = text(f"""
-                {stitched_ip_location_cte(granularity)}
-                SELECT
-                    c.asn,
-                    MAX(c.as_org) AS organization,
-                    CAST(SUM(c.event_count) AS BIGINT) AS event_count,
-                    CAST(COUNT(DISTINCT c.ip_address) AS BIGINT) AS unique_ips
-                FROM combined c
-                JOIN geo_locations gl ON c.location_id = gl.id
-                WHERE c.asn IS NOT NULL
-                {filter_sql}
-                GROUP BY c.asn
-                ORDER BY event_count DESC, asn
-                LIMIT :limit
-            """)
-        if granularity == StatsGranularity.RAW or filters.forces_raw:
             window_params: dict = {"start": start, "end": end}
         else:
+            # Collapse per-bucket rows to (asn, ip_address) in parallel so
+            # COUNT(*) gives exact unique IPs without sorting the whole CAGG.
+            loc_filter_clause, loc_params = filters.location_id_condition("c.location_id")
+            event_sql, event_params = filters.event_sql_conditions("c", asn_column="asn")
+            filter_params = {**loc_params, **event_params}
+            stmt = text(f"""
+                {stitched_ip_location_cte(granularity)},
+                per_asn_ip AS (
+                    SELECT
+                        c.asn,
+                        c.ip_address,
+                        MAX(c.as_org) AS organization,
+                        SUM(c.event_count) AS event_count
+                    FROM combined c
+                    WHERE c.asn IS NOT NULL
+                    {event_sql}
+                    {loc_filter_clause}
+                    GROUP BY c.asn, c.ip_address
+                )
+                SELECT
+                    asn,
+                    MAX(organization) AS organization,
+                    CAST(SUM(event_count) AS BIGINT) AS event_count,
+                    CAST(COUNT(*) AS BIGINT) AS unique_ips
+                FROM per_asn_ip
+                GROUP BY asn
+                ORDER BY event_count DESC, asn
+                LIMIT :limit
+            """)
             window_params = stitch_params(start, end, granularity)
+        await plan_for_wide_scan(self._session)
         result = await self._session.execute(
             stmt, {**window_params, "limit": limit, **filter_params}
         )

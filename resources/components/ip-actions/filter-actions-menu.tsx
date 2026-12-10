@@ -3,7 +3,7 @@
  * excludes it. Desktop gets a dropdown menu and phones a drawer, like the IP
  * actions menu.
  */
-import { useState } from "react"
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { EllipsisVertical } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -28,30 +28,87 @@ import { usePhoneDrawer } from "@/hooks/use-phone-drawer"
 import type { FilterTarget } from "@/lib/ip-filter-targets"
 import { usePollingHold } from "@/lib/time-range-context"
 
-export function FilterActionsMenu({
-  title,
-  subtitle,
-  drawerFallbackSubtitle,
-  target,
-  triggerTitle,
-  drawerKey,
-}: {
+interface FilterActionsMenuProps {
   title: string
   subtitle?: string | null
   drawerFallbackSubtitle?: string
   target: FilterTarget
   triggerTitle: string
   drawerKey: string
-}) {
+}
+
+export const FilterActionsMenu = memo(function FilterActionsMenu(props: FilterActionsMenuProps) {
+  const [activation, setActivation] = useState<{ fromKeyboard: boolean } | null>(null)
+  if (activation) {
+    return (
+      <FilterActionsMenuActive {...props} initialOpen initialFocusFirst={activation.fromKeyboard} />
+    )
+  }
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      className="shrink-0 align-middle text-muted-foreground pointer-coarse:min-h-8 pointer-coarse:min-w-8"
+      title={props.triggerTitle}
+      aria-label={`Actions for ${props.title}`}
+      aria-expanded={false}
+      onClick={(event) => setActivation({ fromKeyboard: event.detail === 0 })}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowDown") {
+          event.preventDefault()
+          setActivation({ fromKeyboard: true })
+        }
+      }}
+    >
+      <EllipsisVertical />
+    </Button>
+  )
+})
+
+function FilterActionsMenuActive({
+  title,
+  subtitle,
+  drawerFallbackSubtitle,
+  target,
+  triggerTitle,
+  drawerKey,
+  initialOpen = false,
+  initialFocusFirst = false,
+}: FilterActionsMenuProps & { initialOpen?: boolean; initialFocusFirst?: boolean }) {
   // Auto refresh waits while the menu is open, so a reordered list can't
   // move the row out from under it.
   const [menuOpen, setMenuOpen] = useState(false)
   usePollingHold(menuOpen)
   const drawer = usePhoneDrawer(drawerKey, menuOpen, () => setMenuOpen(false))
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuContentRef = useRef<HTMLDivElement>(null)
+  const focusFirstOnOpen = useRef(initialFocusFirst)
+  const openedOnMount = useRef(false)
+  useLayoutEffect(() => {
+    if (!initialOpen || openedOnMount.current) return
+    openedOnMount.current = true
+    if (drawer.phone) {
+      triggerRef.current?.click()
+    } else {
+      setMenuOpen(true)
+    }
+  }, [initialOpen, drawer.phone])
+  useEffect(() => {
+    if (!menuOpen || drawer.phone || !focusFirstOnOpen.current) return
+    focusFirstOnOpen.current = false
+    const frame = requestAnimationFrame(() => {
+      menuContentRef.current
+        ?.querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])')
+        ?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [menuOpen, drawer.phone])
 
   const actions = filterActions(title, target)
   const trigger = (
     <Button
+      ref={triggerRef}
       variant="ghost"
       size="icon-xs"
       className="shrink-0 align-middle text-muted-foreground pointer-coarse:min-h-8 pointer-coarse:min-w-8"
@@ -114,7 +171,7 @@ export function FilterActionsMenu({
   return (
     <DropdownMenu open={drawer.open} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto min-w-48">
+      <DropdownMenuContent ref={menuContentRef} align="end" className="w-auto min-w-48">
         <DropdownMenuLabel className="flex flex-col items-start gap-0.5">
           <span className="max-w-80 font-mono [overflow-wrap:anywhere]">{title}</span>
           {subtitle && (

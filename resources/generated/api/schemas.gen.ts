@@ -801,6 +801,127 @@ export const AccessLogFacetsSchema = {
   type: "object",
 } as const;
 
+export const AccessLogTimelineSchema = {
+  description:
+    "Lines per hour or day over a range, oldest first, with every bucket listed.",
+  properties: {
+    buckets: {
+      description:
+        "Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that cutoff, or earlier at the first bucket with lines that retention has not removed yet.",
+      items: {
+        $ref: "#/components/schemas/TimelineBucket",
+      },
+      type: "array",
+    },
+    endDate: {
+      description:
+        "The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is the time of the count, and lines stamped later still count, as on the list.",
+      type: "string",
+    },
+    granularity: {
+      description:
+        "`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.",
+      enum: ["hourly", "daily"],
+      type: "string",
+    },
+    startDate: {
+      description: "The range's resolved start, as ISO 8601.",
+      type: "string",
+    },
+  },
+  required: ["buckets", "endDate", "granularity", "startDate"],
+  title: "AccessLogTimeline",
+  type: "object",
+} as const;
+
+export const AccessMatchRowSchema = {
+  description: "The access log request matched to an error line.",
+  properties: {
+    host: {
+      description: "The Host header value the access line carries.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    id: {
+      description: "The access log line's id.",
+      type: "integer",
+    },
+    matchKind: {
+      description:
+        "`exact` when both rows carried the same nginx connection number, `probable` when matched on shared request fields and time alone.",
+      enum: ["exact", "probable"],
+      type: "string",
+    },
+    server: {
+      description: "The GeoMetrikks server name that read it.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    statusCode: {
+      description: "The status the client got.",
+      type: "integer",
+    },
+    timestamp: {
+      description: "The access log line's timestamp, as ISO 8601 in UTC.",
+      type: "string",
+    },
+  },
+  required: ["host", "id", "matchKind", "server", "statusCode", "timestamp"],
+  title: "AccessMatchRow",
+  type: "object",
+} as const;
+
+export const AccessStatusMatchSchema = {
+  description:
+    "Access log requests matched to a problem's lines, for one status.",
+  properties: {
+    count: {
+      description: "Matched access log requests with this status.",
+      type: "integer",
+    },
+    hosts: {
+      description: "Their hosts. Null when any of them has no stored host.",
+      oneOf: [
+        {
+          items: {
+            type: "string",
+          },
+          type: "array",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    servers: {
+      description: "The GeoMetrikks server names of those requests.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    status: {
+      description: "The status the clients got.",
+      type: "integer",
+    },
+  },
+  required: ["count", "hosts", "servers", "status"],
+  title: "AccessStatusMatch",
+  type: "object",
+} as const;
+
 export const AdvisorySchema = {
   description: "A problem that needs an operator's attention.",
   properties: {
@@ -1382,7 +1503,8 @@ export const AnalyticsSettingsViewSchema = {
       type: "integer",
     },
     rawRetentionDays: {
-      description: "Days to keep raw geo events and access log lines.",
+      description:
+        "Days to keep raw geo events, access log lines and error log lines.",
       type: "integer",
     },
   },
@@ -1634,7 +1756,7 @@ export const AsnClassificationViewSchema = {
 } as const;
 
 export const AsnFacetSchema = {
-  description: "An autonomous system that appears in the access logs.",
+  description: "An autonomous system that appears in the logs.",
   properties: {
     asn: {
       description: "The autonomous system number, the value `asnIn` takes.",
@@ -2322,7 +2444,7 @@ export const ClientIpResponseSchema = {
 } as const;
 
 export const CountryFacetSchema = {
-  description: "A country that appears in the access logs.",
+  description: "A country that appears in the logs.",
   properties: {
     code: {
       description: "The two-letter ISO 3166-1 code, such as `NO`.",
@@ -2662,7 +2784,8 @@ export const DatabaseInfoResponseSchema = {
       type: "boolean",
     },
     retentionDays: {
-      description: "Days to keep raw geo events and access log lines.",
+      description:
+        "Days to keep raw geo events, access log lines and error log lines.",
       type: "integer",
     },
     sizeBytes: {
@@ -3573,6 +3696,800 @@ export const ErrorEnvelopeSchema = {
   type: "object",
 } as const;
 
+export const ErrorLogFacetsSchema = {
+  description: "The filter values that have error lines in the range.",
+  properties: {
+    asns: {
+      description:
+        "Client autonomous systems, sorted by organization with unnamed ones last.",
+      items: {
+        $ref: "#/components/schemas/AsnFacet",
+      },
+      type: "array",
+    },
+    cities: {
+      description: "Client cities, sorted.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    contexts: {
+      description: "Proxy component or phase contexts, sorted.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    countries: {
+      description: "Client countries, sorted by name.",
+      items: {
+        $ref: "#/components/schemas/CountryFacet",
+      },
+      type: "array",
+    },
+    hosts: {
+      description: "Host values, sorted.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    levels: {
+      description: "Error levels, most severe first.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    logFormats: {
+      description:
+        "Error log formats, such as `nginx`, `caddy-json` or `traefik-json`, sorted.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    serverNames: {
+      description: "Server block or router names, sorted.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    servers: {
+      description: "GeoMetrikks server names, sorted.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    upstreams: {
+      description: "Upstream origins and service names, sorted.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+  },
+  required: [
+    "asns",
+    "cities",
+    "contexts",
+    "countries",
+    "hosts",
+    "levels",
+    "logFormats",
+    "serverNames",
+    "servers",
+    "upstreams",
+  ],
+  title: "ErrorLogFacets",
+  type: "object",
+} as const;
+
+export const ErrorLogLineSchema = {
+  description:
+    "One proxy error log line with the request and context fields the proxy wrote.",
+  properties: {
+    autonomousSystemNumber: {
+      description: "The client's autonomous system number from GeoLite2 ASN.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    autonomousSystemOrganization: {
+      description: "The client's network name from GeoLite2 ASN.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    city: {
+      description: "The client's city from GeoIP.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    clientIp: {
+      description: "The client IP address. Null when the proxy logged none.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    connection: {
+      description: "nginx's connection number, the `*N` after the pid.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    context: {
+      description:
+        "Proxy component or phase context: ngx_lua `context:` phase (such as `ngx.timer`), Caddy `logger` (such as `http.log.error` or `tls.obtain`), or Traefik `routerName`, `middlewareName`, `providerName` or `entryPointName`. Null when the line has none.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    countryCode: {
+      description: "The client's two-letter country code from GeoIP.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    countryName: {
+      description: "The client's country name from GeoIP.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    host: {
+      description: "The request host or TLS SNI hostname, when logged.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    httpVersion: {
+      description: "The HTTP protocol version, when logged.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    id: {
+      description:
+        "The line's id. Pass it with `timestamp` as `at` to read it again.",
+      type: "integer",
+    },
+    level: {
+      description: "The normalized error level, such as `error` or `crit`.",
+      type: "string",
+    },
+    logFormat: {
+      description:
+        "The error log format the line was read with (`nginx`, `traefik-json`, or `caddy-json`).",
+      type: "string",
+    },
+    message: {
+      description: "The error message text, without trailing request fields.",
+      type: "string",
+    },
+    method: {
+      description: "The HTTP request method, when logged.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    pid: {
+      description: "The worker process id (nginx). Null for JSON formats.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    problemKey: {
+      description: "The key of the problem the line belongs to.",
+      type: "string",
+    },
+    rawLine: {
+      description: "The line as read, clipped at 2,048 bytes.",
+      type: "string",
+    },
+    referrer: {
+      description: "The HTTP Referer value, when logged.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    server: {
+      description: "The GeoMetrikks server name that read the line.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    serverName: {
+      description:
+        "The matched server block or router name (nginx `server:`, Caddy TLS `server_name`, or Traefik `routerName`).",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    sourceTimezone: {
+      description:
+        "The IANA zone used to read local timestamps without an offset (nginx). Null for formats whose timestamps carry UTC or an explicit offset.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    tid: {
+      description: "The worker thread id (nginx). Null for JSON formats.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    timestamp: {
+      description: "When the proxy wrote the line, in UTC.",
+      format: "date-time",
+      type: "string",
+    },
+    upstream: {
+      description:
+        "The upstream origin, such as `http://127.0.0.1:8051` or `10.0.0.5:8080`, or the proxy's service name when the format logs no origin.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    url: {
+      description: "The request path and query, when logged.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+  },
+  required: [
+    "autonomousSystemNumber",
+    "autonomousSystemOrganization",
+    "city",
+    "clientIp",
+    "connection",
+    "context",
+    "countryCode",
+    "countryName",
+    "host",
+    "httpVersion",
+    "id",
+    "level",
+    "logFormat",
+    "message",
+    "method",
+    "pid",
+    "problemKey",
+    "rawLine",
+    "referrer",
+    "server",
+    "serverName",
+    "sourceTimezone",
+    "tid",
+    "timestamp",
+    "upstream",
+    "url",
+  ],
+  title: "ErrorLogLine",
+  type: "object",
+} as const;
+
+export const ErrorLogRecordSchema = {
+  description:
+    "One error line with its problem and its matched access log request.",
+  properties: {
+    accessMatch: {
+      description:
+        "The access log request matched to the line. Null when none matches.",
+      oneOf: [
+        {
+          $ref: "#/components/schemas/AccessMatchRow",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    line: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/ErrorLogLine",
+        },
+      ],
+      description: "The line, as the list returns it.",
+    },
+    problem: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/ErrorLogRecordProblem",
+        },
+      ],
+      description: "The problem the line belongs to.",
+    },
+  },
+  required: ["accessMatch", "line", "problem"],
+  title: "ErrorLogRecord",
+  type: "object",
+} as const;
+
+export const ErrorLogRecordProblemSchema = {
+  description: "The problem a line belongs to.",
+  properties: {
+    firstSeen: {
+      description:
+        "When the problem was first seen, in UTC. Kept after retention drops its lines.",
+      format: "date-time",
+      type: "string",
+    },
+    key: {
+      description: "The problem's key.",
+      type: "string",
+    },
+    level: {
+      description: "The problem's error level.",
+      type: "string",
+    },
+    signature: {
+      description: "The masked message every line of the problem shares.",
+      type: "string",
+    },
+  },
+  required: ["firstSeen", "key", "level", "signature"],
+  title: "ErrorLogRecordProblem",
+  type: "object",
+} as const;
+
+export const ErrorLogStatusSchema = {
+  description:
+    "Whether error logs are set up or have lines, and how many problems are new.",
+  properties: {
+    enabled: {
+      description:
+        "This instance has LOGPARSER_ERROR_LOG_PATHS or LOKI_ERROR_LOG_QUERIES set, or a checking-in agent reports error log sources.",
+      type: "boolean",
+    },
+    hasLines: {
+      description: "The database holds at least one error line.",
+      type: "boolean",
+    },
+    newCount: {
+      description:
+        "Problems first seen in the last 24 hours that have a line in the last 24 hours from a client that is not muted, or from no client.",
+      type: "integer",
+    },
+  },
+  required: ["enabled", "hasLines", "newCount"],
+  title: "ErrorLogStatus",
+  type: "object",
+} as const;
+
+export const ErrorLogTimelineSchema = {
+  description:
+    "Error lines per hour or day over a range, oldest first, with markers for new problems.",
+  properties: {
+    buckets: {
+      description:
+        "Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that cutoff, or earlier at the first bucket with lines that retention has not removed yet.",
+      items: {
+        $ref: "#/components/schemas/ErrorTimelineBucket",
+      },
+      type: "array",
+    },
+    endDate: {
+      description:
+        "The range's resolved end, inclusive, as ISO 8601. Without `toTimestamp` it is the time of the count. Without `window` either, lines stamped later still count, as on the list.",
+      type: "string",
+    },
+    granularity: {
+      description:
+        "`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.",
+      enum: ["hourly", "daily"],
+      type: "string",
+    },
+    markers: {
+      description:
+        "Problems first seen inside the range that have lines in scope, the 20 with the most lines, most lines first.",
+      items: {
+        $ref: "#/components/schemas/ErrorTimelineMarker",
+      },
+      type: "array",
+    },
+    startDate: {
+      description: "The range's resolved start, as ISO 8601.",
+      type: "string",
+    },
+  },
+  required: ["buckets", "endDate", "granularity", "markers", "startDate"],
+  title: "ErrorLogTimeline",
+  type: "object",
+} as const;
+
+export const ErrorMatchSchema = {
+  description:
+    "The error line matched to an access log request, with its problem.",
+  properties: {
+    level: {
+      description: "The problem's error level.",
+      type: "string",
+    },
+    line: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/ErrorLogLine",
+        },
+      ],
+      description: "The error line, as the error logs list returns it.",
+    },
+    matchKind: {
+      description:
+        "`exact` when both rows carried the same nginx connection number, `probable` when matched on shared request fields and time alone.",
+      enum: ["exact", "probable"],
+      type: "string",
+    },
+    problemKey: {
+      description: "The key of the problem the line belongs to.",
+      type: "string",
+    },
+    problemLines: {
+      description:
+        "The problem's lines from `fromTimestamp` to `toTimestamp`, or every retained line when neither is given.",
+      type: "integer",
+    },
+    signature: {
+      description: "The masked message every line of the problem shares.",
+      type: "string",
+    },
+  },
+  required: [
+    "level",
+    "line",
+    "matchKind",
+    "problemKey",
+    "problemLines",
+    "signature",
+  ],
+  title: "ErrorMatch",
+  type: "object",
+} as const;
+
+export const ErrorMatchResponseSchema = {
+  description: "The error line matched to an access log request.",
+  properties: {
+    match: {
+      description:
+        "The matched error line with its problem. Null when none matches.",
+      oneOf: [
+        {
+          $ref: "#/components/schemas/ErrorMatch",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+  },
+  required: ["match"],
+  title: "ErrorMatchResponse",
+  type: "object",
+} as const;
+
+export const ErrorSourceReportSchema = {
+  description: "An error log source the instance reads.",
+  properties: {
+    available: {
+      default: true,
+      description: "False while the instance cannot read this error log.",
+      type: "boolean",
+    },
+    kind: {
+      default: "file",
+      description: "`file` or `loki`.",
+      type: "string",
+    },
+    linesRead: {
+      default: 0,
+      description:
+        "Lines read from this source since error ingestion last started.",
+      type: "integer",
+    },
+    logFormat: {
+      description:
+        "The error log format (`nginx`, `traefik-json`, or `caddy-json`). Null when omitted.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    path: {
+      default: "",
+      description: "The error log path or Loki LogQL query as configured.",
+      type: "string",
+    },
+    reason: {
+      description:
+        "`missing` or `unreadable` while a file cannot be read, `unreachable` or `rejected` while a Loki query cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    serverName: {
+      default: "",
+      description: "The server name its error lines are recorded under.",
+      type: "string",
+    },
+    sizeBytes: {
+      description:
+        "File size in bytes from the latest stat while the source is available. Null for Loki sources, while unavailable, before the first stat, or for older agents.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    skippedLines: {
+      default: 0,
+      description:
+        "Raw lines from this source skipped since error ingestion last started: unparsed lines, orphaned continuation lines, or access-log entries skipped by JSON error formats.",
+      type: "integer",
+    },
+  },
+  required: [],
+  title: "ErrorSourceReport",
+  type: "object",
+} as const;
+
+export const ErrorSourceStatsViewSchema = {
+  description:
+    "One error log source (file path or Loki query) and how error ingestion is reading it.",
+  properties: {
+    available: {
+      description: "False while GeoMetrikks cannot read this error log.",
+      type: "boolean",
+    },
+    kind: {
+      default: "file",
+      description: "The source type, `file` or `loki`.",
+      type: "string",
+    },
+    linesRead: {
+      description:
+        "Lines read from this source since error ingestion last started.",
+      type: "integer",
+    },
+    name: {
+      description: "The error log path or Loki LogQL query as configured.",
+      type: "string",
+    },
+    reason: {
+      description:
+        "`missing` or `unreadable` while a file cannot be read, `unreachable` or `rejected` while a Loki query cannot be read, `paused` while error ingestion waits for the database, `failed` when it failed to start, stopped on its own or failed a GeoIP reload. Null while the source is available.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    sizeBytes: {
+      description:
+        "File size in bytes from the latest stat while the source is available. Null for Loki sources, while unavailable, or before the first stat.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    skippedLines: {
+      description:
+        "Raw lines from this source skipped since error ingestion last started: unparsed lines, orphaned continuation lines, or access-log entries skipped by JSON error formats.",
+      type: "integer",
+    },
+  },
+  required: ["available", "linesRead", "name", "reason", "skippedLines"],
+  title: "ErrorSourceStatsView",
+  type: "object",
+} as const;
+
+export const ErrorTimelineBucketSchema = {
+  description: "The error lines logged in one hour or day, by error level.",
+  properties: {
+    alert: {
+      description:
+        "Lines at level `alert`, such as the CrowdSec bouncer's block notices.",
+      type: "integer",
+    },
+    crit: {
+      description: "Lines at level `crit`, such as TLS handshake failures.",
+      type: "integer",
+    },
+    debug: {
+      description: "Lines at level `debug`.",
+      type: "integer",
+    },
+    emerg: {
+      description: "Lines at level `emerg`, the most severe.",
+      type: "integer",
+    },
+    error: {
+      description:
+        "Lines at level `error`, such as failed upstream connections.",
+      type: "integer",
+    },
+    info: {
+      description:
+        "Lines at level `info`, such as clients closing the connection.",
+      type: "integer",
+    },
+    notice: {
+      description: "Lines at level `notice`.",
+      type: "integer",
+    },
+    timestamp: {
+      description: "The bucket start, as ISO 8601 in UTC.",
+      type: "string",
+    },
+    total: {
+      description: "Lines in the bucket, whatever their level.",
+      type: "integer",
+    },
+    warn: {
+      description: "Lines at level `warn`, such as buffered request bodies.",
+      type: "integer",
+    },
+  },
+  required: [
+    "alert",
+    "crit",
+    "debug",
+    "emerg",
+    "error",
+    "info",
+    "notice",
+    "timestamp",
+    "total",
+    "warn",
+  ],
+  title: "ErrorTimelineBucket",
+  type: "object",
+} as const;
+
+export const ErrorTimelineMarkerSchema = {
+  description: "A problem first seen inside the range.",
+  properties: {
+    lines: {
+      description: "The problem's lines in scope.",
+      type: "integer",
+    },
+    problemKey: {
+      description: "The problem's key.",
+      type: "string",
+    },
+    signature: {
+      description: "The problem's masked message.",
+      type: "string",
+    },
+    timestamp: {
+      description: "When the problem was first seen, as ISO 8601 in UTC.",
+      type: "string",
+    },
+  },
+  required: ["lines", "problemKey", "signature", "timestamp"],
+  title: "ErrorTimelineMarker",
+  type: "object",
+} as const;
+
 export const FilterValueMatchesSchema = {
   description: "Filter values that match a search, busiest first in each list.",
   properties: {
@@ -3609,6 +4526,46 @@ export const FilterValueMatchesSchema = {
   },
   required: ["asns", "cities", "countries", "hosts", "servers"],
   title: "FilterValueMatches",
+  type: "object",
+} as const;
+
+export const FormatRejectedSourceHealthSchema = {
+  description:
+    "A log source whose log format GeoMetrikks rejected. It stays listed until the next restart.",
+  properties: {
+    detectedFormat: {
+      description:
+        "Another format that fully parses a line of the startup sample without raising on any. Null when none does.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    format: {
+      description: "The rejected format, such as `traefik-json`.",
+      type: "string",
+    },
+    kind: {
+      description: "The source type, `file` or `loki`.",
+      type: "string",
+    },
+    label: {
+      description:
+        "The file path, or an opaque name such as `loki:1` for a Loki query.",
+      type: "string",
+    },
+    reason: {
+      description:
+        "`no-match` when the startup sample fails even the format's relaxed pattern, `geo-only` when it matches only that pattern.",
+      type: "string",
+    },
+  },
+  required: ["detectedFormat", "format", "kind", "label", "reason"],
+  title: "FormatRejectedSourceHealth",
   type: "object",
 } as const;
 
@@ -4386,6 +5343,16 @@ export const GetAccessLogAccessLogResponseBodySchema = {
         },
       ],
     },
+    connection: {
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     countryCode: {
       oneOf: [
         {
@@ -4694,6 +5661,26 @@ export const HeartbeatPayloadSchema = {
         },
       ],
     },
+    errorDroppedLines: {
+      default: 0,
+      description:
+        "Error log entries lost to failed database writes since error ingestion last started. A multi-line entry counts once.",
+      type: "integer",
+    },
+    errorIgnoredLines: {
+      default: 0,
+      description:
+        "Since error ingestion last started, error log entries ignored because the client IP is in LOGPARSER_IGNORE_IPS. A multi-line entry counts once.",
+      type: "integer",
+    },
+    errorSources: {
+      description:
+        "Each configured error log source in LOGPARSER_ERROR_LOG_PATHS and LOKI_ERROR_LOG_QUERIES, files first then Loki queries. Empty when none are set, or for older agents.",
+      items: {
+        $ref: "#/components/schemas/ErrorSourceReport",
+      },
+      type: "array",
+    },
     failed5M: {
       description: "Records that failed to write in the last 5 minutes.",
       oneOf: [
@@ -4721,6 +5708,18 @@ export const HeartbeatPayloadSchema = {
       description:
         "The instance's health report as raw JSON. The instance's `health` field holds the same report with a schema.",
       type: "object",
+    },
+    ignoredLines: {
+      description:
+        "Log lines ignored by LOGPARSER_IGNORE_IPS since the instance started. Null when access ingestion is disabled or for older agents.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
     },
     instanceNameSource: {
       default: "fallback",
@@ -4768,6 +5767,18 @@ export const HeartbeatPayloadSchema = {
         },
       ],
     },
+    processedRecords: {
+      description:
+        "Parsed records passed to a database write since the instance started. Null when access ingestion is disabled or for older agents.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     recentStarts: {
       description: "When the process started, for up to its last 10 starts.",
       items: {
@@ -4783,6 +5794,18 @@ export const HeartbeatPayloadSchema = {
       },
       type: "array",
     },
+    skippedLines: {
+      description:
+        "Log lines that did not match the log format since the instance started. Null when access ingestion is disabled or for older agents.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     sources: {
       items: {
         $ref: "#/components/schemas/SourceReport",
@@ -4794,6 +5817,33 @@ export const HeartbeatPayloadSchema = {
       oneOf: [
         {
           type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    writtenPerMinute: {
+      description:
+        "Records written in each complete minute, oldest first, for up to the last 32 minutes. Null when the instance does not ingest or has no complete minute yet.",
+      oneOf: [
+        {
+          items: {
+            type: "integer",
+          },
+          type: "array",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    writtenPerMinuteUntil: {
+      description: "The end of the newest minute in writtenPerMinute, in UTC.",
+      oneOf: [
+        {
+          format: "date-time",
+          type: "string",
         },
         {
           type: "null",
@@ -4878,7 +5928,8 @@ export const HypertableStatsViewSchema = {
       ],
     },
     name: {
-      description: "`geo_events`, `access_logs` or `access_log_debug`.",
+      description:
+        "`geo_events`, `access_logs`, `access_log_debug` or `error_logs`.",
       type: "string",
     },
     totalBytes: {
@@ -4918,6 +5969,14 @@ export const IngestionHealthSchema = {
       default: 0,
       description: "Records lost in the failed writes.",
       type: "integer",
+    },
+    formatRejectedSources: {
+      description:
+        "The sources whose log format was rejected at startup. Never sets `status`.",
+      items: {
+        $ref: "#/components/schemas/FormatRejectedSourceHealth",
+      },
+      type: "array",
     },
     lastRecordAt: {
       description:
@@ -4986,8 +6045,26 @@ export const IngestionHealthSchema = {
 
 export const IngestionStatsResponseSchema = {
   description:
-    "The log ingestion counters of this process. They start at zero when the process starts.",
+    "The log ingestion counters of this process.\n\nAccess counters start at zero when the process starts; error counters start at zero when error ingestion\nlast started.",
   properties: {
+    errorDroppedLines: {
+      description:
+        "Error log entries lost to failed database writes since error ingestion last started. A multi-line entry counts once.",
+      type: "integer",
+    },
+    errorIgnoredLines: {
+      description:
+        "Since error ingestion last started, error log entries ignored because the client IP is in LOGPARSER_IGNORE_IPS. A multi-line entry counts once.",
+      type: "integer",
+    },
+    errorSources: {
+      description:
+        "Each configured error log source from LOGPARSER_ERROR_LOG_PATHS and LOKI_ERROR_LOG_QUERIES, files first then Loki queries. Empty when none are set.",
+      items: {
+        $ref: "#/components/schemas/ErrorSourceStatsView",
+      },
+      type: "array",
+    },
     isRunning: {
       description:
         "False when LOGPARSER_ENABLED is false, or when ingestion failed to start or stopped.",
@@ -5024,6 +6101,8 @@ export const IngestionStatsResponseSchema = {
     },
   },
   required: [
+    "errorDroppedLines",
+    "errorIgnoredLines",
     "isRunning",
     "totalIgnoredLines",
     "totalParsedLines",
@@ -5302,7 +6381,7 @@ export const IntegrationSummarySchema = {
     ingestion: {
       allOf: [
         {
-          $ref: "#/components/schemas/SummarySection_geometrikks.domain.system.controllers.health.IngestionHealth_",
+          $ref: "#/components/schemas/SummarySection_geometrikks.domain.system.schemas.IngestionHealth_",
         },
       ],
       description:
@@ -5410,9 +6489,42 @@ export const IpProfilePathDTOSchema = {
   type: "object",
 } as const;
 
+export const IpProfileProblemSchema = {
+  description: "One error log problem with lines from this IP.",
+  properties: {
+    hosts: {
+      description:
+        "Up to 3 hosts of those lines, most lines first. Lines without a host are left out.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    key: {
+      description: "The problem's key.",
+      type: "string",
+    },
+    level: {
+      description: "The problem's nginx level.",
+      type: "string",
+    },
+    lines: {
+      description: "The problem's lines from this IP in the range.",
+      type: "integer",
+    },
+    signature: {
+      description: "The masked message every line of the problem shares.",
+      type: "string",
+    },
+  },
+  required: ["hosts", "key", "level", "lines", "signature"],
+  title: "IpProfileProblem",
+  type: "object",
+} as const;
+
 export const IpProfileResponseSchema = {
   description:
-    "The access log profile of one client IP for a time range.\n\nAn IP without requests in the range gets zero request counts and empty lists rather than a 404.\nRequest times are in seconds over the timed requests.",
+    "The access and error log profile of one client IP for a time range.\n\nAn IP without requests in the range gets zero request counts and empty request lists rather than a 404,\nand its proxy errors are still filled.\nRequest times are in seconds over the timed requests.",
   properties: {
     asn: {
       description:
@@ -5537,6 +6649,14 @@ export const IpProfileResponseSchema = {
         },
       ],
     },
+    proxyErrors: {
+      description:
+        "Up to 5 error log problems with lines from this IP in the range, most lines first. Filled even when the IP has no requests.",
+      items: {
+        $ref: "#/components/schemas/IpProfileProblem",
+      },
+      type: "array",
+    },
     series: {
       description:
         "Hits per bucket, oldest first. Buckets without hits are left out.",
@@ -5569,6 +6689,11 @@ export const IpProfileResponseSchema = {
     totalBytes: {
       type: "integer",
     },
+    totalErrorLines: {
+      description:
+        "Error log lines from this IP in the range, across every problem.",
+      type: "integer",
+    },
     totalRequests: {
       type: "integer",
     },
@@ -5597,6 +6722,7 @@ export const IpProfileResponseSchema = {
     "p95RequestTime",
     "paths",
     "peak",
+    "proxyErrors",
     "series",
     "startDate",
     "status2xx",
@@ -5605,6 +6731,7 @@ export const IpProfileResponseSchema = {
     "status5xx",
     "timedRequests",
     "totalBytes",
+    "totalErrorLines",
     "totalRequests",
     "userAgents",
   ],
@@ -5783,6 +6910,16 @@ export const ListAccessLogsAccessLogResponseBodySchema = {
       oneOf: [
         {
           type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    connection: {
+      oneOf: [
+        {
+          type: "integer",
         },
         {
           type: "null",
@@ -6244,6 +7381,18 @@ export const LogFileViewSchema = {
       description:
         "The file name the download endpoint takes. A second access log with the same file name gets a `.2` suffix, a third `.3`.",
       type: "string",
+    },
+    path: {
+      description:
+        "The access log's path as configured in LOGPARSER_LOG_PATHS. Null for geometrikks.log, login.log and their archives.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
     },
     sizeBytes: {
       description: "The file size in bytes. Zero when the file is missing.",
@@ -6866,6 +8015,468 @@ export const PeriodSummarySchema = {
     "uniqueIps",
   ],
   title: "PeriodSummary",
+  type: "object",
+} as const;
+
+export const ProblemClientSchema = {
+  description:
+    "A client address among a problem's lines, with its place from GeoIP.",
+  properties: {
+    city: {
+      description: "The city on its latest line in scope.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    countryCode: {
+      description: "The two-letter country code on its latest line in scope.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    countryName: {
+      description: "The country name on its latest line in scope.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    ip: {
+      description: "The client address.",
+      type: "string",
+    },
+    lines: {
+      description: "The problem's lines in scope from this address.",
+      type: "integer",
+    },
+  },
+  required: ["city", "countryCode", "countryName", "ip", "lines"],
+  title: "ProblemClient",
+  type: "object",
+} as const;
+
+export const ProblemDetailSchema = {
+  description: "One problem under the list's scope, for its dock.",
+  properties: {
+    accessMatches: {
+      description:
+        "Access log requests matched to up to 50 of the latest lines in scope, by status, most requests first.",
+      items: {
+        $ref: "#/components/schemas/AccessStatusMatch",
+      },
+      type: "array",
+    },
+    buckets: {
+      description:
+        "The bucket starts `counts` follows, oldest first, as ISO 8601 in UTC.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    clients: {
+      description: "Distinct client addresses among those lines.",
+      type: "integer",
+    },
+    counts: {
+      description: "The problem's lines per bucket, one for each of `buckets`.",
+      items: {
+        type: "integer",
+      },
+      type: "array",
+    },
+    firstSeen: {
+      description:
+        "When the problem was first seen, in UTC. Retention never removes it.",
+      format: "date-time",
+      type: "string",
+    },
+    firstSeenInScope: {
+      description:
+        "Its earliest line in scope, in UTC. Null without lines in scope.",
+      oneOf: [
+        {
+          format: "date-time",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    granularity: {
+      description:
+        "`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.",
+      enum: ["hourly", "daily"],
+      type: "string",
+    },
+    hosts: {
+      description: "Up to 10 hosts with the most lines, most first.",
+      items: {
+        $ref: "#/components/schemas/ProblemTop",
+      },
+      type: "array",
+    },
+    isNew: {
+      description: "First seen in the last 24 hours.",
+      type: "boolean",
+    },
+    key: {
+      description: "The problem's key.",
+      type: "string",
+    },
+    lastSeenInScope: {
+      description:
+        "Its latest line in scope, in UTC. Null without lines in scope.",
+      oneOf: [
+        {
+          format: "date-time",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    latestRawLine: {
+      description:
+        "The latest line in scope as read. Null without lines in scope.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    level: {
+      description: "The problem's error level.",
+      type: "string",
+    },
+    lines: {
+      description: "The problem's lines in scope.",
+      type: "integer",
+    },
+    logFormat: {
+      description: "The error log format its lines were read with.",
+      type: "string",
+    },
+    servers: {
+      description:
+        "Up to 10 GeoMetrikks server names with the most lines, most first.",
+      items: {
+        $ref: "#/components/schemas/ProblemTop",
+      },
+      type: "array",
+    },
+    signature: {
+      description: "The masked message every line of the problem shares.",
+      type: "string",
+    },
+    topClients: {
+      description: "Up to 10 client addresses with the most lines, most first.",
+      items: {
+        $ref: "#/components/schemas/ProblemClient",
+      },
+      type: "array",
+    },
+    topPaths: {
+      description: "Up to 10 request paths with the most lines, most first.",
+      items: {
+        $ref: "#/components/schemas/ProblemTop",
+      },
+      type: "array",
+    },
+    upstreams: {
+      description:
+        "Up to 10 upstream origins or service names with the most lines, most first.",
+      items: {
+        $ref: "#/components/schemas/ProblemTop",
+      },
+      type: "array",
+    },
+  },
+  required: [
+    "accessMatches",
+    "buckets",
+    "clients",
+    "counts",
+    "firstSeen",
+    "firstSeenInScope",
+    "granularity",
+    "hosts",
+    "isNew",
+    "key",
+    "lastSeenInScope",
+    "latestRawLine",
+    "level",
+    "lines",
+    "logFormat",
+    "servers",
+    "signature",
+    "topClients",
+    "topPaths",
+    "upstreams",
+  ],
+  title: "ProblemDetail",
+  type: "object",
+} as const;
+
+export const ProblemLabelSchema = {
+  description: "A problem's key and signature, for labeling a selected filter.",
+  properties: {
+    key: {
+      description: "The problem's key.",
+      type: "string",
+    },
+    signature: {
+      description: "The masked message every line of the problem shares.",
+      type: "string",
+    },
+  },
+  required: ["key", "signature"],
+  title: "ProblemLabel",
+  type: "object",
+} as const;
+
+export const ProblemLabelListSchema = {
+  description: "Signatures for the requested problem keys that exist.",
+  properties: {
+    items: {
+      description: "Found problems, ordered by key. Unknown keys are omitted.",
+      items: {
+        $ref: "#/components/schemas/ProblemLabel",
+      },
+      type: "array",
+    },
+  },
+  required: ["items"],
+  title: "ProblemLabelList",
+  type: "object",
+} as const;
+
+export const ProblemListSchema = {
+  description: "One page of the problems that have lines in scope.",
+  properties: {
+    buckets: {
+      description:
+        "The bucket starts each problem's `counts` follow, oldest first, as ISO 8601 in UTC.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    granularity: {
+      description:
+        "`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.",
+      enum: ["hourly", "daily"],
+      type: "string",
+    },
+    items: {
+      description: "The problems on this page.",
+      items: {
+        $ref: "#/components/schemas/ProblemSummary",
+      },
+      type: "array",
+    },
+    limit: {
+      description: "The page size.",
+      type: "integer",
+    },
+    offset: {
+      description: "How many problems come before this page.",
+      type: "integer",
+    },
+    totalLines: {
+      description: "Lines in scope, across every problem.",
+      type: "integer",
+    },
+    totalProblems: {
+      description: "Problems with lines in scope, on every page.",
+      type: "integer",
+    },
+  },
+  required: [
+    "buckets",
+    "granularity",
+    "items",
+    "limit",
+    "offset",
+    "totalLines",
+    "totalProblems",
+  ],
+  title: "ProblemList",
+  type: "object",
+} as const;
+
+export const ProblemOptionSchema = {
+  description: "One problem entry for the Problem filter picker.",
+  properties: {
+    key: {
+      description: "The problem's key.",
+      type: "string",
+    },
+    lines: {
+      description: "The problem's lines in scope.",
+      type: "integer",
+    },
+    signature: {
+      description: "The masked message every line of the problem shares.",
+      type: "string",
+    },
+  },
+  required: ["key", "lines", "signature"],
+  title: "ProblemOption",
+  type: "object",
+} as const;
+
+export const ProblemOptionListSchema = {
+  description:
+    "Matching problems in scope for the Problem filter picker, most lines first.",
+  properties: {
+    items: {
+      description: "Matching problems, most lines first, ties by key.",
+      items: {
+        $ref: "#/components/schemas/ProblemOption",
+      },
+      type: "array",
+    },
+    total: {
+      description: "Total matching problems in scope, before `limit`.",
+      type: "integer",
+    },
+  },
+  required: ["items", "total"],
+  title: "ProblemOptionList",
+  type: "object",
+} as const;
+
+export const ProblemSummarySchema = {
+  description:
+    "One problem with lines in scope, as the Problems table shows it.",
+  properties: {
+    clients: {
+      description: "Distinct client addresses among those lines.",
+      type: "integer",
+    },
+    counts: {
+      description:
+        "The problem's lines per bucket, one count for each entry in `buckets`.",
+      items: {
+        type: "integer",
+      },
+      type: "array",
+    },
+    firstSeen: {
+      description:
+        "When the problem was first seen, in UTC. It can be before the range, and retention never removes it.",
+      format: "date-time",
+      type: "string",
+    },
+    hostCount: {
+      description: "Distinct hosts among the lines.",
+      type: "integer",
+    },
+    isNew: {
+      description: "First seen in the last 24 hours.",
+      type: "boolean",
+    },
+    key: {
+      description: "The problem's key.",
+      type: "string",
+    },
+    lastSeen: {
+      description: "The problem's latest line in scope, in UTC.",
+      format: "date-time",
+      type: "string",
+    },
+    level: {
+      description: "The problem's error level.",
+      type: "string",
+    },
+    lines: {
+      description: "The problem's lines in scope.",
+      type: "integer",
+    },
+    logFormat: {
+      description: "The error log format its lines were read with.",
+      type: "string",
+    },
+    signature: {
+      description: "The masked message every line of the problem shares.",
+      type: "string",
+    },
+    topHosts: {
+      description: "Up to 3 hosts with the most lines, most first.",
+      items: {
+        $ref: "#/components/schemas/ProblemTop",
+      },
+      type: "array",
+    },
+    topUpstreams: {
+      description:
+        "Up to 3 upstream origins or service names with the most lines, most first.",
+      items: {
+        $ref: "#/components/schemas/ProblemTop",
+      },
+      type: "array",
+    },
+    upstreamCount: {
+      description:
+        "Distinct upstream origins or service names among the lines.",
+      type: "integer",
+    },
+  },
+  required: [
+    "clients",
+    "counts",
+    "firstSeen",
+    "hostCount",
+    "isNew",
+    "key",
+    "lastSeen",
+    "level",
+    "lines",
+    "logFormat",
+    "signature",
+    "topHosts",
+    "topUpstreams",
+    "upstreamCount",
+  ],
+  title: "ProblemSummary",
+  type: "object",
+} as const;
+
+export const ProblemTopSchema = {
+  description:
+    "One value among a problem's lines, with how many lines carry it.",
+  properties: {
+    lines: {
+      description: "The problem's lines in scope with this value.",
+      type: "integer",
+    },
+    value: {
+      description: "The value, such as a host or an upstream origin.",
+      type: "string",
+    },
+  },
+  required: ["lines", "value"],
+  title: "ProblemTop",
   type: "object",
 } as const;
 
@@ -8199,6 +9810,30 @@ export const SourceReportSchema = {
       default: true,
       type: "boolean",
     },
+    detectedFormat: {
+      description:
+        "When the source's format was rejected, another log format that fully parsed a line of the startup sample without raising on any. Null when none did, or for older agents.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    formatRejection: {
+      description:
+        "Why the source's log format was rejected at startup: `no-match` or `geo-only`. Null when it wasn't, or for older agents.",
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     kind: {
       default: "",
       description: "`file` or `loki`.",
@@ -8247,6 +9882,19 @@ export const SourceReportSchema = {
         },
       ],
     },
+    modifiedAt: {
+      description:
+        "When the file was last modified, in UTC, once stat'd and while it is available. Null for Loki sources, unavailable files, before the first stat, or for older agents.",
+      oneOf: [
+        {
+          format: "date-time",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     parsedLines: {
       default: 0,
       description: "Lines parsed from this source since the instance started.",
@@ -8267,6 +9915,18 @@ export const SourceReportSchema = {
       default: "",
       description: "The server name its log lines are recorded under.",
       type: "string",
+    },
+    sizeBytes: {
+      description:
+        "File size in bytes once the file has been stat'd and while it is available. Null for Loki sources, unavailable files, before the first stat, or for older agents.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
     },
   },
   required: [],
@@ -8522,7 +10182,7 @@ export const SummarySection_geometrikks_domain_integrations_schemas_TrafficSumma
     type: "object",
   } as const;
 
-export const SummarySection_geometrikks_domain_system_controllers_health_IngestionHealth_Schema =
+export const SummarySection_geometrikks_domain_system_schemas_IngestionHealth_Schema =
   {
     description:
       "Unavailable sections have a reason and null data; available sections may contain zero counts.",
@@ -8714,6 +10374,42 @@ export const TimeSeriesResponseSchema = {
   },
   required: ["data", "endDate", "granularity", "startDate"],
   title: "TimeSeriesResponse",
+  type: "object",
+} as const;
+
+export const TimelineBucketSchema = {
+  description: "The lines logged in one hour or day, by status class.",
+  properties: {
+    status2xx: {
+      type: "integer",
+    },
+    status3xx: {
+      type: "integer",
+    },
+    status4xx: {
+      type: "integer",
+    },
+    status5xx: {
+      type: "integer",
+    },
+    timestamp: {
+      description: "The bucket start, as ISO 8601 in UTC.",
+      type: "string",
+    },
+    totalRequests: {
+      description: "Lines in the bucket, whatever their status.",
+      type: "integer",
+    },
+  },
+  required: [
+    "status2xx",
+    "status3xx",
+    "status4xx",
+    "status5xx",
+    "timestamp",
+    "totalRequests",
+  ],
+  title: "TimelineBucket",
   type: "object",
 } as const;
 

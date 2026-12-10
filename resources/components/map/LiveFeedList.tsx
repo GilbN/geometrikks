@@ -73,7 +73,8 @@ export function LiveFeedList({
     count: rows.length,
     getScrollElement: () => listRef.current,
     estimateSize: () => rowHeight,
-    overscan: 10,
+    overscan: 8,
+    useFlushSync: false,
   })
 
   return (

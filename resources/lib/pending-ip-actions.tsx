@@ -17,12 +17,16 @@
  */
 import { useCallback, useSyncExternalStore } from "react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
-import { ShieldBan, ShieldOff, Undo2 } from "lucide-react"
+import { ShieldBan, ShieldOff, Undo2, X } from "lucide-react"
 import { AWAITED_CROWDSEC_QUERIES, refreshCrowdsecAfterWrite } from "@/lib/crowdsec-refresh"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { isPublicIp } from "@/lib/abuseipdb"
+import { openAbuseIpdbReport } from "@/lib/abuseipdb-report-request"
 import { banIp, unbanIp, type DecisionView } from "@/lib/api"
+import { queryKeys } from "@/lib/queries"
+import type { AbuseIpdbStatusResponse } from "@/generated/api/types.gen"
 import { forDuration } from "@/lib/crowdsec"
 import { crowdsecErrorMessage } from "@/lib/crowdsec-errors"
 
@@ -80,10 +84,31 @@ export function undoIpAction(ip: string) {
   toast.dismiss(entry.toastId)
 }
 
+/** Hides a waiting action's toast. The action still goes out when its
+ *  window ends, and the IP's ban control keeps offering Undo until then. */
+export function hideIpToast(ip: string) {
+  const entry = entries.get(ip)
+  if (entry) toast.dismiss(entry.toastId)
+}
+
 function done(action: PendingIpAction): string {
   return action.kind === "ban"
     ? `Banned ${action.ip} ${forDuration(action.durationLabel)}`
     : `Unbanned ${action.ip}`
+}
+
+/** A finished ban of a public IP offers the AbuseIPDB report while reporting is on. */
+function doneToast(action: PendingIpAction) {
+  const status = queryClient?.getQueryData<AbuseIpdbStatusResponse>(queryKeys.abuseipdb.status)
+  if (action.kind !== "ban" || status?.reportingEnabled !== true || !isPublicIp(action.ip)) {
+    toast.success(done(action))
+    return
+  }
+  const { ip } = action
+  toast.success(done(action), {
+    duration: 10_000,
+    action: { label: "Report to AbuseIPDB", onClick: () => openAbuseIpdbReport(ip) },
+  })
 }
 
 function failure(action: PendingIpAction, error: unknown) {
@@ -170,7 +195,7 @@ function send(ip: string, keepalive: boolean): Promise<void> {
       : unbanIp(ip)
   entry.request = request.then(
     () => {
-      toast.success(done(action))
+      doneToast(action)
       return settle(ip)
     },
     (error: unknown) => {
@@ -242,7 +267,17 @@ export function describeUnban(
 function PendingIpToast({ action, description }: { action: PendingIpAction; description: string }) {
   const Icon = action.kind === "ban" ? ShieldBan : ShieldOff
   return (
-    <Card size="sm" className="toast-surface w-full">
+    <Card size="sm" className="toast-surface relative w-full overflow-visible">
+      {/* Sonner draws its close button only on its own toasts, so this one
+          copies its markup, and main.css gives it Sonner's corner. */}
+      <button
+        type="button"
+        data-close-button=""
+        aria-label="Close toast"
+        onClick={() => hideIpToast(action.ip)}
+      >
+        <X aria-hidden="true" className="size-3" />
+      </button>
       <CardContent className="flex items-center gap-3 text-[13px]">
         <Icon aria-hidden="true" className="size-4 shrink-0 text-primary" />
         <div className="min-w-0 flex-1">
@@ -264,8 +299,7 @@ function PendingIpToast({ action, description }: { action: PendingIpAction; desc
 
 /** The action waiting or on its way for one IP, or null. */
 export function usePendingIpAction(ip: string): PendingIpState | null {
-  const all = useSyncExternalStore(subscribe, () => snapshot)
-  return all.get(ip) ?? null
+  return useSyncExternalStore(subscribe, () => snapshot.get(ip) ?? null)
 }
 
 /** Ban and unban through the undo window. */
@@ -292,10 +326,8 @@ export function useIpActions() {
       toast.custom(() => <PendingIpToast action={action} description={description} />, {
         id,
         // The store's timer decides when the request goes, not the toast's,
-        // which pauses while hovered. A custom toast has no close button, and
-        // without a swipe it only goes away by Undo or by sending.
+        // which pauses while hovered.
         duration: Number.POSITIVE_INFINITY,
-        dismissible: false,
       })
       const timer = window.setTimeout(() => send(action.ip, false), UNDO_WINDOW_MS)
       entries.set(action.ip, { action, sending: false, timer, toastId: id })

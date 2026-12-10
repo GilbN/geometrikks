@@ -43,7 +43,9 @@ async def admin_exec(sql: str) -> None:
         await engine.dispose()
 
 
-async def create_scratch_database(name: str, *, owner: str | None = None) -> None:
+async def create_scratch_database(
+    name: str, *, owner: str | None = None, template: str | None = None
+) -> None:
     """Create a database TimescaleDB's policy jobs never run in, dropping any stale one.
 
     A refresh policy runs the moment it is created, and setup_timescaledb
@@ -60,7 +62,8 @@ async def create_scratch_database(name: str, *, owner: str | None = None) -> Non
     """
     await drop_scratch_database(name)
     owner_clause = f" OWNER {owner}" if owner else ""
-    await admin_exec(f"CREATE DATABASE {name}{owner_clause} IS_TEMPLATE true")
+    template_clause = f" TEMPLATE {template}" if template else ""
+    await admin_exec(f"CREATE DATABASE {name}{owner_clause}{template_clause} IS_TEMPLATE true")
 
 
 async def drop_scratch_database(name: str) -> None:
@@ -178,20 +181,20 @@ def pg_session_maker(pg_engine: AsyncEngine):
     return async_sessionmaker(pg_engine, expire_on_commit=False)
 
 
-@pytest.fixture()
-async def clean_tables(pg_engine: AsyncEngine):
-    """Clear data tables before each test that requests this fixture.
+async def clear_data_tables(engine: AsyncEngine) -> None:
+    """Clear the data tables.
 
-    The raw hypertables (access_logs, geo_events) are cleared with DELETE and
-    the continuous aggregates with TRUNCATE. A materialized bucket outlives
+    DELETE clears the raw hypertables (access_logs, geo_events, error_logs)
+    and TRUNCATE clears the continuous aggregates. A materialized bucket outlives
     the raw rows it came from and leaves the aggregate's watermark past it.
     Real-time aggregation only reads raw rows above the watermark, so without
     the TRUNCATE the next test's older rows would be invisible. TRUNCATE on a
     continuous aggregate resets the watermark.
     """
-    async with pg_engine.begin() as conn:
+    async with engine.begin() as conn:
         await conn.execute(text("DELETE FROM geo_events"))
         await conn.execute(text("DELETE FROM access_logs"))
+        await conn.execute(text("DELETE FROM error_logs"))
         caggs = (await conn.execute(text(
             "SELECT format('%I.%I', view_schema, view_name) "
             "FROM timescaledb_information.continuous_aggregates"
@@ -201,10 +204,16 @@ async def clean_tables(pg_engine: AsyncEngine):
         await conn.execute(
             text(
                 "TRUNCATE access_log_debug, geo_locations, import_jobs, loki_imports, "
-                "drop_networks, drop_asns, drop_list_state "
+                "drop_networks, drop_asns, drop_list_state, error_problems "
                 "RESTART IDENTITY CASCADE"
             )
         )
+
+
+@pytest.fixture()
+async def clean_tables(pg_engine: AsyncEngine):
+    """Clear data tables before each test that requests this fixture."""
+    await clear_data_tables(pg_engine)
     yield
 
 
@@ -265,3 +274,45 @@ async def clean_abuseipdb_blacklist(pg_engine: AsyncEngine):
     async with pg_engine.begin() as conn:
         await conn.execute(text("TRUNCATE abuseipdb_blacklist, abuseipdb_blacklist_status"))
     yield
+
+
+@pytest.fixture()
+def _reset_structlog_after_app():
+    """Undo the StructlogPlugin's global configuration (see test_app_factory)."""
+    import structlog
+
+    from geometrikks.server.logging import ensure_default_configuration
+
+    yield
+    structlog.reset_defaults()
+    ensure_default_configuration()
+
+
+@pytest.fixture()
+async def error_logs_client(
+    migrated_database_url: str,
+    clean_tables,
+    clean_muted_ips,
+    clean_instance_heartbeats,
+    _reset_structlog_after_app,
+):
+    """The app on the scratch database, for the error logs API tests."""
+    from litestar.testing import AsyncTestClient
+
+    from geometrikks.server.core import create_app
+    from tests.integration.test_drop_snapshot_pg import build_settings
+
+    async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as test_client:
+        yield test_client
+
+
+@pytest.fixture()
+def seed_error_lines(pg_session_maker):
+    """Writes error lines and their problems the way ingestion does."""
+    from geometrikks.services.ingestion.error_service import ErrorLogIngestionService
+    from geometrikks.services.logparser.error_lines import ErrorLine
+
+    async def write(*lines: ErrorLine) -> None:
+        await ErrorLogIngestionService([], pg_session_maker, "does-not-exist.mmdb").flush_lines(list(lines))
+
+    return write

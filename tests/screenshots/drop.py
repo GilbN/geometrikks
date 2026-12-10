@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Final
 
@@ -47,19 +47,29 @@ def _ndjson(records: Sequence[dict[str, object]], *, now: datetime) -> bytes:
     return "".join(json.dumps(record, separators=(",", ":")) + "\n" for record in [*records, metadata]).encode()
 
 
-def feed_bodies(drop_networks: Sequence[str], *, now: datetime) -> dict[DropFeed, bytes]:
-    """The three feeds as Spamhaus serves them, listing only documentation space and AS64496.
+def feed_bodies(
+    drop_networks: Sequence[str], *, now: datetime, attacker_networks: Sequence[str] = ()
+) -> dict[DropFeed, bytes]:
+    """The three feeds as Spamhaus serves them, listing documentation space, AS64496 and the clip attackers.
 
     ASN-DROP never lists a seed ASN: that would show a real company as DROP-listed.
+    An attacker is listed as its single address only, for the same reason.
     No network touches the AS64497 home ranges, whose visitors top the Overview.
     """
+    for network in attacker_networks:
+        parsed = ipaddress.ip_network(network)
+        if parsed.num_addresses != 1:
+            raise ValueError(f"{network} is not a single address; an attacker is listed as its /32 or /128 only")
+        if overlaps_home_network(network):
+            raise ValueError(f"{network} overlaps the AS{HOME_ASN} {HOME_AS_NAME} home ranges, which no DROP list may touch")
     for network in drop_networks:
         if not is_documentation(network):
             raise ValueError(f"{network} is outside the documentation ranges; a DROP fixture may list only those")
         if overlaps_home_network(network):
             raise ValueError(f"{network} overlaps the AS{HOME_ASN} {HOME_AS_NAME} home ranges, which no DROP list may touch")
-    v4 = [network for network in drop_networks if ipaddress.ip_network(network).version == 4] + [FILLER_V4_NETWORK]
-    v6 = [network for network in drop_networks if ipaddress.ip_network(network).version == 6] + [FILLER_V6_NETWORK]
+    listed = [*drop_networks, *attacker_networks]
+    v4 = [network for network in listed if ipaddress.ip_network(network).version == 4] + [FILLER_V4_NETWORK]
+    v6 = [network for network in listed if ipaddress.ip_network(network).version == 6] + [FILLER_V6_NETWORK]
     sbl_ids = (f"SBLDEMO{number:02d}" for number in range(1, len(v4) + len(v6) + 1))
     return {
         "v4": _ndjson([{"cidr": cidr, "sblid": next(sbl_ids)} for cidr in v4], now=now),
@@ -108,13 +118,15 @@ async def drop_marker_intact(conn: asyncpg.Connection) -> bool:
     )
 
 
-async def documentation_only_drop_lists(conn: asyncpg.Connection) -> list[str]:
+async def documentation_only_drop_lists(conn: asyncpg.Connection, *, allowed: Collection[str] = ()) -> list[str]:
     """Every DROP network outside documentation space or over the AS64497 home ranges, and every
-    listed ASN but AS64496; empty means clean."""
+    listed ASN but AS64496; empty means clean. ``allowed`` holds the attackers' single-address entries."""
+    exempt = {ipaddress.ip_network(network) for network in allowed}
     networks = await conn.fetch("SELECT cidr::text AS cidr FROM drop_networks ORDER BY cidr")
     asns = await conn.fetch("SELECT asn FROM drop_asns ORDER BY asn")
     return [
         row["cidr"]
         for row in networks
-        if not is_documentation(row["cidr"]) or overlaps_home_network(row["cidr"])
+        if ipaddress.ip_network(row["cidr"]) not in exempt
+        and (not is_documentation(row["cidr"]) or overlaps_home_network(row["cidr"]))
     ] + [f"AS{row['asn']}" for row in asns if row["asn"] != DOC_ASN]

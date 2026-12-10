@@ -17,7 +17,7 @@ Live traffic reaches the map whichever process ingested it. Every process publis
 
 An agent:
 
-- needs `LOGPARSER_ENABLED=true`, the default. An agent with `LOGPARSER_ENABLED=false` fails startup, because it would do nothing.
+- needs `LOGPARSER_ENABLED=true`, the default, or error log sources (`LOGPARSER_ERROR_LOG_PATHS` or `LOKI_ERROR_LOG_QUERIES`). An agent with `LOGPARSER_ENABLED=false` and no error log sources fails startup because it would tail nothing. With error log sources set and `LOGPARSER_ENABLED=false`, it reads only those error logs and adds no map location for itself. See [Proxy error logs](./error-logs.mdx).
 - skips session auth and the OpenAPI schema, so it needs no `APP_ADMIN_PASSWORD`. It serves only `/health` and `/health/ready`, with no UI, API or WebSocket feeds.
 - downloads and refreshes its own GeoLite2 databases, so it needs MaxMind credentials and a geoip volume of its own.
 - never migrates the database or creates TimescaleDB objects. At startup it waits up to 120 seconds for the head to bring the schema to the revision the agent was built against. See [Health during the schema wait](#health-during-the-schema-wait).
@@ -30,7 +30,7 @@ An agent needs `APP_MODE=agent`, credentials for the shared database, MaxMind cr
 ```yaml
 services:
   agent:
-    image: ghcr.io/gilbn/geometrikks:0.27.0   # the same tag as the head
+    image: ghcr.io/gilbn/geometrikks:0.28.0   # the same tag as the head
     restart: unless-stopped
     stop_grace_period: 20s
     environment:
@@ -91,7 +91,7 @@ Compose doesn't act on health status. On plain Docker, `docker ps` shows a stuck
 
 ## Settings > Agents
 
-The head and every agent write a heartbeat to the shared database every 30 seconds. Settings > Agents on the head lists them, the head first. Each row shows the version, the server names, the lines and failures of the last 5 minutes, and when it last checked in. Click a row for the rest of what that process reports: ingestion counters, GeoIP databases, scheduled jobs, each log source with its own light, server locations and the last error. A lock on each row, and a Connection row under Database in the details, show whether that instance's database connection is encrypted, as [The lock and the Connection row](#the-lock-and-the-connection-row) explains.
+The head and every agent write a heartbeat to the shared database every 30 seconds. Settings > Agents on the head lists them, the head first. Each row shows the version, the server names, the lines and failures of the last 5 minutes, and when it last checked in. Click a row for the rest of what that process reports: ingestion counters, GeoIP databases, scheduled jobs, each access and error log source with its own light, server locations and the last error. A lock on each row, and a Connection row under Database in the details, show whether that instance's database connection is encrypted, as [The lock and the Connection row](#the-lock-and-the-connection-row) explains.
 
 An agent that hasn't checked in for 180 seconds is marked not checking in, and only then does its row get a Remove button. If the agent is in fact still running, its next heartbeat brings the row back.
 
@@ -129,7 +129,9 @@ To keep the UI and API on a machine that ingests nothing itself, with all traffi
 LOGPARSER_ENABLED=false
 ```
 
-Everything else a full instance does keeps running.
+Everything else a full instance does keeps running. The sidebar's Live traffic card adds up every instance that reports in, so a head with `LOGPARSER_ENABLED=false` still shows requests per minute from its agents, with a chart of up to the last 30 minutes. The card appears once an agent has run for 5 minutes.
+
+Settings > Status shows your agents' ingestion state, line counters, access log sources and error log sources on the Ingestion row instead of Disabled and zeros. Agent ingestion problems surface as Attention on the head rather than Degraded, matching the Agents row and sidebar.
 
 ## CrowdSec
 
@@ -400,4 +402,4 @@ Each file is then its own server in the Server filters and gets its own server l
 
 ## Loki as the alternative
 
-If the logs already go to Grafana Loki, one full instance can read every proxy's lines from there, with one LogQL selector and one server name per proxy. That needs no agents and no database port open to other hosts. See [Grafana Loki](./loki.mdx).
+If the logs already go to Grafana Loki, one full instance can read every proxy's access and error lines from there, with one LogQL selector and one server name per proxy. That needs no agents and no database port open to other hosts. See [Grafana Loki](./loki.mdx).

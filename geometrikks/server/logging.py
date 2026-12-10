@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import structlog
 from litestar.logging.config import LoggingConfig, StructLoggingConfig
+from litestar.middleware.logging import LoggingMiddleware
 from litestar.status_codes import (
     HTTP_401_UNAUTHORIZED,
     HTTP_404_NOT_FOUND,
@@ -53,7 +54,7 @@ def register_success_level() -> None:
     if logging.getLevelName(SUCCESS_LEVEL) != "SUCCESS":
         logging.addLevelName(SUCCESS_LEVEL, "SUCCESS")
     if not hasattr(logging.Logger, "success"):
-        logging.Logger.success = _stdlib_success  # ty: ignore[unresolved-attribute]
+        logging.Logger.success = _stdlib_success  # ty: ignore[missing-attribute]
 
 
 class SuccessBoundLogger(structlog.stdlib.BoundLogger):
@@ -61,6 +62,18 @@ class SuccessBoundLogger(structlog.stdlib.BoundLogger):
 
     def success(self, event: str | None = None, *args: Any, **kw: Any) -> Any:
         return self._proxy_to_logger("success", event, *args, **kw)
+
+
+class DebugLoggingMiddleware(LoggingMiddleware):
+    """Litestar's request logging, at DEBUG instead of its hardcoded INFO."""
+
+    def log_message(self, values: dict[str, Any]) -> None:
+        message = values.pop("message")
+        if self.is_struct_logger:
+            self.logger.debug(message, **values)
+        else:
+            value_strings = [f"{key}={value}" for key, value in values.items()]
+            self.logger.debug(f"{message}: {', '.join(value_strings)}")
 
 
 def ensure_default_configuration() -> None:

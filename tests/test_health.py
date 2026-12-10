@@ -11,6 +11,7 @@ import pytest
 from litestar import Litestar
 from litestar.testing import TestClient
 
+from geometrikks.domain.system import health_report
 from geometrikks.domain.system.controllers import health as health_module
 from geometrikks.domain.system.controllers.health import health, health_ready
 from geometrikks.services.ingestion import LogIngestionService, LogInput
@@ -27,7 +28,7 @@ def isolate_computed_advisories(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(timescale, "_policy_failures", [], raising=False)
     monkeypatch.setattr(
-        health_module,
+        health_report,
         "geoip_info",
         lambda path: GeoIPInfoView(
             available=False,
@@ -391,6 +392,172 @@ def test_health_lists_old_env_names_in_use(monkeypatch, mode):
     assert "LOGPARSER_SERVER_NAME" in advisory_text
 
 
+def _error_log_timezone_advisories(body: dict[str, Any]) -> list[dict[str, Any]]:
+    return [advisory for advisory in body["advisories"] if advisory["id"] == "error-log-timezone-fallback"]
+
+
+@pytest.mark.parametrize("mode", ["full", "agent"])
+@pytest.mark.parametrize(
+    ("tz_env", "summary_reason"),
+    [
+        (None, "TZ is not set"),
+        ("  ", "TZ is not set"),
+        ("XYZ-2ABC", "TZ is not an IANA time zone name"),
+        ("Europe/" + "X" * 300, "TZ is not an IANA time zone name"),
+    ],
+)
+def test_health_warns_when_error_logs_fall_back_to_utc(monkeypatch, mode, tz_env, summary_reason):
+    async def db_up(app, timeout: float = 2.0) -> bool:
+        return True
+    monkeypatch.setattr(health_module, "_database_reachable", db_up)
+    monkeypatch.setenv("APP_MODE", mode)
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    if tz_env is None:
+        monkeypatch.delenv("TZ", raising=False)
+    else:
+        monkeypatch.setenv("TZ", tz_env)
+
+    with TestClient(app=make_app()) as client:
+        response = client.get("/health")
+
+    assert response.status_code == 200
+    [advisory] = _error_log_timezone_advisories(response.json())
+    assert advisory["severity"] == "warning"
+    assert summary_reason in advisory["summary"]
+    if tz_env is not None and tz_env.strip():
+        assert tz_env not in response.text
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log", "TZ": "Europe/Oslo"},
+        {"LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log", "TZ": ":UTC"},
+        {"LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log", "LOGPARSER_ERROR_LOG_TIMEZONES": "Europe/Oslo"},
+        {"LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log", "TZ": "CET-1CEST", "LOGPARSER_ERROR_LOG_TIMEZONES": "UTC"},
+        {"LOGPARSER_ERROR_LOG_PATHS": "/logs/caddy.log", "LOGPARSER_ERROR_LOG_FORMATS": "caddy-json"},
+        {
+            "LOGPARSER_ERROR_LOG_PATHS": "/logs/traefik.log",
+            "LOGPARSER_ERROR_LOG_FORMATS": "traefik-json",
+            "TZ": "CET-1CEST",
+        },
+        {},
+    ],
+)
+def test_health_has_no_error_log_timezone_warning_when_a_zone_applies(monkeypatch, env):
+    async def db_up(app, timeout: float = 2.0) -> bool:
+        return True
+    monkeypatch.setattr(health_module, "_database_reachable", db_up)
+    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.delenv("LOGPARSER_ERROR_LOG_PATHS", raising=False)
+    monkeypatch.delenv("LOGPARSER_ERROR_LOG_FORMATS", raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    with TestClient(app=make_app()) as client:
+        body = client.get("/health").json()
+
+    assert _error_log_timezone_advisories(body) == []
+
+
+def test_health_warns_on_missing_tz_for_mixed_nginx_and_caddy_error_logs(monkeypatch):
+    async def db_up(app, timeout: float = 2.0) -> bool:
+        return True
+    monkeypatch.setattr(health_module, "_database_reachable", db_up)
+    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", '["/logs/nginx.log","/logs/caddy.log"]')
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_FORMATS", '["nginx","caddy-json"]')
+
+    with TestClient(app=make_app()) as client:
+        body = client.get("/health").json()
+
+    assert len(_error_log_timezone_advisories(body)) == 1
+
+
+@pytest.mark.parametrize(
+    ("env", "expects_warning"),
+    [
+        ({"LOKI_URL": "http://loki:3100", "LOKI_ERROR_LOG_QUERIES": '{job="nginx"}'}, True),
+        (
+            {
+                "LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log",
+                "LOGPARSER_ERROR_LOG_TIMEZONES": "Europe/Oslo",
+                "LOKI_URL": "http://loki:3100",
+                "LOKI_ERROR_LOG_QUERIES": '{job="nginx"}',
+            },
+            True,
+        ),
+        (
+            {
+                "LOKI_URL": "http://loki:3100",
+                "LOKI_ERROR_LOG_QUERIES": '{job="caddy"}',
+                "LOKI_ERROR_LOG_FORMATS": "caddy-json",
+            },
+            False,
+        ),
+        (
+            {
+                "LOKI_URL": "http://loki:3100",
+                "LOKI_ERROR_LOG_QUERIES": '{job="traefik"}',
+                "LOKI_ERROR_LOG_FORMATS": "traefik-json",
+                "TZ": "CET-1CEST",
+            },
+            False,
+        ),
+        (
+            {
+                "LOKI_URL": "http://loki:3100",
+                "LOKI_ERROR_LOG_QUERIES": '{job="nginx"}',
+                "LOKI_ERROR_LOG_TIMEZONES": "Europe/Oslo",
+            },
+            False,
+        ),
+    ],
+)
+def test_health_loki_error_log_timezone_advisory_and_opacity(monkeypatch, env, expects_warning):
+    from typing import cast
+
+    from geometrikks.services.ingestion.error_service import (
+        ErrorLogIngestionService,
+        ErrorLogInput,
+    )
+    from geometrikks.services.logsources import LokiSource
+
+    async def db_up(app, timeout: float = 2.0) -> bool:
+        return True
+
+    monkeypatch.setattr(health_module, "_database_reachable", db_up)
+    monkeypatch.delenv("TZ", raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    loki_source = LokiSource(
+        url="http://loki:3100",
+        query='{job="secret-error-selector"}',
+        label="loki-error:1",
+    )
+    loki_source._unavailable_reason = "rejected"
+    error_service = ErrorLogIngestionService(
+        [ErrorLogInput(source=loki_source, log_format="nginx", server="edge", display_name=loki_source.query)],
+        cast("Any", None),
+        "does-not-exist.mmdb",
+    )
+    error_service.is_running = True
+
+    app = make_app()
+    app.state.error_ingestion_service = error_service
+
+    with TestClient(app=app) as client:
+        response = client.get("/health")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert bool(_error_log_timezone_advisories(body)) is expects_warning
+    assert body["ingestion"]["unavailableSources"] == []
+    assert "secret-error-selector" not in response.text
+    assert "loki-error:1" not in response.text
+
+
 def test_health_reports_policy_update_failures(monkeypatch):
     async def db_up(app, timeout: float = 2.0) -> bool:
         return True
@@ -428,6 +595,40 @@ def test_health_reports_policy_update_failures(monkeypatch):
         "remedy": None,
         "docsUrl": None,
     }
+
+
+def test_health_reports_outdated_extensions(monkeypatch):
+    async def db_up(app, timeout: float = 2.0) -> bool:
+        return True
+    monkeypatch.setattr(health_module, "_database_reachable", db_up)
+
+    from geometrikks.server import timescale
+    monkeypatch.setattr(timescale, "_server_name_pollution", None)
+    timescale._set_outdated_extensions([timescale.OutdatedExtension("timescaledb", "2.30.2", "2.32.1")])
+
+    with TestClient(app=make_app()) as client:
+        advisories = client.get("/health").json()["advisories"]
+
+    [advisory] = [item for item in advisories if item["id"] == "timescaledb-extension-outdated"]
+    assert advisory["severity"] == "warning"
+    assert advisory["remedy"] == "ALTER EXTENSION timescaledb UPDATE;"
+    assert advisory["docsUrl"] == (
+        "https://geometrikks.dev/docs/get-started/upgrading/#database-image-updates"
+    )
+
+
+def test_health_has_no_extension_advisory_when_extensions_are_current(monkeypatch):
+    async def db_up(app, timeout: float = 2.0) -> bool:
+        return True
+    monkeypatch.setattr(health_module, "_database_reachable", db_up)
+
+    from geometrikks.server import timescale
+    monkeypatch.setattr(timescale, "_server_name_pollution", None)
+
+    with TestClient(app=make_app()) as client:
+        advisories = client.get("/health").json()["advisories"]
+
+    assert "timescaledb-extension-outdated" not in {item["id"] for item in advisories}
 
 
 def _assert_server_vocabulary(advisory: dict) -> None:
@@ -650,7 +851,7 @@ def test_write_failures_are_critical_while_batches_keep_failing_and_nothing_land
     service = _failing_service(
         failed_batches_ago=[timedelta(minutes=2), timedelta(seconds=20)], written_ago=timedelta(minutes=6)
     )
-    advisory = health_module._write_failures_advisory(service, WRITE_FAILURES_AT)
+    advisory = health_report._write_failures_advisory(service, WRITE_FAILURES_AT)
     assert advisory.severity == "critical"
     assert advisory.summary == (
         "Every write in the last 5 minutes failed. 3 batches (300 records) could "
@@ -660,12 +861,12 @@ def test_write_failures_are_critical_while_batches_keep_failing_and_nothing_land
 
 def test_write_failures_are_critical_when_nothing_was_ever_written() -> None:
     service = _failing_service(failed_batches_ago=[timedelta(minutes=1), timedelta(seconds=20)], written_ago=None)
-    assert health_module._write_failures_advisory(service, WRITE_FAILURES_AT).severity == "critical"
+    assert health_report._write_failures_advisory(service, WRITE_FAILURES_AT).severity == "critical"
 
 
 def test_one_failed_batch_on_a_quiet_server_is_a_warning() -> None:
     service = _failing_service(failed_batches_ago=[timedelta(minutes=40), timedelta(seconds=20)], written_ago=None)
-    advisory = health_module._write_failures_advisory(service, WRITE_FAILURES_AT)
+    advisory = health_report._write_failures_advisory(service, WRITE_FAILURES_AT)
     assert advisory.severity == "warning"
     assert advisory.summary == "3 batches (300 records) could not be written to the database since startup."
 
@@ -674,12 +875,12 @@ def test_write_failures_stay_a_warning_while_some_writes_land() -> None:
     service = _failing_service(
         failed_batches_ago=[timedelta(minutes=2), timedelta(seconds=20)], written_ago=timedelta(minutes=1)
     )
-    assert health_module._write_failures_advisory(service, WRITE_FAILURES_AT).severity == "warning"
+    assert health_report._write_failures_advisory(service, WRITE_FAILURES_AT).severity == "warning"
 
 
 def test_write_failures_older_than_five_minutes_are_a_warning() -> None:
     service = _failing_service(failed_batches_ago=[timedelta(minutes=7), timedelta(minutes=6)], written_ago=None)
-    assert health_module._write_failures_advisory(service, WRITE_FAILURES_AT).severity == "warning"
+    assert health_report._write_failures_advisory(service, WRITE_FAILURES_AT).severity == "warning"
 
 
 def test_public_health_never_quotes_the_write_error(monkeypatch):
@@ -710,14 +911,14 @@ def test_public_health_never_quotes_the_write_error(monkeypatch):
 
 def _asn_advisories(app_state_asn: bool, asn_enabled: bool) -> list:
     from geometrikks.config.settings import Settings
-    from geometrikks.domain.system.controllers.health import _collect_advisories
+    from geometrikks.domain.system.health_report import collect_advisories
 
     settings = Settings()
     settings.geoip.asn_enabled = asn_enabled
     app = SimpleNamespace(
         state=SimpleNamespace(geoip_available=True, asn_available=app_state_asn)
     )
-    return [a for a in _collect_advisories(cast("Any", app), settings) if a.id == "asn-database-missing"]
+    return [a for a in collect_advisories(cast("Any", app), settings) if a.id == "asn-database-missing"]
 
 
 def test_asn_advisory_emitted_when_enabled_but_unavailable():
@@ -811,12 +1012,12 @@ def _geoip_advisories(
     city_available: bool | None = None,
 ):
     from geometrikks.config.settings import Settings
-    from geometrikks.domain.system.controllers.health import _collect_advisories
+    from geometrikks.domain.system.health_report import collect_advisories
     from geometrikks.server import timescale
 
     monkeypatch.setattr(timescale, "_server_name_pollution", None)
     monkeypatch.setattr(
-        health_module,
+        health_report,
         "geoip_info",
         lambda path: _stale_view(
             asn_age_days if path == settings.geoip.asn_db_path else city_age_days,
@@ -826,7 +1027,7 @@ def _geoip_advisories(
         ),
     )
     monkeypatch.setattr(
-        health_module,
+        health_report,
         "has_credentials",
         lambda geoip_settings: credentials,
     )
@@ -840,7 +1041,7 @@ def _geoip_advisories(
     )
     return [
         advisory
-        for advisory in _collect_advisories(cast("Any", app), settings)
+        for advisory in collect_advisories(cast("Any", app), settings)
         if advisory.id.endswith("-database-stale")
     ]
 
@@ -1030,7 +1231,7 @@ def _listener_advisories(
     db_available: bool = True,
 ):
     from geometrikks.config.settings import Settings
-    from geometrikks.domain.system.controllers.health import _collect_advisories
+    from geometrikks.domain.system.health_report import collect_advisories
     from geometrikks.server import timescale
 
     monkeypatch.setattr(timescale, "_server_name_pollution", None)
@@ -1046,7 +1247,7 @@ def _listener_advisories(
     app = SimpleNamespace(state=app_state)
     return [
         advisory
-        for advisory in _collect_advisories(cast("Any", app), settings)
+        for advisory in collect_advisories(cast("Any", app), settings)
         if advisory.id == "live-feed-listener-down"
     ]
 
@@ -1111,3 +1312,104 @@ def test_health_lists_a_failed_daily_job_until_it_succeeds(monkeypatch):
     assert [advisory["id"] for advisory in failing] == ["scheduled-jobs-failing"]
     assert "internal.lan" not in msgspec.json.encode(failing).decode()
     assert recovered == []
+
+
+def _rejected_file_service(*, send_logs: bool = True) -> LogIngestionService:
+    from tests.test_logparser_formats import gjson
+
+    source = FileSource(Path("/var/log/access/access_geometrikks_json.log"))
+    parser = LogParser(source_label=str(source.path), log_format="traefik-json", send_logs=send_logs)
+    parser.reject_format([gjson()])
+    service = LogIngestionService(
+        inputs=[LogInput(source=source, parser=parser)],
+        session_maker=cast("Any", None),
+        geoip_path="unused",
+    )
+    service.is_running = True
+    return service
+
+
+def _health_body(monkeypatch, service: LogIngestionService | None) -> dict[str, Any]:
+    async def db_up(app, timeout: float = 2.0) -> bool:
+        return True
+
+    monkeypatch.setattr(health_module, "_database_reachable", db_up)
+    from geometrikks.server import timescale
+
+    monkeypatch.setattr(timescale, "_server_name_pollution", None)
+    app = make_app()
+    if service is not None:
+        app.state.ingestion_service = service
+    with TestClient(app=app) as client:
+        return client.get("/health").json()
+
+
+def test_health_lists_rejected_sources_and_stays_healthy(monkeypatch):
+    body = _health_body(monkeypatch, _rejected_file_service())
+
+    assert body["ingestion"]["formatRejectedSources"] == [
+        {
+            "kind": "file",
+            "label": "/var/log/access/access_geometrikks_json.log",
+            "reason": "no-match",
+            "format": "traefik-json",
+            "detectedFormat": "geometrikks-json",
+        }
+    ]
+    assert body["status"] == "healthy"
+    assert body["ingestion"]["status"] == "running"
+    assert body["ingestion"]["missingFiles"] == []
+    [advisory] = [item for item in body["advisories"] if item["id"] == "log-format-rejected"]
+    assert advisory["severity"] == "warning"
+    assert "/var/log/access/access_geometrikks_json.log" in advisory["summary"]
+
+
+def test_loki_rejection_leaks_no_selector(monkeypatch):
+    import httpx2
+
+    from geometrikks.services.logsources import LokiSource
+    from tests.test_logparser_formats import gjson
+
+    query = '{job="zzqueryzz"}'
+    source = LokiSource(
+        url="http://loki:3100",
+        query=query,
+        label="loki:1",
+        transport=httpx2.MockTransport(lambda request: httpx2.Response(500, request=request)),
+    )
+    parser = LogParser(source_label=f"loki:{query}", log_format="nginx")
+    parser.reject_format([gjson()])
+    service = LogIngestionService(
+        inputs=[LogInput(source=source, parser=parser)],
+        session_maker=cast("Any", None),
+        geoip_path="unused",
+    )
+    service.is_running = True
+
+    body = _health_body(monkeypatch, service)
+
+    assert body["ingestion"]["formatRejectedSources"][0]["label"] == "loki:1"
+    [advisory] = [item for item in body["advisories"] if item["id"] == "log-format-rejected"]
+    assert "LOKI_FORMATS" in advisory["remedy"]
+    raw = msgspec.json.encode(body).decode()
+    assert "loki:1" in raw
+    assert "zzqueryzz" not in raw
+
+
+def test_no_ingestion_service_means_no_entry_or_advisory(monkeypatch):
+    body = _health_body(monkeypatch, None)
+
+    assert body["ingestion"]["formatRejectedSources"] == []
+    assert all(item["id"] != "log-format-rejected" for item in body["advisories"])
+
+
+def test_no_match_under_send_logs_false_still_advises(monkeypatch):
+    monkeypatch.setenv("LOGPARSER_SEND_LOGS", "false")
+
+    body = _health_body(monkeypatch, _rejected_file_service(send_logs=False))
+
+    [entry] = body["ingestion"]["formatRejectedSources"]
+    assert entry["reason"] == "no-match"
+    [advisory] = [item for item in body["advisories"] if item["id"] == "log-format-rejected"]
+    assert advisory["severity"] == "warning"
+    assert advisory["remedy"].endswith("restart GeoMetrikks.")

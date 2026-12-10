@@ -10,7 +10,7 @@ import { ChevronUp, ShieldAlert } from "lucide-react"
 import { useLiveFeedState, useLiveVitals } from "@/lib/live-traffic/context"
 import { formatNumber } from "@/lib/api"
 import { cn } from "@/lib/utils"
-import { Sparkline } from "./LiveSummary"
+import { Sparkline } from "@/components/sparkline"
 
 export function LiveVitalsPill({ onOpenFeed }: { onOpenFeed: () => void }) {
   const vitals = useLiveVitals()

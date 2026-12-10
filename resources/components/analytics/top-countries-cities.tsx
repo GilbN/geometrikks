@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { CountryLabel } from "@/components/country-flag"
 import { useFitLayout } from "@/components/data/narrow-layout"
 import { RankedNarrowCell, RankedNarrowHeader } from "@/components/data/ranked-narrow"
@@ -17,8 +18,15 @@ import { useTopCityStats, useTopCountryStats } from "@/lib/queries"
 import { TablePaginationFooter, usePagedRows } from "./table-pagination"
 
 export function TopCountriesCities() {
-  const { data: countryData, isLoading: isCountryLoading } = useTopCountryStats({ limit: 25 })
-  const { data: cityData, isLoading: isCityLoading } = useTopCityStats({ limit: 25 })
+  const [tab, setTab] = useState("countries")
+  const { data: countryData, isLoading: isCountryLoading } = useTopCountryStats({
+    limit: 25,
+    enabled: tab === "countries",
+  })
+  const { data: cityData, isLoading: isCityLoading } = useTopCityStats({
+    limit: 25,
+    enabled: tab === "cities",
+  })
   const { pageItems: countryItems, ...countryPagination } = usePagedRows(countryData?.items)
   const { pageItems: cityItems, ...cityPagination } = usePagedRows(cityData?.items)
   const [countryLayoutRef, countryNarrow] = useFitLayout<HTMLDivElement>(
@@ -33,7 +41,7 @@ export function TopCountriesCities() {
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <Tabs defaultValue="countries">
+        <Tabs value={tab} onValueChange={setTab}>
           <TabsList>
             <TabsTrigger value="countries">Countries</TabsTrigger>
             <TabsTrigger value="cities">Cities</TabsTrigger>

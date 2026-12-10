@@ -36,6 +36,8 @@ import { RecordOverlayEntry } from "@/hooks/use-record-link"
 import { OverlayHistoryProvider } from "@/lib/overlay-history"
 import { IpInspectorSheet } from "@/components/ip-inspector/ip-inspector-sheet"
 import { KeyboardShortcuts } from "@/components/shortcuts/keyboard-shortcuts"
+import { AbuseIpdbReportHost } from "@/components/abuseipdb/abuseipdb-report-host"
+import { InstallNotice, InstallStepsHost } from "@/components/install-notice"
 import {
   CommandPalette,
   CommandPaletteField,
@@ -65,6 +67,7 @@ const routeLabels: Record<string, string> = {
   "/": "Overview",
   "/map": "Map",
   "/access-logs": "Access Logs",
+  "/error-logs": "Error Logs",
   "/geo-logs": "Geo Logs",
   "/debug-logs": "Debug Logs",
   "/analytics": "Analytics",
@@ -370,6 +373,8 @@ function RootLayout() {
                     <IpInspectorSheet />
                     <KeyboardShortcuts />
                     <CommandPalette />
+                    <AbuseIpdbReportHost />
+                    <InstallStepsHost />
                   </SidebarProvider>
                 </IpInspectorProvider>
               </OverlayHistoryProvider>
@@ -378,6 +383,7 @@ function RootLayout() {
         </TooltipProvider>
         <RootToaster shellTop={shellTop} />
         <ReloadNotice />
+        <InstallNotice />
       </PhoneChromeProvider>
     </ThemeProvider>
   )

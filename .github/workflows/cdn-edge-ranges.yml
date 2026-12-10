@@ -1,0 +1,66 @@
+name: Refresh CDN edge ranges
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: refresh-cdn-edge-ranges
+
+jobs:
+  refresh:
+    name: refresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      DATA_FILE: geometrikks/domain/analytics/data/cdn_edge_ranges.csv
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: develop
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          enable-cache: true
+      - name: Sync dependencies
+        run: uv sync --frozen
+      - name: Refresh the edge ranges
+        run: uv run python scripts/refresh_cdn_edge_ranges.py
+      - name: Check for changes
+        id: diff
+        run: |
+          if git diff --quiet -- "$DATA_FILE"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "The published Cloudflare and Fastly ranges match the vendored copy." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            { echo '```diff'; git diff -- "$DATA_FILE"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # A PR opened with the Actions token doesn't start ci.yml, so the tests
+      # that read this file run here instead.
+      - name: Test the new ranges
+        if: steps.diff.outputs.changed == 'true'
+        run: uv run pytest tests/test_cdn_asns.py tests/test_proxy_scan.py tests/test_logparser_peers.py
+      # This step also runs when nothing changed. That is how an open PR gets
+      # closed once develop has its ranges.
+      - name: Open, update or close the PR
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          base: develop
+          branch: chore/refresh-cdn-edge-ranges
+          delete-branch: true
+          add-paths: ${{ env.DATA_FILE }}
+          commit-message: "chore(proxy-advisory): refresh Cloudflare and Fastly edge ranges"
+          committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          title: "chore(proxy-advisory): refresh Cloudflare and Fastly edge ranges"
+          body: |
+            Cloudflare or Fastly changed the ranges they publish for reaching origin servers. This updates the copy the CDN-peer advisory checks peers against.
+
+            [The workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) has the diff, and it ran `tests/test_cdn_asns.py`, `tests/test_proxy_scan.py` and `tests/test_logparser_peers.py` on the new file. CI doesn't start on a PR the Actions token opens. Close and reopen this PR to run it, and again if a later run rebases it onto a newer `develop`.
