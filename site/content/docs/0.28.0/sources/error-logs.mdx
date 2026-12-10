@@ -1,0 +1,195 @@
+---
+title: Proxy error logs
+description: Read nginx, Caddy and Traefik error logs to group recurring failures into problems and match them to Access Logs requests.
+---
+
+Access logs show that a request returned 502. The proxy's error log says why. GeoMetrikks reads error logs from mounted files or [Grafana Loki](./loki.mdx#error-logs), groups repeated messages into problems, and links matching lines to Access Logs rows and the IP inspector.
+
+| Proxy | Format | `TZ` needed | Access Logs & IP inspector | Loki |
+| --- | --- | --- | --- | --- |
+| [nginx](#nginx) | `nginx` (default) | [Yes](#time-zones) | [Exact (`$connection`) or probable](#access-logs-matching) | [Setup](./loki.mdx#nginx) |
+| [Caddy](#caddy) | `caddy-json` | No | [Probable](#access-logs-matching) | [Setup](./loki.mdx#caddy) |
+| [Traefik](#traefik) | `traefik-json` | No | No (operational log only) | [Setup](./loki.mdx#traefik) |
+
+<Screenshot scene="error-logs" />
+
+## Set up your proxy
+
+Mount the **directory** holding the error log read-only into the GeoMetrikks container, not the single file. Mounting one file pins Docker to its inode, so tailing stops after logrotate renames it. If your error log sits in the same folder as `ACCESS_LOG_DIR` (`/var/log/access`), no extra mount is needed. To skip file mounts entirely, see [Grafana Loki](./loki.mdx#error-logs).
+
+### nginx
+
+GeoMetrikks stores every level written by nginx's `error_log` directive. `warn` is the recommended default:
+
+| Level | What it captures |
+| --- | --- |
+| `warn` | Recommended. Covers `emerg`, `alert` (including CrowdSec Lua bouncer blocks), `crit` (TLS handshake failures), `error` (upstream and file errors), and `warn` (rate limits, buffered bodies). |
+| `error` | Skips warnings for lower volume. |
+| `notice`, `info`, `debug` | Routine chatter (early client closes, worker notices). Adds noise without pointing to failures. |
+
+#### Plain nginx
+
+Set `error_log` in `nginx.conf` and reload nginx:
+
+```nginx
+error_log /var/log/nginx/error.log warn;
+```
+
+With `ACCESS_LOG_DIR=/var/log/nginx` mounted at `/var/log/access`, add the error path and nginx's [time zone](#time-zones) to `.env`, then run `docker compose up -d`:
+
+```dotenv
+LOGPARSER_ERROR_LOG_PATHS=/var/log/access/error.log
+TZ=Europe/Oslo
+```
+
+#### SWAG
+
+SWAG and other linuxserver nginx images write `error.log` next to `access.log` under `/config/log/nginx`. Point `LOGPARSER_ERROR_LOG_PATHS` at it and match SWAG's `TZ`:
+
+```dotenv
+ACCESS_LOG_DIR=/opt/swag/log/nginx
+LOGPARSER_ERROR_LOG_PATHS=/var/log/access/error.log
+TZ=Europe/Oslo
+```
+
+#### Nginx Proxy Manager
+
+Instead of tailing every per-host `proxy-host-*_error.log` file, add one combined log in `/data/nginx/custom/server_proxy.conf` (the same file used for the [NPM access log](./nginx-proxy-manager.mdx)):
+
+```nginx
+error_log /data/logs/geometrikks_error.log warn;
+```
+
+Test and reload nginx inside the NPM container:
+
+```bash
+docker exec <npm-container> sh -c 'nginx -t && nginx -s reload'
+```
+
+Point `.env` at the combined file and match NPM's `TZ`:
+
+```dotenv
+ACCESS_LOG_DIR=/path/to/npm/data/logs
+LOGPARSER_ERROR_LOG_PATHS=/var/log/access/geometrikks_error.log
+TZ=Europe/Oslo
+```
+
+Tail only `geometrikks_error.log` (tailing per-host files alongside it stores every line twice). NPM's built-in logrotate covers `/data/logs/*_error.log`. To include redirection or 404 hosts, add the same `error_log` line to `server_redirect.conf` or `server_dead.conf`.
+
+### Caddy
+
+GeoMetrikks reads Caddy v2 JSON logs (`caddy-json`), covering HTTP handler errors, reverse proxy aborts, TLS handshake failures and ACME renewals.
+
+Add a global `log` block in your `Caddyfile` to write warnings and errors as JSON to a separate file:
+
+```text
+{
+    log {
+        output file /var/log/caddy/error.log
+        format json
+        level WARN
+        exclude http.log.access
+    }
+}
+```
+
+Point `.env` at the file:
+
+```dotenv
+ACCESS_LOG_DIR=/path/to/caddy/logs
+LOGPARSER_LOG_PATHS=/var/log/access/access.log
+LOGPARSER_ERROR_LOG_PATHS=/var/log/access/error.log
+LOGPARSER_ERROR_LOG_FORMATS=caddy-json
+```
+
+- **Keep `access.log` and `error.log` separate.** `exclude http.log.access` keeps access lines out of `error.log` (any that slip through are skipped).
+- **Timestamps.** Leave `time_format` at its default or an ISO 8601 / RFC 3339 format with an offset. `wall`, `wall_milli`, `wall_nano` and `common_log` are skipped.
+- **Custom error pages (`handle_errors`).** Handled errors log at `DEBUG` instead of `ERROR`, so they won't appear at `level WARN` or `ERROR`.
+- **Container logs.** Redirecting Caddy's global `log` to a file stops it from printing those lines to stderr (`docker logs`). Use a named logger or ship stderr to Loki if you want both.
+
+### Traefik
+
+GeoMetrikks reads Traefik JSON operational logs (`traefik-json`, v3 zerolog and v2 logrus): ACME certificate errors, provider and router config errors, backend TLS errors, and middleware or plugin errors.
+
+Enable JSON logging in Traefik's static config:
+
+```yaml
+log:
+  filePath: "/var/log/traefik/traefik.log"
+  format: json
+  level: WARN
+```
+
+Point `.env` at the file:
+
+```dotenv
+ACCESS_LOG_DIR=/path/to/traefik/logs
+LOGPARSER_LOG_PATHS=/var/log/access/access.log
+LOGPARSER_ERROR_LOG_PATHS=/var/log/access/traefik.log
+LOGPARSER_ERROR_LOG_FORMATS=traefik-json
+```
+
+- **Operational log only.** Traefik does not log client IPs, HTTP methods or URLs in this log, so Access Logs error cards and IP inspector **Proxy errors** stay empty. `targetURL` or `serviceName` maps to **Upstream**, and `routerName` (or middleware, provider or entrypoint) maps to **Context**.
+- **502, 504 and 499 backend failures log at `DEBUG`.** Ordinary backend connection failures (`connection refused`, `EOF`, `i/o timeout`) only appear at `log.level: DEBUG`, which also brings heavy internal noise.
+- **Container logs.** Setting `log.filePath` stops Traefik from writing operational logs to stdout (`docker logs traefik`). Any access-log JSON lines mixed into the same file are skipped automatically.
+
+## Time zones
+
+Applies to `nginx` only. Caddy and Traefik timestamps already carry UTC or explicit offsets, so `TZ`, `LOGPARSER_ERROR_LOG_TIMEZONES` and `LOKI_ERROR_LOG_TIMEZONES` are ignored for them and trigger no warning.
+
+nginx writes local timestamps with no offset (`2026/12/04 14:22:10`). Set `TZ` in `.env` to your nginx proxy's IANA time zone (such as `Europe/Oslo`, `America/New_York`, or `TZ=UTC` if nginx runs in UTC). When `TZ` is unset or not an IANA name, nginx error logs fall back to UTC and Settings > Status (or Settings > Agents) shows a warning.
+
+When proxies run in different zones, set `LOGPARSER_ERROR_LOG_TIMEZONES` (or `LOKI_ERROR_LOG_TIMEZONES` for Loki) as one zone or a JSON list matching your sources by position:
+
+```dotenv
+LOGPARSER_ERROR_LOG_PATHS=["/var/log/access/eu-error.log", "/var/log/access/us-error.log"]
+LOGPARSER_ERROR_LOG_TIMEZONES=["Europe/Oslo", "America/New_York"]
+```
+
+## Multiple sources and agents
+
+`LOGPARSER_ERROR_LOG_PATHS`, `LOGPARSER_ERROR_LOG_FORMATS`, `LOGPARSER_ERROR_LOG_TIMEZONES` and `LOGPARSER_ERROR_LOG_SERVER_NAMES` accept a single value or matching-length JSON lists (see [Log parser settings](../reference/configuration.mdx#log-parser)). File paths and [Loki error queries](./loki.mdx#error-logs) can run side by side.
+
+By default, file error logs record the first `LOGPARSER_SERVER_NAME`, and Loki error logs inherit a single `LOKI_SERVER_NAMES` entry when `LOKI_QUERIES` is set (else the first `LOGPARSER_SERVER_NAME`). When reading several proxies, match each error source's server name to its access log's server name or Access Logs matching won't link them:
+
+```dotenv
+LOGPARSER_ERROR_LOG_PATHS=["/var/log/access/edge-01-error.log", "/var/log/access/edge-02-error.log"]
+LOGPARSER_ERROR_LOG_FORMATS=["nginx", "caddy-json"]
+LOGPARSER_ERROR_LOG_SERVER_NAMES=["edge-01", "edge-02"]
+```
+
+**Error-only agents.** Error log ingestion runs whenever `LOGPARSER_ERROR_LOG_PATHS` or `LOKI_ERROR_LOG_QUERIES` is set, independent of `LOGPARSER_ENABLED`. An `APP_MODE=agent` instance with `LOGPARSER_ENABLED=false` reads only its configured error logs and adds no map location. See [Multiple sources](./multiple-sources.mdx).
+
+## Where error logs appear
+
+- **Error Logs page (`G` then `E`).** Appears in navigation when error sources are configured on the head or a checking-in agent, or once an error line is stored. **Problems** groups recurring errors with counts, timeline, sparklines, hosts and upstreams (new problems carry a `new` badge for 24 hours). **Lines** lists every raw line with geo, matched request and context fields.
+- **Access Logs.** Docked 4xx and 5xx rows show a **Proxy error** (exact) or **Probable proxy error** card for matching nginx and Caddy lines.
+- **IP inspector.** Adds a **Proxy errors** section with up to 5 top problems for that IP, even when it has no Access Logs rows.
+- **Settings > Status and Settings > Agents.** Settings > Status lists the head's file and Loki error sources under Ingestion (and agents' error sources too on a UI-only head with `LOGPARSER_ENABLED=false`), while Settings > Agents breaks them down per instance. Each row shows state, lines read, skipped lines, and ignored or dropped totals. A rising Skipped count with an empty Error Logs page usually means a format mismatch or an access log stream. Error sources never change `/health` status.
+
+Stored lines age out after `ANALYTICS_RAW_RETENTION_DAYS` (180 days by default), while each problem remembers its first-seen time so recurring issues don't re-badge as `new`. `LOGPARSER_IGNORE_IPS`, Muted IPs and Hide my IP apply the same way they do on Access Logs.
+
+## How grouping and matching work
+
+### Problems grouping
+
+GeoMetrikks normalizes variable tokens in each message (IPs to `<ip>`, URLs to `<url>`, timestamps to `<time>`, quoted strings to `"<s>"`, UUIDs to `<uuid>`, Caddy `{id=...}`, hex runs, Go durations, numbers to `<n>`, and Lua line numbers) while keeping HTTP status codes, errno text and nginx's `while ...` phase. Common nginx messages (`open()`, `limiting requests`, upstream buffering and CrowdSec Lua notices) keep their key fields. Problems are keyed by format, level and normalized signature, and upstreams roll up by origin (or Traefik service name).
+
+<Screenshot scene="error-problem" />
+
+### Access Logs matching
+
+An error line and an access row pair when `server`, `client_ip` (including IPv4-mapped `::ffff:` forms), `method`, `url` and `host` (when present on both) match, and the error timestamp falls within `[access time - request time - 1 s, access time + 1 s]` (capped at 300 s lookback).
+
+- **Exact match (nginx).** When your access log uses [`geometrikks-json`](./nginx.mdx#add-the-log-format) with `"connection":"$connection"`, matching connection numbers produce an exact **Proxy error** link, and conflicting connection numbers reject false pairs (for example an HTTP 301 on one connection and an HTTPS 502 on another).
+- **Probable match.** Caddy lines and nginx configs without `"connection"` match on the shared request fields and closest timestamp (**Probable proxy error**).
+
+<Screenshot scene="proxy-error" />
+
+<Screenshot scene="error-line" />
+
+Common reasons a line has no match: the line has no request fields (startup, TLS/ACME, Traefik), the client is private or unplaced by GeoIP (access ingestion drops those while error ingestion keeps them), nginx's `TZ` or server name doesn't match the access log, the request lasted over 5 minutes, or positional `nginx` access logs escaped special characters that error logs wrote raw (switching to [`geometrikks-json`](./nginx.mdx) fixes that).
+
+<Callout type="warn" title="Crafted requests can spoof client IPs in nginx error logs">
+nginx writes request URLs and Referers unescaped into the same line as `client:`, so a crafted request can make an nginx error line display another client IP. Automatic bans, block lists and Access Logs never read error-log IPs, but manual **Ban** and **Report to** actions in the error line dock act on the IP shown. Verify it against the matched access request first. Caddy and Traefik write JSON objects, so request strings cannot forge keys (though Caddy `tls.handshake` `remote_ip` reflects the connecting CDN or upstream peer).
+</Callout>

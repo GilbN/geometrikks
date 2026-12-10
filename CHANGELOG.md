@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-10
+
 ### Added
 
 - A new Error Logs page reads nginx, Caddy and Traefik error logs from files or Loki, groups repeated messages into problems, and links matching errors to Access Logs rows and the IP inspector. See [Proxy error logs](https://geometrikks.dev/docs/sources/error-logs) and [Grafana Loki](https://geometrikks.dev/docs/sources/loki#error-logs).
@@ -39,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GeoMetrikks truncates oversized Host, method, HTTP version and remote user values instead of dropping the whole ingestion batch.
 - Settings > Status no longer raises false Cloudflare or Fastly CDN advisories for iCloud Private Relay or WARP visitors.
 - Startup no longer logs false `LitestarWarning` lines about auth middleware exclude patterns.
+- Pages behind nginx with default proxy buffer sizes no longer fail with 502 errors from an oversized `Link` preload header.
 - The container no longer restarts in a loop when `/app/data/geoip` or `/app/logs` is mounted read-only.
 - Paging through Access Logs no longer skips or repeats rows with tied sort values.
 - Daily charts on Analytics, Geo Logs and the IP inspector no longer start an hour late during summer time in CET, EET, MET and WET.
@@ -1437,7 +1440,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings endpoint no longer exposes the full settings tree (database credentials leaked via `model_dump()`); response is now an explicit whitelist.
 - Timestamps in `CALL refresh_continuous_aggregate` are bound as asyncpg parameters instead of interpolated into SQL.
 
-[Unreleased]: https://github.com/GilbN/geometrikks/compare/v0.27.0...develop
+[Unreleased]: https://github.com/GilbN/geometrikks/compare/v0.28.0...develop
+[0.28.0]: https://github.com/GilbN/geometrikks/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/GilbN/geometrikks/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/GilbN/geometrikks/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/GilbN/geometrikks/compare/v0.24.0...v0.25.0
