@@ -258,9 +258,11 @@ export function VirtualTableBody<T>({
     getItemKey,
     estimateSize: () => rowEstimate,
     overscan: 8,
-    // Keep scroll events off React's synchronous flushSync path so rapid wheel
-    // events batch into one commit per animation frame.
-    useFlushSync: false,
+    // Keep desktop wheel scroll events off React's synchronous flushSync path
+    // so rapid wheel events batch into one commit per animation frame. Narrow
+    // mobile tables scroll <main> under sticky headers and rely on synchronous
+    // spacer updates when ResizeObserver adjusts scrollTop for rows above the fold.
+    useFlushSync: narrow,
     scrollMargin: margin,
     onChange: (instance) => {
       if (!onAwayFromTopChangeRef.current) return
