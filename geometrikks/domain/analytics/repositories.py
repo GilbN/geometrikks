@@ -24,6 +24,7 @@ For short ranges (≤1 hour), raw table queries provide exact time range results
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -683,6 +684,27 @@ class SummaryStatsRepository:
         table = f"url_{granularity.value}_stats"
         filter_sql, filter_params = filters.sql_conditions()
         host_select, group_by, order_by = _top_url_grouping(filters)
+        stitch = _stitch_params(start, end, granularity)
+        await plan_for_wide_scan(self.session)
+
+        candidate_urls: list[str] | None = None
+        if granularity == StatsGranularity.DAILY and limit > 0 and not filters.merges_hosts():
+            bucket_count = math.ceil((stitch["a_end"] - stitch["a_start"]) / timedelta(days=1))
+            if bucket_count > 0:
+                candidate_urls = await self._find_daily_top_url_candidates(
+                    stitch,
+                    limit=limit,
+                    bucket_count=bucket_count,
+                    filter_sql=filter_sql,
+                    filter_params=filter_params,
+                )
+
+        cagg_url_filter = "AND s.url = ANY(CAST(:candidate_urls AS text[]))" if candidate_urls else ""
+        raw_url_filter = (
+            "AND al.url = ANY(CAST(:candidate_urls AS text[]))"
+            if candidate_urls
+            else "AND al.url IS NOT NULL"
+        )
         # URL_LATENCY_*: the fallback chain reads the older columns when a
         # bucket's latency count is NULL; see latency_col. The host rebuild
         # discarded every URL bucket older than the raw window, so today
@@ -694,6 +716,7 @@ class SummaryStatsRepository:
                        s.error_hits, s.total_bytes, {URL_LATENCY_TOTAL} AS total_request_time
                 FROM {table} s
                 WHERE s.bucket >= :a_start AND s.bucket < :a_end
+                {cagg_url_filter}
                 UNION ALL
                 SELECT al.host, al.url, CAST(1 AS BIGINT),
                        CAST((al.request_time IS NOT NULL AND {latency_filter("al.")})::int AS BIGINT),
@@ -701,7 +724,7 @@ class SummaryStatsRepository:
                        CASE WHEN {latency_filter("al.")} THEN al.request_time END
                 FROM access_logs al
                 WHERE al.timestamp >= :start AND al.timestamp < :a_start
-                  AND al.url IS NOT NULL
+                  {raw_url_filter}
                 UNION ALL
                 SELECT al.host, al.url, CAST(1 AS BIGINT),
                        CAST((al.request_time IS NOT NULL AND {latency_filter("al.")})::int AS BIGINT),
@@ -709,7 +732,7 @@ class SummaryStatsRepository:
                        CASE WHEN {latency_filter("al.")} THEN al.request_time END
                 FROM access_logs al
                 WHERE al.timestamp >= :a_end AND al.timestamp < :end
-                  AND al.url IS NOT NULL
+                  {raw_url_filter}
             )
             SELECT
                 {host_select},
@@ -725,10 +748,10 @@ class SummaryStatsRepository:
             ORDER BY {order_by}
             LIMIT :limit
         """)
-        await plan_for_wide_scan(self.session)
-        result = await self.session.execute(
-            stmt, {**_stitch_params(start, end, granularity), "limit": limit, **filter_params}
-        )
+        query_params: dict[str, object] = {**stitch, "limit": limit, **filter_params}
+        if candidate_urls:
+            query_params["candidate_urls"] = candidate_urls
+        result = await self.session.execute(stmt, query_params)
         return [
             TopUrlRow(
                 host=row.host,
@@ -741,6 +764,94 @@ class SummaryStatsRepository:
             )
             for row in result.fetchall()
         ]
+
+    async def _find_daily_top_url_candidates(
+        self,
+        stitch: dict[str, datetime],
+        *,
+        limit: int,
+        bucket_count: int,
+        filter_sql: str,
+        filter_params: dict[str, object],
+    ) -> list[str] | None:
+        """Return the exact superset of URLs that can reach the top ``limit``, or None.
+
+        Each ``(host, url)`` appears at most once per day in ``url_daily_stats``.
+        Any pair absent from both the raw edges and buckets with at least
+        ``_TOP_URL_PRUNE_MIN_BUCKET_HITS`` hits can total at most
+        ``bucket_count * (_TOP_URL_PRUNE_MIN_BUCKET_HITS - 1)``. When the
+        ``limit``-th candidate's lower bound strictly exceeds that ceiling,
+        every pair whose upper bound can still reach or tie the cutoff is
+        returned so the caller computes exact metrics without hashing hundreds
+        of thousands of one-hit scanner URLs.
+        """
+        min_hits = _TOP_URL_PRUNE_MIN_BUCKET_HITS
+        max_light = min_hits - 1
+        stmt = text(f"""
+            WITH heavy AS (
+                SELECT s.host, s.url,
+                       CAST(SUM(s.hits) AS BIGINT) AS heavy_hits,
+                       CAST(COUNT(*) AS BIGINT) AS heavy_buckets
+                FROM url_daily_stats s
+                WHERE s.bucket >= :a_start AND s.bucket < :a_end
+                  AND s.hits >= :min_bucket_hits
+                {filter_sql}
+                GROUP BY s.host, s.url
+            ),
+            raw_edges AS (
+                SELECT host, url, CAST(SUM(hits) AS BIGINT) AS raw_hits
+                FROM (
+                    SELECT al.host, al.url, CAST(1 AS BIGINT) AS hits
+                    FROM access_logs al
+                    WHERE al.timestamp >= :start AND al.timestamp < :a_start
+                      AND al.url IS NOT NULL
+                    {filter_sql}
+                    UNION ALL
+                    SELECT al.host, al.url, CAST(1 AS BIGINT) AS hits
+                    FROM access_logs al
+                    WHERE al.timestamp >= :a_end AND al.timestamp < :end
+                      AND al.url IS NOT NULL
+                    {filter_sql}
+                ) r
+                GROUP BY host, url
+            ),
+            cands AS MATERIALIZED (
+                SELECT
+                    COALESCE(h.host, r.host) AS host,
+                    COALESCE(h.url, r.url) AS url,
+                    CAST(COALESCE(h.heavy_hits, 0) + COALESCE(r.raw_hits, 0) AS BIGINT) AS lb_hits,
+                    CAST(COALESCE(h.heavy_buckets, 0) AS BIGINT) AS heavy_buckets
+                FROM heavy h
+                FULL OUTER JOIN raw_edges r
+                  ON h.host IS NOT DISTINCT FROM r.host AND h.url = r.url
+            ),
+            cutoff_row AS (
+                SELECT lb_hits AS cutoff
+                FROM cands
+                ORDER BY lb_hits DESC
+                OFFSET :cutoff_offset LIMIT 1
+            )
+            SELECT DISTINCT c.url
+            FROM cands c
+            CROSS JOIN cutoff_row cr
+            WHERE cr.cutoff > :max_unseen_hits
+              AND c.lb_hits + GREATEST(0, :max_buckets - c.heavy_buckets) * :max_light_bucket_hits >= cr.cutoff
+        """)
+        rows = (
+            await self.session.execute(
+                stmt,
+                {
+                    **stitch,
+                    **filter_params,
+                    "min_bucket_hits": min_hits,
+                    "cutoff_offset": limit - 1,
+                    "max_buckets": bucket_count,
+                    "max_light_bucket_hits": max_light,
+                    "max_unseen_hits": bucket_count * max_light,
+                },
+            )
+        ).fetchall()
+        return [row.url for row in rows] if rows else None
 
     async def get_top_user_agents(
         self, start: datetime, end: datetime, limit: int = 25, *, filters: AnalyticsFilters | None = None
@@ -1298,6 +1409,13 @@ def _stitch_params(
     a_start = min(a_start, end)
     a_end = max(floor_end, a_start)
     return {"start": start, "end": end, "a_start": a_start, "a_end": a_end}
+
+
+# Threshold-pruning cutoff for daily top-URL queries. Any (host, url) absent
+# from both the raw edges and buckets with >= 5 hits can accumulate at most
+# 4 * bucket_count hits; when the limit-th candidate already exceeds that bound,
+# Pass 2 only aggregates the surviving candidate URLs for 100% exact metrics.
+_TOP_URL_PRUNE_MIN_BUCKET_HITS = 5
 
 
 def _top_url_grouping(filters: AnalyticsFilters) -> tuple[str, str, str]:

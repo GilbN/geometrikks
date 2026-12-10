@@ -114,3 +114,29 @@ async def test_default_scan_mode_resets_bucketed_overrides() -> None:
     assert "set_config('hash_mem_multiplier', NULL, true)" in session.sql[1]
     assert "set_config('enable_indexscan', NULL, true)" in session.sql[2]
     assert "set_config('hash_mem_multiplier', NULL, true)" in session.sql[2]
+
+
+async def test_daily_top_urls_runs_candidate_pruning_and_falls_back_when_empty() -> None:
+    session: Any = CaptureSession()
+    await SummaryStatsRepository(session=session).get_top_urls(
+        NOW - timedelta(days=60), NOW, limit=25
+    )
+
+    assert len(session.sql) == 3, session.sql
+    assert "parallel_setup_cost" in session.sql[0]
+    assert "s.hits >= :min_bucket_hits" in session.sql[1]
+    assert "candidate_urls" not in session.sql[2]
+
+
+async def test_daily_top_urls_multi_host_skips_pruning() -> None:
+    session: Any = CaptureSession()
+    await SummaryStatsRepository(session=session).get_top_urls(
+        NOW - timedelta(days=60),
+        NOW,
+        limit=25,
+        filters=AnalyticsFilters(hosts=["a.example.com", "b.example.com"]),
+    )
+
+    assert len(session.sql) == 2, session.sql
+    assert "parallel_setup_cost" in session.sql[0]
+    assert "s.hits >= :min_bucket_hits" not in session.sql[1]

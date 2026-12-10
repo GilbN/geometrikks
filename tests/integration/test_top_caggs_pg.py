@@ -297,3 +297,71 @@ class TestTieOrdering:
             ("a.example.com", "/x"), ("a.example.com", "/y"), ("b.example.com", "/x"), (None, "/x"),
         ], "equal hits break ties by host ASC (NULL last), then url ASC"
         assert routed == raw
+
+
+class TestDailyTopUrlPruning:
+    """Exact threshold pruning on >30d url_daily_stats matches raw access_logs."""
+
+    async def test_pruned_path_includes_light_days_raw_edges_and_null_host(
+        self, pg_engine, pg_session_maker, clean_tables
+    ):
+        # 40-day window -> DAILY granularity (~39 daily buckets, max_unseen = 39 * 4 = 156).
+        end = NOW.replace(hour=12, minute=0, second=0, microsecond=0)
+        start = end - timedelta(days=40)
+        heavy_day = end - timedelta(days=10)
+        light_day = end - timedelta(days=5)
+        raw_tail = end - timedelta(hours=2)
+
+        async with pg_session_maker() as session:
+            # Winner #1: 200 heavy-day hits + 2 light-day hits + 3 raw-tail hits = 205
+            for _ in range(200):
+                await _insert_log(session, ts=heavy_day, host="app.example.com", url="/hot", bytes_sent=100)
+            for _ in range(2):
+                await _insert_log(session, ts=light_day, host="app.example.com", url="/hot", status=500, bytes_sent=50)
+            for _ in range(3):
+                await _insert_log(session, ts=raw_tail, host="app.example.com", url="/hot", bytes_sent=200)
+            # Winner #2 (NULL host): 180 heavy-day hits + 1 light-day hit = 181 (> 156 cutoff)
+            for _ in range(180):
+                await _insert_log(session, ts=heavy_day, host=None, url="/null-host", bytes_sent=40)
+            await _insert_log(session, ts=light_day, host=None, url="/null-host", bytes_sent=40)
+            # Low-hit scanner noise (< 5 hits/day across several days)
+            for i in range(10):
+                await _insert_log(session, ts=light_day, host="app.example.com", url=f"/scan-{i}", bytes_sent=10)
+            await session.commit()
+
+        await refresh_caggs_range(
+            pg_engine, start=start - timedelta(days=2), end=end + timedelta(days=1)
+        )
+        async with pg_session_maker() as session:
+            routed = await SummaryStatsRepository(session=session).get_top_urls(start, end, limit=2)
+            raw = await LiveStatsRepository(session=session).get_top_urls(start, end, limit=2)
+        assert routed == raw
+        assert [(r.host, r.url, r.hits, r.error_hits) for r in routed] == [
+            ("app.example.com", "/hot", 205, 2),
+            (None, "/null-host", 181, 0),
+        ]
+
+    async def test_low_volume_window_falls_back_to_full_scan(
+        self, pg_engine, pg_session_maker, clean_tables
+    ):
+        # Every URL has <= 4 hits/day so Pass 1 cannot prune and falls back cleanly.
+        end = NOW.replace(hour=12, minute=0, second=0, microsecond=0)
+        start = end - timedelta(days=40)
+        day1 = end - timedelta(days=10)
+        day2 = end - timedelta(days=5)
+
+        async with pg_session_maker() as session:
+            for ts in (day1, day2):
+                for _ in range(3):
+                    await _insert_log(session, ts=ts, host="app.example.com", url="/quiet-top")
+                await _insert_log(session, ts=ts, host="app.example.com", url="/quiet-second")
+            await session.commit()
+
+        await refresh_caggs_range(
+            pg_engine, start=start - timedelta(days=2), end=end + timedelta(days=1)
+        )
+        async with pg_session_maker() as session:
+            routed = await SummaryStatsRepository(session=session).get_top_urls(start, end, limit=2)
+            raw = await LiveStatsRepository(session=session).get_top_urls(start, end, limit=2)
+        assert routed == raw
+        assert [(r.url, r.hits) for r in routed] == [("/quiet-top", 6), ("/quiet-second", 2)]
