@@ -5,9 +5,10 @@
 import { sortOptions, type SortKind } from "@/components/data/sort-options"
 import type { ViewMenuField } from "@/components/data/table-view-menu"
 import type { ProblemTop } from "@/generated/api/types.gen"
+import type { RenamedColumnKeys, VisibilityColumn } from "@/lib/column-visibility"
 import type { LineSort, ProblemSort } from "@/lib/error-logs-search"
 import { formatRowTime } from "@/lib/row-time"
-import type { TimeFormat } from "@/lib/table-view"
+import type { ColumnLayout, TimeFormat } from "@/lib/table-view"
 
 export type ProblemColumnKey =
   | "problem"
@@ -84,7 +85,7 @@ interface LayoutColumn {
   minRem: number
 }
 
-export interface ColumnLayout {
+export interface DockedColumnInput {
   visible: ReadonlySet<string>
   docked: boolean
   cramped: boolean
@@ -96,7 +97,7 @@ export interface ColumnLayout {
 function shownColumns<C extends LayoutColumn>(
   columns: readonly C[],
   always: C["key"],
-  { visible, docked, cramped }: ColumnLayout,
+  { visible, docked, cramped }: DockedColumnInput,
 ): readonly C[] {
   return columns.filter(
     (column) =>
@@ -104,7 +105,7 @@ function shownColumns<C extends LayoutColumn>(
   )
 }
 
-export function problemColumns(layout: ColumnLayout): readonly ProblemColumn[] {
+export function problemColumns(layout: DockedColumnInput): readonly ProblemColumn[] {
   return shownColumns(PROBLEM_COLUMNS, "problem", layout)
 }
 
@@ -118,20 +119,35 @@ export type LineColumnKey =
   | "time"
   | "level"
   | "message"
-  | "request"
-  | "client"
+  | "method"
+  | "host"
+  | "url"
+  | "clientIp"
   | "upstream"
   | "server"
+  | "logFormat"
+  | "context"
+  | "httpVersion"
+  | "referrer"
+  | "serverName"
+  | "connection"
+  | "pid"
+  | "tid"
+  | "sourceTimezone"
+  | "country"
+  | "city"
+  | "asn"
+  | "asnOrganization"
 
-export interface LineColumn {
+export interface LineColumn extends VisibilityColumn {
   key: LineColumnKey
   label: string
   grow?: boolean
   /** A fixed width, so a long value truncates instead of widening the table. */
   width?: string
+  align?: "right"
   sortField?: LineSort
   sortKind?: SortKind
-  defaultVisible: boolean
   wideOnly?: boolean
   /** The room the column needs, padding included. */
   minRem: number
@@ -148,15 +164,10 @@ export const LINE_COLUMNS: readonly LineColumn[] = [
   },
   { key: "level", label: "Level", sortField: "level", defaultVisible: true, minRem: 4.5 },
   { key: "message", label: "Message", grow: true, defaultVisible: true, minRem: 17 },
-  {
-    key: "request",
-    label: "Request",
-    grow: true,
-    sortField: "host",
-    defaultVisible: true,
-    minRem: 14,
-  },
-  { key: "client", label: "Client", sortField: "clientIp", defaultVisible: true, minRem: 11 },
+  { key: "method", label: "Method", sortField: "method", defaultVisible: true, minRem: 5.5 },
+  { key: "host", label: "Host", grow: true, sortField: "host", defaultVisible: true, minRem: 11 },
+  { key: "url", label: "URL", grow: true, sortField: "url", defaultVisible: true, minRem: 12 },
+  { key: "clientIp", label: "IP", sortField: "clientIp", defaultVisible: true, minRem: 11 },
   {
     key: "upstream",
     label: "Upstream",
@@ -174,7 +185,62 @@ export const LINE_COLUMNS: readonly LineColumn[] = [
     defaultVisible: true,
     minRem: 6,
   },
+  {
+    key: "logFormat",
+    label: "Source format",
+    width: "8rem",
+    defaultVisible: false,
+    minRem: 8,
+  },
+  {
+    key: "context",
+    label: "Context",
+    width: "10rem",
+    defaultVisible: false,
+    minRem: 10,
+  },
+  { key: "httpVersion", label: "HTTP ver", defaultVisible: false, minRem: 5.5 },
+  { key: "referrer", label: "Referrer", grow: true, defaultVisible: false, minRem: 9 },
+  {
+    key: "serverName",
+    label: "Server block",
+    width: "10rem",
+    defaultVisible: false,
+    minRem: 10,
+  },
+  {
+    key: "connection",
+    label: "Connection",
+    align: "right",
+    defaultVisible: false,
+    minRem: 7,
+  },
+  { key: "pid", label: "PID", align: "right", defaultVisible: false, minRem: 4.5 },
+  { key: "tid", label: "TID", align: "right", defaultVisible: false, minRem: 4.5 },
+  {
+    key: "sourceTimezone",
+    label: "Time zone",
+    width: "9rem",
+    defaultVisible: false,
+    minRem: 9,
+  },
+  { key: "country", label: "Country", defaultVisible: false, minRem: 5.5 },
+  { key: "city", label: "City", width: "8rem", defaultVisible: false, minRem: 8 },
+  { key: "asn", label: "ASN", defaultVisible: false, minRem: 6 },
+  {
+    key: "asnOrganization",
+    label: "AS organization",
+    width: "11rem",
+    defaultVisible: false,
+    minRem: 11,
+  },
 ]
+
+/** Saved layouts from before Lines split Request and Client into individual fields. */
+export const LINE_RENAMED_COLUMN_KEYS: RenamedColumnKeys = {
+  client: "clientIp",
+  request: ["method", "host", "url"],
+}
 
 /** The View menu's fields: the Message column always shows. */
 export const LINE_VIEW_FIELDS: readonly ViewMenuField[] = LINE_COLUMNS.filter(
@@ -183,8 +249,94 @@ export const LINE_VIEW_FIELDS: readonly ViewMenuField[] = LINE_COLUMNS.filter(
 
 export const LINE_SORT_OPTIONS = sortOptions(LINE_COLUMNS)
 
-export function lineColumns(layout: ColumnLayout): readonly LineColumn[] {
-  return shownColumns(LINE_COLUMNS, "message", layout)
+/** A rendered column in either Combined or Separate layout. */
+export interface LineDisplayColumn {
+  key: LineColumnKey | "request" | "client" | "location"
+  label: string
+  /** The visible fields this column draws, in render order. */
+  fields: readonly LineColumn[]
+  grow?: boolean
+  width?: string
+  align?: "right"
+  wideOnly?: boolean
+  minRem: number
+}
+
+const COMBINED_GROUPS: readonly {
+  key: "request" | "client" | "location"
+  label: string
+  fields: readonly LineColumnKey[]
+  grow?: boolean
+  width?: string
+  minRem: number
+}[] = [
+  {
+    key: "request",
+    label: "Request",
+    fields: ["method", "host", "url"],
+    grow: true,
+    minRem: 14,
+  },
+  { key: "client", label: "Client", fields: ["clientIp"], minRem: 11 },
+  { key: "location", label: "Location", fields: ["city", "country"], width: "9rem", minRem: 9 },
+]
+
+const COMBINED_ORDER: readonly (LineColumnKey | "request" | "client" | "location")[] = [
+  "time",
+  "level",
+  "message",
+  "request",
+  "client",
+  "location",
+  "upstream",
+  "server",
+]
+
+const COMBINED_WIDTHS: Partial<Record<LineColumnKey, string>> = { referrer: "9rem" }
+
+export function combinedLineColumns(shown: readonly LineColumn[]): readonly LineDisplayColumn[] {
+  const byField = new Map(shown.map((column) => [column.key, column]))
+  const grouped = new Set<LineColumnKey>(COMBINED_GROUPS.flatMap((group) => group.fields))
+  const byKey = new Map<string, LineDisplayColumn>()
+  for (const group of COMBINED_GROUPS) {
+    const fields = group.fields.flatMap((key) => byField.get(key) ?? [])
+    if (fields.length) byKey.set(group.key, { ...group, fields })
+  }
+  for (const column of shown) {
+    if (grouped.has(column.key)) continue
+    const width = COMBINED_WIDTHS[column.key] ?? column.width
+    byKey.set(column.key, {
+      key: column.key,
+      label: column.label,
+      fields: [column],
+      grow: COMBINED_WIDTHS[column.key] ? false : column.grow,
+      width,
+      align: column.align,
+      wideOnly: column.wideOnly,
+      minRem: column.minRem,
+    })
+  }
+  const first = COMBINED_ORDER.flatMap((key) => byKey.get(key) ?? [])
+  const rest = [...byKey.values()].filter((column) => !COMBINED_ORDER.includes(column.key))
+  return [...first, ...rest]
+}
+
+export function lineDisplayColumns(
+  input: DockedColumnInput,
+  layout: ColumnLayout = "combined",
+): readonly LineDisplayColumn[] {
+  const shown = shownColumns(LINE_COLUMNS, "message", input)
+  if (layout === "combined") return combinedLineColumns(shown)
+  return shown.map((column) => ({
+    key: column.key,
+    label: column.label,
+    fields: [column],
+    grow: column.grow,
+    width: column.width,
+    align: column.align,
+    wideOnly: column.wideOnly,
+    minRem: column.minRem,
+  }))
 }
 
 export const BEFORE_RANGE = "before this range"

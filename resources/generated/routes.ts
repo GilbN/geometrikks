@@ -374,18 +374,35 @@ export interface RouteQueryParams {
   };
   "get_error_log_status": Record<string, never>;
   "get_error_log_timeline": {
+    asnIn?: number[];
+    asnNotIn?: number[];
+    cityIn?: string[];
     clientIpIn?: string[];
     clientIpNotIn?: string[];
+    connectionIn?: number[];
+    contextIn?: string[];
+    contextNotIn?: string[];
+    countryCodeIn?: string[];
     excludeMutedIps?: boolean;
     fromTimestamp?: DateTime;
     hostIn?: string[];
+    hostNotIn?: string[];
+    httpVersionIn?: string[];
     levelIn?: string[];
+    levelNotIn?: string[];
+    logFormatIn?: string[];
+    logFormatNotIn?: string[];
+    methodIn?: string[];
     problemKeyIn?: string[];
     searchString?: string;
     serverIn?: string[];
+    serverNameIn?: string[];
+    serverNameNotIn?: string[];
+    serverNotIn?: string[];
     toTimestamp?: DateTime;
     tz?: string;
     upstreamIn?: string[];
+    upstreamNotIn?: string[];
     window?: string;
   };
   "get_geo_log_facets": Record<string, never>;
@@ -527,18 +544,35 @@ export interface RouteQueryParams {
     toTimestamp: DateTime;
   };
   "get_problem": {
+    asnIn?: number[];
+    asnNotIn?: number[];
+    cityIn?: string[];
     clientIpIn?: string[];
     clientIpNotIn?: string[];
+    connectionIn?: number[];
+    contextIn?: string[];
+    contextNotIn?: string[];
+    countryCodeIn?: string[];
     excludeMutedIps?: boolean;
     fromTimestamp?: DateTime;
     hostIn?: string[];
+    hostNotIn?: string[];
+    httpVersionIn?: string[];
     levelIn?: string[];
+    levelNotIn?: string[];
+    logFormatIn?: string[];
+    logFormatNotIn?: string[];
+    methodIn?: string[];
     problemKeyIn?: string[];
     searchString?: string;
     serverIn?: string[];
+    serverNameIn?: string[];
+    serverNameNotIn?: string[];
+    serverNotIn?: string[];
     toTimestamp?: DateTime;
     tz?: string;
     upstreamIn?: string[];
+    upstreamNotIn?: string[];
     window?: string;
   };
   "get_release_check": Record<string, never>;
@@ -743,21 +777,38 @@ export interface RouteQueryParams {
     pageSize?: number;
   };
   "list_error_logs": {
+    asnIn?: number[];
+    asnNotIn?: number[];
+    cityIn?: string[];
     clientIpIn?: string[];
     clientIpNotIn?: string[];
+    connectionIn?: number[];
+    contextIn?: string[];
+    contextNotIn?: string[];
+    countryCodeIn?: string[];
     currentPage?: number;
     excludeMutedIps?: boolean;
     fromTimestamp?: DateTime;
     hostIn?: string[];
+    hostNotIn?: string[];
+    httpVersionIn?: string[];
     levelIn?: string[];
+    levelNotIn?: string[];
+    logFormatIn?: string[];
+    logFormatNotIn?: string[];
+    methodIn?: string[];
     orderBy?: string;
     pageSize?: number;
     problemKeyIn?: string[];
     searchString?: string;
     serverIn?: string[];
+    serverNameIn?: string[];
+    serverNameNotIn?: string[];
+    serverNotIn?: string[];
     sortOrder?: "asc" | "desc";
     toTimestamp?: DateTime;
     upstreamIn?: string[];
+    upstreamNotIn?: string[];
     window?: string;
   };
   "list_files": Record<string, never>;
@@ -782,37 +833,71 @@ export interface RouteQueryParams {
     key: string[];
   };
   "list_problem_options": {
+    asnIn?: number[];
+    asnNotIn?: number[];
+    cityIn?: string[];
     clientIpIn?: string[];
     clientIpNotIn?: string[];
+    connectionIn?: number[];
+    contextIn?: string[];
+    contextNotIn?: string[];
+    countryCodeIn?: string[];
     excludeMutedIps?: boolean;
     fromTimestamp?: DateTime;
     hostIn?: string[];
+    hostNotIn?: string[];
+    httpVersionIn?: string[];
     levelIn?: string[];
+    levelNotIn?: string[];
     limit?: number;
+    logFormatIn?: string[];
+    logFormatNotIn?: string[];
+    methodIn?: string[];
     problemKeyIn?: string[];
     q?: string;
     searchString?: string;
     serverIn?: string[];
+    serverNameIn?: string[];
+    serverNameNotIn?: string[];
+    serverNotIn?: string[];
     toTimestamp?: DateTime;
     upstreamIn?: string[];
+    upstreamNotIn?: string[];
     window?: string;
   };
   "list_problems": {
+    asnIn?: number[];
+    asnNotIn?: number[];
+    cityIn?: string[];
     clientIpIn?: string[];
     clientIpNotIn?: string[];
+    connectionIn?: number[];
+    contextIn?: string[];
+    contextNotIn?: string[];
+    countryCodeIn?: string[];
     currentPage?: number;
     excludeMutedIps?: boolean;
     fromTimestamp?: DateTime;
     hostIn?: string[];
+    hostNotIn?: string[];
+    httpVersionIn?: string[];
     levelIn?: string[];
+    levelNotIn?: string[];
+    logFormatIn?: string[];
+    logFormatNotIn?: string[];
+    methodIn?: string[];
     orderBy?: "lastSeen" | "lines";
     pageSize?: number;
     problemKeyIn?: string[];
     searchString?: string;
     serverIn?: string[];
+    serverNameIn?: string[];
+    serverNameNotIn?: string[];
+    serverNotIn?: string[];
     toTimestamp?: DateTime;
     tz?: string;
     upstreamIn?: string[];
+    upstreamNotIn?: string[];
     window?: string;
   };
   "list_report_history": {
@@ -1117,7 +1202,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["clientIpIn", "clientIpNotIn", "excludeMutedIps", "fromTimestamp", "hostIn", "levelIn", "problemKeyIn", "searchString", "serverIn", "toTimestamp", "tz", "upstreamIn", "window"] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "clientIpIn", "clientIpNotIn", "connectionIn", "contextIn", "contextNotIn", "countryCodeIn", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "httpVersionIn", "levelIn", "levelNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "problemKeyIn", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "toTimestamp", "tz", "upstreamIn", "upstreamNotIn", "window"] as const,
   },
   "get_geo_log_facets": {
     path: "/api/v1/geo-events/facets",
@@ -1222,7 +1307,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: ["key"] as const,
-    queryParams: ["clientIpIn", "clientIpNotIn", "excludeMutedIps", "fromTimestamp", "hostIn", "levelIn", "problemKeyIn", "searchString", "serverIn", "toTimestamp", "tz", "upstreamIn", "window"] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "clientIpIn", "clientIpNotIn", "connectionIn", "contextIn", "contextNotIn", "countryCodeIn", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "httpVersionIn", "levelIn", "levelNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "problemKeyIn", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "toTimestamp", "tz", "upstreamIn", "upstreamNotIn", "window"] as const,
   },
   "get_release_check": {
     path: "/api/v1/system/release-check",
@@ -1411,7 +1496,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["clientIpIn", "clientIpNotIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "levelIn", "orderBy", "pageSize", "problemKeyIn", "searchString", "serverIn", "sortOrder", "toTimestamp", "upstreamIn", "window"] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "clientIpIn", "clientIpNotIn", "connectionIn", "contextIn", "contextNotIn", "countryCodeIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "httpVersionIn", "levelIn", "levelNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "orderBy", "pageSize", "problemKeyIn", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "sortOrder", "toTimestamp", "upstreamIn", "upstreamNotIn", "window"] as const,
   },
   "list_files": {
     path: "/api/v1/logs/files",
@@ -1460,14 +1545,14 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["clientIpIn", "clientIpNotIn", "excludeMutedIps", "fromTimestamp", "hostIn", "levelIn", "limit", "problemKeyIn", "q", "searchString", "serverIn", "toTimestamp", "upstreamIn", "window"] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "clientIpIn", "clientIpNotIn", "connectionIn", "contextIn", "contextNotIn", "countryCodeIn", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "httpVersionIn", "levelIn", "levelNotIn", "limit", "logFormatIn", "logFormatNotIn", "methodIn", "problemKeyIn", "q", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "toTimestamp", "upstreamIn", "upstreamNotIn", "window"] as const,
   },
   "list_problems": {
     path: "/api/v1/error-logs/problems",
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["clientIpIn", "clientIpNotIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "levelIn", "orderBy", "pageSize", "problemKeyIn", "searchString", "serverIn", "toTimestamp", "tz", "upstreamIn", "window"] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "clientIpIn", "clientIpNotIn", "connectionIn", "contextIn", "contextNotIn", "countryCodeIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "httpVersionIn", "levelIn", "levelNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "orderBy", "pageSize", "problemKeyIn", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "toTimestamp", "tz", "upstreamIn", "upstreamNotIn", "window"] as const,
   },
   "list_report_history": {
     path: "/api/v1/abuseipdb/reports/history",

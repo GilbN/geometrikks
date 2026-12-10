@@ -69,7 +69,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # error_log_facets_daily_stats (created by server/timescale.py) depends on error_logs.
+    # Error-log facet CAGGs (created by server/timescale.py) depend on error_logs.
     op.execute("DROP MATERIALIZED VIEW IF EXISTS error_log_facets_daily_stats CASCADE")
+    op.execute("DROP MATERIALIZED VIEW IF EXISTS error_log_client_facets_daily_stats CASCADE")
     op.drop_table("error_problems")
     op.drop_table("error_logs")

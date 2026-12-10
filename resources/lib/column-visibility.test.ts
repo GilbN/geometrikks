@@ -3,6 +3,7 @@ import {
   ACCESS_LOG_COLUMNS,
   ACCESS_LOG_RENAMED_COLUMN_KEYS,
 } from "@/components/access-logs/columns"
+import { LINE_RENAMED_COLUMN_KEYS } from "@/components/error-logs/columns"
 import { GEO_LOG_COLUMNS, GEO_LOG_RENAMED_COLUMN_KEYS } from "@/components/geo-logs/columns"
 import {
   loadColumnOverrides,
@@ -106,5 +107,15 @@ describe("renamed column keys", () => {
     store.set("k", JSON.stringify(saved))
     const overrides = loadColumnOverrides("k", GEO_LOG_RENAMED_COLUMN_KEYS)
     expect([...resolveVisibleColumns(GEO_LOG_COLUMNS, overrides, false)]).toEqual(["servers"])
+  })
+
+  it("expands a split column rename across every target key while newer keys win", () => {
+    store.set("k", JSON.stringify({ request: false, host: true, client: false }))
+    expect(loadColumnOverrides("k", LINE_RENAMED_COLUMN_KEYS)).toEqual({
+      method: false,
+      host: true,
+      url: false,
+      clientIp: false,
+    })
   })
 })

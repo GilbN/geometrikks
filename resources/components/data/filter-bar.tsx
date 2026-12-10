@@ -451,8 +451,10 @@ function ChipFace({
           aria-label={`Remove ${field.label} ${not ? "is not" : "is"} filter`}
           onClick={onRemove}
           className={cn(
-            "grid w-[26px] shrink-0 place-items-center border-l text-muted-foreground outline-none hover:text-foreground focus-visible:bg-accent/60",
-            not ? "border-destructive/35 hover:text-destructive" : "border-input",
+            "grid w-[26px] shrink-0 place-items-center border-l outline-none focus-visible:bg-accent/60",
+            not
+              ? "border-destructive/35 text-destructive hover:bg-destructive/10"
+              : "border-input text-muted-foreground hover:text-foreground",
           )}
         >
           <X aria-hidden className="size-3.5" />
@@ -698,10 +700,10 @@ function TypedChip(props: Omit<ChipProps, "field"> & { field: TypedFilterBarFiel
                 key={entry}
                 className="flex h-7 items-center justify-between gap-2 rounded-sm pr-1 pl-2 font-mono text-[13px] hover:bg-accent/50"
               >
-                <span className="truncate">{entry}</span>
+                <span className="truncate">{field.labelFor(entry)}</span>
                 <button
                   type="button"
-                  aria-label={`Remove ${entry}`}
+                  aria-label={`Remove ${field.labelFor(entry)}`}
                   onClick={() => {
                     setValues(values.filter((v) => v !== entry))
                     // The row and its button go, so the field takes the focus.

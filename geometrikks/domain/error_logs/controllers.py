@@ -86,7 +86,7 @@ from geometrikks.lib.time_ranges import (
 from geometrikks.lib.validation import validate_timezone
 from geometrikks.server.exceptions import ErrorEnvelope
 
-NULLABLE_SORT_FIELDS = frozenset({"host", "client_ip", "upstream", "server"})
+NULLABLE_SORT_FIELDS = frozenset({"method", "url", "host", "client_ip", "upstream", "server"})
 RANGE_REQUIRED_NOTE = (
     "It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without "
     "`toTimestamp` or `window` the range also ends then, and lines stamped later still count."
@@ -223,8 +223,8 @@ class ErrorLogController(Controller):
             fields=ERROR_LOG_SORT_FIELDS,
             default="timestamp",
             note=(
-                "`level` sorts by severity, so `desc` puts `emerg` first. A sort by `host`, `client_ip`, "
-                "`upstream` or `server` puts lines without one last."
+                "`level` sorts by severity, so `desc` puts `emerg` first. A sort by `method`, `url`, `host`, "
+                "`client_ip`, `upstream` or `server` puts lines without one last."
             ),
         ),
         "error_log_range": Provide(provide_log_time_window, sync_to_thread=False),
@@ -297,8 +297,9 @@ class ErrorLogController(Controller):
         "/facets",
         summary="List the filter values in the error logs",
         description=(
-            "Returns the levels, hosts, server names and upstreams that have error lines in the range, to fill "
-            f"the filter bar. {RANGE_REQUIRED_NOTE}"
+            "Returns the levels, hosts, server blocks (`serverNames`), GeoMetrikks servers (`servers`), "
+            "upstreams, log formats, contexts, countries, cities and ASNs that have error lines in the range, "
+            f"muted IPs included, to fill the filter bar. {RANGE_REQUIRED_NOTE}"
         ),
     )
     async def get_error_log_facets(

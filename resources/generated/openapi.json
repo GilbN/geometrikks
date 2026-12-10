@@ -1765,7 +1765,7 @@
         "type": "object"
       },
       "AsnFacet": {
-        "description": "An autonomous system that appears in the access logs.",
+        "description": "An autonomous system that appears in the logs.",
         "properties": {
           "asn": {
             "description": "The autonomous system number, the value `asnIn` takes.",
@@ -2492,7 +2492,7 @@
         "type": "object"
       },
       "CountryFacet": {
-        "description": "A country that appears in the access logs.",
+        "description": "A country that appears in the logs.",
         "properties": {
           "code": {
             "description": "The two-letter ISO 3166-1 code, such as `NO`.",
@@ -3732,6 +3732,34 @@
       "ErrorLogFacets": {
         "description": "The filter values that have error lines in the range.",
         "properties": {
+          "asns": {
+            "description": "Client autonomous systems, sorted by organization with unnamed ones last.",
+            "items": {
+              "$ref": "#/components/schemas/AsnFacet"
+            },
+            "type": "array"
+          },
+          "cities": {
+            "description": "Client cities, sorted.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "contexts": {
+            "description": "Proxy component or phase contexts, sorted.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "countries": {
+            "description": "Client countries, sorted by name.",
+            "items": {
+              "$ref": "#/components/schemas/CountryFacet"
+            },
+            "type": "array"
+          },
           "hosts": {
             "description": "Host values, sorted.",
             "items": {
@@ -3741,6 +3769,20 @@
           },
           "levels": {
             "description": "Error levels, most severe first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "logFormats": {
+            "description": "Error log formats, such as `nginx`, `caddy-json` or `traefik-json`, sorted.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "serverNames": {
+            "description": "Server block or router names, sorted.",
             "items": {
               "type": "string"
             },
@@ -3762,8 +3804,14 @@
           }
         },
         "required": [
+          "asns",
+          "cities",
+          "contexts",
+          "countries",
           "hosts",
           "levels",
+          "logFormats",
+          "serverNames",
           "servers",
           "upstreams"
         ],
@@ -12826,12 +12874,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -12849,12 +12897,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -13491,12 +13539,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -13514,12 +13562,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -14842,12 +14890,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -14865,12 +14913,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -15380,12 +15428,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -15403,12 +15451,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -15742,12 +15790,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -15765,12 +15813,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -16104,12 +16152,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -16127,12 +16175,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -16466,12 +16514,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -16489,12 +16537,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -16828,12 +16876,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -16851,12 +16899,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -17190,12 +17238,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -17213,12 +17261,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -19781,6 +19829,167 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "levelNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "logFormatIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "logFormatNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.",
+            "in": "query",
+            "name": "contextIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.",
+            "in": "query",
+            "name": "contextNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "methodIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.",
+            "in": "query",
+            "name": "httpVersionIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.",
             "in": "query",
             "name": "hostIn",
@@ -19804,12 +20013,104 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.",
+            "in": "query",
+            "name": "hostNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.",
+            "in": "query",
+            "name": "serverNameIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.",
+            "in": "query",
+            "name": "serverNameNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
             "in": "query",
             "name": "serverIn",
             "required": false,
             "schema": {
               "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+            "in": "query",
+            "name": "serverNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -19873,6 +20174,98 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "countryCodeIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "cityIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "in": "query",
+            "name": "asnIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "in": "query",
+            "name": "asnNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.",
             "in": "query",
             "name": "upstreamIn",
@@ -19896,12 +20289,58 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+            "description": "Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.",
+            "in": "query",
+            "name": "upstreamNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.",
+            "in": "query",
+            "name": "connectionIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
             "in": "query",
             "name": "searchString",
             "required": false,
             "schema": {
-              "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+              "description": "Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
               "oneOf": [
                 {
                   "type": "string"
@@ -19947,13 +20386,13 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "The field to sort by, one of `timestamp`, `level`, `host`, `client_ip`, `upstream`, `server`. Defaults to `timestamp`, and any other value gets a 400. `level` sorts by severity, so `desc` puts `emerg` first. A sort by `host`, `client_ip`, `upstream` or `server` puts lines without one last.",
+            "description": "The field to sort by, one of `timestamp`, `level`, `method`, `url`, `host`, `client_ip`, `upstream`, `server`. Defaults to `timestamp`, and any other value gets a 400. `level` sorts by severity, so `desc` puts `emerg` first. A sort by `method`, `url`, `host`, `client_ip`, `upstream` or `server` puts lines without one last.",
             "in": "query",
             "name": "orderBy",
             "required": false,
             "schema": {
               "default": "timestamp",
-              "description": "The field to sort by, one of `timestamp`, `level`, `host`, `client_ip`, `upstream`, `server`. Defaults to `timestamp`, and any other value gets a 400. `level` sorts by severity, so `desc` puts `emerg` first. A sort by `host`, `client_ip`, `upstream` or `server` puts lines without one last.",
+              "description": "The field to sort by, one of `timestamp`, `level`, `method`, `url`, `host`, `client_ip`, `upstream`, `server`. Defaults to `timestamp`, and any other value gets a 400. `level` sorts by severity, so `desc` puts `emerg` first. A sort by `method`, `url`, `host`, `client_ip`, `upstream` or `server` puts lines without one last.",
               "type": "string"
             }
           },
@@ -20071,7 +20510,7 @@
     "/api/v1/error-logs/facets": {
       "get": {
         "deprecated": false,
-        "description": "Returns the levels, hosts, server names and upstreams that have error lines in the range, to fill the filter bar. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count.",
+        "description": "Returns the levels, hosts, server blocks (`serverNames`), GeoMetrikks servers (`servers`), upstreams, log formats, contexts, countries, cities and ASNs that have error lines in the range, muted IPs included, to fill the filter bar. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count.",
         "operationId": "ApiV1ErrorLogsFacetsGetErrorLogFacets",
         "parameters": [
           {
@@ -20364,6 +20803,167 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "levelNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "logFormatIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "logFormatNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.",
+            "in": "query",
+            "name": "contextIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.",
+            "in": "query",
+            "name": "contextNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "methodIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.",
+            "in": "query",
+            "name": "httpVersionIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.",
             "in": "query",
             "name": "hostIn",
@@ -20387,12 +20987,104 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.",
+            "in": "query",
+            "name": "hostNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.",
+            "in": "query",
+            "name": "serverNameIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.",
+            "in": "query",
+            "name": "serverNameNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
             "in": "query",
             "name": "serverIn",
             "required": false,
             "schema": {
               "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+            "in": "query",
+            "name": "serverNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -20456,6 +21148,98 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "countryCodeIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "cityIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "in": "query",
+            "name": "asnIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "in": "query",
+            "name": "asnNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.",
             "in": "query",
             "name": "upstreamIn",
@@ -20479,12 +21263,58 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+            "description": "Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.",
+            "in": "query",
+            "name": "upstreamNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.",
+            "in": "query",
+            "name": "connectionIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
             "in": "query",
             "name": "searchString",
             "required": false,
             "schema": {
-              "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+              "description": "Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
               "oneOf": [
                 {
                   "type": "string"
@@ -20880,6 +21710,167 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "levelNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "logFormatIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "logFormatNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.",
+            "in": "query",
+            "name": "contextIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.",
+            "in": "query",
+            "name": "contextNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "methodIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.",
+            "in": "query",
+            "name": "httpVersionIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.",
             "in": "query",
             "name": "hostIn",
@@ -20903,12 +21894,104 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.",
+            "in": "query",
+            "name": "hostNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.",
+            "in": "query",
+            "name": "serverNameIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.",
+            "in": "query",
+            "name": "serverNameNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
             "in": "query",
             "name": "serverIn",
             "required": false,
             "schema": {
               "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+            "in": "query",
+            "name": "serverNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -20972,6 +22055,98 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "countryCodeIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "cityIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "in": "query",
+            "name": "asnIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "in": "query",
+            "name": "asnNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.",
             "in": "query",
             "name": "upstreamIn",
@@ -20995,12 +22170,58 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+            "description": "Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.",
+            "in": "query",
+            "name": "upstreamNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.",
+            "in": "query",
+            "name": "connectionIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
             "in": "query",
             "name": "searchString",
             "required": false,
             "schema": {
-              "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+              "description": "Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
               "oneOf": [
                 {
                   "type": "string"
@@ -21268,6 +22489,167 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "levelNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "logFormatIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "logFormatNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.",
+            "in": "query",
+            "name": "contextIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.",
+            "in": "query",
+            "name": "contextNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "methodIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.",
+            "in": "query",
+            "name": "httpVersionIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.",
             "in": "query",
             "name": "hostIn",
@@ -21291,12 +22673,104 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.",
+            "in": "query",
+            "name": "hostNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.",
+            "in": "query",
+            "name": "serverNameIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.",
+            "in": "query",
+            "name": "serverNameNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
             "in": "query",
             "name": "serverIn",
             "required": false,
             "schema": {
               "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+            "in": "query",
+            "name": "serverNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -21360,6 +22834,98 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "countryCodeIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "cityIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "in": "query",
+            "name": "asnIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "in": "query",
+            "name": "asnNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.",
             "in": "query",
             "name": "upstreamIn",
@@ -21383,12 +22949,58 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+            "description": "Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.",
+            "in": "query",
+            "name": "upstreamNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.",
+            "in": "query",
+            "name": "connectionIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
             "in": "query",
             "name": "searchString",
             "required": false,
             "schema": {
-              "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+              "description": "Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
               "oneOf": [
                 {
                   "type": "string"
@@ -21701,6 +23313,167 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "levelNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "logFormatIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "logFormatNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.",
+            "in": "query",
+            "name": "contextIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.",
+            "in": "query",
+            "name": "contextNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "methodIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.",
+            "in": "query",
+            "name": "httpVersionIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.",
             "in": "query",
             "name": "hostIn",
@@ -21724,12 +23497,104 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.",
+            "in": "query",
+            "name": "hostNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.",
+            "in": "query",
+            "name": "serverNameIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.",
+            "in": "query",
+            "name": "serverNameNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
             "in": "query",
             "name": "serverIn",
             "required": false,
             "schema": {
               "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+            "in": "query",
+            "name": "serverNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -21793,6 +23658,98 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "countryCodeIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "cityIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "in": "query",
+            "name": "asnIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "in": "query",
+            "name": "asnNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.",
             "in": "query",
             "name": "upstreamIn",
@@ -21816,12 +23773,58 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+            "description": "Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.",
+            "in": "query",
+            "name": "upstreamNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.",
+            "in": "query",
+            "name": "connectionIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
             "in": "query",
             "name": "searchString",
             "required": false,
             "schema": {
-              "description": "Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+              "description": "Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
               "oneOf": [
                 {
                   "type": "string"
@@ -22469,12 +24472,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -22492,12 +24495,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -22842,12 +24845,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -22865,12 +24868,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -23145,12 +25148,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -23168,12 +25171,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -23483,12 +25486,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -23506,12 +25509,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -23788,12 +25791,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -23811,12 +25814,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -24093,12 +26096,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -24116,12 +26119,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -24398,12 +26401,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -24421,12 +26424,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -24883,12 +26886,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
             "in": "query",
             "name": "asnIn",
             "required": false,
             "schema": {
-              "description": "Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
               "oneOf": [
                 {
                   "items": {
@@ -24906,12 +26909,12 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
             "in": "query",
             "name": "asnNotIn",
             "required": false,
             "schema": {
-              "description": "Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
               "oneOf": [
                 {
                   "items": {

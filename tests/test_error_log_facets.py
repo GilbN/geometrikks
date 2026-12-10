@@ -6,13 +6,14 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from geometrikks.domain.error_logs.schemas import ErrorLogFacets
-from geometrikks.domain.error_logs.services import (
-    _build_facets,
+from geometrikks.domain.error_logs.repositories import (
     _facet_legs,
     _FacetLeg,
     _render_facet_query,
 )
+from geometrikks.domain.error_logs.schemas import ErrorLogFacets
+from geometrikks.domain.error_logs.services import _build_facets
+from geometrikks.domain.logs.schemas import AsnFacet, CountryFacet
 
 PLUS_TWO = timezone(timedelta(hours=2))
 
@@ -150,13 +151,25 @@ def test_build_facets_coalesces_null_arrays_and_sorts_levels() -> None:
     facets = _build_facets(
         levels=["warn", "custom", "crit", "error", "alpha"],
         hosts=None,
+        server_names=["app.example"],
         servers=["web1"],
         upstreams=None,
+        log_formats=["caddy-json", "nginx"],
+        contexts=None,
+        countries=[{"code": "NO", "name": "Norway"}],
+        cities=["Oslo"],
+        asns=[{"asn": 64496, "organization": "Example Net"}],
     )
 
     assert facets == ErrorLogFacets(
         levels=["crit", "error", "warn", "alpha", "custom"],
         hosts=[],
+        server_names=["app.example"],
         servers=["web1"],
         upstreams=[],
+        log_formats=["caddy-json", "nginx"],
+        contexts=[],
+        countries=[CountryFacet(code="NO", name="Norway")],
+        cities=["Oslo"],
+        asns=[AsnFacet(asn=64496, organization="Example Net")],
     )

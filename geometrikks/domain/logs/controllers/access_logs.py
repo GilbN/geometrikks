@@ -8,10 +8,7 @@ from typing import Annotated, cast
 from advanced_alchemy.extensions.litestar.providers import create_service_dependencies
 from advanced_alchemy.filters import (
     CollectionFilter,
-    FilterGroup,
     FilterTypes,
-    NotInCollectionFilter,
-    NullFilter,
     SearchFilter,
 )
 from advanced_alchemy.service import OffsetPagination
@@ -23,7 +20,6 @@ from litestar.openapi.datastructures import ResponseSpec
 from litestar.openapi.spec import Example
 from litestar.params import PathParameter, QueryParameter, SkipValidation
 from litestar.status_codes import HTTP_404_NOT_FOUND
-from sqlalchemy import or_
 
 from geometrikks.config.settings import Settings
 from geometrikks.domain.exceptions import DomainValidationError
@@ -62,16 +58,19 @@ from geometrikks.lib.pagination import (
 )
 from geometrikks.lib.parameters import (
     BIGINT_MAX,
-    CITY_FILTER_DESCRIPTION,
-    COUNTRY_FILTER_DESCRIPTION,
     REPEAT_NOTE,
     AsnIn,
     AsnNotIn,
+    CityIn,
+    CountryCodeIn,
     IpAddressIn,
     IpAddressNotIn,
+    LogFormatIn,
+    MethodIn,
     ServerIn,
     ServerNotIn,
 )
+from geometrikks.lib.query_filters import exclude_nullable_filter
 from geometrikks.lib.time import ensure_utc
 from geometrikks.lib.time_ranges import (
     LogTimeWindow,
@@ -108,22 +107,10 @@ ACCESS_LOG_SORT_FIELDS = (
 
 
 def provide_access_log_in_filters(
-    method_in: Annotated[
-        list[str] | None,
-        QueryParameter(
-            name="methodIn",
-            description=f"Keep only these HTTP methods, matched exactly, such as `GET`. {REPEAT_NOTE}",
-            required=False,
-        ),
-    ] = None,
+    method_in: MethodIn = None,
     ip_address_in: IpAddressIn = None,
-    city_in: Annotated[
-        list[str] | None, QueryParameter(name="cityIn", description=CITY_FILTER_DESCRIPTION, required=False)
-    ] = None,
-    country_code_in: Annotated[
-        list[str] | None,
-        QueryParameter(name="countryCodeIn", description=COUNTRY_FILTER_DESCRIPTION, required=False),
-    ] = None,
+    city_in: CityIn = None,
+    country_code_in: CountryCodeIn = None,
     status_in: Annotated[
         list[int] | None,
         QueryParameter(
@@ -153,16 +140,7 @@ def provide_access_log_in_filters(
     ] = None,
     server_in: ServerIn = None,
     server_not_in: ServerNotIn = None,
-    log_format_in: Annotated[
-        list[str] | None,
-        QueryParameter(
-            name="logFormatIn",
-            description=(
-                f"Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. {REPEAT_NOTE}"
-            ),
-            required=False,
-        ),
-    ] = None,
+    log_format_in: LogFormatIn = None,
     asn_in: AsnIn = None,
     asn_not_in: AsnNotIn = None,
 ) -> list[FilterTypes]:
@@ -205,41 +183,17 @@ def provide_access_log_in_filters(
     if host_in:
         result.append(CollectionFilter(field_name="host", values=host_in))
     if host_not_in:
-        result.append(
-            FilterGroup(
-                logical_operator=or_,
-                filters=[
-                    NotInCollectionFilter(field_name="host", values=host_not_in),
-                    NullFilter(field_name="host"),
-                ],
-            )
-        )
+        result.append(exclude_nullable_filter("host", host_not_in))
     if server_in:
         result.append(CollectionFilter(field_name="server", values=server_in))
     if server_not_in:
-        result.append(
-            FilterGroup(
-                logical_operator=or_,
-                filters=[
-                    NotInCollectionFilter(field_name="server", values=server_not_in),
-                    NullFilter(field_name="server"),
-                ],
-            )
-        )
+        result.append(exclude_nullable_filter("server", server_not_in))
     if log_format_in:
         result.append(CollectionFilter(field_name="log_format", values=log_format_in))
     if asn_in:
         result.append(CollectionFilter(field_name="autonomous_system_number", values=asn_in))
     if asn_not_in:
-        result.append(
-            FilterGroup(
-                logical_operator=or_,
-                filters=[
-                    NotInCollectionFilter(field_name="autonomous_system_number", values=asn_not_in),
-                    NullFilter(field_name="autonomous_system_number"),
-                ],
-            )
-        )
+        result.append(exclude_nullable_filter("autonomous_system_number", asn_not_in))
     return result
 
 

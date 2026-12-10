@@ -8,14 +8,14 @@ import msgspec
 
 
 class CountryFacet(msgspec.Struct, rename="camel"):
-    """A country that appears in the access logs."""
+    """A country that appears in the logs."""
 
     code: Annotated[str, msgspec.Meta(description="The two-letter ISO 3166-1 code, such as `NO`.")]
     name: Annotated[str, msgspec.Meta(description="The country name, or the code when GeoIP gave no name.")]
 
 
 class AsnFacet(msgspec.Struct, rename="camel"):
-    """An autonomous system that appears in the access logs."""
+    """An autonomous system that appears in the logs."""
 
     asn: Annotated[int, msgspec.Meta(description="The autonomous system number, the value `asnIn` takes.")]
     organization: Annotated[

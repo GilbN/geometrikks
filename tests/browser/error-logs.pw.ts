@@ -207,7 +207,18 @@ async function routeErrorLogs(page: Page, status: ErrorLogStatus, record: ErrorL
       if (where === "/api/v1/error-logs/status") return route.fulfill({ json: status })
       if (where === "/api/v1/error-logs/facets") {
         return route.fulfill({
-          json: { hosts: ["app.example.com"], levels: ["error"], servers: ["edge"], upstreams: [] },
+          json: {
+            hosts: ["app.example.com"],
+            serverNames: ["app.example.com"],
+            levels: ["error"],
+            servers: ["edge"],
+            upstreams: ["http://192.0.2.10:3000"],
+            logFormats: ["nginx", "caddy-json"],
+            contexts: ["while connecting to upstream"],
+            countries: [{ code: "NO", name: "Norway" }],
+            cities: ["Oslo"],
+            asns: [{ asn: 64496, organization: "Example Net" }],
+          },
         })
       }
       if (where === "/api/v1/error-logs/timeline") {
@@ -772,6 +783,69 @@ test.describe("on a desktop", () => {
     await page.goBack()
     await expect(inspectorDock(page)).toContainText("Proxy errors")
   })
+
+  test("Lines switches between Combined and Separate layouts, toggles extra fields, and filters by Source format", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeAccessLogs(page)
+    const sentParams: URLSearchParams[] = []
+    page.on("request", (request) => {
+      const url = new URL(request.url())
+      if (url.pathname.replace(/\/$/, "") === "/api/v1/error-logs") {
+        sentParams.push(url.searchParams)
+      }
+    })
+
+    await page.goto("/error-logs?tab=lines")
+    await expect(page.getByRole("columnheader", { name: /^Request/ })).toBeVisible()
+    await expect(page.getByRole("columnheader", { name: /^Client/ })).toBeVisible()
+
+    // Switch to Separate view and enable Source format and Context.
+    await page.getByRole("button", { name: "View" }).click()
+    await page.getByRole("menuitemradio", { name: /Separate/ }).click()
+    const fieldsTrigger = page.getByRole("menuitem", { name: "Visible fields" })
+    await fieldsTrigger.click()
+    const firstField = page.getByRole("menuitemcheckbox").first()
+    await expect(firstField).toBeVisible()
+    // Move sideways into the tall submenu before jumping vertically so Radix keeps it open.
+    const from = (await fieldsTrigger.boundingBox())!
+    const to = (await firstField.boundingBox())!
+    await page.mouse.move(to.x + to.width / 2, from.y + from.height / 2, { steps: 5 })
+    await page.getByRole("menuitemcheckbox", { name: "Source format" }).click()
+    await page.getByRole("menuitemcheckbox", { name: "Context" }).click()
+    await page.keyboard.press("Escape")
+
+    await expect(page.getByRole("columnheader", { name: /^Method/ })).toBeVisible()
+    await expect(page.getByRole("columnheader", { name: /^Host/ })).toBeVisible()
+    await expect(page.getByRole("columnheader", { name: /^URL/ })).toBeVisible()
+    await expect(page.getByRole("columnheader", { name: /^IP/ })).toBeVisible()
+    await expect(page.getByRole("columnheader", { name: "Source format" })).toBeVisible()
+    await expect(page.getByRole("columnheader", { name: "Context" })).toBeVisible()
+    await expect(page.getByRole("cell", { name: "nginx" })).toBeVisible()
+
+    // Filter by Source format from the desktop filter bar.
+    const bar = page.getByRole("region", { name: "Error log filters" })
+    await bar.getByRole("button", { name: "Add a filter" }).click()
+    await page.getByRole("option", { name: /Source format/ }).click()
+    await page.getByRole("option", { name: "nginx" }).click()
+    await expect
+      .poll(() => sentParams.some((p) => p.getAll("logFormatIn").includes("nginx")))
+      .toBe(true)
+    await page.keyboard.press("Escape")
+
+    // Pressing I on a hovered row does not open the IP inspector past LineDock's hint.
+    await page.getByRole("row", { name: /^Error line 41, error/ }).hover()
+    await page.keyboard.press("i")
+    await expect(inspectorDock(page)).toHaveCount(0)
+
+    // Opening LineDock exposes page filter targets inside its More actions menu.
+    await page.getByRole("row", { name: /^Error line 41, error/ }).click()
+    await expect(recordDock(page)).toBeVisible()
+    await recordDock(page).getByRole("button", { name: "More actions" }).click()
+    await expect(page.getByRole("menuitem", { name: /Filter by IP/ })).toBeVisible()
+  })
 })
 
 test.describe("Settings > Status", () => {
@@ -1196,5 +1270,25 @@ test.describe("on a phone", () => {
     await expect(drawer.getByText("rejected by Loki")).toBeVisible()
     const overflow = await drawer.evaluate((el) => el.scrollWidth > el.clientWidth)
     expect(overflow).toBe(false)
+  })
+
+  test("the phone Filters drawer includes Source format and Context without overflow at 375px and 320px", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 812 })
+      await page.goto("/error-logs?tab=lines")
+      await page.getByRole("button", { name: /^Filters/ }).click()
+      const drawer = page.getByRole("dialog", { name: "Filters" })
+      await expect(drawer).toBeVisible()
+      await expect(drawer.getByText("Source format").first()).toBeVisible()
+      await expect(drawer.getByText("Context").first()).toBeVisible()
+      await expect(drawer.getByText("Method").first()).toBeVisible()
+      const overflow = await drawer.evaluate((el) => el.scrollWidth > el.clientWidth)
+      expect(overflow).toBe(false)
+      await page.keyboard.press("Escape")
+    }
   })
 })

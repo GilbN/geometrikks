@@ -5,12 +5,14 @@
  */
 import { memo, useCallback, useEffect, useMemo } from "react"
 import { useNavigate } from "@tanstack/react-router"
-import { CountryFlag } from "@/components/country-flag"
+import { CountryFlag, CountryLabel } from "@/components/country-flag"
 import { LogTimeline, useTimelineShown } from "@/components/log-timeline"
+import { CombinedSortHead } from "@/components/data/combined-sort-head"
 import { DataTableFrame } from "@/components/data/data-table-frame"
 import { recordStatus } from "@/components/data/detail-sheet"
 import { useFilterBarToolsSlot } from "@/components/data/filter-bar-slot"
 import { rowActivation } from "@/components/data/row-activation"
+import { sortOptions } from "@/components/data/sort-options"
 import { SortableHead } from "@/components/data/sortable-head"
 import { TableSortDrawer } from "@/components/data/table-sort-drawer"
 import { TableTime } from "@/components/data/table-time"
@@ -19,18 +21,22 @@ import { dataState } from "@/components/data/types"
 import { VirtualTable, VirtualTableBody } from "@/components/data/virtual-table"
 import {
   LINE_COLUMNS,
+  LINE_RENAMED_COLUMN_KEYS,
   LINE_SORT_OPTIONS,
   LINE_VIEW_FIELDS,
-  lineColumns,
+  lineDisplayColumns,
   tableMinRem,
   upstreamLabel,
+  type DockedColumnInput,
   type LineColumn,
+  type LineDisplayColumn,
 } from "@/components/error-logs/columns"
 import { useDockedColumns } from "@/components/error-logs/use-docked-columns"
 import { LevelBadge } from "@/components/error-logs/level-badge"
 import { LineDock } from "@/components/error-logs/line-dock"
 import { dockedProblemKey, problemLinkStale } from "@/components/error-logs/line-record"
 import { ERROR_TIMELINE_CONFIG } from "@/components/error-logs/timeline-config"
+import { IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
 import { PaginationFooter } from "@/components/ui/pagination-footer"
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -40,6 +46,7 @@ import type { ErrorLogLine, SortOrder } from "@/lib/api"
 import { useColumnVisibility } from "@/lib/column-visibility"
 import { useErrorLogFilters } from "@/lib/error-log-filters-context"
 import { LINE_PAGE_SIZES, type LineSort } from "@/lib/error-logs-search"
+import { errorLogFilterTargets } from "@/lib/ip-filter-targets"
 import {
   errorLogFilterFields,
   useErrorLogLines,
@@ -49,7 +56,7 @@ import {
 } from "@/lib/queries"
 import { lineRecord, NO_RECORD, parseLineRecord } from "@/lib/record-search"
 import { formatRowTime } from "@/lib/row-time"
-import { useTableView, useTimeFormat, type TimeFormat } from "@/lib/table-view"
+import { useTableView, useTimeFormat, type ColumnLayout, type TimeFormat } from "@/lib/table-view"
 import { useTimeRange } from "@/lib/time-range-context"
 import { pageToClamp } from "@/lib/use-muted-page"
 import { cn } from "@/lib/utils"
@@ -57,40 +64,58 @@ import { cn } from "@/lib/utils"
 export const LINES_TABLE_ID = "error-logs-lines"
 
 const getRowKey = (line: ErrorLogLine) => line.id
+// Keep row IP shortcuts off so the `I` key cannot jump straight to IpInspectorSheet past LineDock's ClientIpHint.
 const noShortcutValues = () => null
+
+/** Request sorts by path first, both on a header click and at the top of its field list. */
+const SORT_RANK: Partial<Record<LineSort, number>> = { url: 0, host: 1, method: 2 }
+const sortRank = (field: LineSort) => SORT_RANK[field] ?? 0
 
 function Dash() {
   return <span className="text-muted-foreground">-</span>
 }
 
-function RequestText({ line }: { line: ErrorLogLine }) {
-  if (!line.method && !line.host && !line.url) return <Dash />
-  const target = `${line.host ?? ""}${line.url ?? ""}`
+/** A referrer without its scheme, which every row would repeat in combined mode. */
+function shortReferrer(referrer: string): string {
+  return referrer.replace(/^https?:\/\//, "")
+}
+
+function RequestText({ line, fields }: { line: ErrorLogLine; fields: readonly LineColumn[] }) {
+  const has = (key: LineColumn["key"]) => fields.some((field) => field.key === key)
+  const method = has("method") ? line.method : null
+  const host = has("host") ? line.host : null
+  const url = has("url") ? line.url : null
+  if (!method && !host && !url) return <Dash />
+  const target = `${host ?? ""}${url ?? ""}`
   return (
     <span
       className="flex min-w-0 items-baseline gap-2 font-mono text-xs"
-      title={[line.method, target].filter(Boolean).join(" ") || undefined}
+      title={[method, target].filter(Boolean).join(" ") || undefined}
     >
-      {line.method && (
+      {method && (
         <span
           className={cn(
-            "shrink-0 text-[11px] font-semibold",
-            line.method !== "GET" ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground",
+            "max-w-[8rem] shrink-0 truncate text-[11px] font-semibold",
+            method !== "GET" ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground",
           )}
         >
-          {line.method}
+          {method}
         </span>
       )}
-      {line.host && (
+      {host && (
         // The path truncates first; the cap leaves it room beside a very long host.
-        <span className="max-w-[60%] shrink-0 truncate text-muted-foreground">{line.host}</span>
+        <span className="max-w-[60%] shrink-0 truncate text-muted-foreground">{host}</span>
       )}
-      {line.url && <span className="min-w-0 truncate">{line.url}</span>}
+      {url && <span className="min-w-0 truncate">{url}</span>}
     </span>
   )
 }
 
-function renderCell(column: LineColumn, line: ErrorLogLine, timeFormat: TimeFormat) {
+function renderFieldCell(
+  column: LineColumn,
+  line: ErrorLogLine,
+  timeFormat: TimeFormat,
+): React.ReactNode {
   switch (column.key) {
     case "time":
       return <TableTime value={line.timestamp} format={timeFormat} />
@@ -102,17 +127,34 @@ function renderCell(column: LineColumn, line: ErrorLogLine, timeFormat: TimeForm
           {line.message}
         </span>
       )
-    case "request":
-      return <RequestText line={line} />
-    case "client":
-      return line.clientIp ? (
-        <span className="flex items-center gap-1.5">
-          <CountryFlag code={line.countryCode} name={line.countryName} standalone />
-          <IpLabel ip={line.clientIp} short />
+    case "method":
+      return line.method ? (
+        <span
+          className={cn("font-mono", line.method !== "GET" && "text-amber-600 dark:text-amber-400")}
+        >
+          {line.method}
         </span>
       ) : (
         <Dash />
       )
+    case "host":
+      return line.host ? (
+        <span className="block truncate font-mono" title={line.host}>
+          {line.host}
+        </span>
+      ) : (
+        <Dash />
+      )
+    case "url":
+      return line.url ? (
+        <span className="block truncate font-mono" title={line.url}>
+          {line.url}
+        </span>
+      ) : (
+        <Dash />
+      )
+    case "clientIp":
+      return line.clientIp ? <IpLabel ip={line.clientIp} /> : <Dash />
     case "upstream":
       return line.upstream ? (
         <span
@@ -135,6 +177,151 @@ function renderCell(column: LineColumn, line: ErrorLogLine, timeFormat: TimeForm
       ) : (
         <Dash />
       )
+    case "logFormat":
+      return (
+        <span className="block truncate font-mono text-xs" title={line.logFormat}>
+          {line.logFormat}
+        </span>
+      )
+    case "context":
+      return line.context ? (
+        <span className="block truncate font-mono text-xs" title={line.context}>
+          {line.context}
+        </span>
+      ) : (
+        <Dash />
+      )
+    case "httpVersion":
+      return line.httpVersion ? <span className="font-mono">{line.httpVersion}</span> : <Dash />
+    case "referrer":
+      return line.referrer ? (
+        <span className="block truncate font-mono" title={line.referrer}>
+          {line.referrer}
+        </span>
+      ) : (
+        <Dash />
+      )
+    case "serverName":
+      return line.serverName ? (
+        <span className="block truncate font-mono text-xs" title={line.serverName}>
+          {line.serverName}
+        </span>
+      ) : (
+        <Dash />
+      )
+    case "connection":
+      return line.connection != null ? (
+        <span className="font-mono tabular-nums">*{line.connection}</span>
+      ) : (
+        <Dash />
+      )
+    case "pid":
+      return line.pid != null ? (
+        <span className="font-mono tabular-nums">{line.pid}</span>
+      ) : (
+        <Dash />
+      )
+    case "tid":
+      return line.tid != null ? (
+        <span className="font-mono tabular-nums">{line.tid}</span>
+      ) : (
+        <Dash />
+      )
+    case "sourceTimezone":
+      return line.sourceTimezone ? (
+        <span className="block truncate font-mono text-xs" title={line.sourceTimezone}>
+          {line.sourceTimezone}
+        </span>
+      ) : (
+        <Dash />
+      )
+    case "country":
+      return line.countryCode ? (
+        <span className="whitespace-nowrap" title={line.countryName ?? undefined}>
+          <CountryLabel code={line.countryCode} name={line.countryName}>
+            {line.countryCode}
+          </CountryLabel>
+        </span>
+      ) : (
+        <Dash />
+      )
+    case "city":
+      return line.city ? (
+        <span className="block truncate" title={line.city}>
+          {line.city}
+        </span>
+      ) : (
+        <Dash />
+      )
+    case "asn":
+      return line.autonomousSystemNumber != null ? (
+        <span className="font-mono">AS{line.autonomousSystemNumber}</span>
+      ) : (
+        <Dash />
+      )
+    case "asnOrganization":
+      return line.autonomousSystemOrganization ? (
+        <span className="block truncate" title={line.autonomousSystemOrganization}>
+          {line.autonomousSystemOrganization}
+        </span>
+      ) : (
+        <Dash />
+      )
+  }
+}
+
+function renderCell(
+  column: LineDisplayColumn,
+  line: ErrorLogLine,
+  layout: ColumnLayout,
+  timeFormat: TimeFormat,
+): React.ReactNode {
+  if (layout === "separate") return renderFieldCell(column.fields[0], line, timeFormat)
+  switch (column.key) {
+    case "request":
+      return <RequestText line={line} fields={column.fields} />
+    case "client":
+      return line.clientIp ? (
+        <span className="flex items-center gap-1.5">
+          <CountryFlag code={line.countryCode} name={line.countryName} standalone />
+          <IpLabel ip={line.clientIp} short />
+        </span>
+      ) : (
+        <Dash />
+      )
+    case "location": {
+      const has = (key: LineColumn["key"]) => column.fields.some((field) => field.key === key)
+      const city = has("city") ? line.city : null
+      const code = has("country") ? line.countryCode : null
+      const title = [city, has("country") ? (line.countryName ?? line.countryCode) : null]
+        .filter(Boolean)
+        .join(", ")
+      if (!city && !code) return <Dash />
+      return (
+        <span className="flex min-w-0 text-muted-foreground" title={title || undefined}>
+          {city && <span className="min-w-0 truncate">{city}</span>}
+          {code && (
+            <span className="shrink-0 whitespace-pre">
+              {city ? ", " : ""}
+              {code}
+            </span>
+          )}
+        </span>
+      )
+    }
+    case "referrer":
+      return line.referrer ? (
+        <span
+          className="block truncate font-mono text-xs text-muted-foreground"
+          title={line.referrer}
+        >
+          {shortReferrer(line.referrer)}
+        </span>
+      ) : (
+        <Dash />
+      )
+    default:
+      return renderFieldCell(column.fields[0], line, timeFormat)
   }
 }
 
@@ -172,13 +359,15 @@ function LineNarrowCell({ line, timeFormat }: { line: ErrorLogLine; timeFormat: 
 const LinesTableBody = memo(function LinesTableBody({
   rows,
   columns,
+  layout,
   narrow,
   timeFormat,
   openedKey,
   onSelect,
 }: {
   rows: ErrorLogLine[]
-  columns: readonly LineColumn[]
+  columns: readonly LineDisplayColumn[]
+  layout: ColumnLayout
   narrow: boolean
   timeFormat: TimeFormat
   openedKey: number | null
@@ -206,10 +395,13 @@ const LinesTableBody = memo(function LinesTableBody({
               columns.map((column) => (
                 <TableCell
                   key={column.key}
-                  className={cn((column.grow || column.width) && "max-w-0")}
+                  className={cn(
+                    (column.grow || column.width) && "max-w-0 truncate",
+                    column.align === "right" && "text-right",
+                  )}
                   style={column.grow ? { minWidth: `${column.minRem}rem` } : undefined}
                 >
-                  {renderCell(column, line, timeFormat)}
+                  {renderCell(column, line, layout, timeFormat)}
                 </TableCell>
               ))
             )}
@@ -242,7 +434,11 @@ export function LinesTable({
   onSortChange,
   onOpenProblem,
 }: LinesTableProps) {
-  const { filters, muted } = useErrorLogFilters()
+  const { filters, setFilters, muted } = useErrorLogFilters()
+  const filterTargetsFor = useMemo(
+    () => errorLogFilterTargets(filters, setFilters),
+    [filters, setFilters],
+  )
   const filterFields = useMemo(() => errorLogFilterFields(filters), [filters])
   const { range, customRange } = useTimeRange()
   const recordLink = useRecordLink()
@@ -256,15 +452,21 @@ export function LinesTable({
   const { visible, toggleColumn, resetColumns, hasOverrides } = useColumnVisibility(
     "geometrikks-columns-error-logs-lines",
     LINE_COLUMNS,
+    LINE_RENAMED_COLUMN_KEYS,
+  )
+  const { density, layout, setDensity, setLayout, resetView, hasViewOverrides } =
+    useTableView(LINES_TABLE_ID)
+  const columnsFor = useCallback(
+    (input: DockedColumnInput) => lineDisplayColumns(input, layout),
+    [layout],
   )
   const { layoutRef, roomRef, narrow, columns } = useDockedColumns(
-    lineColumns,
+    columnsFor,
     visible,
     recordKey !== null,
   )
   const isMobile = useIsMobile()
   const fill = useFilterBarToolsSlot() !== null && !narrow
-  const { density, setDensity, resetView, hasViewOverrides } = useTableView(LINES_TABLE_ID)
   const [timeFormat] = useTimeFormat()
 
   const { data, isLoading, isError, isPlaceholderData, dataUpdatedAt } = useErrorLogLines({
@@ -310,24 +512,47 @@ export function LinesTable({
     [navigate, recordAt],
   )
 
+  const toggleSort = (field: LineSort) =>
+    onSortChange(field, sort === field ? (order === "asc" ? "desc" : "asc") : "desc")
+
   const header = columns.map((column) => {
-    const field = column.sortField
-    if (!field) return <TableHead key={column.key}>{column.label}</TableHead>
+    const options = sortOptions(column.fields)
+      .map((option) => (option.field === "url" ? { ...option, label: "Path" } : option))
+      .sort((a, b) => sortRank(a.field) - sortRank(b.field))
+    if (options.length > 1) {
+      return (
+        <CombinedSortHead
+          key={column.key}
+          label={column.label}
+          options={options}
+          sortField={sort}
+          sortOrder={order}
+          onSortChange={onSortChange}
+        />
+      )
+    }
+    if (options.length === 1) {
+      const field = options[0].field
+      return (
+        <SortableHead
+          key={column.key}
+          label={column.label}
+          active={sort === field}
+          sortOrder={order}
+          alignRight={column.align === "right"}
+          onToggle={() => toggleSort(field)}
+        />
+      )
+    }
     return (
-      <SortableHead
-        key={column.key}
-        label={column.label}
-        active={sort === field}
-        sortOrder={order}
-        onToggle={() =>
-          onSortChange(field, sort === field ? (order === "asc" ? "desc" : "asc") : "desc")
-        }
-      />
+      <TableHead key={column.key} className={cn(column.align === "right" && "text-right")}>
+        {column.label}
+      </TableHead>
     )
   })
 
   return (
-    <>
+    <IpFilterTargetsProvider targetsFor={filterTargetsFor}>
       <div
         ref={layoutRef}
         data-table-fill={fill || undefined}
@@ -351,6 +576,9 @@ export function LinesTable({
               <TableViewMenu
                 density={density}
                 onDensityChange={setDensity}
+                layout={layout}
+                onLayoutChange={setLayout}
+                layoutHint="Request, Client, Location"
                 fields={LINE_VIEW_FIELDS}
                 visible={visible}
                 onToggleField={toggleColumn}
@@ -416,6 +644,7 @@ export function LinesTable({
               key={narrow ? "narrow" : "wide"}
               rows={rows}
               columns={columns}
+              layout={layout}
               narrow={narrow}
               timeFormat={timeFormat}
               openedKey={recordKey?.id ?? null}
@@ -434,6 +663,6 @@ export function LinesTable({
         onOpenProblem={onOpenProblem}
         onOpenChange={(open) => !open && recordLink.close()}
       />
-    </>
+    </IpFilterTargetsProvider>
   )
 }

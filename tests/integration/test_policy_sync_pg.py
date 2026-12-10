@@ -69,6 +69,7 @@ async def test_changed_retention_days_update_the_existing_policies(pg_engine):
         assert await _drop_after(pg_engine, "geo_events") == timedelta(days=90)
         assert await _drop_after(pg_engine, "error_logs") == timedelta(days=90)
         assert await _drop_after(pg_engine, "error_log_facets_daily_stats") == timedelta(days=90)
+        assert await _drop_after(pg_engine, "error_log_client_facets_daily_stats") == timedelta(days=90)
         assert await _drop_after(pg_engine, "access_log_debug") == timedelta(days=10)
         assert await _drop_after(pg_engine, "summary_hourly_stats") == timedelta(days=45)
         assert await _drop_after(pg_engine, "asn_hourly_stats") == timedelta(days=45)
@@ -130,6 +131,7 @@ async def test_changed_refresh_interval_updates_the_existing_policies(pg_engine)
         assert await _schedule_interval(pg_engine, "summary_daily_stats") == timedelta(minutes=30)
         assert await _schedule_interval(pg_engine, "log_source_daily_stats") == timedelta(minutes=30)
         assert await _schedule_interval(pg_engine, "error_log_facets_daily_stats") == timedelta(minutes=30)
+        assert await _schedule_interval(pg_engine, "error_log_client_facets_daily_stats") == timedelta(minutes=30)
     finally:
         async with pg_engine.begin() as conn:
             await _add_refresh_policies(conn, 5)

@@ -864,7 +864,7 @@ export type AsnClassificationView = {
 /**
  * AsnFacet
  *
- * An autonomous system that appears in the access logs.
+ * An autonomous system that appears in the logs.
  */
 export type AsnFacet = {
   /**
@@ -1269,7 +1269,7 @@ export type ClientIpResponse = {
 /**
  * CountryFacet
  *
- * A country that appears in the access logs.
+ * A country that appears in the logs.
  */
 export type CountryFacet = {
   /**
@@ -1946,6 +1946,22 @@ export type ErrorEnvelope = {
  */
 export type ErrorLogFacets = {
   /**
+   * Client autonomous systems, sorted by organization with unnamed ones last.
+   */
+  asns: Array<AsnFacet>;
+  /**
+   * Client cities, sorted.
+   */
+  cities: Array<string>;
+  /**
+   * Proxy component or phase contexts, sorted.
+   */
+  contexts: Array<string>;
+  /**
+   * Client countries, sorted by name.
+   */
+  countries: Array<CountryFacet>;
+  /**
    * Host values, sorted.
    */
   hosts: Array<string>;
@@ -1953,6 +1969,14 @@ export type ErrorLogFacets = {
    * Error levels, most severe first.
    */
   levels: Array<string>;
+  /**
+   * Error log formats, such as `nginx`, `caddy-json` or `traefik-json`, sorted.
+   */
+  logFormats: Array<string>;
+  /**
+   * Server block or router names, sorted.
+   */
+  serverNames: Array<string>;
   /**
    * GeoMetrikks server names, sorted.
    */
@@ -6203,11 +6227,11 @@ export type ApiV1AccessLogsListAccessLogsData = {
      */
     logFormatIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -6400,11 +6424,11 @@ export type ApiV1AccessLogsTimelineGetAccessLogTimelineData = {
      */
     logFormatIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -6849,11 +6873,11 @@ export type ApiV1AnalyticsTimeSeriesGetTimeSeriesData = {
      */
     ipAddressNotIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -7000,11 +7024,11 @@ export type ApiV1AnalyticsTopAsnsGetTopAsnsData = {
      */
     ipAddressNotIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -7093,11 +7117,11 @@ export type ApiV1AnalyticsTopCitiesGetTopCitiesData = {
      */
     ipAddressNotIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -7186,11 +7210,11 @@ export type ApiV1AnalyticsTopCountriesGetTopCountriesData = {
      */
     ipAddressNotIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -7279,11 +7303,11 @@ export type ApiV1AnalyticsTopIpsGetTopIpsData = {
      */
     ipAddressNotIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -7372,11 +7396,11 @@ export type ApiV1AnalyticsTopUrlsGetTopUrlsData = {
      */
     ipAddressNotIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -7465,11 +7489,11 @@ export type ApiV1AnalyticsTopUserAgentsGetTopUserAgentsData = {
      */
     ipAddressNotIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -8599,13 +8623,57 @@ export type ApiV1ErrorLogsListErrorLogsData = {
      */
     levelIn?: Array<string> | null;
     /**
+     * Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.
+     */
+    levelNotIn?: Array<string> | null;
+    /**
+     * Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.
+     */
+    logFormatIn?: Array<string> | null;
+    /**
+     * Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.
+     */
+    logFormatNotIn?: Array<string> | null;
+    /**
+     * Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.
+     */
+    contextIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.
+     */
+    contextNotIn?: Array<string> | null;
+    /**
+     * Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.
+     */
+    methodIn?: Array<string> | null;
+    /**
+     * Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.
+     */
+    httpVersionIn?: Array<string> | null;
+    /**
      * Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
      */
     hostIn?: Array<string> | null;
     /**
+     * Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.
+     */
+    hostNotIn?: Array<string> | null;
+    /**
+     * Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.
+     */
+    serverNameIn?: Array<string> | null;
+    /**
+     * Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.
+     */
+    serverNameNotIn?: Array<string> | null;
+    /**
      * Keep only rows recorded under these server names. Repeat the parameter to pass more than one.
      */
     serverIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
     /**
      * Keep only lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client are left out.
      */
@@ -8615,11 +8683,35 @@ export type ApiV1ErrorLogsListErrorLogsData = {
      */
     clientIpNotIn?: Array<string> | null;
     /**
+     * Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.
+     */
+    countryCodeIn?: Array<string> | null;
+    /**
+     * Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.
+     */
+    cityIn?: Array<string> | null;
+    /**
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     */
+    asnIn?: Array<number> | null;
+    /**
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     */
+    asnNotIn?: Array<number> | null;
+    /**
      * Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
      */
     upstreamIn?: Array<string> | null;
     /**
-     * Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.
+     * Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.
+     */
+    upstreamNotIn?: Array<string> | null;
+    /**
+     * Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.
+     */
+    connectionIn?: Array<number> | null;
+    /**
+     * Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.
      */
     searchString?: string | null;
     /**
@@ -8631,7 +8723,7 @@ export type ApiV1ErrorLogsListErrorLogsData = {
      */
     pageSize?: number;
     /**
-     * The field to sort by, one of `timestamp`, `level`, `host`, `client_ip`, `upstream`, `server`. Defaults to `timestamp`, and any other value gets a 400. `level` sorts by severity, so `desc` puts `emerg` first. A sort by `host`, `client_ip`, `upstream` or `server` puts lines without one last.
+     * The field to sort by, one of `timestamp`, `level`, `method`, `url`, `host`, `client_ip`, `upstream`, `server`. Defaults to `timestamp`, and any other value gets a 400. `level` sorts by severity, so `desc` puts `emerg` first. A sort by `method`, `url`, `host`, `client_ip`, `upstream` or `server` puts lines without one last.
      */
     orderBy?: string;
     /**
@@ -8771,13 +8863,57 @@ export type ApiV1ErrorLogsProblemsListProblemsData = {
      */
     levelIn?: Array<string> | null;
     /**
+     * Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.
+     */
+    levelNotIn?: Array<string> | null;
+    /**
+     * Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.
+     */
+    logFormatIn?: Array<string> | null;
+    /**
+     * Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.
+     */
+    logFormatNotIn?: Array<string> | null;
+    /**
+     * Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.
+     */
+    contextIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.
+     */
+    contextNotIn?: Array<string> | null;
+    /**
+     * Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.
+     */
+    methodIn?: Array<string> | null;
+    /**
+     * Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.
+     */
+    httpVersionIn?: Array<string> | null;
+    /**
      * Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
      */
     hostIn?: Array<string> | null;
     /**
+     * Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.
+     */
+    hostNotIn?: Array<string> | null;
+    /**
+     * Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.
+     */
+    serverNameIn?: Array<string> | null;
+    /**
+     * Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.
+     */
+    serverNameNotIn?: Array<string> | null;
+    /**
      * Keep only rows recorded under these server names. Repeat the parameter to pass more than one.
      */
     serverIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
     /**
      * Keep only lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client are left out.
      */
@@ -8787,11 +8923,35 @@ export type ApiV1ErrorLogsProblemsListProblemsData = {
      */
     clientIpNotIn?: Array<string> | null;
     /**
+     * Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.
+     */
+    countryCodeIn?: Array<string> | null;
+    /**
+     * Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.
+     */
+    cityIn?: Array<string> | null;
+    /**
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     */
+    asnIn?: Array<number> | null;
+    /**
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     */
+    asnNotIn?: Array<number> | null;
+    /**
      * Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
      */
     upstreamIn?: Array<string> | null;
     /**
-     * Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.
+     * Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.
+     */
+    upstreamNotIn?: Array<string> | null;
+    /**
+     * Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.
+     */
+    connectionIn?: Array<number> | null;
+    /**
+     * Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.
      */
     searchString?: string | null;
     /**
@@ -8921,13 +9081,57 @@ export type ApiV1ErrorLogsProblemsOptionsListProblemOptionsData = {
      */
     levelIn?: Array<string> | null;
     /**
+     * Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.
+     */
+    levelNotIn?: Array<string> | null;
+    /**
+     * Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.
+     */
+    logFormatIn?: Array<string> | null;
+    /**
+     * Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.
+     */
+    logFormatNotIn?: Array<string> | null;
+    /**
+     * Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.
+     */
+    contextIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.
+     */
+    contextNotIn?: Array<string> | null;
+    /**
+     * Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.
+     */
+    methodIn?: Array<string> | null;
+    /**
+     * Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.
+     */
+    httpVersionIn?: Array<string> | null;
+    /**
      * Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
      */
     hostIn?: Array<string> | null;
     /**
+     * Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.
+     */
+    hostNotIn?: Array<string> | null;
+    /**
+     * Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.
+     */
+    serverNameIn?: Array<string> | null;
+    /**
+     * Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.
+     */
+    serverNameNotIn?: Array<string> | null;
+    /**
      * Keep only rows recorded under these server names. Repeat the parameter to pass more than one.
      */
     serverIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
     /**
      * Keep only lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client are left out.
      */
@@ -8937,11 +9141,35 @@ export type ApiV1ErrorLogsProblemsOptionsListProblemOptionsData = {
      */
     clientIpNotIn?: Array<string> | null;
     /**
+     * Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.
+     */
+    countryCodeIn?: Array<string> | null;
+    /**
+     * Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.
+     */
+    cityIn?: Array<string> | null;
+    /**
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     */
+    asnIn?: Array<number> | null;
+    /**
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     */
+    asnNotIn?: Array<number> | null;
+    /**
      * Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
      */
     upstreamIn?: Array<string> | null;
     /**
-     * Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.
+     * Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.
+     */
+    upstreamNotIn?: Array<string> | null;
+    /**
+     * Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.
+     */
+    connectionIn?: Array<number> | null;
+    /**
+     * Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.
      */
     searchString?: string | null;
     /**
@@ -9023,13 +9251,57 @@ export type ApiV1ErrorLogsProblemsKeyGetProblemData = {
      */
     levelIn?: Array<string> | null;
     /**
+     * Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.
+     */
+    levelNotIn?: Array<string> | null;
+    /**
+     * Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.
+     */
+    logFormatIn?: Array<string> | null;
+    /**
+     * Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.
+     */
+    logFormatNotIn?: Array<string> | null;
+    /**
+     * Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.
+     */
+    contextIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.
+     */
+    contextNotIn?: Array<string> | null;
+    /**
+     * Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.
+     */
+    methodIn?: Array<string> | null;
+    /**
+     * Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.
+     */
+    httpVersionIn?: Array<string> | null;
+    /**
      * Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
      */
     hostIn?: Array<string> | null;
     /**
+     * Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.
+     */
+    hostNotIn?: Array<string> | null;
+    /**
+     * Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.
+     */
+    serverNameIn?: Array<string> | null;
+    /**
+     * Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.
+     */
+    serverNameNotIn?: Array<string> | null;
+    /**
      * Keep only rows recorded under these server names. Repeat the parameter to pass more than one.
      */
     serverIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
     /**
      * Keep only lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client are left out.
      */
@@ -9039,11 +9311,35 @@ export type ApiV1ErrorLogsProblemsKeyGetProblemData = {
      */
     clientIpNotIn?: Array<string> | null;
     /**
+     * Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.
+     */
+    countryCodeIn?: Array<string> | null;
+    /**
+     * Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.
+     */
+    cityIn?: Array<string> | null;
+    /**
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     */
+    asnIn?: Array<number> | null;
+    /**
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     */
+    asnNotIn?: Array<number> | null;
+    /**
      * Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
      */
     upstreamIn?: Array<string> | null;
     /**
-     * Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.
+     * Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.
+     */
+    upstreamNotIn?: Array<string> | null;
+    /**
+     * Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.
+     */
+    connectionIn?: Array<number> | null;
+    /**
+     * Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.
      */
     searchString?: string | null;
     /**
@@ -9137,13 +9433,57 @@ export type ApiV1ErrorLogsTimelineGetErrorLogTimelineData = {
      */
     levelIn?: Array<string> | null;
     /**
+     * Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.
+     */
+    levelNotIn?: Array<string> | null;
+    /**
+     * Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.
+     */
+    logFormatIn?: Array<string> | null;
+    /**
+     * Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.
+     */
+    logFormatNotIn?: Array<string> | null;
+    /**
+     * Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.
+     */
+    contextIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.
+     */
+    contextNotIn?: Array<string> | null;
+    /**
+     * Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.
+     */
+    methodIn?: Array<string> | null;
+    /**
+     * Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.
+     */
+    httpVersionIn?: Array<string> | null;
+    /**
      * Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
      */
     hostIn?: Array<string> | null;
     /**
+     * Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.
+     */
+    hostNotIn?: Array<string> | null;
+    /**
+     * Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.
+     */
+    serverNameIn?: Array<string> | null;
+    /**
+     * Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.
+     */
+    serverNameNotIn?: Array<string> | null;
+    /**
      * Keep only rows recorded under these server names. Repeat the parameter to pass more than one.
      */
     serverIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
     /**
      * Keep only lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client are left out.
      */
@@ -9153,11 +9493,35 @@ export type ApiV1ErrorLogsTimelineGetErrorLogTimelineData = {
      */
     clientIpNotIn?: Array<string> | null;
     /**
+     * Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.
+     */
+    countryCodeIn?: Array<string> | null;
+    /**
+     * Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.
+     */
+    cityIn?: Array<string> | null;
+    /**
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     */
+    asnIn?: Array<number> | null;
+    /**
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     */
+    asnNotIn?: Array<number> | null;
+    /**
      * Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
      */
     upstreamIn?: Array<string> | null;
     /**
-     * Keep only lines whose message, URL or upstream holds this text, ignoring case. `%` matches any run of characters and `_` any one character.
+     * Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.
+     */
+    upstreamNotIn?: Array<string> | null;
+    /**
+     * Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.
+     */
+    connectionIn?: Array<number> | null;
+    /**
+     * Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.
      */
     searchString?: string | null;
     /**
@@ -9388,11 +9752,11 @@ export type ApiV1GeoEventsLogsGetGeoLogsData = {
      */
     serverIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -9499,11 +9863,11 @@ export type ApiV1GeoEventsSummaryGetGeoLogSummaryData = {
      */
     serverIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -9584,11 +9948,11 @@ export type ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeriesData = {
      */
     serverIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -9673,11 +10037,11 @@ export type ApiV1GeoEventsTopAsnsGetGeoLogTopAsnsData = {
      */
     serverIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -9758,11 +10122,11 @@ export type ApiV1GeoEventsTopCitiesGetGeoLogTopCitiesData = {
      */
     serverIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -9843,11 +10207,11 @@ export type ApiV1GeoEventsTopCountriesGetGeoLogTopCountriesData = {
      */
     serverIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -9928,11 +10292,11 @@ export type ApiV1GeoEventsTopIpsGetGeoLogTopIpsData = {
      */
     serverIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
     /**
@@ -10088,11 +10452,11 @@ export type ApiV1GeoLocationsGeojsonGetGeojsonData = {
      */
     serverIn?: Array<string> | null;
     /**
-     * Keep only these autonomous system numbers, such as `13335`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
      */
     asnIn?: Array<number> | null;
     /**
-     * Leave out these autonomous system numbers. Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
   };

@@ -5,9 +5,12 @@ import {
   EMPTY_ERROR_LOG_FILTERS,
   ERROR_LOGS_RESET_ON_CHANGE,
   LINE_SORTS,
+  connectionFilterHint,
   decodeErrorLogsSearch,
   encodeErrorLogFilters,
   errorLogsSearchSchema,
+  isValidConnectionFilter,
+  parseConnectionInput,
   problemRecordKey,
   switchTab,
   tabParams,
@@ -22,11 +25,28 @@ function parseUrl(query: string) {
 const FILTERS: ErrorLogFilterState = {
   search: "upstream timed out",
   levels: ["error", "warn"],
+  levelsExclude: ["debug"],
+  logFormats: ["nginx", "caddy-json"],
+  logFormatsExclude: ["traefik-json"],
+  contexts: ["tls.obtain"],
+  contextsExclude: ["ngx.timer"],
+  methods: ["GET", "POST"],
+  httpVersions: ["HTTP/2.0"],
   hosts: ["app.example.com"],
+  hostsExclude: ["internal.example.com"],
+  serverNames: ["app-block.example.com"],
+  serverNamesExclude: ["default-block"],
   servers: ["edge 01"],
+  serversExclude: ["edge 02"],
   ips: ["192.0.2.7"],
   ipsExclude: ["198.51.100.0/24"],
+  countryCodes: ["NO"],
+  cities: ["Oslo"],
+  asns: [64496],
+  asnsExclude: [64497],
   upstreams: ["http://203.0.113.5:8080"],
+  upstreamsExclude: ["http://203.0.113.6:8080"],
+  connections: [91402],
   problems: ["a1b2c3"],
 }
 
@@ -36,14 +56,44 @@ describe("error-logs search codec", () => {
     expect(encoded).toEqual({
       q: "upstream timed out",
       level: ["error", "warn"],
+      levelx: ["debug"],
+      logFormat: ["nginx", "caddy-json"],
+      logFormatx: ["traefik-json"],
+      context: ["tls.obtain"],
+      contextx: ["ngx.timer"],
+      method: ["GET", "POST"],
+      httpVersion: ["HTTP/2.0"],
       host: ["app.example.com"],
+      hostx: ["internal.example.com"],
+      serverName: ["app-block.example.com"],
+      serverNamex: ["default-block"],
       server: ["edge 01"],
+      serverx: ["edge 02"],
       ip: ["192.0.2.7"],
       ipx: ["198.51.100.0/24"],
+      country: ["NO"],
+      city: ["Oslo"],
+      asn: [64496],
+      asnx: [64497],
       upstream: ["http://203.0.113.5:8080"],
+      upstreamx: ["http://203.0.113.6:8080"],
+      connection: [91402],
       problem: ["a1b2c3"],
     })
     expect(decodeErrorLogsSearch(parseUrl(defaultStringifySearch(encoded)))).toEqual(FILTERS)
+  })
+
+  it("parses and validates connection numbers with or without a leading asterisk", () => {
+    expect(parseConnectionInput("91402")).toBe(91402)
+    expect(parseConnectionInput(" *91402 ")).toBe(91402)
+    expect(parseConnectionInput("0")).toBe(0)
+    expect(parseConnectionInput("-5")).toBeNull()
+    expect(parseConnectionInput("abc")).toBeNull()
+    expect(isValidConnectionFilter("*42")).toBe(true)
+    expect(isValidConnectionFilter("bad")).toBe(false)
+    expect(connectionFilterHint("")).toBeNull()
+    expect(connectionFilterHint("*42")).toBeNull()
+    expect(connectionFilterHint("bad")).toContain("91402")
   })
 
   it("writes nothing for empty filters", () => {
@@ -171,6 +221,8 @@ describe("LINE_SORT_COLUMNS", () => {
     expect(LINE_SORTS.map((sort) => LINE_SORT_COLUMNS[sort])).toEqual([
       "timestamp",
       "level",
+      "method",
+      "url",
       "host",
       "client_ip",
       "upstream",

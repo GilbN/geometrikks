@@ -375,6 +375,7 @@ async def _run_setup(
     monkeypatch.setattr(timescale, "_record_outdated_extensions", AsyncMock(return_value=None))
     monkeypatch.setattr(timescale, "_summary_caggs_need_upgrade", AsyncMock(return_value=False))
     monkeypatch.setattr(timescale, "_location_caggs_need_upgrade", AsyncMock(return_value=False))
+    monkeypatch.setattr(timescale, "_error_log_facet_cagg_needs_upgrade", AsyncMock(return_value=False))
     monkeypatch.setattr(
         timescale, "detect_server_name_pollution",
         AsyncMock(return_value=timescale.classify_server_names(["nginx-01"])),

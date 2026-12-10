@@ -121,6 +121,104 @@ async def test_list_sort_fields(error_logs_client, seed_error_lines) -> None:
     assert [item["level"] for item in by_level_asc["items"]] == ["debug", "warn", "error", "error", "crit"]
 
 
+async def test_extended_filters_and_null_safe_exclusions(error_logs_client, seed_error_lines) -> None:
+    await seed_error_lines(
+        make_error_line(
+            timestamp=ago(minutes=40),
+            level="error",
+            log_format="nginx",
+            context="ngx.timer",
+            method="POST",
+            url="/api/one",
+            http_version="HTTP/2.0",
+            host="a.example",
+            server_name="a-block.example",
+            server="edge-1",
+            upstream="http://127.0.0.1:8001",
+            referrer="https://portal.example/checkout",
+            connection=77001,
+            country_code="NO",
+            country_name="Norway",
+            city="Oslo",
+            autonomous_system_number=64496,
+            autonomous_system_organization="Example Net",
+        ),
+        make_error_line(
+            timestamp=ago(minutes=30),
+            level="warn",
+            log_format="caddy-json",
+            context="tls.obtain",
+            method="GET",
+            url="/health",
+            http_version="HTTP/1.1",
+            host="b.example",
+            server_name="b-block.example",
+            server="edge-2",
+            upstream="http://127.0.0.1:8002",
+            referrer="https://docs.example/status",
+            connection=77002,
+            country_code="SE",
+            country_name="Sweden",
+            city="Stockholm",
+            autonomous_system_number=64497,
+            autonomous_system_organization="Other Net",
+        ),
+        make_error_line(
+            timestamp=ago(minutes=20),
+            level="crit",
+            log_format="traefik-json",
+            context=None,
+            method=None,
+            url=None,
+            http_version=None,
+            host=None,
+            server_name=None,
+            server=None,
+            upstream=None,
+            referrer=None,
+            connection=None,
+            client_ip=None,
+            country_code=None,
+            country_name=None,
+            city=None,
+            autonomous_system_number=None,
+            autonomous_system_organization=None,
+        ),
+    )
+
+    async def formats(params: dict) -> list[str]:
+        return [item["logFormat"] for item in (await get_json(error_logs_client, "/", params))["items"]]
+
+    assert await formats({"logFormatIn": "caddy-json"}) == ["caddy-json"]
+    assert await formats({"logFormatNotIn": "nginx"}) == ["traefik-json", "caddy-json"]
+    assert await formats({"levelNotIn": "error"}) == ["traefik-json", "caddy-json"]
+    assert await formats({"contextIn": "tls.obtain"}) == ["caddy-json"]
+    assert await formats({"contextNotIn": "ngx.timer"}) == ["traefik-json", "caddy-json"]
+    assert await formats({"methodIn": "POST"}) == ["nginx"]
+    assert await formats({"httpVersionIn": "HTTP/2.0"}) == ["nginx"]
+    assert await formats({"hostNotIn": "a.example"}) == ["traefik-json", "caddy-json"]
+    assert await formats({"serverNameIn": "b-block.example"}) == ["caddy-json"]
+    assert await formats({"serverNameNotIn": "a-block.example"}) == ["traefik-json", "caddy-json"]
+    assert await formats({"serverNotIn": "edge-1"}) == ["traefik-json", "caddy-json"]
+    assert await formats({"upstreamNotIn": "http://127.0.0.1:8001"}) == ["traefik-json", "caddy-json"]
+    assert await formats({"connectionIn": "77001"}) == ["nginx"]
+    assert (await error_logs_client.get("/api/v1/error-logs/", params={"connectionIn": "-1"})).status_code == 400
+    assert (await error_logs_client.get("/api/v1/error-logs/", params={"connectionIn": str(2**63)})).status_code == 400
+    assert await formats({"searchString": "portal.example/checkout"}) == ["nginx"]
+    assert await formats({"countryCodeIn": "NO"}) == ["nginx"]
+    assert await formats({"cityIn": "Stockholm"}) == ["caddy-json"]
+    assert await formats({"asnIn": "64496"}) == ["nginx"]
+    assert await formats({"asnNotIn": "64496"}) == ["traefik-json", "caddy-json"]
+
+    # Sort by method and url puts NULL lines last in both directions.
+    for order_by, field in (("method", "method"), ("url", "url")):
+        for sort_order in ("asc", "desc"):
+            rows = (await get_json(error_logs_client, "/", {"orderBy": order_by, "sortOrder": sort_order}))["items"]
+            assert rows[-1][field] is None
+            non_null = [row[field] for row in rows[:-1]]
+            assert non_null == sorted(non_null, reverse=sort_order == "desc")
+
+
 @pytest.mark.parametrize("order_by", ["timestamp", "level"])
 @pytest.mark.parametrize("sort_order", ["asc", "desc"])
 async def test_list_pages_tied_rows_once_by_id(error_logs_client, seed_error_lines, order_by: str, sort_order: str) -> None:
@@ -266,8 +364,14 @@ async def test_facets_in_range(error_logs_client, seed_error_lines) -> None:
     assert facets == {
         "levels": ["crit", "error", "warn"],
         "hosts": ["b.example", "example.com"],
+        "serverNames": ["example.com"],
         "servers": ["localhost", "web2"],
         "upstreams": ["http://127.0.0.1:8051"],
+        "logFormats": ["nginx"],
+        "contexts": [],
+        "countries": [],
+        "cities": [],
+        "asns": [],
     }
 
 
