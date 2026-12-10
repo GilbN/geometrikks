@@ -2,7 +2,7 @@
  * Time-series chart for the geo-logs page: bucketed geo-event totals and
  * unique IPs, honoring the shared filter set and the global time range.
  */
-import { useMemo } from "react"
+import { useMemo, useRef } from "react"
 import { Area, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts"
 import { SignalPanel } from "@/components/data/signal-panel"
 import { dataState } from "@/components/data/types"
@@ -10,6 +10,7 @@ import { ChartLegendRow } from "@/components/analytics/chart-legend-row"
 import { ChartOptionsMenu, ScaleNotes } from "@/components/analytics/chart-options-menu"
 import { AREA_BARS_OPTIONS, barSpacer, formatLogCount } from "@/components/analytics/chart-utils"
 import { StackedBarsLayer, type StackedBarSeries } from "@/components/analytics/stacked-bars"
+import { useHourlyTicks } from "@/components/analytics/time-chart"
 import { GranularityBadge } from "@/components/chart-buckets-menu"
 import {
   ChartContainer,
@@ -37,6 +38,101 @@ const BAR_SERIES: readonly StackedBarSeries[] = [
   { dataKey: "totalEvents", fill: "var(--color-totalEvents)" },
   { dataKey: "uniqueIps", fill: "var(--color-uniqueIps)", widthRatio: 0.5 },
 ]
+
+function GeoLogsChartBody({
+  rows,
+  granularity,
+  bars,
+  scale,
+  axis,
+  isAnimationActive,
+  onResize,
+  barSpacerStyle,
+  animationKey,
+}: {
+  rows: readonly { timestamp: string; totalEvents: number; uniqueIps: number }[]
+  granularity: string
+  bars: boolean
+  scale: string
+  axis: ReturnType<typeof scaleSeries>["axis"]
+  isAnimationActive: boolean | "auto"
+  onResize: () => void
+  barSpacerStyle: ReturnType<typeof barSpacer>
+  animationKey: string
+}) {
+  const chartRef = useRef<HTMLDivElement>(null)
+  const timestamps = useMemo(() => rows.map((row) => row.timestamp), [rows])
+  // Short Area views use Recharts' point scale, where hourlyTicks' band-center margin can clip an edge label.
+  const tickGranularity = bars || rows.length > 50 ? granularity : undefined
+  const ticks = useHourlyTicks(chartRef, timestamps, tickGranularity, 48)
+
+  return (
+    <ChartContainer
+      ref={chartRef}
+      config={chartConfig}
+      onResize={onResize}
+      className="h-[280px] w-full"
+    >
+      <ComposedChart data={rows as { timestamp: string; totalEvents: number; uniqueIps: number }[]}>
+        <CartesianGrid vertical={false} />
+        <XAxis
+          dataKey="timestamp"
+          scale={bars ? "band" : undefined}
+          tickLine={false}
+          axisLine={false}
+          ticks={ticks?.ticks}
+          interval={ticks ? 0 : "preserveEnd"}
+          tickFormatter={(v: string) => (ticks ? ticks.format(v) : formatTs(v, granularity))}
+        />
+        <YAxis
+          tickLine={false}
+          axisLine={false}
+          width={48}
+          tickFormatter={(v: number) => (scale === "log" ? formatLogCount(v) : formatNumber(v))}
+          {...axis}
+        />
+        <ChartTooltip content={<TimeSeriesTooltip granularity={granularity} />} />
+        {bars ? (
+          <>
+            {/* Invisible lines register both series for Y-axis scaling and tooltip readouts
+                while StackedBarsLayer paints both bar sets in two SVG paths. */}
+            {SERIES.map((key) => (
+              <Line
+                key={key}
+                dataKey={key}
+                stroke={`var(--color-${key})`}
+                strokeOpacity={0}
+                dot={false}
+                activeDot={false}
+                isAnimationActive={false}
+              />
+            ))}
+            <StackedBarsLayer
+              rows={rows}
+              series={BAR_SERIES}
+              mode="overlay"
+              spacer={barSpacerStyle}
+              animationKey={animationKey}
+            />
+          </>
+        ) : (
+          SERIES.map((key) => (
+            <Area
+              isAnimationActive={isAnimationActive}
+              key={key}
+              dataKey={key}
+              type="monotone"
+              fill={`var(--color-${key})`}
+              fillOpacity={0.2}
+              stroke={`var(--color-${key})`}
+              strokeWidth={2}
+            />
+          ))
+        )}
+      </ComposedChart>
+    </ChartContainer>
+  )
+}
 
 export function GeoLogsChart() {
   const { data, error, isLoading, isError, refetch } = useGeoLogTimeSeries()
@@ -80,65 +176,17 @@ export function GeoLogsChart() {
       legend={<ChartLegendRow config={chartConfig} label="Geo event chart legend" />}
     >
       {data && (
-        <ChartContainer config={chartConfig} onResize={onResize} className="h-[280px] w-full">
-          <ComposedChart data={series.rows}>
-            <CartesianGrid vertical={false} />
-            <XAxis
-              dataKey="timestamp"
-              scale={bars ? "band" : undefined}
-              tickLine={false}
-              axisLine={false}
-              tickFormatter={(v: string) => formatTs(v, data.granularity)}
-            />
-            <YAxis
-              tickLine={false}
-              axisLine={false}
-              width={48}
-              tickFormatter={(v: number) =>
-                options.scale === "log" ? formatLogCount(v) : formatNumber(v)
-              }
-              {...series.axis}
-            />
-            <ChartTooltip content={<TimeSeriesTooltip granularity={data.granularity} />} />
-            {bars ? (
-              <>
-                {/* Invisible lines register both series for Y-axis scaling and tooltip readouts
-                    while StackedBarsLayer paints both bar sets in two SVG paths. */}
-                {SERIES.map((key) => (
-                  <Line
-                    key={key}
-                    dataKey={key}
-                    stroke={`var(--color-${key})`}
-                    strokeOpacity={0}
-                    dot={false}
-                    activeDot={false}
-                    isAnimationActive={false}
-                  />
-                ))}
-                <StackedBarsLayer
-                  rows={series.rows}
-                  series={BAR_SERIES}
-                  mode="overlay"
-                  spacer={barSpacerStyle}
-                  animationKey={animationKey}
-                />
-              </>
-            ) : (
-              SERIES.map((key) => (
-                <Area
-                  isAnimationActive={isAnimationActive}
-                  key={key}
-                  dataKey={key}
-                  type="monotone"
-                  fill={`var(--color-${key})`}
-                  fillOpacity={0.2}
-                  stroke={`var(--color-${key})`}
-                  strokeWidth={2}
-                />
-              ))
-            )}
-          </ComposedChart>
-        </ChartContainer>
+        <GeoLogsChartBody
+          rows={series.rows}
+          granularity={data.granularity}
+          bars={bars}
+          scale={options.scale}
+          axis={series.axis}
+          isAnimationActive={isAnimationActive}
+          onResize={onResize}
+          barSpacerStyle={barSpacerStyle}
+          animationKey={animationKey}
+        />
       )}
     </SignalPanel>
   )

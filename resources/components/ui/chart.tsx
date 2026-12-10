@@ -37,10 +37,14 @@ function useChart() {
   return context
 }
 
+/** Recharts interpolates every vertex in JS per frame; skip the sweep on dense hourly series. */
+const MAX_ANIMATED_SERIES_POINTS = 400
+
 /**
  * Keeps Recharts animations active on mount and whenever `data` or `view`
- * changes, while disabling them on container resizes so toggling the sidebar or
- * resizing the window redraws in one pass instead of replaying the sweep.
+ * changes, while disabling them on container resizes and dense series so
+ * toggling the sidebar, resizing the window, or loading multi-month hourly
+ * data redraws in one pass instead of running a multi-frame JS sweep.
  */
 function useChartResizeAnimation(
   data: unknown,
@@ -56,7 +60,8 @@ function useChartResizeAnimation(
     if (suppressed) setSuppressed(false)
   }
   const onResize = React.useCallback(() => setSuppressed(true), [])
-  return { isAnimationActive: suppressed ? false : "auto", onResize }
+  const dense = Array.isArray(data) && data.length > MAX_ANIMATED_SERIES_POINTS
+  return { isAnimationActive: suppressed || dense ? false : "auto", onResize }
 }
 
 function ChartContainer({

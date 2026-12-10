@@ -313,7 +313,7 @@ function sameTicks(a: TimeTicks | null, b: TimeTicks | null): boolean {
  * render via `useMemo`, and on resize only updates `width` state once a layout
  * transition settles and the tick set changes.
  */
-function useHourlyTicks(
+export function useHourlyTicks(
   frameRef: React.RefObject<HTMLDivElement | null>,
   timestamps: readonly string[],
   granularity: string | undefined,
