@@ -208,15 +208,17 @@ def _pick_focus_location(seed: Sequence[IpStats]) -> int:
     return min(traffic, key=lambda location_id: (-traffic[location_id], location_id))
 
 
+def _is_city_v4(entry: IpStats) -> bool:
+    return (
+        ipaddress.ip_address(entry.ip).version == 4
+        and entry.location_id is not None
+        and bool((entry.city or "").strip())
+    )
+
+
 def pick_attackers(detections: Sequence[str], stats: Mapping[str, IpStats]) -> tuple[str, str]:
     """Two detections the map can place at a city, so the attack clip can find them there."""
-    placed = [
-        ip
-        for ip in detections
-        if ipaddress.ip_address(ip).version == 4
-        and stats[ip].location_id is not None
-        and (stats[ip].city or "").strip()
-    ]
+    placed = [ip for ip in detections if _is_city_v4(stats[ip])]
     if len(placed) < 2:
         raise FixtureError(f"{len(placed)} detections have a city-level IPv4 location; 2 are needed, raise --rows")
     return placed[0], placed[1]
@@ -241,9 +243,33 @@ def pick_fixture_ips(stats: Sequence[IpStats]) -> FixtureIps:
         raise FixtureError(
             f"the seed produced {len(scanners)} scanners; {SCANNERS_NEEDED} are needed, raise --rows"
         )
-    range_source = next(
-        (entry for entry in scanners[RANGE_BAN_FROM_RANK:] if ipaddress.ip_address(entry.ip).version == 4), None
-    )
+    tail = scanners[DETECTIONS.start :]
+    detection_count = DETECTIONS.stop - DETECTIONS.start
+    default_detections = tail[:detection_count]
+    if sum(_is_city_v4(entry) for entry in default_detections) >= 2:
+        detection_entries = default_detections
+        captcha_entry = scanners[CAPTCHA_RANK]
+        range_source = next(
+            (entry for entry in scanners[RANGE_BAN_FROM_RANK:] if ipaddress.ip_address(entry.ip).version == 4), None
+        )
+    else:
+        reserved_v4 = next((entry for entry in reversed(tail) if ipaddress.ip_address(entry.ip).version == 4), None)
+        promoted = [entry for entry in tail if _is_city_v4(entry) and entry is not reserved_v4][:2]
+        picked_ips = {entry.ip for entry in promoted}
+        fill = [entry for entry in tail if entry.ip not in picked_ips and entry is not reserved_v4][
+            : detection_count - len(promoted)
+        ]
+        detection_entries = promoted + fill
+        picked_ips.update(entry.ip for entry in fill)
+        if len(detection_entries) < detection_count and reserved_v4 is not None and reserved_v4.ip not in picked_ips:
+            detection_entries.append(reserved_v4)
+            picked_ips.add(reserved_v4.ip)
+        rest = [entry for entry in tail if entry.ip not in picked_ips]
+        range_source = next((entry for entry in rest[1:] if ipaddress.ip_address(entry.ip).version == 4), None)
+        if range_source is None:
+            range_source = next((entry for entry in rest if ipaddress.ip_address(entry.ip).version == 4), None)
+        captcha_entry = next((entry for entry in rest if entry is not range_source), rest[0])
+
     if range_source is None:
         raise FixtureError(f"no IPv4 scanner from rank {RANGE_BAN_FROM_RANK} on for the range ban; raise --rows")
 
@@ -253,16 +279,17 @@ def pick_fixture_ips(stats: Sequence[IpStats]) -> FixtureIps:
     _check_documentation_visitors(documentation, HOME_VISITORS, asn=HOME_ASN, asn_org=HOME_AS_NAME, probes=False)
 
     ranked = [entry.ip for entry in scanners]
+    detection_ips = tuple(entry.ip for entry in detection_entries)
     by_ip = {entry.ip: entry for entry in scanners}
     return FixtureIps(
         active_bans=tuple(ranked[ACTIVE_BANS]),
         expired_bans=tuple(ranked[EXPIRED_BANS]),
-        detections=tuple(ranked[DETECTIONS]),
-        captcha=ranked[CAPTCHA_RANK],
+        detections=detection_ips,
+        captcha=captcha_entry.ip,
         range_ban=str(ipaddress.ip_network(f"{range_source.ip}/24", strict=False)),
         drop_bans=DOC_BANS,
         drop_networks=DOC_DROP_NETWORKS,
         inspect_ip=DOC_INSPECT_IP,
         focus_location=focus_location,
-        attackers=_attackers_or_none(ranked[DETECTIONS], by_ip),
+        attackers=_attackers_or_none(detection_ips, by_ip),
     )

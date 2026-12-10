@@ -722,3 +722,19 @@ def test_pick_fixture_ips_leaves_the_attackers_empty_when_too_few_qualify() -> N
     unplaced = [dataclasses.replace(entry, city=None) for entry in scanners(30)]
     picked = pick_fixture_ips(unplaced + people(5) + docs())
     assert picked.attackers == ()
+
+
+def test_pick_fixture_ips_promotes_city_ipv4_scanners_into_detections() -> None:
+    pool = scanners(30)
+    # Remove cities from the default detection slice (ranks 16..19) while leaving later ranks placed.
+    adjusted = [
+        dataclasses.replace(entry, city=None) if 16 <= index < 20 else entry
+        for index, entry in enumerate(pool)
+    ]
+    picked = pick_fixture_ips(adjusted + people(5) + docs())
+    assert len(picked.detections) == 4
+    assert len(picked.attackers) == 2
+    assert set(picked.attackers) <= set(picked.detections)
+    assert picked.captcha not in picked.detections
+    assert set(picked.detections).isdisjoint(picked.active_bans)
+    assert set(picked.detections).isdisjoint(picked.expired_bans)

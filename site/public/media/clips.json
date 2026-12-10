@@ -4,44 +4,44 @@
     "tour-desktop": {
       "width": 1280,
       "height": 692,
-      "duration": 82.13,
+      "duration": 87.6,
       "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Error logs, Geo logs, Security and Status.",
       "chapters": [
         {
           "label": "Overview",
-          "start": 0.003
+          "start": 0.004
         },
         {
           "label": "Map",
-          "start": 4.456
+          "start": 5.041
         },
         {
           "label": "Analytics",
-          "start": 17.088
+          "start": 18.202
         },
         {
           "label": "Access logs",
-          "start": 29.642
+          "start": 32.128
         },
         {
           "label": "Search",
-          "start": 42.441
+          "start": 45.668
         },
         {
           "label": "Error logs",
-          "start": 51.393
+          "start": 54.936
         },
         {
           "label": "Geo logs",
-          "start": 63.495
+          "start": 67.799
         },
         {
           "label": "Security",
-          "start": 67.77
+          "start": 72.399
         },
         {
           "label": "Status",
-          "start": 76.404
+          "start": 81.646
         }
       ],
       "files": {
@@ -53,7 +53,7 @@
     "tour-phone": {
       "width": 590,
       "height": 1280,
-      "duration": 45.4,
+      "duration": 45.43,
       "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Error logs, Security and Status on a phone.",
       "chapters": [
         {
@@ -62,31 +62,31 @@
         },
         {
           "label": "Map",
-          "start": 3.812
+          "start": 3.793
         },
         {
           "label": "Analytics",
-          "start": 10.15
+          "start": 10.152
         },
         {
           "label": "Access logs",
-          "start": 16.374
+          "start": 16.324
         },
         {
           "label": "Search",
-          "start": 21.823
+          "start": 21.737
         },
         {
           "label": "Error logs",
-          "start": 28.102
+          "start": 28.029
         },
         {
           "label": "Security",
-          "start": 35.462
+          "start": 35.504
         },
         {
           "label": "Status",
-          "start": 40.191
+          "start": 40.23
         }
       ],
       "files": {
@@ -98,7 +98,7 @@
     "attack-desktop": {
       "width": 1280,
       "height": 692,
-      "duration": 75.63,
+      "duration": 77.97,
       "alt": "A scanner shows up on the live map, is looked up in the IP inspector, banned through CrowdSec, reported to AbuseIPDB, and ends on the Banned IPs map.",
       "chapters": [
         {
@@ -107,31 +107,31 @@
         },
         {
           "label": "A scanner",
-          "start": 5.343
+          "start": 5.354
         },
         {
           "label": "IP inspector",
-          "start": 9.612
+          "start": 9.663
         },
         {
           "label": "Ban",
-          "start": 17.123
+          "start": 17.163
         },
         {
           "label": "Its requests",
-          "start": 27.47
+          "start": 27.455
         },
         {
           "label": "Report",
-          "start": 34.804
+          "start": 35.148
         },
         {
           "label": "Security",
-          "start": 44.546
+          "start": 45.474
         },
         {
           "label": "Banned map",
-          "start": 56.672
+          "start": 58.324
         }
       ],
       "files": {
@@ -143,7 +143,7 @@
     "attack-phone": {
       "width": 590,
       "height": 1280,
-      "duration": 38.33,
+      "duration": 38.8,
       "alt": "A scanner shows up in the live tail on a phone, is looked up in the IP inspector, banned through CrowdSec, and found on the map with its ban.",
       "chapters": [
         {
@@ -152,23 +152,23 @@
         },
         {
           "label": "A scanner",
-          "start": 5.003
+          "start": 5.004
         },
         {
           "label": "IP inspector",
-          "start": 9.912
+          "start": 10.09
         },
         {
           "label": "Ban",
-          "start": 17.215
+          "start": 17.381
         },
         {
           "label": "Security",
-          "start": 26.584
+          "start": 26.715
         },
         {
           "label": "Banned map",
-          "start": 31.274
+          "start": 31.484
         }
       ],
       "files": {
