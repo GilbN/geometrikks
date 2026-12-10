@@ -128,9 +128,10 @@ async function mutedSwitch(page: Page, shot: PlannedShot, urlFilters?: number): 
  * The problem the seed's media.example.com outage starts inside the last day, so the page marks it
  * new. OUTAGE_HOST in tests/seed/errors.py.
  */
-const OUTAGE_SIGNATURE = "connect() failed (111: Connection refused) while connecting to upstream"
+export const OUTAGE_SIGNATURE =
+  "connect() failed (111: Connection refused) while connecting to upstream"
 
-const outageProblem = (page: Page) =>
+export const outageProblem = (page: Page) =>
   page.locator(`tr[aria-label^="error problem, ${OUTAGE_SIGNATURE}, "]`)
 
 /** The Problems tab loaded, with the outage's problem marked new. */
