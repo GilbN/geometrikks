@@ -2,13 +2,14 @@ import { describe, expect, it } from "vite-plus/test"
 
 import { formatRowTime } from "@/lib/row-time"
 import {
+  combinedLineColumns,
   firstSeenText,
   firstWithMore,
   lastSeenText,
   LINE_COLUMNS,
   LINE_SORT_OPTIONS,
   LINE_VIEW_FIELDS,
-  lineColumns,
+  lineDisplayColumns,
   PROBLEM_COLUMNS,
   PROBLEM_VIEW_FIELDS,
   problemColumns,
@@ -180,10 +181,85 @@ describe("upstreamLabel", () => {
 })
 
 const LINE_KEYS = LINE_COLUMNS.map((column) => column.key)
+const DEFAULT_LINE_VISIBLE = new Set<string>(
+  LINE_COLUMNS.filter((column) => column.defaultVisible).map((column) => column.key),
+)
 
 describe("line columns", () => {
-  it("has the spec's columns in order", () => {
+  it("exposes every structured field with unique keys", () => {
+    expect(new Set(LINE_KEYS).size).toBe(LINE_KEYS.length)
     expect(LINE_KEYS).toEqual([
+      "time",
+      "level",
+      "message",
+      "method",
+      "host",
+      "url",
+      "clientIp",
+      "upstream",
+      "server",
+      "logFormat",
+      "context",
+      "httpVersion",
+      "referrer",
+      "serverName",
+      "connection",
+      "pid",
+      "tid",
+      "sourceTimezone",
+      "country",
+      "city",
+      "asn",
+      "asnOrganization",
+    ])
+  })
+
+  it("sorts the API-sortable fields", () => {
+    expect(
+      LINE_COLUMNS.filter((column) => column.sortField).map((column) => [
+        column.key,
+        column.sortField,
+      ]),
+    ).toEqual([
+      ["time", "timestamp"],
+      ["level", "level"],
+      ["method", "method"],
+      ["host", "host"],
+      ["url", "url"],
+      ["clientIp", "clientIp"],
+      ["upstream", "upstream"],
+      ["server", "server"],
+    ])
+  })
+
+  it("offers the sortable columns to the phone sort, time first", () => {
+    expect(LINE_SORT_OPTIONS.map((option) => [option.field, option.kind])).toEqual([
+      ["timestamp", "time"],
+      ["level", "text"],
+      ["method", "text"],
+      ["host", "text"],
+      ["url", "text"],
+      ["clientIp", "text"],
+      ["upstream", "text"],
+      ["server", "text"],
+    ])
+  })
+
+  it("offers every field but Message in the View menu", () => {
+    expect(LINE_VIEW_FIELDS.map((field) => field.key)).toEqual(
+      LINE_KEYS.filter((key) => key !== "message"),
+    )
+  })
+})
+
+describe("lineDisplayColumns", () => {
+  const keys = (
+    options: Parameters<typeof lineDisplayColumns>[0],
+    layout: Parameters<typeof lineDisplayColumns>[1] = "combined",
+  ) => lineDisplayColumns(options, layout).map((column) => column.key)
+
+  it("keeps the 7 default combined columns", () => {
+    expect(keys({ visible: DEFAULT_LINE_VISIBLE, docked: false, cramped: true })).toEqual([
       "time",
       "level",
       "message",
@@ -194,69 +270,79 @@ describe("line columns", () => {
     ])
   })
 
-  it("sorts each column but Message by its API field", () => {
+  it("splits default visible fields in separate layout", () => {
     expect(
-      LINE_COLUMNS.filter((column) => column.sortField).map((column) => [
-        column.key,
-        column.sortField,
-      ]),
+      keys({ visible: DEFAULT_LINE_VISIBLE, docked: false, cramped: false }, "separate"),
     ).toEqual([
-      ["time", "timestamp"],
-      ["level", "level"],
-      ["request", "host"],
-      ["client", "clientIp"],
-      ["upstream", "upstream"],
-      ["server", "server"],
+      "time",
+      "level",
+      "message",
+      "method",
+      "host",
+      "url",
+      "clientIp",
+      "upstream",
+      "server",
     ])
   })
 
-  it("offers the sortable columns to the phone sort, time first", () => {
-    expect(LINE_SORT_OPTIONS.map((option) => [option.field, option.kind])).toEqual([
-      ["timestamp", "time"],
-      ["level", "text"],
-      ["host", "text"],
-      ["clientIp", "text"],
-      ["upstream", "text"],
-      ["server", "text"],
+  it("groups country and city into Location right after Client in combined layout", () => {
+    const withLocation = new Set([...DEFAULT_LINE_VISIBLE, "country", "city", "logFormat"])
+    expect(keys({ visible: withLocation, docked: false, cramped: false }, "combined")).toEqual([
+      "time",
+      "level",
+      "message",
+      "request",
+      "client",
+      "location",
+      "upstream",
+      "server",
+      "logFormat",
     ])
   })
 
-  it("offers every column but Message in the View menu", () => {
-    expect(LINE_VIEW_FIELDS.map((field) => field.key)).toEqual(
-      LINE_KEYS.filter((key) => key !== "message"),
+  it("draws only the visible subset of Request fields and drops Request when all three are hidden", () => {
+    const withoutHost = new Set([...DEFAULT_LINE_VISIBLE].filter((key) => key !== "host"))
+    const request = combinedLineColumns(
+      LINE_COLUMNS.filter((column) => withoutHost.has(column.key)),
+    ).find((column) => column.key === "request")
+    expect(request?.fields.map((field) => field.key)).toEqual(["method", "url"])
+
+    const withoutRequest = new Set(
+      [...DEFAULT_LINE_VISIBLE].filter((key) => !["method", "host", "url"].includes(key)),
     )
-  })
-})
-
-describe("lineColumns", () => {
-  const visible = new Set<string>(LINE_KEYS)
-  const keys = (options: Parameters<typeof lineColumns>[0]) =>
-    lineColumns(options).map((column) => column.key)
-
-  it("keeps every column with nothing docked, even when the table is narrow", () => {
-    expect(keys({ visible, docked: false, cramped: true })).toEqual(LINE_KEYS)
+    expect(
+      keys({ visible: withoutRequest, docked: false, cramped: false }, "combined"),
+    ).not.toContain("request")
   })
 
-  it("drops Server beside a docked record on a narrow table, as the mockup does", () => {
-    expect(keys({ visible, docked: true, cramped: true })).toEqual(
-      LINE_KEYS.filter((key) => key !== "server"),
-    )
+  it("drops Server beside a docked record on a narrow table in either layout", () => {
+    expect(
+      keys({ visible: DEFAULT_LINE_VISIBLE, docked: true, cramped: true }, "combined"),
+    ).toEqual(["time", "level", "message", "request", "client", "upstream"])
+    expect(
+      keys({ visible: DEFAULT_LINE_VISIBLE, docked: true, cramped: true }, "separate"),
+    ).toEqual(["time", "level", "message", "method", "host", "url", "clientIp", "upstream"])
   })
 
   it("never drops Message, even when the user hid it", () => {
-    expect(keys({ visible: new Set(["time"]), docked: false, cramped: false })).toEqual([
-      "time",
-      "message",
-    ])
+    expect(keys({ visible: new Set(["time"]), docked: false, cramped: false }, "combined")).toEqual(
+      ["time", "message"],
+    )
+    expect(keys({ visible: new Set(["time"]), docked: false, cramped: false }, "separate")).toEqual(
+      ["time", "message"],
+    )
   })
 })
 
 describe("tableMinRem on Lines", () => {
-  const visible = new Set<string>(LINE_KEYS)
-
   it("sums the columns on screen", () => {
-    const all = lineColumns({ visible, docked: false, cramped: false })
-    const docked = lineColumns({ visible, docked: true, cramped: true })
+    const all = lineDisplayColumns({ visible: DEFAULT_LINE_VISIBLE, docked: false, cramped: false })
+    const docked = lineDisplayColumns({
+      visible: DEFAULT_LINE_VISIBLE,
+      docked: true,
+      cramped: true,
+    })
     const server = LINE_COLUMNS.find((column) => column.key === "server")!
     expect(tableMinRem(all) - tableMinRem(docked)).toBe(server.minRem)
   })
@@ -266,14 +352,23 @@ describe("tableMinRem on Lines", () => {
     expect(message.minRem).toBeGreaterThanOrEqual(16)
   })
 
-  it("fits a 1440px window with the sidebar open and a classic scrollbar", () => {
+  it("fits the default combined layout in a 1440px window with sidebar and classic scrollbar", () => {
     // The scroll box is 1152px there; a classic vertical scrollbar takes up to 17px.
-    const all = lineColumns({ visible, docked: false, cramped: false })
+    const all = lineDisplayColumns({ visible: DEFAULT_LINE_VISIBLE, docked: false, cramped: false })
     expect(tableMinRem(all) * 16).toBeLessThanOrEqual(1152 - 17)
   })
 
-  it("gives Upstream and Server fixed widths, so a long value truncates instead of widening the table", () => {
-    for (const key of ["upstream", "server"] as const) {
+  it("gives fixed-width columns matching minRem values", () => {
+    for (const key of [
+      "upstream",
+      "server",
+      "logFormat",
+      "context",
+      "serverName",
+      "sourceTimezone",
+      "city",
+      "asnOrganization",
+    ] as const) {
       const column = LINE_COLUMNS.find((candidate) => candidate.key === key)!
       expect(column.width).toBe(`${column.minRem}rem`)
     }

@@ -1756,7 +1756,7 @@ export const AsnClassificationViewSchema = {
 } as const;
 
 export const AsnFacetSchema = {
-  description: "An autonomous system that appears in the access logs.",
+  description: "An autonomous system that appears in the logs.",
   properties: {
     asn: {
       description: "The autonomous system number, the value `asnIn` takes.",
@@ -2444,7 +2444,7 @@ export const ClientIpResponseSchema = {
 } as const;
 
 export const CountryFacetSchema = {
-  description: "A country that appears in the access logs.",
+  description: "A country that appears in the logs.",
   properties: {
     code: {
       description: "The two-letter ISO 3166-1 code, such as `NO`.",
@@ -3699,6 +3699,35 @@ export const ErrorEnvelopeSchema = {
 export const ErrorLogFacetsSchema = {
   description: "The filter values that have error lines in the range.",
   properties: {
+    asns: {
+      description:
+        "Client autonomous systems, sorted by organization with unnamed ones last.",
+      items: {
+        $ref: "#/components/schemas/AsnFacet",
+      },
+      type: "array",
+    },
+    cities: {
+      description: "Client cities, sorted.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    contexts: {
+      description: "Proxy component or phase contexts, sorted.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    countries: {
+      description: "Client countries, sorted by name.",
+      items: {
+        $ref: "#/components/schemas/CountryFacet",
+      },
+      type: "array",
+    },
     hosts: {
       description: "Host values, sorted.",
       items: {
@@ -3708,6 +3737,21 @@ export const ErrorLogFacetsSchema = {
     },
     levels: {
       description: "Error levels, most severe first.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    logFormats: {
+      description:
+        "Error log formats, such as `nginx`, `caddy-json` or `traefik-json`, sorted.",
+      items: {
+        type: "string",
+      },
+      type: "array",
+    },
+    serverNames: {
+      description: "Server block or router names, sorted.",
       items: {
         type: "string",
       },
@@ -3728,7 +3772,18 @@ export const ErrorLogFacetsSchema = {
       type: "array",
     },
   },
-  required: ["hosts", "levels", "servers", "upstreams"],
+  required: [
+    "asns",
+    "cities",
+    "contexts",
+    "countries",
+    "hosts",
+    "levels",
+    "logFormats",
+    "serverNames",
+    "servers",
+    "upstreams",
+  ],
   title: "ErrorLogFacets",
   type: "object",
 } as const;

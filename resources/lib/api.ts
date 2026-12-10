@@ -1074,27 +1074,61 @@ export interface ErrorLogFilterParams {
   toTimestamp: string
   searchString?: string
   levelIn?: string[]
+  levelNotIn?: string[]
+  logFormatIn?: string[]
+  logFormatNotIn?: string[]
+  contextIn?: string[]
+  contextNotIn?: string[]
+  methodIn?: string[]
+  httpVersionIn?: string[]
   hostIn?: string[]
+  hostNotIn?: string[]
+  serverNameIn?: string[]
+  serverNameNotIn?: string[]
   serverIn?: string[]
+  serverNotIn?: string[]
   clientIpIn?: string[]
   clientIpNotIn?: string[]
+  countryCodeIn?: string[]
+  cityIn?: string[]
+  asnIn?: number[]
+  asnNotIn?: number[]
   upstreamIn?: string[]
+  upstreamNotIn?: string[]
+  connectionIn?: number[]
   problemKeyIn?: string[]
   excludeMutedIps?: boolean
 }
 
 function errorLogFilterQuery(params: ErrorLogFilterParams) {
-  const list = (values: string[] | undefined) => (values?.length ? values : undefined)
+  const list = <T>(values: T[] | undefined) => (values?.length ? values : undefined)
   return {
     fromTimestamp: params.fromTimestamp,
     toTimestamp: params.toTimestamp,
     searchString: params.searchString || undefined,
     levelIn: list(params.levelIn),
+    levelNotIn: list(params.levelNotIn),
+    logFormatIn: list(params.logFormatIn),
+    logFormatNotIn: list(params.logFormatNotIn),
+    contextIn: list(params.contextIn),
+    contextNotIn: list(params.contextNotIn),
+    methodIn: list(params.methodIn),
+    httpVersionIn: list(params.httpVersionIn),
     hostIn: list(params.hostIn),
+    hostNotIn: list(params.hostNotIn),
+    serverNameIn: list(params.serverNameIn),
+    serverNameNotIn: list(params.serverNameNotIn),
     serverIn: list(params.serverIn),
+    serverNotIn: list(params.serverNotIn),
     clientIpIn: list(params.clientIpIn),
     clientIpNotIn: list(params.clientIpNotIn),
+    countryCodeIn: list(params.countryCodeIn),
+    cityIn: list(params.cityIn),
+    asnIn: list(params.asnIn),
+    asnNotIn: list(params.asnNotIn),
     upstreamIn: list(params.upstreamIn),
+    upstreamNotIn: list(params.upstreamNotIn),
+    connectionIn: list(params.connectionIn),
     problemKeyIn: list(params.problemKeyIn),
     excludeMutedIps: params.excludeMutedIps || undefined,
     tz: BROWSER_TZ,
@@ -1176,6 +1210,8 @@ export async function fetchErrorProblem(
 export const LINE_SORT_COLUMNS: Record<LineSort, string> = {
   timestamp: "timestamp",
   level: "level",
+  method: "method",
+  url: "url",
   host: "host",
   clientIp: "client_ip",
   upstream: "upstream",

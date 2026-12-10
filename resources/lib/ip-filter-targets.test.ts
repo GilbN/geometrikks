@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vite-plus/test"
 import { EMPTY_ACCESS_LOG_FILTERS } from "./access-log-filters-context"
 import { EMPTY_FILTERS } from "./analytics-filters-context"
+import { EMPTY_ERROR_LOG_FILTERS } from "./error-log-filters-context"
 import { EMPTY_GEO_LOG_FILTERS } from "./geo-log-filters-context"
 import {
   accessLogFilterTargets,
   analyticsFilterTargets,
   asnFilterTarget,
+  errorLogFilterTargets,
   geoLogFilterTargets,
   hostFilterTarget,
   listFilterTarget,
@@ -182,5 +184,35 @@ describe("page filter targets", () => {
   it("skips country and ASN when the row has none", () => {
     const targets = geoLogFilterTargets(EMPTY_GEO_LOG_FILTERS, () => {})({ ip: "1.2.3.4" })
     expect(targets.map((target) => target.noun)).toEqual(["IP"])
+  })
+
+  it("builds include/exclude targets for Error Logs rows", () => {
+    let filters = { ...EMPTY_ERROR_LOG_FILTERS, hosts: ["app.example.com"], asns: [64496] }
+    const setFilters = (updater: (prev: typeof filters) => typeof filters) => {
+      filters = updater(filters)
+    }
+    const targets = errorLogFilterTargets(
+      filters,
+      setFilters,
+    )({
+      ip: "198.51.100.23",
+      host: "app.example.com",
+      server: "edge",
+      countryCode: "NO",
+      countryName: "Norway",
+      asn: 64496,
+    })
+    expect(targets.map((target) => [target.noun, target.state])).toEqual([
+      ["IP", null],
+      ["host", "include"],
+      ["server", null],
+      ["country", null],
+      ["ASN", "include"],
+    ])
+    targets.find((target) => target.noun === "host")?.exclude?.()
+    expect(filters.hosts).toEqual([])
+    expect(filters.hostsExclude).toEqual(["app.example.com"])
+    targets.find((target) => target.noun === "country")?.include?.()
+    expect(filters.countryCodes).toEqual(["NO"])
   })
 })

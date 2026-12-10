@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 import msgspec
 
+from geometrikks.domain.logs.schemas import AsnFacet, CountryFacet
 from geometrikks.domain.logs.timeline import TimelineGranularity
 
 # Normalized error levels, most severe first.
@@ -154,8 +155,20 @@ class ErrorLogFacets(msgspec.Struct, kw_only=True, rename="camel"):
 
     levels: Annotated[list[str], msgspec.Meta(description="Error levels, most severe first.")]
     hosts: Annotated[list[str], msgspec.Meta(description="Host values, sorted.")]
+    server_names: Annotated[list[str], msgspec.Meta(description="Server block or router names, sorted.")]
     servers: Annotated[list[str], msgspec.Meta(description="GeoMetrikks server names, sorted.")]
     upstreams: Annotated[list[str], msgspec.Meta(description="Upstream origins and service names, sorted.")]
+    log_formats: Annotated[
+        list[str],
+        msgspec.Meta(description="Error log formats, such as `nginx`, `caddy-json` or `traefik-json`, sorted."),
+    ]
+    contexts: Annotated[list[str], msgspec.Meta(description="Proxy component or phase contexts, sorted.")]
+    countries: Annotated[list[CountryFacet], msgspec.Meta(description="Client countries, sorted by name.")]
+    cities: Annotated[list[str], msgspec.Meta(description="Client cities, sorted.")]
+    asns: Annotated[
+        list[AsnFacet],
+        msgspec.Meta(description="Client autonomous systems, sorted by organization with unnamed ones last."),
+    ]
 
 
 class ErrorLogStatus(msgspec.Struct, kw_only=True, rename="camel"):

@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
+import msgspec
 from litestar.openapi.spec import Example
 from litestar.params import QueryParameter
 
@@ -46,6 +47,9 @@ def local_days_edge_note(start_name: str, end_name: str) -> str:
 
 # The largest id a Postgres BIGINT column holds.
 BIGINT_MAX = 2**63 - 1
+# RFC 6793 32-bit autonomous system number ceiling.
+ASN_MAX = 2**32 - 1
+AsnNumber = Annotated[int, msgspec.Meta(ge=0, le=ASN_MAX)]
 REPEAT_NOTE = "Repeat the parameter to pass more than one."
 IP_FILTER_NOTE = (
     "Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, "
@@ -226,22 +230,25 @@ ServerNotIn = Annotated[
 ]
 
 AsnIn = Annotated[
-    list[int] | None,
+    list[AsnNumber] | None,
     QueryParameter(
         name="asnIn",
         description=(
-            f"Keep only these autonomous system numbers, such as `13335`. {REPEAT_NOTE} Rows without ASN data are left "
-            "out."
+            f"Keep only these autonomous system numbers (0 to {ASN_MAX}), such as `64496`. {REPEAT_NOTE} "
+            "Rows without ASN data are left out."
         ),
         required=False,
     ),
 ]
 
 AsnNotIn = Annotated[
-    list[int] | None,
+    list[AsnNumber] | None,
     QueryParameter(
         name="asnNotIn",
-        description=f"Leave out these autonomous system numbers. {REPEAT_NOTE} Rows without ASN data stay in.",
+        description=(
+            f"Leave out these autonomous system numbers (0 to {ASN_MAX}). {REPEAT_NOTE} "
+            "Rows without ASN data stay in."
+        ),
         required=False,
     ),
 ]
@@ -266,6 +273,44 @@ HostNotIn = Annotated[
             "Leave out requests to these hosts, matched exactly against the logged Host value. "
             f"{REPEAT_NOTE} Lines without a host stay in."
         ),
+        required=False,
+    ),
+]
+
+MethodIn = Annotated[
+    list[str] | None,
+    QueryParameter(
+        name="methodIn",
+        description=f"Keep only these HTTP methods, matched exactly, such as `GET`. {REPEAT_NOTE}",
+        required=False,
+    ),
+]
+
+LogFormatIn = Annotated[
+    list[str] | None,
+    QueryParameter(
+        name="logFormatIn",
+        description=(
+            f"Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. {REPEAT_NOTE}"
+        ),
+        required=False,
+    ),
+]
+
+CountryCodeIn = Annotated[
+    list[str] | None,
+    QueryParameter(
+        name="countryCodeIn",
+        description=COUNTRY_FILTER_DESCRIPTION,
+        required=False,
+    ),
+]
+
+CityIn = Annotated[
+    list[str] | None,
+    QueryParameter(
+        name="cityIn",
+        description=CITY_FILTER_DESCRIPTION,
         required=False,
     ),
 ]

@@ -49,13 +49,19 @@ def test_error_log_routes_carry_the_tag(openapi_document: dict[str, Any]) -> Non
         assert openapi_document["paths"][path]["get"]["tags"] == ["Error Logs"], path
 
 
+SHARED_SCOPE_PARAMETERS = {
+    "fromTimestamp", "toTimestamp", "window", "problemKeyIn",
+    "levelIn", "levelNotIn", "logFormatIn", "logFormatNotIn",
+    "contextIn", "contextNotIn", "methodIn", "httpVersionIn",
+    "hostIn", "hostNotIn", "serverNameIn", "serverNameNotIn", "serverIn", "serverNotIn",
+    "clientIpIn", "clientIpNotIn", "countryCodeIn", "cityIn", "asnIn", "asnNotIn",
+    "upstreamIn", "upstreamNotIn", "connectionIn", "searchString", "excludeMutedIps",
+}
+
+
 def test_list_declares_the_shared_filters(openapi_document: dict[str, Any]) -> None:
     parameters = _parameters(openapi_document, "/api/v1/error-logs")
-    expected = {
-        "fromTimestamp", "toTimestamp", "window", "problemKeyIn", "levelIn", "hostIn", "serverIn",
-        "clientIpIn", "clientIpNotIn", "upstreamIn", "searchString", "excludeMutedIps",
-        "currentPage", "pageSize", "orderBy", "sortOrder",
-    }
+    expected = SHARED_SCOPE_PARAMETERS | {"currentPage", "pageSize", "orderBy", "sortOrder"}
     assert expected <= set(parameters)
     assert parameters["searchString"]["description"]
     assert parameters["pageSize"]["schema"]["maximum"] == 1000
@@ -70,11 +76,7 @@ def test_facets_take_only_the_range(openapi_document: dict[str, Any]) -> None:
 
 def test_problems_take_the_scope_tz_order_and_100_rows(openapi_document: dict[str, Any]) -> None:
     parameters = _parameters(openapi_document, "/api/v1/error-logs/problems")
-    expected = {
-        "fromTimestamp", "toTimestamp", "window", "problemKeyIn", "levelIn", "hostIn", "serverIn",
-        "clientIpIn", "clientIpNotIn", "upstreamIn", "searchString", "excludeMutedIps",
-        "tz", "orderBy", "currentPage", "pageSize",
-    }
+    expected = SHARED_SCOPE_PARAMETERS | {"tz", "orderBy", "currentPage", "pageSize"}
     assert set(parameters) == expected
     assert parameters["pageSize"]["schema"]["maximum"] == 100
     assert parameters["orderBy"]["schema"]["enum"] == ["lastSeen", "lines"]
@@ -89,11 +91,7 @@ def test_problem_detail_takes_the_scope_and_tz(openapi_document: dict[str, Any])
 
 def test_problem_options_take_the_scope_q_and_limit(openapi_document: dict[str, Any]) -> None:
     parameters = _parameters(openapi_document, "/api/v1/error-logs/problems/options")
-    expected = {
-        "fromTimestamp", "toTimestamp", "window", "problemKeyIn", "levelIn", "hostIn", "serverIn",
-        "clientIpIn", "clientIpNotIn", "upstreamIn", "searchString", "excludeMutedIps",
-        "q", "limit",
-    }
+    expected = SHARED_SCOPE_PARAMETERS | {"q", "limit"}
     assert set(parameters) == expected
     assert parameters["q"]["schema"]["maxLength"] == 512
     assert parameters["limit"]["schema"]["minimum"] == 1

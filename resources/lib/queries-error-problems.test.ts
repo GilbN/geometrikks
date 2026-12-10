@@ -108,7 +108,18 @@ it("asks for fresh filter values after Refresh", () => {
 it("keeps the filter values on screen through a Refresh, not through a range change", () => {
   useErrorLogFacets()
   const before = mocks.options.at(-1)!.queryKey
-  const shown = { levels: ["error"], hosts: [], servers: [], upstreams: [] }
+  const shown = {
+    levels: ["error"],
+    hosts: [],
+    serverNames: [],
+    servers: [],
+    upstreams: [],
+    logFormats: ["nginx"],
+    contexts: [],
+    countries: [],
+    cities: [],
+    asns: [],
+  }
   timeRange.lastRefresh = 2
   useErrorLogFacets()
   const afterRefresh = mocks.options.at(-1)!

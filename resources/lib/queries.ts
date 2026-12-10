@@ -182,7 +182,7 @@ import { nextAlertPageParam, type AlertPageParam, type AlertWindowParams } from 
 import { refreshCrowdsecAfterWrite } from "./crowdsec-refresh"
 import { isClientError } from "./crowdsec-errors"
 import type { GeoRecordKey } from "./record-search"
-import type { LineSort } from "./error-logs-search"
+import type { ErrorLogFilterState, LineSort } from "./error-logs-search"
 import {
   DEFAULT_MUTED_SCOPE,
   currentWriteSequence,
@@ -2632,24 +2632,32 @@ type ErrorLogFilterFields = Omit<
 >
 
 /** The page's filter state as the API's filter params, without the window. */
-export function errorLogFilterFields(filters: {
-  search: string
-  levels: string[]
-  hosts: string[]
-  servers: string[]
-  ips: string[]
-  ipsExclude: string[]
-  upstreams: string[]
-  problems: string[]
-}): ErrorLogFilterFields {
+export function errorLogFilterFields(filters: ErrorLogFilterState): ErrorLogFilterFields {
   return {
     searchString: filters.search || undefined,
     levelIn: filters.levels,
+    levelNotIn: filters.levelsExclude,
+    logFormatIn: filters.logFormats,
+    logFormatNotIn: filters.logFormatsExclude,
+    contextIn: filters.contexts,
+    contextNotIn: filters.contextsExclude,
+    methodIn: filters.methods,
+    httpVersionIn: filters.httpVersions,
     hostIn: filters.hosts,
+    hostNotIn: filters.hostsExclude,
+    serverNameIn: filters.serverNames,
+    serverNameNotIn: filters.serverNamesExclude,
     serverIn: filters.servers,
+    serverNotIn: filters.serversExclude,
     clientIpIn: filters.ips,
     clientIpNotIn: filters.ipsExclude,
+    countryCodeIn: filters.countryCodes,
+    cityIn: filters.cities,
+    asnIn: filters.asns,
+    asnNotIn: filters.asnsExclude,
     upstreamIn: filters.upstreams,
+    upstreamNotIn: filters.upstreamsExclude,
+    connectionIn: filters.connections,
     problemKeyIn: filters.problems,
   }
 }

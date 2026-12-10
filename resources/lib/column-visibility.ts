@@ -20,8 +20,8 @@ export interface VisibilityColumn {
 /** Column key to visible; present only for columns the user toggled. */
 export type ColumnOverrides = Record<string, boolean>
 
-/** Old column key to its current key, so a saved layout survives a rename. */
-export type RenamedColumnKeys = Readonly<Record<string, string>>
+/** Old column key to its current key (or keys after a split), so a saved layout survives a rename. */
+export type RenamedColumnKeys = Readonly<Record<string, string | readonly string[]>>
 
 export function loadColumnOverrides(
   storageKey: string,
@@ -36,8 +36,14 @@ export function loadColumnOverrides(
     const renamed: ColumnOverrides = {}
     for (const [key, value] of Object.entries(parsed)) {
       if (typeof value !== "boolean") continue
-      if (Object.hasOwn(renamedKeys, key)) renamed[renamedKeys[key]] = value
-      else overrides[key] = value
+      if (Object.hasOwn(renamedKeys, key)) {
+        const target = renamedKeys[key]
+        for (const nextKey of typeof target === "string" ? [target] : target) {
+          renamed[nextKey] = value
+        }
+      } else {
+        overrides[key] = value
+      }
     }
     // An override already saved under the current key is newer, so it wins.
     return { ...renamed, ...overrides }
@@ -103,11 +109,13 @@ export function useColumnVisibility<C extends VisibilityColumn>(
   )
   const resetColumns = useCallback(() => setOverrides({}), [])
 
+  const hasOverrides = useMemo(() => columns.some((c) => c.key in overrides), [columns, overrides])
+
   return {
     visible,
     shownColumns,
     toggleColumn,
     resetColumns,
-    hasOverrides: Object.keys(overrides).length > 0,
+    hasOverrides,
   }
 }

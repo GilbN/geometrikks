@@ -2045,7 +2045,7 @@ export const apiV1ErrorLogsListErrorLogs = <
 /**
  * List the filter values in the error logs
  *
- * Returns the levels, hosts, server names and upstreams that have error lines in the range, to fill the filter bar. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count.
+ * Returns the levels, hosts, server blocks (`serverNames`), GeoMetrikks servers (`servers`), upstreams, log formats, contexts, countries, cities and ASNs that have error lines in the range, muted IPs included, to fill the filter bar. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count.
  */
 export const apiV1ErrorLogsFacetsGetErrorLogFacets = <
   ThrowOnError extends boolean = false,

@@ -22,6 +22,7 @@ import {
   encodeErrorLogFilters,
   ERROR_LOGS_RESET_ON_CHANGE,
   errorLogsSearchSchema,
+  stripOverlap,
   switchTab,
   tabParams,
   type ErrorLogsSearch,
@@ -106,7 +107,15 @@ function ErrorLogsPage() {
   const onShowLines = useCallback(
     (filter: LinesFilter) => {
       refocusTab.current = true
-      void navigate({ search: (prev) => ({ ...prev, ...switchTab("lines"), ...filter }) })
+      void navigate({
+        search: (prev) => ({
+          ...prev,
+          ...switchTab("lines"),
+          ...filter,
+          hostx: stripOverlap(prev.hostx, filter.host),
+          upstreamx: stripOverlap(prev.upstreamx, filter.upstream),
+        }),
+      })
     },
     [navigate],
   )

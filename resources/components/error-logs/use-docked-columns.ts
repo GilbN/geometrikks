@@ -6,7 +6,7 @@
 import { useMemo } from "react"
 import { useSearch } from "@tanstack/react-router"
 import { NARROW_TABLE_WIDTH, useNarrowLayout } from "@/components/data/narrow-layout"
-import { tableMinRem, type ColumnLayout } from "@/components/error-logs/columns"
+import { tableMinRem, type DockedColumnInput } from "@/components/error-logs/columns"
 import { useIpInspectorDock } from "@/lib/ip-inspector"
 
 function remPx(): number {
@@ -14,7 +14,7 @@ function remPx(): number {
 }
 
 export function useDockedColumns<C extends { minRem: number }>(
-  columnsFor: (layout: ColumnLayout) => readonly C[],
+  columnsFor: (layout: DockedColumnInput) => readonly C[],
   visible: ReadonlySet<string>,
   recordOpen: boolean,
 ) {

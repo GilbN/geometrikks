@@ -773,3 +773,85 @@
 .toaster [data-sonner-toast][data-type="warning"] [data-icon] {
   color: oklch(0.8 0.16 80);
 }
+
+/* Scrollability edge shadows for bounded vertical lists such as the Filter menu. */
+.scroll-hints {
+  --scroll-hint-shadow: rgb(0 0 0 / 0.18);
+  container-type: scroll-state;
+}
+
+.dark .scroll-hints {
+  --scroll-hint-shadow: rgb(0 0 0 / 0.55);
+}
+
+.scroll-hints::before,
+.scroll-hints::after {
+  content: "";
+  display: block;
+  position: sticky;
+  block-size: 1rem;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.scroll-hints::before {
+  inset-block-start: 0;
+  margin-block-end: -1rem;
+  background: radial-gradient(farthest-side at 50% 0, var(--scroll-hint-shadow), transparent);
+}
+
+.scroll-hints::after {
+  inset-block-end: 0;
+  margin-block-start: -1rem;
+  background: radial-gradient(farthest-side at 50% 100%, var(--scroll-hint-shadow), transparent);
+}
+
+@container scroll-state(scrollable: block-start) {
+  .scroll-hints::before {
+    opacity: 1;
+  }
+}
+
+@container scroll-state(scrollable: block-end) {
+  .scroll-hints::after {
+    opacity: 1;
+  }
+}
+
+@supports not (container-type: scroll-state) {
+  .scroll-hints::before,
+  .scroll-hints::after {
+    animation: scroll-hint-reveal linear both;
+    animation-timeline: scroll();
+  }
+
+  .scroll-hints::before {
+    animation-range: 0 2rem;
+  }
+
+  .scroll-hints::after {
+    animation-direction: reverse;
+    animation-range: calc(100% - 2rem) 100%;
+  }
+}
+
+@keyframes scroll-hint-reveal {
+  to {
+    opacity: 1;
+  }
+}
+
+@supports not ((container-type: scroll-state) or (animation-timeline: scroll())) {
+  .scroll-hints {
+    background:
+      linear-gradient(var(--popover) 30%, transparent) top / 100% 2.5rem no-repeat local,
+      linear-gradient(transparent, var(--popover) 70%) bottom / 100% 2.5rem no-repeat local,
+      radial-gradient(farthest-side at 50% 0, var(--scroll-hint-shadow), transparent) top / 100%
+        1rem no-repeat,
+      radial-gradient(farthest-side at 50% 100%, var(--scroll-hint-shadow), transparent) bottom /
+        100% 1rem no-repeat,
+      var(--popover);
+  }
+}

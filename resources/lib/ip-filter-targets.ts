@@ -7,6 +7,7 @@
 import type { AccessLogFilterState } from "@/lib/access-log-filters-context"
 import type { AnalyticsFilterState } from "@/lib/analytics-filters-context"
 import { countryDisplayName } from "@/lib/country-flags"
+import type { ErrorLogFilterState } from "@/lib/error-log-filters-context"
 import type { GeoLogFilterState } from "@/lib/geo-log-filters-context"
 
 export interface FilterTarget {
@@ -244,4 +245,25 @@ export function analyticsFilterTargets(
     ...countryTarget(row, filters, setFilters, "countryCodes"),
     ...asnTarget(row, filters, setFilters),
   ]
+}
+
+export function errorLogFilterTargets(
+  filters: ErrorLogFilterState,
+  setFilters: SetFilters<ErrorLogFilterState>,
+) {
+  return (row: IpRowValues): FilterTarget[] => {
+    const target = (
+      noun: string,
+      value: string,
+      includeKey: "ips" | "hosts" | "servers",
+      excludeKey: "ipsExclude" | "hostsExclude" | "serversExclude",
+    ) => listFilterTarget({ noun, value, filters, setFilters, includeKey, excludeKey })
+    return [
+      target("IP", row.ip, "ips", "ipsExclude"),
+      ...(row.host ? [target("host", row.host, "hosts", "hostsExclude")] : []),
+      ...(row.server ? [target("server", row.server, "servers", "serversExclude")] : []),
+      ...countryTarget(row, filters, setFilters, "countryCodes"),
+      ...asnTarget(row, filters, setFilters),
+    ]
+  }
 }
