@@ -257,7 +257,7 @@ export function VirtualTableBody<T>({
     initialOffset: () => (pageScroller ?? scrollElement)?.scrollTop ?? 0,
     getItemKey,
     estimateSize: () => rowEstimate,
-    overscan: 8,
+    overscan: 15,
     // Keep desktop wheel scroll events off React's synchronous flushSync path
     // so rapid wheel events batch into one commit per animation frame. Narrow
     // mobile tables scroll <main> under sticky headers and rely on synchronous
