@@ -207,7 +207,7 @@ def test_take_media_stem_drops_the_clip_suffix() -> None:
 def test_clips_have_chapters_except_the_map_clip() -> None:
     chapters = {clip.id: clip.chapters for clip in CLIPS}
     assert chapters["tour-clip"] == (
-        "Overview", "Map", "Analytics", "Access logs", "Search", "Geo logs", "Security", "Status",
+        "Overview", "Map", "Analytics", "Access logs", "Search", "Error logs", "Geo logs", "Security", "Status",
     )
     assert chapters["attack-clip"] == (
         "Live map", "A scanner", "IP inspector", "Ban", "Its requests", "Report", "Security", "Banned map",

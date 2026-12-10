@@ -1,9 +1,24 @@
-import { expect } from "@playwright/test"
+import { expect, type Page } from "@playwright/test"
 import type { ClipContext, ClipScript } from "../capture.clips"
+import { outageProblem } from "../scenes"
 import { LOAD_TIMEOUT, chartsReady, liveMarkers, mapReady, navLink, rowsReady } from "./common"
 
 /** The start of the documentation range the inspected fixture scanner sits in. */
 const SEARCH = "198.51.100"
+
+/** The seed's media.example.com outage, listed on Error Logs and marked new. */
+async function outageReady(page: Page) {
+  const problem = outageProblem(page)
+  await expect(problem).toBeVisible({ timeout: LOAD_TIMEOUT })
+  return problem
+}
+
+/** Waits for the opened problem. A wide desktop docks it beside the page, anything narrower opens a sheet. */
+async function problemOpen(page: Page): Promise<void> {
+  await expect(page.getByText("Paths", { exact: true }).first()).toBeVisible({
+    timeout: LOAD_TIMEOUT,
+  })
+}
 
 async function desktop({ page, director, record, poster }: ClipContext): Promise<void> {
   await liveMarkers(page)
@@ -76,6 +91,17 @@ async function desktop({ page, director, record, poster }: ClipContext): Promise
   await director.keys("j", "J")
   await director.dwell(1_300)
 
+  director.chapter("Error logs")
+  await director.click(navLink(page, /^Error Logs/))
+  const problem = await outageReady(page)
+  await director.dwell(1_500)
+  await director.click(problem)
+  await problemOpen(page)
+  await director.dwell(2_800)
+  await director.click(page.getByRole("tab", { name: "Lines" }))
+  await rowsReady(page)
+  await director.dwell(2_000)
+
   director.chapter("Geo logs")
   await director.click(navLink(page, "Geo Logs"))
   await rowsReady(page)
@@ -119,7 +145,7 @@ async function phone({ page, director, record, poster }: ClipContext): Promise<v
     await director.tap(pick)
   }
 
-  /** Analytics, Geo Logs and Settings sit behind More in the bottom bar. */
+  /** Error Logs, Analytics, Geo Logs and Settings sit behind More in the bottom bar. */
   const more = async (name: string) => {
     await director.tap(
       page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "More" }),
@@ -162,6 +188,16 @@ async function phone({ page, director, record, poster }: ClipContext): Promise<v
   await director.dwell(3_500)
   await page.keyboard.press("Escape")
 
+  director.chapter("Error logs")
+  await more("Error Logs")
+  const problem = await outageReady(page)
+  await director.dwell(1_500)
+  await director.tap(problem)
+  await problemOpen(page)
+  await director.dwell(3_000)
+  await page.keyboard.press("Escape")
+  await director.dwell(600)
+
   director.chapter("Security")
   await director.tap(navLink(page, /^Security/))
   await director.dwell(2_200)
@@ -176,7 +212,7 @@ async function phone({ page, director, record, poster }: ClipContext): Promise<v
   await director.dwell(3_200)
 }
 
-/** Overview, the live map, Analytics, Access logs, search, Geo logs, Security and Status. */
+/** Overview, the live map, Analytics, Access logs, search, Error logs, Geo logs, Security and Status. */
 export const tourClip: ClipScript = async (clip) => {
   if (clip.take.cut === "phone") await phone(clip)
   else await desktop(clip)

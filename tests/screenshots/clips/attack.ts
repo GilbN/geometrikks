@@ -33,6 +33,8 @@ async function report(
     .getByRole("button", { name: `Actions for ${ip}` })
     .first()
   await director.press(row)
+  // A table row's desktop menu keeps the report actions in a Report abuse submenu.
+  if (!touch) await director.press(page.getByRole("menuitem", { name: "Report abuse" }))
   const item = page.getByRole(touch ? "button" : "menuitem", { name: /^Report to AbuseIPDB/ })
   await director.press(item)
   const dialog = (

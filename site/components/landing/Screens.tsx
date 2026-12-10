@@ -19,7 +19,7 @@ type Screen = {
 };
 
 const screens: Screen[] = [
-  { id: "tour", label: "Tour", path: "", clip: { desktop: "tour-desktop", phone: "tour-phone" }, cap: "Tour. Overview, the live map, Analytics, Access logs, search, Geo logs, Security and Status, recorded from a demo instance with seeded traffic." },
+  { id: "tour", label: "Tour", path: "", clip: { desktop: "tour-desktop", phone: "tour-phone" }, cap: "Tour. Overview, the live map, Analytics, Access logs, search, Error logs, Geo logs, Security and Status, recorded from a demo instance with seeded traffic." },
   { id: "map", label: "Map", scene: "live", path: "map", cap: "Live map. Show requests as markers, clusters or a heatmap on a flat map or globe, over a street map or satellite imagery. Switch to the Banned IPs view to see where CrowdSec bans come from. Live routes end at the server location you configure." },
   { id: "overview", label: "Overview", scene: "dashboard", cap: "Overview. Requests, visitors, bandwidth and errors for the chosen time period, compared with the previous period." },
   { id: "analytics", label: "Analytics", scene: "analytics", cap: "Analytics. Request volume, response codes, latency percentiles, bandwidth, top URLs by host, user agents and ASNs." },

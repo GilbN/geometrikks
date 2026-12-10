@@ -306,11 +306,17 @@ CLIPS: tuple[Clip, ...] = (
         id="tour-clip",
         title="A tour of GeoMetrikks",
         alt=(
-            "A walk through Overview, the live map, Analytics, Access logs, search, Geo logs, Security and Status."
+            "A walk through Overview, the live map, Analytics, Access logs, search, Error logs, Geo logs, Security "
+            "and Status."
         ),
         cuts=("desktop", "phone"),
-        chapters=("Overview", "Map", "Analytics", "Access logs", "Search", "Geo logs", "Security", "Status"),
-        phone_alt="A walk through Overview, the live map, Analytics, Access logs, search, Security and Status on a phone.",
+        chapters=(
+            "Overview", "Map", "Analytics", "Access logs", "Search", "Error logs", "Geo logs", "Security", "Status",
+        ),
+        phone_alt=(
+            "A walk through Overview, the live map, Analytics, Access logs, search, Error logs, Security and Status "
+            "on a phone."
+        ),
     ),
     # Last, because its ban and report change the run's state.
     Clip(
