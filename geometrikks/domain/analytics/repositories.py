@@ -30,11 +30,13 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import Enum
 from ipaddress import IPv4Network, IPv6Network
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TypedDict, cast
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from geometrikks.domain.muted_ips.networks import host_ips_if_all_single
+from geometrikks.lib.cagg_coverage import cagg_covered_by_raw
 from geometrikks.lib.ip_filters import ip_match_sql
 from geometrikks.lib.scan_planning import (
     plan_for_wide_scan,
@@ -663,55 +665,153 @@ class SummaryStatsRepository:
         result = await self.session.execute(stmt, {"start": start, "end": end})
         return [dict(row._mapping) for row in result.fetchall()]
 
+    async def _prepare_stitched_cagg_read(
+        self,
+        start: datetime,
+        end: datetime,
+        *,
+        cagg_prefix: str,
+        filters: AnalyticsFilters,
+        allow_hosts: bool = False,
+        muted_daily_only: bool = False,
+    ) -> tuple[StatsGranularity, str, _StitchWindow, list[str] | None] | None:
+        """Resolve CAGG table, stitch bounds, and optional muted host IPs, or None to use raw.
+
+        Returns ``None`` whenever the range is ``RAW``, an unsupported filter is
+        active, a muted CIDR subnet is present, or raw chunks do not cover the
+        CAGG window (or hourly CAGGs expired before raw retention).
+        """
+        granularity = get_stats_granularity(start, end)
+        if granularity == StatsGranularity.RAW:
+            return None
+        if allow_hosts:
+            if not filters.hosts_and_muted_only():
+                return None
+        elif filters.is_active() and filters.only_muted_host_ips() is None:
+            return None
+
+        muted_ips: list[str] | None = None
+        if filters.effective_muted_networks:
+            if muted_daily_only and granularity != StatsGranularity.DAILY:
+                return None
+            muted_ips = host_ips_if_all_single(filters.effective_muted_networks)
+            if muted_ips is None:
+                return None
+
+        table = f"{cagg_prefix}_{granularity.value}_stats"
+        stitch = _stitch_params(start, end, granularity)
+        if muted_ips is not None:
+            step = timedelta(days=1) if granularity == StatsGranularity.DAILY else timedelta(hours=1)
+            covered = await cagg_covered_by_raw(
+                self.session,
+                cagg_table=table,
+                raw_table="access_logs",
+                a_start=stitch["a_start"],
+                a_end=stitch["a_end"],
+                step=step,
+                require_cagg_covers_raw=(granularity == StatsGranularity.HOURLY),
+            )
+            if not covered:
+                return None
+        return granularity, table, stitch, muted_ips
+
     async def get_top_urls(
         self, start: datetime, end: datetime, limit: int = 25, *, filters: AnalyticsFilters | None = None
     ) -> list[TopUrlRow]:
         """Top host-and-path pairs by hits: stitched url CAGG read above 24h, raw otherwise.
 
         The url CAGGs carry a host column, so a filter on hosts alone, include
-        or exclude, stays on the stitched read. Country, city, IP and ASN
-        filters force the raw path: the url CAGGs carry none of those
-        dimensions (adding them would multiply cardinality). With two or more
+        or exclude, stays on the stitched read. On daily ranges (> 30d),
+        single-host muted lists (alone or combined with hosts) also stay on
+        the CAGG path while raw chunks still cover the window, subtracting a
+        Bloom-filtered scan of the muted hosts. Hourly ranges (<= 30d) with
+        muted IPs stay on raw ``access_logs``, where compressed chunks beat
+        unpruned ``url_hourly_stats`` plus a second scan. Country, city, IP,
+        ASN and CIDR-subnet muted filters force the raw path. With two or more
         different hosts in the filter, paths are ranked across those hosts and
         every row has a null host.
         """
         filters = filters or AnalyticsFilters()
-        granularity = get_stats_granularity(start, end)
-        if granularity == StatsGranularity.RAW or (filters.is_active() and not filters.only_hosts()):
+        prepared = await self._prepare_stitched_cagg_read(
+            start,
+            end,
+            cagg_prefix="url",
+            filters=filters,
+            allow_hosts=True,
+            muted_daily_only=True,
+        )
+        if prepared is None:
             return await LiveStatsRepository(self.session).get_top_urls(
                 start, end, limit, filters=filters
             )
-        table = f"url_{granularity.value}_stats"
-        filter_sql, filter_params = filters.sql_conditions()
+        granularity, table, stitch, muted_ips = prepared
+        host_filter_sql, host_filter_params = replace(filters, muted_networks=None).sql_conditions()
         host_select, group_by, order_by = _top_url_grouping(filters)
-        stitch = _stitch_params(start, end, granularity)
         await plan_for_wide_scan(self.session)
 
-        candidate_urls: list[str] | None = None
-        if granularity == StatsGranularity.DAILY and limit > 0 and not filters.merges_hosts():
-            bucket_count = math.ceil((stitch["a_end"] - stitch["a_start"]) / timedelta(days=1))
-            if bucket_count > 0:
-                candidate_urls = await self._find_daily_top_url_candidates(
-                    stitch,
-                    limit=limit,
-                    bucket_count=bucket_count,
-                    filter_sql=filter_sql,
-                    filter_params=filter_params,
-                )
+        query_params: dict[str, object] = {**stitch, "limit": limit, **host_filter_params}
+        if muted_ips is not None:
+            query_params["muted_ips"] = muted_ips
 
-        cagg_url_filter = "AND s.url = ANY(CAST(:candidate_urls AS text[]))" if candidate_urls else ""
-        raw_url_filter = (
-            "AND al.url = ANY(CAST(:candidate_urls AS text[]))"
-            if candidate_urls
-            else "AND al.url IS NOT NULL"
+        bucket_count = (
+            math.ceil((stitch["a_end"] - stitch["a_start"]) / timedelta(days=1))
+            if granularity == StatsGranularity.DAILY and limit > 0 and not filters.merges_hosts()
+            else 0
         )
+        pruning_cte = ""
+        cagg_url_filter = ""
+        raw_url_filter = "AND al.url IS NOT NULL"
+        if bucket_count > 0:
+            min_hits = _TOP_URL_PRUNE_MIN_BUCKET_HITS
+            max_light = min_hits - 1
+            pruning_cte = _daily_top_url_pruning_cte(
+                table=table,
+                filter_sql=host_filter_sql,
+                has_muted=(muted_ips is not None),
+            )
+            cagg_url_filter = (
+                "AND (NOT EXISTS (SELECT 1 FROM surviving) "
+                "OR s.url = ANY(ARRAY(SELECT url FROM surviving)))"
+            )
+            raw_url_filter = (
+                "AND al.url IS NOT NULL "
+                "AND (NOT EXISTS (SELECT 1 FROM surviving) "
+                "OR al.url = ANY(ARRAY(SELECT url FROM surviving)))"
+            )
+            query_params.update(
+                {
+                    "min_bucket_hits": min_hits,
+                    "cutoff_offset": limit - 1,
+                    "max_buckets": bucket_count,
+                    "max_light_bucket_hits": max_light,
+                    "max_unseen_hits": bucket_count * max_light,
+                    "max_candidates": _TOP_URL_PRUNE_MAX_CANDIDATES,
+                    "max_candidates_plus_one": _TOP_URL_PRUNE_MAX_CANDIDATES + 1,
+                }
+            )
+
+        muted_leg = (
+            f"""
+                UNION ALL
+                SELECT al.host, al.url, CAST(-1 AS BIGINT),
+                       CAST(-((al.request_time IS NOT NULL AND {latency_filter("al.")})::int) AS BIGINT),
+                       CAST(-((al.status_code >= 400)::int) AS BIGINT), -al.bytes_sent,
+                       CASE WHEN {latency_filter("al.")} THEN -al.request_time END
+                FROM access_logs al
+                WHERE al.timestamp >= :start AND al.timestamp < :end
+                  AND al.ip_address = ANY(CAST(:muted_ips AS inet[]))
+                  {raw_url_filter}"""
+            if muted_ips is not None
+            else ""
+        )
+        having_sql = "HAVING SUM(hits) > 0" if muted_ips is not None else ""
         # URL_LATENCY_*: the fallback chain reads the older columns when a
         # bucket's latency count is NULL; see latency_col. The host rebuild
         # discarded every URL bucket older than the raw window, so today
         # none is NULL here, and the chain stays for the next in-place
         # column generation.
         stmt = text(f"""
-            WITH combined AS (
+            WITH {pruning_cte}combined AS (
                 SELECT s.host, s.url, s.hits, {URL_LATENCY_HITS} AS timed_hits,
                        s.error_hits, s.total_bytes, {URL_LATENCY_TOTAL} AS total_request_time
                 FROM {table} s
@@ -732,25 +832,26 @@ class SummaryStatsRepository:
                        CASE WHEN {latency_filter("al.")} THEN al.request_time END
                 FROM access_logs al
                 WHERE al.timestamp >= :a_end AND al.timestamp < :end
-                  {raw_url_filter}
+                  {raw_url_filter}{muted_leg}
             )
             SELECT
                 {host_select},
                 url,
                 CAST(SUM(hits) AS BIGINT) AS hits,
-                CAST(COALESCE(SUM(timed_hits), 0) AS BIGINT) AS timed_hits,
-                CAST(SUM(error_hits) AS BIGINT) AS error_hits,
-                CAST(COALESCE(SUM(total_bytes), 0) AS BIGINT) AS total_bytes,
-                SUM(total_request_time) / NULLIF(SUM(timed_hits), 0) AS avg_request_time
+                CAST(GREATEST(0, COALESCE(SUM(timed_hits), 0)) AS BIGINT) AS timed_hits,
+                CAST(GREATEST(0, SUM(error_hits)) AS BIGINT) AS error_hits,
+                CAST(GREATEST(0, COALESCE(SUM(total_bytes), 0)) AS BIGINT) AS total_bytes,
+                CASE
+                    WHEN SUM(timed_hits) > 0 AND SUM(total_request_time) IS NOT NULL
+                    THEN GREATEST(CAST(0 AS DOUBLE PRECISION), SUM(total_request_time)) / SUM(timed_hits)
+                END AS avg_request_time
             FROM combined
-            WHERE true {filter_sql}
+            WHERE true {host_filter_sql}
             GROUP BY {group_by}
+            {having_sql}
             ORDER BY {order_by}
             LIMIT :limit
         """)
-        query_params: dict[str, object] = {**stitch, "limit": limit, **filter_params}
-        if candidate_urls:
-            query_params["candidate_urls"] = candidate_urls
         result = await self.session.execute(stmt, query_params)
         return [
             TopUrlRow(
@@ -765,108 +866,38 @@ class SummaryStatsRepository:
             for row in result.fetchall()
         ]
 
-    async def _find_daily_top_url_candidates(
-        self,
-        stitch: dict[str, datetime],
-        *,
-        limit: int,
-        bucket_count: int,
-        filter_sql: str,
-        filter_params: dict[str, object],
-    ) -> list[str] | None:
-        """Return the exact superset of URLs that can reach the top ``limit``, or None.
-
-        Each ``(host, url)`` appears at most once per day in ``url_daily_stats``.
-        Any pair absent from both the raw edges and buckets with at least
-        ``_TOP_URL_PRUNE_MIN_BUCKET_HITS`` hits can total at most
-        ``bucket_count * (_TOP_URL_PRUNE_MIN_BUCKET_HITS - 1)``. When the
-        ``limit``-th candidate's lower bound strictly exceeds that ceiling,
-        every pair whose upper bound can still reach or tie the cutoff is
-        returned so the caller computes exact metrics without hashing hundreds
-        of thousands of one-hit scanner URLs.
-        """
-        min_hits = _TOP_URL_PRUNE_MIN_BUCKET_HITS
-        max_light = min_hits - 1
-        stmt = text(f"""
-            WITH heavy AS (
-                SELECT s.host, s.url,
-                       CAST(SUM(s.hits) AS BIGINT) AS heavy_hits,
-                       CAST(COUNT(*) AS BIGINT) AS heavy_buckets
-                FROM url_daily_stats s
-                WHERE s.bucket >= :a_start AND s.bucket < :a_end
-                  AND s.hits >= :min_bucket_hits
-                {filter_sql}
-                GROUP BY s.host, s.url
-            ),
-            raw_edges AS (
-                SELECT host, url, CAST(SUM(hits) AS BIGINT) AS raw_hits
-                FROM (
-                    SELECT al.host, al.url, CAST(1 AS BIGINT) AS hits
-                    FROM access_logs al
-                    WHERE al.timestamp >= :start AND al.timestamp < :a_start
-                      AND al.url IS NOT NULL
-                    {filter_sql}
-                    UNION ALL
-                    SELECT al.host, al.url, CAST(1 AS BIGINT) AS hits
-                    FROM access_logs al
-                    WHERE al.timestamp >= :a_end AND al.timestamp < :end
-                      AND al.url IS NOT NULL
-                    {filter_sql}
-                ) r
-                GROUP BY host, url
-            ),
-            cands AS MATERIALIZED (
-                SELECT
-                    COALESCE(h.host, r.host) AS host,
-                    COALESCE(h.url, r.url) AS url,
-                    CAST(COALESCE(h.heavy_hits, 0) + COALESCE(r.raw_hits, 0) AS BIGINT) AS lb_hits,
-                    CAST(COALESCE(h.heavy_buckets, 0) AS BIGINT) AS heavy_buckets
-                FROM heavy h
-                FULL OUTER JOIN raw_edges r
-                  ON h.host IS NOT DISTINCT FROM r.host AND h.url = r.url
-            ),
-            cutoff_row AS (
-                SELECT lb_hits AS cutoff
-                FROM cands
-                ORDER BY lb_hits DESC
-                OFFSET :cutoff_offset LIMIT 1
-            )
-            SELECT DISTINCT c.url
-            FROM cands c
-            CROSS JOIN cutoff_row cr
-            WHERE cr.cutoff > :max_unseen_hits
-              AND c.lb_hits + GREATEST(0, :max_buckets - c.heavy_buckets) * :max_light_bucket_hits >= cr.cutoff
-        """)
-        rows = (
-            await self.session.execute(
-                stmt,
-                {
-                    **stitch,
-                    **filter_params,
-                    "min_bucket_hits": min_hits,
-                    "cutoff_offset": limit - 1,
-                    "max_buckets": bucket_count,
-                    "max_light_bucket_hits": max_light,
-                    "max_unseen_hits": bucket_count * max_light,
-                },
-            )
-        ).fetchall()
-        return [row.url for row in rows] if rows else None
-
     async def get_top_user_agents(
         self, start: datetime, end: datetime, limit: int = 25, *, filters: AnalyticsFilters | None = None
     ) -> list[TopUserAgentRow]:
         """Top user agents by hits: stitched CAGG read above 24h, raw otherwise.
 
-        Any active filter forces the raw path (no dims on the UA CAGGs).
+        Most active filters force the raw path (no dims on the UA CAGGs).
+        Single-host muted lists stay on the CAGG path while raw chunks still
+        cover the window, subtracting a Bloom-filtered scan of the muted hosts.
         """
         filters = filters or AnalyticsFilters()
-        granularity = get_stats_granularity(start, end)
-        if granularity == StatsGranularity.RAW or filters.is_active():
+        prepared = await self._prepare_stitched_cagg_read(
+            start, end, cagg_prefix="user_agent", filters=filters
+        )
+        if prepared is None:
             return await LiveStatsRepository(self.session).get_top_user_agents(
                 start, end, limit, filters=filters
             )
-        table = f"user_agent_{granularity.value}_stats"
+        _, table, stitch, muted_ips = prepared
+        if muted_ips is not None:
+            await plan_for_wide_scan(self.session)
+        muted_leg = (
+            """
+                UNION ALL
+                SELECT al.user_agent, CAST(-1 AS BIGINT)
+                FROM access_logs al
+                WHERE al.timestamp >= :start AND al.timestamp < :end
+                  AND al.user_agent IS NOT NULL
+                  AND al.ip_address = ANY(CAST(:muted_ips AS inet[]))"""
+            if muted_ips is not None
+            else ""
+        )
+        having_sql = "HAVING SUM(hits) > 0" if muted_ips is not None else ""
         stmt = text(f"""
             WITH combined AS (
                 SELECT s.user_agent, s.hits
@@ -881,17 +912,19 @@ class SummaryStatsRepository:
                 SELECT al.user_agent, CAST(1 AS BIGINT)
                 FROM access_logs al
                 WHERE al.timestamp >= :a_end AND al.timestamp < :end
-                  AND al.user_agent IS NOT NULL
+                  AND al.user_agent IS NOT NULL{muted_leg}
             )
             SELECT user_agent, CAST(SUM(hits) AS BIGINT) AS hits
             FROM combined
             GROUP BY user_agent
+            {having_sql}
             ORDER BY hits DESC, user_agent
             LIMIT :limit
         """)
-        result = await self.session.execute(
-            stmt, {**_stitch_params(start, end, granularity), "limit": limit}
-        )
+        params: dict[str, object] = {**stitch, "limit": limit}
+        if muted_ips is not None:
+            params["muted_ips"] = muted_ips
+        result = await self.session.execute(stmt, params)
         return [
             TopUserAgentRow(user_agent=row.user_agent, hits=row.hits)
             for row in result.fetchall()
@@ -903,16 +936,35 @@ class SummaryStatsRepository:
         """All ASNs by hits: stitched CAGG read above 24h, raw otherwise.
 
         No LIMIT: the endpoint needs every ASN for its category totals, and
-        cardinality is a few thousand at most. Any active filter forces the
-        raw path; the ASN CAGGs carry no filter dimensions.
+        cardinality is a few thousand at most. Most active filters force the
+        raw path; single-host muted lists stay on the CAGG path while raw
+        chunks still cover the window by subtracting a Bloom-filtered scan of
+        the muted hosts.
         """
         filters = filters or AnalyticsFilters()
-        granularity = get_stats_granularity(start, end)
-        if granularity == StatsGranularity.RAW or filters.is_active():
+        prepared = await self._prepare_stitched_cagg_read(
+            start, end, cagg_prefix="asn", filters=filters
+        )
+        if prepared is None:
             return await LiveStatsRepository(self.session).get_top_asns(
                 start, end, filters=filters
             )
-        table = f"asn_{granularity.value}_stats"
+        _, table, stitch, muted_ips = prepared
+        if muted_ips is not None:
+            await plan_for_wide_scan(self.session)
+        muted_leg = (
+            """
+                UNION ALL
+                SELECT al.autonomous_system_number, CAST(NULL AS TEXT),
+                       CAST(-1 AS BIGINT), -COALESCE(al.bytes_sent, 0)
+                FROM access_logs al
+                WHERE al.timestamp >= :start AND al.timestamp < :end
+                  AND al.autonomous_system_number IS NOT NULL
+                  AND al.ip_address = ANY(CAST(:muted_ips AS inet[]))"""
+            if muted_ips is not None
+            else ""
+        )
+        having_sql = "HAVING SUM(hits) > 0" if muted_ips is not None else ""
         stmt = text(f"""
             WITH combined AS (
                 SELECT s.asn, s.as_org, s.hits, s.total_bytes
@@ -929,17 +981,21 @@ class SummaryStatsRepository:
                        CAST(1 AS BIGINT), COALESCE(al.bytes_sent, 0)
                 FROM access_logs al
                 WHERE al.timestamp >= :a_end AND al.timestamp < :end
-                  AND al.autonomous_system_number IS NOT NULL
+                  AND al.autonomous_system_number IS NOT NULL{muted_leg}
             )
             SELECT asn,
                    MAX(as_org) AS organization,
                    CAST(SUM(hits) AS BIGINT) AS hits,
-                   CAST(COALESCE(SUM(total_bytes), 0) AS BIGINT) AS total_bytes
+                   CAST(GREATEST(0, COALESCE(SUM(total_bytes), 0)) AS BIGINT) AS total_bytes
             FROM combined
             GROUP BY asn
+            {having_sql}
             ORDER BY hits DESC, asn
         """)
-        result = await self.session.execute(stmt, _stitch_params(start, end, granularity))
+        params: dict[str, object] = dict(stitch)
+        if muted_ips is not None:
+            params["muted_ips"] = muted_ips
+        result = await self.session.execute(stmt, params)
         return [
             TopAsnRow(
                 asn=row.asn,
@@ -959,12 +1015,15 @@ class SummaryStatsRepository:
         rows without ASN data. Stitched exactly like get_top_asns (CAGG for
         whole buckets, raw for the partial edges) so the two sides of the
         division cover the same window; get_summary's bucket-rounded totals
-        would report bucket slop as unenriched traffic. Filtered ranges scan
-        raw access_logs, like every filtered top list.
+        would report bucket slop as unenriched traffic. Single-host muted lists
+        stay on the stitched CAGG path while raw chunks still cover the window;
+        other filtered ranges scan raw access_logs.
         """
         filters = filters or AnalyticsFilters()
-        granularity = get_stats_granularity(start, end)
-        if granularity == StatsGranularity.RAW or filters.is_active():
+        prepared = await self._prepare_stitched_cagg_read(
+            start, end, cagg_prefix="summary", filters=filters
+        )
+        if prepared is None:
             filter_sql, filter_params = filters.sql_conditions()
             stmt = text(f"""
                 SELECT CAST(COUNT(*) AS BIGINT) AS hits,
@@ -978,7 +1037,19 @@ class SummaryStatsRepository:
                 stmt, {"start": start, "end": end, **filter_params}
             )).one()
             return row.hits, row.total_bytes
-        table = f"summary_{granularity.value}_stats"
+        _, table, stitch, muted_ips = prepared
+        if muted_ips is not None:
+            await plan_for_wide_scan(self.session)
+        muted_leg = (
+            """
+                UNION ALL
+                SELECT -COUNT(*), -COALESCE(SUM(bytes_sent), 0)
+                FROM access_logs
+                WHERE timestamp >= :start AND timestamp < :end
+                  AND ip_address = ANY(CAST(:muted_ips AS inet[]))"""
+            if muted_ips is not None
+            else ""
+        )
         stmt = text(f"""
             WITH combined AS (
                 SELECT s.total_requests AS hits, s.total_bytes
@@ -991,13 +1062,16 @@ class SummaryStatsRepository:
                 UNION ALL
                 SELECT COUNT(*), COALESCE(SUM(bytes_sent), 0)
                 FROM access_logs
-                WHERE timestamp >= :a_end AND timestamp < :end
+                WHERE timestamp >= :a_end AND timestamp < :end{muted_leg}
             )
-            SELECT CAST(COALESCE(SUM(hits), 0) AS BIGINT) AS hits,
-                   CAST(COALESCE(SUM(total_bytes), 0) AS BIGINT) AS total_bytes
+            SELECT CAST(GREATEST(0, COALESCE(SUM(hits), 0)) AS BIGINT) AS hits,
+                   CAST(GREATEST(0, COALESCE(SUM(total_bytes), 0)) AS BIGINT) AS total_bytes
             FROM combined
         """)
-        row = (await self.session.execute(stmt, _stitch_params(start, end, granularity))).one()
+        params: dict[str, object] = dict(stitch)
+        if muted_ips is not None:
+            params["muted_ips"] = muted_ips
+        row = (await self.session.execute(stmt, params)).one()
         return row.hits, row.total_bytes
 
     def _log_ip_combined_cte(self, granularity: StatsGranularity) -> str:
@@ -1298,9 +1372,10 @@ class AnalyticsFilters:
 
     Filtered queries read raw access_logs, because most CAGGs have no
     country, city, IP, ASN or host column; an exclude-only filter counts as
-    active for that reason. Top URLs above 24 hours is the exception for
-    hosts: url_*_stats has a host column, so a filter on hosts alone still
-    reads it (see ``only_hosts``).
+    active for that reason. Top URLs above 24 hours reads url_*_stats for
+    host filters (and daily ranges with single-host muted IPs); Top User
+    Agents, Top ASNs and request totals subtract single-host muted IPs from
+    their CAGGs while raw chunks cover the window.
     """
 
     country_codes: Sequence[str] | None = None
@@ -1336,6 +1411,16 @@ class AnalyticsFilters:
     def only_hosts(self) -> bool:
         """True when host include/exclude are the only active filters."""
         return self.is_active() and not replace(self, hosts=None, hosts_exclude=None).is_active()
+
+    def only_muted_host_ips(self) -> list[str] | None:
+        """Host IP strings when single-host muted networks are the only active filter."""
+        if not self.effective_muted_networks or replace(self, muted_networks=None).is_active():
+            return None
+        return host_ips_if_all_single(self.effective_muted_networks)
+
+    def hosts_and_muted_only(self) -> bool:
+        """True when no filter outside hosts and muted networks is active."""
+        return not replace(self, hosts=None, hosts_exclude=None, muted_networks=None).is_active()
 
     def merges_hosts(self) -> bool:
         """True when ``hosts`` names two or more different hosts."""
@@ -1380,9 +1465,16 @@ class AnalyticsFilters:
         return " ".join(clauses), params
 
 
+class _StitchWindow(TypedDict):
+    start: datetime
+    end: datetime
+    a_start: datetime
+    a_end: datetime
+
+
 def _stitch_params(
     start: datetime, end: datetime, granularity: StatsGranularity
-) -> dict:
+) -> _StitchWindow:
     """Bind params for a stitched CAGG read: window edges + inward bucket snap.
 
     a_start/a_end snap the [start, end) window inward to whole buckets (UTC
@@ -1413,9 +1505,79 @@ def _stitch_params(
 
 # Threshold-pruning cutoff for daily top-URL queries. Any (host, url) absent
 # from both the raw edges and buckets with >= 5 hits can accumulate at most
-# 4 * bucket_count hits; when the limit-th candidate already exceeds that bound,
-# Pass 2 only aggregates the surviving candidate URLs for 100% exact metrics.
+# 4 * bucket_count hits; when the limit-th candidate exceeds that ceiling,
+# aggregation only scans the surviving candidate URLs (capped so a loose bound
+# falls back to the unpruned scan instead of building a giant array).
 _TOP_URL_PRUNE_MIN_BUCKET_HITS = 5
+_TOP_URL_PRUNE_MAX_CANDIDATES = 5000
+
+
+def _daily_top_url_pruning_cte(*, table: str, filter_sql: str, has_muted: bool) -> str:
+    """Leading CTE chain producing ``surviving(url)`` in the same snapshot as ``combined``."""
+    muted_leg = (
+        f"""
+                UNION ALL
+                SELECT al.host, al.url, CAST(-1 AS BIGINT) AS net_hits,
+                       CAST(0 AS BIGINT) AS heavy_buckets
+                FROM access_logs al
+                WHERE al.timestamp >= :start AND al.timestamp < :end
+                  AND al.url IS NOT NULL
+                  AND al.ip_address = ANY(CAST(:muted_ips AS inet[]))
+                {filter_sql}"""
+        if has_muted
+        else ""
+    )
+    return f"""tagged AS (
+                SELECT s.host, s.url, s.hits AS net_hits,
+                       CAST(1 AS BIGINT) AS heavy_buckets
+                FROM {table} s
+                WHERE s.bucket >= :a_start AND s.bucket < :a_end
+                  AND s.hits >= :min_bucket_hits
+                {filter_sql}
+                UNION ALL
+                SELECT al.host, al.url, CAST(1 AS BIGINT) AS net_hits,
+                       CAST(0 AS BIGINT) AS heavy_buckets
+                FROM access_logs al
+                WHERE al.timestamp >= :start AND al.timestamp < :a_start
+                  AND al.url IS NOT NULL
+                {filter_sql}
+                UNION ALL
+                SELECT al.host, al.url, CAST(1 AS BIGINT) AS net_hits,
+                       CAST(0 AS BIGINT) AS heavy_buckets
+                FROM access_logs al
+                WHERE al.timestamp >= :a_end AND al.timestamp < :end
+                  AND al.url IS NOT NULL
+                {filter_sql}{muted_leg}
+            ),
+            cands AS MATERIALIZED (
+                SELECT
+                    host,
+                    url,
+                    CAST(SUM(net_hits) AS BIGINT) AS lb_hits,
+                    CAST(SUM(heavy_buckets) AS BIGINT) AS heavy_buckets
+                FROM tagged
+                GROUP BY host, url
+            ),
+            cutoff_row AS (
+                SELECT lb_hits AS cutoff
+                FROM cands
+                ORDER BY lb_hits DESC
+                OFFSET :cutoff_offset LIMIT 1
+            ),
+            surviving_raw AS (
+                SELECT DISTINCT c.url
+                FROM cands c
+                CROSS JOIN cutoff_row cr
+                WHERE cr.cutoff > :max_unseen_hits
+                  AND c.lb_hits + GREATEST(0, :max_buckets - c.heavy_buckets) * :max_light_bucket_hits >= cr.cutoff
+                LIMIT :max_candidates_plus_one
+            ),
+            surviving AS MATERIALIZED (
+                SELECT url
+                FROM surviving_raw
+                WHERE (SELECT COUNT(*) FROM surviving_raw) <= :max_candidates
+            ),
+            """
 
 
 def _top_url_grouping(filters: AnalyticsFilters) -> tuple[str, str, str]:
@@ -1666,11 +1828,12 @@ class LiveStatsRepository:
     ) -> list[TopUrlRow]:
         """Top host-and-path pairs by hit count from raw access_logs (time-bounded).
 
-        Raw-table scan: this path serves ranges of 24h or less and every
-        request filtered by country, city, IP or ASN, which the URL CAGGs
-        cannot answer. A filter on hosts alone reads the CAGGs above 24h.
-        With two or more different hosts in the filter, paths are ranked
-        across those hosts and every row has a null host.
+        Raw-table scan: this path serves ranges of 24h or less, hourly muted
+        requests, and any request filtered by country, city, IP, ASN or a
+        muted CIDR subnet. Host filters (and daily single-host muted lists
+        covered by raw chunks) read the URL CAGGs above 24h. With two or more
+        different hosts in the filter, paths are ranked across those hosts and
+        every row has a null host.
         """
         filters = filters or AnalyticsFilters()
         filter_sql, filter_params = filters.sql_conditions()
