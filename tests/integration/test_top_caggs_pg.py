@@ -369,26 +369,26 @@ class TestDailyTopUrlPruning:
     async def test_pruned_path_preserves_exact_tie_at_cutoff(
         self, pg_engine, pg_session_maker, clean_tables
     ):
-        # 40-day window -> 39 whole daily buckets (max_unseen = 39 * 4 = 156).
-        # /tie-z has 194 hits on 1 day (cutoff = 194 for limit=1).
-        # /tie-a has 5 hits on 38 days (lb = 190, heavy_buckets = 38) plus 4 hits on the
-        # 39th day (total = 194), so its pruning upper bound is 190 + (39 - 38) * 4 = 194,
+        # 40-day window -> 39 whole daily buckets (max_unseen = 39 * 3 = 117).
+        # /tie-z has 155 hits on 1 day (cutoff = 155 for limit=1).
+        # /tie-a has 4 hits on 38 days (lb = 152, heavy_buckets = 38) plus 3 hits on the
+        # 39th day (total = 155), so its pruning upper bound is 152 + (39 - 38) * 3 = 155,
         # hitting exact equality in `>= cr.cutoff` and winning the alphabetical tie-break.
         end = NOW.replace(hour=12, minute=0, second=0, microsecond=0)
         start = end - timedelta(days=40)
         first_whole_day = start.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
 
         async with pg_session_maker() as session:
-            for _ in range(194):
+            for _ in range(155):
                 await _insert_log(
                     session, ts=first_whole_day + timedelta(hours=12), host="app.example.com", url="/tie-z"
                 )
             for day_offset in range(38):
                 day_ts = first_whole_day + timedelta(days=day_offset, hours=6)
-                for _ in range(5):
+                for _ in range(4):
                     await _insert_log(session, ts=day_ts, host="app.example.com", url="/tie-a")
             light_day = first_whole_day + timedelta(days=38, hours=6)
-            for _ in range(4):
+            for _ in range(3):
                 await _insert_log(session, ts=light_day, host="app.example.com", url="/tie-a")
             await session.commit()
 
@@ -399,4 +399,4 @@ class TestDailyTopUrlPruning:
             routed = await SummaryStatsRepository(session=session).get_top_urls(start, end, limit=1)
             raw = await LiveStatsRepository(session=session).get_top_urls(start, end, limit=1)
         assert routed == raw
-        assert [(r.url, r.hits) for r in routed] == [("/tie-a", 194)]
+        assert [(r.url, r.hits) for r in routed] == [("/tie-a", 155)]

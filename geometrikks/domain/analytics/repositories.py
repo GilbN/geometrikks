@@ -1504,12 +1504,12 @@ def _stitch_params(
 
 
 # Threshold-pruning cutoff for daily top-URL queries. Any (host, url) absent
-# from both the raw edges and buckets with >= 5 hits can accumulate at most
-# 4 * bucket_count hits; when the limit-th candidate exceeds that ceiling,
-# aggregation only scans the surviving candidate URLs (capped so a loose bound
-# falls back to the unpruned scan instead of building a giant array).
-_TOP_URL_PRUNE_MIN_BUCKET_HITS = 5
-_TOP_URL_PRUNE_MAX_CANDIDATES = 5000
+# from both the raw edges and buckets with >= 4 hits can accumulate at most
+# 3 * bucket_count hits; when the limit-th candidate exceeds that ceiling,
+# aggregation only scans the surviving candidate URLs. Capped at 128 because
+# Postgres scans ARRAY(SELECT ...) linearly inside Parallel Seq Scan.
+_TOP_URL_PRUNE_MIN_BUCKET_HITS = 4
+_TOP_URL_PRUNE_MAX_CANDIDATES = 128
 
 
 def _daily_top_url_pruning_cte(*, table: str, filter_sql: str, has_muted: bool) -> str:
