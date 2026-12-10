@@ -1,8 +1,9 @@
 /**
  * The Analytics page's Traffic section: the three charts under one cursor,
- * drag to zoom, and Zoom out on the section line.
+ * drag to zoom, and the Buckets menu and Zoom out button on the section line.
  */
 import { useMemo } from "react"
+import { ChartBucketsMenu } from "@/components/chart-buckets-menu"
 import { JumpTarget } from "@/components/jump-bar"
 import { SectionHeader } from "@/components/section-header"
 import { useChartZoomStack, zoomFits, type ZoomStep } from "@/lib/chart-zoom"
@@ -29,26 +30,29 @@ function TrafficHeader({
   return (
     <SectionHeader
       actions={
-        back && (
-          <ZoomOutButton
-            back={back}
-            onClick={() => {
-              // The hour under the pointer can sit in the wider range too, far from the pointer.
-              cursor.set(null)
-              zoomOut()
-              // The button leaves with the last zoom; keep focus on the range it changed.
-              if (last) {
-                const ranges = document.querySelectorAll<HTMLElement>(
-                  'button[aria-label^="Time range"]',
-                )
-                // The phone and desktop toolbars both have one; only one is shown.
-                Array.from(ranges)
-                  .find((button) => button.offsetParent !== null)
-                  ?.focus()
-              }
-            }}
-          />
-        )
+        <>
+          {back && (
+            <ZoomOutButton
+              back={back}
+              onClick={() => {
+                // The hour under the pointer can sit in the wider range too, far from the pointer.
+                cursor.set(null)
+                zoomOut()
+                // The button leaves with the last zoom; keep focus on the range it changed.
+                if (last) {
+                  const ranges = document.querySelectorAll<HTMLElement>(
+                    'button[aria-label^="Time range"]',
+                  )
+                  // The phone and desktop toolbars both have one; only one is shown.
+                  Array.from(ranges)
+                    .find((button) => button.offsetParent !== null)
+                    ?.focus()
+                }
+              }}
+            />
+          )}
+          <ChartBucketsMenu />
+        </>
       }
     >
       Traffic

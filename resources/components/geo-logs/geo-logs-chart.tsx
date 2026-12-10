@@ -11,7 +11,6 @@ import { ChartOptionsMenu, ScaleNotes } from "@/components/analytics/chart-optio
 import { AREA_BARS_OPTIONS, barSpacer, formatLogCount } from "@/components/analytics/chart-utils"
 import { StackedBarsLayer, type StackedBarSeries } from "@/components/analytics/stacked-bars"
 import { useHourlyTicks } from "@/components/analytics/time-chart"
-import { GranularityBadge } from "@/components/chart-buckets-menu"
 import {
   ChartContainer,
   ChartTooltip,
@@ -165,7 +164,6 @@ export function GeoLogsChart() {
             clip={series.clipMax != null ? formatNumber(series.clipMax) : null}
             zerosRaised={series.zerosRaised}
           />
-          <GranularityBadge granularity={data?.granularity} />
           <ChartOptionsMenu
             title="Geo events over time"
             spec={AREA_BARS_OPTIONS}

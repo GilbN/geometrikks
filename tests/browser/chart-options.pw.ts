@@ -451,6 +451,8 @@ test.describe("shared cursor and zoom", () => {
     await page.goto("/analytics")
     const card = panel(page, "Requests")
     await expect(card.locator(".recharts-bar")).toHaveCount(4)
+    const buckets = page.getByRole("button", { name: /^Buckets/ })
+    await expect(buckets).toHaveCount(1)
     const across = async (from: number, to: number) => {
       await card.scrollIntoViewIfNeeded()
       const grid = (await card.locator(".recharts-cartesian-grid").boundingBox())!
@@ -464,6 +466,7 @@ test.describe("shared cursor and zoom", () => {
     await across(0.3, 0.6)
     const zoomOut = page.getByRole("button", { name: "Zoom out to Last 7 days" })
     await expect(zoomOut).toBeVisible()
+    await expect(buckets).toHaveCount(1)
     const first = (await storedRange(page)).customRange
     await expect(card.locator(".recharts-bar")).toHaveCount(4)
     await across(0.2, 0.8)
@@ -479,6 +482,7 @@ test.describe("shared cursor and zoom", () => {
     await zoomOut.click()
     await expect.poll(async () => (await storedRange(page)).range).toBe("7d")
     await expect(page.getByRole("button", { name: /^Zoom out/ })).toHaveCount(0)
+    await expect(buckets).toHaveCount(1)
     await expect(page.getByRole("button", { name: /^Time range/ })).toBeFocused()
   })
 
