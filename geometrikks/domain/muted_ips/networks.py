@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from ipaddress import IPv4Network, IPv6Network, ip_interface, ip_network
 from typing import Final
 
@@ -70,3 +70,18 @@ def with_mapped_twins(networks: Iterable[Network]) -> list[Network]:
                 IPv6Network((_MAPPED_BASE | int(network.network_address), _MAPPED_PREFIX + network.prefixlen))
             )
     return expanded
+
+
+def host_ips_if_all_single(networks: Sequence[Network] | None) -> list[str] | None:
+    """Host IP strings when every network is a single host (/32 or /128), else None.
+
+    TimescaleDB compressed-chunk Bloom filters match ``ip_address = ANY(inet[])``
+    but cannot use ``<<= ANY(cidr[])``. Callers that subtract muted rows from a
+    wide scan use this to switch to equality matching when no CIDR subnet is
+    present, and fall back to the general ``<<=`` path otherwise.
+    """
+    if not networks:
+        return None
+    if not all(network.prefixlen == network.max_prefixlen for network in networks):
+        return None
+    return [str(network.network_address) for network in networks]

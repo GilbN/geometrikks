@@ -4,6 +4,7 @@ import pytest
 
 from geometrikks.domain.exceptions import DomainValidationError
 from geometrikks.domain.muted_ips.networks import (
+    host_ips_if_all_single,
     normalize_network,
     normalize_note,
     with_mapped_twins,
@@ -88,3 +89,11 @@ def test_normalize_note_rejects_nul_which_postgres_cannot_store():
     with pytest.raises(DomainValidationError) as error:
         normalize_note("home\x00fibre")
     assert error.value.code == "invalid_note"
+
+
+def test_host_ips_if_all_single_returns_addresses_for_hosts_only():
+    hosts = with_mapped_twins([ip_network("203.0.113.7/32"), ip_network("2001:db8::5/128")])
+    assert host_ips_if_all_single(hosts) == ["203.0.113.7", "::ffff:203.0.113.7", "2001:db8::5"]
+    assert host_ips_if_all_single([ip_network("203.0.113.7/32"), ip_network("192.0.2.0/24")]) is None
+    assert host_ips_if_all_single([]) is None
+    assert host_ips_if_all_single(None) is None

@@ -5,7 +5,13 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from advanced_alchemy.filters import FilterTypes, LimitOffset
+from advanced_alchemy.filters import (
+    BeforeAfter,
+    FilterTypes,
+    LimitOffset,
+    OnBeforeAfter,
+    StatementFilter,
+)
 from advanced_alchemy.repository import SQLAlchemyAsyncRepository
 from advanced_alchemy.service import SQLAlchemyAsyncRepositoryService
 from sqlalchemy import (
@@ -37,6 +43,11 @@ from geometrikks.domain.logs.schemas import (
     TimelineBucket,
 )
 from geometrikks.domain.logs.timeline import TimelineGranularity, count_by_bucket
+from geometrikks.domain.muted_ips.filters import (
+    MutedIpsIncludeFilter,
+    MutedNetworksFilter,
+)
+from geometrikks.domain.muted_ips.networks import host_ips_if_all_single
 from geometrikks.lib.ip_filters import ip_match_clause
 from geometrikks.lib.scan_planning import (
     plan_for_wide_scan,
@@ -148,7 +159,7 @@ class AccessLogService(SQLAlchemyAsyncRepositoryService[AccessLog]):
 
     async def count_by_bucket(
         self,
-        filters: Sequence[FilterTypes],
+        filters: Sequence[StatementFilter],
         *,
         granularity: TimelineGranularity,
         tz: str,
@@ -162,11 +173,28 @@ class AccessLogService(SQLAlchemyAsyncRepositoryService[AccessLog]):
                 for low in (200, 300, 400, 500)
             },
         }
+        muted_split = _split_time_only_muted_hosts(filters)
         await plan_for_wide_scan(self.repository.session, mode="bucketed")
         try:
-            sums_by_bucket = await count_by_bucket(
-                self.repository.session, AccessLog, counts, filters, granularity=granularity, tz=tz
-            )
+            if muted_split is not None:
+                # Subtract a Bloom-filtered scan of the muted hosts from the
+                # unmuted timeline in one UNION ALL statement so both legs
+                # share one snapshot and the main leg never decompresses ip_address.
+                base_filters, muted_ips = muted_split
+                sums_by_bucket = await count_by_bucket(
+                    self.repository.session,
+                    AccessLog,
+                    counts,
+                    base_filters,
+                    granularity=granularity,
+                    tz=tz,
+                    subtract_filters=[*base_filters, MutedIpsIncludeFilter(muted_ips)],
+                    having_positive="total",
+                )
+            else:
+                sums_by_bucket = await count_by_bucket(
+                    self.repository.session, AccessLog, counts, filters, granularity=granularity, tz=tz
+                )
         finally:
             await reset_bucketed_scan_overrides(self.repository.session)
         return {
@@ -180,6 +208,39 @@ class AccessLogService(SQLAlchemyAsyncRepositoryService[AccessLog]):
             )
             for bucket, sums in sums_by_bucket.items()
         }
+
+
+def _split_time_only_muted_hosts(
+    filters: Sequence[StatementFilter],
+) -> tuple[list[StatementFilter], list[str]] | None:
+    """Split a time-only muted-host timeline into ``(base_filters, muted_ips)``.
+
+    Only applies when ``filters`` holds one ``MutedNetworksFilter`` on
+    ``ip_address``, every muted network is a single host (/32 or /128), and
+    every other filter is a ``timestamp`` bound. That lets the main scan skip
+    decompressing ``ip_address`` while a Bloom-filtered second scan subtracts
+    the muted hosts.
+    """
+    muted_filter: MutedNetworksFilter | None = None
+    base_filters: list[StatementFilter] = []
+    for statement_filter in filters:
+        if isinstance(statement_filter, MutedNetworksFilter):
+            if muted_filter is not None or statement_filter.column != "ip_address":
+                return None
+            muted_filter = statement_filter
+        elif (
+            isinstance(statement_filter, (BeforeAfter, OnBeforeAfter))
+            and statement_filter.field_name == "timestamp"
+        ):
+            base_filters.append(statement_filter)
+        else:
+            return None
+    if muted_filter is None:
+        return None
+    muted_ips = host_ips_if_all_single(muted_filter.networks)
+    if muted_ips is None:
+        return None
+    return base_filters, muted_ips
 
 
 # Sortable columns for the debug list. All of them live on AccessLogDebug:

@@ -6,7 +6,7 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from advanced_alchemy.filters import FilterTypes
+from advanced_alchemy.filters import StatementFilter
 from sqlalchemy import (
     BigInteger,
     ColumnElement,
@@ -16,6 +16,7 @@ from sqlalchemy import (
     func,
     literal_column,
     select,
+    union_all,
 )
 from sqlalchemy.ext.asyncio import AsyncSession, async_scoped_session
 from sqlalchemy.orm import QueryableAttribute
@@ -52,10 +53,12 @@ async def count_by_bucket(
     session: AsyncSession | async_scoped_session[AsyncSession],
     model: Any,
     counts: Mapping[str, ColumnElement[int]],
-    filters: Sequence[FilterTypes],
+    filters: Sequence[StatementFilter],
     *,
     granularity: TimelineGranularity,
     tz: str,
+    subtract_filters: Sequence[StatementFilter] | None = None,
+    having_positive: str | None = None,
 ) -> dict[datetime, dict[str, int]]:
     """Each labelled count per bucket of ``model`` rows, under the same filters a list query takes.
 
@@ -65,9 +68,23 @@ async def count_by_bucket(
     left to ``time_bucket`` with a timezone: it misplaces a repeated midnight
     (timescale/timescaledb#10885), and the grid's own day rule keeps counts
     and quiet days on the same starts.
+
+    When ``subtract_filters`` is set, a negated quarter-hour leg runs in the
+    same ``UNION ALL`` statement so both legs share one MVCC snapshot, and
+    ``having_positive`` drops buckets whose net count is zero.
     """
     zone = ZoneInfo(tz)
-    rows = await _bucket_rows(session, model, counts, filters, granularity=granularity, group_column=None, tz=tz)
+    rows = await _bucket_rows(
+        session,
+        model,
+        counts,
+        filters,
+        granularity=granularity,
+        group_column=None,
+        tz=tz,
+        subtract_filters=subtract_filters,
+        having_positive=having_positive,
+    )
     sums_by_bucket: dict[datetime, dict[str, int]] = {}
     for row in rows:
         _add_bucket_row(sums_by_bucket, row, counts, granularity, zone)
@@ -79,7 +96,7 @@ async def count_by_group_and_bucket(
     model: Any,
     group_column: ColumnElement[Any] | QueryableAttribute[Any],
     counts: Mapping[str, ColumnElement[int]],
-    filters: Sequence[FilterTypes],
+    filters: Sequence[StatementFilter],
     *,
     granularity: TimelineGranularity,
     tz: str,
@@ -99,11 +116,13 @@ async def _bucket_rows(
     session: AsyncSession | async_scoped_session[AsyncSession],
     model: Any,
     counts: Mapping[str, ColumnElement[int]],
-    filters: Sequence[FilterTypes],
+    filters: Sequence[StatementFilter],
     *,
     granularity: TimelineGranularity,
     group_column: ColumnElement[Any] | QueryableAttribute[Any] | None,
     tz: str,
+    subtract_filters: Sequence[StatementFilter] | None = None,
+    having_positive: str | None = None,
 ) -> Any:
     groups = [] if group_column is None else [group_column]
     quarter = func.time_bucket(literal_column("INTERVAL '15 minutes'"), model.timestamp)
@@ -114,7 +133,17 @@ async def _bucket_rows(
     ).group_by(*groups, quarter)
     for statement_filter in filters:
         quarters = statement_filter.append_to_statement(quarters, model)
-    rows = quarters.subquery("quarters")
+    if subtract_filters is not None:
+        negated: Select[Any] = select(
+            *(group.label("group_value") for group in groups),
+            quarter.label("quarter"),
+            *((-count).label(key) for key, count in counts.items()),
+        ).group_by(*groups, quarter)
+        for statement_filter in subtract_filters:
+            negated = statement_filter.append_to_statement(negated, model)
+        rows = union_all(quarters, negated).subquery("quarters")
+    else:
+        rows = quarters.subquery("quarters")
     outer_groups = [rows.c.group_value] if groups else []
     # The local date is taken per quarter, not per row: timezone() on every raw row costs more
     # than the grouping it replaces.
@@ -128,6 +157,8 @@ async def _bucket_rows(
         bucket.label("bucket"),
         *(cast(func.sum(rows.c[key]), BigInteger).label(key) for key in counts),
     ).group_by(*(literal_column(str(position)) for position in range(1, len(outer_groups) + 2)))
+    if having_positive is not None:
+        statement = statement.having(func.sum(rows.c[having_positive]) > 0)
     return await session.execute(statement)
 
 

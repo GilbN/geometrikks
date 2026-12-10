@@ -27,3 +27,20 @@ class MutedNetworksFilter(StatementFilter):
         )
         column = model_column(model, self.column)
         return statement.where(exclude_match(column, column.op("<<=")(any_(networks))))  # type: ignore[return-value]
+
+
+@dataclass
+class MutedIpsIncludeFilter(StatementFilter):
+    """``column = ANY(ips::inet[])`` for Bloom-filtered positive scans of single muted hosts."""
+
+    ips: Sequence[str]
+    column: str = "ip_address"
+
+    def append_to_statement(self, statement: StatementTypeT, model: type[ModelT]) -> StatementTypeT:
+        if not isinstance(statement, Select):
+            return statement
+        ips = bindparam(
+            "muted_ips", value=list(self.ips), type_=postgresql.ARRAY(postgresql.INET), unique=True
+        )
+        column = model_column(model, self.column)
+        return statement.where(column == any_(ips))  # type: ignore[return-value]

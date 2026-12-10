@@ -35,3 +35,18 @@ def test_no_list_adds_no_predicate():
 def test_build_filters_passes_the_list_keyword_only():
     assert _build_filters(None, None, None, muted_networks=NETS).muted_networks == NETS
     assert _build_filters(None, None, None).muted_networks is None
+
+
+def test_only_muted_host_ips_and_hosts_and_muted_only():
+    subnet = [ip_network("203.0.113.0/24")]
+    assert AnalyticsFilters(muted_networks=NETS).only_muted_host_ips() == ["203.0.113.7", "::ffff:203.0.113.7"]
+    assert AnalyticsFilters(muted_networks=subnet).only_muted_host_ips() is None
+    assert AnalyticsFilters(muted_networks=NETS, hosts=["a.example"]).only_muted_host_ips() is None
+    assert AnalyticsFilters(muted_networks=NETS, country_codes=["NO"]).only_muted_host_ips() is None
+    assert AnalyticsFilters(muted_networks=NETS, ip_addresses=["203.0.113.7"]).only_muted_host_ips() is None
+
+    assert AnalyticsFilters(muted_networks=NETS).hosts_and_muted_only()
+    assert AnalyticsFilters(muted_networks=NETS, hosts=["a.example"]).hosts_and_muted_only()
+    assert AnalyticsFilters(hosts_exclude=["a.example"]).hosts_and_muted_only()
+    assert not AnalyticsFilters(muted_networks=NETS, country_codes=["NO"]).hosts_and_muted_only()
+    assert not AnalyticsFilters(muted_networks=NETS, ip_addresses=["203.0.113.7"]).hosts_and_muted_only()
