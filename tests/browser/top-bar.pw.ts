@@ -69,16 +69,28 @@ test("Settings pages show no range controls and route back to Settings", async (
   expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true)
 })
 
-test("Overview picks chart buckets beside the Charts switch", async ({ page }) => {
-  await page.goto("/")
-  const buckets = page.getByRole("button", { name: /^Buckets/ })
-  await expect(buckets).toContainText("Auto")
-  await buckets.click()
-  await page.getByRole("menuitemradio", { name: "Daily" }).click()
-  await expect(buckets).toContainText("Daily")
-  await expect
-    .poll(() =>
-      page.evaluate(() => JSON.parse(localStorage.getItem("geometrikks-time-range") ?? "{}")),
-    )
-    .toMatchObject({ granularity: "daily" })
+test("Overview, Analytics and Geo Logs pick chart buckets from one Buckets menu", async ({
+  page,
+}) => {
+  for (const path of ["/", "/analytics", "/geo-logs"]) {
+    await page.goto(path)
+    const buckets = page.getByRole("button", { name: /^Buckets/ })
+    await expect(buckets).toHaveCount(1)
+    await expect(page.getByRole("button", { name: /^Chart buckets:/ })).toHaveCount(0)
+    await expect(buckets).toContainText("Auto")
+    await buckets.focus()
+    await page.keyboard.press("Enter")
+    await expect(page.getByRole("menuitemradio", { name: "Daily" })).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(buckets).toBeFocused()
+    await buckets.click()
+    await page.getByRole("menuitemradio", { name: "Daily" }).click()
+    await expect(buckets).toContainText("Daily")
+    await expect(buckets).toBeFocused()
+    await expect
+      .poll(() =>
+        page.evaluate(() => JSON.parse(localStorage.getItem("geometrikks-time-range") ?? "{}")),
+      )
+      .toMatchObject({ granularity: "daily" })
+  }
 })

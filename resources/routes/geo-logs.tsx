@@ -11,6 +11,7 @@
 import { lazy, Suspense, useCallback } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { PageHeader } from "@/components/page-header"
+import { ChartBucketsMenu } from "@/components/chart-buckets-menu"
 import { CardChartsSwitch } from "@/components/dashboard/card-charts-switch"
 import { JumpBar, JumpTarget, type JumpSection } from "@/components/jump-bar"
 import { SignalPanel } from "@/components/data/signal-panel"
@@ -93,8 +94,15 @@ function GeoLogsPage() {
       <div className="p-4 space-y-4">
         <PageHeader subtitle="Trace where traffic originates, how locations change over time, and which clients recur." />
         <JumpBar sections={SECTIONS} />
-        {/* Phones set the charts in the range drawer; a wide screen has the switch in the bar. */}
-        <GeoLogsFilterBar trailing={<CardChartsSwitch page="geo-logs" />} />
+        {/* Phones set buckets and card charts in the range drawer; wide screens put both in the bar. */}
+        <GeoLogsFilterBar
+          trailing={
+            <>
+              <ChartBucketsMenu />
+              <CardChartsSwitch page="geo-logs" />
+            </>
+          }
+        />
         <GeoLogsMutedNote scope={muted} />
         <GeoLogsStats />
         <div className="grid gap-4 lg:grid-cols-2">

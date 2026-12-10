@@ -9,7 +9,6 @@ import { scaleSeries } from "@/lib/chart-scale"
 import { formatTs } from "@/lib/datetime"
 import { useTimeSeries } from "@/lib/queries"
 import { formatDurationOrNa, TIMING_HINT } from "@/lib/timing"
-import { GranularityBadge } from "@/components/chart-buckets-menu"
 import { ChartOptionsMenu, ScaleNotes } from "./chart-options-menu"
 import {
   ChartReadout,
@@ -118,7 +117,6 @@ export function LatencyChart() {
             zerosRaised={series.zerosRaised}
           />
           <CursorStamp cursor={cursor} rows={buckets} granularity={data?.granularity} />
-          <GranularityBadge granularity={data?.granularity} />
           <ChartOptionsMenu title={TITLE} spec={LATENCY_OPTIONS} options={options} />
         </>
       }

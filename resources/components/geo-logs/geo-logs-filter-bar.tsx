@@ -38,7 +38,7 @@ import {
 
 type IpKey = "ips" | "ipsExclude"
 
-/** `trailing` goes at the right end of the desktop bar, such as the Charts switch. */
+/** `trailing` goes at the right end of the desktop bar, such as the Buckets menu and Charts switch. */
 export function GeoLogsFilterBar({ trailing }: { trailing?: React.ReactNode }) {
   const phone = usePhoneLayout()
   const { filters, setFilters, muted, toggleMuted } = useGeoLogFilters()
