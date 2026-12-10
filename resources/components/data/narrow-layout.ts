@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react"
+import { observeSettledResize } from "@/lib/layout-transition"
 
 /** The card width below which a table switches to two-line rows, the same
  *  50rem the scheduler's task list uses. */
@@ -24,9 +25,7 @@ export function useNarrowLayout<T extends HTMLElement>(
     if (!element) return
     const update = () => setNarrow((current) => narrowAt(element.clientWidth, breakpoint, current))
     update()
-    const observer = new ResizeObserver(update)
-    observer.observe(element)
-    return () => observer.disconnect()
+    return observeSettledResize(element, { onResize: update })
   }, [element, breakpoint])
   return [setElement, narrow]
 }
@@ -70,7 +69,7 @@ export function useFitLayout<T extends HTMLElement>(
 
   useLayoutEffect(() => {
     if (!element) return
-    const observer = new ResizeObserver(() => {
+    const check = () => {
       if (narrow && element.clientWidth >= neededWidth.current) setNarrow(false)
       else if (!narrow) {
         const box = element.querySelector("table")?.parentElement
@@ -79,9 +78,8 @@ export function useFitLayout<T extends HTMLElement>(
           setNarrow(true)
         }
       }
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
+    }
+    return observeSettledResize(element, { onResize: check })
   }, [element, narrow])
 
   return [setElement, narrow]

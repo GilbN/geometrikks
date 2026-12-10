@@ -7,7 +7,7 @@
  * zooms to it.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Bar, ReferenceLine } from "recharts"
+import { ReferenceLine } from "recharts"
 import type { UseQueryResult } from "@tanstack/react-query"
 import { ChevronDown, ChevronUp, RotateCw, Search, Sparkles, ZoomOut } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -26,6 +26,7 @@ import { spokenReadout, useCursorRow, useDraggedRows } from "@/components/analyt
 import { barSpacer, statusChartConfig } from "@/components/analytics/chart-utils"
 import { otherChartConfig, STATUS_KEYS } from "@/components/analytics/status-series"
 import { selectionText, TimeChart, type Geometry } from "@/components/analytics/time-chart"
+import { StackedBarsLayer } from "@/components/analytics/stacked-bars"
 import { chartRangeText, dragSelection } from "@/components/analytics/traffic-series"
 import { ZoomOutButton } from "@/components/analytics/zoom-out-button"
 import { formatNumber, parseTimeRange, type AccessLogTimeline } from "@/lib/api"
@@ -35,6 +36,7 @@ import { useTimeRange } from "@/lib/time-range-context"
 import { scaleSeries } from "@/lib/chart-scale"
 import { formatTs } from "@/lib/datetime"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
+import { measureContentBox, observeSettledResize } from "@/lib/layout-transition"
 import { cn } from "@/lib/utils"
 
 const ID = "log-timeline"
@@ -432,19 +434,32 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
     [rows, countKeys],
   )
   // The strip has no margins and a hidden Y axis of no width, so the plot is as wide as its wrapper.
+  // Only pages with markers read plotWidth, so pages without markers skip the observer. Above
+  // 2 * (offset + min) px the marker label fits at every bucket position, so clamping avoids
+  // re-rendering the bar chart on desktop resizes that cannot change marker placement.
+  const maxLabelPlotWidth = 2 * (MARKER_LABEL_OFFSET_PX + MARKER_LABEL_MIN_PX)
   const [plotWidth, setPlotWidth] = useState(0)
-  const measurePlot = useCallback((node: HTMLDivElement | null) => {
-    if (!node) return
-    setPlotWidth(node.clientWidth)
-    const observer = new ResizeObserver(([entry]) => setPlotWidth(entry.contentRect.width))
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [])
+  const hasMarkers = markers.length > 0
+  const measurePlot = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node || !hasMarkers) return
+      setPlotWidth(Math.min(measureContentBox(node).width, maxLabelPlotWidth))
+      return observeSettledResize(node, {
+        onResize: ({ width }) => setPlotWidth(Math.min(width, maxLabelPlotWidth)),
+      })
+    },
+    [hasMarkers, maxLabelPlotWidth],
+  )
   const placed = useMemo(
     () => placeMarkers(markers, rows, range.startMs, range.endMs, plotWidth, config.markerNoun),
     [markers, rows, range, plotWidth, config.markerNoun],
   )
   const byTime = useMemo(() => new Map(rows.map((row) => [Date.parse(row.timestamp), row])), [rows])
+  const barSeries = useMemo(
+    () => keys.map((key) => ({ dataKey: key, fill: `var(--color-${key})` })),
+    [keys],
+  )
+  const barSpacerStyle = useMemo(() => barSpacer(rows.length), [rows.length])
   const geometry = useRef<Geometry | null>(null)
   const [span, setSpan] = useState<{ from: number; to: number } | null>(null)
   // A new range or bucket size can drop the span's buckets; a span with no bars under it goes.
@@ -560,7 +575,7 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
               width: 0,
               hide: true,
               domain: [0, scaled.clipMax ?? Math.max(1, ...rows.map((row) => row.total))],
-              allowDataOverflow: scaled.clipMax != null,
+              allowDataOverflow: true,
               niceTicks: "none",
             }}
             minZoomHours={0}
@@ -573,17 +588,12 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
             geometryRef={geometry}
             className="h-[74px]"
           >
-            {keys.map((key, index) => (
-              <Bar
-                key={key}
-                dataKey={key}
-                stackId="s"
-                fill={`var(--color-${key})`}
-                isAnimationActive={false}
-                {...barSpacer(rows.length)}
-                radius={index === keys.length - 1 ? [2, 2, 0, 0] : undefined}
-              />
-            ))}
+            <StackedBarsLayer
+              rows={scaled.rows}
+              series={barSeries}
+              spacer={barSpacerStyle}
+              isAnimationActive={false}
+            />
             {placed.map(({ x }) => (
               <ReferenceLine key={x} x={x} stroke="var(--primary)" strokeDasharray="2 2" />
             ))}

@@ -299,8 +299,7 @@ function PendingIpToast({ action, description }: { action: PendingIpAction; desc
 
 /** The action waiting or on its way for one IP, or null. */
 export function usePendingIpAction(ip: string): PendingIpState | null {
-  const all = useSyncExternalStore(subscribe, () => snapshot)
-  return all.get(ip) ?? null
+  return useSyncExternalStore(subscribe, () => snapshot.get(ip) ?? null)
 }
 
 /** Ban and unban through the undo window. */

@@ -27,6 +27,14 @@
 @custom-variant phone-side (@media (pointer: coarse) and (min-aspect-ratio: 4/3) and (height < 30rem));
 @custom-variant phone-short (@media (pointer: coarse) and (min-aspect-ratio: 4/3) and (height < 22rem));
 
+/* react-remove-scroll-bar writes --removed-body-scroll-bar-size on body when
+   any modal Radix menu or dialog opens. Stopping inheritance keeps the browser
+   from recalculating styles across thousands of chart SVG nodes. */
+@property --removed-body-scroll-bar-size {
+  syntax: "*";
+  inherits: false;
+}
+
 /* The phone refresh button's auto refresh ring: one fill per interval. The
    button sets the interval as an inline animation-duration. */
 @utility refresh-ring {
@@ -40,6 +48,25 @@
   }
   to {
     stroke-dashoffset: 0;
+  }
+}
+
+@keyframes chart-bars-rise {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.chart-bars-rise {
+  animation: chart-bars-rise 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chart-bars-rise {
+    animation: none;
   }
 }
 

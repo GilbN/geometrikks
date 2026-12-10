@@ -115,7 +115,7 @@ const chart = (page: Page) => strip(page).getByRole("application")
 const rangeButton = (page: Page) => page.locator('button[aria-label^="Time range"]').first()
 
 async function stripReady(page: Page) {
-  await expect(strip(page).locator(".recharts-bar-rectangle").first()).toBeVisible()
+  await expect(strip(page).locator(".recharts-bar path").first()).toBeVisible()
   await page.waitForLoadState("networkidle")
 }
 

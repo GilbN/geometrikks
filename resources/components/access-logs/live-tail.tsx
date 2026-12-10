@@ -68,7 +68,8 @@ export function LiveTail({ enabled }: { enabled: boolean }) {
     count: rows.length,
     getScrollElement: () => parentRef.current,
     estimateSize: () => 28,
-    overscan: 20,
+    overscan: 8,
+    useFlushSync: false,
   })
 
   const status =

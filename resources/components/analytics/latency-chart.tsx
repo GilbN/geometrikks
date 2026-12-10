@@ -2,6 +2,7 @@ import { useMemo } from "react"
 import { Area, Line } from "recharts"
 import { SignalPanel } from "@/components/data/signal-panel"
 import { dataState } from "@/components/data/types"
+import { useChartResizeAnimation } from "@/components/ui/chart"
 import type { TimeSeriesDataPoint } from "@/generated/api/types.gen"
 import { useChartOptions } from "@/lib/chart-options"
 import { scaleSeries } from "@/lib/chart-scale"
@@ -100,6 +101,7 @@ export function LatencyChart() {
   const band = options.view.id === "band"
   const config = band ? latencyBandChartConfig : latencyChartConfig
   const state = dataState(isLoading, isError, noTimings ? 0 : buckets.length)
+  const { isAnimationActive, onResize } = useChartResizeAnimation(series.rows, options.view.id)
 
   return (
     <SignalPanel
@@ -155,11 +157,13 @@ export function LatencyChart() {
             tickFormatter: (v: number) => (v === 0 ? "0ms" : formatDurationOrNa(v)),
             ...series.axis,
           }}
+          onResize={onResize}
           className="h-[196px] max-md:h-[170px]"
         >
           {band
             ? [
                 <Area
+                  isAnimationActive={isAnimationActive}
                   activeDot={false}
                   key="band"
                   dataKey="band"
@@ -170,6 +174,7 @@ export function LatencyChart() {
                   connectNulls={false}
                 />,
                 <Line
+                  isAnimationActive={isAnimationActive}
                   activeDot={false}
                   key="p99"
                   dataKey="p99RequestTime"
@@ -181,6 +186,7 @@ export function LatencyChart() {
                   connectNulls={false}
                 />,
                 <Line
+                  isAnimationActive={isAnimationActive}
                   activeDot={false}
                   key="avg"
                   dataKey="avgRequestTime"
@@ -193,6 +199,7 @@ export function LatencyChart() {
               ]
             : LATENCY_KEYS.map((key) => (
                 <Line
+                  isAnimationActive={isAnimationActive}
                   activeDot={false}
                   key={key}
                   dataKey={key}

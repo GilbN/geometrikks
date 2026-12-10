@@ -14,7 +14,6 @@ const FILTERED_ENDPOINTS = [
   "time-series",
   "top-ips",
   "top-countries",
-  "top-cities",
   "top-urls",
   "top-user-agents",
   "top-asns",
@@ -213,6 +212,19 @@ test("Host and Host is not filter every Analytics request", async ({ page }) => 
       }),
     )
     .toEqual(FILTERED_ENDPOINTS)
+
+  // Cities fetches lazily when its tab opens and carries the same host filters.
+  await page.getByRole("tab", { name: "Cities", exact: true }).click()
+  await expect
+    .poll(() =>
+      analyticsRequests.some(
+        (url) =>
+          url.pathname === "/api/v1/analytics/top-cities" &&
+          url.searchParams.getAll("hostIn").includes("cloud.example.com") &&
+          url.searchParams.getAll("hostNotIn").includes("git.example.com"),
+      ),
+    )
+    .toBe(true)
 
   await expect(bar(page).getByRole("button", { name: "Clear", exact: true })).toBeVisible()
 })

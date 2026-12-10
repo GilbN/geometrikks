@@ -31,7 +31,7 @@ import { LevelBadge } from "@/components/error-logs/level-badge"
 import { LineDock } from "@/components/error-logs/line-dock"
 import { dockedProblemKey, problemLinkStale } from "@/components/error-logs/line-record"
 import { ERROR_TIMELINE_CONFIG } from "@/components/error-logs/timeline-config"
-import { IpLabel } from "@/components/ip-actions/ip-label"
+import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
 import { PaginationFooter } from "@/components/ui/pagination-footer"
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -185,36 +185,38 @@ const LinesTableBody = memo(function LinesTableBody({
   onSelect: (line: ErrorLogLine) => void
 }) {
   return (
-    <VirtualTableBody
-      rows={rows}
-      columnCount={narrow ? 1 : columns.length}
-      getRowKey={getRowKey}
-      shortcutValues={noShortcutValues}
-      openedKey={openedKey}
-      onOpen={onSelect}
-    >
-      {(line) => (
-        <TableRow
-          key={line.id}
-          aria-label={`Error line ${line.id}, ${line.level}, ${line.message}`}
-          {...rowActivation<HTMLTableRowElement>(() => onSelect(line))}
-        >
-          {narrow ? (
-            <LineNarrowCell line={line} timeFormat={timeFormat} />
-          ) : (
-            columns.map((column) => (
-              <TableCell
-                key={column.key}
-                className={cn((column.grow || column.width) && "max-w-0")}
-                style={column.grow ? { minWidth: `${column.minRem}rem` } : undefined}
-              >
-                {renderCell(column, line, timeFormat)}
-              </TableCell>
-            ))
-          )}
-        </TableRow>
-      )}
-    </VirtualTableBody>
+    <IpMarksProvider>
+      <VirtualTableBody
+        rows={rows}
+        columnCount={narrow ? 1 : columns.length}
+        getRowKey={getRowKey}
+        shortcutValues={noShortcutValues}
+        openedKey={openedKey}
+        onOpen={onSelect}
+      >
+        {(line) => (
+          <TableRow
+            key={line.id}
+            aria-label={`Error line ${line.id}, ${line.level}, ${line.message}`}
+            {...rowActivation<HTMLTableRowElement>(() => onSelect(line))}
+          >
+            {narrow ? (
+              <LineNarrowCell line={line} timeFormat={timeFormat} />
+            ) : (
+              columns.map((column) => (
+                <TableCell
+                  key={column.key}
+                  className={cn((column.grow || column.width) && "max-w-0")}
+                  style={column.grow ? { minWidth: `${column.minRem}rem` } : undefined}
+                >
+                  {renderCell(column, line, timeFormat)}
+                </TableCell>
+              ))
+            )}
+          </TableRow>
+        )}
+      </VirtualTableBody>
+    </IpMarksProvider>
   )
 })
 

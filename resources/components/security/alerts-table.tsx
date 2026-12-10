@@ -83,6 +83,7 @@ import { AlertKindHelp } from "@/components/security/alert-kind-help"
 import { AlertRunRows } from "@/components/security/alert-run-rows"
 import { useNarrowLayout } from "@/components/data/narrow-layout"
 import { IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
+import { IpMarksProvider } from "@/components/ip-actions/ip-label"
 import { singleFilterTarget, type IpRowValues } from "@/lib/ip-filter-targets"
 import { AlertDetailSheet } from "@/components/security/alert-detail-sheet"
 import { useRecordLink } from "@/hooks/use-record-link"
@@ -754,19 +755,21 @@ export function AlertsTable({ active }: { active: boolean }) {
                   ))
                 : alerts && (
                     <IpFilterTargetsProvider targetsFor={filterTargetsFor}>
-                      {groupConsecutiveAlerts(alerts).map((alertRun) => (
-                        <AlertRunRows
-                          key={alertRun.key}
-                          run={alertRun}
-                          open={isRunOpen(alertRun, expandedAlertKeys)}
-                          narrow={narrow}
-                          onToggle={() =>
-                            setExpandedAlertKeys((current) => toggleRun(current, alertRun))
-                          }
-                          onOpenAlert={openAlert}
-                          markedId={markedId}
-                        />
-                      ))}
+                      <IpMarksProvider>
+                        {groupConsecutiveAlerts(alerts).map((alertRun) => (
+                          <AlertRunRows
+                            key={alertRun.key}
+                            run={alertRun}
+                            open={isRunOpen(alertRun, expandedAlertKeys)}
+                            narrow={narrow}
+                            onToggle={() =>
+                              setExpandedAlertKeys((current) => toggleRun(current, alertRun))
+                            }
+                            onOpenAlert={openAlert}
+                            markedId={markedId}
+                          />
+                        ))}
+                      </IpMarksProvider>
                     </IpFilterTargetsProvider>
                   )}
               {!rangeLoading && isError && !alerts?.length && (

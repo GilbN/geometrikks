@@ -44,14 +44,14 @@ function GeoLogo({ collapsed }: { collapsed: boolean }) {
   return (
     <div
       className={cn(
-        "flex items-center py-1 transition-all duration-200",
+        "flex items-center py-1",
         collapsed ? "justify-center px-0 gap-0" : "justify-start px-2 gap-3",
       )}
     >
       <BrandMark size={40} className="text-sidebar-foreground" decorative />
       <div
         className={cn(
-          "flex flex-col overflow-hidden transition-all duration-200",
+          "flex flex-col overflow-hidden",
           collapsed ? "w-0 opacity-0" : "w-auto opacity-100",
         )}
       >
@@ -94,7 +94,7 @@ function NavItem({
           ),
         }}
         className={cn(
-          "relative group/nav-item transition-all duration-200",
+          "relative group/nav-item transition-colors duration-200",
           isActive && [
             "data-active:bg-[var(--nav-active-bg)]",
             "before:opacity-[var(--nav-indicator-opacity)]",

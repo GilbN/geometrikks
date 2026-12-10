@@ -63,7 +63,7 @@ const SharedCursor = createContext<{ cursor: ChartCursor; zoom?: ChartZoom } | n
 /** Auto refresh would move the buckets under a running drag. */
 function HoldPollingWhileDragging({ cursor }: { cursor: ChartCursor }) {
   const { pollInterval } = useTimeRange()
-  // Only with auto refresh on: a hold's release refetches whatever went stale.
+  // Only with auto refresh on: no need to hold polling while polling is already off.
   const drag = useCursorDrag(cursor)
   usePollingHold(drag != null && !drag.settled && pollInterval > 0)
   return null

@@ -12,9 +12,11 @@
 import {
   Fragment,
   createContext,
+  memo,
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -460,17 +462,7 @@ export function IpContext({
   )
 }
 
-export function IpActionsMenu({
-  locationId,
-  className,
-  footer = false,
-  onFilter,
-  muteToggle = false,
-  showOnMap = false,
-  leading = [],
-  label,
-  ...values
-}: IpRowValues & {
+type IpActionsMenuProps = IpRowValues & {
   /** Where Fly to lands; without it the map picks the IP's busiest location. */
   locationId?: number
   className?: string
@@ -487,7 +479,91 @@ export function IpActionsMenu({
   leading?: readonly IpAction[]
   /** The trigger's name, when the menu holds more than the IP's actions. */
   label?: string
+}
+
+/**
+ * Lightweight trigger rendered while a row's menu has never been opened.
+ * Keeps every closed table row from mounting Radix menus, dialogs, drawers
+ * and a dozen query observers during scrolling.
+ */
+function IpActionsMenuIdle({
+  ip,
+  className,
+  footer,
+  label,
+  onActivate,
+}: {
+  ip: string
+  className?: string
+  footer: boolean
+  label?: string
+  onActivate: (fromKeyboard: boolean) => void
 }) {
+  const pendingAction = usePendingIpAction(ip)
+  const isPending = pendingAction !== null
+  const waiting = pendingAction !== null && !pendingAction.sending
+  return (
+    <Button
+      type="button"
+      variant={footer ? "outline" : "ghost"}
+      size={footer ? "icon-lg" : "icon-xs"}
+      className={cn(
+        !footer &&
+          "align-middle text-muted-foreground pointer-coarse:min-h-8 pointer-coarse:min-w-8",
+        className,
+      )}
+      title={label ?? "IP actions"}
+      aria-label={label ?? `Actions for ${ip}`}
+      aria-expanded={false}
+      onClick={(event) => onActivate(event.detail === 0)}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowDown") {
+          event.preventDefault()
+          onActivate(true)
+        }
+      }}
+    >
+      {isPending && !waiting ? <Loader2 className="animate-spin" /> : <EllipsisVertical />}
+    </Button>
+  )
+}
+
+export const IpActionsMenu = memo(function IpActionsMenu(props: IpActionsMenuProps) {
+  const [activation, setActivation] = useState<{ fromKeyboard: boolean } | null>(null)
+  const footer = props.footer ?? false
+  return (
+    // A sheet footer sits in no row, and stopping its keydowns would keep Tab
+    // from reaching the sheet's focus trap.
+    <span {...(footer ? {} : stopRowActivation)}>
+      {!footer && <CopyIpButton ip={props.ip} />}
+      {activation ? (
+        <IpActionsMenuActive {...props} initialOpen initialFocusFirst={activation.fromKeyboard} />
+      ) : (
+        <IpActionsMenuIdle
+          ip={props.ip}
+          className={props.className}
+          footer={footer}
+          label={props.label}
+          onActivate={(fromKeyboard) => setActivation({ fromKeyboard })}
+        />
+      )}
+    </span>
+  )
+})
+
+function IpActionsMenuActive({
+  locationId,
+  className,
+  footer = false,
+  onFilter,
+  muteToggle = false,
+  showOnMap = false,
+  leading = [],
+  label,
+  initialOpen = false,
+  initialFocusFirst = false,
+  ...values
+}: IpActionsMenuProps & { initialOpen?: boolean; initialFocusFirst?: boolean }) {
   const { ip } = values
   const { open: inspect } = useIpInspectorActions()
   const navigate = useNavigate()
@@ -576,6 +652,31 @@ export function IpActionsMenu({
     afterBanClose.current = null
   }, [banDrawer.key])
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuContentRef = useRef<HTMLDivElement>(null)
+  const focusFirstOnOpen = useRef(initialFocusFirst)
+  // Open immediately after lazy activation. Phones click the Vaul trigger so
+  // Vaul marks the drawer as opened; desktop opens the menu before paint.
+  const openedOnMount = useRef(false)
+  useLayoutEffect(() => {
+    if (!initialOpen || openedOnMount.current) return
+    openedOnMount.current = true
+    if (drawer.phone) {
+      triggerRef.current?.click()
+    } else {
+      setReportClock(Date.now())
+      setMenuOpen(true)
+    }
+  }, [initialOpen, drawer.phone])
+  useEffect(() => {
+    if (!menuOpen || drawer.phone || !focusFirstOnOpen.current) return
+    focusFirstOnOpen.current = false
+    const frame = requestAnimationFrame(() => {
+      menuContentRef.current
+        ?.querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])')
+        ?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [menuOpen, drawer.phone])
   const banLabelId = useId()
   const dropBanLabelId = useId()
   const reportLabelId = useId()
@@ -749,10 +850,7 @@ export function IpActionsMenu({
   )
 
   return (
-    // A sheet footer sits in no row, and stopping its keydowns would keep Tab
-    // from reaching the sheet's focus trap.
-    <span {...(footer ? {} : stopRowActivation)}>
-      {!footer && <CopyIpButton ip={ip} />}
+    <>
       {drawer.phone ? (
         <Drawer
           key={drawer.key}
@@ -928,6 +1026,7 @@ export function IpActionsMenu({
         <DropdownMenu open={drawer.open} onOpenChange={changeMenuOpen}>
           <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
           <DropdownMenuContent
+            ref={menuContentRef}
             align={footer ? "end" : "start"}
             side={footer ? "top" : undefined}
             className={cn("w-auto min-w-48", footer && "max-w-[calc(100vw-2rem)]")}
@@ -1217,6 +1316,6 @@ export function IpActionsMenu({
           returnFocusTo={triggerRef}
         />
       )}
-    </span>
+    </>
   )
 }

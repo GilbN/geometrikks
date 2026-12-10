@@ -4,7 +4,15 @@
  * With a mouse the cursor follows hover. On a touch screen it follows a
  * sideways drag or a held finger, and a vertical swipe still scrolls the page.
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import {
   CartesianGrid,
   ComposedChart,
@@ -13,14 +21,18 @@ import {
   useYAxisScale,
   XAxis,
   YAxis,
-  ZIndexLayer,
 } from "recharts"
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart"
 import { BROWSER_TZ, formatTs } from "@/lib/datetime"
+import {
+  isLayoutTransitioning,
+  measureContentBox,
+  observeSettledResize,
+} from "@/lib/layout-transition"
 import { cn } from "@/lib/utils"
 import { useChartZoom, useCursorBucket, useCursorDrag, type ChartCursor } from "./chart-cursor"
 import { isIsolated } from "./status-series"
-import { dragSelection, hourlyTicks, type DragSelection } from "./traffic-series"
+import { dragSelection, hourlyTicks, type DragSelection, type TimeTicks } from "./traffic-series"
 import { useReadsRawRows } from "./use-traffic-buckets"
 
 type Row = { timestamp: string }
@@ -41,6 +53,14 @@ export type CursorMarks =
  * not show at all.
  */
 export function isolatedDot(values: ReadonlyArray<number | null | undefined>, color: string) {
+  let hasAny = false
+  for (let i = 0; i < values.length; i++) {
+    if (isIsolated(values, i)) {
+      hasAny = true
+      break
+    }
+  }
+  if (!hasAny) return false as const
   return function IsolatedDot(props: {
     key?: React.Key | null
     index: number
@@ -87,16 +107,59 @@ function nearestIndex(centers: readonly number[], x: number): number {
   return low > 0 && x - centers[low - 1] < centers[low] - x ? low - 1 : low
 }
 
-function CursorLayer({
+type CursorLayout = {
+  plot: { x: number; y: number; width: number; height: number }
+  centers: number[]
+  yScale: (value: number) => number | undefined
+}
+
+type CursorLayoutStore = {
+  get: () => CursorLayout | null
+  set: (next: CursorLayout | null) => void
+  subscribe: (listener: () => void) => () => void
+}
+
+function createCursorLayoutStore(): CursorLayoutStore {
+  let current: CursorLayout | null = null
+  const listeners = new Set<() => void>()
+  return {
+    get: () => current,
+    set: (next) => {
+      if (
+        current === next ||
+        (current != null &&
+          next != null &&
+          current.plot.x === next.plot.x &&
+          current.plot.y === next.plot.y &&
+          current.plot.width === next.plot.width &&
+          current.plot.height === next.plot.height &&
+          current.centers === next.centers &&
+          current.yScale === next.yScale)
+      ) {
+        return
+      }
+      current = next
+      for (const listener of listeners) listener()
+    },
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+}
+
+/**
+ * Reads Recharts' plot area and scales without subscribing to cursor state, so
+ * pointer moves never re-render or re-rasterize the chart SVG.
+ */
+function ChartGeometrySync({
   rows,
-  cursor,
-  marks,
   geometry,
+  layoutStore,
 }: {
   rows: readonly Row[]
-  cursor: ChartCursor
-  marks: CursorMarks
   geometry: React.RefObject<Geometry | null>
+  layoutStore: CursorLayoutStore
 }) {
   const plot = usePlotArea()
   const xScale = useXAxisScale()
@@ -108,8 +171,27 @@ function CursorLayer({
   )
   useLayoutEffect(() => {
     geometry.current = plot ? { plotX: plot.x, plotWidth: plot.width, centers } : null
+    layoutStore.set(plot && yScale ? { plot, centers, yScale } : null)
   })
+  return null
+}
 
+/**
+ * Draws hover veils, drag ranges and cursor marks in a sibling composited SVG
+ * so hovering or dragging never dirties Recharts' SVG texture.
+ */
+function CursorOverlay({
+  rows,
+  cursor,
+  marks,
+  layoutStore,
+}: {
+  rows: readonly Row[]
+  cursor: ChartCursor
+  marks: CursorMarks
+  layoutStore: CursorLayoutStore
+}) {
+  const layout = useSyncExternalStore(layoutStore.subscribe, layoutStore.get, layoutStore.get)
   const times = useMemo(() => rows.map((row) => Date.parse(row.timestamp)), [rows])
   const indexByTime = useMemo(
     () => new Map(rows.map((row, index) => [Date.parse(row.timestamp), index])),
@@ -118,7 +200,8 @@ function CursorLayer({
   const bucket = useCursorBucket(cursor)
   const drag = useCursorDrag(cursor)
   const index = bucket == null ? -1 : (indexByTime.get(bucket) ?? -1)
-  if (!plot || !yScale) return null
+  if (!layout || rows.length === 0) return null
+  const { plot, centers, yScale } = layout
   const top = plot.y
   const bottom = plot.y + plot.height
   const step = plot.width / rows.length
@@ -133,29 +216,31 @@ function CursorLayer({
     const right = Math.min(plot.x + plot.width, centers[last] + step / 2)
     const veil = { y: top, height: plot.height, fill: "var(--card)", fillOpacity: 0.6 }
     return (
-      <>
-        <ZIndexLayer zIndex={50}>
-          <rect
-            x={left}
-            y={top}
-            width={right - left}
-            height={plot.height}
-            fill="var(--primary)"
-            fillOpacity={0.13}
-          />
-          <path
-            d={`M${left},${top}V${bottom}M${right},${top}V${bottom}`}
-            stroke="var(--primary)"
-            strokeWidth={1.5}
-          />
-        </ZIndexLayer>
+      <svg
+        aria-hidden
+        data-slot="chart-cursor"
+        className="pointer-events-none absolute inset-0 size-full [transform:translateZ(0)]"
+      >
         {marks.kind === "bar" && (
-          <ZIndexLayer zIndex={450}>
-            <rect {...veil} x={plot.x} width={left - plot.x} />
-            <rect {...veil} x={right} width={plot.x + plot.width - right} />
-          </ZIndexLayer>
+          <>
+            <rect {...veil} x={plot.x} width={Math.max(0, left - plot.x)} />
+            <rect {...veil} x={right} width={Math.max(0, plot.x + plot.width - right)} />
+          </>
         )}
-      </>
+        <rect
+          x={left}
+          y={top}
+          width={Math.max(0, right - left)}
+          height={plot.height}
+          fill="var(--primary)"
+          fillOpacity={0.13}
+        />
+        <path
+          d={`M${left},${top}V${bottom}M${right},${top}V${bottom}`}
+          stroke="var(--primary)"
+          strokeWidth={1.5}
+        />
+      </svg>
     )
   }
 
@@ -170,25 +255,29 @@ function CursorLayer({
     // Card-colored veils over the other bars read as the other bars dimming.
     const veil = { y: top, height: plot.height, fill: "var(--card)", fillOpacity: 0.45 }
     return (
-      <>
-        <ZIndexLayer zIndex={450}>
-          <rect {...veil} x={plot.x} width={Math.max(0, x - step / 2 - plot.x)} />
-          <rect
-            {...veil}
-            x={x + step / 2}
-            width={Math.max(0, plot.x + plot.width - (x + step / 2))}
-          />
-        </ZIndexLayer>
-        <ZIndexLayer zIndex={1100}>
-          {/* A full-height bar, as in Share or under a clipped spike, leaves no room above it. */}
-          <path d={`M${x},${top}V${barTop - 3 > top ? barTop - 3 : bottom}`} {...CURSOR_LINE} />
-        </ZIndexLayer>
-      </>
+      <svg
+        aria-hidden
+        data-slot="chart-cursor"
+        className="pointer-events-none absolute inset-0 size-full [transform:translateZ(0)]"
+      >
+        <rect {...veil} x={plot.x} width={Math.max(0, x - step / 2 - plot.x)} />
+        <rect
+          {...veil}
+          x={x + step / 2}
+          width={Math.max(0, plot.x + plot.width - (x + step / 2))}
+        />
+        {/* A full-height bar, as in Share or under a clipped spike, leaves no room above it. */}
+        <path d={`M${x},${top}V${barTop - 3 > top ? barTop - 3 : bottom}`} {...CURSOR_LINE} />
+      </svg>
     )
   }
 
   return (
-    <ZIndexLayer zIndex={1100}>
+    <svg
+      aria-hidden
+      data-slot="chart-cursor"
+      className="pointer-events-none absolute inset-0 size-full [transform:translateZ(0)]"
+    >
       <path d={`M${x},${top}V${bottom}`} {...CURSOR_LINE} />
       {marks.dots.map(({ key, color }) => {
         const value = row[key]
@@ -206,22 +295,54 @@ function CursorLayer({
           />
         )
       })}
-    </ZIndexLayer>
+    </svg>
   )
 }
 
-function useElementWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
-  const ref = useRef<T>(null)
+function sameTicks(a: TimeTicks | null, b: TimeTicks | null): boolean {
+  if (a === b) return true
+  if (!a || !b || a.ticks.length !== b.ticks.length) return false
+  for (let i = 0; i < a.ticks.length; i++) {
+    if (a.ticks[i] !== b.ticks[i]) return false
+  }
+  return true
+}
+
+/**
+ * Tracks the hourly x-axis tick list for `frameRef`. Computes ticks during
+ * render via `useMemo`, and on resize only updates `width` state once a layout
+ * transition settles and the tick set changes.
+ */
+export function useHourlyTicks(
+  frameRef: React.RefObject<HTMLDivElement | null>,
+  timestamps: readonly string[],
+  granularity: string | undefined,
+  yAxisWidth: number,
+): TimeTicks | null {
   const [width, setWidth] = useState(0)
+  const ticks = useMemo(
+    () => hourlyTicks(timestamps, granularity, width - yAxisWidth - 10),
+    [timestamps, granularity, width, yAxisWidth],
+  )
+  const ticksRef = useRef(ticks)
+  ticksRef.current = ticks
+
   useLayoutEffect(() => {
-    const node = ref.current
-    if (!node) return
-    setWidth(node.getBoundingClientRect().width)
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [])
-  return [ref, width]
+    const node = frameRef.current
+    if (!node || granularity !== "hourly" || timestamps.length === 0) return
+
+    const syncWidth = (nextWidth: number) => {
+      const nextTicks = hourlyTicks(timestamps, granularity, nextWidth - yAxisWidth - 10)
+      if (!sameTicks(ticksRef.current, nextTicks)) setWidth(nextWidth)
+    }
+
+    syncWidth(measureContentBox(node).width)
+    return observeSettledResize(node, {
+      onResize: ({ width: nextWidth }) => syncWidth(nextWidth),
+    })
+  }, [frameRef, timestamps, granularity, yAxisWidth])
+
+  return ticks
 }
 
 type Touch = {
@@ -295,7 +416,7 @@ function DragLabel({
   range,
   cursor,
   geometry,
-  frameWidth,
+  frameRef,
   readsRaw,
 }: {
   id: string
@@ -304,7 +425,7 @@ function DragLabel({
   range: TimeRange
   cursor: ChartCursor
   geometry: React.RefObject<Geometry | null>
-  frameWidth: number
+  frameRef: React.RefObject<HTMLDivElement | null>
   readsRaw?: boolean
 }) {
   const zoom = useChartZoom()
@@ -325,6 +446,7 @@ function DragLabel({
   useLayoutEffect(() => {
     const node = label.current
     if (!node || !Number.isFinite(center)) return
+    const frameWidth = frameRef.current?.clientWidth ?? 0
     const half = node.offsetWidth / 2
     node.style.left = `${Math.min(Math.max(center, half + 4), Math.max(half + 4, frameWidth - half - 4))}px`
   })
@@ -369,6 +491,7 @@ export function TimeChart({
   margin,
   axisHeight,
   geometryRef,
+  onResize,
   children,
 }: {
   /** Names the chart a drag starts on, which shows the drag's label. */
@@ -403,11 +526,14 @@ export function TimeChart({
   axisHeight?: number
   /** Receives the plot's bucket centres, for controls drawn over the chart. */
   geometryRef?: React.RefObject<Geometry | null>
+  /** Called right before the chart container commits resized dimensions. */
+  onResize?: () => void
   children: React.ReactNode
 }) {
-  const [frameRef, width] = useElementWidth<HTMLDivElement>()
+  const frameRef = useRef<HTMLDivElement>(null)
   const ownGeometry = useRef<Geometry | null>(null)
   const geometry = geometryRef ?? ownGeometry
+  const [cursorLayoutStore] = useState(createCursorLayoutStore)
   const touch = useRef<Touch | null>(null)
   // Written straight to the node: state here would redraw the whole chart on every key press.
   const spoken = useRef<HTMLSpanElement>(null)
@@ -425,18 +551,14 @@ export function TimeChart({
   /** The bucket a mouse drag started on, the pointer it captured, and where it went down. */
   const dragStart = useRef<{ bucket: number; pointerId: number; x: number } | null>(null)
 
-  const ticks = useMemo(
-    () =>
-      hourlyTicks(
-        rows.map((row) => row.timestamp),
-        granularity,
-        width - yAxis.width - 10,
-      ),
-    [rows, granularity, width, yAxis.width],
-  )
+  const timestamps = useMemo(() => rows.map((row) => row.timestamp), [rows])
+  const ticks = useHourlyTicks(frameRef, timestamps, granularity, yAxis.width)
 
   /** The bucket under `clientX`; off the plot that is null, or the nearest edge with `clamp`. */
   const bucketAt = (clientX: number, clamp = false): number | null => {
+    // While the chart is compositor-scaled during a sidebar slide, geometry still
+    // reflects the pre-slide width; ignore hits until the layout settles.
+    if (isLayoutTransitioning()) return null
     const rows = latestRows.current
     const frame = frameRef.current
     const shape = geometry.current
@@ -694,6 +816,7 @@ export function TimeChart({
       <ChartContainer
         aria-hidden
         config={config}
+        onResize={onResize}
         className={cn("pointer-events-none w-full", className)}
       >
         <ComposedChart
@@ -719,15 +842,16 @@ export function TimeChart({
           />
           <YAxis tickLine={false} axisLine={false} niceTicks="snap125" {...yAxis} />
           {children}
-          <CursorLayer rows={rows} cursor={cursor} marks={marks} geometry={geometry} />
+          <ChartGeometrySync rows={rows} geometry={geometry} layoutStore={cursorLayoutStore} />
         </ComposedChart>
       </ChartContainer>
+      <CursorOverlay rows={rows} cursor={cursor} marks={marks} layoutStore={cursorLayoutStore} />
       {dragLabel && (
         <DragLabel
           readsRaw={readsRaw}
           id={id}
           range={range}
-          frameWidth={width}
+          frameRef={frameRef}
           rows={rows}
           granularity={granularity}
           cursor={cursor}

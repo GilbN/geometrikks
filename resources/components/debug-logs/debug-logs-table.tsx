@@ -41,7 +41,7 @@ import { DataTableFrame } from "@/components/data/data-table-frame"
 import { rowActivation } from "@/components/data/row-activation"
 import { dataState } from "@/components/data/types"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
-import { IpLabel } from "@/components/ip-actions/ip-label"
+import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
 import {
   countryLabel,
   listFilterTarget,
@@ -363,50 +363,52 @@ const DebugLogTableBody = memo(function DebugLogTableBody({
   onSelect: (row: AccessLogDebugEntry) => void
 }) {
   return (
-    <VirtualTableBody
-      rows={rows}
-      columnCount={
-        narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length
-      }
-      getRowKey={getRowKey}
-      shortcutValues={shortcutValues}
-      openedKey={openedKey}
-      onOpen={onSelect}
-    >
-      {(row) => (
-        <TableRow
-          key={row.id}
-          aria-label={`Debug line ${row.id}, ${row.isMalformed ? "malformed" : "parsed"}`}
-          {...rowActivation<HTMLTableRowElement>(() => onSelect(row))}
-        >
-          {narrow ? (
-            <DebugLogNarrowCell row={row} timeFormat={timeFormat} />
-          ) : layout === "combined" ? (
-            combinedColumns.map((c) => (
-              <TableCell
-                key={c.key}
-                data-filter-noun={combinedFilterNoun(c)}
-                className={cn((c.grow || c.width) && "max-w-0 truncate")}
-                style={c.minWidth ? { minWidth: c.minWidth } : undefined}
-              >
-                {renderCombinedCell(c, row, timeFormat)}
-              </TableCell>
-            ))
-          ) : (
-            shownColumns.map((c) => (
-              <TableCell
-                key={c.key}
-                data-filter-noun={FILTER_NOUNS[c.key]}
-                className={cn(c.grow && "max-w-0 truncate")}
-              >
-                {renderCell(c, row, timeFormat)}
-                {c.key === "ipAddress" && <DebugLogIpActions row={row} />}
-              </TableCell>
-            ))
-          )}
-        </TableRow>
-      )}
-    </VirtualTableBody>
+    <IpMarksProvider>
+      <VirtualTableBody
+        rows={rows}
+        columnCount={
+          narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length
+        }
+        getRowKey={getRowKey}
+        shortcutValues={shortcutValues}
+        openedKey={openedKey}
+        onOpen={onSelect}
+      >
+        {(row) => (
+          <TableRow
+            key={row.id}
+            aria-label={`Debug line ${row.id}, ${row.isMalformed ? "malformed" : "parsed"}`}
+            {...rowActivation<HTMLTableRowElement>(() => onSelect(row))}
+          >
+            {narrow ? (
+              <DebugLogNarrowCell row={row} timeFormat={timeFormat} />
+            ) : layout === "combined" ? (
+              combinedColumns.map((c) => (
+                <TableCell
+                  key={c.key}
+                  data-filter-noun={combinedFilterNoun(c)}
+                  className={cn((c.grow || c.width) && "max-w-0 truncate")}
+                  style={c.minWidth ? { minWidth: c.minWidth } : undefined}
+                >
+                  {renderCombinedCell(c, row, timeFormat)}
+                </TableCell>
+              ))
+            ) : (
+              shownColumns.map((c) => (
+                <TableCell
+                  key={c.key}
+                  data-filter-noun={FILTER_NOUNS[c.key]}
+                  className={cn(c.grow && "max-w-0 truncate")}
+                >
+                  {renderCell(c, row, timeFormat)}
+                  {c.key === "ipAddress" && <DebugLogIpActions row={row} />}
+                </TableCell>
+              ))
+            )}
+          </TableRow>
+        )}
+      </VirtualTableBody>
+    </IpMarksProvider>
   )
 })
 
