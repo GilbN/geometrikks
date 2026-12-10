@@ -4,6 +4,14 @@ import type { CapturePlan } from "./scenes"
 /** Esri World Imagery, which only the satellite scene and the clips load. */
 export const ESRI_TILE_HOST = "ibasemaps-api.arcgis.com"
 
+/** 30-minute per-minute series for the Live traffic sidebar card; the screenshot server runs
+ *  shorter than RollingCounter's 5-minute warm-up, so without this the card stays hidden. */
+const SIDEBAR_TRAFFIC_PER_MINUTE = [
+  31, 35, 33, 38, 42, 39, 36, 44, 48, 45, 41, 38, 43, 49, 54, 51, 46, 42, 47, 52, 49, 44, 40, 45,
+  48, 42, 46, 41, 47, 44,
+]
+const SIDEBAR_TRAFFIC_5M = SIDEBAR_TRAFFIC_PER_MINUTE.slice(-5).reduce((sum, n) => sum + n, 0)
+
 const ABUSEIPDB_API = "/api/v1/abuseipdb/"
 /** The AbuseIPDB endpoints that only read the database. */
 const ABUSEIPDB_LOCAL_READS = new Set([
@@ -195,6 +203,43 @@ export async function installRoutes(
       if (await answerAbuseIpdb(route, plan, appOrigin, opts.sent)) return
       refused.push(`${route.request().method()} ${route.request().url()}`)
       await route.abort("blockedbyclient")
+    },
+  )
+  await context.route(
+    (url) => url.origin === appOrigin && url.pathname === "/api/v1/instances",
+    async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.continue()
+        return
+      }
+      const response = await route.fetch()
+      if (!response.ok()) {
+        await route.fulfill({ response })
+        return
+      }
+      const json = (await response.json()) as {
+        checkedAt?: string
+        instances?: Array<{
+          checkingIn?: boolean
+          payload?: {
+            written5M?: number | null
+            writtenPerMinute?: number[] | null
+            writtenPerMinuteUntil?: string | null
+          } | null
+        }>
+      }
+      const checkedAtMs = Date.parse(json.checkedAt ?? "")
+      const minuteMs =
+        Math.floor((Number.isNaN(checkedAtMs) ? Date.now() : checkedAtMs) / 60_000) * 60_000
+      const until = new Date(minuteMs).toISOString()
+      for (const instance of json.instances ?? []) {
+        if (instance.checkingIn && instance.payload) {
+          instance.payload.written5M = SIDEBAR_TRAFFIC_5M
+          instance.payload.writtenPerMinute = SIDEBAR_TRAFFIC_PER_MINUTE
+          instance.payload.writtenPerMinuteUntil = until
+        }
+      }
+      await route.fulfill({ response, json })
     },
   )
   await context.route("**/api/v1/reports/abuse-contact*", (route) => {
