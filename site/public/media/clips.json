@@ -4,7 +4,7 @@
     "tour-desktop": {
       "width": 1280,
       "height": 692,
-      "duration": 82.17,
+      "duration": 82.13,
       "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Error logs, Geo logs, Security and Status.",
       "chapters": [
         {
@@ -13,35 +13,35 @@
         },
         {
           "label": "Map",
-          "start": 4.469
+          "start": 4.456
         },
         {
           "label": "Analytics",
-          "start": 16.933
+          "start": 17.088
         },
         {
           "label": "Access logs",
-          "start": 29.389
+          "start": 29.642
         },
         {
           "label": "Search",
-          "start": 42.305
+          "start": 42.441
         },
         {
           "label": "Error logs",
-          "start": 51.218
+          "start": 51.393
         },
         {
           "label": "Geo logs",
-          "start": 63.545
+          "start": 63.495
         },
         {
           "label": "Security",
-          "start": 67.845
+          "start": 67.77
         },
         {
           "label": "Status",
-          "start": 76.443
+          "start": 76.404
         }
       ],
       "files": {
@@ -53,7 +53,7 @@
     "tour-phone": {
       "width": 590,
       "height": 1280,
-      "duration": 45.33,
+      "duration": 45.4,
       "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Error logs, Security and Status on a phone.",
       "chapters": [
         {
@@ -62,31 +62,31 @@
         },
         {
           "label": "Map",
-          "start": 3.803
+          "start": 3.812
         },
         {
           "label": "Analytics",
-          "start": 10.058
+          "start": 10.15
         },
         {
           "label": "Access logs",
-          "start": 16.264
+          "start": 16.374
         },
         {
           "label": "Search",
-          "start": 21.694
+          "start": 21.823
         },
         {
           "label": "Error logs",
-          "start": 28.058
+          "start": 28.102
         },
         {
           "label": "Security",
-          "start": 35.429
+          "start": 35.462
         },
         {
           "label": "Status",
-          "start": 40.148
+          "start": 40.191
         }
       ],
       "files": {
