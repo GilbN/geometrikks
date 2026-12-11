@@ -126,7 +126,10 @@ it("fetchAccessLogDebug sends the country and city excludes", async () => {
     cityNotIn: ["Oslo"],
   })
   await fetchAccessLogDebug({ ...window })
-  const { params } = get.mock.calls[1][1] as { params: Record<string, unknown> }
-  expect(params.countryCodeNotIn).toBeUndefined()
-  expect(params.cityNotIn).toBeUndefined()
+  await fetchAccessLogDebug({ ...window, countryCodeNotIn: [], cityNotIn: [] })
+  for (const call of get.mock.calls.slice(1)) {
+    const { params } = call[1] as { params: Record<string, unknown> }
+    expect(params.countryCodeNotIn).toBeUndefined()
+    expect(params.cityNotIn).toBeUndefined()
+  }
 })

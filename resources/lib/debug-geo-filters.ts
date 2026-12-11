@@ -1,4 +1,3 @@
-/** The Debug Logs page's country and city filters, each with an include and an exclude list. */
 export interface DebugGeoFilters {
   countries: string[]
   countriesExclude: string[]
