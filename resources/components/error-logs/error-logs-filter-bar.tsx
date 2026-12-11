@@ -165,17 +165,16 @@ export function ErrorLogsFilterBar({
   const addConnection = (mode: "include" | "exclude") => (raw: string) => {
     const parsed = parseConnectionInput(raw)
     if (parsed === null) return
-    setFilters((prev) => {
-      const [connections, connectionsExclude] = addToPair(
-        prev.connections,
-        prev.connectionsExclude,
-        mode,
-        parsed,
-      )
-      return connections === prev.connections && connectionsExclude === prev.connectionsExclude
-        ? prev
-        : { ...prev, connections, connectionsExclude }
-    })
+    const [connections, connectionsExclude] = addToPair(
+      filters.connections,
+      filters.connectionsExclude,
+      mode,
+      parsed,
+    )
+    // Every filter write resets the page and closes the open record, an unchanged one too.
+    if (connections === filters.connections && connectionsExclude === filters.connectionsExclude)
+      return
+    setFilters((prev) => ({ ...prev, connections, connectionsExclude }))
   }
   const removeConnection = (value: number) =>
     setFilters((prev) => ({ ...prev, connections: prev.connections.filter((v) => v !== value) }))

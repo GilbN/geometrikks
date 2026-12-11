@@ -152,6 +152,15 @@ describe("stripLinesFilterOverlap", () => {
       ),
     ).toEqual({ problemx: ["b".repeat(32)], hostx: undefined, upstreamx: undefined })
   })
+
+  it("keeps an excluded upstream the link did not pick", () => {
+    expect(
+      stripLinesFilterOverlap(
+        { upstreamx: ["192.0.2.10:8080", "192.0.2.11:8080"], hostx: ["a.example"] },
+        { upstream: ["192.0.2.10:8080"] },
+      ),
+    ).toEqual({ problemx: undefined, hostx: ["a.example"], upstreamx: ["192.0.2.11:8080"] })
+  })
 })
 
 describe("errorLogsSearchSchema", () => {

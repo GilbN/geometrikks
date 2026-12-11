@@ -40,7 +40,9 @@ export function normalizeProblemLabelKeys(
   return [...kept, ...spare.slice(0, MAX_PROBLEM_LABEL_KEYS - kept.length)].sort()
 }
 
-/** The filters the Problem picker loads its options under, which leave out both problem lists. */
+/** The filters the Problem picker loads its options under. Both problem lists are left out:
+ *  under `problemsExclude` an excluded problem would drop out of the picker, with no way to
+ *  untick it there. */
 export function problemOptionFilters(filters: ErrorLogFilterState): ErrorLogFilterState {
   return { ...filters, problems: [], problemsExclude: [] }
 }

@@ -678,7 +678,10 @@ function TypedChip(props: Omit<ChipProps, "field"> & { field: TypedFilterBarFiel
               if (!value || invalid) return
               const stored = typedFieldValue(field, draft)
               if (!stored) return
+              // A link can put one value on both sides. Typing it again takes it off the other.
+              const otherSide = mode === "is" ? (field.exclude ?? []) : field.include
               if (!values.includes(stored)) setValues([...values, stored])
+              else if (otherSide.includes(stored)) setValues(values)
               setDraft("")
             }}
             placeholder={field.placeholder}
