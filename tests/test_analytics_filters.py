@@ -179,3 +179,29 @@ class TestHostFilters:
     )
     def test_merges_hosts_is_false_otherwise(self, filters: AnalyticsFilters) -> None:
         assert filters.merges_hosts() is False
+
+
+class TestLocationExcludes:
+    def test_exclude_only_is_active_and_stays_off_raw_rows(self) -> None:
+        filters = AnalyticsFilters(country_codes_exclude=["NO"], cities_exclude=["Oslo"])
+        assert filters.is_active()
+        assert not filters.needs_raw_rows()
+
+    def test_excludes_keep_rows_without_a_value(self) -> None:
+        sql, params = AnalyticsFilters(
+            country_codes_exclude=["NO"], cities_exclude=["Oslo"]
+        ).sql_conditions()
+        assert "(country_code IS NULL OR NOT (country_code = ANY(:filter_countries_exclude)))" in sql
+        assert "(city IS NULL OR NOT (city = ANY(:filter_cities_exclude)))" in sql
+        assert params == {"filter_countries_exclude": ["NO"], "filter_cities_exclude": ["Oslo"]}
+
+    def test_only_hosts_is_false_with_a_country_exclude(self) -> None:
+        assert not AnalyticsFilters(hosts=["a.example"], country_codes_exclude=["NO"]).only_hosts()
+
+    def test_build_filters_passes_excludes_and_empties_become_none(self) -> None:
+        filters = _build_filters(None, None, None, country_code_not_in=["NO"], city_not_in=[])
+        assert filters.country_codes_exclude == ["NO"]
+        assert filters.cities_exclude is None
+
+    def test_empty_excludes_are_not_active(self) -> None:
+        assert not _build_filters(None, None, None, country_code_not_in=[], city_not_in=[]).is_active()
