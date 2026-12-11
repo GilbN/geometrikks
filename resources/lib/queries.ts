@@ -2662,7 +2662,9 @@ export function errorLogFilterFields(filters: ErrorLogFilterState): ErrorLogFilt
     contextIn: filters.contexts,
     contextNotIn: filters.contextsExclude,
     methodIn: filters.methods,
+    methodNotIn: filters.methodsExclude,
     httpVersionIn: filters.httpVersions,
+    httpVersionNotIn: filters.httpVersionsExclude,
     hostIn: filters.hosts,
     hostNotIn: filters.hostsExclude,
     serverNameIn: filters.serverNames,
@@ -2672,13 +2674,17 @@ export function errorLogFilterFields(filters: ErrorLogFilterState): ErrorLogFilt
     clientIpIn: filters.ips,
     clientIpNotIn: filters.ipsExclude,
     countryCodeIn: filters.countryCodes,
+    countryCodeNotIn: filters.countryCodesExclude,
     cityIn: filters.cities,
+    cityNotIn: filters.citiesExclude,
     asnIn: filters.asns,
     asnNotIn: filters.asnsExclude,
     upstreamIn: filters.upstreams,
     upstreamNotIn: filters.upstreamsExclude,
     connectionIn: filters.connections,
+    connectionNotIn: filters.connectionsExclude,
     problemKeyIn: filters.problems,
+    problemKeyNotIn: filters.problemsExclude,
   }
 }
 
@@ -2763,8 +2769,11 @@ export function useErrorProblemOptions(options: {
 }
 
 /** Signatures for selected problem keys, regardless of the active range or filters. */
-export function useErrorProblemLabels(keys: readonly string[]) {
-  const normalized = normalizeProblemLabelKeys(keys)
+export function useErrorProblemLabels(
+  keys: readonly string[],
+  excludeKeys: readonly string[] = [],
+) {
+  const normalized = normalizeProblemLabelKeys(keys, excludeKeys)
   return useQuery<ProblemLabel[]>({
     queryKey: queryKeys.errorLogs.problemLabels(normalized),
     queryFn: ({ signal }) => fetchErrorProblemLabels(normalized, signal),

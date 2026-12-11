@@ -22,6 +22,7 @@ import {
   encodeErrorLogFilters,
   ERROR_LOGS_RESET_ON_CHANGE,
   errorLogsSearchSchema,
+  stripLinesFilterOverlap,
   switchTab,
   tabParams,
   type ErrorLogsSearch,
@@ -29,7 +30,6 @@ import {
   type LineSort,
   type ProblemSort,
 } from "@/lib/error-logs-search"
-import { stripOverlap } from "@/lib/filter-pairs"
 import type { SortOrder } from "@/lib/api"
 import { dropDefault } from "@/lib/url-filters"
 import { useMutedPage } from "@/lib/use-muted-page"
@@ -112,8 +112,7 @@ function ErrorLogsPage() {
           ...prev,
           ...switchTab("lines"),
           ...filter,
-          hostx: stripOverlap(prev.hostx, filter.host),
-          upstreamx: stripOverlap(prev.upstreamx, filter.upstream),
+          ...stripLinesFilterOverlap(prev, filter),
         }),
       })
     },

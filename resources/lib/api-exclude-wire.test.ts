@@ -1,13 +1,21 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test"
 
-const sdk = vi.hoisted(() => ({ geoLogs: vi.fn(), topUrls: vi.fn() }))
+const sdk = vi.hoisted(() => ({ geoLogs: vi.fn(), topUrls: vi.fn(), errorTimeline: vi.fn() }))
 vi.mock("@/generated/api/sdk.gen", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/generated/api/sdk.gen")>()),
   apiV1GeoEventsLogsGetGeoLogs: sdk.geoLogs,
   apiV1AnalyticsTopUrlsGetTopUrls: sdk.topUrls,
+  apiV1ErrorLogsTimelineGetErrorLogTimeline: sdk.errorTimeline,
 }))
 import { EMPTY_FILTERS } from "./analytics-filters-context"
-import { api, fetchAccessLogs, fetchGeoJSON, fetchGeoLogs, fetchTopUrls } from "./api"
+import {
+  api,
+  fetchAccessLogs,
+  fetchErrorLogTimeline,
+  fetchGeoJSON,
+  fetchGeoLogs,
+  fetchTopUrls,
+} from "./api"
 import { EMPTY_GEO_LOG_FILTERS } from "./geo-log-filters-context"
 
 const window = { fromTimestamp: "2026-01-01T00:00:00Z", toTimestamp: "2026-01-02T00:00:00Z" }
@@ -23,6 +31,7 @@ beforeEach(() => {
   vi.restoreAllMocks()
   sdk.geoLogs.mockReset().mockResolvedValue({ data: {} })
   sdk.topUrls.mockReset().mockResolvedValue({ data: {} })
+  sdk.errorTimeline.mockReset().mockResolvedValue({ data: {} })
 })
 
 it("fetchAccessLogs sends every access log exclude", async () => {
@@ -90,4 +99,20 @@ it("the analytics fetchers send the country and city excludes", async () => {
   const { query } = sdk.topUrls.mock.calls[1][0]
   expect(query.countryCodeNotIn).toBeUndefined()
   expect(query.cityNotIn).toBeUndefined()
+})
+
+it("the error log fetchers send every error log exclude", async () => {
+  const excludes = {
+    problemKeyNotIn: ["a".repeat(32)],
+    methodNotIn: ["GET"],
+    httpVersionNotIn: ["HTTP/1.1"],
+    connectionNotIn: [91402],
+    countryCodeNotIn: ["NO"],
+    cityNotIn: ["Oslo"],
+  }
+  await fetchErrorLogTimeline({ ...window, ...excludes })
+  expect(sdk.errorTimeline.mock.calls[0][0].query).toMatchObject(excludes)
+  await fetchErrorLogTimeline({ ...window })
+  const { query } = sdk.errorTimeline.mock.calls[1][0]
+  for (const key of Object.keys(excludes)) expect(query[key]).toBeUndefined()
 })

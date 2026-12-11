@@ -1126,6 +1126,33 @@ test.describe("on a phone", () => {
     await expect(problemPage.getByText("Showing 1 of 150. Type to search.")).toBeVisible()
   })
 
+  test("the phone Exclude Problem row searches remotely and excludes the picked problem", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeTruncatedProblemOptions(page)
+    await page.goto("/error-logs")
+
+    await page.getByRole("button", { name: /^Filters/ }).click()
+    const drawer = page.getByRole("dialog", { name: "Filters" })
+    await drawer.getByRole("button", { name: /^Exclude Problem:/ }).click()
+
+    const problemPage = page.getByRole("dialog", { name: "Exclude Problem" })
+    await problemPage.getByRole("textbox", { name: "Search problem" }).fill("timed out")
+    const quietButton = problemPage.getByRole("button", { name: QUIET_SIGNATURE })
+    await expect(quietButton).toBeVisible()
+    await quietButton.click()
+
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("problemx"))
+      .toContain(QUIET_PROBLEM_KEY)
+    await problemPage.getByRole("button", { name: "Filters" }).click()
+    await expect(
+      drawer.getByRole("button", { name: `Exclude Problem: ${QUIET_SIGNATURE}` }),
+    ).toBeVisible()
+  })
+
   test.describe("with a phone browser's one-line system lists", () => {
     test.beforeEach(async ({ page }) => {
       await page.addInitScript(() =>

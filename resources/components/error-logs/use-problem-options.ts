@@ -9,6 +9,7 @@ import {
   isProblemSearchPending,
   normalizeProblemSearch,
   PROBLEM_OPTIONS_LIMIT,
+  problemOptionFilters,
   problemOptionsFooterNote,
   resolveProblemLabel,
 } from "@/lib/error-problem-options"
@@ -36,7 +37,7 @@ export function useProblemOptions(enabled: boolean) {
     return () => clearTimeout(timer)
   }, [liveQuery])
 
-  const filterFields = useMemo(() => errorLogFilterFields({ ...filters, problems: [] }), [filters])
+  const filterFields = useMemo(() => errorLogFilterFields(problemOptionFilters(filters)), [filters])
   const optionsQuery = useErrorProblemOptions({
     filters: filterFields,
     q: debouncedQuery,
@@ -44,7 +45,7 @@ export function useProblemOptions(enabled: boolean) {
     muted,
     enabled,
   })
-  const labelsQuery = useErrorProblemLabels(filters.problems)
+  const labelsQuery = useErrorProblemLabels(filters.problems, filters.problemsExclude)
 
   // Remember seen key -> signature pairs so picking a searched quiet problem
   // keeps its signature on the chip when Base UI clears the search input.

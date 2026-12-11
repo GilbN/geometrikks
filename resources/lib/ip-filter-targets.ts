@@ -263,7 +263,7 @@ export function errorLogFilterTargets(
       target("IP", row.ip, "ips", "ipsExclude"),
       ...(row.host ? [target("host", row.host, "hosts", "hostsExclude")] : []),
       ...(row.server ? [target("server", row.server, "servers", "serversExclude")] : []),
-      ...countryTarget(row, filters, setFilters, "countryCodes"),
+      ...countryTarget(row, filters, setFilters, "countryCodes", "countryCodesExclude"),
       ...asnTarget(row, filters, setFilters),
     ]
   }
