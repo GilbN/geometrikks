@@ -28,6 +28,7 @@ import {
   orderChips,
   parseChipId,
   switchMode,
+  retypedLists,
   typedFieldValue,
   type FilterBarField,
   type FilterMode,
@@ -338,17 +339,6 @@ function setModeValues(field: FilterBarField, mode: FilterMode, values: (string 
   const without = (list: (string | number)[]) => list.filter((value) => !values.includes(value))
   if (mode === "is") onChange(values, without(field.exclude ?? []))
   else onChange(without(field.include), values)
-}
-
-/** A link can put one value in both lists. Typing it again on one side takes that value, and
- *  only that one, off the other. Writes nothing when the other side does not hold it. */
-function dropFromOtherMode(field: TypedFilterBarField, mode: FilterMode, value: string) {
-  const exclude = field.exclude ?? []
-  const other = mode === "is" ? exclude : field.include
-  if (!other.includes(value)) return
-  const rest = other.filter((entry) => entry !== value)
-  if (mode === "is") field.onChange(field.include, rest)
-  else field.onChange(rest, exclude)
 }
 
 interface ChipProps {
@@ -689,8 +679,9 @@ function TypedChip(props: Omit<ChipProps, "field"> & { field: TypedFilterBarFiel
               if (!value || invalid) return
               const stored = typedFieldValue(field, draft)
               if (!stored) return
+              const retyped = retypedLists(field, mode, stored)
               if (!values.includes(stored)) setValues([...values, stored])
-              else dropFromOtherMode(field, mode, stored)
+              else if (retyped) field.onChange(...retyped)
               setDraft("")
             }}
             placeholder={field.placeholder}
