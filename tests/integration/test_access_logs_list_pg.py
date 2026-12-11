@@ -33,7 +33,7 @@ async def _insert(
     ts: datetime,
     ip: str,
     *,
-    method: str = "GET",
+    method: str | None = "GET",
     url: str = "/x",
     host: str | None = "example.com",
     status: int = 200,
@@ -194,6 +194,58 @@ async def test_ip_include_and_exclude_of_same_value_yields_nothing(
         )
     assert total == 0
 
+
+
+async def test_status_exclude_drops_only_named_codes(pg_session_maker, clean_tables) -> None:
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.1", status=200)
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.2", status=101)
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.3", status=0)
+    async with pg_session_maker() as session:
+        service = AccessLogService(session=session)
+        results, total = await service.get_many_and_count(
+            _window(), *provide_access_log_in_filters(status_not_in=[101, 0]), LimitOffset(50, 0)
+        )
+    assert total == 1
+    assert [r.status_code for r in results] == [200]
+
+
+@pytest.mark.parametrize(
+    "exclude",
+    [
+        {"method_not_in": ["GET"]},
+        {"log_format_not_in": ["nginx"]},
+        {"country_code_not_in": ["NO"]},
+        {"city_not_in": ["Oslo"]},
+    ],
+    ids=["method", "log format", "country", "city"],
+)
+async def test_nullable_excludes_keep_rows_with_no_value(pg_session_maker, clean_tables, exclude) -> None:
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.1", method=None)
+    await _insert(
+        pg_session_maker, NOW - timedelta(hours=1), "192.0.2.2",
+        method="GET", log_format="nginx", country_code="NO", city="Oslo",
+    )
+    await _insert(
+        pg_session_maker, NOW - timedelta(hours=1), "192.0.2.3",
+        method="POST", log_format="caddy", country_code="SE", city="Stockholm",
+    )
+    async with pg_session_maker() as session:
+        service = AccessLogService(session=session)
+        results, total = await service.get_many_and_count(
+            _window(), *provide_access_log_in_filters(**exclude), LimitOffset(50, 0)
+        )
+    assert total == 2
+    assert sorted(str(r.ip_address) for r in results) == ["192.0.2.1", "192.0.2.3"]
+
+
+async def test_status_include_and_exclude_of_same_value_yields_nothing(pg_session_maker, clean_tables) -> None:
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.1", status=404)
+    async with pg_session_maker() as session:
+        service = AccessLogService(session=session)
+        _, total = await service.get_many_and_count(
+            _window(), *provide_access_log_in_filters(status_in=[404], status_not_in=[404]), LimitOffset(50, 0)
+        )
+    assert total == 0
 
 async def test_sort_by_status_ascending(pg_session_maker, clean_tables) -> None:
     await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.1", status=500)
