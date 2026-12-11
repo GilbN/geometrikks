@@ -202,13 +202,14 @@ async def test_server_include_and_exclude_both_reach_the_sql(monkeypatch) -> Non
     assert "NOT (ls.server = ANY(:filter_servers_excl))" in sql
 
 
-async def test_location_excludes_stay_on_the_cagg(monkeypatch) -> None:
-    monkeypatch.setattr(timescale, "_location_caggs_have_server", True)
+async def test_location_excludes_stay_on_the_cagg() -> None:
     session = _RecordingSession()
     await _location_repo(session).get_all_with_event_counts(
         WEEK_START, NOW, country_codes_exclude=["no"], cities_exclude=["Oslo"]
     )
     sql = session.statements[0]
     assert "location_hourly_stats" in sql
+    assert "NOT (gl.country_code = ANY(:filter_countries_excl))" in sql
+    assert "(gl.city IS NULL OR NOT (gl.city = ANY(:filter_cities_excl)))" in sql
     assert session.params[0]["filter_countries_excl"] == ["NO"]
-    assert "gl.city IS NULL OR" in sql
+    assert session.params[0]["filter_cities_excl"] == ["Oslo"]
