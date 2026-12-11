@@ -226,7 +226,7 @@ class GeoEventFacets(msgspec.Struct, rename="camel"):
 class GeoEventFilters:
     """Optional dimension filters for geo-event aggregate queries.
 
-    Server filtering forces the raw geo_events path, because per-IP CAGGs
+    Server filtering, include or exclude, forces the raw geo_events path, because per-IP CAGGs
     store server sets, not per-server counts. Every other filter, ASN included, works on the CAGG
     paths too (the per-IP CAGGs are keyed by location + IP and carry the
     IP's ASN).
@@ -240,6 +240,9 @@ class GeoEventFilters:
     asn_include: Sequence[int] | None = None
     asn_exclude: Sequence[int] | None = None
     muted_networks: Sequence[IPv4Network | IPv6Network] | None = None
+    country_codes_exclude: Sequence[str] | None = None
+    cities_exclude: Sequence[str] | None = None
+    servers_exclude: Sequence[str] | None = None
 
     @property
     def effective_muted_networks(self) -> Sequence[IPv4Network | IPv6Network] | None:
@@ -256,12 +259,15 @@ class GeoEventFilters:
             or self.asn_include
             or self.asn_exclude
             or self.effective_muted_networks
+            or self.country_codes_exclude
+            or self.cities_exclude
+            or self.servers_exclude
         )
 
     @property
     def forces_raw(self) -> bool:
         """True when the query cannot be served from any CAGG."""
-        return bool(self.servers)
+        return bool(self.servers or self.servers_exclude)
 
     def location_sql_conditions(self, locations_alias: str) -> tuple[str, dict]:
         """WHERE-clause fragment (leading ``AND``) for geo_locations filters."""
@@ -273,6 +279,13 @@ class GeoEventFilters:
         if self.cities:
             clauses.append(f"AND {locations_alias}.city = ANY(:filter_cities)")
             params["filter_cities"] = list(self.cities)
+        if self.country_codes_exclude:
+            clauses.append(f"AND NOT ({locations_alias}.country_code = ANY(:filter_countries_excl))")
+            params["filter_countries_excl"] = [code.upper() for code in self.country_codes_exclude]
+        if self.cities_exclude:
+            city = f"{locations_alias}.city"
+            clauses.append(f"AND ({city} IS NULL OR NOT ({city} = ANY(:filter_cities_excl)))")
+            params["filter_cities_excl"] = list(self.cities_exclude)
         return " ".join(clauses), params
 
     def location_id_condition(self, column: str, *, require_city: bool = False) -> tuple[str, dict]:
@@ -313,6 +326,9 @@ class GeoEventFilters:
         if self.servers:
             clauses.append(f"AND {events_alias}.server = ANY(:filter_servers)")
             params["filter_servers"] = list(self.servers)
+        if self.servers_exclude:
+            clauses.append(f"AND NOT ({events_alias}.server = ANY(:filter_servers_excl))")
+            params["filter_servers_excl"] = list(self.servers_exclude)
         asn = f"{events_alias}.{asn_column}"
         if self.asn_include:
             clauses.append(f"AND {asn} = ANY(CAST(:filter_asns AS bigint[]))")
