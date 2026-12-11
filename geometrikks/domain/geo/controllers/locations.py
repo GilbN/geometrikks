@@ -42,11 +42,14 @@ from geometrikks.lib.parameters import (
     AsnIn,
     AsnNotIn,
     CityFilter,
+    CityNotIn,
     CountryCodeFilter,
+    CountryCodeNotIn,
     FromTimestamp,
     IpAddressIn,
     IpAddressNotIn,
     ServerIn,
+    ServerNotIn,
     ToTimestamp,
 )
 from geometrikks.lib.time import ensure_utc
@@ -110,7 +113,8 @@ class GeoLocationController(Controller):
             "busiest first, and totals in `stats`. Ranges over 24 hours read the location aggregates, which "
             f"{GEO_WHOLE_BUCKETS_NOTE}. An IP or ASN filter reads the raw "
             "rows instead, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. A server "
-            "filter does the same on a database whose location aggregates predate server tracking."
+            "filter does the same on a database whose location aggregates predate server tracking. "
+            "`serverNotIn` routes the same way as `serverIn`."
         ),
     )
     async def get_geojson(
@@ -126,6 +130,9 @@ class GeoLocationController(Controller):
         server_in: ServerIn = None,
         asn_in: AsnIn = None,
         asn_not_in: AsnNotIn = None,
+        country_code_not_in: CountryCodeNotIn = None,
+        city_not_in: CityNotIn = None,
+        server_not_in: ServerNotIn = None,
     ) -> GeoJSONFeatureCollection:
         """Get all locations with event counts as GeoJSON FeatureCollection.
 
@@ -151,6 +158,8 @@ class GeoLocationController(Controller):
             ip_addresses=ip_address_in, ip_addresses_exclude=ip_address_not_in,
             servers=server_in, asns=asn_in, asns_exclude=asn_not_in,
             muted_networks=None if ip_address_in else muted_networks,
+            country_codes_exclude=country_code_not_in, cities_exclude=city_not_in,
+            servers_exclude=server_not_in,
         )
         
         events: int = sum(loc.event_count for loc in locations_with_counts)
