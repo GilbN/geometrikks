@@ -116,7 +116,6 @@ async def test_timeline_total_matches_the_list(client, lines, params) -> None:
     assert {key: sum(bucket[key] for bucket in buckets) for key in by_class} == by_class
 
 
-
 async def test_timeline_drops_excluded_statuses_and_countries(client, lines) -> None:
     unfiltered = await get(client, "/timeline", RANGE)
     unfiltered_total = sum(bucket["totalRequests"] for bucket in unfiltered["buckets"])
@@ -129,6 +128,7 @@ async def test_timeline_drops_excluded_statuses_and_countries(client, lines) -> 
     by_hour = {datetime.fromisoformat(bucket["timestamp"]): bucket for bucket in without_norway["buckets"]}
     assert by_hour[no_country_hour]["totalRequests"] == 1
     assert by_hour[no_country_hour]["status5xx"] == 1
+
 
 async def test_hourly_buckets_cover_the_range_with_the_quiet_hours(client, lines) -> None:
     timeline = await get(client, "/timeline", {**RANGE, "statusIn": 503, "tz": "Europe/Oslo"})

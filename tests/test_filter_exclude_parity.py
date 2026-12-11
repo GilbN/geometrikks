@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 from litestar.dto._backend import DTOBackend
 
-# Include parameter name -> the exclude parameter that has to sit next to it.
 PAIRS = {
     "methodIn": "methodNotIn",
     "statusIn": "statusNotIn",

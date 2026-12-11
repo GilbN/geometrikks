@@ -195,7 +195,6 @@ async def test_ip_include_and_exclude_of_same_value_yields_nothing(
     assert total == 0
 
 
-
 async def test_status_exclude_drops_only_named_codes(pg_session_maker, clean_tables) -> None:
     await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.1", status=200)
     await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.2", status=101)
@@ -246,6 +245,7 @@ async def test_status_include_and_exclude_of_same_value_yields_nothing(pg_sessio
             _window(), *provide_access_log_in_filters(status_in=[404], status_not_in=[404]), LimitOffset(50, 0)
         )
     assert total == 0
+
 
 async def test_sort_by_status_ascending(pg_session_maker, clean_tables) -> None:
     await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.1", status=500)
