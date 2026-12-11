@@ -48,7 +48,7 @@ export const geoLogsSearchSchema = z.object({
 
 export type GeoLogsSearch = z.infer<typeof geoLogsSearchSchema>
 
-// A hand-typed link can carry "no" next to "NO", which would show two chips for one country.
+// A hand-typed link can carry "no" next to "NO", which would list one country twice in its chip.
 const countryCodeList = (codes: string[] | undefined) => [
   ...new Set((codes ?? []).map((code) => code.toUpperCase())),
 ]
