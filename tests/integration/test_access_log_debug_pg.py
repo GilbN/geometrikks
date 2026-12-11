@@ -314,10 +314,10 @@ async def test_list_endpoint_forwards_the_excludes(client, pg_session_maker, cle
     by_country = await client.get("/api/v1/access-log-debug", params={**window, "countryCodeNotIn": "NO"})
     by_city = await client.get("/api/v1/access-log-debug", params={**window, "cityNotIn": "Oslo"})
 
-    assert by_country.status_code == 200, by_country.text
-    assert by_country.json()["total"] == 2
-    assert by_city.status_code == 200, by_city.text
-    assert by_city.json()["total"] == 2
+    for response in (by_country, by_city):
+        assert response.status_code == 200, response.text
+        assert response.json()["total"] == 2
+        assert {line["rawLine"] for line in response.json()["items"]} == {"sweden line", "no geo line"}
 
 
 async def test_sort_by_status_code_puts_nulls_last(pg_session_maker, clean_tables) -> None:
