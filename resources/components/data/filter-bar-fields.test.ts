@@ -66,7 +66,7 @@ describe("parseChipId", () => {
 })
 
 describe("typedFieldValue", () => {
-  it("typedFieldValue trims, and normalizes when the field asks for it", () => {
+  it("trims, and normalizes when the field asks for it", () => {
     expect(typedFieldValue({}, " 203.0.113.7 ")).toBe("203.0.113.7")
     expect(typedFieldValue({ normalize: (value) => value.replace(/^\*/, "") }, " *91402 ")).toBe(
       "91402",
