@@ -52,6 +52,24 @@ describe("active filter group counts", () => {
     ).toBe(4)
   })
 
+  it("each geo log exclude list counts as one group", () => {
+    expect(
+      countActiveGeoLogFilters({
+        ...EMPTY_GEO_LOG_FILTERS,
+        countryCodesExclude: ["NO"],
+        serversExclude: ["edge-1"],
+      }),
+    ).toBe(2)
+  })
+
+  it.each([
+    { countryCodesExclude: ["NO"] },
+    { citiesExclude: ["Oslo"] },
+    { serversExclude: ["edge-1"] },
+  ])("counts a geo log exclude list alone: %o", (excludeList) => {
+    expect(countActiveGeoLogFilters({ ...EMPTY_GEO_LOG_FILTERS, ...excludeList })).toBe(1)
+  })
+
   it("analytics", () => {
     expect(countActiveAnalyticsFilters(EMPTY_FILTERS)).toBe(0)
     expect(

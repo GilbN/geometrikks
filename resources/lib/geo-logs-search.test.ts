@@ -1,6 +1,7 @@
 import { defaultParseSearch, defaultStringifySearch } from "@tanstack/react-router"
 import { describe, expect, it } from "vite-plus/test"
 
+import { addToPair } from "./filter-pairs"
 import { EMPTY_GEO_LOG_FILTERS } from "./geo-log-filters-context"
 import { decodeGeoLogsSearch, encodeGeoLogFilters, geoLogsSearchSchema } from "./geo-logs-search"
 
@@ -60,5 +61,24 @@ describe("geo-logs search codec", () => {
     const filters = { ...EMPTY_GEO_LOG_FILTERS, servers: ["edge 01", "nas.lan"] }
     expect(encodeGeoLogFilters(filters).server).toEqual(["edge 01", "nas.lan"])
     expect(decodeGeoLogsSearch(encodeGeoLogFilters(filters))).toEqual(filters)
+  })
+
+  it("round-trips the exclude keys", () => {
+    const search = { countryx: ["NO"], cityx: ["Oslo"], serverx: ["edge-1"] }
+    expect(encodeGeoLogFilters(decodeGeoLogsSearch(search))).toMatchObject(search)
+  })
+
+  it("uppercases and deduplicates country codes in both lists", () => {
+    const filters = decodeGeoLogsSearch({ country: ["se", "SE"], countryx: ["no", "NO"] })
+    expect(filters.countryCodes).toEqual(["SE"])
+    expect(filters.countryCodesExclude).toEqual(["NO"])
+    const [include, exclude] = addToPair(
+      filters.countryCodes,
+      filters.countryCodesExclude,
+      "include",
+      "NO",
+    )
+    expect(include).toEqual(["SE", "NO"])
+    expect(exclude).toEqual([])
   })
 })
