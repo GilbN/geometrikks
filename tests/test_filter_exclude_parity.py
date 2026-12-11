@@ -21,7 +21,7 @@ PAIRS = {
     "serverIn": "serverNotIn",
 }
 OUT_OF_SCOPE = {"/api/v1/abuseipdb/reports/history", "/api/v1/crowdsec/banned-locations"}
-COVERED_PREFIXES = ("/api/v1/access-logs", "/api/v1/error-logs")
+COVERED_PREFIXES = ("/api/v1/access-logs", "/api/v1/error-logs", "/api/v1/geo-events")
 
 
 @pytest.fixture
