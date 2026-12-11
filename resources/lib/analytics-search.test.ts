@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test"
 
-import { decodeAnalyticsSearch, encodeAnalyticsFilters } from "./analytics-search"
+import {
+  analyticsSearchSchema,
+  decodeAnalyticsSearch,
+  encodeAnalyticsFilters,
+} from "./analytics-search"
 
 describe("analytics search codec", () => {
   it("round-trips every key", () => {
@@ -16,7 +20,14 @@ describe("analytics search codec", () => {
       asn: [64496],
       asnx: [64497],
     }
-    expect(encodeAnalyticsFilters(decodeAnalyticsSearch(search))).toEqual(search)
+    const parsed = analyticsSearchSchema.parse(search)
+    expect(encodeAnalyticsFilters(decodeAnalyticsSearch(parsed))).toEqual(search)
+  })
+
+  it("drops a mangled exclude key and keeps the rest of the link", () => {
+    const parsed = analyticsSearchSchema.parse({ countryx: "NO", cityx: ["Oslo"] })
+    expect(parsed.countryx).toBeUndefined()
+    expect(decodeAnalyticsSearch(parsed).citiesExclude).toEqual(["Oslo"])
   })
 
   it("decodes an empty search to empty lists and encodes it to no keys", () => {
