@@ -1310,5 +1310,3 @@ async def test_top_lists_match_between_raw_and_log_ip_paths_under_excludes(pg_en
             assert {r.ip_address: r.hits for r in ips} == {"198.51.100.1": 2, "203.0.113.1": 1}, context
             assert {r.country_code: r.hits for r in countries} == {"SE": 2}, context
             assert {r.city: r.hits for r in cities} == {"Stockholm": 2}, context
-            assert "NO" not in {r.country_code for r in countries}, context
-            assert "Oslo" not in {r.city for r in cities}, context
