@@ -42,7 +42,7 @@ it("fetchAccessLogs sends every access log exclude", async () => {
   })
 })
 
-it("the geo logs fetchers send every geo exclude", async () => {
+it("fetchGeoLogs sends every geo exclude", async () => {
   await fetchGeoLogs({ ...window, ...geoExcludes })
   expect(sdk.geoLogs.mock.calls[0][0].query).toMatchObject({
     countryCodeNotIn: ["NO"],

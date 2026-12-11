@@ -346,7 +346,6 @@ export function GeoLogsFilterBar({ trailing }: { trailing?: React.ReactNode }) {
   // name search ranks them by access-log requests.
   const onPick = (picked: PickedValue) =>
     setFilters((prev) => {
-      const add = <T,>(list: T[], value: T) => (list.includes(value) ? list : [...list, value])
       switch (picked.kind) {
         case "country": {
           const [countryCodes, countryCodesExclude] = addToPair(
@@ -375,12 +374,10 @@ export function GeoLogsFilterBar({ trailing }: { trailing?: React.ReactNode }) {
           )
           return { ...prev, servers, serversExclude }
         }
-        case "asn":
-          return {
-            ...prev,
-            asns: add(prev.asns, picked.asn),
-            asnsExclude: prev.asnsExclude.filter((asn) => asn !== picked.asn),
-          }
+        case "asn": {
+          const [asns, asnsExclude] = addToPair(prev.asns, prev.asnsExclude, "include", picked.asn)
+          return { ...prev, asns, asnsExclude }
+        }
         case "host":
           return prev
       }
