@@ -33,8 +33,10 @@ export function addToPair<T>(
   value: T,
 ): [T[], T[]] {
   const [target, other] = mode === "include" ? [include, exclude] : [exclude, include]
-  if (target.includes(value) && !other.includes(value)) return [include, exclude]
-  const nextTarget = target.includes(value) ? target : [...target, value]
-  const nextOther = other.filter((entry) => entry !== value)
+  const inTarget = target.includes(value)
+  const inOther = other.includes(value)
+  if (inTarget && !inOther) return [include, exclude]
+  const nextTarget = inTarget ? target : [...target, value]
+  const nextOther = inOther ? other.filter((entry) => entry !== value) : other
   return mode === "include" ? [nextTarget, nextOther] : [nextOther, nextTarget]
 }

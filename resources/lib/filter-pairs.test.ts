@@ -18,13 +18,29 @@ test("addToPair moves a value across", () => {
   expect(addToPair(["NO"], ["SE"], "exclude", "NO")).toEqual([[], ["SE", "NO"]])
 })
 
-test("addToPair keeps identity when nothing changes", () => {
+test("addToPair adds a value neither side holds and leaves the other side alone", () => {
   const include = ["NO"]
   const exclude = ["SE"]
-  const [nextInclude, nextExclude] = addToPair(include, exclude, "include", "NO")
-  expect(nextInclude).toBe(include)
+  const [nextInclude, nextExclude] = addToPair(include, exclude, "include", "DK")
+  expect(nextInclude).toEqual(["NO", "DK"])
   expect(nextExclude).toBe(exclude)
 })
+
+test.each(["include", "exclude"] as const)(
+  "addToPair keeps identity when the %s side already holds the value",
+  (mode) => {
+    const include = ["NO"]
+    const exclude = ["SE"]
+    const [nextInclude, nextExclude] = addToPair(
+      include,
+      exclude,
+      mode,
+      mode === "include" ? "NO" : "SE",
+    )
+    expect(nextInclude).toBe(include)
+    expect(nextExclude).toBe(exclude)
+  },
+)
 
 test("addToPair clears an overlap a link brought in", () => {
   expect(addToPair(["NO"], ["NO"], "include", "NO")).toEqual([["NO"], []])

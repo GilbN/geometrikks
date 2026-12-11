@@ -677,6 +677,7 @@ function TypedChip(props: Omit<ChipProps, "field"> & { field: TypedFilterBarFiel
               event.preventDefault()
               if (!value || invalid) return
               const stored = typedFieldValue(field, draft)
+              if (!stored) return
               if (!values.includes(stored)) setValues([...values, stored])
               setDraft("")
             }}
