@@ -1794,16 +1794,21 @@ export interface UseAccessLogsOptions {
   ipAddressIn?: string[]
   ipAddressNotIn?: string[]
   methodIn?: string[]
+  methodNotIn?: string[]
   hostIn?: string[]
   hostNotIn?: string[]
   serverIn?: string[]
   serverNotIn?: string[]
   logFormatIn?: string[]
+  logFormatNotIn?: string[]
   asnIn?: number[]
   asnNotIn?: number[]
   cityIn?: string[]
+  cityNotIn?: string[]
   countryCodeIn?: string[]
+  countryCodeNotIn?: string[]
   statusIn?: number[]
+  statusNotIn?: number[]
   sortField?: AccessLogSortField
   sortOrder?: SortOrder
   /** The page's muted IPs scope; omit it for a query that never hides muted IPs. */
@@ -1823,16 +1828,21 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
     ipAddressIn,
     ipAddressNotIn,
     methodIn,
+    methodNotIn,
     hostIn,
     hostNotIn,
     serverIn,
     serverNotIn,
     logFormatIn,
+    logFormatNotIn,
     asnIn,
     asnNotIn,
     cityIn,
+    cityNotIn,
     countryCodeIn,
+    countryCodeNotIn,
     statusIn,
+    statusNotIn,
     sortField,
     sortOrder,
     muted = DEFAULT_MUTED_SCOPE,
@@ -1850,16 +1860,21 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
         ipAddressIn,
         ipAddressNotIn,
         methodIn,
+        methodNotIn,
         hostIn,
         hostNotIn,
         serverIn,
         serverNotIn,
         logFormatIn,
+        logFormatNotIn,
         asnIn,
         asnNotIn,
         cityIn,
+        cityNotIn,
         countryCodeIn,
+        countryCodeNotIn,
         statusIn,
+        statusNotIn,
         sortField,
         sortOrder,
         ...mutedKeyFields(muted),
@@ -1877,16 +1892,21 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
         ipAddressIn,
         ipAddressNotIn,
         methodIn,
+        methodNotIn,
         hostIn,
         hostNotIn,
         serverIn,
         serverNotIn,
         logFormatIn,
+        logFormatNotIn,
         asnIn,
         asnNotIn,
         cityIn,
+        cityNotIn,
         countryCodeIn,
+        countryCodeNotIn,
         statusIn,
+        statusNotIn,
         sortField,
         sortOrder,
         excludeMutedIps: muted.flag || undefined,

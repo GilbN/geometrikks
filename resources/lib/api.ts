@@ -1681,6 +1681,8 @@ export interface AccessLogFilterParams {
   ipAddressNotIn?: string[]
   /** HTTP method(s) to include. */
   methodIn?: string[]
+  /** HTTP methods to exclude. */
+  methodNotIn?: string[]
   /** Exact host match(es), chosen from the facets list. */
   hostIn?: string[]
   /** Hosts to exclude. */
@@ -1691,15 +1693,23 @@ export interface AccessLogFilterParams {
   serverNotIn?: string[]
   /** Exact log-format match(es), chosen from the facets list. */
   logFormatIn?: string[]
+  /** Log formats to exclude. */
+  logFormatNotIn?: string[]
   /** Autonomous system number(s) to include. */
   asnIn?: number[]
   /** Autonomous system numbers to exclude. */
   asnNotIn?: number[]
   /** Exact city match(es). */
   cityIn?: string[]
+  /** Cities to exclude. */
+  cityNotIn?: string[]
   /** Exact ISO-3166 alpha-2 country code match(es). */
   countryCodeIn?: string[]
+  /** Country codes to exclude. */
+  countryCodeNotIn?: string[]
   statusIn?: number[]
+  /** Status codes to exclude. */
+  statusNotIn?: number[]
   excludeMutedIps?: boolean
 }
 
@@ -1718,16 +1728,21 @@ function accessLogFilterQuery(params: AccessLogFilterParams) {
     ipAddressIn: params.ipAddressIn?.length ? params.ipAddressIn : undefined,
     ipAddressNotIn: params.ipAddressNotIn?.length ? params.ipAddressNotIn : undefined,
     methodIn: params.methodIn?.length ? params.methodIn : undefined,
+    methodNotIn: params.methodNotIn?.length ? params.methodNotIn : undefined,
     hostIn: params.hostIn?.length ? params.hostIn : undefined,
     hostNotIn: params.hostNotIn?.length ? params.hostNotIn : undefined,
     serverIn: params.serverIn?.length ? params.serverIn : undefined,
     serverNotIn: params.serverNotIn?.length ? params.serverNotIn : undefined,
     logFormatIn: params.logFormatIn?.length ? params.logFormatIn : undefined,
+    logFormatNotIn: params.logFormatNotIn?.length ? params.logFormatNotIn : undefined,
     asnIn: params.asnIn?.length ? params.asnIn : undefined,
     asnNotIn: params.asnNotIn?.length ? params.asnNotIn : undefined,
     cityIn: params.cityIn?.length ? params.cityIn : undefined,
+    cityNotIn: params.cityNotIn?.length ? params.cityNotIn : undefined,
     countryCodeIn: params.countryCodeIn?.length ? params.countryCodeIn : undefined,
+    countryCodeNotIn: params.countryCodeNotIn?.length ? params.countryCodeNotIn : undefined,
     statusIn: params.statusIn?.length ? params.statusIn : undefined,
+    statusNotIn: params.statusNotIn?.length ? params.statusNotIn : undefined,
     excludeMutedIps: params.excludeMutedIps || undefined,
   }
 }

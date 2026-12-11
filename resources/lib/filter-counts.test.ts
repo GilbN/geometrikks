@@ -19,6 +19,16 @@ describe("active filter group counts", () => {
     ).toBe(3)
   })
 
+  it("each access log exclude list counts as one group", () => {
+    expect(
+      countActiveAccessLogFilters({
+        ...EMPTY_ACCESS_LOG_FILTERS,
+        statusCodesExclude: [101, 0],
+        citiesExclude: ["Oslo"],
+      }),
+    ).toBe(2)
+  })
+
   it("geo logs", () => {
     expect(countActiveGeoLogFilters(EMPTY_GEO_LOG_FILTERS)).toBe(0)
     expect(

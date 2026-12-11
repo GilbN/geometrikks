@@ -112,9 +112,11 @@ describe("page filter targets", () => {
       ["country", "Belgium", "include"],
     ])
     const country = targets[2]
-    expect(country.exclude).toBeUndefined()
-    country.remove()
+    country.exclude!()
     expect(filters.countryCodes).toEqual([])
+    expect(filters.countryCodesExclude).toEqual(["BE"])
+    country.remove()
+    expect(filters.countryCodesExclude).toEqual([])
   })
 
   it("filters and excludes the row's ASN on Access Logs as a number", () => {

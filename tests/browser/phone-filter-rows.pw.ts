@@ -118,6 +118,28 @@ test.describe("touch screen", () => {
       })
     }
 
+    test("picking an excluded host under Show only moves it across", async ({ page }) => {
+      const query = new URLSearchParams({ hostx: JSON.stringify(["git.example.com"]) })
+      const drawer = await openFilters(page, `?${query}`)
+      await drawer.getByRole("button", { name: "Host: Any", exact: true }).click()
+      await drawer.getByRole("textbox", { name: "Search host", exact: true }).fill("git")
+      await drawer.getByRole("button", { name: "git.example.com", exact: true }).click()
+      await expect
+        .poll(() => JSON.parse(new URL(page.url()).searchParams.get("host") ?? "[]"))
+        .toEqual(["git.example.com"])
+      expect(new URL(page.url()).searchParams.has("hostx")).toBe(false)
+    })
+
+    test("picking an excluded method under Show only moves it across", async ({ page }) => {
+      const query = new URLSearchParams({ methodx: JSON.stringify(["GET"]) })
+      const drawer = await openFilters(page, `?${query}`)
+      await drawer.getByRole("listbox", { name: "Method", exact: true }).selectOption(["GET"])
+      await expect
+        .poll(() => JSON.parse(new URL(page.url()).searchParams.get("method") ?? "[]"))
+        .toEqual(["GET"])
+      expect(new URL(page.url()).searchParams.has("methodx")).toBe(false)
+    })
+
     test("excludes a server picked from the native list", async ({ page }) => {
       const drawer = await openFilters(page)
       const excluded = drawer.getByRole("listbox", { name: "Exclude Server" })
