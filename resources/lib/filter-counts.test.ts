@@ -6,6 +6,7 @@ import {
   EMPTY_FILTERS,
   hasActiveAnalyticsFilters,
 } from "./analytics-filters-context"
+import { countActiveErrorLogFilters, EMPTY_ERROR_LOG_FILTERS } from "./error-log-filters-context"
 import { countActiveGeoLogFilters, EMPTY_GEO_LOG_FILTERS } from "./geo-log-filters-context"
 
 /** One group is one count, however many values it holds; chips never
@@ -112,4 +113,25 @@ describe("active filter group counts", () => {
       expect(countActiveAnalyticsFilters({ ...EMPTY_FILTERS, ...excludeList })).toBe(1)
     },
   )
+
+  it("counts each error log exclude list as one group", () => {
+    expect(
+      countActiveErrorLogFilters({
+        ...EMPTY_ERROR_LOG_FILTERS,
+        problemsExclude: ["k"],
+        connectionsExclude: [7],
+      }),
+    ).toBe(2)
+  })
+
+  it.each([
+    { problemsExclude: ["k"] },
+    { methodsExclude: ["GET"] },
+    { httpVersionsExclude: ["HTTP/1.1"] },
+    { connectionsExclude: [7] },
+    { countryCodesExclude: ["NO"] },
+    { citiesExclude: ["Oslo"] },
+  ])("counts an error log exclude list alone: %o", (excludeList) => {
+    expect(countActiveErrorLogFilters({ ...EMPTY_ERROR_LOG_FILTERS, ...excludeList })).toBe(1)
+  })
 })

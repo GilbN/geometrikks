@@ -1090,7 +1090,9 @@ export interface ErrorLogFilterParams {
   contextIn?: string[]
   contextNotIn?: string[]
   methodIn?: string[]
+  methodNotIn?: string[]
   httpVersionIn?: string[]
+  httpVersionNotIn?: string[]
   hostIn?: string[]
   hostNotIn?: string[]
   serverNameIn?: string[]
@@ -1100,13 +1102,17 @@ export interface ErrorLogFilterParams {
   clientIpIn?: string[]
   clientIpNotIn?: string[]
   countryCodeIn?: string[]
+  countryCodeNotIn?: string[]
   cityIn?: string[]
+  cityNotIn?: string[]
   asnIn?: number[]
   asnNotIn?: number[]
   upstreamIn?: string[]
   upstreamNotIn?: string[]
   connectionIn?: number[]
+  connectionNotIn?: number[]
   problemKeyIn?: string[]
+  problemKeyNotIn?: string[]
   excludeMutedIps?: boolean
 }
 
@@ -1123,7 +1129,9 @@ function errorLogFilterQuery(params: ErrorLogFilterParams) {
     contextIn: list(params.contextIn),
     contextNotIn: list(params.contextNotIn),
     methodIn: list(params.methodIn),
+    methodNotIn: list(params.methodNotIn),
     httpVersionIn: list(params.httpVersionIn),
+    httpVersionNotIn: list(params.httpVersionNotIn),
     hostIn: list(params.hostIn),
     hostNotIn: list(params.hostNotIn),
     serverNameIn: list(params.serverNameIn),
@@ -1133,13 +1141,17 @@ function errorLogFilterQuery(params: ErrorLogFilterParams) {
     clientIpIn: list(params.clientIpIn),
     clientIpNotIn: list(params.clientIpNotIn),
     countryCodeIn: list(params.countryCodeIn),
+    countryCodeNotIn: list(params.countryCodeNotIn),
     cityIn: list(params.cityIn),
+    cityNotIn: list(params.cityNotIn),
     asnIn: list(params.asnIn),
     asnNotIn: list(params.asnNotIn),
     upstreamIn: list(params.upstreamIn),
     upstreamNotIn: list(params.upstreamNotIn),
     connectionIn: list(params.connectionIn),
+    connectionNotIn: list(params.connectionNotIn),
     problemKeyIn: list(params.problemKeyIn),
+    problemKeyNotIn: list(params.problemKeyNotIn),
     excludeMutedIps: params.excludeMutedIps || undefined,
     tz: BROWSER_TZ,
   }

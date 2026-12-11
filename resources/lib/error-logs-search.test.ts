@@ -10,8 +10,10 @@ import {
   encodeErrorLogFilters,
   errorLogsSearchSchema,
   isValidConnectionFilter,
+  normalizeConnectionInput,
   parseConnectionInput,
   problemRecordKey,
+  stripLinesFilterOverlap,
   switchTab,
   tabParams,
   type ErrorLogFilterState,
@@ -31,7 +33,9 @@ const FILTERS: ErrorLogFilterState = {
   contexts: ["tls.obtain"],
   contextsExclude: ["ngx.timer"],
   methods: ["GET", "POST"],
+  methodsExclude: ["DELETE"],
   httpVersions: ["HTTP/2.0"],
+  httpVersionsExclude: ["HTTP/1.0"],
   hosts: ["app.example.com"],
   hostsExclude: ["internal.example.com"],
   serverNames: ["app-block.example.com"],
@@ -41,13 +45,17 @@ const FILTERS: ErrorLogFilterState = {
   ips: ["192.0.2.7"],
   ipsExclude: ["198.51.100.0/24"],
   countryCodes: ["NO"],
+  countryCodesExclude: ["SE"],
   cities: ["Oslo"],
+  citiesExclude: ["Bergen"],
   asns: [64496],
   asnsExclude: [64497],
   upstreams: ["http://203.0.113.5:8080"],
   upstreamsExclude: ["http://203.0.113.6:8080"],
   connections: [91402],
+  connectionsExclude: [91403],
   problems: ["a1b2c3"],
+  problemsExclude: ["d4e5f6"],
 }
 
 describe("error-logs search codec", () => {
@@ -62,7 +70,9 @@ describe("error-logs search codec", () => {
       context: ["tls.obtain"],
       contextx: ["ngx.timer"],
       method: ["GET", "POST"],
+      methodx: ["DELETE"],
       httpVersion: ["HTTP/2.0"],
+      httpVersionx: ["HTTP/1.0"],
       host: ["app.example.com"],
       hostx: ["internal.example.com"],
       serverName: ["app-block.example.com"],
@@ -72,13 +82,17 @@ describe("error-logs search codec", () => {
       ip: ["192.0.2.7"],
       ipx: ["198.51.100.0/24"],
       country: ["NO"],
+      countryx: ["SE"],
       city: ["Oslo"],
+      cityx: ["Bergen"],
       asn: [64496],
       asnx: [64497],
       upstream: ["http://203.0.113.5:8080"],
       upstreamx: ["http://203.0.113.6:8080"],
       connection: [91402],
+      connectionx: [91403],
       problem: ["a1b2c3"],
+      problemx: ["d4e5f6"],
     })
     expect(decodeErrorLogsSearch(parseUrl(defaultStringifySearch(encoded)))).toEqual(FILTERS)
   })
@@ -96,10 +110,47 @@ describe("error-logs search codec", () => {
     expect(connectionFilterHint("bad")).toContain("91402")
   })
 
+  it("round-trips the exclude keys", () => {
+    const search = {
+      problemx: ["a".repeat(32)],
+      methodx: ["GET"],
+      httpVersionx: ["HTTP/1.1"],
+      connectionx: [91402],
+      countryx: ["NO"],
+      cityx: ["Oslo"],
+    }
+    expect(
+      encodeErrorLogFilters(decodeErrorLogsSearch(errorLogsSearchSchema.parse(search))),
+    ).toMatchObject(search)
+  })
+
+  it("keeps a valid connectionx number and drops an out-of-range one", () => {
+    expect(errorLogsSearchSchema.parse({ connectionx: [91402] }).connectionx).toEqual([91402])
+    expect(errorLogsSearchSchema.parse({ connectionx: [-1] }).connectionx).toBeUndefined()
+  })
+
+  it("folds spellings of one connection number", () => {
+    expect(normalizeConnectionInput("*91402")).toBe("91402")
+    expect(normalizeConnectionInput("091402")).toBe("91402")
+    expect(normalizeConnectionInput(" bad ")).toBe("bad")
+  })
+
   it("writes nothing for empty filters", () => {
     const encoded = encodeErrorLogFilters(EMPTY_ERROR_LOG_FILTERS)
     expect(Object.values(encoded).every((value) => value === undefined)).toBe(true)
     expect(decodeErrorLogsSearch({})).toEqual(EMPTY_ERROR_LOG_FILTERS)
+  })
+})
+
+describe("stripLinesFilterOverlap", () => {
+  it("clears the picked values from the exclude keys", () => {
+    const key = "a".repeat(32)
+    expect(
+      stripLinesFilterOverlap(
+        { problemx: [key, "b".repeat(32)], hostx: ["a.example"] },
+        { problem: [key], host: ["a.example"] },
+      ),
+    ).toEqual({ problemx: ["b".repeat(32)], hostx: undefined, upstreamx: undefined })
   })
 })
 
