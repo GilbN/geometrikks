@@ -258,7 +258,7 @@ async def test_new_excludes_drop_named_values_and_keep_nulls(error_logs_client, 
     )
 
     async def urls(params: dict) -> list[str]:
-        return [item["url"] for item in (await get_json(error_logs_client, "/", params))["items"]]
+        return [row["url"] for row in (await get_json(error_logs_client, "/", params))["items"]]
 
     for params in (
         {"methodNotIn": "GET"},
@@ -275,7 +275,7 @@ async def test_new_excludes_drop_named_values_and_keep_nulls(error_logs_client, 
     assert sum(bucket["total"] for bucket in timeline["buckets"]) == 2
 
     problems = await get_json(error_logs_client, "/problems", {**DAY_RANGE, "problemKeyNotIn": first_key})
-    assert [item["key"] for item in problems["items"]] == [second_key]
+    assert [problem["key"] for problem in problems["items"]] == [second_key]
 
     for out_of_range in ("-1", str(2**63)):
         response = await error_logs_client.get("/api/v1/error-logs/", params={"connectionNotIn": out_of_range})

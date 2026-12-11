@@ -71,10 +71,12 @@ def test_list_declares_the_shared_filters(openapi_document: dict[str, Any]) -> N
 
 def test_connection_not_in_has_the_connection_schema(openapi_document: dict[str, Any]) -> None:
     parameters = _parameters(openapi_document, "/api/v1/error-logs")
-    # Litestar copies each parameter's description into its schema, and the two descriptions differ.
-    exclude_schema = {key: value for key, value in parameters["connectionNotIn"]["schema"].items() if key != "description"}
-    include_schema = {key: value for key, value in parameters["connectionIn"]["schema"].items() if key != "description"}
-    assert exclude_schema == include_schema
+
+    def schema_without_description(name: str) -> dict[str, Any]:
+        # Litestar copies each parameter's description into its schema, and the two descriptions differ.
+        return {key: value for key, value in parameters[name]["schema"].items() if key != "description"}
+
+    assert schema_without_description("connectionNotIn") == schema_without_description("connectionIn")
 
 
 def test_facets_take_only_the_range(openapi_document: dict[str, Any]) -> None:
