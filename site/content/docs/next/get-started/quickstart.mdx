@@ -57,7 +57,7 @@ Images are published as `ghcr.io/gilbn/geometrikks`. The compose file uses `late
 | `X.Y.Z` | `0.28.0` | One stable release. It never moves, so use it for reproducible deployments. |
 | `X.Y` | `0.28` | The newest stable patch release of that minor series. |
 | `latest` | `latest` | The newest stable release. |
-| `develop` | `develop` | The newest development release. It moves with every one. |
+| `develop` | `develop` | The newest build from `develop`, moving with each dev release and with each stable release cut from it. |
 | `X.Y.Z-dev.N` | `0.29.0-dev.1` | One development build of an upcoming release, for testing. |
 
 To pin a version, change the `image:` line of the `app` service:
