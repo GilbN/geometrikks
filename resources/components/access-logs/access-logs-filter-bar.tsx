@@ -380,8 +380,6 @@ export function AccessLogsFilterBar({
 
   const onPick = (picked: PickedValue) =>
     setFilters((prev) => {
-      const add = <T,>(list: T[], value: T) => (list.includes(value) ? list : [...list, value])
-      const drop = <T,>(list: T[], value: T) => list.filter((entry) => entry !== value)
       switch (picked.kind) {
         case "country": {
           const [countryCodes, countryCodesExclude] = addToPair(
@@ -401,24 +399,28 @@ export function AccessLogsFilterBar({
           )
           return { ...prev, cities, citiesExclude }
         }
-        case "host":
-          return {
-            ...prev,
-            hosts: add(prev.hosts, picked.host),
-            hostsExclude: drop(prev.hostsExclude, picked.host),
-          }
-        case "server":
-          return {
-            ...prev,
-            servers: add(prev.servers, picked.server),
-            serversExclude: drop(prev.serversExclude, picked.server),
-          }
-        case "asn":
-          return {
-            ...prev,
-            asns: add(prev.asns, picked.asn),
-            asnsExclude: drop(prev.asnsExclude, picked.asn),
-          }
+        case "host": {
+          const [hosts, hostsExclude] = addToPair(
+            prev.hosts,
+            prev.hostsExclude,
+            "include",
+            picked.host,
+          )
+          return { ...prev, hosts, hostsExclude }
+        }
+        case "server": {
+          const [servers, serversExclude] = addToPair(
+            prev.servers,
+            prev.serversExclude,
+            "include",
+            picked.server,
+          )
+          return { ...prev, servers, serversExclude }
+        }
+        case "asn": {
+          const [asns, asnsExclude] = addToPair(prev.asns, prev.asnsExclude, "include", picked.asn)
+          return { ...prev, asns, asnsExclude }
+        }
       }
     })
 
