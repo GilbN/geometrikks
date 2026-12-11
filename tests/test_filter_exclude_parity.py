@@ -22,12 +22,25 @@ PAIRS = {
 }
 OUT_OF_SCOPE = {"/api/v1/abuseipdb/reports/history", "/api/v1/crowdsec/banned-locations"}
 COVERED_PREFIXES = (
+    "/api/v1/access-log-debug",
     "/api/v1/access-logs",
     "/api/v1/analytics",
     "/api/v1/error-logs",
     "/api/v1/geo-events",
     "/api/v1/geo-locations/geojson",
 )
+
+EXPECTED_PATHS = {
+    "/api/v1/access-log-debug", "/api/v1/access-logs", "/api/v1/access-logs/timeline",
+    "/api/v1/analytics/time-series", "/api/v1/analytics/top-asns", "/api/v1/analytics/top-cities",
+    "/api/v1/analytics/top-countries", "/api/v1/analytics/top-ips", "/api/v1/analytics/top-urls",
+    "/api/v1/analytics/top-user-agents",
+    "/api/v1/error-logs", "/api/v1/error-logs/problems", "/api/v1/error-logs/problems/options",
+    "/api/v1/error-logs/problems/{key}", "/api/v1/error-logs/timeline",
+    "/api/v1/geo-events", "/api/v1/geo-events/logs", "/api/v1/geo-events/summary",
+    "/api/v1/geo-events/time-series", "/api/v1/geo-events/top-asns", "/api/v1/geo-events/top-cities",
+    "/api/v1/geo-events/top-countries", "/api/v1/geo-events/top-ips", "/api/v1/geo-locations/geojson",
+}
 
 
 @pytest.fixture
@@ -54,3 +67,15 @@ def test_every_include_parameter_has_its_exclude(openapi_document: dict[str, Any
             if include_name in query_names and exclude_name not in query_names
         )
     assert sorted(set(missing)) == []
+
+
+def test_the_covered_endpoints_are_the_expected_ones(openapi_document: dict[str, Any]) -> None:
+    filtered_paths = set()
+    for path, path_item in openapi_document["paths"].items():
+        if path in OUT_OF_SCOPE or "get" not in path_item:
+            continue
+        parameters = [*path_item.get("parameters", []), *path_item["get"].get("parameters", [])]
+        if any(parameter["in"] == "query" and parameter["name"] in PAIRS for parameter in parameters):
+            filtered_paths.add(path)
+    assert filtered_paths == EXPECTED_PATHS
+    assert all(path.startswith(COVERED_PREFIXES) for path in filtered_paths)

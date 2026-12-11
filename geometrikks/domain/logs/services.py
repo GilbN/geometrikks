@@ -18,6 +18,7 @@ from sqlalchemy import (
     Row,
     Select,
     func,
+    or_,
     select,
     text,
 )
@@ -338,14 +339,16 @@ class AccessLogDebugService(SQLAlchemyAsyncRepositoryService[AccessLogDebug]):
         malformed: bool | None = None,
         order_by: str = "created_at",
         sort_order: str = "desc",
+        country_codes_exclude: list[str] | None = None,
+        cities_exclude: list[str] | None = None,
     ) -> tuple[list[AccessLogDebugEntry], int]:
         """Debug rows with their denormalized access-log context.
 
         Every column this filters, sorts or returns lives on access_log_debug
         itself, copied from the linked access_logs row at ingestion. Nothing
-        here touches the access_logs hypertable. ip/country/city still drop
-        rows that never linked to an access log, since those columns are NULL
-        for unlinked rows.
+        here touches the access_logs hypertable. The ip/country/city include
+        filters still drop rows that never linked to an access log, since
+        those columns are NULL for unlinked rows. The excludes keep them.
 
         Standard advanced-alchemy filters (time window on ``created_at``,
         search over ``raw_line``/``parse_error``, LimitOffset) apply as before.
@@ -368,6 +371,12 @@ class AccessLogDebugService(SQLAlchemyAsyncRepositoryService[AccessLogDebug]):
             stmt = stmt.where(AccessLogDebug.country_code.in_(country_codes))
         if cities:
             stmt = stmt.where(AccessLogDebug.city.in_(cities))
+        if country_codes_exclude:
+            stmt = stmt.where(
+                or_(AccessLogDebug.country_code.is_(None), AccessLogDebug.country_code.not_in(country_codes_exclude))
+            )
+        if cities_exclude:
+            stmt = stmt.where(or_(AccessLogDebug.city.is_(None), AccessLogDebug.city.not_in(cities_exclude)))
         if malformed is not None:
             stmt = stmt.where(AccessLogDebug.is_malformed == malformed)
 

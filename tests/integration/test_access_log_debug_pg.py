@@ -10,10 +10,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from advanced_alchemy.filters import LimitOffset, OnBeforeAfter, SearchFilter
+from litestar.testing import AsyncTestClient
 from sqlalchemy import text
 
 from geometrikks.domain.exceptions import DomainValidationError
 from geometrikks.domain.logs.services import AccessLogDebugService
+from geometrikks.server.core import create_app
+from tests.integration.test_drop_snapshot_pg import build_settings
 
 pytestmark = pytest.mark.anyio
 
@@ -263,6 +266,58 @@ async def test_context_filters_narrow_and_drop_unlinked(pg_session_maker, clean_
     assert country_total == 1 and by_country[0].raw_line == "norway line"
     assert city_total == 1 and by_city[0].raw_line == "sweden line"
     assert ip_total == 1 and by_ip[0].raw_line == "norway line"
+
+
+async def _insert_geo_lines(session_maker) -> None:
+    ts = NOW - timedelta(hours=1)
+    await _insert_debug(
+        session_maker, ts, "norway line", access_log_id=1, ip="198.51.100.1", country_code="NO", city="Oslo",
+    )
+    await _insert_debug(
+        session_maker, ts, "sweden line", access_log_id=2, ip="198.51.100.2", country_code="SE", city="Stockholm",
+    )
+    await _insert_debug(session_maker, ts, "no geo line")
+    await _insert_debug(
+        session_maker, ts, "malformed norway line", malformed=True, parse_error="regex mismatch",
+        country_code="NO", city="Oslo",
+    )
+
+
+async def test_country_and_city_excludes_keep_lines_without_geo(pg_session_maker, clean_tables) -> None:
+    await _insert_geo_lines(pg_session_maker)
+
+    async with pg_session_maker() as session:
+        service = AccessLogDebugService(session=session)
+        without_country, country_total = await service.list_entries(
+            _window(), LimitOffset(50, 0), country_codes_exclude=["NO"],
+        )
+        without_city, city_total = await service.list_entries(
+            _window(), LimitOffset(50, 0), cities_exclude=["Oslo"],
+        )
+
+    assert country_total == 2
+    assert {row.raw_line for row in without_country} == {"sweden line", "no geo line"}
+    assert city_total == 2
+    assert {row.raw_line for row in without_city} == {"sweden line", "no geo line"}
+
+
+@pytest.fixture()
+async def client(migrated_database_url: str, _reset_structlog_after_app):
+    async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as test_client:
+        yield test_client
+
+
+async def test_list_endpoint_forwards_the_excludes(client, pg_session_maker, clean_tables) -> None:
+    await _insert_geo_lines(pg_session_maker)
+    window = {"fromTimestamp": (NOW - timedelta(hours=6)).isoformat(), "toTimestamp": NOW.isoformat()}
+
+    by_country = await client.get("/api/v1/access-log-debug", params={**window, "countryCodeNotIn": "NO"})
+    by_city = await client.get("/api/v1/access-log-debug", params={**window, "cityNotIn": "Oslo"})
+
+    assert by_country.status_code == 200, by_country.text
+    assert by_country.json()["total"] == 2
+    assert by_city.status_code == 200, by_city.text
+    assert by_city.json()["total"] == 2
 
 
 async def test_sort_by_status_code_puts_nulls_last(pg_session_maker, clean_tables) -> None:
