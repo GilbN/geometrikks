@@ -277,6 +277,10 @@ async def test_new_excludes_drop_named_values_and_keep_nulls(error_logs_client, 
     problems = await get_json(error_logs_client, "/problems", {**DAY_RANGE, "problemKeyNotIn": first_key})
     assert [item["key"] for item in problems["items"]] == [second_key]
 
+    for out_of_range in ("-1", str(2**63)):
+        response = await error_logs_client.get("/api/v1/error-logs/", params={"connectionNotIn": out_of_range})
+        assert response.status_code == 400
+
 
 @pytest.mark.parametrize("order_by", ["timestamp", "level"])
 @pytest.mark.parametrize("sort_order", ["asc", "desc"])

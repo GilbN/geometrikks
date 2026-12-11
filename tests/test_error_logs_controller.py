@@ -69,7 +69,7 @@ def test_list_declares_the_shared_filters(openapi_document: dict[str, Any]) -> N
     assert "column" not in {name.lower() for name in parameters}
 
 
-def test_connection_not_in_shares_the_connection_bounds(openapi_document: dict[str, Any]) -> None:
+def test_connection_not_in_has_the_connection_schema(openapi_document: dict[str, Any]) -> None:
     parameters = _parameters(openapi_document, "/api/v1/error-logs")
     # Litestar copies each parameter's description into its schema, and the two descriptions differ.
     exclude_schema = {key: value for key, value in parameters["connectionNotIn"]["schema"].items() if key != "description"}
