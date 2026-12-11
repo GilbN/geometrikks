@@ -973,12 +973,14 @@ class TestExcludes:
         )
         for name, result in excluded.items():
             assert result == included[name], name
-        # web2 recorded (no, 192.0.2.2) x1 and (se, 198.51.100.1) x2.
         assert excluded["summary"].total_events == 3
         assert {r.ip_address for r in excluded["grouped"][0]} == {"192.0.2.2", "198.51.100.1"}
 
-    async def test_excluding_every_country_returns_zeros(self, pg_session_maker, clean_tables):
+    async def test_excluding_every_country_returns_zeros(self, pg_engine, pg_session_maker, clean_tables):
         await seed_excludes(pg_session_maker)
+        await refresh_caggs_range(
+            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
+        )
         filters = GeoEventFilters(country_codes_exclude=["NO", "SE", "US"])
         for start, end in ((EXCL_RAW_START, EXCL_RAW_END), (EXCL_LONG_START, NOW)):
             result = await _all_aggregates(pg_session_maker, start, end, filters)
