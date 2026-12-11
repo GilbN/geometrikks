@@ -219,6 +219,65 @@ async def test_extended_filters_and_null_safe_exclusions(error_logs_client, seed
             assert non_null == sorted(non_null, reverse=sort_order == "desc")
 
 
+async def test_new_excludes_drop_named_values_and_keep_nulls(error_logs_client, seed_error_lines) -> None:
+    first_key, second_key = "a" * 32, "b" * 32
+    await seed_error_lines(
+        make_error_line(
+            timestamp=ago(minutes=40),
+            url="/line-a",
+            method="GET",
+            http_version="HTTP/1.1",
+            connection=91402,
+            country_code="NO",
+            country_name="Norway",
+            city="Oslo",
+            problem_key=first_key,
+        ),
+        make_error_line(
+            timestamp=ago(minutes=30),
+            url="/line-b",
+            method=None,
+            http_version=None,
+            connection=None,
+            country_code=None,
+            country_name=None,
+            city=None,
+            problem_key=second_key,
+        ),
+        make_error_line(
+            timestamp=ago(minutes=20),
+            url="/line-c",
+            method="POST",
+            http_version="HTTP/2.0",
+            connection=7,
+            country_code="SE",
+            country_name="Sweden",
+            city="Stockholm",
+            problem_key=second_key,
+        ),
+    )
+
+    async def urls(params: dict) -> list[str]:
+        return [item["url"] for item in (await get_json(error_logs_client, "/", params))["items"]]
+
+    for params in (
+        {"methodNotIn": "GET"},
+        {"httpVersionNotIn": "HTTP/1.1"},
+        {"connectionNotIn": "91402"},
+        {"countryCodeNotIn": "NO"},
+        {"cityNotIn": "Oslo"},
+        {"problemKeyNotIn": first_key},
+    ):
+        assert await urls(params) == ["/line-c", "/line-b"], params
+    assert await urls({"problemKeyIn": first_key, "problemKeyNotIn": first_key}) == []
+
+    timeline = await get_json(error_logs_client, "/timeline", {**DAY_RANGE, "methodNotIn": "GET"})
+    assert sum(bucket["total"] for bucket in timeline["buckets"]) == 2
+
+    problems = await get_json(error_logs_client, "/problems", {**DAY_RANGE, "problemKeyNotIn": first_key})
+    assert [item["key"] for item in problems["items"]] == [second_key]
+
+
 @pytest.mark.parametrize("order_by", ["timestamp", "level"])
 @pytest.mark.parametrize("sort_order", ["asc", "desc"])
 async def test_list_pages_tied_rows_once_by_id(error_logs_client, seed_error_lines, order_by: str, sort_order: str) -> None:

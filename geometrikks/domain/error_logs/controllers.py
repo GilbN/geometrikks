@@ -477,8 +477,8 @@ class ErrorLogController(Controller):
         summary="Search error log problem options",
         description=(
             "Returns problems with lines in scope for the Problem filter picker, most lines first, ties by key. "
-            "Takes the same filters as the list, without pagination or sparklines; omit `problemKeyIn` when "
-            "populating a picker. "
+            "Takes the same filters as the list, without pagination or sparklines; omit `problemKeyIn` and "
+            "`problemKeyNotIn` when populating a picker. "
             f"{RANGE_REQUIRED_NOTE} When `q` is set, matches masked signatures (`<n>`, `<ip>`, `<url>`) that "
             "hold `q` literally, ignoring case (`%`, `_` and `\\` are not wildcards, unlike `searchString`)."
         ),

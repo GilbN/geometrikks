@@ -34,9 +34,12 @@ from geometrikks.lib.parameters import (
     AsnIn,
     AsnNotIn,
     CityIn,
+    CityNotIn,
     CountryCodeIn,
+    CountryCodeNotIn,
     LogFormatIn,
     MethodIn,
+    MethodNotIn,
     ServerIn,
     ServerNotIn,
 )
@@ -250,6 +253,39 @@ def provide_error_log_filters(
             required=False,
         ),
     ] = None,
+    problem_key_not_in: Annotated[
+        list[str] | None,
+        QueryParameter(
+            name="problemKeyNotIn",
+            description=f"Leave out lines of these problems, by `problemKey`. {REPEAT_NOTE}",
+            required=False,
+        ),
+    ] = None,
+    method_not_in: MethodNotIn = None,
+    http_version_not_in: Annotated[
+        list[str] | None,
+        QueryParameter(
+            name="httpVersionNotIn",
+            description=(
+                "Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` "
+                f"or `HTTP/3.0`. {REPEAT_NOTE} Lines without one stay in."
+            ),
+            required=False,
+        ),
+    ] = None,
+    connection_not_in: Annotated[
+        list[ConnectionNumber] | None,
+        QueryParameter(
+            name="connectionNotIn",
+            description=(
+                f"Leave out lines recorded under these proxy connection numbers (0 to {BIGINT_MAX}). "
+                f"{REPEAT_NOTE} Lines without one stay in."
+            ),
+            required=False,
+        ),
+    ] = None,
+    country_code_not_in: CountryCodeNotIn = None,
+    city_not_in: CityNotIn = None,
 ) -> LogTimeWindow:
     """The range plus the include, exclude and search filters, with the muted list.
 
@@ -314,6 +350,18 @@ def provide_error_log_filters(
         filters.append(CollectionFilter(field_name="connection", values=connection_in))
     if search_string:
         filters.append(SearchFilter(field_name=SEARCH_FIELDS, value=search_string, ignore_case=True))
+    if problem_key_not_in:
+        filters.append(NotInCollectionFilter(field_name="problem_key", values=problem_key_not_in))
+    if method_not_in:
+        filters.append(exclude_nullable_filter("method", method_not_in))
+    if http_version_not_in:
+        filters.append(exclude_nullable_filter("http_version", http_version_not_in))
+    if connection_not_in:
+        filters.append(exclude_nullable_filter("connection", connection_not_in))
+    if country_code_not_in:
+        filters.append(exclude_nullable_filter("country_code", country_code_not_in))
+    if city_not_in:
+        filters.append(exclude_nullable_filter("city", city_not_in))
     includes_client = any(
         isinstance(statement_filter, IpMatchFilter) and not statement_filter.exclude for statement_filter in filters
     )
