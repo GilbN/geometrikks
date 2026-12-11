@@ -80,5 +80,9 @@ describe("geo-logs search codec", () => {
     )
     expect(include).toEqual(["SE", "NO"])
     expect(exclude).toEqual([])
+    expect(decodeGeoLogsSearch({ countryx: ["no", "se", "NO"] }).countryCodesExclude).toEqual([
+      "NO",
+      "SE",
+    ])
   })
 })
