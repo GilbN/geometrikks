@@ -22,7 +22,7 @@ import {
   encodeErrorLogFilters,
   ERROR_LOGS_RESET_ON_CHANGE,
   errorLogsSearchSchema,
-  stripOverlap,
+  stripLinesFilterOverlap,
   switchTab,
   tabParams,
   type ErrorLogsSearch,
@@ -112,8 +112,7 @@ function ErrorLogsPage() {
           ...prev,
           ...switchTab("lines"),
           ...filter,
-          hostx: stripOverlap(prev.hostx, filter.host),
-          upstreamx: stripOverlap(prev.upstreamx, filter.upstream),
+          ...stripLinesFilterOverlap(prev, filter),
         }),
       })
     },

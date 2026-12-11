@@ -3,10 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
 from litestar import Router
 from litestar.di import Provide
-from litestar.dto._backend import DTOBackend
 from litestar.testing import TestClient
 
 from geometrikks.domain.error_logs.controllers import ErrorLogController
@@ -25,15 +23,6 @@ ERROR_LOG_OPERATIONS = {
     "/api/v1/error-logs/problems/labels",
     "/api/v1/error-logs/problems/{key}",
 }
-
-
-@pytest.fixture()
-def openapi_document(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    monkeypatch.setenv("APP_ADMIN_PASSWORD", "openapi-docs-test")
-    monkeypatch.setattr(DTOBackend, "_seen_model_names", set())
-    from geometrikks.server.core import create_app
-
-    return create_app().openapi_schema.to_schema()
 
 
 def _parameters(document: dict[str, Any], path: str) -> dict[str, dict[str, Any]]:
@@ -56,6 +45,7 @@ SHARED_SCOPE_PARAMETERS = {
     "hostIn", "hostNotIn", "serverNameIn", "serverNameNotIn", "serverIn", "serverNotIn",
     "clientIpIn", "clientIpNotIn", "countryCodeIn", "cityIn", "asnIn", "asnNotIn",
     "upstreamIn", "upstreamNotIn", "connectionIn", "searchString", "excludeMutedIps",
+    "problemKeyNotIn", "methodNotIn", "httpVersionNotIn", "connectionNotIn", "countryCodeNotIn", "cityNotIn",
 }
 
 
@@ -66,6 +56,16 @@ def test_list_declares_the_shared_filters(openapi_document: dict[str, Any]) -> N
     assert parameters["searchString"]["description"]
     assert parameters["pageSize"]["schema"]["maximum"] == 1000
     assert "column" not in {name.lower() for name in parameters}
+
+
+def test_connection_not_in_has_the_connection_schema(openapi_document: dict[str, Any]) -> None:
+    parameters = _parameters(openapi_document, "/api/v1/error-logs")
+
+    def schema_without_description(name: str) -> dict[str, Any]:
+        # Litestar copies each parameter's description into its schema, and the two descriptions differ.
+        return {key: value for key, value in parameters[name]["schema"].items() if key != "description"}
+
+    assert schema_without_description("connectionNotIn") == schema_without_description("connectionIn")
 
 
 def test_facets_take_only_the_range(openapi_document: dict[str, Any]) -> None:

@@ -9,7 +9,6 @@
  * TimeRangeProvider and is deliberately not in the URL, as on geo-logs.
  */
 import { createFileRoute } from "@tanstack/react-router"
-import { z } from "zod"
 import { PageHeader } from "@/components/page-header"
 import { SectionHeader } from "@/components/section-header"
 import { JumpBar, JumpTarget, type JumpSection } from "@/components/jump-bar"
@@ -22,29 +21,15 @@ import { TopCountriesCities } from "@/components/analytics/top-countries-cities"
 import { AnalyticsMutedNote } from "@/components/analytics/analytics-muted-note"
 import { AnalyticsFilterBar } from "@/components/analytics/analytics-filter-bar"
 import { TrafficSection } from "@/components/analytics/traffic-section"
+import { AnalyticsFiltersProvider } from "@/lib/analytics-filters-context"
 import {
-  AnalyticsFiltersProvider,
-  type AnalyticsFilterState,
-} from "@/lib/analytics-filters-context"
+  analyticsSearchSchema,
+  decodeAnalyticsSearch,
+  encodeAnalyticsFilters,
+  type AnalyticsSearch,
+} from "@/lib/analytics-search"
 import { useUrlFilters } from "@/hooks/use-url-filters"
-import { arrayParam } from "@/lib/url-filters"
 import { useMutedPage } from "@/lib/use-muted-page"
-
-// Absent keys mean "default"; navigate() writes undefined for defaults so
-// clean states produce clean URLs. Param names match the geo-logs and
-// access-logs pages.
-const analyticsSearchSchema = z.object({
-  country: z.array(z.string()).optional().catch(undefined),
-  city: z.array(z.string()).optional().catch(undefined),
-  ip: z.array(z.string()).optional().catch(undefined),
-  ipx: z.array(z.string()).optional().catch(undefined),
-  host: z.array(z.string()).optional().catch(undefined),
-  hostx: z.array(z.string()).optional().catch(undefined),
-  asn: z.array(z.number().int()).optional().catch(undefined),
-  asnx: z.array(z.number().int()).optional().catch(undefined),
-})
-
-type AnalyticsSearch = z.infer<typeof analyticsSearchSchema>
 
 export const Route = createFileRoute("/analytics")({
   validateSearch: (search: Record<string, unknown>): AnalyticsSearch =>
@@ -52,33 +37,6 @@ export const Route = createFileRoute("/analytics")({
   staticData: { timeRange: true, chartBuckets: true },
   component: AnalyticsPage,
 })
-
-// Module-level so their identity is stable across renders.
-function decode(search: AnalyticsSearch): AnalyticsFilterState {
-  return {
-    countryCodes: search.country ?? [],
-    cities: search.city ?? [],
-    ips: search.ip ?? [],
-    ipsExclude: search.ipx ?? [],
-    hosts: search.host ?? [],
-    hostsExclude: search.hostx ?? [],
-    asns: search.asn ?? [],
-    asnsExclude: search.asnx ?? [],
-  }
-}
-
-function encode(filters: AnalyticsFilterState): Partial<AnalyticsSearch> {
-  return {
-    country: arrayParam(filters.countryCodes),
-    city: arrayParam(filters.cities),
-    ip: arrayParam(filters.ips),
-    ipx: arrayParam(filters.ipsExclude),
-    host: arrayParam(filters.hosts),
-    hostx: arrayParam(filters.hostsExclude),
-    asn: arrayParam(filters.asns),
-    asnx: arrayParam(filters.asnsExclude),
-  }
-}
 
 const SECTIONS: readonly JumpSection[] = [
   { id: "requests", label: "Requests" },
@@ -96,7 +54,12 @@ function AnalyticsPage() {
   const search = Route.useSearch()
   const navigate = Route.useNavigate()
   // No pagination on this page, so nothing to reset on a filter change.
-  const { filters, setFilters } = useUrlFilters({ search, navigate, decode, encode })
+  const { filters, setFilters } = useUrlFilters({
+    search,
+    navigate,
+    decode: decodeAnalyticsSearch,
+    encode: encodeAnalyticsFilters,
+  })
 
   const { muted, toggleMuted } = useMutedPage(filters.ips.length > 0)
 

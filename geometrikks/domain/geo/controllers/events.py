@@ -10,6 +10,7 @@ from advanced_alchemy.extensions.litestar.providers import create_service_depend
 from advanced_alchemy.filters import (
     CollectionFilter,
     FilterTypes,
+    NotInCollectionFilter,
     OnBeforeAfter,
 )
 from advanced_alchemy.service import OffsetPagination
@@ -54,11 +55,14 @@ from geometrikks.lib.parameters import (
     AsnIn,
     AsnNotIn,
     ChartGranularity,
+    CityNotIn,
     ComparePrevious,
+    CountryCodeNotIn,
     FromTimestamp,
     IpAddressIn,
     IpAddressNotIn,
     ServerIn,
+    ServerNotIn,
     Timezone,
     ToTimestamp,
     local_days_edge_note,
@@ -126,8 +130,9 @@ def provide_geo_event_in_filters(
     ip_address_in: IpAddressIn = None,
     ip_address_not_in: IpAddressNotIn = None,
     server_in: ServerIn = None,
+    server_not_in: ServerNotIn = None,
 ) -> list[FilterTypes]:
-    """IP include/exclude and server ``IN`` filters for the raw event list.
+    """IP include/exclude and server include/exclude filters for the raw event list.
 
     Provided here rather than via the built-in ``in_fields`` config, whose
     generated providers yield ``None`` when the param is absent and fail the
@@ -142,6 +147,8 @@ def provide_geo_event_in_filters(
         result.append(ip_match_filter(ip_address_not_in, exclude=True))
     if server_in:
         result.append(CollectionFilter(field_name="server", values=server_in))
+    if server_not_in:
+        result.append(NotInCollectionFilter(field_name="server", values=server_not_in))
     return result
 
 
@@ -158,6 +165,9 @@ def provide_geo_event_filters(
     server_in: ServerIn = None,
     asn_in: AsnIn = None,
     asn_not_in: AsnNotIn = None,
+    country_code_not_in: CountryCodeNotIn = None,
+    city_not_in: CityNotIn = None,
+    server_not_in: ServerNotIn = None,
 ) -> GeoEventFilters:
     """Dimension filters consumed by the aggregate endpoints."""
     validate_ip_filter(ip_address_in)
@@ -170,6 +180,9 @@ def provide_geo_event_filters(
         servers=server_in or None,
         asn_include=asn_in or None,
         asn_exclude=asn_not_in or None,
+        country_codes_exclude=country_code_not_in or None,
+        cities_exclude=city_not_in or None,
+        servers_exclude=server_not_in or None,
     )
 
 
@@ -199,7 +212,8 @@ def _resolve_chart_granularity(
 
 
 SERVER_FILTER_RAW_NOTE = (
-    "A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default."
+    "A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. "
+    "Excluding a server counts as a server filter."
 )
 
 
@@ -394,7 +408,7 @@ class GeoEventController(Controller):
             f"unique counts are estimates. {local_days_edge_note('fromTimestamp', 'toTimestamp')} A server filter reads the raw "
             "rows, and so does any other filter with hourly buckets on a range over 30 days. Raw reads go back "
             "only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default, and a server filter with daily buckets "
-            "applies `tz` at any range length."
+            "applies `tz` at any range length. Excluding a server counts as a server filter."
         ),
     )
     async def get_geo_log_time_series(

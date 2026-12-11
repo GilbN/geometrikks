@@ -5,9 +5,11 @@ import {
   normalizeProblemLabelKeys,
   normalizeProblemSearch,
   PROBLEM_SEARCH_MAX,
+  problemOptionFilters,
   problemOptionsFooterNote,
   resolveProblemLabel,
 } from "./error-problem-options"
+import { EMPTY_ERROR_LOG_FILTERS } from "./error-logs-search"
 
 describe("normalizeProblemSearch", () => {
   it("trims whitespace and caps length by Unicode code points without splitting surrogate pairs", () => {
@@ -40,6 +42,51 @@ describe("normalizeProblemLabelKeys", () => {
     ).toEqual([keyA, keyB])
     const many = Array.from({ length: 120 }, (_, i) => i.toString(16).padStart(32, "0"))
     expect(normalizeProblemLabelKeys(many)).toHaveLength(MAX_PROBLEM_LABEL_KEYS)
+  })
+
+  const includeKeys = (count: number) =>
+    Array.from({ length: count }, (_, i) => "1" + i.toString(16).padStart(31, "0"))
+
+  it("puts includes first when the union is over the cap", () => {
+    // The excluded key sorts before every included key, so sorting the union before the cut
+    // would keep it.
+    const exclude = ["0".repeat(32)]
+    const keys = normalizeProblemLabelKeys(includeKeys(100), exclude)
+    expect(keys).toHaveLength(MAX_PROBLEM_LABEL_KEYS)
+    expect(keys).not.toContain(exclude[0])
+  })
+
+  it("keeps the same keys from an over-cap include list whatever their order", () => {
+    const include = includeKeys(101)
+    expect(normalizeProblemLabelKeys([...include].reverse())).toEqual(include.slice(0, 100))
+  })
+
+  it("gives a key in both lists one slot", () => {
+    const include = includeKeys(99)
+    // "f..." sorts after every include key, so cutting the exclude list before dropping the
+    // overlap would lose it.
+    const keys = normalizeProblemLabelKeys(include, [include[0], "f".repeat(32)])
+    expect(keys).toEqual([...include, "f".repeat(32)])
+  })
+
+  it("covers both lists under the cap", () => {
+    expect(normalizeProblemLabelKeys([keyB], [keyA])).toEqual([keyA, keyB])
+  })
+})
+
+describe("problemOptionFilters", () => {
+  it("ignores both problem lists and keeps every other filter", () => {
+    const filters = {
+      ...EMPTY_ERROR_LOG_FILTERS,
+      problems: ["a".repeat(32)],
+      problemsExclude: ["b".repeat(32)],
+      methodsExclude: ["GET"],
+    }
+    expect(problemOptionFilters(filters)).toEqual({
+      ...filters,
+      problems: [],
+      problemsExclude: [],
+    })
   })
 })
 

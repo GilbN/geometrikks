@@ -33,7 +33,8 @@ async def test_list_filters_level_host_server_upstream_search(error_logs_client,
         make_error_line(timestamp=ago(minutes=40), level="crit", host="b.example"),
         make_error_line(timestamp=ago(minutes=30), server="web2", upstream="http://192.0.2.80:9000"),
         make_error_line(timestamp=ago(minutes=20), message="upstream timed out (110: Connection timed out)"),
-        make_error_line(timestamp=ago(minutes=10), url="/Login/Form"),
+        # `window` counts back from the clock, and a full run reaches this test minutes after NOW was set.
+        make_error_line(timestamp=datetime.now(UTC) - timedelta(minutes=10), url="/Login/Form"),
     )
 
     listed = await get_json(error_logs_client, "/")
@@ -217,6 +218,75 @@ async def test_extended_filters_and_null_safe_exclusions(error_logs_client, seed
             assert rows[-1][field] is None
             non_null = [row[field] for row in rows[:-1]]
             assert non_null == sorted(non_null, reverse=sort_order == "desc")
+
+
+async def test_new_excludes_drop_named_values_and_keep_nulls(error_logs_client, seed_error_lines) -> None:
+    first_key, second_key = "a" * 32, "b" * 32
+    await seed_error_lines(
+        make_error_line(
+            timestamp=ago(minutes=40),
+            url="/line-a",
+            method="GET",
+            http_version="HTTP/1.1",
+            connection=91402,
+            country_code="NO",
+            country_name="Norway",
+            city="Oslo",
+            problem_key=first_key,
+        ),
+        make_error_line(
+            timestamp=ago(minutes=30),
+            url="/line-b",
+            method=None,
+            http_version=None,
+            connection=None,
+            country_code=None,
+            country_name=None,
+            city=None,
+            problem_key=second_key,
+        ),
+        make_error_line(
+            timestamp=ago(minutes=20),
+            url="/line-c",
+            method="POST",
+            http_version="HTTP/2.0",
+            connection=7,
+            country_code="SE",
+            country_name="Sweden",
+            city="Stockholm",
+            problem_key=second_key,
+        ),
+    )
+
+    async def urls(params: dict) -> list[str]:
+        return [row["url"] for row in (await get_json(error_logs_client, "/", params))["items"]]
+
+    for params in (
+        {"methodNotIn": "GET"},
+        {"httpVersionNotIn": "HTTP/1.1"},
+        {"connectionNotIn": "91402"},
+        {"countryCodeNotIn": "NO"},
+        {"cityNotIn": "Oslo"},
+        {"problemKeyNotIn": first_key},
+    ):
+        assert await urls(params) == ["/line-c", "/line-b"], params
+    assert await urls({"problemKeyIn": first_key, "problemKeyNotIn": first_key}) == []
+
+    timeline = await get_json(error_logs_client, "/timeline", {**DAY_RANGE, "methodNotIn": "GET"})
+    assert sum(bucket["total"] for bucket in timeline["buckets"]) == 2
+
+    problems = await get_json(error_logs_client, "/problems", {**DAY_RANGE, "problemKeyNotIn": first_key})
+    assert [problem["key"] for problem in problems["items"]] == [second_key]
+
+    without_get = {**DAY_RANGE, "methodNotIn": "GET"}
+    options = await get_json(error_logs_client, "/problems/options", without_get)
+    assert [option["key"] for option in options["items"]] == [second_key]
+    assert (await get_json(error_logs_client, f"/problems/{first_key}", without_get))["lines"] == 0
+    assert (await get_json(error_logs_client, f"/problems/{second_key}", without_get))["lines"] == 2
+
+    for out_of_range in ("-1", str(2**63)):
+        response = await error_logs_client.get("/api/v1/error-logs/", params={"connectionNotIn": out_of_range})
+        assert response.status_code == 400
 
 
 @pytest.mark.parametrize("order_by", ["timestamp", "level"])

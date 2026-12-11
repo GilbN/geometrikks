@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Every field in the Filter menu on Access Logs, Geo Logs, Analytics and Error Logs, plus Country and City on Debug Logs, now has an `is / is not` switch, and the API accepts the matching exclude parameters. See [App tour](https://geometrikks.dev/docs/features/app-tour#access-logs) and the [API reference](https://geometrikks.dev/docs/reference/api).
+
 ## [0.28.0] - 2026-12-10
 
 ### Added

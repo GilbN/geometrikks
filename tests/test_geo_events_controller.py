@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from advanced_alchemy.filters import (
     CollectionFilter,
+    NotInCollectionFilter,
     OnBeforeAfter,
 )
 
@@ -93,6 +94,13 @@ class TestInFilters:
         with pytest.raises(DomainValidationError, match="Enter an IP address or CIDR network"):
             provide_geo_event_in_filters(None, ["not-an-ip"], None)
 
+    def test_raw_list_takes_server_exclude_only(self) -> None:
+        (server,) = provide_geo_event_in_filters(server_not_in=["edge-1"])
+        assert isinstance(server, NotInCollectionFilter)
+        assert server.field_name == "server"
+        assert server.values == ["edge-1"]
+        assert "country_code_not_in" not in inspect.signature(provide_geo_event_in_filters).parameters
+
 
 class TestAggregateFilters:
     def test_empty_params_build_inactive_filters(self) -> None:
@@ -130,6 +138,31 @@ class TestAggregateFilters:
         assert filters.asn_exclude == [24940, 16509]
         assert filters.is_active()
         assert not filters.forces_raw
+
+    def test_excludes_carried_over(self) -> None:
+        filters = provide_geo_event_filters(
+            country_code_not_in=["no"], city_not_in=["Oslo"], server_not_in=["edge-1"]
+        )
+        assert filters.country_codes_exclude == ["no"]
+        assert filters.cities_exclude == ["Oslo"]
+        assert filters.servers_exclude == ["edge-1"]
+        assert filters.is_active()
+
+    def test_each_exclude_alone_is_active(self) -> None:
+        assert GeoEventFilters(country_codes_exclude=["NO"]).is_active()
+        assert GeoEventFilters(cities_exclude=["Oslo"]).is_active()
+        assert GeoEventFilters(servers_exclude=["edge-1"]).is_active()
+
+    def test_empty_excludes_are_not_active(self) -> None:
+        filters = provide_geo_event_filters(country_code_not_in=[], city_not_in=[], server_not_in=[])
+        assert not filters.is_active()
+        assert filters.country_codes_exclude is None
+        assert filters.cities_exclude is None
+        assert filters.servers_exclude is None
+
+    def test_server_exclude_forces_raw_and_location_excludes_do_not(self) -> None:
+        assert GeoEventFilters(servers_exclude=["edge-1"]).forces_raw
+        assert not GeoEventFilters(country_codes_exclude=["NO"], cities_exclude=["Oslo"]).forces_raw
 
 
 class TestSummaryComparison:
@@ -194,3 +227,20 @@ class TestFiltersSqlConditions:
         assert "AND c.asn = ANY(CAST(:filter_asns AS bigint[]))" in sql
         assert "AND (c.asn IS NULL OR NOT (c.asn = ANY(CAST(:filter_asns_excl AS bigint[]))))" in sql
         assert "autonomous_system_number" not in sql
+
+    def test_location_excludes_uppercase_country_and_keep_null_city(self) -> None:
+        sql, params = GeoEventFilters(
+            country_codes_exclude=["no"], cities_exclude=["Oslo"]
+        ).location_sql_conditions("gl")
+        assert "NOT (gl.country_code = ANY(:filter_countries_excl))" in sql
+        assert "(gl.city IS NULL OR NOT (gl.city = ANY(:filter_cities_excl)))" in sql
+        assert params == {"filter_countries_excl": ["NO"], "filter_cities_excl": ["Oslo"]}
+
+    def test_exclude_only_location_filter_still_emits_the_semi_join(self) -> None:
+        sql, _ = GeoEventFilters(cities_exclude=["Oslo"]).location_id_condition("ge.location_id")
+        assert sql.startswith("AND ge.location_id IN (SELECT id FROM geo_locations gl WHERE")
+
+    def test_server_exclude_fragment(self) -> None:
+        sql, params = GeoEventFilters(servers_exclude=["edge-1"]).event_sql_conditions("ge")
+        assert "NOT (ge.server = ANY(:filter_servers_excl))" in sql
+        assert params == {"filter_servers_excl": ["edge-1"]}

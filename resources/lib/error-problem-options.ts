@@ -3,6 +3,7 @@
  * label key validation, pending-search state, truncation notes and label lookup.
  * DOM-free so vitest tests run directly against it.
  */
+import type { ErrorLogFilterState } from "@/lib/error-logs-search"
 import type { OptionsState } from "@/lib/options-state"
 
 export const PROBLEM_OPTIONS_LIMIT = 100
@@ -19,13 +20,31 @@ export function normalizeProblemSearch(raw: string): string {
   return Array.from(trimmed).slice(0, PROBLEM_SEARCH_MAX).join("").trimEnd()
 }
 
-/** Valid, unique, sorted problem keys, capped to the labels endpoint limit. */
-export function normalizeProblemLabelKeys(keys: readonly string[]): string[] {
+function validSortedKeys(keys: readonly string[]): string[] {
   const valid = new Set<string>()
   for (const key of keys) {
     if (PROBLEM_KEY_RE.test(key)) valid.add(key)
   }
-  return Array.from(valid).sort().slice(0, MAX_PROBLEM_LABEL_KEYS)
+  return Array.from(valid).sort()
+}
+
+/** Valid, unique, sorted problem keys from both chip lists, capped to the labels endpoint limit.
+ *  Include keys fill the cap first, so excluded chips can never push an included one out. */
+export function normalizeProblemLabelKeys(
+  include: readonly string[],
+  exclude: readonly string[] = [],
+): string[] {
+  const kept = validSortedKeys(include).slice(0, MAX_PROBLEM_LABEL_KEYS)
+  const taken = new Set(kept)
+  const spare = validSortedKeys(exclude).filter((key) => !taken.has(key))
+  return [...kept, ...spare.slice(0, MAX_PROBLEM_LABEL_KEYS - kept.length)].sort()
+}
+
+/** The filters the Problem picker loads its options under. Both problem lists are left out,
+ *  or the picker would offer only the problems already picked, and rank the rest without the
+ *  excluded ones. */
+export function problemOptionFilters(filters: ErrorLogFilterState): ErrorLogFilterState {
+  return { ...filters, problems: [], problemsExclude: [] }
 }
 
 /**

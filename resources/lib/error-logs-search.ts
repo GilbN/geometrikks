@@ -2,6 +2,7 @@
  *  Pure module: vitest runs without a DOM, so no router imports here. */
 import { z } from "zod"
 import { ACCESS_LOGS_PAGE_SIZES } from "@/lib/access-logs-search"
+import { stripOverlap } from "@/lib/filter-pairs"
 import { NO_RECORD, recordSearchShape } from "@/lib/record-search"
 import { arrayParam } from "@/lib/url-filters"
 
@@ -30,6 +31,12 @@ export function parseConnectionInput(raw: string): number | null {
   return Number.isSafeInteger(value) && value >= 0 ? value : null
 }
 
+/** One spelling per connection number, so `*91402` and `091402` land on the same chip. */
+export function normalizeConnectionInput(raw: string): string {
+  const parsed = parseConnectionInput(raw)
+  return parsed === null ? raw.trim() : String(parsed)
+}
+
 export function isValidConnectionFilter(raw: string): boolean {
   return parseConnectionInput(raw) !== null
 }
@@ -44,6 +51,11 @@ export type LineSort = (typeof LINE_SORTS)[number]
 
 const PAGE_SIZES: ReadonlySet<number> = new Set([...PROBLEM_PAGE_SIZES, ...LINE_PAGE_SIZES])
 
+const connectionSchema = z
+  .array(z.number().int().min(0).max(Number.MAX_SAFE_INTEGER))
+  .optional()
+  .catch(undefined)
+
 // Absent keys mean "default", so a clean state gives a clean URL. Sort and
 // page size take either tab's values here; tabParams() drops the other tab's.
 export const errorLogsSearchSchema = z.object({
@@ -56,7 +68,9 @@ export const errorLogsSearchSchema = z.object({
   context: z.array(z.string()).optional().catch(undefined),
   contextx: z.array(z.string()).optional().catch(undefined),
   method: z.array(z.string()).optional().catch(undefined),
+  methodx: z.array(z.string()).optional().catch(undefined),
   httpVersion: z.array(z.string()).optional().catch(undefined),
+  httpVersionx: z.array(z.string()).optional().catch(undefined),
   host: z.array(z.string()).optional().catch(undefined),
   hostx: z.array(z.string()).optional().catch(undefined),
   serverName: z.array(z.string()).optional().catch(undefined),
@@ -66,16 +80,17 @@ export const errorLogsSearchSchema = z.object({
   ip: z.array(z.string()).optional().catch(undefined),
   ipx: z.array(z.string()).optional().catch(undefined),
   country: z.array(z.string()).optional().catch(undefined),
+  countryx: z.array(z.string()).optional().catch(undefined),
   city: z.array(z.string()).optional().catch(undefined),
+  cityx: z.array(z.string()).optional().catch(undefined),
   asn: z.array(z.number().int()).optional().catch(undefined),
   asnx: z.array(z.number().int()).optional().catch(undefined),
   upstream: z.array(z.string()).optional().catch(undefined),
   upstreamx: z.array(z.string()).optional().catch(undefined),
-  connection: z
-    .array(z.number().int().min(0).max(Number.MAX_SAFE_INTEGER))
-    .optional()
-    .catch(undefined),
+  connection: connectionSchema,
+  connectionx: connectionSchema,
   problem: z.array(z.string()).optional().catch(undefined),
+  problemx: z.array(z.string()).optional().catch(undefined),
   page: z.number().int().min(1).optional().catch(undefined),
   pageSize: z
     .number()
@@ -101,7 +116,9 @@ export interface ErrorLogFilterState {
   contexts: string[]
   contextsExclude: string[]
   methods: string[]
+  methodsExclude: string[]
   httpVersions: string[]
+  httpVersionsExclude: string[]
   hosts: string[]
   hostsExclude: string[]
   serverNames: string[]
@@ -111,13 +128,17 @@ export interface ErrorLogFilterState {
   ips: string[]
   ipsExclude: string[]
   countryCodes: string[]
+  countryCodesExclude: string[]
   cities: string[]
+  citiesExclude: string[]
   asns: number[]
   asnsExclude: number[]
   upstreams: string[]
   upstreamsExclude: string[]
   connections: number[]
+  connectionsExclude: number[]
   problems: string[]
+  problemsExclude: string[]
 }
 
 export const EMPTY_ERROR_LOG_FILTERS: ErrorLogFilterState = {
@@ -129,7 +150,9 @@ export const EMPTY_ERROR_LOG_FILTERS: ErrorLogFilterState = {
   contexts: [],
   contextsExclude: [],
   methods: [],
+  methodsExclude: [],
   httpVersions: [],
+  httpVersionsExclude: [],
   hosts: [],
   hostsExclude: [],
   serverNames: [],
@@ -139,13 +162,17 @@ export const EMPTY_ERROR_LOG_FILTERS: ErrorLogFilterState = {
   ips: [],
   ipsExclude: [],
   countryCodes: [],
+  countryCodesExclude: [],
   cities: [],
+  citiesExclude: [],
   asns: [],
   asnsExclude: [],
   upstreams: [],
   upstreamsExclude: [],
   connections: [],
+  connectionsExclude: [],
   problems: [],
+  problemsExclude: [],
 }
 
 export function decodeErrorLogsSearch(search: ErrorLogsSearch): ErrorLogFilterState {
@@ -158,7 +185,9 @@ export function decodeErrorLogsSearch(search: ErrorLogsSearch): ErrorLogFilterSt
     contexts: search.context ?? [],
     contextsExclude: search.contextx ?? [],
     methods: search.method ?? [],
+    methodsExclude: search.methodx ?? [],
     httpVersions: search.httpVersion ?? [],
+    httpVersionsExclude: search.httpVersionx ?? [],
     hosts: search.host ?? [],
     hostsExclude: search.hostx ?? [],
     serverNames: search.serverName ?? [],
@@ -168,13 +197,17 @@ export function decodeErrorLogsSearch(search: ErrorLogsSearch): ErrorLogFilterSt
     ips: search.ip ?? [],
     ipsExclude: search.ipx ?? [],
     countryCodes: search.country ?? [],
+    countryCodesExclude: search.countryx ?? [],
     cities: search.city ?? [],
+    citiesExclude: search.cityx ?? [],
     asns: search.asn ?? [],
     asnsExclude: search.asnx ?? [],
     upstreams: search.upstream ?? [],
     upstreamsExclude: search.upstreamx ?? [],
     connections: search.connection ?? [],
+    connectionsExclude: search.connectionx ?? [],
     problems: search.problem ?? [],
+    problemsExclude: search.problemx ?? [],
   }
 }
 
@@ -188,7 +221,9 @@ export function encodeErrorLogFilters(filters: ErrorLogFilterState): Partial<Err
     context: arrayParam(filters.contexts),
     contextx: arrayParam(filters.contextsExclude),
     method: arrayParam(filters.methods),
+    methodx: arrayParam(filters.methodsExclude),
     httpVersion: arrayParam(filters.httpVersions),
+    httpVersionx: arrayParam(filters.httpVersionsExclude),
     host: arrayParam(filters.hosts),
     hostx: arrayParam(filters.hostsExclude),
     serverName: arrayParam(filters.serverNames),
@@ -198,13 +233,29 @@ export function encodeErrorLogFilters(filters: ErrorLogFilterState): Partial<Err
     ip: arrayParam(filters.ips),
     ipx: arrayParam(filters.ipsExclude),
     country: arrayParam(filters.countryCodes),
+    countryx: arrayParam(filters.countryCodesExclude),
     city: arrayParam(filters.cities),
+    cityx: arrayParam(filters.citiesExclude),
     asn: arrayParam(filters.asns),
     asnx: arrayParam(filters.asnsExclude),
     upstream: arrayParam(filters.upstreams),
     upstreamx: arrayParam(filters.upstreamsExclude),
     connection: arrayParam(filters.connections),
+    connectionx: arrayParam(filters.connectionsExclude),
     problem: arrayParam(filters.problems),
+    problemx: arrayParam(filters.problemsExclude),
+  }
+}
+
+/** The exclude keys after Show lines picks `filter`, without the values it picked. */
+export function stripLinesFilterOverlap(
+  prev: ErrorLogsSearch,
+  filter: Partial<Pick<ErrorLogsSearch, "problem" | "host" | "upstream">>,
+): Pick<ErrorLogsSearch, "problemx" | "hostx" | "upstreamx"> {
+  return {
+    problemx: stripOverlap(prev.problemx, filter.problem),
+    hostx: stripOverlap(prev.hostx, filter.host),
+    upstreamx: stripOverlap(prev.upstreamx, filter.upstream),
   }
 }
 
@@ -247,29 +298,6 @@ export function switchTab(tab: ErrorLogsTab): Partial<ErrorLogsSearch> {
     pageSize: undefined,
     ...NO_RECORD,
   }
-}
-
-/** Removes any value present in `picked` from `opposite`, returning undefined when empty. */
-export function stripOverlap<T>(
-  opposite: readonly T[] | undefined,
-  picked: readonly T[] | undefined,
-): T[] | undefined {
-  if (!opposite?.length || !picked?.length) return arrayParam(opposite ? [...opposite] : undefined)
-  const chosen = new Set(picked)
-  return arrayParam(opposite.filter((value) => !chosen.has(value)))
-}
-
-/** Updates one side of an include/exclude filter pair while stripping overlapping values from the other. */
-export function setDisjointPair<T>(
-  include: readonly T[],
-  exclude: readonly T[],
-  mode: "include" | "exclude",
-  values: T[],
-): [T[], T[]] {
-  const chosen = new Set(values)
-  return mode === "include"
-    ? [values, exclude.filter((entry) => !chosen.has(entry))]
-    : [include.filter((entry) => !chosen.has(entry)), values]
 }
 
 /** The docked problem's key. On Lines the record is a line, which the Problems panel can still

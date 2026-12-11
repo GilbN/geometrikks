@@ -729,13 +729,16 @@ export interface GeoJSONParams {
   ips?: string[]
   /** Exact IPs to exclude; forces a raw geo_events scan on the backend. */
   ipsExclude?: string[]
-  /** Servers; reads the server-dimensioned location CAGGs, falling back
-   * to a raw geo_events scan on installs that have not migrated. */
+  /** Servers to include or exclude; both read the server-dimensioned location
+   * CAGGs, falling back to a raw geo_events scan on installs that have not migrated. */
   servers?: string[]
+  serversExclude?: string[]
   /** ASNs to include; forces a raw geo_events scan on the backend. */
   asns?: number[]
   /** ASNs to exclude (rows without ASN data are kept); forces a raw scan. */
   asnsExclude?: number[]
+  countryCodesExclude?: string[]
+  citiesExclude?: string[]
   excludeMutedIps?: boolean
 }
 
@@ -751,6 +754,9 @@ export async function fetchGeoJSON(params: GeoJSONParams): Promise<GeoJSONFeatur
       serverIn: params.servers?.length ? params.servers : undefined,
       asnIn: params.asns?.length ? params.asns : undefined,
       asnNotIn: params.asnsExclude?.length ? params.asnsExclude : undefined,
+      countryCodeNotIn: params.countryCodesExclude?.length ? params.countryCodesExclude : undefined,
+      cityNotIn: params.citiesExclude?.length ? params.citiesExclude : undefined,
+      serverNotIn: params.serversExclude?.length ? params.serversExclude : undefined,
       excludeMutedIps: params.excludeMutedIps || undefined,
     },
   })
@@ -879,6 +885,8 @@ export interface AnalyticsFilterParams {
   hostsExclude?: string[]
   asns?: number[]
   asnsExclude?: number[]
+  countryCodesExclude?: string[]
+  citiesExclude?: string[]
   excludeMutedIps?: boolean
 }
 
@@ -892,6 +900,8 @@ function analyticsFilterQuery(params: AnalyticsFilterParams) {
     hostNotIn: params.hostsExclude?.length ? params.hostsExclude : undefined,
     asnIn: params.asns?.length ? params.asns : undefined,
     asnNotIn: params.asnsExclude?.length ? params.asnsExclude : undefined,
+    countryCodeNotIn: params.countryCodesExclude?.length ? params.countryCodesExclude : undefined,
+    cityNotIn: params.citiesExclude?.length ? params.citiesExclude : undefined,
     excludeMutedIps: params.excludeMutedIps || undefined,
   }
 }
@@ -1080,7 +1090,9 @@ export interface ErrorLogFilterParams {
   contextIn?: string[]
   contextNotIn?: string[]
   methodIn?: string[]
+  methodNotIn?: string[]
   httpVersionIn?: string[]
+  httpVersionNotIn?: string[]
   hostIn?: string[]
   hostNotIn?: string[]
   serverNameIn?: string[]
@@ -1090,13 +1102,17 @@ export interface ErrorLogFilterParams {
   clientIpIn?: string[]
   clientIpNotIn?: string[]
   countryCodeIn?: string[]
+  countryCodeNotIn?: string[]
   cityIn?: string[]
+  cityNotIn?: string[]
   asnIn?: number[]
   asnNotIn?: number[]
   upstreamIn?: string[]
   upstreamNotIn?: string[]
   connectionIn?: number[]
+  connectionNotIn?: number[]
   problemKeyIn?: string[]
+  problemKeyNotIn?: string[]
   excludeMutedIps?: boolean
 }
 
@@ -1113,7 +1129,9 @@ function errorLogFilterQuery(params: ErrorLogFilterParams) {
     contextIn: list(params.contextIn),
     contextNotIn: list(params.contextNotIn),
     methodIn: list(params.methodIn),
+    methodNotIn: list(params.methodNotIn),
     httpVersionIn: list(params.httpVersionIn),
+    httpVersionNotIn: list(params.httpVersionNotIn),
     hostIn: list(params.hostIn),
     hostNotIn: list(params.hostNotIn),
     serverNameIn: list(params.serverNameIn),
@@ -1123,13 +1141,17 @@ function errorLogFilterQuery(params: ErrorLogFilterParams) {
     clientIpIn: list(params.clientIpIn),
     clientIpNotIn: list(params.clientIpNotIn),
     countryCodeIn: list(params.countryCodeIn),
+    countryCodeNotIn: list(params.countryCodeNotIn),
     cityIn: list(params.cityIn),
+    cityNotIn: list(params.cityNotIn),
     asnIn: list(params.asnIn),
     asnNotIn: list(params.asnNotIn),
     upstreamIn: list(params.upstreamIn),
     upstreamNotIn: list(params.upstreamNotIn),
     connectionIn: list(params.connectionIn),
+    connectionNotIn: list(params.connectionNotIn),
     problemKeyIn: list(params.problemKeyIn),
+    problemKeyNotIn: list(params.problemKeyNotIn),
     excludeMutedIps: params.excludeMutedIps || undefined,
     tz: BROWSER_TZ,
   }
@@ -1376,6 +1398,9 @@ export interface GeoLogFilterParams {
   servers?: string[]
   asns?: number[]
   asnsExclude?: number[]
+  countryCodesExclude?: string[]
+  citiesExclude?: string[]
+  serversExclude?: string[]
   excludeMutedIps?: boolean
 }
 
@@ -1389,6 +1414,9 @@ function geoLogFilterQuery(params: GeoLogFilterParams) {
     serverIn: params.servers?.length ? params.servers : undefined,
     asnIn: params.asns?.length ? params.asns : undefined,
     asnNotIn: params.asnsExclude?.length ? params.asnsExclude : undefined,
+    countryCodeNotIn: params.countryCodesExclude?.length ? params.countryCodesExclude : undefined,
+    cityNotIn: params.citiesExclude?.length ? params.citiesExclude : undefined,
+    serverNotIn: params.serversExclude?.length ? params.serversExclude : undefined,
     excludeMutedIps: params.excludeMutedIps || undefined,
   }
 }
@@ -1681,6 +1709,8 @@ export interface AccessLogFilterParams {
   ipAddressNotIn?: string[]
   /** HTTP method(s) to include. */
   methodIn?: string[]
+  /** HTTP methods to exclude. */
+  methodNotIn?: string[]
   /** Exact host match(es), chosen from the facets list. */
   hostIn?: string[]
   /** Hosts to exclude. */
@@ -1691,15 +1721,23 @@ export interface AccessLogFilterParams {
   serverNotIn?: string[]
   /** Exact log-format match(es), chosen from the facets list. */
   logFormatIn?: string[]
+  /** Log formats to exclude. */
+  logFormatNotIn?: string[]
   /** Autonomous system number(s) to include. */
   asnIn?: number[]
   /** Autonomous system numbers to exclude. */
   asnNotIn?: number[]
   /** Exact city match(es). */
   cityIn?: string[]
+  /** Cities to exclude. */
+  cityNotIn?: string[]
   /** Exact ISO-3166 alpha-2 country code match(es). */
   countryCodeIn?: string[]
+  /** Country codes to exclude. */
+  countryCodeNotIn?: string[]
   statusIn?: number[]
+  /** Status codes to exclude. */
+  statusNotIn?: number[]
   excludeMutedIps?: boolean
 }
 
@@ -1718,16 +1756,21 @@ function accessLogFilterQuery(params: AccessLogFilterParams) {
     ipAddressIn: params.ipAddressIn?.length ? params.ipAddressIn : undefined,
     ipAddressNotIn: params.ipAddressNotIn?.length ? params.ipAddressNotIn : undefined,
     methodIn: params.methodIn?.length ? params.methodIn : undefined,
+    methodNotIn: params.methodNotIn?.length ? params.methodNotIn : undefined,
     hostIn: params.hostIn?.length ? params.hostIn : undefined,
     hostNotIn: params.hostNotIn?.length ? params.hostNotIn : undefined,
     serverIn: params.serverIn?.length ? params.serverIn : undefined,
     serverNotIn: params.serverNotIn?.length ? params.serverNotIn : undefined,
     logFormatIn: params.logFormatIn?.length ? params.logFormatIn : undefined,
+    logFormatNotIn: params.logFormatNotIn?.length ? params.logFormatNotIn : undefined,
     asnIn: params.asnIn?.length ? params.asnIn : undefined,
     asnNotIn: params.asnNotIn?.length ? params.asnNotIn : undefined,
     cityIn: params.cityIn?.length ? params.cityIn : undefined,
+    cityNotIn: params.cityNotIn?.length ? params.cityNotIn : undefined,
     countryCodeIn: params.countryCodeIn?.length ? params.countryCodeIn : undefined,
+    countryCodeNotIn: params.countryCodeNotIn?.length ? params.countryCodeNotIn : undefined,
     statusIn: params.statusIn?.length ? params.statusIn : undefined,
+    statusNotIn: params.statusNotIn?.length ? params.statusNotIn : undefined,
     excludeMutedIps: params.excludeMutedIps || undefined,
   }
 }
@@ -1890,6 +1933,10 @@ export interface AccessLogDebugParams {
   malformed?: boolean
   sortField?: AccessLogDebugSortField
   sortOrder?: SortOrder
+  /** Country codes to leave out; rows with no country stay. */
+  countryCodeNotIn?: string[]
+  /** Cities to leave out; rows with no city stay. */
+  cityNotIn?: string[]
 }
 
 /** One stored raw line by id and storage time, for a link to its record. */
@@ -1917,6 +1964,8 @@ export async function fetchAccessLogDebug(
       malformed: params.malformed,
       orderBy: params.sortField ? DEBUG_SORT_FIELD_TO_COLUMN[params.sortField] : undefined,
       sortOrder: params.sortField ? (params.sortOrder ?? "desc") : undefined,
+      countryCodeNotIn: params.countryCodeNotIn?.length ? params.countryCodeNotIn : undefined,
+      cityNotIn: params.cityNotIn?.length ? params.cityNotIn : undefined,
     },
   })
   return data

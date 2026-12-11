@@ -1129,6 +1129,20 @@ ANALYTICS_ENDPOINTS = (
 )
 
 
+def _summarize_analytics(bodies: dict[str, dict]) -> dict:
+    asns_body = bodies["top-asns"]
+    return {
+        "time-series": sum(p["totalRequests"] for p in bodies["time-series"]["data"]),
+        "top-ips": {i["ipAddress"]: i["hits"] for i in bodies["top-ips"]["items"]},
+        "top-countries": {i["countryCode"]: i["hits"] for i in bodies["top-countries"]["items"]},
+        "top-cities": {i["city"]: i["hits"] for i in bodies["top-cities"]["items"]},
+        "top-user-agents": {i["userAgent"]: i["hits"] for i in bodies["top-user-agents"]["items"]},
+        "top-asns": {i["asn"]: i["hits"] for i in asns_body["items"]},
+        "asn-total-requests": asns_body["totalRequests"],
+        "asn-category-hits": sum(c["hits"] for c in asns_body["categories"]),
+    }
+
+
 @pytest.mark.parametrize("window", ["24h", "7d"])
 async def test_host_filters_reach_every_analytics_endpoint(
     migrated_database_url, pg_session_maker, clean_tables, _reset_structlog_after_app, window
@@ -1146,17 +1160,7 @@ async def test_host_filters_reach_every_analytics_endpoint(
                 bodies[host_param, endpoint] = response.json()
 
     def summarize(host_param: str) -> dict:
-        asns_body = bodies[host_param, "top-asns"]
-        return {
-            "time-series": sum(p["totalRequests"] for p in bodies[host_param, "time-series"]["data"]),
-            "top-ips": {i["ipAddress"]: i["hits"] for i in bodies[host_param, "top-ips"]["items"]},
-            "top-countries": {i["countryCode"]: i["hits"] for i in bodies[host_param, "top-countries"]["items"]},
-            "top-cities": {i["city"]: i["hits"] for i in bodies[host_param, "top-cities"]["items"]},
-            "top-user-agents": {i["userAgent"]: i["hits"] for i in bodies[host_param, "top-user-agents"]["items"]},
-            "top-asns": {i["asn"]: i["hits"] for i in asns_body["items"]},
-            "asn-total-requests": asns_body["totalRequests"],
-            "asn-category-hits": sum(c["hits"] for c in asns_body["categories"]),
-        }
+        return _summarize_analytics({endpoint: bodies[host_param, endpoint] for endpoint in ANALYTICS_ENDPOINTS})
 
     assert summarize("hostIn") == {
         "time-series": 3,
@@ -1183,3 +1187,126 @@ async def test_host_filters_reach_every_analytics_endpoint(
     assert {i["host"]: i["hits"] for i in bodies["hostNotIn", "top-urls"]["items"]} == {
         "a.example:8443": 2, "b.example": 4, None: 5,
     }
+
+
+# (ip, country, city, hits)
+LOCATION_SEED = [
+    ("192.0.2.1", "NO", "Oslo", 3),
+    ("198.51.100.1", "SE", "Stockholm", 2),
+    ("203.0.113.1", None, None, 1),
+]
+LOCATION_EXCLUDES = {
+    "country": AnalyticsFilters(country_codes_exclude=["NO"]),
+    "city": AnalyticsFilters(cities_exclude=["Oslo"]),
+}
+
+
+async def _seed_location_traffic(session_maker, ts: datetime) -> None:
+    async with session_maker() as session:
+        await _insert_logs(session, [
+            {
+                "ts": ts, "url": "/", "user_agent": "ua", "ip": ip, "country": country, "city": city,
+                "asn": 64496, "asn_org": "Example",
+            }
+            for ip, country, city, hits in LOCATION_SEED
+            for _ in range(hits)
+        ])
+        await session.commit()
+
+
+async def _location_exclude_totals(session_maker, start: datetime, end: datetime, filters) -> dict[str, int]:
+    async with session_maker() as session:
+        summary = SummaryStatsRepository(session=session)
+        series = await LiveStatsRepository(session=session).get_time_series(
+            start, end, bucket_interval="1 hour", filters=filters
+        )
+        urls = await summary.get_top_urls(start, end, limit=10, filters=filters)
+        agents = await summary.get_top_user_agents(start, end, limit=10, filters=filters)
+        asns = await summary.get_top_asns(start, end, filters=filters)
+    return {
+        "time-series": sum(r.total_requests for r in series),
+        "top-urls": sum(r.hits for r in urls),
+        "top-user-agents": sum(r.hits for r in agents),
+        "top-asns": sum(r.hits for r in asns),
+    }
+
+
+async def test_country_and_city_excludes_keep_rows_without_geo(pg_session_maker, clean_tables):
+    await _seed_location_traffic(pg_session_maker, NOW - timedelta(minutes=30))
+    start = NOW - timedelta(hours=2)
+
+    for filters in LOCATION_EXCLUDES.values():
+        totals = await _location_exclude_totals(pg_session_maker, start, NOW, filters)
+        assert totals == {"time-series": 3, "top-urls": 3, "top-user-agents": 3, "top-asns": 3}, filters
+
+
+async def test_excludes_read_raw_rows_on_a_long_range(pg_session_maker, clean_tables):
+    await _seed_location_traffic(pg_session_maker, NOW - timedelta(days=2))
+
+    totals = await _location_exclude_totals(
+        pg_session_maker, NOW - timedelta(days=3), NOW, LOCATION_EXCLUDES["country"]
+    )
+
+    assert totals == {"time-series": 3, "top-urls": 3, "top-user-agents": 3, "top-asns": 3}
+
+
+@pytest.mark.parametrize("window", ["24h", "7d"])
+async def test_location_excludes_reach_every_analytics_endpoint(
+    migrated_database_url, pg_engine, pg_session_maker, clean_tables, _reset_structlog_after_app, window
+):
+    from geometrikks.server.timescale import refresh_caggs_range
+    from tests.integration.test_drop_snapshot_pg import build_settings
+
+    await _seed_host_traffic(pg_session_maker)
+    failed = await refresh_caggs_range(pg_engine, start=NOW - timedelta(days=1), end=NOW)
+    assert failed == []
+    bodies = {}
+    async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as client:
+        for exclude_param, excluded in (("countryCodeNotIn", "NO"), ("cityNotIn", "Oslo")):
+            params = {exclude_param: [excluded], "window": window}
+            for endpoint in ANALYTICS_ENDPOINTS:
+                response = await client.get(f"/api/v1/analytics/{endpoint}", params=params)
+                assert response.status_code == 200, (exclude_param, endpoint, response.text)
+                bodies[exclude_param, endpoint] = response.json()
+
+    for exclude_param in ("countryCodeNotIn", "cityNotIn"):
+        summary = _summarize_analytics({endpoint: bodies[exclude_param, endpoint] for endpoint in ANALYTICS_ENDPOINTS})
+        assert summary == {
+            "time-series": 11,
+            "top-ips": {"2.2.2.2": 2, "3.3.3.3": 4, "4.4.4.4": 5},
+            "top-countries": {"SE": 2, "DK": 4, "FI": 5},
+            "top-cities": {"Stockholm": 2, "Copenhagen": 4, "Helsinki": 5},
+            "top-user-agents": {"ua-a8443": 2, "ua-b": 4, "ua-none": 5},
+            "top-asns": {64502: 2, 64503: 4, 64504: 5},
+            "asn-total-requests": 11,
+            "asn-category-hits": 11,
+        }, exclude_param
+        assert sum(i["hits"] for i in bodies[exclude_param, "top-urls"]["items"]) == 11, exclude_param
+
+
+async def test_top_lists_match_between_raw_and_log_ip_paths_under_excludes(pg_engine, pg_session_maker, clean_tables):
+    from geometrikks.server.timescale import refresh_caggs_range
+
+    seeded_at = NOW - timedelta(days=1) + timedelta(minutes=30)
+    await _seed_location_traffic(pg_session_maker, seeded_at)
+    failed = await refresh_caggs_range(
+        pg_engine, start=NOW - timedelta(days=3), end=NOW, caggs=["log_ip_hourly_stats", "log_ip_daily_stats"]
+    )
+    assert failed == []
+
+    windows = {
+        "raw": (seeded_at - timedelta(hours=6), seeded_at + timedelta(hours=6)),
+        "aggregate": (NOW - timedelta(days=3), NOW),
+    }
+    for exclude_name, filters in LOCATION_EXCLUDES.items():
+        for path, (start, end) in windows.items():
+            async with pg_session_maker() as session:
+                repo = SummaryStatsRepository(session=session)
+                ips = (await repo.get_top_ips(start, end, limit=10, filters=filters)).rows
+                countries = await repo.get_top_countries(start, end, limit=10, filters=filters)
+                cities = await repo.get_top_cities(start, end, limit=10, filters=filters)
+
+            context = (exclude_name, path)
+            assert {r.ip_address: r.hits for r in ips} == {"198.51.100.1": 2, "203.0.113.1": 1}, context
+            assert {r.country_code: r.hits for r in countries} == {"SE": 2}, context
+            assert {r.city: r.hits for r in cities} == {"Stockholm": 2}, context

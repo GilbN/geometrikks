@@ -1371,11 +1371,11 @@ class AnalyticsFilters:
     """Optional dimension filters for analytics queries.
 
     Filtered queries read raw access_logs, because most CAGGs have no
-    country, city, IP, ASN or host column; an exclude-only filter counts as
-    active for that reason. Top URLs above 24 hours reads url_*_stats for
-    host filters (and daily ranges with single-host muted IPs); Top User
-    Agents, Top ASNs and request totals subtract single-host muted IPs from
-    their CAGGs while raw chunks cover the window.
+    country, city, IP, ASN or host column; an exclude-only filter on any of
+    them counts as active for that reason. Top URLs above 24 hours reads
+    url_*_stats for host filters (and daily ranges with single-host muted
+    IPs); Top User Agents, Top ASNs and request totals subtract single-host
+    muted IPs from their CAGGs while raw chunks cover the window.
     """
 
     country_codes: Sequence[str] | None = None
@@ -1387,6 +1387,8 @@ class AnalyticsFilters:
     hosts: Sequence[str] | None = None
     hosts_exclude: Sequence[str] | None = None
     muted_networks: Sequence[IPv4Network | IPv6Network] | None = None
+    country_codes_exclude: Sequence[str] | None = None
+    cities_exclude: Sequence[str] | None = None
 
     @property
     def effective_muted_networks(self) -> Sequence[IPv4Network | IPv6Network] | None:
@@ -1397,7 +1399,7 @@ class AnalyticsFilters:
         return bool(
             self.country_codes or self.cities or self.ip_addresses or self.ip_exclude
             or self.asns or self.asns_exclude or self.hosts or self.hosts_exclude
-            or self.effective_muted_networks
+            or self.effective_muted_networks or self.country_codes_exclude or self.cities_exclude
         )
 
     def needs_raw_rows(self) -> bool:
@@ -1436,6 +1438,12 @@ class AnalyticsFilters:
         if self.cities:
             clauses.append("AND city = ANY(:filter_cities)")
             params["filter_cities"] = list(self.cities)
+        if self.country_codes_exclude:
+            clauses.append("AND (country_code IS NULL OR NOT (country_code = ANY(:filter_countries_exclude)))")
+            params["filter_countries_exclude"] = list(self.country_codes_exclude)
+        if self.cities_exclude:
+            clauses.append("AND (city IS NULL OR NOT (city = ANY(:filter_cities_exclude)))")
+            params["filter_cities_exclude"] = list(self.cities_exclude)
         if self.ip_addresses:
             clause, ip_params = ip_match_sql("ip_address", self.ip_addresses, "filter_ips")
             clauses.append(f"AND {clause}")

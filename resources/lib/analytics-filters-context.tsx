@@ -21,6 +21,8 @@ export interface AnalyticsFilterState {
   hostsExclude: string[]
   asns: number[]
   asnsExclude: number[]
+  countryCodesExclude: string[]
+  citiesExclude: string[]
 }
 
 export const EMPTY_FILTERS: AnalyticsFilterState = {
@@ -32,6 +34,8 @@ export const EMPTY_FILTERS: AnalyticsFilterState = {
   hostsExclude: [],
   asns: [],
   asnsExclude: [],
+  countryCodesExclude: [],
+  citiesExclude: [],
 }
 
 /** How many filter groups are set; a multi-select counts once however
@@ -45,7 +49,9 @@ export function countActiveAnalyticsFilters(filters: AnalyticsFilterState): numb
     (filters.hosts.length ? 1 : 0) +
     (filters.hostsExclude.length ? 1 : 0) +
     (filters.asns.length ? 1 : 0) +
-    (filters.asnsExclude.length ? 1 : 0)
+    (filters.asnsExclude.length ? 1 : 0) +
+    (filters.countryCodesExclude.length ? 1 : 0) +
+    (filters.citiesExclude.length ? 1 : 0)
   )
 }
 

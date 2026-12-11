@@ -54,14 +54,16 @@ async def _insert_location(
     return result.scalar_one()
 
 
-async def _insert_events(session, *, ts, ip: str, server: str, location_id: int, n: int = 1) -> None:
+async def _insert_events(
+    session, *, ts, ip: str, server: str, location_id: int, n: int = 1, asn: int | None = None
+) -> None:
     for _ in range(n):
         await session.execute(
             text(
-                "INSERT INTO geo_events (timestamp, ip_address, server, location_id) "
-                "VALUES (:ts, :ip, :server, :location_id)"
+                "INSERT INTO geo_events (timestamp, ip_address, server, location_id, autonomous_system_number) "
+                "VALUES (:ts, :ip, :server, :location_id, :asn)"
             ),
-            {"ts": ts, "ip": ip, "server": server, "location_id": location_id},
+            {"ts": ts, "ip": ip, "server": server, "location_id": location_id, "asn": asn},
         )
 
 
@@ -847,3 +849,145 @@ class TestTieOrdering:
             )
         assert rows == []
         assert total == 4
+
+
+# The aggregate path reports a group's last hit as its bucket start, so only
+# hour-aligned seeds compare equal across paths.
+EXCL_T = NOW - timedelta(days=1, hours=2)
+EXCL_RAW_START = EXCL_T - timedelta(hours=6)
+EXCL_RAW_END = EXCL_T + timedelta(hours=6)
+EXCL_LONG_START = NOW - timedelta(days=3)
+
+
+async def seed_excludes(session_maker) -> dict[str, int]:
+    """7 events: Oslo on AS64496, the rest on AS64497.
+
+      (no, 192.0.2.1) x3 web1 at T | (no, 192.0.2.2) x1 web2 at T+1h
+      (se, 198.51.100.1) x2 web2 at T | (us, 203.0.113.1) x1 web1 at T+1h
+    """
+    later = EXCL_T + timedelta(hours=1)
+    async with session_maker() as session:
+        locs = await _seed_locations(session)
+        await _insert_events(
+            session, ts=EXCL_T, ip="192.0.2.1", server="web1", location_id=locs["no"], n=3, asn=64496
+        )
+        await _insert_events(
+            session, ts=later, ip="192.0.2.2", server="web2", location_id=locs["no"], n=1, asn=64496
+        )
+        await _insert_events(
+            session, ts=EXCL_T, ip="198.51.100.1", server="web2", location_id=locs["se"], n=2, asn=64497
+        )
+        await _insert_events(
+            session, ts=later, ip="203.0.113.1", server="web1", location_id=locs["us"], n=1, asn=64497
+        )
+        await session.commit()
+    return locs
+
+
+async def _all_aggregates(session_maker, start: datetime, end: datetime, filters: GeoEventFilters) -> dict:
+    async with session_maker() as session:
+        svc = GeoEventService(session=session)
+        rows, total = await svc.get_grouped_logs(start, end, filters, limit=50, offset=0)
+        return {
+            "grouped": (rows, total),
+            "summary": await svc.get_summary(start, end, filters),
+            "time_series": await svc.get_time_series(start, end, StatsGranularity.HOURLY, filters),
+            "top_ips": await svc.get_top_ips(start, end, filters, limit=10),
+            "top_countries": await svc.get_top_countries(start, end, filters, limit=10),
+            "top_cities": await svc.get_top_cities(start, end, filters, limit=10),
+            "top_asns": await svc.get_top_asns(start, end, filters, limit=10),
+        }
+
+
+class TestExcludes:
+    async def test_country_and_city_excludes_match_on_raw_and_cagg_paths(
+        self, pg_engine, pg_session_maker, clean_tables
+    ):
+        locs = await seed_excludes(pg_session_maker)
+        await refresh_caggs_range(
+            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
+        )
+        assert get_stats_granularity(EXCL_RAW_START, EXCL_RAW_END) == StatsGranularity.RAW
+        assert get_stats_granularity(EXCL_LONG_START, NOW) == StatsGranularity.HOURLY
+
+        for filters in (GeoEventFilters(country_codes_exclude=["NO"]), GeoEventFilters(cities_exclude=["Oslo"])):
+            raw = await _all_aggregates(pg_session_maker, EXCL_RAW_START, EXCL_RAW_END, filters)
+            cagg = await _all_aggregates(pg_session_maker, EXCL_LONG_START, NOW, filters)
+            assert raw == cagg, filters
+
+            rows, total = raw["grouped"]
+            assert total == 2
+            assert [(r.location_id, r.ip_address, r.event_count) for r in rows] == [
+                (locs["se"], "198.51.100.1", 2),
+                (locs["us"], "203.0.113.1", 1),
+            ]
+            summary = raw["summary"]
+            assert (
+                summary.total_events, summary.unique_ips, summary.unique_countries, summary.unique_cities
+            ) == (3, 2, 2, 1)
+            assert [
+                (p.timestamp, p.total_events, p.unique_ips, p.unique_countries, p.unique_cities)
+                for p in raw["time_series"]
+            ] == [(EXCL_T, 2, 1, 1, 1), (EXCL_T + timedelta(hours=1), 1, 1, 1, 0)]
+            assert [(r.ip_address, r.event_count) for r in raw["top_ips"]] == [
+                ("198.51.100.1", 2), ("203.0.113.1", 1)
+            ]
+            assert [(c.country_code, c.event_count, c.unique_ips) for c in raw["top_countries"]] == [
+                ("SE", 2, 1), ("US", 1, 1)
+            ]
+            assert [(c.city, c.event_count, c.unique_ips) for c in raw["top_cities"]] == [("Umea", 2, 1)]
+            assert [(a.asn, a.event_count, a.unique_ips) for a in raw["top_asns"]] == [(64497, 3, 2)]
+
+    async def test_city_exclude_keeps_locations_with_no_city(self, pg_session_maker, clean_tables):
+        locs = await seed_excludes(pg_session_maker)
+        async with pg_session_maker() as session:
+            rows, _ = await GeoEventService(session=session).get_grouped_logs(
+                EXCL_RAW_START, EXCL_RAW_END, GeoEventFilters(cities_exclude=["Oslo"]), limit=50, offset=0
+            )
+        us_rows = [r for r in rows if r.location_id == locs["us"]]
+        assert [(r.ip_address, r.city, r.country_code) for r in us_rows] == [("203.0.113.1", None, "US")]
+
+    async def test_top_cities_with_city_exclude_keeps_other_cities_and_no_null(
+        self, pg_session_maker, clean_tables
+    ):
+        await seed_excludes(pg_session_maker)
+        async with pg_session_maker() as session:
+            cities = await GeoEventService(session=session).get_top_cities(
+                EXCL_RAW_START, EXCL_RAW_END, GeoEventFilters(cities_exclude=["Oslo"]), limit=10
+            )
+        assert [c.city for c in cities] == ["Umea"]
+
+    async def test_server_exclude_matches_the_other_server_on_a_long_range(
+        self, pg_engine, pg_session_maker, clean_tables
+    ):
+        await seed_excludes(pg_session_maker)
+        await refresh_caggs_range(
+            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
+        )
+        excluded = await _all_aggregates(
+            pg_session_maker, EXCL_LONG_START, NOW, GeoEventFilters(servers_exclude=["web1"])
+        )
+        included = await _all_aggregates(
+            pg_session_maker, EXCL_LONG_START, NOW, GeoEventFilters(servers=["web2"])
+        )
+        for name, result in excluded.items():
+            assert result == included[name], name
+        assert excluded["summary"].total_events == 3
+        assert {r.ip_address for r in excluded["grouped"][0]} == {"192.0.2.2", "198.51.100.1"}
+
+    async def test_excluding_every_country_returns_zeros(self, pg_engine, pg_session_maker, clean_tables):
+        await seed_excludes(pg_session_maker)
+        await refresh_caggs_range(
+            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
+        )
+        filters = GeoEventFilters(country_codes_exclude=["NO", "SE", "US"])
+        for start, end in ((EXCL_RAW_START, EXCL_RAW_END), (EXCL_LONG_START, NOW)):
+            result = await _all_aggregates(pg_session_maker, start, end, filters)
+            summary = result["summary"]
+            assert (
+                summary.total_events, summary.unique_ips, summary.unique_countries, summary.unique_cities
+            ) == (0, 0, 0, 0)
+            assert result["grouped"] == ([], 0)
+            assert result["time_series"] == []
+            for name in ("top_ips", "top_countries", "top_cities", "top_asns"):
+                assert result[name] == [], name
