@@ -33,7 +33,8 @@ async def test_list_filters_level_host_server_upstream_search(error_logs_client,
         make_error_line(timestamp=ago(minutes=40), level="crit", host="b.example"),
         make_error_line(timestamp=ago(minutes=30), server="web2", upstream="http://192.0.2.80:9000"),
         make_error_line(timestamp=ago(minutes=20), message="upstream timed out (110: Connection timed out)"),
-        make_error_line(timestamp=ago(minutes=10), url="/Login/Form"),
+        # `window` counts back from the clock, and a full run reaches this test minutes after NOW was set.
+        make_error_line(timestamp=datetime.now(UTC) - timedelta(minutes=10), url="/Login/Form"),
     )
 
     listed = await get_json(error_logs_client, "/")
