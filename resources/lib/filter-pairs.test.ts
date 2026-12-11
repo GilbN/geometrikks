@@ -45,3 +45,12 @@ test.each(["include", "exclude"] as const)(
 test("addToPair clears an overlap a link brought in", () => {
   expect(addToPair(["NO"], ["NO"], "include", "NO")).toEqual([["NO"], []])
 })
+
+test("addToPair takes only the added value off the other side", () => {
+  const both = ["NO", "SE"]
+  expect(addToPair(both, ["NO", "SE"], "include", "NO")).toEqual([both, ["SE"]])
+  expect(addToPair(["NO", "SE"], both, "exclude", "DK")).toEqual([
+    ["NO", "SE"],
+    ["NO", "SE", "DK"],
+  ])
+})
