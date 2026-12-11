@@ -249,29 +249,6 @@ export function switchTab(tab: ErrorLogsTab): Partial<ErrorLogsSearch> {
   }
 }
 
-/** Removes any value present in `picked` from `opposite`, returning undefined when empty. */
-export function stripOverlap<T>(
-  opposite: readonly T[] | undefined,
-  picked: readonly T[] | undefined,
-): T[] | undefined {
-  if (!opposite?.length || !picked?.length) return arrayParam(opposite ? [...opposite] : undefined)
-  const chosen = new Set(picked)
-  return arrayParam(opposite.filter((value) => !chosen.has(value)))
-}
-
-/** Updates one side of an include/exclude filter pair while stripping overlapping values from the other. */
-export function setDisjointPair<T>(
-  include: readonly T[],
-  exclude: readonly T[],
-  mode: "include" | "exclude",
-  values: T[],
-): [T[], T[]] {
-  const chosen = new Set(values)
-  return mode === "include"
-    ? [values, exclude.filter((entry) => !chosen.has(entry))]
-    : [include.filter((entry) => !chosen.has(entry)), values]
-}
-
 /** The docked problem's key. On Lines the record is a line, which the Problems panel can still
  *  read while it unmounts after a tab change. */
 export function problemRecordKey(search: {

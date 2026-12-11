@@ -53,9 +53,20 @@ export interface TypedFilterBarField extends FilterBarFieldBase<string> {
   picker: "typed"
   validate: (value: string) => boolean
   hint?: (value: string) => string | null
+  /** Turns a valid draft into the stored value, such as "*91402" into "91402". */
+  normalize?: (value: string) => string
   placeholder: string
   /** The line under the field, after "Enter adds it." */
   help: string
+}
+
+/** The value a typed field stores for `draft`. */
+export function typedFieldValue(
+  field: Pick<TypedFilterBarField, "normalize">,
+  draft: string,
+): string {
+  const trimmed = draft.trim()
+  return field.normalize ? field.normalize(trimmed) : trimmed
 }
 
 /** Values are erased to string | number here; listField keeps each page's field typed. */

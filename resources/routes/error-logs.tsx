@@ -22,7 +22,6 @@ import {
   encodeErrorLogFilters,
   ERROR_LOGS_RESET_ON_CHANGE,
   errorLogsSearchSchema,
-  stripOverlap,
   switchTab,
   tabParams,
   type ErrorLogsSearch,
@@ -30,6 +29,7 @@ import {
   type LineSort,
   type ProblemSort,
 } from "@/lib/error-logs-search"
+import { stripOverlap } from "@/lib/filter-pairs"
 import type { SortOrder } from "@/lib/api"
 import { dropDefault } from "@/lib/url-filters"
 import { useMutedPage } from "@/lib/use-muted-page"

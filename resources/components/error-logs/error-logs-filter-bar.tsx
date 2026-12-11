@@ -54,8 +54,8 @@ import {
   HTTP_VERSIONS,
   isValidConnectionFilter,
   parseConnectionInput,
-  setDisjointPair,
 } from "@/lib/error-logs-search"
+import { setDisjointPair } from "@/lib/filter-pairs"
 import { normalizeProblemSearch } from "@/lib/error-problem-options"
 import { HTTP_METHODS } from "@/lib/http-methods"
 import { ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"

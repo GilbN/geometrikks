@@ -382,30 +382,36 @@ export function FilterMutedIpsRow({
   )
 }
 
-/** Excluded IPs are typed, because an address may not be in any list. */
+/** Excluded values are typed, because a value such as an address may not be in any list. */
 export function FilterExcludedIpRows({
   values,
   onAdd,
   onRemove,
   validate,
   hint,
+  label = "IP",
+  formatValue = (value) => value,
+  placeholder,
 }: {
   values: string[]
   onAdd: (value: string) => void
   onRemove: (value: string) => void
   validate: (value: string) => boolean
   hint?: (value: string) => string | null
+  label?: string
+  formatValue?: (value: string) => string
+  placeholder?: string
 }) {
   return (
     <>
       {values.map((value) => (
         <div key={value} className={ROW}>
-          <span>IP</span>
+          <span>{label}</span>
           <span className="flex min-w-0 items-center gap-1.5 font-mono text-sm text-destructive">
-            <span className="truncate">{value}</span>
+            <span className="truncate">{formatValue(value)}</span>
             <button
               type="button"
-              aria-label={`Remove exclusion ${value}`}
+              aria-label={`Remove exclusion ${formatValue(value)}`}
               onClick={() => onRemove(value)}
               className="-mr-3 grid size-11 shrink-0 place-items-center text-muted-foreground"
             >
@@ -415,13 +421,13 @@ export function FilterExcludedIpRows({
         </div>
       ))}
       <div className={cn(ROW, "h-auto min-h-11 items-start py-0.5")}>
-        <span className="leading-10">IP</span>
+        <span className="leading-10">{label}</span>
         <TagInput
           onAdd={onAdd}
           validate={validate}
           hint={hint}
-          placeholder={values.length > 0 ? "Add" : "None"}
-          aria-label="Exclude IP"
+          placeholder={values.length > 0 ? "Add" : (placeholder ?? "None")}
+          aria-label={`Exclude ${label}`}
           className="min-w-0 flex-1"
           inputClassName="h-10 border-0 bg-transparent pl-0 pr-5 text-right shadow-none focus-visible:ring-0 dark:bg-transparent"
         />
