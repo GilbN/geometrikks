@@ -278,6 +278,12 @@ async def test_new_excludes_drop_named_values_and_keep_nulls(error_logs_client, 
     problems = await get_json(error_logs_client, "/problems", {**DAY_RANGE, "problemKeyNotIn": first_key})
     assert [problem["key"] for problem in problems["items"]] == [second_key]
 
+    without_get = {**DAY_RANGE, "methodNotIn": "GET"}
+    options = await get_json(error_logs_client, "/problems/options", without_get)
+    assert [option["key"] for option in options["items"]] == [second_key]
+    assert (await get_json(error_logs_client, f"/problems/{first_key}", without_get))["lines"] == 0
+    assert (await get_json(error_logs_client, f"/problems/{second_key}", without_get))["lines"] == 2
+
     for out_of_range in ("-1", str(2**63)):
         response = await error_logs_client.get("/api/v1/error-logs/", params={"connectionNotIn": out_of_range})
         assert response.status_code == 400
