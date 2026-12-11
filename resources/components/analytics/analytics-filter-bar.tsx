@@ -1,8 +1,8 @@
 /**
- * IP / host / country / city / ASN filter bar for the analytics page. Filters
- * every chart and top-list on the page via AnalyticsFiltersContext (not
- * geo-time-series, which stays unfiltered). Host/country/city/ASN options are
- * lazy-loaded facets.
+ * IP / host / country / city / ASN filter bar for the analytics page, each
+ * with an include and an exclude list. Filters every chart and top-list on the
+ * page via AnalyticsFiltersContext (not geo-time-series, which stays
+ * unfiltered). Host/country/city/ASN options are lazy-loaded facets.
  * Renders as a FilterBar on desktop and inside a FiltersDrawer on phones.
  */
 import { CountryFlag } from "@/components/country-flag"
@@ -26,15 +26,24 @@ import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { useAccessLogFacets } from "@/lib/queries"
 import { mutedDrawerCounts } from "@/lib/muted-ips"
 import { ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"
+import { addToPair, setDisjointPair } from "@/lib/filter-pairs"
 import {
+  type AnalyticsFilterState,
   countActiveAnalyticsFilters,
   EMPTY_FILTERS,
   useAnalyticsFilters,
 } from "@/lib/analytics-filters-context"
 
 type IpKey = "ips" | "ipsExclude"
-type HostKey = "hosts" | "hostsExclude"
 type AsnKey = "asns" | "asnsExclude"
+type StringInclude = "countryCodes" | "cities" | "hosts"
+type NumberInclude = "asns"
+type StringPair = {
+  [Key in StringInclude]: [include: Key, exclude: `${Key}Exclude`]
+}[StringInclude]
+type NumberPair = {
+  [Key in NumberInclude]: [include: Key, exclude: `${Key}Exclude`]
+}[NumberInclude]
 
 export function AnalyticsFilterBar() {
   const phone = usePhoneLayout()
@@ -70,12 +79,22 @@ export function AnalyticsFilterBar() {
   }
   const removeIp = (key: IpKey, ip: string) =>
     setFilters((prev) => ({ ...prev, [key]: prev[key].filter((v) => v !== ip) }))
-  const setHosts = (key: HostKey) => (values: string[]) =>
-    setFilters((prev) => ({ ...prev, [key]: values }))
+  const setStrings =
+    ([includeKey, excludeKey]: StringPair, mode: "include" | "exclude") =>
+    (values: string[]) =>
+      setFilters((prev): AnalyticsFilterState => {
+        const [include, exclude] = setDisjointPair(prev[includeKey], prev[excludeKey], mode, values)
+        return { ...prev, [includeKey]: include, [excludeKey]: exclude }
+      })
+  const setNumbers =
+    ([includeKey, excludeKey]: NumberPair, mode: "include" | "exclude") =>
+    (values: number[]) =>
+      setFilters((prev): AnalyticsFilterState => {
+        const [include, exclude] = setDisjointPair(prev[includeKey], prev[excludeKey], mode, values)
+        return { ...prev, [includeKey]: include, [excludeKey]: exclude }
+      })
   const removeHostExclude = (host: string) =>
     setFilters((prev) => ({ ...prev, hostsExclude: prev.hostsExclude.filter((v) => v !== host) }))
-  const setAsns = (key: AsnKey) => (values: number[]) =>
-    setFilters((prev) => ({ ...prev, [key]: values }))
   const removeAsn = (key: AsnKey, asn: number) =>
     setFilters((prev) => ({ ...prev, [key]: prev[key].filter((v) => v !== asn) }))
 
@@ -153,7 +172,7 @@ export function AnalyticsFilterBar() {
               search
               options={hostOptions}
               selected={filters.hosts}
-              onChange={setHosts("hosts")}
+              onChange={setStrings(["hosts", "hostsExclude"], "include")}
               loading={!facets}
               emptyText="No hosts"
             />
@@ -163,7 +182,7 @@ export function AnalyticsFilterBar() {
               iconFor={(code) => <CountryFlag code={code} />}
               options={facets?.countries.map((c) => c.code) ?? []}
               selected={filters.countryCodes}
-              onChange={(values) => setFilters((prev) => ({ ...prev, countryCodes: values }))}
+              onChange={setStrings(["countryCodes", "countryCodesExclude"], "include")}
               labelFor={countryLabel}
               valueFor={(code) => countryName(code) ?? code}
               loading={!facets}
@@ -174,7 +193,7 @@ export function AnalyticsFilterBar() {
               search
               options={facets?.cities ?? []}
               selected={filters.cities}
-              onChange={(values) => setFilters((prev) => ({ ...prev, cities: values }))}
+              onChange={setStrings(["cities", "citiesExclude"], "include")}
               loading={!facets}
               emptyText="No geo data"
             />
@@ -183,7 +202,7 @@ export function AnalyticsFilterBar() {
               search
               options={facets?.asns.map((a) => a.asn) ?? []}
               selected={filters.asns}
-              onChange={setAsns("asns")}
+              onChange={setNumbers(["asns", "asnsExclude"], "include")}
               labelFor={asnLabel}
               splitLabel
               loading={!facets}
@@ -205,9 +224,32 @@ export function AnalyticsFilterBar() {
               search
               options={hostOptions}
               selected={filters.hostsExclude}
-              onChange={setHosts("hostsExclude")}
+              onChange={setStrings(["hosts", "hostsExclude"], "exclude")}
               loading={!facets}
               emptyText="No hosts"
+            />
+            <FilterListRow
+              label="Country"
+              exclude
+              search
+              iconFor={(code) => <CountryFlag code={code} />}
+              options={facets?.countries.map((c) => c.code) ?? []}
+              selected={filters.countryCodesExclude}
+              onChange={setStrings(["countryCodes", "countryCodesExclude"], "exclude")}
+              labelFor={countryLabel}
+              valueFor={(code) => countryName(code) ?? code}
+              loading={!facets}
+              emptyText="No geo data"
+            />
+            <FilterListRow
+              label="City"
+              exclude
+              search
+              options={facets?.cities ?? []}
+              selected={filters.citiesExclude}
+              onChange={setStrings(["cities", "citiesExclude"], "exclude")}
+              loading={!facets}
+              emptyText="No geo data"
             />
             <FilterListRow<number>
               label="ASN"
@@ -215,7 +257,7 @@ export function AnalyticsFilterBar() {
               search
               options={facets?.asns.map((a) => a.asn) ?? []}
               selected={filters.asnsExclude}
-              onChange={setAsns("asnsExclude")}
+              onChange={setNumbers(["asns", "asnsExclude"], "exclude")}
               labelFor={asnLabel}
               splitLabel
               loading={!facets}
@@ -229,25 +271,38 @@ export function AnalyticsFilterBar() {
 
   const onPick = (picked: PickedValue) =>
     setFilters((prev) => {
-      const add = <T,>(list: T[], value: T) => (list.includes(value) ? list : [...list, value])
-      const drop = <T,>(list: T[], value: T) => list.filter((entry) => entry !== value)
       switch (picked.kind) {
-        case "country":
-          return { ...prev, countryCodes: add(prev.countryCodes, picked.code) }
-        case "city":
-          return { ...prev, cities: add(prev.cities, picked.city) }
-        case "host":
-          return {
-            ...prev,
-            hosts: add(prev.hosts, picked.host),
-            hostsExclude: drop(prev.hostsExclude, picked.host),
-          }
-        case "asn":
-          return {
-            ...prev,
-            asns: add(prev.asns, picked.asn),
-            asnsExclude: drop(prev.asnsExclude, picked.asn),
-          }
+        case "country": {
+          const [countryCodes, countryCodesExclude] = addToPair(
+            prev.countryCodes,
+            prev.countryCodesExclude,
+            "include",
+            picked.code,
+          )
+          return { ...prev, countryCodes, countryCodesExclude }
+        }
+        case "city": {
+          const [cities, citiesExclude] = addToPair(
+            prev.cities,
+            prev.citiesExclude,
+            "include",
+            picked.city,
+          )
+          return { ...prev, cities, citiesExclude }
+        }
+        case "host": {
+          const [hosts, hostsExclude] = addToPair(
+            prev.hosts,
+            prev.hostsExclude,
+            "include",
+            picked.host,
+          )
+          return { ...prev, hosts, hostsExclude }
+        }
+        case "asn": {
+          const [asns, asnsExclude] = addToPair(prev.asns, prev.asnsExclude, "include", picked.asn)
+          return { ...prev, asns, asnsExclude }
+        }
         case "server":
           return prev
       }
@@ -289,7 +344,9 @@ export function AnalyticsFilterBar() {
       label: "Country",
       icon: Flag,
       include: filters.countryCodes,
-      onChange: (countryCodes) => setFilters((prev) => ({ ...prev, countryCodes })),
+      exclude: filters.countryCodesExclude,
+      onChange: (countryCodes, countryCodesExclude) =>
+        setFilters((prev) => ({ ...prev, countryCodes, countryCodesExclude })),
       labelFor: countryLabel,
       chipValue: (code) => (
         <>
@@ -308,7 +365,9 @@ export function AnalyticsFilterBar() {
       label: "City",
       icon: MapPin,
       include: filters.cities,
-      onChange: (cities) => setFilters((prev) => ({ ...prev, cities })),
+      exclude: filters.citiesExclude,
+      onChange: (cities, citiesExclude) =>
+        setFilters((prev) => ({ ...prev, cities, citiesExclude })),
       labelFor: String,
       options: facets?.cities ?? [],
       loading: !facets,

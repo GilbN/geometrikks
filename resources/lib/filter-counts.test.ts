@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vite-plus/test"
 
 import { countActiveAccessLogFilters, EMPTY_ACCESS_LOG_FILTERS } from "./access-log-filters-context"
-import { countActiveAnalyticsFilters, EMPTY_FILTERS } from "./analytics-filters-context"
+import {
+  countActiveAnalyticsFilters,
+  EMPTY_FILTERS,
+  hasActiveAnalyticsFilters,
+} from "./analytics-filters-context"
 import { countActiveGeoLogFilters, EMPTY_GEO_LOG_FILTERS } from "./geo-log-filters-context"
 
 /** One group is one count, however many values it holds; chips never
@@ -90,4 +94,22 @@ describe("active filter group counts", () => {
       }),
     ).toBe(2)
   })
+
+  it("an analytics country or city exclude counts as active", () => {
+    expect(hasActiveAnalyticsFilters({ ...EMPTY_FILTERS, countryCodesExclude: ["NO"] })).toBe(true)
+    expect(
+      countActiveAnalyticsFilters({
+        ...EMPTY_FILTERS,
+        countryCodesExclude: ["NO"],
+        citiesExclude: ["Oslo"],
+      }),
+    ).toBe(2)
+  })
+
+  it.each([{ countryCodesExclude: ["NO"] }, { citiesExclude: ["Oslo"] }])(
+    "counts an analytics exclude list alone: %o",
+    (excludeList) => {
+      expect(countActiveAnalyticsFilters({ ...EMPTY_FILTERS, ...excludeList })).toBe(1)
+    },
+  )
 })
