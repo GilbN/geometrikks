@@ -28,6 +28,7 @@ import {
   orderChips,
   parseChipId,
   switchMode,
+  typedFieldValue,
   type FilterBarField,
   type FilterMode,
   type ListFilterBarField,
@@ -675,7 +676,8 @@ function TypedChip(props: Omit<ChipProps, "field"> & { field: TypedFilterBarFiel
               if (event.key !== "Enter") return
               event.preventDefault()
               if (!value || invalid) return
-              if (!values.includes(value)) setValues([...values, value])
+              const stored = typedFieldValue(field, draft)
+              if (!values.includes(stored)) setValues([...values, stored])
               setDraft("")
             }}
             placeholder={field.placeholder}
