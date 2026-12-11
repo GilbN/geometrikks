@@ -29,6 +29,16 @@ describe("active filter group counts", () => {
     ).toBe(2)
   })
 
+  it.each([
+    { methodsExclude: ["GET"] },
+    { statusCodesExclude: [0] },
+    { logFormatsExclude: ["nginx"] },
+    { countryCodesExclude: ["NO"] },
+    { citiesExclude: ["Oslo"] },
+  ])("counts an access log exclude list alone: %o", (excludeList) => {
+    expect(countActiveAccessLogFilters({ ...EMPTY_ACCESS_LOG_FILTERS, ...excludeList })).toBe(1)
+  })
+
   it("geo logs", () => {
     expect(countActiveGeoLogFilters(EMPTY_GEO_LOG_FILTERS)).toBe(0)
     expect(

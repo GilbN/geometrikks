@@ -70,7 +70,7 @@ describe("access-logs search codec", () => {
       countryx: ["NO"],
       cityx: ["Oslo"],
     }
-    const filters = decodeAccessLogsSearch(search)
+    const filters = decodeAccessLogsSearch(accessLogsSearchSchema.parse(search))
     expect(filters.statusCodesExclude).toEqual([101, 0])
     expect(encodeAccessLogFilters(filters)).toMatchObject(search)
   })

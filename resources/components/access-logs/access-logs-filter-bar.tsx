@@ -60,17 +60,14 @@ const STATUS_CODES = [
 
 type ListKey = "ips" | "ipsExclude" | "hostsExclude" | "serversExclude"
 type AsnKey = "asns" | "asnsExclude"
-type StringPair = [
-  include: "hosts" | "servers" | "methods" | "logFormats" | "countryCodes" | "cities",
-  exclude:
-    | "hostsExclude"
-    | "serversExclude"
-    | "methodsExclude"
-    | "logFormatsExclude"
-    | "countryCodesExclude"
-    | "citiesExclude",
-]
-type NumberPair = [include: "statusCodes" | "asns", exclude: "statusCodesExclude" | "asnsExclude"]
+type StringInclude = "hosts" | "servers" | "methods" | "logFormats" | "countryCodes" | "cities"
+type NumberInclude = "statusCodes" | "asns"
+type StringPair = {
+  [Key in StringInclude]: [include: Key, exclude: `${Key}Exclude`]
+}[StringInclude]
+type NumberPair = {
+  [Key in NumberInclude]: [include: Key, exclude: `${Key}Exclude`]
+}[NumberInclude]
 
 const IP_HELP = "Takes an address or a CIDR range."
 
