@@ -196,6 +196,19 @@ describe("page filter targets", () => {
     expect(filters.countryCodesExclude).toEqual(["BE"])
   })
 
+  it("excludes the row's country on Analytics", () => {
+    let filters = { ...EMPTY_FILTERS, countryCodes: ["BE"] }
+    const country = analyticsFilterTargets(filters, (updater) => {
+      filters = updater(filters)
+    })({ ip: "192.0.2.1", countryCode: "BE", countryName: "Belgium" }).find(
+      (target) => target.noun === "country",
+    )
+    expect(country?.state).toBe("include")
+    country?.exclude?.()
+    expect(filters.countryCodes).toEqual([])
+    expect(filters.countryCodesExclude).toEqual(["BE"])
+  })
+
   it("skips country and ASN when the row has none", () => {
     const targets = geoLogFilterTargets(EMPTY_GEO_LOG_FILTERS, () => {})({ ip: "1.2.3.4" })
     expect(targets.map((target) => target.noun)).toEqual(["IP"])

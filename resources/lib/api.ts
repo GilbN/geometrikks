@@ -885,6 +885,8 @@ export interface AnalyticsFilterParams {
   hostsExclude?: string[]
   asns?: number[]
   asnsExclude?: number[]
+  countryCodesExclude?: string[]
+  citiesExclude?: string[]
   excludeMutedIps?: boolean
 }
 
@@ -898,6 +900,8 @@ function analyticsFilterQuery(params: AnalyticsFilterParams) {
     hostNotIn: params.hostsExclude?.length ? params.hostsExclude : undefined,
     asnIn: params.asns?.length ? params.asns : undefined,
     asnNotIn: params.asnsExclude?.length ? params.asnsExclude : undefined,
+    countryCodeNotIn: params.countryCodesExclude?.length ? params.countryCodesExclude : undefined,
+    cityNotIn: params.citiesExclude?.length ? params.citiesExclude : undefined,
     excludeMutedIps: params.excludeMutedIps || undefined,
   }
 }

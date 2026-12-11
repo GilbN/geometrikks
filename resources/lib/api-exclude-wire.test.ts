@@ -1,11 +1,13 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test"
 
-const sdk = vi.hoisted(() => ({ geoLogs: vi.fn() }))
+const sdk = vi.hoisted(() => ({ geoLogs: vi.fn(), topUrls: vi.fn() }))
 vi.mock("@/generated/api/sdk.gen", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/generated/api/sdk.gen")>()),
   apiV1GeoEventsLogsGetGeoLogs: sdk.geoLogs,
+  apiV1AnalyticsTopUrlsGetTopUrls: sdk.topUrls,
 }))
-import { api, fetchAccessLogs, fetchGeoJSON, fetchGeoLogs } from "./api"
+import { EMPTY_FILTERS } from "./analytics-filters-context"
+import { api, fetchAccessLogs, fetchGeoJSON, fetchGeoLogs, fetchTopUrls } from "./api"
 import { EMPTY_GEO_LOG_FILTERS } from "./geo-log-filters-context"
 
 const window = { fromTimestamp: "2026-01-01T00:00:00Z", toTimestamp: "2026-01-02T00:00:00Z" }
@@ -20,6 +22,7 @@ const geoExcludes = {
 beforeEach(() => {
   vi.restoreAllMocks()
   sdk.geoLogs.mockReset().mockResolvedValue({ data: {} })
+  sdk.topUrls.mockReset().mockResolvedValue({ data: {} })
 })
 
 it("fetchAccessLogs sends every access log exclude", async () => {
@@ -69,4 +72,22 @@ it("fetchGeoJSON sends every geo exclude", async () => {
   expect(params.countryCodeNotIn).toBeUndefined()
   expect(params.cityNotIn).toBeUndefined()
   expect(params.serverNotIn).toBeUndefined()
+})
+
+it("the analytics fetchers send the country and city excludes", async () => {
+  const range = { startDate: window.fromTimestamp, endDate: window.toTimestamp }
+  await fetchTopUrls({
+    ...range,
+    ...EMPTY_FILTERS,
+    countryCodesExclude: ["NO"],
+    citiesExclude: ["Oslo"],
+  })
+  expect(sdk.topUrls.mock.calls[0][0].query).toMatchObject({
+    countryCodeNotIn: ["NO"],
+    cityNotIn: ["Oslo"],
+  })
+  await fetchTopUrls({ ...range, ...EMPTY_FILTERS })
+  const { query } = sdk.topUrls.mock.calls[1][0]
+  expect(query.countryCodeNotIn).toBeUndefined()
+  expect(query.cityNotIn).toBeUndefined()
 })
