@@ -116,6 +116,20 @@ async def test_timeline_total_matches_the_list(client, lines, params) -> None:
     assert {key: sum(bucket[key] for bucket in buckets) for key in by_class} == by_class
 
 
+
+async def test_timeline_drops_excluded_statuses_and_countries(client, lines) -> None:
+    unfiltered = await get(client, "/timeline", RANGE)
+    unfiltered_total = sum(bucket["totalRequests"] for bucket in unfiltered["buckets"])
+    without_101 = await get(client, "/timeline", {**RANGE, "statusNotIn": 101})
+    assert sum(bucket["totalRequests"] for bucket in without_101["buckets"]) == unfiltered_total - 1
+
+    without_norway = await get(client, "/timeline", {**RANGE, "countryCodeNotIn": "NO"})
+    assert sum(bucket["totalRequests"] for bucket in without_norway["buckets"]) == 4
+    no_country_hour = (START + timedelta(minutes=200)).replace(minute=0)
+    by_hour = {datetime.fromisoformat(bucket["timestamp"]): bucket for bucket in without_norway["buckets"]}
+    assert by_hour[no_country_hour]["totalRequests"] == 1
+    assert by_hour[no_country_hour]["status5xx"] == 1
+
 async def test_hourly_buckets_cover_the_range_with_the_quiet_hours(client, lines) -> None:
     timeline = await get(client, "/timeline", {**RANGE, "statusIn": 503, "tz": "Europe/Oslo"})
     assert timeline["granularity"] == "hourly"
