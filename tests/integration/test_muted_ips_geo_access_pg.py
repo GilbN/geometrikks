@@ -434,7 +434,7 @@ async def test_geojson_excludes_keep_nulls_and_respect_the_mute(
                     text(
                         "INSERT INTO geo_events (timestamp, ip_address, server, location_id, "
                         "autonomous_system_number, autonomous_system_organization) "
-                        "VALUES (:ts, :ip, :server, :loc, 64500, 'Org')"
+                        "VALUES (:ts, :ip, :server, :loc, 64496, 'Org')"
                     ),
                     {"ts": moment + timedelta(minutes=index * 5 + hit), "ip": ip, "server": server, "loc": location_id},
                 )
@@ -459,6 +459,9 @@ async def test_geojson_excludes_keep_nulls_and_respect_the_mute(
 
     without_oslo = await get(client, "/geo-locations/geojson", window, cityNotIn="Oslo")
     assert counts(without_oslo) == {"Umea": 3, None: 2}
+
+    without_oslo_muted = await get(client, "/geo-locations/geojson", window, cityNotIn="Oslo", **FLAG)
+    assert counts(without_oslo_muted) == {"Umea": 2, None: 2}
 
     contradiction = await get(client, "/geo-locations/geojson", window, serverIn="web2", serverNotIn="web2")
     assert contradiction["features"] == []
