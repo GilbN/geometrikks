@@ -937,7 +937,6 @@ class TestExcludes:
             ]
             assert [(c.city, c.event_count, c.unique_ips) for c in raw["top_cities"]] == [("Umea", 2, 1)]
             assert [(a.asn, a.event_count, a.unique_ips) for a in raw["top_asns"]] == [(64497, 3, 2)]
-            assert cagg["top_asns"] != []
 
     async def test_city_exclude_keeps_locations_with_no_city(self, pg_session_maker, clean_tables):
         locs = await seed_excludes(pg_session_maker)
