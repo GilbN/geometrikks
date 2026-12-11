@@ -10,6 +10,7 @@ vi.mock("@/generated/api/sdk.gen", async (importOriginal) => ({
 import { EMPTY_FILTERS } from "./analytics-filters-context"
 import {
   api,
+  fetchAccessLogDebug,
   fetchAccessLogs,
   fetchErrorLogTimeline,
   fetchGeoJSON,
@@ -115,4 +116,17 @@ it("the error log fetchers send every error log exclude", async () => {
   await fetchErrorLogTimeline({ ...window })
   const { query } = sdk.errorTimeline.mock.calls[1][0]
   for (const key of Object.keys(excludes)) expect(query[key]).toBeUndefined()
+})
+
+it("fetchAccessLogDebug sends the country and city excludes", async () => {
+  const get = vi.spyOn(api, "get").mockResolvedValue({ data: {} })
+  await fetchAccessLogDebug({ ...window, countryCodeNotIn: ["NO"], cityNotIn: ["Oslo"] })
+  expect((get.mock.calls[0][1] as { params: Record<string, unknown> }).params).toMatchObject({
+    countryCodeNotIn: ["NO"],
+    cityNotIn: ["Oslo"],
+  })
+  await fetchAccessLogDebug({ ...window })
+  const { params } = get.mock.calls[1][1] as { params: Record<string, unknown> }
+  expect(params.countryCodeNotIn).toBeUndefined()
+  expect(params.cityNotIn).toBeUndefined()
 })

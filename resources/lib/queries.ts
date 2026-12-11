@@ -1970,6 +1970,8 @@ export interface UseAccessLogDebugOptions {
   malformed?: boolean
   sortField?: AccessLogDebugSortField
   sortOrder?: SortOrder
+  countryCodeNotIn?: string[]
+  cityNotIn?: string[]
 }
 
 /**
@@ -1988,6 +1990,8 @@ export function useAccessLogDebug(options: UseAccessLogDebugOptions = {}) {
     malformed,
     sortField,
     sortOrder,
+    countryCodeNotIn,
+    cityNotIn,
   } = options
   const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
 
@@ -2005,6 +2009,8 @@ export function useAccessLogDebug(options: UseAccessLogDebugOptions = {}) {
         malformed,
         sortField,
         sortOrder,
+        countryCodeNotIn,
+        cityNotIn,
       },
       lastRefresh,
     ),
@@ -2022,6 +2028,8 @@ export function useAccessLogDebug(options: UseAccessLogDebugOptions = {}) {
         malformed,
         sortField,
         sortOrder,
+        countryCodeNotIn,
+        cityNotIn,
       })
     },
     enabled,

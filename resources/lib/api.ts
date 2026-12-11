@@ -1933,6 +1933,10 @@ export interface AccessLogDebugParams {
   malformed?: boolean
   sortField?: AccessLogDebugSortField
   sortOrder?: SortOrder
+  /** Country codes to leave out; rows with no country stay. */
+  countryCodeNotIn?: string[]
+  /** Cities to leave out; rows with no city stay. */
+  cityNotIn?: string[]
 }
 
 /** One stored raw line by id and storage time, for a link to its record. */
@@ -1960,6 +1964,8 @@ export async function fetchAccessLogDebug(
       malformed: params.malformed,
       orderBy: params.sortField ? DEBUG_SORT_FIELD_TO_COLUMN[params.sortField] : undefined,
       sortOrder: params.sortField ? (params.sortOrder ?? "desc") : undefined,
+      countryCodeNotIn: params.countryCodeNotIn?.length ? params.countryCodeNotIn : undefined,
+      cityNotIn: params.cityNotIn?.length ? params.cityNotIn : undefined,
     },
   })
   return data
