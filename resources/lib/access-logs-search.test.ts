@@ -3,10 +3,12 @@ import { describe, expect, it } from "vite-plus/test"
 
 import { EMPTY_ACCESS_LOG_FILTERS } from "./access-log-filters-context"
 import {
+  ACCESS_LOGS_RESET_ON_CHANGE,
   accessLogsSearchSchema,
   decodeAccessLogsSearch,
   encodeAccessLogFilters,
 } from "./access-logs-search"
+import { applyFilterUpdate } from "./url-filters"
 
 function decodeUrl(query: string) {
   return decodeAccessLogsSearch(accessLogsSearchSchema.parse(defaultParseSearch(query)))
@@ -58,5 +60,50 @@ describe("access-logs search codec", () => {
 
   it("drops a mangled ASN param instead of failing", () => {
     expect(decodeUrl("?asn=cloudflare").asns).toEqual([])
+  })
+
+  it("exclude keys round-trip", () => {
+    const search = {
+      methodx: ["GET"],
+      statusx: [101, 0],
+      logFormatx: ["nginx"],
+      countryx: ["NO"],
+      cityx: ["Oslo"],
+    }
+    const filters = decodeAccessLogsSearch(search)
+    expect(filters.statusCodesExclude).toEqual([101, 0])
+    expect(encodeAccessLogFilters(filters)).toMatchObject(search)
+  })
+
+  it("the route schema keeps a value that is in both lists", () => {
+    const search = accessLogsSearchSchema.parse({ status: [404], statusx: [404] })
+    const filters = decodeAccessLogsSearch(search)
+    expect(filters.statusCodes).toEqual([404])
+    expect(filters.statusCodesExclude).toEqual([404])
+  })
+
+  it("a link without the new keys decodes to empty exclude lists", () => {
+    expect(decodeAccessLogsSearch({}).methodsExclude).toEqual([])
+  })
+
+  it("status 0 survives both lists, though it is falsy", () => {
+    const search = { status: [0], statusx: [0] }
+    expect(
+      encodeAccessLogFilters(decodeAccessLogsSearch(accessLogsSearchSchema.parse(search))),
+    ).toMatchObject(search)
+  })
+
+  it("an exclude change resets the page", () => {
+    const next = applyFilterUpdate(
+      { page: 3 },
+      (filters) => ({ ...filters, statusCodesExclude: [101] }),
+      {
+        decode: decodeAccessLogsSearch,
+        encode: encodeAccessLogFilters,
+        resetOnChange: ACCESS_LOGS_RESET_ON_CHANGE,
+      },
+    )
+    expect(next.statusx).toEqual([101])
+    expect(next.page).toBeUndefined()
   })
 })

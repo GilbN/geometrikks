@@ -42,15 +42,17 @@ import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { mutedDrawerCounts } from "@/lib/muted-ips"
 import { ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"
 import { countryDisplayName } from "@/lib/country-flags"
+import { addToPair, setDisjointPair } from "@/lib/filter-pairs"
 import { HTTP_METHODS } from "@/lib/http-methods"
 import {
+  type AccessLogFilterState,
   countActiveAccessLogFilters,
   EMPTY_ACCESS_LOG_FILTERS,
   useAccessLogFilters,
 } from "@/lib/access-log-filters-context"
 
 const STATUS_CODES = [
-  100, 101, 102, 103, 200, 201, 202, 203, 204, 205, 206, 207, 208, 226, 300, 301, 302, 303, 304,
+  0, 100, 101, 102, 103, 200, 201, 202, 203, 204, 205, 206, 207, 208, 226, 300, 301, 302, 303, 304,
   305, 306, 307, 308, 400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414,
   415, 416, 417, 418, 421, 422, 423, 424, 425, 426, 428, 429, 431, 444, 451, 499, 500, 501, 502,
   503, 504, 505, 506, 507, 508, 510, 511,
@@ -58,6 +60,17 @@ const STATUS_CODES = [
 
 type ListKey = "ips" | "ipsExclude" | "hostsExclude" | "serversExclude"
 type AsnKey = "asns" | "asnsExclude"
+type StringPair = [
+  include: "hosts" | "servers" | "methods" | "logFormats" | "countryCodes" | "cities",
+  exclude:
+    | "hostsExclude"
+    | "serversExclude"
+    | "methodsExclude"
+    | "logFormatsExclude"
+    | "countryCodesExclude"
+    | "citiesExclude",
+]
+type NumberPair = [include: "statusCodes" | "asns", exclude: "statusCodesExclude" | "asnsExclude"]
 
 const IP_HELP = "Takes an address or a CIDR range."
 
@@ -125,8 +138,20 @@ export function AccessLogsFilterBar({
   const myIp = useMyIpExclusion(filters.ipsExclude, add("ipsExclude"), (ip) =>
     remove("ipsExclude", ip),
   )
-  const setAsns = (key: AsnKey) => (values: number[]) =>
-    setFilters((prev) => ({ ...prev, [key]: values }))
+  const setStrings =
+    ([includeKey, excludeKey]: StringPair, mode: "include" | "exclude") =>
+    (values: string[]) =>
+      setFilters((prev): AccessLogFilterState => {
+        const [include, exclude] = setDisjointPair(prev[includeKey], prev[excludeKey], mode, values)
+        return { ...prev, [includeKey]: include, [excludeKey]: exclude }
+      })
+  const setNumbers =
+    ([includeKey, excludeKey]: NumberPair, mode: "include" | "exclude") =>
+    (values: number[]) =>
+      setFilters((prev): AccessLogFilterState => {
+        const [include, exclude] = setDisjointPair(prev[includeKey], prev[excludeKey], mode, values)
+        return { ...prev, [includeKey]: include, [excludeKey]: exclude }
+      })
   const removeAsn = (key: AsnKey, asn: number) =>
     setFilters((prev) => ({ ...prev, [key]: prev[key].filter((v) => v !== asn) }))
 
@@ -203,7 +228,7 @@ export function AccessLogsFilterBar({
               search
               options={facets?.hosts ?? []}
               selected={filters.hosts}
-              onChange={(values) => setFilters((prev) => ({ ...prev, hosts: values }))}
+              onChange={setStrings(["hosts", "hostsExclude"], "include")}
               loading={!facets}
               emptyText="No hosts"
             />
@@ -211,26 +236,26 @@ export function AccessLogsFilterBar({
               label="Server"
               options={facets?.servers ?? []}
               selected={filters.servers}
-              onChange={(values) => setFilters((prev) => ({ ...prev, servers: values }))}
+              onChange={setStrings(["servers", "serversExclude"], "include")}
               loading={!facets}
             />
             <FilterListRow
               label="Method"
               options={[...HTTP_METHODS]}
               selected={filters.methods}
-              onChange={(values) => setFilters((prev) => ({ ...prev, methods: values }))}
+              onChange={setStrings(["methods", "methodsExclude"], "include")}
             />
             <FilterListRow
               label="Status"
               options={[...STATUS_CODES]}
               selected={filters.statusCodes}
-              onChange={(values) => setFilters((prev) => ({ ...prev, statusCodes: values }))}
+              onChange={setNumbers(["statusCodes", "statusCodesExclude"], "include")}
             />
             <FilterListRow
               label="Source format"
               options={facets?.logFormats ?? []}
               selected={filters.logFormats}
-              onChange={(values) => setFilters((prev) => ({ ...prev, logFormats: values }))}
+              onChange={setStrings(["logFormats", "logFormatsExclude"], "include")}
               loading={!facets}
             />
             <FilterListRow
@@ -239,7 +264,7 @@ export function AccessLogsFilterBar({
               iconFor={(code) => <CountryFlag code={code} />}
               options={facets?.countries.map((c) => c.code) ?? []}
               selected={filters.countryCodes}
-              onChange={(values) => setFilters((prev) => ({ ...prev, countryCodes: values }))}
+              onChange={setStrings(["countryCodes", "countryCodesExclude"], "include")}
               labelFor={countryLabel}
               valueFor={(code) => countryName(code) ?? code}
               loading={!facets}
@@ -250,7 +275,7 @@ export function AccessLogsFilterBar({
               search
               options={facets?.cities ?? []}
               selected={filters.cities}
-              onChange={(values) => setFilters((prev) => ({ ...prev, cities: values }))}
+              onChange={setStrings(["cities", "citiesExclude"], "include")}
               loading={!facets}
               emptyText="No geo data"
             />
@@ -259,7 +284,7 @@ export function AccessLogsFilterBar({
               search
               options={facets?.asns.map((a) => a.asn) ?? []}
               selected={filters.asns}
-              onChange={setAsns("asns")}
+              onChange={setNumbers(["asns", "asnsExclude"], "include")}
               labelFor={asnLabel}
               splitLabel
               loading={!facets}
@@ -282,7 +307,7 @@ export function AccessLogsFilterBar({
               search
               options={facets?.hosts ?? []}
               selected={filters.hostsExclude}
-              onChange={(values) => setFilters((prev) => ({ ...prev, hostsExclude: values }))}
+              onChange={setStrings(["hosts", "hostsExclude"], "exclude")}
               loading={!facets}
             />
             <FilterListRow
@@ -290,8 +315,53 @@ export function AccessLogsFilterBar({
               exclude
               options={facets?.servers ?? []}
               selected={filters.serversExclude}
-              onChange={(values) => setFilters((prev) => ({ ...prev, serversExclude: values }))}
+              onChange={setStrings(["servers", "serversExclude"], "exclude")}
               loading={!facets}
+            />
+            <FilterListRow
+              label="Method"
+              exclude
+              options={[...HTTP_METHODS]}
+              selected={filters.methodsExclude}
+              onChange={setStrings(["methods", "methodsExclude"], "exclude")}
+            />
+            <FilterListRow
+              label="Status"
+              exclude
+              options={[...STATUS_CODES]}
+              selected={filters.statusCodesExclude}
+              onChange={setNumbers(["statusCodes", "statusCodesExclude"], "exclude")}
+            />
+            <FilterListRow
+              label="Source format"
+              exclude
+              options={facets?.logFormats ?? []}
+              selected={filters.logFormatsExclude}
+              onChange={setStrings(["logFormats", "logFormatsExclude"], "exclude")}
+              loading={!facets}
+            />
+            <FilterListRow
+              label="Country"
+              exclude
+              search
+              iconFor={(code) => <CountryFlag code={code} />}
+              options={facets?.countries.map((c) => c.code) ?? []}
+              selected={filters.countryCodesExclude}
+              onChange={setStrings(["countryCodes", "countryCodesExclude"], "exclude")}
+              labelFor={countryLabel}
+              valueFor={(code) => countryName(code) ?? code}
+              loading={!facets}
+              emptyText="No geo data"
+            />
+            <FilterListRow
+              label="City"
+              exclude
+              search
+              options={facets?.cities ?? []}
+              selected={filters.citiesExclude}
+              onChange={setStrings(["cities", "citiesExclude"], "exclude")}
+              loading={!facets}
+              emptyText="No geo data"
             />
             <FilterListRow<number>
               label="ASN"
@@ -299,7 +369,7 @@ export function AccessLogsFilterBar({
               search
               options={facets?.asns.map((a) => a.asn) ?? []}
               selected={filters.asnsExclude}
-              onChange={setAsns("asnsExclude")}
+              onChange={setNumbers(["asns", "asnsExclude"], "exclude")}
               labelFor={asnLabel}
               splitLabel
               loading={!facets}
@@ -316,10 +386,24 @@ export function AccessLogsFilterBar({
       const add = <T,>(list: T[], value: T) => (list.includes(value) ? list : [...list, value])
       const drop = <T,>(list: T[], value: T) => list.filter((entry) => entry !== value)
       switch (picked.kind) {
-        case "country":
-          return { ...prev, countryCodes: add(prev.countryCodes, picked.code) }
-        case "city":
-          return { ...prev, cities: add(prev.cities, picked.city) }
+        case "country": {
+          const [countryCodes, countryCodesExclude] = addToPair(
+            prev.countryCodes,
+            prev.countryCodesExclude,
+            "include",
+            picked.code,
+          )
+          return { ...prev, countryCodes, countryCodesExclude }
+        }
+        case "city": {
+          const [cities, citiesExclude] = addToPair(
+            prev.cities,
+            prev.citiesExclude,
+            "include",
+            picked.city,
+          )
+          return { ...prev, cities, citiesExclude }
+        }
         case "host":
           return {
             ...prev,
@@ -394,7 +478,9 @@ export function AccessLogsFilterBar({
       label: "Method",
       icon: ArrowRight,
       include: filters.methods,
-      onChange: (methods) => setFilters((prev) => ({ ...prev, methods })),
+      exclude: filters.methodsExclude,
+      onChange: (methods, methodsExclude) =>
+        setFilters((prev) => ({ ...prev, methods, methodsExclude })),
       labelFor: String,
       chipValues: 3,
       options: [...HTTP_METHODS],
@@ -405,7 +491,9 @@ export function AccessLogsFilterBar({
       label: "Status",
       icon: Activity,
       include: filters.statusCodes,
-      onChange: (statusCodes) => setFilters((prev) => ({ ...prev, statusCodes })),
+      exclude: filters.statusCodesExclude,
+      onChange: (statusCodes, statusCodesExclude) =>
+        setFilters((prev) => ({ ...prev, statusCodes, statusCodesExclude })),
       labelFor: String,
       chipValues: 3,
       options: [...STATUS_CODES],
@@ -416,7 +504,9 @@ export function AccessLogsFilterBar({
       label: "Source format",
       icon: FileText,
       include: filters.logFormats,
-      onChange: (logFormats) => setFilters((prev) => ({ ...prev, logFormats })),
+      exclude: filters.logFormatsExclude,
+      onChange: (logFormats, logFormatsExclude) =>
+        setFilters((prev) => ({ ...prev, logFormats, logFormatsExclude })),
       labelFor: String,
       options: facets?.logFormats ?? [],
       loading: !facets,
@@ -429,7 +519,9 @@ export function AccessLogsFilterBar({
       label: "Country",
       icon: Flag,
       include: filters.countryCodes,
-      onChange: (countryCodes) => setFilters((prev) => ({ ...prev, countryCodes })),
+      exclude: filters.countryCodesExclude,
+      onChange: (countryCodes, countryCodesExclude) =>
+        setFilters((prev) => ({ ...prev, countryCodes, countryCodesExclude })),
       labelFor: countryLabel,
       chipValue: (code) => (
         <>
@@ -449,7 +541,9 @@ export function AccessLogsFilterBar({
       label: "City",
       icon: MapPin,
       include: filters.cities,
-      onChange: (cities) => setFilters((prev) => ({ ...prev, cities })),
+      exclude: filters.citiesExclude,
+      onChange: (cities, citiesExclude) =>
+        setFilters((prev) => ({ ...prev, cities, citiesExclude })),
       labelFor: String,
       options: facets?.cities ?? [],
       loading: !facets,

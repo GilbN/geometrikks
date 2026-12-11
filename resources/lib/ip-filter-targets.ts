@@ -128,6 +128,7 @@ function countryTarget<F>(
   filters: F,
   setFilters: SetFilters<F>,
   includeKey: ListKey<F, string>,
+  excludeKey: ListKey<F, string> | null = null,
 ): FilterTarget[] {
   if (!countryCode) return []
   return [
@@ -138,7 +139,7 @@ function countryTarget<F>(
       filters,
       setFilters,
       includeKey,
-      excludeKey: null,
+      excludeKey,
     }),
   ]
 }
@@ -205,7 +206,7 @@ export function accessLogFilterTargets(
       target("IP", row.ip, "ips", "ipsExclude"),
       ...(row.host ? [target("host", row.host, "hosts", "hostsExclude")] : []),
       ...(row.server ? [target("server", row.server, "servers", "serversExclude")] : []),
-      ...countryTarget(row, filters, setFilters, "countryCodes"),
+      ...countryTarget(row, filters, setFilters, "countryCodes", "countryCodesExclude"),
       ...asnTarget(row, filters, setFilters),
     ]
   }
