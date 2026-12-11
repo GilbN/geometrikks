@@ -217,8 +217,7 @@ FILTERED_RAW_NOTE = (
 )
 HOST_FILTERED_RAW_NOTE = (
     "A country, city, IP, ASN or host filter makes it read the raw access log rows, "
-    f"{RAW_RETENTION_NOTE}. Excluding a host counts as a host filter. Excluding a country or city counts as a "
-    "filter."
+    f"{RAW_RETENTION_NOTE}. Excluding a host, country or city counts as a filter."
 )
 HOST_ASN_RAW_NOTE = (
     f"An ASN or host filter, include or exclude, makes it read the raw access log rows, {RAW_RETENTION_NOTE}."
