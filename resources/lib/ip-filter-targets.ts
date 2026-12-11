@@ -225,7 +225,7 @@ export function geoLogFilterTargets(
       includeKey: "ips",
       excludeKey: "ipsExclude",
     }),
-    ...countryTarget(row, filters, setFilters, "countryCodes"),
+    ...countryTarget(row, filters, setFilters, "countryCodes", "countryCodesExclude"),
     ...asnTarget(row, filters, setFilters),
   ]
 }

@@ -729,13 +729,16 @@ export interface GeoJSONParams {
   ips?: string[]
   /** Exact IPs to exclude; forces a raw geo_events scan on the backend. */
   ipsExclude?: string[]
-  /** Servers; reads the server-dimensioned location CAGGs, falling back
-   * to a raw geo_events scan on installs that have not migrated. */
+  /** Servers to include or exclude; both read the server-dimensioned location
+   * CAGGs, falling back to a raw geo_events scan on installs that have not migrated. */
   servers?: string[]
+  serversExclude?: string[]
   /** ASNs to include; forces a raw geo_events scan on the backend. */
   asns?: number[]
   /** ASNs to exclude (rows without ASN data are kept); forces a raw scan. */
   asnsExclude?: number[]
+  countryCodesExclude?: string[]
+  citiesExclude?: string[]
   excludeMutedIps?: boolean
 }
 
@@ -751,6 +754,9 @@ export async function fetchGeoJSON(params: GeoJSONParams): Promise<GeoJSONFeatur
       serverIn: params.servers?.length ? params.servers : undefined,
       asnIn: params.asns?.length ? params.asns : undefined,
       asnNotIn: params.asnsExclude?.length ? params.asnsExclude : undefined,
+      countryCodeNotIn: params.countryCodesExclude?.length ? params.countryCodesExclude : undefined,
+      cityNotIn: params.citiesExclude?.length ? params.citiesExclude : undefined,
+      serverNotIn: params.serversExclude?.length ? params.serversExclude : undefined,
       excludeMutedIps: params.excludeMutedIps || undefined,
     },
   })
@@ -1376,6 +1382,9 @@ export interface GeoLogFilterParams {
   servers?: string[]
   asns?: number[]
   asnsExclude?: number[]
+  countryCodesExclude?: string[]
+  citiesExclude?: string[]
+  serversExclude?: string[]
   excludeMutedIps?: boolean
 }
 
@@ -1389,6 +1398,9 @@ function geoLogFilterQuery(params: GeoLogFilterParams) {
     serverIn: params.servers?.length ? params.servers : undefined,
     asnIn: params.asns?.length ? params.asns : undefined,
     asnNotIn: params.asnsExclude?.length ? params.asnsExclude : undefined,
+    countryCodeNotIn: params.countryCodesExclude?.length ? params.countryCodesExclude : undefined,
+    cityNotIn: params.citiesExclude?.length ? params.citiesExclude : undefined,
+    serverNotIn: params.serversExclude?.length ? params.serversExclude : undefined,
     excludeMutedIps: params.excludeMutedIps || undefined,
   }
 }
