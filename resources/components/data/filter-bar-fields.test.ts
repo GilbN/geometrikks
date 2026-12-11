@@ -5,7 +5,6 @@ import {
   parseChipId,
   switchMode,
   typedField,
-  retypedLists,
   typedFieldValue,
 } from "./filter-bar-fields"
 import { Hash } from "lucide-react"
@@ -72,19 +71,5 @@ describe("typedFieldValue", () => {
     expect(typedFieldValue({ normalize: (value) => value.replace(/^\*/, "") }, " *91402 ")).toBe(
       "91402",
     )
-  })
-})
-
-describe("retypedLists", () => {
-  const both = { include: ["203.0.113.7", "203.0.113.8"], exclude: ["203.0.113.7", "203.0.113.8"] }
-
-  it("takes only the typed value off the other side", () => {
-    expect(retypedLists(both, "is", "203.0.113.7")).toEqual([both.include, ["203.0.113.8"]])
-    expect(retypedLists(both, "not", "203.0.113.8")).toEqual([["203.0.113.7"], both.exclude])
-  })
-
-  it("changes nothing when the other side does not hold the value", () => {
-    expect(retypedLists({ include: ["203.0.113.7"], exclude: [] }, "is", "203.0.113.7")).toBeNull()
-    expect(retypedLists({ include: ["203.0.113.7"] }, "is", "203.0.113.7")).toBeNull()
   })
 })

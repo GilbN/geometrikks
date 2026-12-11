@@ -69,21 +69,6 @@ export function typedFieldValue(
   return field.normalize ? field.normalize(trimmed) : trimmed
 }
 
-/** Both lists after a value already on the `mode` side is typed there again, or null when
- *  nothing changes. A link can put one value in both lists, and typing it again takes that
- *  value, and only that one, off the other side. */
-export function retypedLists(
-  field: Pick<TypedFilterBarField, "include" | "exclude">,
-  mode: FilterMode,
-  value: string,
-): [include: string[], exclude: string[]] | null {
-  const exclude = field.exclude ?? []
-  const other = mode === "is" ? exclude : field.include
-  if (!other.includes(value)) return null
-  const rest = other.filter((entry) => entry !== value)
-  return mode === "is" ? [field.include, rest] : [rest, exclude]
-}
-
 /** Values are erased to string | number here; listField keeps each page's field typed. */
 export type FilterBarField = ListFilterBarField<FilterValue> | TypedFilterBarField
 
