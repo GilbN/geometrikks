@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -27,6 +28,20 @@ for _key in [k for k in os.environ if k.startswith(_SETTINGS_ENV_PREFIXES)]:
 def anyio_backend() -> str:
     """Async tests run on asyncio; Litestar's runtime is AnyIO-based."""
     return "asyncio"
+
+
+@pytest.fixture
+def openapi_document(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The OpenAPI document the app builds, as `/schema` serves it."""
+    from litestar.dto._backend import DTOBackend
+
+    from geometrikks.server.core import create_app
+
+    monkeypatch.setenv("APP_ADMIN_PASSWORD", "openapi-docs-test")
+    # Litestar remembers every DTO model name per process and qualifies repeats, so a fresh
+    # registry gives each build the names the running app and /schema use.
+    monkeypatch.setattr(DTOBackend, "_seen_model_names", set())
+    return create_app().openapi_schema.to_schema()
 
 
 @pytest.fixture(scope="session", autouse=True)

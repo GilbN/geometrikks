@@ -3,10 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
 from litestar import Router
 from litestar.di import Provide
-from litestar.dto._backend import DTOBackend
 from litestar.testing import TestClient
 
 from geometrikks.domain.error_logs.controllers import ErrorLogController
@@ -25,15 +23,6 @@ ERROR_LOG_OPERATIONS = {
     "/api/v1/error-logs/problems/labels",
     "/api/v1/error-logs/problems/{key}",
 }
-
-
-@pytest.fixture()
-def openapi_document(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    monkeypatch.setenv("APP_ADMIN_PASSWORD", "openapi-docs-test")
-    monkeypatch.setattr(DTOBackend, "_seen_model_names", set())
-    from geometrikks.server.core import create_app
-
-    return create_app().openapi_schema.to_schema()
 
 
 def _parameters(document: dict[str, Any], path: str) -> dict[str, dict[str, Any]]:

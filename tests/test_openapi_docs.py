@@ -12,7 +12,6 @@ import pytest
 from advanced_alchemy.service import OffsetPagination
 from litestar import Litestar, get
 from litestar._openapi.schema_generation.plugins import StructSchemaPlugin
-from litestar.dto._backend import DTOBackend
 from litestar.openapi import OpenAPIConfig
 from litestar.openapi.spec import Schema
 from litestar.typing import FieldDefinition
@@ -231,17 +230,6 @@ def plugin_components(plugin_document: dict[str, Any]) -> dict[str, Any]:
 def _component_named(components: dict[str, Any], prefix: str) -> dict[str, Any]:
     (component,) = [schema for name, schema in components.items() if name.startswith(prefix)]
     return component
-
-
-@pytest.fixture
-def openapi_document(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    monkeypatch.setenv("APP_ADMIN_PASSWORD", "openapi-docs-test")
-    # Litestar remembers every DTO model name per process and qualifies repeats, so a fresh
-    # registry gives each build the names the running app and /schema use.
-    monkeypatch.setattr(DTOBackend, "_seen_model_names", set())
-    from geometrikks.server.core import create_app
-
-    return create_app().openapi_schema.to_schema()
 
 
 def _operations(document: dict[str, Any]) -> Iterator[tuple[str, str, dict[str, Any]]]:
