@@ -592,6 +592,14 @@ export function DebugLogsTable() {
     setGeo(EMPTY_DEBUG_GEO_FILTERS)
   }
 
+  // The browser names a country until the facets arrive.
+  const countryNameFor = (code: string) =>
+    facets?.countries.find((c) => c.code === code)?.name ?? countryDisplayName(code)
+  const countryLabelFor = (code: string) => {
+    const name = countryNameFor(code)
+    return name ? `${name} (${code})` : code
+  }
+
   function renderDrawerFilters() {
     const searchField = (
       <FilterField label="Search">
@@ -689,13 +697,6 @@ export function DebugLogsTable() {
     )
   }
 
-  // The browser names a country until the facets arrive.
-  const countryNameFor = (code: string) =>
-    facets?.countries.find((c) => c.code === code)?.name ?? countryDisplayName(code)
-  const countryLabelFor = (code: string) => {
-    const name = countryNameFor(code)
-    return name ? `${name} (${code})` : code
-  }
   const loadFacets = () => setFacetsEnabled(true)
   const barFields: FilterBarField[] = [
     typedField({
