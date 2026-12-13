@@ -274,7 +274,7 @@ export function ThreatOverlap({
             <Tabs value={filter} onValueChange={(key) => select(key as Filter)}>
               <div className="flex flex-wrap items-center justify-between gap-x-2">
                 <CollapsibleTrigger className="group flex min-h-11 items-center gap-2 text-[13px] font-semibold">
-                  <ChevronRight className="size-4 text-muted-foreground group-hover:text-primary group-data-[state=open]:rotate-90" />
+                  <ChevronRight className="size-4 text-muted-foreground group-data-[state=open]:rotate-90" />
                   {expanded ? "Busiest IPs" : "Show busiest IPs"}
                 </CollapsibleTrigger>
                 <small className="flex-1 text-right text-balance @min-[616px]:mr-2 @min-[616px]:last:mr-0">
