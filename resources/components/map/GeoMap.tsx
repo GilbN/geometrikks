@@ -10,6 +10,7 @@ import Map, {
   Source,
   Layer,
   MapProvider,
+  useMap,
   Marker,
   NavigationControl,
   type MapRef,
@@ -51,16 +52,7 @@ import { useMapStartFailure } from "./hooks/useMapStartFailure"
 import { useMapResize } from "./hooks/useMapResize"
 import { MapAttribution } from "./MapAttribution"
 import { MapStartFailureNotice } from "./MapStartFailureNotice"
-import {
-  bannedPointLayer,
-  bannedClusterLayer,
-  bannedCountLayer,
-  clusterCountLayer,
-  clusterLayer,
-  heatmapLayer,
-  unclusteredPointLabelLayer,
-  unclusteredPointLayer,
-} from "./layers"
+import { bannedCountLayer } from "./layers"
 import { MapControls, type BannedSummary } from "./MapControls"
 import { FOCUS_SETTLED, FOCUSING_ATTRIBUTE } from "./MapDetailPanel"
 import {
@@ -72,6 +64,8 @@ import {
   tabBarTop,
 } from "./phone-map-actions"
 import { MapFrameRate } from "./MapFrameRate"
+import { registerTrafficImages } from "./bannedRingImage"
+import type { VisionPalette } from "@/lib/color-vision"
 import { LivePulses } from "./LivePulses"
 import { ServerMarker } from "./ServerMarker"
 import { BannedMapPanel, BannedMapPopup } from "./BannedMapPopup"
@@ -240,6 +234,17 @@ function loadMapProjectionPreference(): MapProjection {
   }
 }
 
+const LIVE_TARGETS = ["live-origin-core", "live-packet-core", "live-decision"]
+const BANNED_TARGETS = ["banned-count"]
+
+function MapImages({ live, mapPalette }: { live: boolean; mapPalette: VisionPalette }) {
+  const { current: map } = useMap()
+  useEffect(() => {
+    if (map) return registerTrafficImages(map.getMap(), mapPalette, live)
+  }, [map, mapPalette, live])
+  return null
+}
+
 function GeoMapInner({
   liveMode,
   onLiveModeChange,
@@ -253,11 +258,21 @@ function GeoMapInner({
   useEffect(() => saveSatellitePreference(satellite), [satellite])
   const {
     mapStyle,
+    mapPalette,
+    traffic,
     transformRequest,
     satelliteAvailable,
     satelliteFailed,
     ready: mapReady,
   } = useMapStyle({ satellite })
+  const {
+    clusterLayer,
+    clusterCountLayer,
+    unclusteredPointLayer,
+    unclusteredPointLabelLayer,
+    heatmap,
+    countGradient,
+  } = traffic
   const { failure: mapFailure, onError: onMapError } = useMapStartFailure()
   const isMobile = usePhoneLayout()
   const liveSlot = useMapLiveSlot()
@@ -810,10 +825,7 @@ function GeoMapInner({
       cancelFocus()
       const generation = ++clickGeneration.current
       setBannedPopup(null)
-      const liveFeature = event.features?.find(
-        (feature) =>
-          feature.layer.id === "live-origin-core" || feature.layer.id === "live-packet-core",
-      )
+      const liveFeature = event.features?.find((feature) => LIVE_TARGETS.includes(feature.layer.id))
       if (liveFeature) {
         const requestId = liveFeature.properties?.requestId as string | undefined
         const request = requestId ? liveStore.getRequest(requestId) : undefined
@@ -831,9 +843,7 @@ function GeoMapInner({
 
       if (activeLayer === "banned") {
         setPopup(null)
-        const feature = event.features?.find(
-          (item) => item.layer.id === "banned-clusters" || item.layer.id === "banned-points",
-        )
+        const feature = event.features?.find((item) => BANNED_TARGETS.includes(item.layer.id))
         if (!feature) return
         const geometry = feature.geometry as Point
         const [longitude, latitude] = geometry.coordinates
@@ -869,10 +879,15 @@ function GeoMapInner({
           return
         }
         // At high zoom, several distinct groups can still overlap on screen.
-        const groupIds =
-          event.features
-            ?.filter((item) => item.layer.id === "banned-points")
-            .map((item) => String(item.properties.groupId)) ?? []
+        const groupIds = [
+          ...new Set(
+            event.features
+              ?.filter(
+                (hit) => BANNED_TARGETS.includes(hit.layer.id) && hit.properties.groupId != null,
+              )
+              .map((hit) => String(hit.properties.groupId)),
+          ),
+        ]
         if (groupIds.length) setBannedPopup({ longitude, latitude, groupIds })
         return
       }
@@ -952,7 +967,7 @@ function GeoMapInner({
           focusOn([lng, lat], {
             sourceId: "banned-data",
             features: bannedLocations?.features ?? [],
-            layerIds: ["banned-clusters", "banned-points"],
+            layerIds: BANNED_TARGETS,
             matches: (properties) => properties?.groupId === groupId,
           })
           return
@@ -1029,10 +1044,8 @@ function GeoMapInner({
   const interactiveLayerIds = useMemo(
     () => [
       ...(activeLayer === "markers" ? ["clusters", "unclustered-point"] : []),
-      ...(activeLayer === "banned" && hasBannedLocations
-        ? ["banned-clusters", "banned-points"]
-        : []),
-      ...(liveMode && routeEffectsEnabled ? ["live-origin-core", "live-packet-core"] : []),
+      ...(activeLayer === "banned" && hasBannedLocations ? BANNED_TARGETS : []),
+      ...(liveMode && routeEffectsEnabled ? LIVE_TARGETS : []),
     ],
     [activeLayer, hasBannedLocations, liveMode, routeEffectsEnabled],
   )
@@ -1107,7 +1120,7 @@ function GeoMapInner({
               }}
             >
               {/* Heatmap layer */}
-              {activeLayer === "heatmap" && <Layer {...heatmapLayer} />}
+              {activeLayer === "heatmap" && <Layer {...heatmap.layer} />}
 
               {/* Cluster/Marker layers */}
               {activeLayer === "markers" && [
@@ -1129,14 +1142,15 @@ function GeoMapInner({
               clusterRadius={CLUSTER_RADIUS}
               clusterProperties={{ ipCount: ["+", ["get", "ipCount"]] }}
             >
-              <Layer {...bannedClusterLayer} />
-              <Layer {...bannedPointLayer} />
-              <Layer {...bannedCountLayer} />
+              <Layer {...bannedCountLayer(mapPalette)} />
             </Source>
           )}
 
+          <MapImages mapPalette={mapPalette} live={liveMode && routeEffectsEnabled} />
+
           {/* Live requests travelling from their GeoIP origin to their server's location. */}
           <LivePulses
+            mapPalette={mapPalette}
             enabled={liveMode && routeEffectsEnabled}
             resolveDestination={resolveDestination}
           />
@@ -1172,6 +1186,7 @@ function GeoMapInner({
               longitude={bannedPopup.longitude}
               latitude={bannedPopup.latitude}
               ips={bannedPopupIps}
+              pointColor={traffic.pointColor}
               onClose={closeBannedPopup}
               onOpenAlert={openDecisionAlert}
             />
@@ -1183,6 +1198,7 @@ function GeoMapInner({
               longitude={popup.longitude}
               latitude={popup.latitude}
               properties={popup.properties}
+              markerColor={traffic.pointColor(popup.properties.eventCount)}
               totalEvents={geojson?.stats.events}
               onClose={closeLocation}
               onOpenAlert={openDecisionAlert}
@@ -1216,6 +1232,7 @@ function GeoMapInner({
             longitude={bannedPopup.longitude}
             latitude={bannedPopup.latitude}
             ips={bannedPopupIps}
+            pointColor={traffic.pointColor}
             onClose={closeBannedPopup}
             onOpenAlert={openDecisionAlert}
           />
@@ -1226,6 +1243,7 @@ function GeoMapInner({
             longitude={popup.longitude}
             latitude={popup.latitude}
             properties={popup.properties}
+            markerColor={traffic.pointColor(popup.properties.eventCount)}
             totalEvents={geojson?.stats.events}
             onClose={closeLocation}
             onOpenAlert={openDecisionAlert}
@@ -1296,6 +1314,8 @@ function GeoMapInner({
             setControlsExpanded(expanded)
             saveMapControlsPreference(expanded)
           }}
+          mapPalette={mapPalette}
+          volumeGradient={activeLayer === "heatmap" ? heatmap.gradient : countGradient}
           activeLayer={activeLayer}
           onLayerChange={changeLayer}
           projection={projection}

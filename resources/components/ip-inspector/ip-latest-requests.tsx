@@ -1,3 +1,4 @@
+import { statusBadgeClass } from "@/lib/status-badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatBytes } from "@/lib/api"
 import { formatTs } from "@/lib/datetime"
@@ -25,7 +26,7 @@ export function IpLatestRequests({ ip }: { ip: string }) {
                 <span className="text-muted-foreground">{r.host ?? "(no host)"}</span>{" "}
                 {r.method ?? "?"} {r.url ?? ""}
               </span>
-              <span className={r.statusCode >= 400 ? "text-amber-600 dark:text-amber-400" : ""}>
+              <span className={`rounded px-1 ${statusBadgeClass(r.statusCode)}`}>
                 {r.statusCode}
               </span>
               <span className="text-muted-foreground">{formatBytes(r.bytesSent)}</span>

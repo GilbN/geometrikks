@@ -154,7 +154,7 @@ export function BytesChart() {
               ? { kind: "bar", top: (row) => (row as TimeSeriesDataPoint).totalBytesSent }
               : {
                   kind: "line",
-                  dots: [{ key: "totalBytesSent", color: "var(--color-totalBytesSent)" }],
+                  dots: [{ key: "totalBytesSent", color: bytesChartConfig.totalBytesSent.color }],
                 }
           }
           yAxis={{

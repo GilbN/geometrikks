@@ -6,6 +6,8 @@
  * use. On a phone a drag marks a span, two handles adjust it, and Show these
  * zooms to it.
  */
+import { MarkKey } from "@/components/status-marks"
+import { httpMarks, type Mark } from "@/lib/color-vision"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { ReferenceLine } from "recharts"
 import type { UseQueryResult } from "@tanstack/react-query"
@@ -56,6 +58,7 @@ export interface TimelineSeriesConfig<D, K extends string> {
   emptyKeys: readonly K[]
   chartConfig: ChartConfig & Record<K, { label: string; color: string }>
   shortLabels: Record<K, string>
+  marks: Record<K, Mark>
   toRows: (data: D) => Array<CountRow<K>>
   /** Moments to mark on the strip, read from the same response as the bars so a held drag holds them too. */
   toMarkers?: (data: D) => TimelineMarker[]
@@ -106,6 +109,7 @@ export const ACCESS_TIMELINE_CONFIG: TimelineSeriesConfig<
   keys: STATUS_COUNT_KEYS,
   emptyKeys: STATUS_KEYS,
   chartConfig: { ...statusChartConfig, ...otherChartConfig },
+  marks: httpMarks.standard.bySeries,
   shortLabels: {
     status2xx: "2xx",
     status3xx: "3xx",
@@ -130,6 +134,11 @@ export const ACCESS_TIMELINE_CONFIG: TimelineSeriesConfig<
           bucket.status5xx,
       ),
     })),
+}
+
+export const accessTimelines = {
+  standard: ACCESS_TIMELINE_CONFIG,
+  colorblind: { ...ACCESS_TIMELINE_CONFIG, marks: httpMarks.colorblind.bySeries },
 }
 
 function sum<K extends string>(rows: readonly Counts<K>[], keys: readonly K[]): Counts<K> {
@@ -456,8 +465,13 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
   )
   const byTime = useMemo(() => new Map(rows.map((row) => [Date.parse(row.timestamp), row])), [rows])
   const barSeries = useMemo(
-    () => keys.map((key) => ({ dataKey: key, fill: `var(--color-${key})` })),
-    [keys],
+    () =>
+      keys.map((key) => ({
+        dataKey: key,
+        fill: `var(--color-${key})`,
+        pattern: config.marks[key].pattern,
+      })),
+    [keys, config],
   )
   const barSpacerStyle = useMemo(() => barSpacer(rows.length), [rows.length])
   const geometry = useRef<Geometry | null>(null)
@@ -521,6 +535,19 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
   return (
     <div
       data-slot="log-timeline"
+      onKeyDownCapture={(event) => {
+        if (
+          phone &&
+          span &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          ["ArrowLeft", "ArrowRight", "Home", "End", "Escape"].includes(event.key)
+        ) {
+          setSpan(null)
+          cursor.setDrag(null)
+        }
+      }}
       className={cn(
         "@container shrink-0 border-b border-border/50 px-4",
         phone ? "pt-2.5 pb-2.5" : "pt-2.5 pb-1.5",
@@ -613,6 +640,19 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
       )}
       {phone && span && shown && (
         <SpanLine
+          breakdown={
+            <Breakdown
+              config={config}
+              keys={keys}
+              source={sum(
+                rows.filter(
+                  (row) =>
+                    Date.parse(row.timestamp) >= span.from && Date.parse(row.timestamp) <= span.to,
+                ),
+                config.keys,
+              )}
+            />
+          }
           unit={config.unit}
           rows={rows}
           span={span}
@@ -672,6 +712,35 @@ function readoutItems<K extends string>(
   }))
 }
 
+function Breakdown<D, K extends string>({
+  config,
+  source,
+  totals,
+  keys,
+}: {
+  config: TimelineSeriesConfig<D, K>
+  source: Counts<K>
+  totals?: Counts<K>
+  keys: readonly K[]
+}) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] tabular-nums">
+      {readoutItems(config, source, keys).map((item) => (
+        <span className="inline-flex items-center gap-1" key={item.key}>
+          <MarkKey color={item.color} mark={config.marks[item.key]} />
+          {item.label}{" "}
+          <b
+            className="font-semibold text-foreground"
+            style={totals && { minWidth: `${formatNumber(totals[item.key]).length}ch` }}
+          >
+            {item.value}
+          </b>
+        </span>
+      ))}
+    </span>
+  )
+}
+
 function Header<D, K extends string>({
   config,
   cursor,
@@ -715,125 +784,131 @@ function Header<D, K extends string>({
   const selection =
     drag && drag.source === ID ? dragSelection(times, drag.from, drag.to, granularity, range) : null
 
+  const source = dragged ? sum(dragged, config.keys) : failed ? totals : (hovered ?? totals)
   if (phone) {
     return (
-      <div className="flex min-h-5 items-center gap-2 text-[12.5px] text-muted-foreground">
-        <Title granularity={granularity} unit={config.unit} />
-        {failed && (
+      <>
+        <div className="flex min-h-5 items-center gap-2 text-[12.5px] text-muted-foreground">
+          <Title granularity={granularity} unit={config.unit} />
+          {failed && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="-my-2.5 ml-auto text-foreground"
+              aria-label="Could not refresh the timeline. Retry"
+              onClick={retry}
+            >
+              <RotateCw />
+            </Button>
+          )}
+          {span ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className={cn("-my-2.5 text-foreground", !failed && "ml-auto")}
+              onClick={clearSpan}
+            >
+              Clear
+            </Button>
+          ) : back ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className={cn("-my-2.5 text-foreground", !failed && "ml-auto")}
+              onClick={() => {
+                cursor.set(null)
+                zoomOut()
+              }}
+            >
+              <ZoomOut />
+              <span className="@max-[20rem]:sr-only">Zoom out</span>
+            </Button>
+          ) : failed ? null : (
+            <span className="ml-auto truncate">
+              {/* 22rem fits the long hint beside the widest title, "Requests per hour". */}
+              <span className="@max-[22rem]:hidden">Drag across to pick a span</span>
+              <span className="hidden @max-[22rem]:inline">Drag to pick</span>
+            </span>
+          )}
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            className="-my-2.5 ml-auto text-foreground"
-            aria-label="Could not refresh the timeline. Retry"
-            onClick={retry}
+            className="-my-2.5 -mr-2"
+            aria-label="Hide the timeline"
+            aria-expanded
+            onClick={fold}
           >
-            <RotateCw />
+            <ChevronUp />
           </Button>
+        </div>
+        {!span && (
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            {hovered && !failed && <span>{formatTs(hovered.timestamp, granularity)}</span>}
+            <strong className="text-foreground">
+              {formatNumber(source.total)} {config.unit.other}
+            </strong>
+            <Breakdown config={config} source={source} keys={keys} />
+          </div>
         )}
-        {span ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className={cn("-my-2.5 text-foreground", !failed && "ml-auto")}
-            onClick={clearSpan}
-          >
-            Clear
-          </Button>
-        ) : back ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className={cn("-my-2.5 text-foreground", !failed && "ml-auto")}
-            onClick={() => {
-              cursor.set(null)
-              zoomOut()
-            }}
-          >
-            <ZoomOut />
-            <span className="@max-[20rem]:sr-only">Zoom out</span>
-          </Button>
-        ) : failed ? null : (
-          <span className="ml-auto truncate">
-            {/* 22rem fits the long hint beside the widest title, "Requests per hour". */}
-            <span className="@max-[22rem]:hidden">Drag across to pick a span</span>
-            <span className="hidden @max-[22rem]:inline">Drag to pick</span>
-          </span>
-        )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="-my-2.5 -mr-2"
-          aria-label="Hide the timeline"
-          aria-expanded
-          onClick={fold}
-        >
-          <ChevronUp />
-        </Button>
-      </div>
+      </>
     )
   }
 
-  const source = dragged ? sum(dragged, config.keys) : failed ? totals : (hovered ?? totals)
-  const items = readoutItems(config, source, keys)
   const span_ = selection ? selectionText(selection, times, granularity) : null
   return (
-    // The series counts give way to a refresh error, and on a narrow strip to a time at the right, so the line never wraps.
     <div
       data-reading={span_ != null || (bucket != null && hovered != null) || undefined}
       data-failed={failed || undefined}
-      className="group/head flex min-h-6 items-center gap-4 overflow-hidden text-[12.5px] whitespace-nowrap text-muted-foreground tabular-nums"
+      className="group/head flex min-h-6 flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-muted-foreground tabular-nums"
     >
       <Title granularity={granularity} unit={config.unit} />
+      {/* Reserve the width of the range counts and timestamp. Rewrapping under
+          the pointer moves the bars and can cancel the hover. */}
       <span>
-        <b className="font-semibold text-foreground">{formatNumber(source.total)}</b>{" "}
+        <b
+          className="inline-block font-semibold text-foreground"
+          style={{ minWidth: `${formatNumber(totals.total).length}ch` }}
+        >
+          {formatNumber(source.total)}
+        </b>{" "}
         {config.unit.other}
       </span>
-      {items.map((item) => (
-        <span
-          key={item.key}
-          className="inline-flex items-center gap-1.5 group-data-[failed]/head:hidden @max-[46rem]:group-data-[reading]/head:hidden"
-        >
-          <i
-            aria-hidden
-            className="size-2 shrink-0 rounded-full"
-            style={{ background: item.color }}
-          />
-          <span className="@max-[46rem]:hidden">{item.label}</span>
-          <b className="font-semibold text-foreground">{item.value}</b>
-        </span>
-      ))}
-      <span className="flex-1" />
-      {failed ? (
-        <span className="inline-flex items-center gap-2 text-xs">
-          <span className="@max-[46rem]:hidden">Could not refresh the timeline.</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            className="-my-1.5"
-            aria-label="Could not refresh the timeline. Retry"
-            onClick={retry}
-          >
-            Retry
-          </Button>
-        </span>
-      ) : span_ ? (
-        <span className="text-xs font-medium text-foreground">
-          {span_.when} <span className="font-normal text-muted-foreground">· {span_.length}</span>
-        </span>
-      ) : bucket != null && hovered ? (
-        <span className="text-xs font-medium text-foreground">
-          {formatTs(hovered.timestamp, granularity)}
-        </span>
-      ) : back ? null : (
-        <span className="text-xs @max-[60rem]:hidden">
-          Drag to zoom, click a bar for that {granularity === "daily" ? "day" : "hour"}
-        </span>
-      )}
+      <div className="min-w-0 flex-1 @max-[46rem]:order-last @max-[46rem]:basis-full">
+        <Breakdown config={config} source={source} totals={totals} keys={keys} />
+      </div>
+      <div className="ml-auto w-56 max-w-full text-right text-xs @max-[60rem]:w-36">
+        {failed ? (
+          <span className="inline-flex items-center gap-2 text-xs">
+            <span className="@max-[46rem]:hidden">Could not refresh the timeline.</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="-my-1.5"
+              aria-label="Could not refresh the timeline. Retry"
+              onClick={retry}
+            >
+              Retry
+            </Button>
+          </span>
+        ) : span_ ? (
+          <span className="text-xs font-medium text-foreground">
+            {span_.when} <span className="font-normal text-muted-foreground">· {span_.length}</span>
+          </span>
+        ) : bucket != null && hovered ? (
+          <span className="text-xs font-medium text-foreground">
+            {formatTs(hovered.timestamp, granularity)}
+          </span>
+        ) : back ? null : (
+          <span className="text-xs @max-[60rem]:hidden">
+            Drag to zoom, click a bar for that {granularity === "daily" ? "day" : "hour"}
+          </span>
+        )}
+      </div>
       {back && !span_ && (
         <ZoomOutButton
           back={back}
@@ -976,7 +1051,20 @@ function SpanPicker({
         const at = bucketAt(event.clientX)
         if (at != null && held.anchor != null) mark(held.anchor, at)
       }}
-      onPointerUp={lift}
+      onPointerUp={(event) => {
+        const held = gesture.current
+        if (!held || held.id !== event.pointerId) return
+        if (
+          !held.moving &&
+          held.anchor != null &&
+          Math.abs(event.clientX - held.x) <= SLOP_PX &&
+          Math.abs(event.clientY - held.y) <= SLOP_PX
+        ) {
+          cursor.set(null)
+          mark(held.anchor, held.anchor)
+        }
+        lift()
+      }}
       onPointerCancel={lift}
     >
       {edges &&
@@ -1004,6 +1092,7 @@ function SpanPicker({
 }
 
 function SpanLine({
+  breakdown,
   unit,
   rows,
   span,
@@ -1013,6 +1102,7 @@ function SpanLine({
   onShow,
 }: {
   unit: { one: string; other: string }
+  breakdown: React.ReactNode
   rows: readonly { timestamp: string; total: number }[]
   span: { from: number; to: number }
   granularity: string
@@ -1037,7 +1127,7 @@ function SpanLine({
       : `${format.format(selection.startMs)} to ${format.format(end)}`
   const fits = zoom?.fits(selection.startMs, selection.endMs) ?? false
   return (
-    <div className="mt-2.5 flex items-center gap-2">
+    <div className="mt-2.5 flex flex-wrap items-center gap-2">
       <div className="min-w-0">
         <div className="truncate text-[13px] font-semibold tabular-nums">{when}</div>
         <div className="truncate text-xs text-muted-foreground tabular-nums">
@@ -1057,6 +1147,7 @@ function SpanLine({
         <Search />
         Show these
       </Button>
+      <div className="basis-full">{breakdown}</div>
     </div>
   )
 }

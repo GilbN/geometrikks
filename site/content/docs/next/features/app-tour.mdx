@@ -57,7 +57,7 @@ In History, a strip sits between the filter bar and the rows, or inside the tabl
 
 The header line reads out the numbers: the range's total and per-class counts at rest, the hovered bucket's counts on hover, and during a drag the selection's sums with its time span at the right. On desktop, dragging across the strip zooms to those hours, and clicking a bar zooms to that single hour or day. The range button in the top bar shows the new range and the rows start again at page 1. A "Zoom out to …" button at the right of the strip header goes back one step. Zooms made here and on the Analytics charts share one history, so Zoom out steps back through both. A record docked beside the page stays open when its time is inside the new range and closes when it falls outside.
 
-On a phone, dragging across the strip only marks a span. Two round handles adjust its ends, and the line under the chart shows the span and its request count. "Show these" sets that range the way a zoom does, and "Clear" drops the span. After a zoom, a Zoom out button sits in the strip header. The arrow at the right of the header folds the strip to its title line, and tapping the arrow again shows it.
+On a phone, tap a bar to read its counts or drag across several bars to mark a span. Two round handles adjust its ends, and the line under the chart shows the span, total and breakdown by class. "Show these" sets that range the way a zoom does, and "Clear" drops the span. After a zoom, a Zoom out button sits in the strip header. The arrow at the right of the header folds the strip to its title line, and tapping the arrow again shows it.
 
 On desktop, a Timeline switch at the right of the filter bar, beside the Muted IPs button and View, folds the strip away. The browser remembers the choice, and a new install shows it. With the keyboard, Tab moves to the strip. The arrow keys, Home and End read one bucket at a time in the header and to a screen reader, and Escape clears the reading. Page shortcuts such as `J` and `K` keep working. With auto refresh on, the strip refreshes together with the rows, and waits while you drag or while a span is marked.
 
@@ -147,7 +147,13 @@ The app's own log in three tabs: System log, Login log, and Downloads for the ra
 
 ### Appearance
 
-The color scheme and theme for this browser. There are eight themes, Aurora, Moss, Forge, Night, Glacier, Dusk, Lyng and Storm, each with a light and a dark palette. Appearance also holds the switch for single-key [keyboard shortcuts](./keyboard-shortcuts.mdx).
+Under **Color vision**, compare the same requests on both charts and maps. **Standard** (the default) uses green, blue, amber and red. **Colorblind friendly** keeps the same blue, violet, gold and vermilion across all themes.
+
+Turn on **Use theme colors** to match Standard to your active theme. For example, redirects appear indigo in Dusk and sky blue in Storm. Aurora keeps the default colors. The switch is off by default. This browser remembers both choices across theme changes.
+
+In charts, match the shapes in the key to the response classes. Circles mean 2xx, diamonds 3xx, triangles 4xx and squares 5xx. **Standard** uses solid fills for all four classes. **Colorblind friendly** adds diagonal stripes for 3xx, dots for 4xx and vertical stripes for 5xx. Crosshatching means Other, a recorded code outside 200 through 599.
+
+You can choose light and dark themes separately. The eight themes are Aurora, Moss, Forge, Night, Glacier, Dusk, Lyng and Storm, each with a light and a dark palette. Appearance also holds the switch for single-key [keyboard shortcuts](./keyboard-shortcuts.mdx).
 
 <Screenshot scene="settings" />
 

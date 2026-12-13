@@ -212,6 +212,12 @@ export function blacklistMarkTitle(previousTitle?: string): string {
 
 export type AbuseScoreTone = "high" | "medium" | "low"
 
+export const riskLabels: Record<AbuseScoreTone, string> = {
+  high: "High risk",
+  medium: "Medium risk",
+  low: "Low risk",
+}
+
 export function abuseScoreTone(score: number): AbuseScoreTone {
   if (score >= 75) return "high"
   return score >= 25 ? "medium" : "low"

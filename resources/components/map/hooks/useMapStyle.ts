@@ -16,9 +16,11 @@ import { useQuery } from "@tanstack/react-query"
 import type { StyleSpecification } from "maplibre-gl"
 import { useMemo, useState } from "react"
 
+import { visionPalette } from "@/lib/color-vision"
 import { useTheme } from "@/components/theme-provider"
 import { useRuntimeSettings } from "@/lib/queries"
 
+import { trafficStyles } from "../layers"
 import { createCartoRequestTransform, withCartoApiKey } from "./cartoRequestTransform"
 import { buildSatelliteStyle, CARTO_DARK_STYLE_URL } from "./satelliteStyle"
 
@@ -38,7 +40,7 @@ async function fetchCartoDarkStyle(
 export function useMapStyle({ satellite = false }: { satellite?: boolean } = {}) {
   // resolvedTheme, not theme: "system" has to land on whichever mode the
   // rest of the page is showing, and it changes live with the OS setting.
-  const { resolvedTheme } = useTheme()
+  const { resolvedTheme, colorVision, paletteTheme } = useTheme()
   const { data: runtimeSettings, isPending } = useRuntimeSettings()
   const cartoApiKey = runtimeSettings?.map.cartoApiKey
   const esriApiKey = runtimeSettings?.map.esriApiKey
@@ -63,9 +65,11 @@ export function useMapStyle({ satellite = false }: { satellite?: boolean } = {})
   const satellitePending = showSatellite && !cartoDark && !satelliteFailed
   if (!ready && !isPending && !satellitePending) setReady(true)
 
+  const mapScheme = satelliteStyle ? "dark" : resolvedTheme
   return {
+    mapPalette: visionPalette(colorVision, paletteTheme, mapScheme),
     mapStyle: satelliteStyle ?? MAP_STYLES[resolvedTheme],
-    theme: resolvedTheme,
+    traffic: trafficStyles[mapScheme][colorVision],
     transformRequest,
     satelliteAvailable: Boolean(esriApiKey),
     satelliteFailed: showSatellite && satelliteFailed,

@@ -662,7 +662,7 @@ test.describe("desktop", () => {
     expect(recorded.checks).toBe(0)
     await dialog.getByRole("button", { name: "Check (uses 1 check)" }).click()
     await expect(checkResult(dialog)).toHaveText([
-      "87%confidence",
+      "87%confidence · High risk",
       "1,204reports",
       "311reporters",
       /^\d+m agolast report$/,
@@ -831,7 +831,7 @@ test.describe("desktop", () => {
     await expect(dialog.getByText("AbuseIPDB did not answer.")).toBeVisible()
     expect(recorded.checks).toBe(1)
     await checkButton.click()
-    await expect(checkResult(dialog).first()).toHaveText("87%confidence")
+    await expect(checkResult(dialog).first()).toHaveText("87%confidence · High risk")
     expect(recorded.checks).toBe(2)
   })
 
@@ -1062,7 +1062,7 @@ test.describe("desktop", () => {
     const { recorded } = await setup(page)
     const dialog = await openReportFromMenu(page)
     await dialog.getByRole("button", { name: "Check (uses 1 check)" }).click()
-    await expect(checkResult(dialog).first()).toHaveText("87%confidence")
+    await expect(checkResult(dialog).first()).toHaveText("87%confidence · High risk")
     await page.keyboard.press("Escape")
     await expect(dialog).toHaveCount(0)
     await expect((await inspectFromMenu(page)).getByText(SCORE_LABEL)).toBeVisible()

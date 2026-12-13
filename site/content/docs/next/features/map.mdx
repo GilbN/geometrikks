@@ -15,9 +15,13 @@ On a desktop the controls open in the top-right corner. Close the panel with **Ã
 
 Three tabs pick the view:
 
-- **Heatmap** shows where traffic concentrates.
-- **Markers** draws one marker per location. This is the default.
+- **Heatmap** shows traffic density from blue through green and yellow to red.
+- **Markers** groups nearby locations as you zoom out. The numbers show event counts. Colors run from green for low counts through yellow to red for high counts. This is the default view.
 - **Banned** shows the IPs under a current CrowdSec decision that sent traffic in the selected range, with counts of banned IPs, events, countries and cities. The tab only appears when CrowdSec is set up. If CrowdSec stops answering, the map keeps the last result and says so instead of showing an empty map.
+
+Choose **Colorblind friendly** in [Appearance](./app-tour.mdx#appearance) for a blue scale on the heatmap and markers, including the markers in Geo Logs.
+
+Open **Legend** beside **Visualization** to see what the current layer's colors and symbols mean. When live route effects are on, the legend also shows the response colors and CrowdSec rings.
 
 <Screenshot scene="banned-map" />
 
@@ -33,6 +37,10 @@ The **Satellite** switch draws Esri World Imagery under CARTO's country borders 
 - **Route effects** animates each live request as a route flying to the server that logged it. Without a server location the row reads No server location and the switch is disabled.
 - **Server markers** puts a beacon on each server location. Click the beacon's head to fly to it.
 - **Live rail** appears in the desktop controls while Live is on. Close the rail with **Ã—** to keep watching live routes without the feed. Turn **Live rail** back on to reopen it.
+
+A dotted line shows the path ahead of each request. A solid trail shows how far it has travelled. The outline of each dot and its trail use the [response class color](./app-tour.mdx#appearance). Tap a dot to read the request details. In the response mix, **Other** counts recorded codes outside these four classes and **No status** counts requests without a code. When arrivals overlap, the server marker shows the most severe response.
+
+A dashed ring around a dot means CrowdSec has an active decision on that IP. Open the request to see whether it was a ban, a captcha or another decision. A numbered shield in the Banned view counts addresses with active decisions.
 
 The live rail is a glass column over the map's left edge. From the top it shows the request rate and its trend, the response mix, the top origins, and a feed of every request in the window, newest first. The feed has two tabs: All, and Threats. A threat is a request the server turned away, with status 401, 403, 429 or 444, or any request from an IP CrowdSec has banned. A 404 doesn't count, and neither does a 5xx, which is the server's own failure. Click a feed row to open that request's details.
 
@@ -50,7 +58,7 @@ The map remembers the view, Globe, Satellite, Live, Route effects, Server marker
 
 ## Location details
 
-Click a location for its details: event count, unique IPs, its share of all events, the last hit, the top IPs with their network and ban state, and a link to OpenStreetMap. Each top IP has an inspect button and, with CrowdSec write access, ban controls. IPs on a [Spamhaus DROP list](./drop-lists.mdx) or [AbuseIPDB's blacklist](./abuseipdb.mdx#the-blacklist) carry a dashed red outline, and clicking one explains why.
+Click a location for its details: event count, unique IPs, its share of all events, the last hit, the top IPs with their network and ban state, and a link to OpenStreetMap. Each top IP has an inspect button and, with CrowdSec write access, ban controls. IPs on a [Spamhaus DROP list](./drop-lists.mdx) or [AbuseIPDB's blacklist](./abuseipdb.mdx#the-blacklist) carry a dashed outline, and clicking one explains why.
 
 The details of a banned IP in the Banned view, and of a request in the live feed, are about one IP. They add a DROP badge for an address on a DROP list and an [AbuseIPDB blacklist](./abuseipdb.mdx#the-blacklist) mark for an address on AbuseIPDB's blacklist.
 

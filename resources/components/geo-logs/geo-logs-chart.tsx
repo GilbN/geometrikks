@@ -2,15 +2,16 @@
  * Time-series chart for the geo-logs page: bucketed geo-event totals and
  * unique IPs, honoring the shared filter set and the global time range.
  */
-import { useMemo, useRef } from "react"
+import { geoMarks } from "@/lib/color-vision"
+import { ChartLegendRow } from "@/components/analytics/chart-legend-row"
+import { useMemo, useRef, useState } from "react"
 import { Area, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts"
 import { SignalPanel } from "@/components/data/signal-panel"
 import { dataState } from "@/components/data/types"
-import { ChartLegendRow } from "@/components/analytics/chart-legend-row"
 import { ChartOptionsMenu, ScaleNotes } from "@/components/analytics/chart-options-menu"
 import { AREA_BARS_OPTIONS, barSpacer, formatLogCount } from "@/components/analytics/chart-utils"
 import { StackedBarsLayer, type StackedBarSeries } from "@/components/analytics/stacked-bars"
-import { useHourlyTicks } from "@/components/analytics/time-chart"
+import { stepChartBucket, useHourlyTicks } from "@/components/analytics/time-chart"
 import {
   ChartContainer,
   ChartTooltip,
@@ -35,10 +36,12 @@ const SERIES = ["totalEvents", "uniqueIps"] as const
 /** Unique IPs draw at half width centered on Events; unique IPs never exceed events. */
 const BAR_SERIES: readonly StackedBarSeries[] = [
   { dataKey: "totalEvents", fill: "var(--color-totalEvents)" },
-  { dataKey: "uniqueIps", fill: "var(--color-uniqueIps)", widthRatio: 0.5 },
+  { dataKey: "uniqueIps", fill: "var(--color-uniqueIps)", pattern: "rising", widthRatio: 0.5 },
 ]
 
 function GeoLogsChartBody({
+  select,
+  inspecting,
   rows,
   granularity,
   bars,
@@ -49,6 +52,8 @@ function GeoLogsChartBody({
   barSpacerStyle,
   animationKey,
 }: {
+  select: (time: string | null, inspect: boolean) => void
+  inspecting: boolean
   rows: readonly { timestamp: string; totalEvents: number; uniqueIps: number }[]
   granularity: string
   bars: boolean
@@ -65,6 +70,10 @@ function GeoLogsChartBody({
   const tickGranularity = bars || rows.length > 50 ? granularity : undefined
   const ticks = useHourlyTicks(chartRef, timestamps, tickGranularity, 48)
 
+  const inspect = (state: unknown, announce: boolean) => {
+    const time = (state as { activeLabel?: unknown }).activeLabel
+    select(typeof time === "string" ? time : null, announce)
+  }
   return (
     <ChartContainer
       ref={chartRef}
@@ -72,7 +81,15 @@ function GeoLogsChartBody({
       onResize={onResize}
       className="h-[280px] w-full"
     >
-      <ComposedChart data={rows as { timestamp: string; totalEvents: number; uniqueIps: number }[]}>
+      <ComposedChart
+        accessibilityLayer={false}
+        onMouseMove={(state) => inspect(state, false)}
+        onClick={(state) => inspect(state, true)}
+        onMouseLeave={() => {
+          if (!inspecting) select(null, false)
+        }}
+        data={rows as { timestamp: string; totalEvents: number; uniqueIps: number }[]}
+      >
         <CartesianGrid vertical={false} />
         <XAxis
           dataKey="timestamp"
@@ -90,7 +107,10 @@ function GeoLogsChartBody({
           tickFormatter={(v: number) => (scale === "log" ? formatLogCount(v) : formatNumber(v))}
           {...axis}
         />
-        <ChartTooltip content={<TimeSeriesTooltip granularity={granularity} />} />
+        <ChartTooltip
+          active={inspecting ? false : undefined}
+          content={<TimeSeriesTooltip granularity={granularity} />}
+        />
         {bars ? (
           <>
             {/* Invisible lines register both series for Y-axis scaling and tooltip readouts
@@ -123,6 +143,7 @@ function GeoLogsChartBody({
               type="monotone"
               fill={`var(--color-${key})`}
               fillOpacity={0.2}
+              strokeDasharray={geoMarks[key].dash?.join(" ")}
               stroke={`var(--color-${key})`}
               strokeWidth={2}
             />
@@ -144,6 +165,14 @@ export function GeoLogsChart() {
   )
   const state = dataState(isLoading, isError, points.length)
   const bars = options.view.id === "bars"
+  const [selected, setSelected] = useState<string | null>(null)
+  const [inspecting, setInspecting] = useState(false)
+  const select = (time: string | null, inspect: boolean) => {
+    setSelected(time)
+    setInspecting(inspect)
+  }
+  const index = points.findIndex((row) => row.timestamp === selected)
+  const current = points[index]
   const { isAnimationActive, onResize } = useChartResizeAnimation(series.rows, options.view.id)
   const barSpacerStyle = useMemo(() => barSpacer(points.length), [points.length])
   const rangeKey =
@@ -171,20 +200,43 @@ export function GeoLogsChart() {
           />
         </>
       }
-      legend={<ChartLegendRow config={chartConfig} label="Geo event chart legend" />}
+      legend={
+        <ChartLegendRow
+          label="Geo event chart legend"
+          announce={inspecting}
+          line={!bars}
+          stamp={current && formatTs(current.timestamp, data?.granularity)}
+          entries={SERIES.map((key) => ({
+            key,
+            ...chartConfig[key],
+            mark: geoMarks[key],
+            value: current && formatNumber(current[key]),
+          }))}
+        />
+      }
     >
       {data && (
-        <GeoLogsChartBody
-          rows={series.rows}
-          granularity={data.granularity}
-          bars={bars}
-          scale={options.scale}
-          axis={series.axis}
-          isAnimationActive={isAnimationActive}
-          onResize={onResize}
-          barSpacerStyle={barSpacerStyle}
-          animationKey={animationKey}
-        />
+        <div
+          role="application"
+          aria-label="Geo events. Arrow keys read one bucket at a time."
+          tabIndex={0}
+          className="focus-visible:outline-ring"
+          onKeyDown={(event) => stepChartBucket(event, points, index, (time) => select(time, true))}
+        >
+          <GeoLogsChartBody
+            select={select}
+            inspecting={inspecting}
+            rows={series.rows}
+            granularity={data.granularity}
+            bars={bars}
+            scale={options.scale}
+            axis={series.axis}
+            isAnimationActive={isAnimationActive}
+            onResize={onResize}
+            barSpacerStyle={barSpacerStyle}
+            animationKey={animationKey}
+          />
+        </div>
       )}
     </SignalPanel>
   )

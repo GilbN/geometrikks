@@ -1,5 +1,6 @@
 /** Chip rules for the IP inspector. Pure so every threshold is unit-tested. */
-import type { IpProfileBucketDto, IpProfileResponse } from "@/generated/api/types.gen"
+import { canonicalIp } from "@/lib/ip-prefix"
+import type { AlertView, IpProfileBucketDto, IpProfileResponse } from "@/generated/api/types.gen"
 
 export const SIGNAL_THRESHOLDS = {
   /** 4xx share that earns a chip, and the share that turns it red. */
@@ -36,7 +37,7 @@ const pct = (share: number) => `${Math.round(share * 100)}%`
 export const SIGNAL_DESCRIPTIONS: Record<SignalKey, string> = {
   errors:
     `${pct(SIGNAL_THRESHOLDS.errorShareMin)} or more of this IP's requests got a 4xx response, ` +
-    `counted from ${SIGNAL_THRESHOLDS.errorShareMinRequests} requests up. Red from ${pct(SIGNAL_THRESHOLDS.errorShareRed)}. ` +
+    `counted from ${SIGNAL_THRESHOLDS.errorShareMinRequests} requests up. High severity from ${pct(SIGNAL_THRESHOLDS.errorShareRed)}. ` +
     "Mostly-failing traffic is what scanners and brute-force tools produce.",
   "drop-asn":
     "The address belongs to an autonomous system on the DROP list. The list names networks hijacked " +
@@ -45,8 +46,7 @@ export const SIGNAL_DESCRIPTIONS: Record<SignalKey, string> = {
     "The address belongs to a hosting or cloud provider's network rather than a residential or mobile ISP. " +
     "Bots and scanners usually run from hosting.",
   "after-ban":
-    "Requests kept arriving after the CrowdSec ban started. Either no bouncer enforces this decision " +
-    "or the traffic reaches the proxy on a path the bouncer does not cover.",
+    "Requests arrived after the ban alert. The count includes only buckets that started at or after the alert.",
   paths:
     `The IP requested ${SIGNAL_THRESHOLDS.distinctPathsMin} or more distinct paths in this range, ` +
     "which is typical for crawlers and vulnerability scanners.",
@@ -77,6 +77,27 @@ export function bucketFloor(iso: string, granularity: "hourly" | "daily"): strin
   if (granularity === "daily") d.setHours(0, 0, 0, 0)
   else d.setUTCMinutes(0, 0, 0)
   return d.toISOString()
+}
+
+export function banAlertTime(
+  ip: string,
+  winningType: string | undefined,
+  alert:
+    | Pick<AlertView, "scope" | "value" | "createdAt" | "activeDecisionCount" | "decisionTypes">
+    | null
+    | undefined,
+) {
+  if (
+    winningType !== "ban" ||
+    alert?.scope !== "Ip" ||
+    canonicalIp(alert.value) !== canonicalIp(ip) ||
+    !Number.isFinite(Date.parse(alert.createdAt)) ||
+    alert.activeDecisionCount <= 0 ||
+    !alert.decisionTypes.length ||
+    !alert.decisionTypes.every((type) => type === "ban")
+  )
+    return null
+  return alert.createdAt
 }
 
 export function computeSignals({
@@ -122,8 +143,8 @@ export function computeSignals({
     const when = hours === 0 ? "under an hour" : `${hours}h`
     const label =
       count === 0
-        ? `Still seen ${when} after ban`
-        : `Still seen ${when} after ban (${count} request${count === 1 ? "" : "s"})`
+        ? `Still seen after ban alert · ${when} later`
+        : `Still seen after ban alert · ${when} later (${count} request${count === 1 ? "" : "s"})`
     out.push({
       key: "after-ban",
       label,

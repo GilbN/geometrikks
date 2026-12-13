@@ -1,11 +1,12 @@
 import { Badge } from "@/components/ui/badge"
 import { BadgeHint } from "@/components/badge-hint"
+import { severityChips } from "@/lib/status-badge"
 import { cn } from "@/lib/utils"
 import { SIGNAL_DESCRIPTIONS, type Signal, type SignalTone } from "./signals"
 
 const TONE: Record<SignalTone, string> = {
-  red: "border-destructive/40 bg-destructive/10 text-destructive",
-  amber: "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  red: cn("border-transparent inset-badge", severityChips.error),
+  amber: cn("border-transparent inset-badge", severityChips.warning),
   gray: "border-border bg-muted text-muted-foreground",
 }
 
@@ -16,7 +17,14 @@ export function IpSignalsStrip({ signals }: { signals: Signal[] }) {
     <div className="flex flex-wrap gap-1.5" aria-label="Signals">
       {signals.map((s) => (
         <BadgeHint key={s.key} hint={SIGNAL_DESCRIPTIONS[s.key]} hover="tooltip">
-          <Badge variant="outline" className={cn("cursor-help font-medium", TONE[s.tone])}>
+          <Badge
+            variant="outline"
+            className={cn(
+              "h-auto max-w-full cursor-help text-left font-medium whitespace-normal",
+              TONE[s.tone],
+            )}
+          >
+            {s.tone === "red" ? "High · " : s.tone === "amber" ? "Warning · " : ""}
             {s.label}
           </Badge>
         </BadgeHint>

@@ -2,7 +2,10 @@
  * Requests over the range, stacked by status class. Views: stacked bars
  * (default), stacked area, share of responses and error rate.
  */
-import { useMemo } from "react"
+import { useTheme } from "@/components/theme-provider"
+import { httpMarks } from "@/lib/color-vision"
+import { Pattern } from "@/components/status-marks"
+import { useId, useMemo } from "react"
 import { Area, Line } from "recharts"
 import { SignalPanel } from "@/components/data/signal-panel"
 import { dataState } from "@/components/data/types"
@@ -74,8 +77,9 @@ function requestsItems(source: CountSource | null, view: string, hasOther: boole
     return [
       {
         key: "errorRate",
+        spanFull: true,
         label: String(statusErrorRateChartConfig.errorRate.label),
-        short: "Error rate",
+        line: true,
         color: statusErrorRateChartConfig.errorRate.color,
         value: !source
           ? null
@@ -101,6 +105,7 @@ function requestsItems(source: CountSource | null, view: string, hasOther: boole
 }
 
 function RequestsReadout({
+  lines,
   cursor,
   buckets,
   view,
@@ -109,6 +114,7 @@ function RequestsReadout({
   ready,
   hasOther,
 }: {
+  lines: boolean
   cursor: ChartCursor
   buckets: readonly CountRow[]
   view: string
@@ -120,6 +126,7 @@ function RequestsReadout({
   /** Adds the requests outside 2xx to 5xx to the count views' legend. */
   hasOther: boolean
 }) {
+  const seriesMarks = httpMarks[useTheme().colorVision].bySeries
   const dragged = useDraggedRows(cursor, buckets)
   const totals = useMemo(() => {
     const sums = trafficTotals(dragged ?? buckets)
@@ -136,7 +143,11 @@ function RequestsReadout({
   return (
     <ChartReadout
       lead={lead}
-      items={requestsItems(source, view, hasOther)}
+      items={requestsItems(source, view, hasOther).map((item) => ({
+        ...item,
+        line: lines || item.line,
+        mark: seriesMarks[item.key],
+      }))}
       stamp={stamp}
       note={ready && !row && !dragged ? since : null}
     />
@@ -145,6 +156,7 @@ function RequestsReadout({
 
 export function RequestsChart({ className }: { className?: string }) {
   const { data, error, isLoading, isError, refetch } = useTimeSeries()
+  const seriesMarks = httpMarks[useTheme().colorVision].bySeries
   const { range, customRange } = useTimeRange()
   // The Status classes chart's key: its view ids carry over, the old Requests chart's do not.
   const options = useChartOptions("status", REQUESTS_OPTIONS)
@@ -208,13 +220,15 @@ export function RequestsChart({ className }: { className?: string }) {
               options.scale === "log" ? formatLogCount : (v: number) => formatNumber(v),
           }
 
+  const prefix = useId()
   const barSeries = useMemo(
     () =>
       (view === "share" ? STATUS_KEYS : countKeys).map((key) => ({
         dataKey: key,
+        pattern: seriesMarks[key].pattern,
         fill: `var(--color-${key})`,
       })),
-    [view, countKeys],
+    [view, countKeys, seriesMarks],
   )
   const barSpacerStyle = useMemo(() => barSpacer(buckets.length), [buckets.length])
   // Key on the user's selection, not echoed request dates, so auto-refresh
@@ -226,9 +240,19 @@ export function RequestsChart({ className }: { className?: string }) {
   const rates = rate.rows.map((row) => row.errorRate)
   const marks: CursorMarks =
     view === "error-rate"
-      ? { kind: "line", dots: [{ key: "errorRate", color: "var(--color-errorRate)" }] }
+      ? {
+          kind: "line",
+          dots: [{ key: "errorRate", color: statusErrorRateChartConfig.errorRate.color }],
+        }
       : lines
-        ? { kind: "line", dots: countKeys.map((key) => ({ key, color: `var(--color-${key})` })) }
+        ? {
+            kind: "line",
+            dots: countKeys.map((key) => ({
+              key,
+              color: COUNT_CONFIG[key].color,
+              shape: seriesMarks[key].shape,
+            })),
+          }
         : view === "area"
           ? { kind: "line", dots: [] }
           : view === "share"
@@ -260,7 +284,12 @@ export function RequestsChart({ className }: { className?: string }) {
           type="linear"
           stroke={`var(--color-${key})`}
           strokeWidth={2}
-          dot={false}
+          strokeDasharray={seriesMarks[key].dash?.join(" ")}
+          dot={isolatedDot(
+            stacked.rows.map((row) => row[key]),
+            `var(--color-${key})`,
+            seriesMarks[key].shape,
+          )}
           connectNulls={false}
         />
       ))
@@ -273,8 +302,9 @@ export function RequestsChart({ className }: { className?: string }) {
           dataKey={key}
           stackId="s"
           type="linear"
-          fill={`var(--color-${key})`}
-          fillOpacity={0.45}
+          fill={`url(#${prefix + key})`}
+          fillOpacity={0.88}
+          strokeDasharray={seriesMarks[key].dash?.join(" ")}
           stroke={`var(--color-${key})`}
           strokeWidth={1.5}
           connectNulls={false}
@@ -311,6 +341,7 @@ export function RequestsChart({ className }: { className?: string }) {
       }
       readout={
         <RequestsReadout
+          lines={lines}
           cursor={cursor}
           buckets={counted}
           hasOther={hasOther}
@@ -346,6 +377,18 @@ export function RequestsChart({ className }: { className?: string }) {
           onResize={onResize}
           className="h-[232px] max-md:h-[170px]"
         >
+          {view === "area" && (
+            <defs>
+              {countKeys.map((key) => (
+                <Pattern
+                  key={key}
+                  id={prefix + key}
+                  color={`var(--color-${key})`}
+                  pattern={seriesMarks[key].pattern}
+                />
+              ))}
+            </defs>
+          )}
           {series}
         </TimeChart>
       )}

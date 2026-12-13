@@ -1,11 +1,15 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import {
+  VISION_OPTIONS,
   COLOR_THEMES,
   THEME_CATALOG,
   THEME_STORAGE_KEYS,
   themeColor,
   type ColorTheme,
+  type ColorVision,
 } from "../../resources/lib/theme"
+
+import { dataColors, standardThemes, visionPalette } from "../../resources/lib/color-vision"
 
 type RGBA = [number, number, number, number]
 
@@ -94,6 +98,10 @@ async function expectBodyMatchesChrome(page: Page) {
 for (const { mode, theme } of palettes) {
   test(`${mode}/${theme} paints the palette before React loads`, async ({ page }) => {
     await saveScheme(page, { mode, theme })
+    await page.addInitScript(
+      (key) => localStorage.setItem(key, "colorblind"),
+      THEME_STORAGE_KEYS.colorVision,
+    )
     await page.route("**/resources/dev/themes.tsx*", (route) => route.abort())
     await page.goto("/static/resources/dev/themes.html")
     await expect(page.locator("html")).toHaveClass(mode)
@@ -104,6 +112,12 @@ for (const { mode, theme } of palettes) {
     )
     await expectBodyMatchesChrome(page)
     await expect(page.locator("#app")).toBeEmpty()
+    await expect(page.locator("html")).toHaveAttribute("data-color-vision", "colorblind")
+    expect(
+      await page
+        .locator("html")
+        .evaluate((root) => getComputedStyle(root).getPropertyValue("--status-5xx").trim()),
+    ).toBe(dataColors.colorblind[mode]["5xx"])
   })
 }
 
@@ -273,6 +287,7 @@ for (const width of [1280, 390]) {
       await page.keyboard.press("Escape")
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
 
+      if (width === 1280) await checkVisionContrast(page, mode, theme)
       const rootToken = (name: string) =>
         page.evaluate(
           (name) => getComputedStyle(document.documentElement).getPropertyValue(name),
@@ -519,6 +534,12 @@ test("settings page mixes light and dark themes", async ({ context, page }) => {
   expect(cardOutline.style).not.toBe("none")
   expect(cardOutline.width).toBeGreaterThan(0)
 
+  await nameButton(COLOR_THEMES[COLOR_THEMES.length - 1]).focus()
+  await page.keyboard.press("Tab")
+  await expect(themeColors(page)).toBeFocused()
+  await page.keyboard.press("Tab")
+  await expect(settings.getByRole("radio", { name: "Standard", exact: true })).toBeFocused()
+
   // Mixed sides, so a circle that wrongly set both sides would change the pair.
   await auroraLight.click()
   await expect(auroraLight).toHaveAttribute("aria-pressed", "true")
@@ -533,3 +554,197 @@ test("settings page mixes light and dark themes", async ({ context, page }) => {
     await expect(card).toBeInViewport()
   }
 })
+
+const visionGroup = (page: Page) => page.getByRole("radiogroup", { name: "Color vision" })
+const themeColors = (page: Page) => page.getByRole("switch", { name: "Use theme colors" })
+
+test("Color vision remembers theme colors without changing Colorblind friendly", async ({
+  page,
+}) => {
+  await openGallery(page, { mode: "dark", theme: "forge" })
+  const toggle = themeColors(page)
+  const group = visionGroup(page)
+  const standard = group.locator('[data-sample="standard"]')
+  const friendly = group.locator('[data-sample="colorblind"]')
+  const green = (element: Locator) =>
+    element.evaluate((node) => getComputedStyle(node).getPropertyValue("--status-2xx").trim())
+  const custom = visionPalette("standard", "forge", "dark").variables["--status-2xx"]
+  const root = page.locator("html")
+  await expect(toggle).not.toBeChecked()
+  expect(await green(root)).toBe(dataColors.standard.dark["2xx"])
+  await toggle.focus()
+  await page.keyboard.press("Space")
+  await expect(toggle).toBeChecked()
+  expect(await green(root)).toBe(custom)
+  expect(await green(standard)).toBe(custom)
+  await group.getByRole("radio", { name: "Colorblind friendly" }).click()
+  await page.reload()
+  await expect(toggle).toBeChecked()
+  expect(await green(root)).toBe(dataColors.colorblind.dark["2xx"])
+  expect(await green(friendly)).toBe(dataColors.colorblind.dark["2xx"])
+  await toggle.click()
+  expect(await green(standard)).toBe(dataColors.standard.dark["2xx"])
+  expect(await green(root)).toBe(dataColors.colorblind.dark["2xx"])
+  await group.getByRole("radio", { name: "Standard" }).click()
+  expect(await green(root)).toBe(dataColors.standard.dark["2xx"])
+})
+
+test("Color vision keeps each sample independent and saves only the selection", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1912, height: 978 })
+  await openGallery(page, { mode: "dark", theme: "aurora" })
+  const group = visionGroup(page)
+  const standard = group.getByRole("radio", { name: "Standard", exact: true })
+  const friendly = group.getByRole("radio", { name: "Colorblind friendly" })
+  await expect(standard).toBeChecked()
+  expect((await group.boundingBox())!.height).toBeLessThanOrEqual(168)
+  await standard.focus()
+  await page.keyboard.down("ArrowRight")
+  await expect(friendly).toBeFocused()
+  await page.keyboard.up("ArrowRight")
+  await expect(friendly).toBeChecked()
+  await expect(page.locator("html")).toHaveAttribute("data-color-vision", "colorblind")
+  await page.reload()
+  await expect(friendly).toBeChecked()
+  await expect(group.locator("[data-sample] :is(button,a,input,[tabindex])")).toHaveCount(0)
+  await standard.click()
+  await page.reload()
+  await expect(standard).toBeChecked()
+  await expect(page.locator("html")).toHaveAttribute("data-color-vision", "standard")
+})
+
+test("Color vision works for the session when storage is blocked", async ({ page }) => {
+  await page.addInitScript(
+    (keys) => {
+      for (const method of ["getItem", "setItem"] as const) {
+        Object.defineProperty(Storage.prototype, method, {
+          value: new Proxy(Storage.prototype[method], {
+            apply(target, storage, args) {
+              if (keys.includes(args[0])) throw new DOMException("Storage blocked", "SecurityError")
+              return Reflect.apply(target, storage, args)
+            },
+          }),
+        })
+      }
+    },
+    [THEME_STORAGE_KEYS.colorVision, THEME_STORAGE_KEYS.themeColors],
+  )
+  await openGallery(page, { mode: "light", theme: "forge" })
+  await themeColors(page).click()
+  await expect(themeColors(page)).toBeChecked()
+  await visionGroup(page).getByRole("radio", { name: "Colorblind friendly" }).click()
+  await expect(page.locator("html")).toHaveAttribute("data-color-vision", "colorblind")
+  await page.reload()
+  await expect(themeColors(page)).not.toBeChecked()
+  await expect(page.locator("html")).toHaveAttribute("data-color-vision", "standard")
+})
+
+test.describe("Color vision on phones", () => {
+  test.use({ hasTouch: true })
+  test("both cards fit and respond to touch in either orientation", async ({ page }) => {
+    await openGallery(page, { mode: "dark", theme: "forge" })
+    for (const [width, height] of [
+      [375, 812],
+      [320, 640],
+      [812, 375],
+    ]) {
+      await page.setViewportSize({ width, height })
+      const group = visionGroup(page)
+      const toggle = themeColors(page)
+      const wasChecked = await toggle.isChecked()
+      await toggle.tap()
+      await expect(toggle).toBeChecked({ checked: !wasChecked })
+      const cards = group.getByRole("radio")
+      for (const card of await cards.all()) {
+        await card.tap()
+        await expect(card).toBeChecked()
+        expect(
+          await card.evaluate(
+            (el) =>
+              el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth,
+          ),
+        ).toBe(true)
+      }
+      expect(await group.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
+  })
+})
+
+async function checkVisionContrast(page: Page, mode: Scheme["mode"], theme: ColorTheme) {
+  const group = visionGroup(page)
+  if (standardThemes[theme]) {
+    await check("standard", undefined)
+    await themeColors(page).click()
+  }
+  for (const vision of VISION_OPTIONS) await check(vision, theme)
+
+  async function check(vision: ColorVision, paletteTheme: ColorTheme | undefined) {
+    const card = group.locator(`[value="${vision}"]`)
+    await card.focus()
+    await page.keyboard.press("Space")
+    await expect(card).toBeChecked()
+    await expect(page.locator("html")).toHaveAttribute("data-color-vision", vision)
+    const palette = visionPalette(vision, paletteTheme, mode)
+    const colors = await page.getByTestId("status-chips").evaluate(async (panel, shield) => {
+      await Promise.all(
+        panel.getAnimations({ subtree: true }).map((animation) => animation.finished),
+      )
+      const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!
+      function pixel(css: string): RGBA {
+        ctx.clearRect(0, 0, 1, 1)
+        ctx.fillStyle = css
+        ctx.fillRect(0, 0, 1, 1)
+        const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data
+        return [r, g, b, a / 255]
+      }
+      const sheet = getComputedStyle(panel)
+      const selected = document.querySelector("[role=radio][aria-checked=true]:has([data-sample])")!
+      return {
+        chips: [...panel.children].map((chip) => ({
+          decision: chip.getAttribute("data-decision"),
+          text: pixel(getComputedStyle(chip).color),
+          fill: pixel(getComputedStyle(chip).backgroundColor),
+        })),
+        surface: pixel(sheet.backgroundColor),
+        base: pixel(sheet.getPropertyValue("--background")),
+        outline: pixel(getComputedStyle(selected).outlineColor),
+        samples: [...document.querySelectorAll("[data-sample]")].map((sample) =>
+          getComputedStyle(sample).getPropertyValue("--status-2xx").trim(),
+        ),
+        marks: ["2xx", "3xx", "4xx", "5xx", "neutral"].map((role) =>
+          pixel(sheet.getPropertyValue("--status-" + role)),
+        ),
+        text: ["2xx", "3xx", "4xx", "5xx"].map((role) =>
+          pixel(sheet.getPropertyValue("--status-" + role + "-text")),
+        ),
+        edge: pixel(sheet.getPropertyValue("--mark-contrast")),
+        shield: pixel(shield),
+      }
+    }, palette.shield)
+    expect(colors.samples).toEqual(
+      VISION_OPTIONS.map(
+        (choice) => visionPalette(choice, paletteTheme, mode).variables["--status-2xx"],
+      ),
+    )
+    expect(contrast(colors.outline, colors.base), "focus").toBeGreaterThanOrEqual(3)
+    expect(contrast([255, 255, 255, 1], colors.shield), "shield count").toBeGreaterThanOrEqual(4.5)
+    for (const [index, chip] of colors.chips.entries()) {
+      expect(chip.fill[3]).toBeGreaterThan(0)
+      if (index < colors.text.length) expect(chip.text).toEqual(colors.text[index])
+      expect(
+        contrast(chip.text, composite(chip.fill, colors.surface)),
+        vision + " text " + (chip.decision ?? index),
+      ).toBeGreaterThanOrEqual(4.5)
+      if (chip.decision) continue
+      expect(
+        contrast(colors.marks[index], colors.surface),
+        vision + " mark " + index,
+      ).toBeGreaterThanOrEqual(3)
+      expect(
+        contrast(colors.marks[index], colors.edge),
+        vision + " pattern " + index,
+      ).toBeGreaterThanOrEqual(3)
+    }
+  }
+}

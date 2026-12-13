@@ -45,7 +45,7 @@ import type { UseQueryResult } from "@tanstack/react-query"
 import { useRecordLink } from "@/hooks/use-record-link"
 import { queryKeys, useCrowdsecAlert, useCrowdsecDecisionAlert } from "@/lib/queries"
 import { foundSearch, type DecisionAlertState, type RecordSearch } from "@/lib/record-search"
-import { statusBadgeClass } from "@/lib/status-badge"
+import { severityChips, statusBadgeClass } from "@/lib/status-badge"
 import { SECTION_LABEL } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 
@@ -56,14 +56,14 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 // The challenge's own outcome words, colored like the decision badges:
 // rejected is the verdict, failed is a broken submission.
 function challengeEventClass(event: string | undefined): string {
-  if (event === "rejected") return "bg-destructive/10 text-destructive"
-  if (event === "failed") return "bg-amber-500/10 text-amber-500 dark:bg-amber-500/20"
+  if (event === "rejected") return severityChips.error
+  if (event === "failed") return severityChips.warning
   return ""
 }
 
 function EventRow({ event, http }: { event: AlertEventView; http: boolean }) {
   const { meta } = event
-  const status = Number(meta.http_status)
+  const status = meta.http_status?.trim() ? Number(meta.http_status) : NaN
   const challenge = isChallengeEvent(meta)
   const extras = eventExtras(meta, challenge ? CHALLENGE_EVENT_KEYS : http ? HTTP_EVENT_KEYS : [])
   const showHttp = http && !challenge

@@ -4,10 +4,13 @@
  * node per bar. Keeps Recharts' axes, grid, scales and z-index layers while
  * animating entrances on the compositor.
  */
+import { Pattern } from "@/components/status-marks"
+import type { MarkPattern } from "@/lib/color-vision"
 import { useId, useMemo } from "react"
 import { usePlotArea, useXAxisScale, useYAxisScale, ZIndexLayer } from "recharts"
 
 export interface StackedBarSeries {
+  pattern?: MarkPattern
   dataKey: string
   fill: string
   /** Fraction of the bar slot width (default 1), centered on the slot. */
@@ -274,6 +277,11 @@ export function StackedBarsLayer({
   return (
     <ZIndexLayer zIndex={300}>
       <defs>
+        {series.map(({ dataKey, fill, pattern }) =>
+          pattern && pattern !== "solid" ? (
+            <Pattern key={dataKey} id={clipId + dataKey} color={fill} pattern={pattern} />
+          ) : null,
+        )}
         <clipPath id={clipId}>
           <rect x={plot.x} y={plot.y} width={plot.width} height={plot.height} />
         </clipPath>
@@ -284,7 +292,7 @@ export function StackedBarsLayer({
           className={animate ? "chart-bars-rise" : undefined}
           style={animate ? { transformOrigin: `0px ${bottom}px` } : undefined}
         >
-          {paths.map((item) => (
+          {paths.map((item, index) => (
             <g
               key={item.dataKey}
               className="recharts-layer recharts-bar"
@@ -293,7 +301,11 @@ export function StackedBarsLayer({
               {item.d ? (
                 <path
                   d={item.d}
-                  fill={item.fill}
+                  fill={
+                    series[index].pattern && series[index].pattern !== "solid"
+                      ? `url(#${clipId + item.dataKey})`
+                      : item.fill
+                  }
                   stroke={spacer?.stroke}
                   strokeWidth={spacer?.strokeWidth}
                   shapeRendering={dense ? "crispEdges" : undefined}

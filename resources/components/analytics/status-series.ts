@@ -18,7 +18,7 @@ export function statusTotal(row: StatusCounts): number {
 
 /** Requests outside the four classes. The chart draws them only on ranges that have some. */
 export const otherChartConfig = {
-  statusOther: { label: "Other statuses", color: "var(--muted-foreground)" },
+  statusOther: { label: "Other statuses", color: "var(--status-neutral)" },
 } satisfies ChartConfig
 
 export type CountRow = TimeSeriesDataPoint & { statusOther: number }

@@ -86,7 +86,7 @@ import { IpProxyErrors } from "./ip-proxy-errors"
 import { IpSignalsStrip } from "./ip-signals-strip"
 import { IpStatsBlock } from "./ip-stats-block"
 import { IpTopList } from "./ip-top-list"
-import { bucketFloor, computeSignals } from "./signals"
+import { banAlertTime, computeSignals } from "./signals"
 import { timeLeftText } from "@/lib/crowdsec-alerts"
 import { scenarioText } from "@/lib/scenario-name"
 
@@ -377,8 +377,8 @@ function IpInspectorBody({
 
   const profile = profileQuery.data
   const decision = winningDecision(decisions.data)
-  const banned = decision !== null
-  const banCreatedAt = latestAlert.data?.createdAt ?? null
+  const banned = decision?.type === "ban"
+  const banCreatedAt = banAlertTime(ip, decision?.type, latestAlert.data)
   const primary = locations.data?.items?.[0]
   const asUrl = bgpAsUrl(profile?.asn)
   const signals = profile ? computeSignals({ profile, banned, banCreatedAt }) : []
@@ -457,15 +457,7 @@ function IpInspectorBody({
             </Button>
           </div>
         )}
-        {profile && (
-          <IpStatsBlock
-            profile={profile}
-            banCreatedAt={
-              banned && banCreatedAt ? bucketFloor(banCreatedAt, profile.granularity) : null
-            }
-            onZoom={onZoom}
-          />
-        )}
+        {profile && <IpStatsBlock profile={profile} banCreatedAt={banCreatedAt} onZoom={onZoom} />}
       </section>
 
       {profile && <IpProxyErrors ip={ip} profile={profile} />}

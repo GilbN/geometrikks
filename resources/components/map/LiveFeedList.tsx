@@ -10,7 +10,7 @@ import { useEffect, useRef } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CountryFlag } from "@/components/country-flag"
-import { PACKET_COLORS } from "@/lib/live-traffic/classify"
+import { statusBadgeClass } from "@/lib/status-badge"
 import { formatNumber } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import type { LiveRequest } from "@/lib/live-traffic/types"
@@ -103,7 +103,7 @@ export function LiveFeedList({
                   // A neutral wash, not the cyan accent: the accent is bright
                   // enough in dark mode to swallow the row's own text.
                   "border-b border-border/30 hover:bg-foreground/[0.07]",
-                  request.threat && "bg-red-500/5",
+                  request.threat && "bg-(--data-error)/5",
                 )}
                 style={{ top: 0, height: item.size, transform: `translateY(${item.start}px)` }}
               >
@@ -111,12 +111,9 @@ export function LiveFeedList({
                   <span
                     className={cn(
                       "rounded px-1 font-mono font-bold",
+                      statusBadgeClass(request.log?.status_code),
                       touch ? "text-[10px]" : "text-[9px]",
                     )}
-                    style={{
-                      background: `${PACKET_COLORS[request.statusClass]}28`,
-                      color: PACKET_COLORS[request.statusClass],
-                    }}
                   >
                     {request.log?.status_code ?? "?"}
                   </span>

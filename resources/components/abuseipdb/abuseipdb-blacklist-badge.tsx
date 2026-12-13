@@ -1,4 +1,3 @@
-/** The mark for an IP on AbuseIPDB's blacklist, in the DROP mark's red ring. */
 import { ShieldAlert } from "lucide-react"
 import { BadgeHint } from "@/components/badge-hint"
 import { Badge } from "@/components/ui/badge"
@@ -23,7 +22,7 @@ export function AbuseIpdbBlacklistBadge({
       <Badge
         variant="outline"
         className={cn(
-          "border-destructive/55 font-semibold tracking-[0.02em] text-destructive",
+          "border-(--data-error) font-semibold tracking-[0.02em] text-(color:--status-5xx-text)",
           className,
         )}
       >

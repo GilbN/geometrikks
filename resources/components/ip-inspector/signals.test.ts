@@ -1,6 +1,36 @@
 import { describe, expect, it } from "vite-plus/test"
 import type { IpProfileResponse } from "@/generated/api/types.gen"
-import { bucketFloor, computeSignals, requestsAfter, SIGNAL_THRESHOLDS } from "./signals"
+import {
+  banAlertTime,
+  bucketFloor,
+  computeSignals,
+  requestsAfter,
+  SIGNAL_THRESHOLDS,
+} from "./signals"
+
+it("requires an active ban alert on the same IP", () => {
+  const alert = {
+    scope: "Ip",
+    value: "2001:db8::1",
+    createdAt: "2026-12-12T13:20:00Z",
+    activeDecisionCount: 1,
+    decisionTypes: ["ban"],
+  }
+  const time = (changes: Partial<typeof alert>) =>
+    banAlertTime("2001:db8:0:0::1", "ban", { ...alert, ...changes })
+  expect(time({})).toBe(alert.createdAt)
+  expect(banAlertTime(alert.value, "captcha", alert)).toBeNull()
+  for (const change of [
+    { value: "2001:db8::2" },
+    { scope: "Range" },
+    { decisionTypes: ["ban", "captcha"] },
+    { decisionTypes: [] },
+    { decisionTypes: ["captcha"] },
+    { activeDecisionCount: 0 },
+    { createdAt: "invalid" },
+  ])
+    expect(time(change)).toBeNull()
+})
 
 function profile(overrides: Partial<IpProfileResponse> = {}): IpProfileResponse {
   return {
@@ -98,7 +128,7 @@ describe("computeSignals", () => {
     ).not.toContain("burst")
   })
 
-  it("flags traffic after the ban only when banned with a known start", () => {
+  it("flags traffic after a verified ban alert", () => {
     const p = profile({
       totalRequests: 5,
       lastSeen: "2026-08-28T21:48:00Z",
@@ -110,7 +140,7 @@ describe("computeSignals", () => {
     const after = computeSignals({ profile: p, banned: true, banCreatedAt: "2026-08-28T14:02:00Z" })
     expect(after.find((s) => s.key === "after-ban")).toMatchObject({
       tone: "red",
-      label: "Still seen 7h after ban (2 requests)",
+      label: "Still seen after ban alert · 7h later (2 requests)",
     })
     expect(
       keys(computeSignals({ profile: p, banned: false, banCreatedAt: "2026-08-28T14:02:00Z" })),
@@ -130,7 +160,7 @@ describe("computeSignals", () => {
     const after = computeSignals({ profile: p, banned: true, banCreatedAt: "2026-08-28T10:00:00Z" })
     expect(after.find((s) => s.key === "after-ban")).toMatchObject({
       tone: "red",
-      label: "Still seen 12h after ban",
+      label: "Still seen after ban alert · 12h later",
     })
   })
 
@@ -143,7 +173,7 @@ describe("computeSignals", () => {
     const after = computeSignals({ profile: p, banned: true, banCreatedAt: "2026-08-28T14:40:00Z" })
     expect(after.find((s) => s.key === "after-ban")).toMatchObject({
       tone: "red",
-      label: "Still seen under an hour after ban",
+      label: "Still seen after ban alert · under an hour later",
     })
   })
 })

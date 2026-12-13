@@ -592,6 +592,25 @@ test.describe("latency chart", () => {
   })
 })
 
+test("the bandwidth curve and legend stay free of shadows in both schemes", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("geometrikks-theme", "system"))
+  await page.emulateMedia({ colorScheme: "dark" })
+  await mockTimeSeries(
+    page,
+    Array.from({ length: BUCKETS }, (_, i) => timeSeriesPoint(i)),
+  )
+  await page.goto("/analytics")
+  const bandwidth = panel(page, "Bandwidth")
+  const curve = bandwidth.locator(".recharts-area-curve")
+  const key = readout(bandwidth).getByText("Bytes sent").locator("svg")
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme })
+    await expect(page.locator("html")).toHaveClass(new RegExp(colorScheme))
+    await expect(curve).toHaveCSS("filter", "none")
+    await expect(key).toHaveCSS("filter", "none")
+  }
+})
+
 test("latency marks timed hours that have empty hours on both sides", async ({ page }) => {
   // Two quiet hours with traffic among empty ones: a line through one point draws nothing.
   const sparse = Array.from({ length: BUCKETS }, (_, i) =>

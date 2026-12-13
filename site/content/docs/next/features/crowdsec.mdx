@@ -27,8 +27,8 @@ CROWDSEC_BOUNCER_API_KEY=<key from cscli bouncers add>
 The integration is on once both are set. With only one of them, or neither, it stays off and nothing else in the app changes. Read access gives you:
 
 - The [Security page](#the-security-page), with ban stats and the active decisions next to your traffic.
-- Decisions on the IPs in every table. An IP with an active ban takes a red fill, and one with a captcha an amber fill.
-- The Banned view on the map. Its red markers count the banned addresses seen at each location in the selected time range. The popup lists every banned IP there with its current decisions, and the map controls show the banned traffic totals and the top five banned IPs by requests. The [map page](./map.mdx) covers the view.
+- Decisions on the IPs in every table. A slashed circle marks a ban, a shield with a question mark indicates a captcha and a plain shield marks another decision.
+- The Banned view on the map. Its numbered shields count the addresses under a decision seen at each location in the selected time range. The popup lists every banned IP there with its current decisions, and the map controls show the banned traffic totals and the top five banned IPs by requests. The [map page](./map.mdx) covers the view.
 
 Decisions reach the browser live. The app polls the LAPI decision stream every `CROWDSEC_STREAM_POLL_INTERVAL` seconds, 15 by default, and pushes the changes over the `/ws/crowdsec` WebSocket. The fills and badges change within seconds when CrowdSec bans or unbans an IP anywhere, not only from this app.
 

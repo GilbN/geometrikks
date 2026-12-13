@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test"
 import {
   ERROR_PROBLEMS_TIMELINE_CONFIG,
   ERROR_TIMELINE_CONFIG,
+  errorTimelines,
+  problemTimelines,
   levelColor,
   problemMarkers,
 } from "./timeline-config"
@@ -46,6 +48,16 @@ describe("levelColor", () => {
   it("falls back to the muted color for a level it does not know", () => {
     expect(levelColor("verbose")).toBe("var(--muted-foreground)")
   })
+})
+
+it("uses solid levels in Standard and distinct patterns in Colorblind friendly on both tabs", () => {
+  for (const timelines of [errorTimelines, problemTimelines]) {
+    const { standard, colorblind } = timelines
+    expect(standard.keys.every((level) => standard.marks[level].pattern === "solid")).toBe(true)
+    expect(new Set(colorblind.keys.map((level) => colorblind.marks[level].pattern)).size).toBe(
+      colorblind.keys.length,
+    )
+  }
 })
 
 describe("ERROR_TIMELINE_CONFIG", () => {

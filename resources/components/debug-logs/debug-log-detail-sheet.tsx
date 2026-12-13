@@ -3,6 +3,7 @@
  * fields when it is JSON. The parse result follows, then the access-log
  * context when the line parsed into one.
  */
+import { statusBadgeClass } from "@/lib/status-badge"
 import { useEffect, useRef, useState } from "react"
 import { AlertTriangle, Check, Copy } from "lucide-react"
 import { CountryLabel } from "@/components/country-flag"
@@ -206,7 +207,17 @@ export function DebugLogDetailSheet({
                 <DetailField label="Method" value={entry.method} mono />
                 <DetailField label="URL" value={entry.url} mono />
                 <DetailField label="Host" value={entry.host} mono />
-                <DetailField label="Status" value={entry.statusCode} mono />
+                <DetailField
+                  label="Status"
+                  value={
+                    entry.statusCode == null ? null : (
+                      <span className={`rounded px-1.5 ${statusBadgeClass(entry.statusCode)}`}>
+                        {entry.statusCode}
+                      </span>
+                    )
+                  }
+                  mono
+                />
                 <DetailField
                   label="Country"
                   value={

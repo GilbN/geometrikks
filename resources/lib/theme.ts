@@ -10,6 +10,13 @@ export function parseTheme(value: string | null, fallback: Theme = "system"): Th
   return (THEMES as readonly string[]).includes(value ?? "") ? (value as Theme) : fallback
 }
 
+export const VISION_OPTIONS = ["standard", "colorblind"] as const
+export type ColorVision = (typeof VISION_OPTIONS)[number]
+export const DEFAULT_VISION: ColorVision = "standard"
+export function parseColorVision(value: string | null): ColorVision {
+  return value === "colorblind" ? value : DEFAULT_VISION
+}
+
 export type ResolvedTheme = Exclude<Theme, "system">
 
 /** The mode a preference lands on once "system" is read against the OS setting. */
@@ -93,6 +100,8 @@ export const LEGACY_ACCENT_THEMES: Record<string, ColorTheme> = {
 
 export const THEME_STORAGE_KEYS = {
   mode: "geometrikks-theme",
+  colorVision: "geometrikks-color-vision",
+  themeColors: "geometrikks-theme-colors",
   lightTheme: "geometrikks-light-theme",
   darkTheme: "geometrikks-dark-theme",
   legacyAccent: "geometrikks-accent",

@@ -66,7 +66,7 @@ export function LiveRail({
       <LiveFeedList rows={rows} lane={lane} onSelect={onSelect} className="min-h-0 flex-1 px-2" />
 
       {decisions && (
-        <div className="border-t px-3 py-1.5 text-[10px] text-red-400">
+        <div className="border-t px-3 py-1.5 text-[10px] text-foreground">
           {decisions} in this window
         </div>
       )}

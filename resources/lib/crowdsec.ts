@@ -169,6 +169,37 @@ export function resolveDecision(
   return bannedIps.get(ip) ?? null
 }
 
+export type DecisionLookup = { type: string | null } | "pending" | "unavailable"
+export type MapDecision =
+  | { kind: "decision"; type: string }
+  | { kind: "none" | "pending" | "unavailable" | "conflict"; type: null }
+
+// Only a completed lookup can establish absence. A live event may have
+// arrived before the first banned-IP snapshot.
+export function resolveMapDecision(
+  snapshot: { data: ReadonlyMap<string, string> | undefined; isLoading: boolean },
+  ip: string,
+  recorded: string | null,
+  lookup?: DecisionLookup,
+): MapDecision {
+  const loaded = typeof lookup === "object"
+  const type = resolveDecision(snapshot.data, ip, loaded ? lookup.type : recorded)
+  // The list and the IP lookup refresh separately. Neither can settle a
+  // ban or unban while they disagree on whether a decision exists.
+  if (snapshot.data !== undefined && loaded && (type === null) !== (lookup.type === null)) {
+    return { kind: "conflict", type: null }
+  }
+  if (type !== null) return { kind: "decision", type }
+  if (lookup === "pending") return { kind: "pending", type: null }
+  if (loaded || (lookup === undefined && snapshot.data !== undefined)) {
+    return { kind: "none", type: null }
+  }
+  return {
+    kind: snapshot.isLoading ? "pending" : "unavailable",
+    type: null,
+  }
+}
+
 /** One IP often carries several decisions from the same scenario. */
 export function distinctScenarioCount(decisions: readonly { scenario: string }[]): number {
   return new Set(decisions.map((decision) => decision.scenario)).size
@@ -179,11 +210,4 @@ export function decisionLabel(type: string): string {
   if (type === "ban") return "Banned"
   if (type === "captcha") return "Captcha"
   return type
-}
-
-/** Pill color inside the map popups, which render outside the stylesheet. */
-export function decisionPopupColor(type: string): string {
-  if (type === "ban") return "var(--destructive)"
-  if (type === "captcha") return "#f59e0b"
-  return "var(--popup-muted)"
 }

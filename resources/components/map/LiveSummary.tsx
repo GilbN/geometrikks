@@ -3,9 +3,10 @@
  * and where it comes from. Shared by the desktop rail and the phone sheet so
  * both describe the same window the same way.
  */
+import { useTheme } from "@/components/theme-provider"
 import { Minus, TrendingDown, TrendingUp } from "lucide-react"
 import { useLiveFeedState, useLiveVitals } from "@/lib/live-traffic/context"
-import { PACKET_COLORS } from "@/lib/live-traffic/classify"
+import { StatusSplit } from "@/components/status-marks"
 import { trendPercent, type LiveSummary as Summary } from "@/lib/live-traffic/summary"
 import { formatNumber } from "@/lib/api"
 import { cn } from "@/lib/utils"
@@ -115,7 +116,7 @@ function Rate({ dense }: { dense: boolean }) {
       )}
 
       {vitals.droppedRecently && (
-        <div className="mt-1 text-[10px] text-amber-400">
+        <div className="mt-1 text-[10px] text-foreground">
           Rate limited, {formatNumber(vitals.dropped)} events dropped
         </div>
       )}
@@ -125,32 +126,14 @@ function Rate({ dense }: { dense: boolean }) {
 
 /** The shape of the traffic: a wave of 404s reads before any number does. */
 function ResponseMix({ summary }: { summary: Summary }) {
+  const { colorVision } = useTheme()
   return (
     <div>
       <SectionLabel>Response mix</SectionLabel>
       {summary.total === 0 ? (
         <p className="text-[10px] text-muted-foreground">Waiting for traffic</p>
       ) : (
-        <>
-          <div className="flex h-1.5 gap-px overflow-hidden rounded-full bg-muted">
-            {summary.mix.map(({ status, share }) => (
-              <span
-                key={status}
-                style={{ width: `${share * 100}%`, background: PACKET_COLORS[status] }}
-              />
-            ))}
-          </div>
-          <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px] tabular-nums">
-            {summary.mix.map(({ status, share }) => (
-              <span key={status} className="text-muted-foreground">
-                <b className="font-semibold" style={{ color: PACKET_COLORS[status] }}>
-                  {Math.round(share * 100)}%
-                </b>{" "}
-                {status}
-              </span>
-            ))}
-          </div>
-        </>
+        <StatusSplit vision={colorVision} mix={summary.mix} />
       )}
     </div>
   )

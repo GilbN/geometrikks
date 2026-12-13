@@ -1,14 +1,16 @@
 # Themes
 
 A theme is a pair of palettes, one light and one dark. Aurora, Moss, Forge, Night,
-Glacier, Dusk, Lyng and Storm ship today. Three preferences pick what the page
-paints: the color mode, the theme for light mode and the theme for dark mode.
+Glacier, Dusk, Lyng and Storm ship today. Settings > Appearance saves five
+preferences in this browser.
 
 | Preference | Values | Storage key |
 | --- | --- | --- |
 | Color mode | `system`, `light`, `dark` | `geometrikks-theme` |
 | Light mode theme | `aurora`, `moss`, `forge`, `night`, `glacier`, `dusk`, `lyng`, `storm` | `geometrikks-light-theme` |
 | Dark mode theme | `aurora`, `moss`, `forge`, `night`, `glacier`, `dusk`, `lyng`, `storm` | `geometrikks-dark-theme` |
+| Color vision | `standard`, `colorblind` | `geometrikks-color-vision` |
+| Use theme colors | `on`, `off` | `geometrikks-theme-colors` |
 
 Mode defaults to `dark` and both themes to `aurora`. `system` follows
 `prefers-color-scheme` and re-resolves when the OS setting changes. The page paints
@@ -84,13 +86,47 @@ Keep related roles separate even when their colors happen to match:
 | Decoration visibility | `--theme-decoration-display` |
 | Sidebar selection | `--nav-active-bg`, `--nav-indicator-opacity`, `--nav-inactive-*` |
 
-Components consume these roles without checking theme IDs. Charts keep their
-categorical palette (`--chart-1` to `--chart-5`) and the live map routes keep their
-status colors in every theme.
+Components consume these roles without checking theme IDs. Use `--chart-1` to
+`--chart-5` for categorical series. HTTP statuses and CrowdSec decisions use
+the data colors below.
 
 Preserve functional selection cues in every palette: navigation indicator bars and
 selected option fills stay visible. `--theme-decoration-display` is reserved for
 background artwork, never for controls, selection markers, or status indicators.
+
+### Standard data colors
+
+All themes share the default **Standard** colors until you turn on **Use
+theme colors** in Appearance. Aurora keeps the defaults. The other seven
+themes each have a Standard palette for light and dark mode. The switch applies
+to both schemes and updates the Standard sample even when Colorblind
+friendly is selected. To customize a theme, edit its entry in `standardOverrides` in
+[standard.ts](./standard.ts) and rebuild. Each theme can override `light`,
+`dark` or both.
+
+Use six-digit hex colors. The map draws the same colors as charts, badges
+and the Appearance samples. Omit a role or scheme to keep its defaults.
+
+- For `2xx`, `3xx`, `4xx` and `5xx`, `color` sets the chart and live route color.
+  Badge text and background tint use that color unless you supply `text`
+  or `tint`. Success, warning and error follow 2xx, 4xx and 5xx respectively.
+- For `ban` and `captcha`, `color` sets the label, icon and live ring. Use
+  `tint` to change the badge background. The numbered shield uses the light
+  scheme's ban color on both maps so its white count stays legible.
+- Set `neutral` directly to a hex string for Other and missing statuses.
+
+Satellite uses the active theme's dark map colors even on a light page.
+When a Standard override is active, the live legend keeps the map colors
+and outlines the symbols against the light panel.
+**Colorblind friendly** always uses the same palette across themes.
+These overrides leave heatmaps and event counts alone.
+
+Run the `themes` Playwright project below to check status badges, decision
+badges and the numbered shield in both schemes. Keep
+at least 4.5:1 contrast for labels and counts against their fill and 3:1
+for marks against the card.
+
+### Startup and preview
 
 `index.html` contains a `theme-head` marker. `lib/theme-html-plugin.ts` fills it with
 the script from `lib/theme-bootstrap.ts`, built from the same catalog as the app. The

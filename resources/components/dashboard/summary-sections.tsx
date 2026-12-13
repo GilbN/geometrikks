@@ -163,40 +163,40 @@ export function HttpStatusSection({ summary, isLoading, compareLabel, sparklines
             value={`${calcPercent(cur.status2xx, cur.totalRequests)}%`}
             subtitle={`${formatNumber(cur.status2xx)} requests`}
             icon={CheckCircle2}
-            iconClassName="text-emerald-500/70"
-            valueClassName="text-emerald-500"
+            iconClassName="text-(color:--status-2xx)"
+            valueClassName="text-(color:--status-2xx)"
             {...sparklineProps(sparklines, "successRate")}
-            sparklineClassName="text-emerald-500"
+            sparklineClassName="text-(color:--status-2xx)"
           />
           <StatCard
             title="Redirects (3xx)"
             value={formatNumber(cur.status3xx)}
             subtitle={`${calcPercent(cur.status3xx, cur.totalRequests)}% of requests`}
             icon={CornerUpRight}
-            iconClassName="text-blue-500/70"
-            valueClassName="text-blue-500"
+            iconClassName="text-(color:--status-3xx)"
+            valueClassName="text-(color:--status-3xx)"
             {...sparklineProps(sparklines, "status3xx")}
-            sparklineClassName="text-blue-500"
+            sparklineClassName="text-(color:--status-3xx)"
           />
           <StatCard
             title="Client Errors (4xx)"
             value={formatNumber(cur.status4xx)}
             subtitle={`${calcPercent(cur.status4xx, cur.totalRequests)}% of requests`}
             icon={AlertCircle}
-            iconClassName="text-amber-500/70"
-            valueClassName="text-amber-500"
+            iconClassName="text-(color:--status-4xx)"
+            valueClassName="text-(color:--status-4xx)"
             {...sparklineProps(sparklines, "status4xx")}
-            sparklineClassName="text-amber-500"
+            sparklineClassName="text-(color:--status-4xx)"
           />
           <StatCard
             title="Server Errors (5xx)"
             value={formatNumber(cur.status5xx)}
             subtitle={`${calcPercent(cur.status5xx, cur.totalRequests)}% of requests`}
             icon={XCircle}
-            iconClassName="text-red-500/70"
-            valueClassName="text-red-500"
+            iconClassName="text-(color:--status-5xx)"
+            valueClassName="text-(color:--status-5xx)"
             {...sparklineProps(sparklines, "status5xx")}
-            sparklineClassName="text-red-500"
+            sparklineClassName="text-(color:--status-5xx)"
           />
           <StatCard
             title="Unique IPs"
