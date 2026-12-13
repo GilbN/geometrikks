@@ -328,7 +328,7 @@ export const STAGES: Record<string, Stage> = {
     })
     await page.getByRole("heading", { name: "Traffic origins" }).scrollIntoViewIfNeeded()
     await expect(page.getByText(/^Snapshot at /)).toBeVisible({ timeout: LOAD_TIMEOUT })
-    await page.evaluate(() => document.querySelector("main")?.scrollTo(0, 0))
+    await page.locator(".overview").evaluate((overview) => overview.closest("main")?.scrollTo(0, 0))
     await noSkeletons(page)
   },
   map: mapDetail,
