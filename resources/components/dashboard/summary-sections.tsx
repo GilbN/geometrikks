@@ -12,12 +12,12 @@ import { MetricRow, Panel, share, trend } from "./panels"
 import { statuses } from "./traffic-series"
 
 const trendColors = {
-  requests: "text-[#008779] dark:text-[#00ddc2]",
-  uniqueCountries: "text-[#326cd2] dark:text-[#579eff]",
-  uniqueIps: "text-[#7643cd] dark:text-[#b192ff]",
+  requests: "text-(color:--trend-teal)",
+  uniqueCountries: "text-(color:--trend-blue)",
+  uniqueIps: "text-(color:--trend-violet)",
   avgRequestTime: "text-[#ac7000] dark:text-[#fbbd40]",
   maxRequestTime: "text-[#d55213] dark:text-[#ff874b]",
-  bytesSent: "text-[#0087a4] dark:text-[#28d4ed]",
+  bytesSent: "text-(color:--trend-cyan)",
   avgRequestSize: "text-[#3981bf] dark:text-[#81bfff]",
 }
 

@@ -27,8 +27,8 @@ import { useTimeRange } from "@/lib/time-range-context"
 import { TimeSeriesTooltip } from "@/components/analytics/time-series-tooltip"
 
 const chartConfig = {
-  totalEvents: { label: "Events", color: "var(--chart-1)" },
-  uniqueIps: { label: "Unique IPs", color: "var(--chart-2)" },
+  totalEvents: { label: "Events", color: "var(--trend-teal)" },
+  uniqueIps: { label: "Unique IPs", color: "var(--trend-violet)" },
 } satisfies ChartConfig
 
 const SERIES = ["totalEvents", "uniqueIps"] as const

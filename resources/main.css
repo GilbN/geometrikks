@@ -165,6 +165,18 @@
   --range-chip-height: 44px;
 
   --app-height: 100dvh;
+
+  --trend-teal: #008779;
+  --trend-violet: #7643cd;
+  --trend-blue: #326cd2;
+  --trend-cyan: #0087a4;
+}
+
+.dark {
+  --trend-teal: #00ddc2;
+  --trend-violet: #b192ff;
+  --trend-blue: #579eff;
+  --trend-cyan: #28d4ed;
 }
 
 /* The phone map has no header. Unless a banner takes the top of the screen,

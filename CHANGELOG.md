@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- [Geo Logs](https://geometrikks.dev/docs/features/app-tour#geo-logs) charts now use the same colors for events, unique IPs and countries as Overview's All metrics view.
 - The [desktop map](https://geometrikks.dev/docs/features/map#map-controls) remembers when you hide its controls, lets you close the live rail directly and fits traffic around open panels.
 - Page and panel titles stand out more, and long IP addresses and date ranges wrap in the inspector on phones.
 - [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) now draws smooth curves between measured values in line and area charts.
