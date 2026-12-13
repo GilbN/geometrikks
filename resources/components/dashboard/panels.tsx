@@ -2,6 +2,8 @@ import { StatSparkline } from "./stat-sparkline"
 import type { ReactNode } from "react"
 import { ArrowUpRight, ChevronRight } from "lucide-react"
 import { Link } from "@tanstack/react-router"
+import { StatusBar, StatusKey } from "@/components/status-marks"
+import { useTheme } from "@/components/theme-provider"
 import { Card } from "@/components/ui/card"
 import { ErrorBanner } from "@/components/error-banner"
 import { formatNumber, type PeriodSummary } from "@/lib/api"
@@ -85,54 +87,49 @@ export function Responses({
   preview?: OpenPreview
   compact?: boolean
 }) {
+  const { patternStyle } = useTheme()
   const rows = responseMix(period)
-  const parts = rows.map(({ code, count, color, label }) => {
+  const parts = rows.map(({ code, count, status, label }) => {
     const Tag = code && preview ? "button" : "span"
     return (
       <Tag
         key={code}
         className={cn(
-          "flex flex-wrap items-center gap-x-1.5 rounded-md text-left",
-          compact ? "min-h-9 text-xs" : "min-h-11 w-full border-b py-2 text-[13px] last:border-0",
-          Tag === "button" && "hover:[&>strong]:underline underline-offset-2",
+          "flex flex-wrap items-center gap-1 rounded-md text-left",
+          compact
+            ? "min-h-9 gap-x-1.5 text-xs"
+            : "min-h-11 w-full border-b py-2 text-[13px] last:border-0",
+          Tag === "button" && "hover:[&_strong]:underline underline-offset-2",
         )}
         onClick={code && preview ? () => preview({ ...range, status: code }) : undefined}
       >
-        <span className="size-2 rounded-full" style={{ background: color }} />
-        <span>
-          {code ? code + "xx" : "Other"}
-          {!compact && !!code ? " " + label : ""}
+        <span className="inline-flex items-center gap-1">
+          <StatusKey status={status} patternStyle={patternStyle} />
+          {!compact && !!code && <span>{label}</span>}
         </span>
-        <strong className={cn("font-medium", !compact && "ml-auto")}>{formatNumber(count)}</strong>
-        {!compact && (
-          <span className="w-16 text-right text-muted-foreground">
-            {share(count, period.totalRequests)}
-          </span>
-        )}
-        {!compact && Tag === "button" && <ChevronRight className="size-4" />}
+        <span className={cn("inline-flex items-center gap-1", !compact && "ml-auto")}>
+          <strong className="font-medium">{formatNumber(count)}</strong>
+          {!compact && (
+            <span className="w-14 text-right text-muted-foreground">
+              {share(count, period.totalRequests)}
+            </span>
+          )}
+          {!compact && Tag === "button" && <ChevronRight className="size-4 shrink-0" />}
+        </span>
       </Tag>
     )
   })
   if (!compact) return <div>{parts}</div>
   return (
     <div className="mt-auto">
-      <div className="flex h-1.5 gap-0.5 overflow-hidden rounded-sm bg-muted">
-        {rows
-          .filter((r) => r.count > 0)
-          .map((r) => (
-            <span key={r.code} className="min-w-1" style={{ flex: r.count, background: r.color }} />
-          ))}
-      </div>
+      <StatusBar
+        mix={rows.filter((row) => row.count > 0)}
+        patternStyle={patternStyle}
+        className="flex h-1.5 gap-0.5 overflow-hidden rounded-sm bg-muted *:min-w-1"
+      />
       <div className="flex flex-wrap justify-between gap-x-2">{parts}</div>
     </div>
   )
-}
-
-export const metricColors = {
-  success: "text-emerald-700 dark:text-emerald-400",
-  info: "text-blue-700 dark:text-blue-400",
-  warning: "text-amber-700 dark:text-amber-400",
-  danger: "text-red-700 dark:text-red-400",
 }
 
 export function MetricRow({

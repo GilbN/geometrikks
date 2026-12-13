@@ -224,7 +224,7 @@ function Overview(props: Sections) {
         <ReadError source="problems" quiet retry={query.refetch} />
       )}
       {problem && (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-(--data-error)/30 bg-(--data-error)/5 px-4 py-3 text-sm">
           <Link
             className="flex min-w-0 flex-1 basis-96 flex-wrap items-center gap-3 hover:[&_strong]:underline"
             to="/error-logs"
@@ -423,7 +423,7 @@ function Health({
           </>,
           preview ? () => preview({ ...range, status: 5 }) : undefined,
           lines.status5xx,
-          "text-destructive",
+          "text-(color:--status-5xx)",
         )}
         {reading(
           "Avg request time",

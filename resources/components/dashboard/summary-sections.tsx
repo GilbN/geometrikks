@@ -8,7 +8,7 @@ import { ChevronRight } from "lucide-react"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Skeleton } from "@/components/ui/skeleton"
 
-import { MetricRow, Panel, metricColors, share, trend } from "./panels"
+import { MetricRow, Panel, share, trend } from "./panels"
 import { statuses } from "./traffic-series"
 
 const trendColors = {
@@ -22,10 +22,10 @@ const trendColors = {
 }
 
 const statusColors = {
-  status2xx: metricColors.success,
-  status3xx: metricColors.info,
-  status4xx: metricColors.warning,
-  status5xx: metricColors.danger,
+  status2xx: { color: "text-(color:--status-2xx-text)", lineColor: "text-(color:--status-2xx)" },
+  status3xx: { color: "text-(color:--status-3xx-text)", lineColor: "text-(color:--status-3xx)" },
+  status4xx: { color: "text-(color:--status-4xx-text)", lineColor: "text-(color:--status-4xx)" },
+  status5xx: { color: "text-(color:--status-5xx-text)", lineColor: "text-(color:--status-5xx)" },
 }
 
 export function timingNote(cur: PeriodSummary) {
@@ -68,7 +68,10 @@ export function AllMetrics({
       return text + " " + label
     return (
       <>
-        <span className={change > 0 ? metricColors.danger : "text-primary"}>{text}</span> {label}
+        <span className={change > 0 ? "text-(color:--status-5xx-text)" : "text-primary"}>
+          {text}
+        </span>{" "}
+        {label}
       </>
     )
   }
@@ -132,7 +135,7 @@ export function AllMetrics({
               name="Malformed requests"
               value={formatNumber(cur.malformedRequests)}
               values={lines.malformedRequests}
-              lineColor={metricColors.danger}
+              lineColor="text-(color:--data-error)"
               detail={
                 <>
                   By storage time ·{" "}
@@ -151,7 +154,7 @@ export function AllMetrics({
               <MetricRow
                 key={code}
                 name={label + " (" + code + "xx)"}
-                color={statusColors[key]}
+                {...statusColors[key]}
                 value={formatNumber(cur[key])}
                 detail={
                   (cur.totalRequests

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { Shield, ChevronRight } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
+import { DecisionBadge } from "@/components/crowdsec/decision-badge"
 import { IpLabel } from "@/components/ip-actions/ip-label"
 import {
   AlertDayBars,
@@ -46,9 +47,9 @@ function BannedIp({ since }: { since: number }) {
       <span className="min-w-0 space-y-1">
         <span className="flex flex-wrap items-center gap-2 wrap-anywhere">
           <IpLabel ip={ban.ip} />
-          <span className="rounded bg-destructive/10 px-1.5 py-1 text-xs font-medium text-[var(--pulse-danger)]">
+          <DecisionBadge type="ban" insideButton>
             Banned
-          </span>
+          </DecisionBadge>
         </span>
         <span className="block text-xs text-muted-foreground">
           {formatNumber(ban.requestCount24h ?? 0)} requests seen in 24h, including before the ban

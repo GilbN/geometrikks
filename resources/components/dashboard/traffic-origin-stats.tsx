@@ -12,7 +12,7 @@
  */
 import { Link } from "@tanstack/react-router"
 import { ReadError, SnapshotTime, usePanelReadings, useSavedReading } from "./availability"
-import { Panel, MetricRow, metricColors } from "./panels"
+import { Panel, MetricRow } from "./panels"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatInfo } from "@/components/dashboard/stat-info"
 import { formatNumber } from "@/lib/api"
@@ -100,7 +100,7 @@ export function TrafficOriginStats({
         <>
           <MetricRow
             name="Spamhaus DROP"
-            color={!compact && dropHits > 0 ? metricColors.danger : undefined}
+            color={!compact && dropHits > 0 ? "text-(color:--status-5xx-text)" : undefined}
             info={
               <StatInfo label="What Spamhaus DROP traffic is">
                 <DropTrafficHelp securityLink={crowdsecStatus?.enabled === true} />

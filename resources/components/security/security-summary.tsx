@@ -93,7 +93,12 @@ function Unavailable({ children = "Unavailable" }: { children?: React.ReactNode 
 export function DecisionBreakdown({ stats }: { stats: CrowdSecStatsResponse }) {
   if (stats.total === 0) return <Unavailable>No active decisions.</Unavailable>
   const lines = [
-    { id: "split", icon: ShieldBan, tint: "text-(color:--data-error)", phrases: splitPhrases(stats.split) },
+    {
+      id: "split",
+      icon: ShieldBan,
+      tint: "text-(color:--data-error)",
+      phrases: splitPhrases(stats.split),
+    },
     {
       id: "expiry",
       icon: Timer,

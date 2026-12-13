@@ -1,7 +1,7 @@
 @reference "../../main.css";
 @layer components {
   .overview {
-    --pulse-danger: color-mix(in oklab, var(--destructive) 78%, var(--foreground));
+    --pulse-danger: var(--status-5xx-text);
   }
   .overview :is(button:not([role="tab"]), a, input):focus-visible {
     outline: 2px solid var(--ring);

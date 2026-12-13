@@ -4,7 +4,7 @@ import { bucketEndMs, fillHourlyGaps } from "@/components/analytics/traffic-seri
 
 export const metrics = {
   totalRequests: { label: "Requests", title: "Total requests", color: "var(--primary)" },
-  status5xx: { label: "5xx", title: "Server errors", color: "var(--pulse-danger)" },
+  status5xx: { label: "5xx", title: "Server errors", color: "var(--status-5xx)" },
   avgRequestTime: { label: "Avg time", title: "Average request time", color: "var(--chart-1)" },
 }
 export type Metric = keyof typeof metrics
@@ -20,15 +20,25 @@ export const statuses = [
 export function responseMix(
   period: Pick<PeriodSummary, "totalRequests" | (typeof statuses)[number]["key"]>,
 ) {
-  const counts = statuses.map(({ code, label, key }, index) => ({
+  const counts = statuses.map(({ code, label, key }) => ({
     code,
     label,
     count: period[key],
-    color: "var(--chart-" + (index + 1) + ")",
+    status: `${code}xx` as const,
+    share: period.totalRequests ? period[key] / period.totalRequests : 0,
   }))
   const other = period.totalRequests - counts.reduce((sum, row) => sum + row.count, 0)
   return other > 0
-    ? [...counts, { code: 0, label: "Other", count: other, color: "var(--muted-foreground)" }]
+    ? [
+        ...counts,
+        {
+          code: 0,
+          label: "Other",
+          count: other,
+          status: "other" as const,
+          share: other / period.totalRequests,
+        },
+      ]
     : counts
 }
 
