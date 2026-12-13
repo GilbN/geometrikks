@@ -1,0 +1,45 @@
+@reference "../../main.css";
+@layer components {
+  .overview {
+    --pulse-danger: var(--status-5xx-text);
+  }
+  .overview :is(button:not([role="tab"]), a, input):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .overview div:has(> input[type="range"]:focus-visible) {
+    outline: 2px solid var(--ring);
+    border-radius: 6px;
+  }
+  .pulse-missing::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(var(--muted-foreground) 0.8px, transparent 1px) 0 0 / 11px 11px;
+    mask-image: radial-gradient(ellipse 70% 64% at 50% 37%, #0006, transparent 75%);
+  }
+  .pulse-action {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 1px solid var(--border);
+    gap: 12px;
+    text-align: left;
+    padding: 14px 0;
+    font-size: 13px;
+  }
+  @media (hover: hover) {
+    .pulse-action:enabled:hover > svg:last-child {
+      transform: translateX(2px);
+    }
+  }
+  @variant phone {
+    .overview .pulse-action {
+      border: 1px solid var(--border);
+      background: var(--card);
+      padding: 12px;
+      border-radius: 12px;
+    }
+  }
+}

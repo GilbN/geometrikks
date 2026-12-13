@@ -79,6 +79,8 @@ function IpText({ ip, short, wrap }: Pick<IpLabelProps, "ip" | "short" | "wrap">
 }
 
 interface IpLabelProps {
+  /** When adjacent columns show membership from a snapshot, live marks can disagree. */
+  plain?: boolean
   ip: string
   /** Shortens a long IPv6 address in the middle; the tooltip has all of it. */
   short?: boolean
@@ -185,6 +187,8 @@ function IpLabelStandalone(props: IpLabelProps) {
  */
 export const IpLabel = memo(function IpLabel(props: IpLabelProps) {
   const marks = useContext(IpMarksContext)
+  if (props.plain)
+    return <IpLabelView {...props} decision={null} dropNetwork={null} blacklisted={false} />
   if (marks === null) return <IpLabelStandalone {...props} />
   const dropNetwork = marks.dropIndex ? matchDropNetwork(marks.dropIndex, props.ip) : null
   const blacklisted = marks.blacklist?.has(canonicalIp(props.ip) ?? props.ip) ?? false

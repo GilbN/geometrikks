@@ -3,7 +3,12 @@
  */
 
 import axios from "axios"
-import type { AccessLogTimeline, GeoLogEntry, ReportItemInput } from "@/generated/api/types.gen"
+import type {
+  AccessLogTimeline,
+  GeoLogEntry,
+  ReportItemInput,
+  TrafficOriginsResponse,
+} from "@/generated/api/types.gen"
 import {
   apiV1GeoEventsFacetsGetGeoLogFacets,
   apiV1GeoEventsLogsGetGeoLogs,
@@ -18,6 +23,8 @@ import {
   apiV1GeoEventsTopCountriesGetGeoLogTopCountries,
   apiV1GeoEventsTopIpsGetGeoLogTopIps,
   apiV1AnalyticsGeoTimeSeriesGetGeoTimeSeries,
+  apiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeries,
+  apiV1AnalyticsThreatIntelligenceGetThreatIntelligence,
   apiV1AnalyticsTimeSeriesGetTimeSeries,
   apiV1AnalyticsTopCitiesGetTopCities,
   apiV1AnalyticsTopCountriesGetTopCountries,
@@ -36,6 +43,7 @@ import {
   apiV1AbuseipdbBlacklistGetBlacklist,
   apiV1AbuseipdbStatusGetAbuseipdbStatus,
   apiV1ErrorLogsStatusGetErrorLogStatus,
+  apiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgement,
   apiV1ErrorLogsProblemsListProblems,
   apiV1ErrorLogsProblemsOptionsListProblemOptions,
   apiV1ErrorLogsProblemsLabelsListProblemLabels,
@@ -742,6 +750,13 @@ export interface GeoJSONParams {
   excludeMutedIps?: boolean
 }
 
+export async function fetchTrafficOrigins(fromTimestamp: string, toTimestamp: string) {
+  const { data } = await api.get<TrafficOriginsResponse>("/geo-locations/traffic-origins", {
+    params: { fromTimestamp, toTimestamp },
+  })
+  return data
+}
+
 export async function fetchGeoJSON(params: GeoJSONParams): Promise<GeoJSONFeatureCollection> {
   const { data } = await api.get<GeoJSONFeatureCollection>("/geo-locations/geojson", {
     params: {
@@ -915,6 +930,22 @@ export async function fetchTimeSeries(params: TimeSeriesParams & AnalyticsFilter
       tz: BROWSER_TZ,
       ...analyticsFilterQuery(params),
     },
+    throwOnError: true,
+  })
+  return data
+}
+
+export async function fetchThreatIntelligence(startDate: string, endDate: string) {
+  const { data } = await apiV1AnalyticsThreatIntelligenceGetThreatIntelligence({
+    query: { startDate, endDate },
+    throwOnError: true,
+  })
+  return data
+}
+
+export async function fetchMalformedTimeSeries(params: TimeSeriesParams) {
+  const { data } = await apiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeries({
+    query: { ...params, tz: BROWSER_TZ },
     throwOnError: true,
   })
   return data
@@ -1162,16 +1193,34 @@ export interface ErrorProblemsPage extends ProblemList {
   sent: ErrorLogFilterParams
 }
 
+export async function setProblemAcknowledgement({
+  key,
+  ackRevision,
+  acknowledged,
+}: {
+  key: string
+  ackRevision: number
+  acknowledged: boolean
+}) {
+  const { data } = await apiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgement({
+    path: { key },
+    body: { acknowledged, ackRevision },
+    throwOnError: true,
+  })
+  return data
+}
+
 export async function fetchErrorProblems(
   params: ErrorLogFilterParams & {
     currentPage?: number
     pageSize?: number
     orderBy?: "lastSeen" | "lines"
+    attentionOnly?: boolean
   },
 ): Promise<ErrorProblemsPage> {
-  const { currentPage, pageSize, orderBy, ...sent } = params
+  const { currentPage, pageSize, orderBy, attentionOnly, ...sent } = params
   const { data } = await apiV1ErrorLogsProblemsListProblems({
-    query: { ...errorLogFilterQuery(sent), currentPage, pageSize, orderBy },
+    query: { ...errorLogFilterQuery(sent), currentPage, pageSize, orderBy, attentionOnly },
     throwOnError: true,
   })
   return { ...data, sent }

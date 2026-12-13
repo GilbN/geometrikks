@@ -72,6 +72,7 @@ export type RouteName =
   | "get_ip_profile"
   | "get_live_summary"
   | "get_location_top_ips"
+  | "get_malformed_time_series"
   | "get_problem"
   | "get_release_check"
   | "get_scheduler_jobs"
@@ -79,6 +80,7 @@ export type RouteName =
   | "get_status"
   | "get_summary"
   | "get_system_settings"
+  | "get_threat_intelligence"
   | "get_time_series"
   | "get_top_asns"
   | "get_top_cities"
@@ -87,6 +89,7 @@ export type RouteName =
   | "get_top_ips"
   | "get_top_urls"
   | "get_top_user_agents"
+  | "get_traffic_origins"
   | "health"
   | "health_ready"
   | "list_access_log_debug"
@@ -125,6 +128,7 @@ export type RouteName =
   | "run_scheduler_job"
   | "search_access_log_facets"
   | "server_locations"
+  | "set_problem_acknowledgement"
   | "stats"
   | "summary"
   | "tail"
@@ -211,6 +215,7 @@ export interface RoutePathParams {
   "get_location_top_ips": {
     location_id: number;
   };
+  "get_malformed_time_series": Record<string, never>;
   "get_problem": {
     key: string;
   };
@@ -220,6 +225,7 @@ export interface RoutePathParams {
   "get_status": Record<string, never>;
   "get_summary": Record<string, never>;
   "get_system_settings": Record<string, never>;
+  "get_threat_intelligence": Record<string, never>;
   "get_time_series": Record<string, never>;
   "get_top_asns": Record<string, never>;
   "get_top_cities": Record<string, never>;
@@ -228,6 +234,7 @@ export interface RoutePathParams {
   "get_top_ips": Record<string, never>;
   "get_top_urls": Record<string, never>;
   "get_top_user_agents": Record<string, never>;
+  "get_traffic_origins": Record<string, never>;
   "health": Record<string, never>;
   "health_ready": Record<string, never>;
   "list_access_log_debug": Record<string, never>;
@@ -270,6 +277,9 @@ export interface RoutePathParams {
   };
   "search_access_log_facets": Record<string, never>;
   "server_locations": Record<string, never>;
+  "set_problem_acknowledgement": {
+    key: string;
+  };
   "stats": Record<string, never>;
   "summary": Record<string, never>;
   "tail": Record<string, never>;
@@ -578,6 +588,13 @@ export interface RouteQueryParams {
     limit?: number;
     toTimestamp: DateTime;
   };
+  "get_malformed_time_series": {
+    endDate?: DateTime;
+    granularity?: "hourly" | "daily";
+    startDate?: DateTime;
+    tz?: string;
+    window?: string;
+  };
   "get_problem": {
     asnIn?: number[];
     asnNotIn?: number[];
@@ -627,6 +644,11 @@ export interface RouteQueryParams {
     window?: string;
   };
   "get_system_settings": Record<string, never>;
+  "get_threat_intelligence": {
+    endDate?: DateTime;
+    startDate?: DateTime;
+    window?: string;
+  };
   "get_time_series": {
     asnIn?: number[];
     asnNotIn?: number[];
@@ -751,6 +773,10 @@ export interface RouteQueryParams {
     limit?: number;
     startDate?: DateTime;
     window?: string;
+  };
+  "get_traffic_origins": {
+    fromTimestamp: DateTime;
+    toTimestamp: DateTime;
   };
   "health": Record<string, never>;
   "health_ready": Record<string, never>;
@@ -943,6 +969,7 @@ export interface RouteQueryParams {
   "list_problems": {
     asnIn?: number[];
     asnNotIn?: number[];
+    attentionOnly?: boolean;
     cityIn?: string[];
     cityNotIn?: string[];
     clientIpIn?: string[];
@@ -1011,6 +1038,7 @@ export interface RouteQueryParams {
     q: string;
   };
   "server_locations": Record<string, never>;
+  "set_problem_acknowledgement": Record<string, never>;
   "stats": Record<string, never>;
   "summary": {
     window?: string;
@@ -1383,6 +1411,13 @@ export const routeDefinitions = {
     pathParams: ["location_id"] as const,
     queryParams: ["fromTimestamp", "limit", "toTimestamp"] as const,
   },
+  "get_malformed_time_series": {
+    path: "/api/v1/analytics/malformed-time-series",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["endDate", "granularity", "startDate", "tz", "window"] as const,
+  },
   "get_problem": {
     path: "/api/v1/error-logs/problems/{key}",
     methods: ["GET"] as const,
@@ -1431,6 +1466,13 @@ export const routeDefinitions = {
     method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
+  },
+  "get_threat_intelligence": {
+    path: "/api/v1/analytics/threat-intelligence",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["endDate", "startDate", "window"] as const,
   },
   "get_time_series": {
     path: "/api/v1/analytics/time-series",
@@ -1487,6 +1529,13 @@ export const routeDefinitions = {
     method: "get",
     pathParams: [] as const,
     queryParams: ["asnIn", "asnNotIn", "city", "cityNotIn", "countryCode", "countryCodeNotIn", "endDate", "excludeMutedIps", "hostIn", "hostNotIn", "ipAddress", "ipAddressNotIn", "limit", "startDate", "window"] as const,
+  },
+  "get_traffic_origins": {
+    path: "/api/v1/geo-locations/traffic-origins",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["fromTimestamp", "toTimestamp"] as const,
   },
   "health": {
     path: "/health",
@@ -1633,7 +1682,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["asnIn", "asnNotIn", "cityIn", "cityNotIn", "clientIpIn", "clientIpNotIn", "connectionIn", "connectionNotIn", "contextIn", "contextNotIn", "countryCodeIn", "countryCodeNotIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "httpVersionIn", "httpVersionNotIn", "levelIn", "levelNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "orderBy", "pageSize", "problemKeyIn", "problemKeyNotIn", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "toTimestamp", "tz", "upstreamIn", "upstreamNotIn", "window"] as const,
+    queryParams: ["asnIn", "asnNotIn", "attentionOnly", "cityIn", "cityNotIn", "clientIpIn", "clientIpNotIn", "connectionIn", "connectionNotIn", "contextIn", "contextNotIn", "countryCodeIn", "countryCodeNotIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "httpVersionIn", "httpVersionNotIn", "levelIn", "levelNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "orderBy", "pageSize", "problemKeyIn", "problemKeyNotIn", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "toTimestamp", "tz", "upstreamIn", "upstreamNotIn", "window"] as const,
   },
   "list_report_history": {
     path: "/api/v1/abuseipdb/reports/history",
@@ -1756,6 +1805,13 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
+    queryParams: [] as const,
+  },
+  "set_problem_acknowledgement": {
+    path: "/api/v1/error-logs/problems/{key}/acknowledgement",
+    methods: ["PUT"] as const,
+    method: "put",
+    pathParams: ["key"] as const,
     queryParams: [] as const,
   },
   "stats": {

@@ -31,6 +31,7 @@ from geometrikks.domain.geo.dtos import (
     TopCountriesResponse,
     TopCountryDTO,
     TopIPDTO,
+    TrafficOriginsResponse,
 )
 from geometrikks.domain.geo.models import GeoLocation
 from geometrikks.domain.geo.services import GeoLocationService
@@ -103,6 +104,32 @@ class GeoLocationController(Controller):
         """List all geo-locations with pagination."""
         results, total = await geo_location_service.get_many_and_count(*filters)
         return geo_location_service.to_schema(results, total, filters=filters)
+
+    @get(
+        "/traffic-origins",
+        return_dto=None,
+        summary="Preview the busiest traffic origins",
+        description=(
+            "Returns up to 16 map points and four countries by geo event count. The totals cover every "
+            "location, including those outside the preview. Divide each country's event count by `events` "
+            "for its share. As on the full map, ranges over 24 hours read the location aggregates, which "
+            f"{GEO_WHOLE_BUCKETS_NOTE}."
+        ),
+    )
+    async def get_traffic_origins(
+        self,
+        geo_location_service: NamedDependency[GeoLocationService],
+        from_timestamp: FromTimestamp,
+        to_timestamp: ToTimestamp,
+    ) -> TrafficOriginsResponse:
+        """Return one snapshot for the map preview and its country list."""
+        origins = await geo_location_service.get_traffic_origins(ensure_utc(from_timestamp), ensure_utc(to_timestamp))
+        return TrafficOriginsResponse(
+            events=origins.events,
+            countries=origins.countries,
+            points=origins.points,
+            top_countries=[TopCountryDTO(*country) for country in origins.top_countries],
+        )
 
     @get(
         "/geojson",

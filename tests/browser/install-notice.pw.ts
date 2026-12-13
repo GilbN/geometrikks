@@ -124,7 +124,7 @@ test.describe("iPhone", () => {
 
     await steps.getByRole("button", { name: "Done" }).tap()
     await expect(steps).toBeHidden()
-    await page.getByRole("link", { name: "Map" }).tap()
+    await page.getByRole("link", { name: "Map", exact: true }).tap()
     await expect(page).toHaveURL(/\/map/)
 
     await more.tap()

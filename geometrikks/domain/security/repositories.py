@@ -20,7 +20,12 @@ from geometrikks.domain.security.schemas import (
     DropNetworkOrigin,
     IpEnrichment,
     IpLocation,
+    ListTraffic,
+    MatchedClient,
+    ThreatGroups,
+    ThreatIntelligenceResponse,
 )
+from geometrikks.lib.scan_planning import plan_for_wide_scan
 from geometrikks.lib.time import ensure_utc
 from geometrikks.server.logging import get_logger
 
@@ -233,19 +238,8 @@ class DropTrafficRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def network_hits(self, start: datetime, end: datetime) -> list[DropNetworkHits]:
-        """Hits and distinct IPs per DROP network with traffic in ``[start, end)``.
-
-        Rows come busiest first. Windows over 24h read the per-IP CAGG and
-        stitch raw access_logs for the edges the whole buckets do not cover,
-        the way ``/analytics/top-ips`` does, so the result equals a raw scan.
-        An IPv4-mapped client and its plain IPv4 form count as one IP, and a
-        client inside nested networks counts under the narrowest only.
-        Each client's rows are summed before the network lookup, because the
-        CAGG holds a row per IP per bucket and a lookup per row took seconds.
-        ``last_seen`` is exact when the newest request is in a raw edge and
-        the start of its bucket otherwise.
-        """
+    @staticmethod
+    def _per_client(start: datetime, end: datetime) -> tuple[str, dict]:
         start_ts, end_ts = ensure_utc(start), ensure_utc(end)
         granularity = get_stats_granularity(start_ts, end_ts)
         if granularity == StatsGranularity.RAW:
@@ -264,7 +258,7 @@ class DropTrafficRepository:
                 FROM access_logs
                 WHERE timestamp >= :{{leg_start}} AND timestamp < :{{leg_end}}
         """
-        stmt = text(f"""
+        return f"""
             WITH combined AS (
                 {cagg_leg}
                 {raw_leg.format(leg_start="start", leg_end="a_start")}
@@ -276,6 +270,100 @@ class DropTrafficRepository:
                 FROM combined
                 GROUP BY client_ip
             )
+        """, params
+
+    async def threat_intelligence(
+        self, start: datetime, end: datetime, *, drop: bool, abuseipdb: bool
+    ) -> ThreatIntelligenceResponse:
+        """Count each client once per list, including clients on both lists."""
+        traffic: dict[str, ListTraffic] = {}
+        sources = []
+        if drop:
+            traffic["drop"] = ListTraffic(ips=0, requests=0, networks=0, clients=[])
+            sources.append(f"""
+                SELECT 'drop' AS source, client_ip, client_hits, dn.cidr AS network
+                FROM per_client
+                CROSS JOIN LATERAL {_narrowest_network_sql("per_client.client_ip")} dn
+            """)
+        if abuseipdb:
+            traffic["abuseipdb"] = ListTraffic(ips=0, requests=0, networks=None, clients=[])
+            sources.append("""
+                SELECT 'abuseipdb' AS source, client_ip, client_hits, NULL::cidr AS network
+                FROM per_client
+                JOIN abuseipdb_blacklist bl ON bl.ip_address = per_client.client_ip
+            """)
+        if not sources:
+            return ThreatIntelligenceResponse(drop=None, abuseipdb=None, groups=None)
+
+        groups_sql = ""
+        if drop and abuseipdb:
+            for key in ("drop_only", "both", "abuseipdb_only"):
+                traffic[key] = ListTraffic(ips=0, requests=0, networks=None if key == "abuseipdb_only" else 0, clients=[])
+            # Each list contributes at most one row per IP. Keep the DROP row for shared IPs
+            # so the preview includes their network even when neither list ranks them in its top five.
+            groups_sql = """
+                UNION ALL
+                SELECT CASE WHEN shared THEN 'both' ELSE source || '_only' END, client_ip, client_hits, network
+                FROM (
+                    SELECT matches.*, COUNT(*) OVER (PARTITION BY client_ip) = 2 AS shared
+                    FROM matches
+                ) classified
+                WHERE NOT shared OR source = 'drop'
+            """
+        per_client, params = self._per_client(start, end)
+        stmt = text(f"""
+            {per_client}, matches AS (
+                {" UNION ALL ".join(sources)}
+            ), buckets AS (
+                SELECT * FROM matches
+                {groups_sql}
+            ), ranked AS (
+                SELECT *, ROW_NUMBER() OVER (PARTITION BY source ORDER BY client_hits DESC, client_ip) AS rank
+                FROM buckets
+            )
+            SELECT source, COUNT(*) AS ips, SUM(client_hits) AS requests, COUNT(DISTINCT network) AS networks,
+                   json_agg(json_build_object('ip', host(client_ip), 'requests', client_hits, 'network', network)
+                            ORDER BY rank) FILTER (WHERE rank <= 5) AS clients
+            FROM ranked
+            GROUP BY source
+        """)
+        await plan_for_wide_scan(self.session)
+        for row in await self.session.execute(stmt, params):
+            traffic[row.source] = ListTraffic(
+                ips=row.ips, requests=int(row.requests),
+                networks=row.networks if traffic[row.source].networks is not None else None,
+                clients=[
+                    MatchedClient(
+                        ip=str(ipaddress.ip_address(client["ip"])),
+                        requests=client["requests"],
+                        network=client["network"],
+                    )
+                    for client in row.clients
+                ],
+            )
+        groups = None
+        if drop and abuseipdb:
+            groups = ThreatGroups(
+                drop_only=traffic["drop_only"], both=traffic["both"], abuseipdb_only=traffic["abuseipdb_only"]
+            )
+        return ThreatIntelligenceResponse(drop=traffic.get("drop"), abuseipdb=traffic.get("abuseipdb"), groups=groups)
+
+    async def network_hits(self, start: datetime, end: datetime) -> list[DropNetworkHits]:
+        """Hits and distinct IPs per DROP network with traffic in ``[start, end)``.
+
+        Rows come busiest first. Windows over 24h read the per-IP CAGG and
+        stitch raw access_logs for the edges the whole buckets do not cover,
+        the way ``/analytics/top-ips`` does, so the result equals a raw scan.
+        An IPv4-mapped client and its plain IPv4 form count as one IP, and a
+        client inside nested networks counts under the narrowest only.
+        Each client's rows are summed before the network lookup, because the
+        CAGG holds a row per IP per bucket and a lookup per row took seconds.
+        ``last_seen`` is exact when the newest request is in a raw edge and
+        the start of its bucket otherwise.
+        """
+        per_client, params = self._per_client(start, end)
+        stmt = text(f"""
+            {per_client}
             SELECT
                 dn.cidr::text AS cidr,
                 dn.sbl_id,

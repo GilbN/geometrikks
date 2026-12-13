@@ -60,9 +60,15 @@ import type {
   ApiV1AnalyticsLiveSummaryGetLiveSummaryData,
   ApiV1AnalyticsLiveSummaryGetLiveSummaryErrors,
   ApiV1AnalyticsLiveSummaryGetLiveSummaryResponses,
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesData,
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors,
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses,
   ApiV1AnalyticsSummaryGetSummaryData,
   ApiV1AnalyticsSummaryGetSummaryErrors,
   ApiV1AnalyticsSummaryGetSummaryResponses,
+  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceData,
+  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors,
+  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses,
   ApiV1AnalyticsTimeSeriesCumulativeGetCumulativeTimeSeriesData,
   ApiV1AnalyticsTimeSeriesCumulativeGetCumulativeTimeSeriesErrors,
   ApiV1AnalyticsTimeSeriesCumulativeGetCumulativeTimeSeriesResponses,
@@ -168,6 +174,9 @@ import type {
   ApiV1ErrorLogsLogIdGetErrorLogData,
   ApiV1ErrorLogsLogIdGetErrorLogErrors,
   ApiV1ErrorLogsLogIdGetErrorLogResponses,
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementData,
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors,
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses,
   ApiV1ErrorLogsProblemsKeyGetProblemData,
   ApiV1ErrorLogsProblemsKeyGetProblemErrors,
   ApiV1ErrorLogsProblemsKeyGetProblemResponses,
@@ -231,6 +240,9 @@ import type {
   ApiV1GeoLocationsTopIpsGetGlobalTopIpsData,
   ApiV1GeoLocationsTopIpsGetGlobalTopIpsErrors,
   ApiV1GeoLocationsTopIpsGetGlobalTopIpsResponses,
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsData,
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors,
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses,
   ApiV1InstancesInstanceNameDeleteInstanceData,
   ApiV1InstancesInstanceNameDeleteInstanceErrors,
   ApiV1InstancesInstanceNameDeleteInstanceResponses,
@@ -356,6 +368,7 @@ export type OperationName =
   | "get_ip_profile"
   | "get_live_summary"
   | "get_location_top_ips"
+  | "get_malformed_time_series"
   | "get_problem"
   | "get_release_check"
   | "get_scheduler_jobs"
@@ -363,6 +376,7 @@ export type OperationName =
   | "get_status"
   | "get_summary"
   | "get_system_settings"
+  | "get_threat_intelligence"
   | "get_time_series"
   | "get_top_asns"
   | "get_top_cities"
@@ -371,6 +385,7 @@ export type OperationName =
   | "get_top_ips"
   | "get_top_urls"
   | "get_top_user_agents"
+  | "get_traffic_origins"
   | "health"
   | "health_ready"
   | "list_access_log_debug"
@@ -407,6 +422,7 @@ export type OperationName =
   | "run_scheduler_job"
   | "search_access_log_facets"
   | "server_locations"
+  | "set_problem_acknowledgement"
   | "stats"
   | "summary"
   | "tail"
@@ -466,6 +482,7 @@ export interface OperationDataTypes {
   "get_ip_profile": ApiV1AnalyticsIpProfileGetIpProfileData
   "get_live_summary": ApiV1AnalyticsLiveSummaryGetLiveSummaryData
   "get_location_top_ips": ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsData
+  "get_malformed_time_series": ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesData
   "get_problem": ApiV1ErrorLogsProblemsKeyGetProblemData
   "get_release_check": ApiV1SystemReleaseCheckGetReleaseCheckData
   "get_scheduler_jobs": ApiV1SystemSchedulerJobsGetSchedulerJobsData
@@ -473,6 +490,7 @@ export interface OperationDataTypes {
   "get_status": ApiV1CrowdsecStatusGetStatusData
   "get_summary": ApiV1AnalyticsSummaryGetSummaryData
   "get_system_settings": ApiV1SystemSettingsGetSystemSettingsData
+  "get_threat_intelligence": ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceData
   "get_time_series": ApiV1AnalyticsTimeSeriesGetTimeSeriesData
   "get_top_asns": ApiV1AnalyticsTopAsnsGetTopAsnsData
   "get_top_cities": ApiV1AnalyticsTopCitiesGetTopCitiesData
@@ -481,6 +499,7 @@ export interface OperationDataTypes {
   "get_top_ips": ApiV1AnalyticsTopIpsGetTopIpsData
   "get_top_urls": ApiV1AnalyticsTopUrlsGetTopUrlsData
   "get_top_user_agents": ApiV1AnalyticsTopUserAgentsGetTopUserAgentsData
+  "get_traffic_origins": ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsData
   "health": HealthHealthData
   "health_ready": HealthReadyHealthReadyData
   "list_access_log_debug": ApiV1AccessLogDebugListAccessLogDebugData
@@ -517,6 +536,7 @@ export interface OperationDataTypes {
   "run_scheduler_job": ApiV1SystemSchedulerJobsJobIdRunRunSchedulerJobData
   "search_access_log_facets": ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsData
   "server_locations": ApiV1GeoLocationsServerLocationsServerLocationsData
+  "set_problem_acknowledgement": ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementData
   "stats": ApiV1StatsStatsData
   "summary": ApiV1IntegrationSummarySummaryData
   "tail": ApiV1LogsTailTailData
@@ -577,6 +597,7 @@ export interface OperationResponseTypes {
   "get_ip_profile": ApiV1AnalyticsIpProfileGetIpProfileResponses
   "get_live_summary": ApiV1AnalyticsLiveSummaryGetLiveSummaryResponses
   "get_location_top_ips": ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponses
+  "get_malformed_time_series": ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses
   "get_problem": ApiV1ErrorLogsProblemsKeyGetProblemResponses
   "get_release_check": ApiV1SystemReleaseCheckGetReleaseCheckResponses
   "get_scheduler_jobs": ApiV1SystemSchedulerJobsGetSchedulerJobsResponses
@@ -584,6 +605,7 @@ export interface OperationResponseTypes {
   "get_status": ApiV1CrowdsecStatusGetStatusResponses
   "get_summary": ApiV1AnalyticsSummaryGetSummaryResponses
   "get_system_settings": ApiV1SystemSettingsGetSystemSettingsResponses
+  "get_threat_intelligence": ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses
   "get_time_series": ApiV1AnalyticsTimeSeriesGetTimeSeriesResponses
   "get_top_asns": ApiV1AnalyticsTopAsnsGetTopAsnsResponses
   "get_top_cities": ApiV1AnalyticsTopCitiesGetTopCitiesResponses
@@ -592,6 +614,7 @@ export interface OperationResponseTypes {
   "get_top_ips": ApiV1AnalyticsTopIpsGetTopIpsResponses
   "get_top_urls": ApiV1AnalyticsTopUrlsGetTopUrlsResponses
   "get_top_user_agents": ApiV1AnalyticsTopUserAgentsGetTopUserAgentsResponses
+  "get_traffic_origins": ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses
   "health": HealthHealthResponses
   "health_ready": HealthReadyHealthReadyResponses
   "list_access_log_debug": ApiV1AccessLogDebugListAccessLogDebugResponses
@@ -628,6 +651,7 @@ export interface OperationResponseTypes {
   "run_scheduler_job": ApiV1SystemSchedulerJobsJobIdRunRunSchedulerJobResponses
   "search_access_log_facets": ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponses
   "server_locations": ApiV1GeoLocationsServerLocationsServerLocationsResponses
+  "set_problem_acknowledgement": ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses
   "stats": ApiV1StatsStatsResponses
   "summary": ApiV1IntegrationSummarySummaryResponses
   "tail": ApiV1LogsTailTailResponses
@@ -688,6 +712,7 @@ export interface OperationErrorTypes {
   "get_ip_profile": ApiV1AnalyticsIpProfileGetIpProfileErrors
   "get_live_summary": ApiV1AnalyticsLiveSummaryGetLiveSummaryErrors
   "get_location_top_ips": ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsErrors
+  "get_malformed_time_series": ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors
   "get_problem": ApiV1ErrorLogsProblemsKeyGetProblemErrors
   "get_release_check": never
   "get_scheduler_jobs": never
@@ -695,6 +720,7 @@ export interface OperationErrorTypes {
   "get_status": never
   "get_summary": ApiV1AnalyticsSummaryGetSummaryErrors
   "get_system_settings": never
+  "get_threat_intelligence": ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors
   "get_time_series": ApiV1AnalyticsTimeSeriesGetTimeSeriesErrors
   "get_top_asns": ApiV1AnalyticsTopAsnsGetTopAsnsErrors
   "get_top_cities": ApiV1AnalyticsTopCitiesGetTopCitiesErrors
@@ -703,6 +729,7 @@ export interface OperationErrorTypes {
   "get_top_ips": ApiV1AnalyticsTopIpsGetTopIpsErrors
   "get_top_urls": ApiV1AnalyticsTopUrlsGetTopUrlsErrors
   "get_top_user_agents": ApiV1AnalyticsTopUserAgentsGetTopUserAgentsErrors
+  "get_traffic_origins": ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors
   "health": never
   "health_ready": HealthReadyHealthReadyErrors
   "list_access_log_debug": ApiV1AccessLogDebugListAccessLogDebugErrors
@@ -739,6 +766,7 @@ export interface OperationErrorTypes {
   "run_scheduler_job": ApiV1SystemSchedulerJobsJobIdRunRunSchedulerJobErrors
   "search_access_log_facets": ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsErrors
   "server_locations": never
+  "set_problem_acknowledgement": ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors
   "stats": never
   "summary": ApiV1IntegrationSummarySummaryErrors
   "tail": ApiV1LogsTailTailErrors

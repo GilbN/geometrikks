@@ -5,11 +5,35 @@ import {
   fillGaps,
   geoLogSparklinesFromSeries,
   hasSparklines,
+  malformedSparkline,
 } from "./sparklines"
 import type { TimeSeriesResponse } from "./api"
 
 const HOUR = 3_600_000
 const at = (iso: string) => Date.parse(iso)
+
+describe("malformedSparkline", () => {
+  const hour = (n: number) => new Date(n * HOUR).toISOString()
+  const series = {
+    granularity: "hourly",
+    startDate: hour(0),
+    endDate: hour(24),
+    keptSince: hour(5),
+    data: [{ timestamp: hour(7), malformedRequests: 3 }],
+  }
+
+  it("fills only retained hours through the refresh and keeps older rows still present", () => {
+    expect(malformedSparkline(series, 3, 9 * HOUR)).toEqual([0, 0, 3, 0])
+    expect(malformedSparkline({ ...series, keptSince: hour(8) }, 3, 9 * HOUR)).toEqual([3, 0])
+    expect(malformedSparkline({ ...series, data: [] }, 0, 4 * HOUR)).toBeUndefined()
+    expect(malformedSparkline({ ...series, data: [] }, 0, 8 * HOUR)).toEqual([0, 0, 0])
+  })
+
+  it("omits the line when the count changed or the series includes a future hour", () => {
+    expect(malformedSparkline(series, 4, 9 * HOUR)).toBeUndefined()
+    expect(malformedSparkline(series, 3, 6 * HOUR)).toBeUndefined()
+  })
+})
 
 describe("hasSparklines", () => {
   it("skips ranges too short to draw a shape", () => {

@@ -70,3 +70,7 @@ class ErrorProblem(base.DefaultBase):
     signature: Mapped[str] = mapped_column(Text, nullable=False)
     rules_version: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     first_seen: Mapped[datetime] = mapped_column(DateTimeUTC(timezone=True), nullable=False)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTimeUTC(timezone=True))
+    quiet_since: Mapped[datetime | None] = mapped_column(DateTimeUTC(timezone=True))
+    returned_at: Mapped[datetime | None] = mapped_column(DateTimeUTC(timezone=True))
+    ack_revision: Mapped[int] = mapped_column(BigInteger, server_default="0")

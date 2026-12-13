@@ -322,7 +322,15 @@ export const STAGES: Record<string, Stage> = {
       timeout: LOAD_TIMEOUT,
     })
   },
-  dashboard: charts,
+  async dashboard(page) {
+    await expect(page.locator(".overview [data-chart] .recharts-surface").first()).toBeVisible({
+      timeout: LOAD_TIMEOUT,
+    })
+    await page.getByRole("heading", { name: "Traffic origins" }).scrollIntoViewIfNeeded()
+    await expect(page.getByText(/^Snapshot at /)).toBeVisible({ timeout: LOAD_TIMEOUT })
+    await page.locator(".overview").evaluate((overview) => overview.closest("main")?.scrollTo(0, 0))
+    await noSkeletons(page)
+  },
   map: mapDetail,
   "access-logs": async (page, shot) => {
     await mutedSwitch(page, shot)

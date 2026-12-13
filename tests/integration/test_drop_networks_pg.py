@@ -7,6 +7,8 @@ import pytest
 from litestar.testing import AsyncTestClient
 from sqlalchemy import text
 
+from geometrikks.config.settings import AbuseIpdbSettings
+from geometrikks.domain.abuseipdb.repositories import AbuseIpdbBlacklistRepository
 from geometrikks.domain.drop.snapshot import reset_drop_snapshot
 from geometrikks.domain.geo.repositories import StatsGranularity, stitch_params
 from geometrikks.domain.security.repositories import DropTrafficRepository
@@ -384,3 +386,90 @@ async def test_the_endpoint_totals_count_a_nested_client_once(
         body = (await client.get("/api/v1/crowdsec/drop-networks?days=30")).json()
 
     assert (body["totalNetworks"], body["totalIps"], body["totalHits"]) == (4, 5, 9)
+
+
+async def test_threat_intelligence_counts_both_lists_without_crowdsec(
+    migrated_database_url, pg_session_maker, pg_engine, seeded, clean_abuseipdb_blacklist
+):
+    reset_drop_snapshot()
+    settings = build_settings(migrated_database_url).model_copy(
+        update={"abuseipdb": AbuseIpdbSettings(api_key="test-key", blacklist_enabled=True, _env_file=None)}
+    )
+    path = "/api/v1/analytics/threat-intelligence"
+    async with pg_session_maker() as session:
+        await insert_log(session, ip="::ffff:192.0.2.10", age=timedelta(hours=1), now=seeded)
+        await insert_log(session, ip="192.0.2.10", age=timedelta(0), now=seeded)
+        await AbuseIpdbBlacklistRepository(session=session).replace(
+            ["192.0.2.10", "198.51.100.5"], generated_at=seeded, refreshed_at=seeded
+        )
+        await session.commit()
+    async with AsyncTestClient(app=create_app(settings=settings)) as client:
+        await refresh_log_ip_caggs(pg_engine, seeded)
+        for days, networks, hits, ips, first in [(1, 1, 3, 1, 3), (7, 2, 7, 3, 4), (90, 3, 9, 5, 4)]:
+            params = {"startDate": (seeded - timedelta(days=days)).isoformat(), "endDate": seeded.isoformat()}
+            response = await client.get(path, params=params)
+            assert response.status_code == 200, response.text
+            drop = response.json()["drop"]
+            assert (drop["networks"], drop["requests"], drop["ips"]) == (networks, hits, ips)
+            assert drop["clients"][0] == {"ip": "192.0.2.10", "network": LONG_RANGE_NETWORK, "requests": first}
+            groups = response.json()["groups"]
+            assert groups["both"]["clients"] == [drop["clients"][0]]
+            assert groups["both"]["requests"] == first
+            assert groups["dropOnly"]["requests"] == hits - first
+            assert groups["abuseipdbOnly"]["requests"] == 1
+            assert sum(group["ips"] for group in groups.values()) == ips + 1
+            blacklist = response.json()["abuseipdb"]
+            assert (blacklist["ips"], blacklist["requests"]) == (2, first + 1)
+            assert blacklist["clients"][0] == {"ip": "192.0.2.10", "network": None, "requests": first}
+        async with pg_session_maker() as session:
+            await AbuseIpdbBlacklistRepository(session=session).replace(
+                ["192.0.2.10"], generated_at=seeded - timedelta(days=4), refreshed_at=seeded
+            )
+            await session.commit()
+        response = await client.get(path, params=params)
+        assert response.json()["abuseipdb"] is None
+        assert response.json()["groups"] is None
+        assert response.json()["drop"] == drop
+
+
+async def test_threat_intelligence_bounds_the_preview_only(pg_session_maker, clean_tables, clean_abuseipdb_blacklist):
+    now = datetime.now(UTC)
+    # PostgreSQL host() spells these IPv6 addresses as ::192.0.2.1 and so on.
+    ips = [f"::c000:20{suffix}" for suffix in range(1, 9)]
+    async with pg_session_maker() as session:
+        for ip in ips:
+            await insert_log(session, ip=ip, age=timedelta(hours=1), now=now)
+        await AbuseIpdbBlacklistRepository(session=session).replace(ips, generated_at=now, refreshed_at=now)
+        repo = DropTrafficRepository(session)
+        matches = await repo.threat_intelligence(now - timedelta(hours=1), now, drop=False, abuseipdb=True)
+        assert matches.drop is None
+        assert matches.abuseipdb and matches.abuseipdb.ips == 8
+        assert [client.ip for client in matches.abuseipdb.clients] == ips[:5]
+        empty = await repo.threat_intelligence(now - timedelta(minutes=1), now, drop=False, abuseipdb=True)
+        assert empty.abuseipdb and empty.abuseipdb.ips == 0 and not empty.abuseipdb.clients
+
+
+async def test_threat_overlap_includes_ips_below_both_previews(pg_session_maker, clean_tables, clean_abuseipdb_blacklist):
+    await import_fixture_lists(pg_session_maker)
+    now = datetime.now(UTC)
+    shared = "192.0.2.88"
+    drop_only = [f"192.0.2.{suffix}" for suffix in range(1, 7)]
+    abuse_only = [f"203.0.113.{suffix}" for suffix in range(1, 7)]
+    async with pg_session_maker() as session:
+        await AbuseIpdbBlacklistRepository(session=session).replace(
+            [shared, *abuse_only], generated_at=now, refreshed_at=now
+        )
+        for ip in [*drop_only, *abuse_only]:
+            for age in (1, 2):
+                await insert_log(session, ip=ip, age=timedelta(minutes=age), now=now)
+        await insert_log(session, ip=f"::ffff:{shared}", age=timedelta(minutes=3), now=now)
+        repo = DropTrafficRepository(session)
+        matches = await repo.threat_intelligence(now - timedelta(hours=1), now, drop=True, abuseipdb=True)
+        assert matches.drop and matches.abuseipdb and matches.groups
+        for source in (matches.drop, matches.abuseipdb):
+            assert len(source.clients) == 5 and all(client.ip != shared for client in source.clients)
+        both = matches.groups.both
+        assert (both.ips, both.requests) == (1, 1)
+        assert [(client.ip, client.network) for client in both.clients] == [(shared, LONG_RANGE_NETWORK)]
+        for group in (matches.groups.drop_only, matches.groups.abuseipdb_only):
+            assert (group.ips, group.requests, len(group.clients)) == (6, 12, 5)

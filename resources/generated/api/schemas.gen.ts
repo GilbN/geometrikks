@@ -124,6 +124,12 @@ export const AboutResponseSchema = {
     database: {
       $ref: "#/components/schemas/DatabaseVersionsView",
     },
+    dropEnabled: {
+      default: false,
+      description:
+        "Whether DROP is enabled, even when the database cannot return list metadata.",
+      type: "boolean",
+    },
     dropLists: {
       oneOf: [
         {
@@ -4138,6 +4144,11 @@ export const ErrorLogStatusSchema = {
   description:
     "Whether error logs are set up or have lines, and how many problems are new.",
   properties: {
+    attentionCount: {
+      description:
+        "Unacknowledged new or returned problems with a visible line in the last day.",
+      type: "integer",
+    },
     enabled: {
       description:
         "This instance has LOGPARSER_ERROR_LOG_PATHS or LOKI_ERROR_LOG_QUERIES set, or a checking-in agent reports error log sources.",
@@ -4153,7 +4164,7 @@ export const ErrorLogStatusSchema = {
       type: "integer",
     },
   },
-  required: ["enabled", "hasLines", "newCount"],
+  required: ["attentionCount", "enabled", "hasLines", "newCount"],
   title: "ErrorLogStatus",
   type: "object",
 } as const;
@@ -7327,6 +7338,38 @@ export const ListGeoLocationsGeoLocationResponseBodySchema = {
   type: "object",
 } as const;
 
+export const ListTrafficSchema = {
+  description:
+    "Traffic from all matching clients and the five busiest IPs by request count.",
+  properties: {
+    clients: {
+      items: {
+        $ref: "#/components/schemas/MatchedClient",
+      },
+      type: "array",
+    },
+    ips: {
+      type: "integer",
+    },
+    networks: {
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    requests: {
+      type: "integer",
+    },
+  },
+  required: ["clients", "ips", "networks", "requests"],
+  title: "ListTraffic",
+  type: "object",
+} as const;
+
 export const LocationTopIPsResponseSchema = {
   description:
     "The client IPs with the most events at one location, most first.",
@@ -7611,6 +7654,54 @@ export const LokiSourceStatsSchema = {
   type: "object",
 } as const;
 
+export const MalformedDataPointSchema = {
+  description: "Malformed debug lines stored in one bucket.",
+  properties: {
+    malformedRequests: {
+      type: "integer",
+    },
+    timestamp: {
+      description: "The bucket start, as ISO 8601 in UTC.",
+      type: "string",
+    },
+  },
+  required: ["malformedRequests", "timestamp"],
+  title: "MalformedDataPoint",
+  type: "object",
+} as const;
+
+export const MalformedTimeSeriesResponseSchema = {
+  description: "Nonempty storage-time buckets, oldest first.",
+  properties: {
+    data: {
+      items: {
+        $ref: "#/components/schemas/MalformedDataPoint",
+      },
+      type: "array",
+    },
+    endDate: {
+      description: "The request's `endDate`, echoed as ISO 8601.",
+      type: "string",
+    },
+    granularity: {
+      description: "The bucket size used, `hourly` or `daily`.",
+      type: "string",
+    },
+    keptSince: {
+      description:
+        "Debug retention cutoff in UTC. Older lines count until their storage chunk expires.",
+      type: "string",
+    },
+    startDate: {
+      description: "The request's `startDate`, echoed as ISO 8601.",
+      type: "string",
+    },
+  },
+  required: ["data", "endDate", "granularity", "keptSince", "startDate"],
+  title: "MalformedTimeSeriesResponse",
+  type: "object",
+} as const;
+
 export const MapSettingsViewSchema = {
   description: "The map setup.",
   properties: {
@@ -7690,6 +7781,32 @@ export const MapSettingsViewSchema = {
     "serverLongitude",
   ],
   title: "MapSettingsView",
+  type: "object",
+} as const;
+
+export const MatchedClientSchema = {
+  description:
+    "One of the busiest clients on a local list, with its matching network for DROP.",
+  properties: {
+    ip: {
+      type: "string",
+    },
+    network: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    requests: {
+      type: "integer",
+    },
+  },
+  required: ["ip", "network", "requests"],
+  title: "MatchedClient",
   type: "object",
 } as const;
 
@@ -8018,6 +8135,44 @@ export const PeriodSummarySchema = {
   type: "object",
 } as const;
 
+export const ProblemAcknowledgementSchema = {
+  description:
+    "Shared alert state for one problem across all hosts and devices.",
+  properties: {
+    ackRevision: {
+      description: "Changes on acknowledgement, undo or return.",
+      type: "integer",
+    },
+    acknowledgedAt: {
+      description: "When someone acknowledged this problem.",
+      oneOf: [
+        {
+          format: "date-time",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    returnedAt: {
+      description: "Last return after 24 quiet hours, if any.",
+      oneOf: [
+        {
+          format: "date-time",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+  },
+  required: ["ackRevision", "acknowledgedAt", "returnedAt"],
+  title: "ProblemAcknowledgement",
+  type: "object",
+} as const;
+
 export const ProblemClientSchema = {
   description:
     "A client address among a problem's lines, with its place from GeoIP.",
@@ -8079,6 +8234,27 @@ export const ProblemDetailSchema = {
         $ref: "#/components/schemas/AccessStatusMatch",
       },
       type: "array",
+    },
+    ackRevision: {
+      description: "Changes on acknowledgement, undo or return.",
+      type: "integer",
+    },
+    acknowledgedAt: {
+      description: "When someone acknowledged this problem.",
+      oneOf: [
+        {
+          format: "date-time",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    alertInScope: {
+      description:
+        "A new or returned problem in its 24-hour alert window with a line in scope.",
+      type: "boolean",
     },
     buckets: {
       description:
@@ -8176,6 +8352,18 @@ export const ProblemDetailSchema = {
       description: "The error log format its lines were read with.",
       type: "string",
     },
+    returnedAt: {
+      description: "Last return after 24 quiet hours, if any.",
+      oneOf: [
+        {
+          format: "date-time",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     servers: {
       description:
         "Up to 10 GeoMetrikks server names with the most lines, most first.",
@@ -8213,6 +8401,9 @@ export const ProblemDetailSchema = {
   },
   required: [
     "accessMatches",
+    "ackRevision",
+    "acknowledgedAt",
+    "alertInScope",
     "buckets",
     "clients",
     "counts",
@@ -8227,6 +8418,7 @@ export const ProblemDetailSchema = {
     "level",
     "lines",
     "logFormat",
+    "returnedAt",
     "servers",
     "signature",
     "topClients",
@@ -8370,6 +8562,22 @@ export const ProblemSummarySchema = {
   description:
     "One problem with lines in scope, as the Problems table shows it.",
   properties: {
+    ackRevision: {
+      description: "Changes on acknowledgement, undo or return.",
+      type: "integer",
+    },
+    acknowledgedAt: {
+      description: "When someone acknowledged this problem.",
+      oneOf: [
+        {
+          format: "date-time",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     clients: {
       description: "Distinct client addresses among those lines.",
       type: "integer",
@@ -8417,6 +8625,18 @@ export const ProblemSummarySchema = {
       description: "The error log format its lines were read with.",
       type: "string",
     },
+    returnedAt: {
+      description: "Last return after 24 quiet hours, if any.",
+      oneOf: [
+        {
+          format: "date-time",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     signature: {
       description: "The masked message every line of the problem shares.",
       type: "string",
@@ -8443,6 +8663,8 @@ export const ProblemSummarySchema = {
     },
   },
   required: [
+    "ackRevision",
+    "acknowledgedAt",
     "clients",
     "counts",
     "firstSeen",
@@ -8453,6 +8675,7 @@ export const ProblemSummarySchema = {
     "level",
     "lines",
     "logFormat",
+    "returnedAt",
     "signature",
     "topHosts",
     "topUpstreams",
@@ -9707,6 +9930,25 @@ export const SessionUserSchema = {
   type: "object",
 } as const;
 
+export const SetAcknowledgementSchema = {
+  description: "The requested state and the revision the operator saw.",
+  properties: {
+    ackRevision: {
+      description: "Current ackRevision.",
+      maximum: 9223372036854776000,
+      minimum: 0,
+      type: "integer",
+    },
+    acknowledged: {
+      description: "True to acknowledge, false to undo.",
+      type: "boolean",
+    },
+  },
+  required: ["ackRevision", "acknowledged"],
+  title: "SetAcknowledgement",
+  type: "object",
+} as const;
+
 export const SettingFieldViewSchema = {
   description:
     "One setting, or a value worked out at runtime that has no setting of its own.",
@@ -10045,7 +10287,7 @@ export const SummaryResponseSchema = {
     },
     previousPeriod: {
       description:
-        "Null unless `comparePrevious` is true and the range and the previous period each have requests or geo events.",
+        "Null unless `comparePrevious` is true and both periods have requests, geo events or malformed lines.",
       oneOf: [
         {
           $ref: "#/components/schemas/PeriodSummary",
@@ -10233,6 +10475,65 @@ export const SystemSettingsResponseSchema = {
   },
   required: ["sections"],
   title: "SystemSettingsResponse",
+  type: "object",
+} as const;
+
+export const ThreatGroupsSchema = {
+  description:
+    "Add IP and request counts across groups. Use drop.networks for distinct networks.",
+  properties: {
+    abuseipdbOnly: {
+      $ref: "#/components/schemas/ListTraffic",
+    },
+    both: {
+      $ref: "#/components/schemas/ListTraffic",
+    },
+    dropOnly: {
+      $ref: "#/components/schemas/ListTraffic",
+    },
+  },
+  required: ["abuseipdbOnly", "both", "dropOnly"],
+  title: "ThreatGroups",
+  type: "object",
+} as const;
+
+export const ThreatIntelligenceResponseSchema = {
+  description:
+    "Traffic matching each local list. A null result means that list is unavailable.",
+  properties: {
+    abuseipdb: {
+      oneOf: [
+        {
+          $ref: "#/components/schemas/ListTraffic",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    drop: {
+      oneOf: [
+        {
+          $ref: "#/components/schemas/ListTraffic",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    groups: {
+      oneOf: [
+        {
+          $ref: "#/components/schemas/ThreatGroups",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+  },
+  required: ["abuseipdb", "drop", "groups"],
+  title: "ThreatIntelligenceResponse",
   type: "object",
 } as const;
 
@@ -11160,6 +11461,48 @@ export const TopUserAgentsResponseSchema = {
   },
   required: ["endDate", "items", "startDate"],
   title: "TopUserAgentsResponse",
+  type: "object",
+} as const;
+
+export const TrafficOriginsResponseSchema = {
+  description:
+    "Map preview and country totals from the same unfiltered event window.",
+  properties: {
+    countries: {
+      description: "Distinct countries across all locations.",
+      type: "integer",
+    },
+    events: {
+      description: "Geo events across all locations in the range.",
+      type: "integer",
+    },
+    points: {
+      description:
+        "Up to 16 [longitude, latitude] pairs, busiest location first.",
+      items: {
+        prefixItems: [
+          {
+            type: "number",
+          },
+          {
+            type: "number",
+          },
+        ],
+        type: "array",
+      },
+      type: "array",
+    },
+    topCountries: {
+      description:
+        "The four busiest countries, counting every location in each.",
+      items: {
+        $ref: "#/components/schemas/TopCountryDTO",
+      },
+      type: "array",
+    },
+  },
+  required: ["countries", "events", "points", "topCountries"],
+  title: "TrafficOriginsResponse",
   type: "object",
 } as const;
 

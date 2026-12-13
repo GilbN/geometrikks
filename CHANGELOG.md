@@ -11,11 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - [Appearance](https://geometrikks.dev/docs/features/app-tour#appearance) now offers a Colorblind friendly palette, optional chart patterns and consistent status colors across charts, logs and maps.
 - Every field in the Filter menu on Access Logs, Geo Logs, Analytics and Error Logs, plus Country and City on Debug Logs, now has an `is / is not` switch, and the API accepts the matching exclude parameters. See [App tour](https://geometrikks.dev/docs/features/app-tour#access-logs) and the [API reference](https://geometrikks.dev/docs/reference/api).
+- [Acknowledge problems](https://geometrikks.dev/docs/sources/error-logs#acknowledge-a-problem) from Overview, Error Logs or the API to silence alerts across devices until the problem returns after 24 quiet hours.
+- [Threat intelligence](https://geometrikks.dev/docs/features/app-tour#overview) shows which IPs match Spamhaus DROP, the AbuseIPDB blacklist or both in Overview and through the analytics API.
 
 ### Changed
 
+- [Geo Logs](https://geometrikks.dev/docs/features/app-tour#geo-logs) charts now use the same colors for events, unique IPs and countries as Overview's All metrics view.
 - The [desktop map](https://geometrikks.dev/docs/features/map#map-controls) remembers when you hide its controls, lets you close the live rail directly and fits traffic around open panels.
 - Page and panel titles stand out more, and long IP addresses and date ranges wrap in the inspector on phones.
+- [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) now draws smooth curves between measured values in line and area charts.
+- [Overview](https://geometrikks.dev/docs/features/app-tour#overview) now shows traffic, CrowdSec, proxy problems and request previews, with color-coded trends in All metrics, a map that loads automatically from the new traffic origins API and one retry button for missing data.
+- [All metrics](https://geometrikks.dev/docs/features/app-tour#overview) charts malformed requests by storage time, and summaries now count them even when no requests parsed.
 
 ### Fixed
 

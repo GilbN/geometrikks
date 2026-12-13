@@ -827,3 +827,135 @@ test.describe("round 1 review", () => {
     await expect(footer(page)).toHaveText(/^Showing 310 alerts\./)
   })
 })
+
+test("Overview opens the top scenario across all reported origins without machine credentials", async ({
+  page,
+}) => {
+  await setup(
+    page,
+    pagesOf(() => 0),
+    { writeEnabled: false },
+  )
+  const alerts: string[] = []
+  page.on("request", (request) => {
+    if (request.url().includes("/crowdsec/alerts")) alerts.push(request.url())
+  })
+  await page.route("**/api/v1/crowdsec/stats**", (route) =>
+    route.fulfill({
+      json: {
+        total: 2,
+        byOrigin: [
+          { origin: "console", count: 1 },
+          { origin: "cscli-import", count: 1 },
+        ],
+        topScenarios: [{ scenario: "crowdsecurity/http-probing", count: 2 }],
+        split: { bans: 2, ranges: 0, captchas: 0, other: 0 },
+        expiringSoon: 0,
+        expiringSoonHours: 4,
+      },
+    }),
+  )
+  await page.goto("/")
+  const breakdown = page.getByRole("list").filter({ hasText: "2 set by hand" })
+  await expect(breakdown.getByRole("listitem")).toHaveText([
+    "2 bans",
+    "None expire within 4 hours",
+    "2 set by hand",
+  ])
+  const filtered = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).pathname.endsWith("/crowdsec/decisions") &&
+      new URL(request.url()).searchParams.get("q") === "crowdsecurity/http-probing" &&
+      request.url().includes("cscli-import"),
+  )
+  await page.getByRole("button", { name: /Top scenario/ }).click()
+  const origins = new URL((await filtered).url()).searchParams.get("origins")?.split(",")
+  expect(origins).toEqual(expect.arrayContaining(["console", "cscli-import", "CAPI"]))
+  await expect(page.getByRole("tab", { name: "All origins" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  )
+  expect(alerts).toEqual([])
+})
+
+test("a surge puts CrowdSec first on a phone and opens today's alerts", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  const { requests } = await setup(
+    page,
+    pagesOf(() => 10),
+  )
+  await page.route("**/api/v1/crowdsec/alerts/daily?*", (route) =>
+    route.fulfill({
+      json: {
+        days: Array.from({ length: 7 }, (_, index) => ({
+          // The server can reach midnight before the phone.
+          date: daysAgo(5 - index),
+          count: index === 5 ? 10 : 5,
+        })),
+        total: 40,
+        capped: false,
+      },
+    }),
+  )
+  await page.goto("/")
+  const surge = page.getByRole("button", { name: /10 alerts today/ })
+  await expect(surge).toBeVisible()
+  await expect(page.getByRole("button", { name: /^Show today's/ })).toHaveAccessibleName(
+    "Show today's 10 alerts",
+  )
+  await expect(page.locator(".overview h2").first()).toContainText("CrowdSec")
+  await surge.click()
+  await expect.poll(() => requests.at(-1)?.get("fromTimestamp")).toBe(osloMidnight(today()))
+})
+
+test("recovery in All metrics keeps old alert days inactive until Summary gets fresh counts", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await setup(
+    page,
+    pagesOf(() => 0),
+  )
+  let reachable = true
+  let reads = 0
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route("**/api/v1/crowdsec/status", (route) =>
+    route.fulfill({
+      json: { enabled: true, writeEnabled: true, lapiReachable: reachable, liveUpdates: false },
+    }),
+  )
+  await page.route("**/api/v1/crowdsec/alerts/daily?*", async (route) => {
+    const count = ++reads
+    if (count > 1) await held
+    await route.fulfill({
+      json: {
+        days: Array.from({ length: 7 }, (_, i) => ({ date: daysAgo(6 - i), count })),
+        total: count * 7,
+        capped: false,
+      },
+    })
+  })
+  await page.goto("/")
+  const bars = page.locator(".overview").getByRole("button", { name: /^Show .* alerts?\b/ })
+  await expect(bars).toHaveCount(7)
+  reachable = false
+  await page.clock.fastForward(31000)
+  await expect(page.locator(".overview").getByText("Offline", { exact: true })).toBeVisible()
+  await page.getByRole("tab", { name: "All metrics" }).click()
+  await expect(page).toHaveURL(/view=metrics/)
+  reachable = true
+  const recovery = page.waitForResponse("**/api/v1/crowdsec/status")
+  await page.clock.fastForward(31000)
+  await recovery
+  await page.getByRole("tab", { name: "Summary", exact: true }).click()
+  try {
+    await expect.poll(() => reads).toBe(2)
+    await expect(bars).toHaveCount(0)
+  } finally {
+    release()
+  }
+  await expect(bars.last()).toHaveAccessibleName("Show today's 2 alerts")
+})

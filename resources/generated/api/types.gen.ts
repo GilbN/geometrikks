@@ -63,6 +63,10 @@ export type AboutResponse = {
   app: AboutAppView;
   asnClassification?: AsnClassificationView | null;
   database: DatabaseVersionsView;
+  /**
+   * Whether DROP is enabled, even when the database cannot return list metadata.
+   */
+  dropEnabled?: boolean;
   dropLists?: DropListsAboutView | null;
   geoip: GeoIpInfoView;
   geoipAsn?: GeoIpInfoView | null;
@@ -2150,6 +2154,10 @@ export type ErrorLogRecordProblem = {
  */
 export type ErrorLogStatus = {
   /**
+   * Unacknowledged new or returned problems with a visible line in the last day.
+   */
+  attentionCount: number;
+  /**
    * This instance has LOGPARSER_ERROR_LOG_PATHS or LOKI_ERROR_LOG_QUERIES set, or a checking-in agent reports error log sources.
    */
   enabled: boolean;
@@ -3605,6 +3613,18 @@ export type ListGeoLocationsGeoLocationResponseBody = {
 };
 
 /**
+ * ListTraffic
+ *
+ * Traffic from all matching clients and the five busiest IPs by request count.
+ */
+export type ListTraffic = {
+  clients: Array<MatchedClient>;
+  ips: number;
+  networks: number | null;
+  requests: number;
+};
+
+/**
  * LocationTopIPsResponse
  *
  * The client IPs with the most events at one location, most first.
@@ -3781,6 +3801,44 @@ export type LokiSourceStats = {
 };
 
 /**
+ * MalformedDataPoint
+ *
+ * Malformed debug lines stored in one bucket.
+ */
+export type MalformedDataPoint = {
+  malformedRequests: number;
+  /**
+   * The bucket start, as ISO 8601 in UTC.
+   */
+  timestamp: string;
+};
+
+/**
+ * MalformedTimeSeriesResponse
+ *
+ * Nonempty storage-time buckets, oldest first.
+ */
+export type MalformedTimeSeriesResponse = {
+  data: Array<MalformedDataPoint>;
+  /**
+   * The request's `endDate`, echoed as ISO 8601.
+   */
+  endDate: string;
+  /**
+   * The bucket size used, `hourly` or `daily`.
+   */
+  granularity: string;
+  /**
+   * Debug retention cutoff in UTC. Older lines count until their storage chunk expires.
+   */
+  keptSince: string;
+  /**
+   * The request's `startDate`, echoed as ISO 8601.
+   */
+  startDate: string;
+};
+
+/**
  * MapSettingsView
  *
  * The map setup.
@@ -3810,6 +3868,17 @@ export type MapSettingsView = {
    * Where this server sits, in decimal degrees. Null when unknown.
    */
   serverLongitude: number | null;
+};
+
+/**
+ * MatchedClient
+ *
+ * One of the busiest clients on a local list, with its matching network for DROP.
+ */
+export type MatchedClient = {
+  ip: string;
+  network: string | null;
+  requests: number;
 };
 
 /**
@@ -3962,6 +4031,26 @@ export type PeriodSummary = {
 };
 
 /**
+ * ProblemAcknowledgement
+ *
+ * Shared alert state for one problem across all hosts and devices.
+ */
+export type ProblemAcknowledgement = {
+  /**
+   * Changes on acknowledgement, undo or return.
+   */
+  ackRevision: number;
+  /**
+   * When someone acknowledged this problem.
+   */
+  acknowledgedAt: string | null;
+  /**
+   * Last return after 24 quiet hours, if any.
+   */
+  returnedAt: string | null;
+};
+
+/**
  * ProblemClient
  *
  * A client address among a problem's lines, with its place from GeoIP.
@@ -3999,6 +4088,18 @@ export type ProblemDetail = {
    * Access log requests matched to up to 50 of the latest lines in scope, by status, most requests first.
    */
   accessMatches: Array<AccessStatusMatch>;
+  /**
+   * Changes on acknowledgement, undo or return.
+   */
+  ackRevision: number;
+  /**
+   * When someone acknowledged this problem.
+   */
+  acknowledgedAt: string | null;
+  /**
+   * A new or returned problem in its 24-hour alert window with a line in scope.
+   */
+  alertInScope: boolean;
   /**
    * The bucket starts `counts` follows, oldest first, as ISO 8601 in UTC.
    */
@@ -4055,6 +4156,10 @@ export type ProblemDetail = {
    * The error log format its lines were read with.
    */
   logFormat: string;
+  /**
+   * Last return after 24 quiet hours, if any.
+   */
+  returnedAt: string | null;
   /**
    * Up to 10 GeoMetrikks server names with the most lines, most first.
    */
@@ -4184,6 +4289,14 @@ export type ProblemOptionList = {
  */
 export type ProblemSummary = {
   /**
+   * Changes on acknowledgement, undo or return.
+   */
+  ackRevision: number;
+  /**
+   * When someone acknowledged this problem.
+   */
+  acknowledgedAt: string | null;
+  /**
    * Distinct client addresses among those lines.
    */
   clients: number;
@@ -4223,6 +4336,10 @@ export type ProblemSummary = {
    * The error log format its lines were read with.
    */
   logFormat: string;
+  /**
+   * Last return after 24 quiet hours, if any.
+   */
+  returnedAt: string | null;
   /**
    * The masked message every line of the problem shares.
    */
@@ -4881,6 +4998,22 @@ export type SessionUser = {
 };
 
 /**
+ * SetAcknowledgement
+ *
+ * The requested state and the revision the operator saw.
+ */
+export type SetAcknowledgement = {
+  /**
+   * Current ackRevision.
+   */
+  ackRevision: number;
+  /**
+   * True to acknowledge, false to undo.
+   */
+  acknowledged: boolean;
+};
+
+/**
  * SettingFieldView
  *
  * One setting, or a value worked out at runtime that has no setting of its own.
@@ -5050,7 +5183,7 @@ export type SummaryResponse = {
    */
   percentChanges?: PercentChange | null;
   /**
-   * Null unless `comparePrevious` is true and the range and the previous period each have requests or geo events.
+   * Null unless `comparePrevious` is true and both periods have requests, geo events or malformed lines.
    */
   previousPeriod?: PeriodSummary | null;
   /**
@@ -5152,6 +5285,28 @@ export type SummarySectionGeometrikksDomainSystemSchemasIngestionHealth = {
  */
 export type SystemSettingsResponse = {
   sections: Array<SettingsSectionView>;
+};
+
+/**
+ * ThreatGroups
+ *
+ * Add IP and request counts across groups. Use drop.networks for distinct networks.
+ */
+export type ThreatGroups = {
+  abuseipdbOnly: ListTraffic;
+  both: ListTraffic;
+  dropOnly: ListTraffic;
+};
+
+/**
+ * ThreatIntelligenceResponse
+ *
+ * Traffic matching each local list. A null result means that list is unavailable.
+ */
+export type ThreatIntelligenceResponse = {
+  abuseipdb: ListTraffic | null;
+  drop: ListTraffic | null;
+  groups: ThreatGroups | null;
 };
 
 /**
@@ -5642,6 +5797,30 @@ export type TopUserAgentsResponse = {
    * The request's `startDate`, echoed as ISO 8601.
    */
   startDate: string;
+};
+
+/**
+ * TrafficOriginsResponse
+ *
+ * Map preview and country totals from the same unfiltered event window.
+ */
+export type TrafficOriginsResponse = {
+  /**
+   * Distinct countries across all locations.
+   */
+  countries: number;
+  /**
+   * Geo events across all locations in the range.
+   */
+  events: number;
+  /**
+   * Up to 16 [longitude, latitude] pairs, busiest location first.
+   */
+  points: Array<[number, number]>;
+  /**
+   * The four busiest countries, counting every location in each.
+   */
+  topCountries: Array<TopCountryDto>;
 };
 
 /**
@@ -6823,6 +7002,67 @@ export type ApiV1AnalyticsLiveSummaryGetLiveSummaryResponses = {
 export type ApiV1AnalyticsLiveSummaryGetLiveSummaryResponse =
   ApiV1AnalyticsLiveSummaryGetLiveSummaryResponses[keyof ApiV1AnalyticsLiveSummaryGetLiveSummaryResponses];
 
+export type ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.
+     */
+    startDate?: string | null;
+    /**
+     * End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.
+     */
+    endDate?: string | null;
+    /**
+     * A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.
+     */
+    window?: string | null;
+    /**
+     * `hourly` or `daily` buckets. Leave it out to get hourly buckets for ranges up to 30 days and daily buckets for longer ones.
+     */
+    granularity?: "hourly" | "daily" | null;
+    /**
+     * An IANA timezone such as `Europe/Oslo`. Daily buckets then start at midnight in that zone for ranges of 30 days or less, and longer ranges keep UTC days unless the endpoint's description says otherwise. Hourly buckets ignore it, so on ranges that get hourly buckets it changes nothing. An unknown zone gets a 400. Defaults to UTC.
+     */
+    tz?: string | null;
+  };
+  url: "/api/v1/analytics/malformed-time-series";
+};
+
+export type ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesError =
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors[keyof ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors];
+
+export type ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: MalformedTimeSeriesResponse;
+};
+
+export type ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponse =
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses[keyof ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses];
+
 export type ApiV1AnalyticsSummaryGetSummaryData = {
   body?: never;
   path?: never;
@@ -6879,6 +7119,59 @@ export type ApiV1AnalyticsSummaryGetSummaryResponses = {
 
 export type ApiV1AnalyticsSummaryGetSummaryResponse =
   ApiV1AnalyticsSummaryGetSummaryResponses[keyof ApiV1AnalyticsSummaryGetSummaryResponses];
+
+export type ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.
+     */
+    startDate?: string | null;
+    /**
+     * End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.
+     */
+    endDate?: string | null;
+    /**
+     * A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.
+     */
+    window?: string | null;
+  };
+  url: "/api/v1/analytics/threat-intelligence";
+};
+
+export type ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceError =
+  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors[keyof ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors];
+
+export type ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: ThreatIntelligenceResponse;
+};
+
+export type ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponse =
+  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses[keyof ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses];
 
 export type ApiV1AnalyticsTimeSeriesGetTimeSeriesData = {
   body?: never;
@@ -9119,6 +9412,10 @@ export type ApiV1ErrorLogsProblemsListProblemsData = {
      */
     tz?: string | null;
     /**
+     * Only unacknowledged problems first seen or returned in the last day with a line in scope since the latest return. Filter before paging and sort lastSeen by latest line across both kinds.
+     */
+    attentionOnly?: boolean;
+    /**
      * `lastSeen` for new problems first, then the latest line, or `lines` for the most lines first. Defaults to `lastSeen`.
      */
     orderBy?: "lastSeen" | "lines";
@@ -9586,6 +9883,66 @@ export type ApiV1ErrorLogsProblemsKeyGetProblemResponses = {
 
 export type ApiV1ErrorLogsProblemsKeyGetProblemResponse =
   ApiV1ErrorLogsProblemsKeyGetProblemResponses[keyof ApiV1ErrorLogsProblemsKeyGetProblemResponses];
+
+export type ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementData =
+  {
+    body: SetAcknowledgement;
+    path: {
+      /**
+       * The problem's key.
+       */
+      key: string;
+    };
+    query?: never;
+    url: "/api/v1/error-logs/problems/{key}/acknowledgement";
+  };
+
+export type ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors =
+  {
+    /**
+     * Validation Exception
+     */
+    400: {
+      /**
+       * A stable machine-readable error code.
+       */
+      code: string;
+      detail: string;
+      extra?:
+        | null
+        | {
+            [key: string]: unknown;
+          }
+        | Array<unknown>;
+      status_code: number;
+    };
+    /**
+     * No problem has this key.
+     */
+    404: ErrorEnvelope;
+    /**
+     * Stale revision (conflict).
+     */
+    409: ErrorEnvelope;
+    /**
+     * Expected JSON.
+     */
+    415: ErrorEnvelope;
+  };
+
+export type ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementError =
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors[keyof ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors];
+
+export type ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses =
+  {
+    /**
+     * Request fulfilled, document follows
+     */
+    200: ProblemAcknowledgement;
+  };
+
+export type ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponse =
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses[keyof ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses];
 
 export type ApiV1ErrorLogsStatusGetErrorLogStatusData = {
   body?: never;
@@ -10995,6 +11352,55 @@ export type ApiV1GeoLocationsTopIpsGetGlobalTopIpsResponses = {
 
 export type ApiV1GeoLocationsTopIpsGetGlobalTopIpsResponse =
   ApiV1GeoLocationsTopIpsGetGlobalTopIpsResponses[keyof ApiV1GeoLocationsTopIpsGetGlobalTopIpsResponses];
+
+export type ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`.
+     */
+    fromTimestamp: string;
+    /**
+     * End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`.
+     */
+    toTimestamp: string;
+  };
+  url: "/api/v1/geo-locations/traffic-origins";
+};
+
+export type ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsError =
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors[keyof ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors];
+
+export type ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: TrafficOriginsResponse;
+};
+
+export type ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponse =
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses[keyof ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses];
 
 export type ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsData = {
   body?: never;

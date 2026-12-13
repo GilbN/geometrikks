@@ -259,8 +259,8 @@ describe("newProblemsCount", () => {
     expect(newProblemsCount(0)).toBeUndefined()
   })
   it("names one problem or many", () => {
-    expect(newProblemsCount(1)).toEqual({ value: 1, label: "new problem" })
-    expect(newProblemsCount(1234)).toEqual({ value: 1234, label: "new problems" })
+    expect(newProblemsCount(1)).toEqual({ value: 1, label: "problem needing attention" })
+    expect(newProblemsCount(1234)).toEqual({ value: 1234, label: "problems needing attention" })
   })
 })
 

@@ -11,6 +11,7 @@ import itertools
 import time
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
@@ -22,6 +23,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.dml import ReturningInsert
 
 from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
+from geometrikks.domain.error_logs.repositories import ErrorProblemRepository
+from geometrikks.lib.error_problems import NEW_PROBLEM_WINDOW
 from geometrikks.server.logging import get_logger
 from geometrikks.services.logparser.error_formats import (
     get_error_format,
@@ -564,13 +567,48 @@ class ErrorLogIngestionService:
 
         async with self._session_maker() as session:
             inserted_keys = await self._upsert_problems(session, earliest)
+            returned_keys = await self._check_returns(session, lines, sorted(earliest))
             await session.execute(insert(ErrorLog), [_error_log_row(error_line) for error_line in lines])
             await session.commit()
 
         self.written_lines += len(lines)
+        for key in returned_keys:
+            logger.info("error_problem_returned", key=key)
         for key in inserted_keys:
             problem = earliest[key]
             logger.info("error_problem_new", key=key, level=problem.level, signature=problem.signature)
+
+    @staticmethod
+    async def _check_returns(session: AsyncSession, lines: list[ErrorLine], keys: list[str]) -> list[str]:
+        # The upsert locks conflicting keys even when its WHERE clause skips the update.
+        returned: list[str] = []
+        repo = ErrorProblemRepository(session=session, wrap_exceptions=False)
+        now = datetime.now(UTC)
+        for batch in itertools.batched(keys, problem_rows_per_statement()):
+            watched = await repo.acknowledged_problems(list(batch))
+            if not watched:
+                continue
+            timestamps: dict[str, list[datetime]] = {problem.key: [] for problem in watched}
+            for line in lines:
+                if line.problem_key in timestamps:
+                    timestamps[line.problem_key].append(min(line.timestamp, now))
+            for problem in watched:
+                quiet = problem.quiet_since or problem.acknowledged_at
+                if quiet is None:
+                    continue
+                for timestamp in sorted(timestamps[problem.key]):
+                    if timestamp <= quiet:
+                        continue
+                    if timestamp - quiet >= NEW_PROBLEM_WINDOW and timestamp >= now - NEW_PROBLEM_WINDOW:
+                        problem.acknowledged_at = None
+                        problem.quiet_since = None
+                        problem.returned_at = timestamp
+                        problem.ack_revision += 1
+                        returned.append(problem.key)
+                        break
+                    quiet = timestamp
+                    problem.quiet_since = quiet
+        return returned
 
     @staticmethod
     async def _upsert_problems(session: AsyncSession, earliest: dict[str, ErrorLine]) -> list[str]:

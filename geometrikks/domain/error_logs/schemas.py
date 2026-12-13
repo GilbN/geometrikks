@@ -184,6 +184,9 @@ class ErrorLogStatus(msgspec.Struct, kw_only=True, rename="camel"):
         ),
     ]
     has_lines: Annotated[bool, msgspec.Meta(description="The database holds at least one error line.")]
+    attention_count: Annotated[
+        int, msgspec.Meta(description="Unacknowledged new or returned problems with a visible line in the last day.")
+    ]
     new_count: Annotated[
         int,
         msgspec.Meta(
@@ -246,7 +249,22 @@ class ProblemTop(msgspec.Struct, kw_only=True, rename="camel"):
     lines: Annotated[int, msgspec.Meta(description="The problem's lines in scope with this value.")]
 
 
-class ProblemSummary(msgspec.Struct, kw_only=True, rename="camel"):
+class SetAcknowledgement(msgspec.Struct, kw_only=True, rename="camel"):
+    """The requested state and the revision the operator saw."""
+
+    acknowledged: Annotated[bool, msgspec.Meta(description="True to acknowledge, false to undo.")]
+    ack_revision: Annotated[int, msgspec.Meta(ge=0, le=9223372036854775807, description="Current ackRevision.")]
+
+
+class ProblemAcknowledgement(msgspec.Struct, kw_only=True, rename="camel"):
+    """Shared alert state for one problem across all hosts and devices."""
+
+    acknowledged_at: Annotated[datetime | None, msgspec.Meta(description="When someone acknowledged this problem.")]
+    returned_at: Annotated[datetime | None, msgspec.Meta(description="Last return after 24 quiet hours, if any.")]
+    ack_revision: Annotated[int, msgspec.Meta(description="Changes on acknowledgement, undo or return.")]
+
+
+class ProblemSummary(ProblemAcknowledgement, kw_only=True, rename="camel"):
     """One problem with lines in scope, as the Problems table shows it."""
 
     key: Annotated[str, msgspec.Meta(description="The problem's key.")]
@@ -355,7 +373,7 @@ class AccessStatusMatch(msgspec.Struct, kw_only=True, rename="camel"):
     ]
 
 
-class ProblemDetail(msgspec.Struct, kw_only=True, rename="camel"):
+class ProblemDetail(ProblemAcknowledgement, kw_only=True, rename="camel"):
     """One problem under the list's scope, for its dock."""
 
     key: Annotated[str, msgspec.Meta(description="The problem's key.")]
@@ -366,6 +384,9 @@ class ProblemDetail(msgspec.Struct, kw_only=True, rename="camel"):
     first_seen: Annotated[
         datetime,
         msgspec.Meta(description="When the problem was first seen, in UTC. Retention never removes it."),
+    ]
+    alert_in_scope: Annotated[
+        bool, msgspec.Meta(description="A new or returned problem in its 24-hour alert window with a line in scope.")
     ]
     first_seen_in_scope: Annotated[
         datetime | None, msgspec.Meta(description="Its earliest line in scope, in UTC. Null without lines in scope.")

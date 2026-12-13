@@ -137,6 +137,49 @@ async def test_cagg_summary_after_refresh(pg_engine, pg_session_maker, clean_tab
     assert stats.total_geo_records == 30
 
 
+@pytest.mark.parametrize("days", [1, 7, 31])
+async def test_traffic_origins_ranks_countries_across_all_map_points(
+    days, pg_engine, pg_session_maker, clean_tables,
+):
+    end = NOW.replace(hour=0)
+    start = end - timedelta(days=days)
+    async with pg_session_maker() as session:
+        repo = GeoLocationRepository(session=session)
+        empty = await repo.get_traffic_origins(start, end)
+        assert (empty.events, empty.countries, empty.points, empty.top_countries) == (0, 0, [], [])
+
+        # Norway leads by total, but none of its ten locations rank in the top 16.
+        await session.execute(text("""
+            WITH locations AS (
+                INSERT INTO geo_locations (
+                    geohash, longitude, latitude, geographic_point, country_code, country_name, created_at, updated_at
+                )
+                SELECT 'geo' || i, i, 60, ST_SetSRID(ST_MakePoint(i, 60), 4326)::geography,
+                       CASE WHEN i <= 16 THEN (ARRAY['DE','FR','GB','NL'])[1 + i % 4] ELSE 'NO' END,
+                       CASE WHEN i <= 16 THEN 'Other' ELSE 'Norway' END, now(), now()
+                FROM generate_series(1, 26) AS i
+                RETURNING id, longitude
+            )
+            INSERT INTO geo_events (timestamp, ip_address, server, location_id)
+            SELECT :ts, '192.0.2.1', 'it-test', id
+            FROM locations CROSS JOIN generate_series(1, 2) AS n
+            WHERE n = 1 OR longitude <= 16
+        """), {"ts": end - timedelta(hours=2)})
+        await session.commit()
+    if days > 1:
+        await refresh_caggs_range(pg_engine, start=end - timedelta(days=1), end=end)
+    async with pg_session_maker() as session:
+        repo = GeoLocationRepository(session=session)
+        origins = await repo.get_traffic_origins(start, end)
+        full_map = await repo.get_all_with_event_counts(start, end)
+    assert origins.events == sum(row.event_count for row in full_map) == 42
+    assert origins.countries == 5
+    assert origins.points == [(row.location.longitude, row.location.latitude) for row in full_map[:16]]
+    assert [(code, count) for code, _, count in origins.top_countries] == [
+        ("NO", 10), ("DE", 8), ("FR", 8), ("GB", 8),
+    ]
+
+
 async def test_geojson_event_counts_route_raw(pg_session_maker, clean_tables):
     await seed(pg_session_maker, days_back=1, per_day=9)  # 3 locations x 3 events
     async with pg_session_maker() as session:

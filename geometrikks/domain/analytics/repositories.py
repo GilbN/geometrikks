@@ -354,7 +354,7 @@ class SummaryStatsRepository:
         result = await self.session.execute(stmt, {"start": start, "end": end})
         row = result.one_or_none()
 
-        if row is None or (row.total_log_records == 0 and row.total_geo_records == 0):
+        if row is None or not (row.total_log_records or row.total_geo_records or row.malformed_requests):
             return None
 
         total_errors = row.status_4xx + row.status_5xx
@@ -382,6 +382,28 @@ class SummaryStatsRepository:
             unique_cities=row.unique_cities,
             malformed_requests=row.malformed_requests,
         )
+
+    async def get_malformed_time_series(
+        self, start: datetime, end: datetime, *, granularity: StatsGranularity, tz: str | None
+    ) -> list[tuple[datetime, int]]:
+        """Count malformed lines by storage time, including lines with no parsed timestamp."""
+        zone = postgres_zone_name(tz) if tz and use_local_days(granularity, start, end, tz) else None
+        if zone:
+            bucket = "time_bucket('1 day', created_at, CAST(:tz AS TEXT))"
+        elif granularity == StatsGranularity.DAILY:
+            bucket = "time_bucket('1 day', created_at)"
+        else:
+            bucket = "time_bucket('1 hour', created_at)"
+        result = await self.session.execute(
+            text(f"""
+                SELECT {bucket} AS bucket, COUNT(*) AS malformed_requests
+                FROM access_log_debug
+                WHERE created_at >= :start AND created_at < :end AND is_malformed
+                GROUP BY 1 ORDER BY 1
+            """),
+            {"start": start, "end": end, "tz": zone},
+        )
+        return [(ensure_utc(row.bucket), row.malformed_requests) for row in result]
 
     async def get_time_series(
         self,
@@ -1695,7 +1717,8 @@ class LiveStatsRepository:
         total_log_records = access_row.total_log_records if access_row else 0
         total_geo_records = geo_row.total_geo_records if geo_row else 0
 
-        if total_log_records == 0 and total_geo_records == 0:
+        malformed_requests = malformed_row.malformed_requests if malformed_row else 0
+        if not (total_log_records or total_geo_records or malformed_requests):
             return None
 
         total_errors = ((access_row.status_4xx or 0) + (access_row.status_5xx or 0)) if access_row else 0
@@ -1731,7 +1754,7 @@ class LiveStatsRepository:
             unique_ips=geo_row.unique_ips if geo_row else 0,
             unique_countries=geo_row.unique_countries if geo_row else 0,
             unique_cities=geo_row.unique_cities if geo_row else 0,
-            malformed_requests=malformed_row.malformed_requests if malformed_row else 0,
+            malformed_requests=malformed_requests,
         )
 
     async def get_time_series(

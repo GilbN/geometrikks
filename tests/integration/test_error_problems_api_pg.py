@@ -551,3 +551,66 @@ async def test_problem_labels_lookup_ignores_range_and_omits_unknown(
     ):
         bad = await error_logs_client.get("/api/v1/error-logs/problems/labels", params=params)
         assert bad.status_code == 400, params
+
+
+async def test_acknowledgement_advances_overview_and_undo_rejects_stale_writes(error_logs_client, seed_error_lines) -> None:
+    client = error_logs_client
+    newest = make_error_line(timestamp=ago(minutes=1))
+    other = make_error_line(timestamp=ago(minutes=2), message="another failure")
+    await seed_error_lines(newest, other)
+    path = f"/api/v1/error-logs/problems/{newest.problem_key}/acknowledgement"
+    query = {"pageSize": 1, "attentionOnly": True}
+    assert (await problems(client, query))["items"][0]["key"] == newest.problem_key
+    body = {"acknowledged": True, "ackRevision": 0}
+    assert (await client.put(path, content="{}")).status_code == 415
+    assert (await client.put(path.replace(newest.problem_key, "invalid"), json=body)).status_code == 400
+    assert (await client.put(path.replace(newest.problem_key, "0" * 32), json=body)).status_code == 404
+    response = await client.put(path, json=body)
+    assert response.status_code == 200, response.text
+    state = response.json()
+    assert state["acknowledgedAt"] and state["ackRevision"] == 1
+    listed = await problems(client, query)
+    assert listed["totalProblems"] == listed["totalLines"] == 1
+    assert listed["items"][0]["key"] == other.problem_key
+    assert (await problems(client))["totalProblems"] == 2
+    detail = await get_json(client, f"/problems/{newest.problem_key}", DAY)
+    assert detail["acknowledgedAt"] == state["acknowledgedAt"]
+    assert detail["alertInScope"] is True
+    status = await get_json(client, "/status")
+    assert (status["newCount"], status["attentionCount"]) == (2, 1)
+    assert (await client.put(path, json={"acknowledged": False, "ackRevision": 1})).status_code == 200
+    assert (await client.put(path, json=body)).status_code == 409
+    assert (await problems(client, query))["items"][0]["key"] == newest.problem_key
+
+
+async def test_return_after_a_quiet_day_survives_replays_and_keeps_first_seen(
+    error_logs_client, seed_error_lines, pg_session_maker
+) -> None:
+    first = make_error_line(timestamp=ago(days=5))
+    await seed_error_lines(first)
+    async with pg_session_maker() as session:
+        await session.execute(
+            text("UPDATE error_problems SET acknowledged_at=:at, quiet_since=:at, ack_revision=1 WHERE key=:key"),
+            {"at": ago(hours=74), "key": first.problem_key},
+        )
+        await session.commit()
+
+    query = {"attentionOnly": True}
+    await seed_error_lines(make_error_line(timestamp=ago(hours=49)), make_error_line(timestamp=ago(hours=75)))
+    await seed_error_lines(make_error_line(timestamp=ago(hours=26)))
+    assert (await problems(error_logs_client, {**query, "window": "7d"}))["totalProblems"] == 0
+    await seed_error_lines(
+        make_error_line(timestamp=ago(minutes=10)), make_error_line(timestamp=ago(hours=2)),
+        make_error_line(timestamp=ago(hours=1), message="another failure"),
+    )
+    listed = await problems(error_logs_client, query)
+    returned = listed["items"][0]
+    assert returned["key"] == first.problem_key
+    assert returned["acknowledgedAt"] is None and returned["ackRevision"] == 2
+    assert datetime.fromisoformat(returned["returnedAt"]) == ago(hours=2)
+    assert datetime.fromisoformat(returned["firstSeen"]) == ago(days=5)
+    assert returned["isNew"] is False
+    status = await get_json(error_logs_client, "/status")
+    assert (status["newCount"], status["attentionCount"]) == (1, 2)
+    earlier = {"fromTimestamp": ago(days=6).isoformat(), "toTimestamp": ago(hours=3).isoformat()}
+    assert (await get_json(error_logs_client, "/problems", {**query, **earlier}))["totalProblems"] == 0

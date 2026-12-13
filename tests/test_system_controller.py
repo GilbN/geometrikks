@@ -287,6 +287,7 @@ async def test_about_database_degrades_when_db_unreachable():
 
 
 async def test_about_skips_the_blacklist_when_db_unreachable(monkeypatch):
+    monkeypatch.setenv("DROP_ENABLED", "true")
     monkeypatch.setenv("ABUSEIPDB_BLACKLIST_ENABLED", "true")
     monkeypatch.setenv("ABUSEIPDB_API_KEY", "test-key")
 
@@ -302,6 +303,8 @@ async def test_about_skips_the_blacklist_when_db_unreachable(monkeypatch):
 
     assert resp.status_code == 200
     assert resp.json()["abuseipdbBlacklist"] is None
+    assert resp.json()["dropEnabled"] is True
+    assert resp.json()["dropLists"] is None
     assert blacklist_calls == []
 
 

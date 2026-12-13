@@ -142,6 +142,35 @@ export function StatusKey({
   )
 }
 
+export function StatusBar({
+  mix,
+  patternStyle,
+  className = "flex h-2 overflow-hidden rounded-full",
+}: {
+  mix: MixSlice[]
+  patternStyle: PatternStyle
+  className?: string
+}) {
+  const statusMarks = httpMarks[patternStyle].byStatus
+  const prefix = useId()
+  return (
+    <div className={className}>
+      {mix.map(({ status, share }) => (
+        <svg key={status} aria-hidden width={`${share * 100}%`} height="100%">
+          <defs>
+            <Pattern
+              id={prefix + status}
+              color={statusColor(status)}
+              pattern={statusMarks[status].pattern}
+            />
+          </defs>
+          <rect width="100%" height="100%" fill={`url(#${prefix + status})`} />
+        </svg>
+      ))}
+    </div>
+  )
+}
+
 export function StatusSplit({
   mix,
   patternStyle,
@@ -149,24 +178,9 @@ export function StatusSplit({
   mix: MixSlice[]
   patternStyle: PatternStyle
 }) {
-  const statusMarks = httpMarks[patternStyle].byStatus
-  const prefix = useId()
   return (
     <div aria-label="Status split" className="space-y-1.5">
-      <div className="flex h-2 overflow-hidden rounded-full">
-        {mix.map(({ status, share }) => (
-          <svg key={status} aria-hidden width={`${share * 100}%`} height="100%">
-            <defs>
-              <Pattern
-                id={prefix + status}
-                color={statusColor(status)}
-                pattern={statusMarks[status].pattern}
-              />
-            </defs>
-            <rect width="100%" height="100%" fill={`url(#${prefix + status})`} />
-          </svg>
-        ))}
-      </div>
+      <StatusBar mix={mix} patternStyle={patternStyle} />
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] tabular-nums text-foreground">
         {mix.map(({ status, share, count }) => (
           <span key={status} className="inline-flex items-center gap-1">
