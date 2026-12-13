@@ -38,6 +38,7 @@ import {
   type ServerLocationsData,
 } from "@/lib/server-locations"
 import {
+  desktopFitPadding,
   FIT_PADDING,
   initialMapView,
   trafficView,
@@ -110,6 +111,8 @@ import {
   type LiveOverlayPreferences,
 } from "@/lib/live-overlays"
 import {
+  loadMapControlsPreference,
+  saveMapControlsPreference,
   loadLayerPreference,
   loadFrameRatePreference,
   saveFrameRatePreference,
@@ -135,11 +138,6 @@ import { MAPLIBRE_WORKER_URL } from "@/lib/maplibre-worker"
 export type LayerType = "heatmap" | "markers" | "banned"
 export type MapProjection = "mercator" | "globe"
 
-// The desktop map controls open expanded over the map's right edge. The
-// panel is 240px wide and sits 16px in, and the first view keeps server
-// locations out from under it.
-const DESKTOP_CONTROLS_INSET = 240 + 16
-
 /** Each location weighted by its traffic, for framing the map on it. */
 function weightedPoints(
   collection:
@@ -158,10 +156,8 @@ function weightedPoints(
   })
 }
 
-/** The padding that keeps fitted locations clear of the map's edges, of the
- *  controls panel on the right from md up, and of the map pill and the tab
- *  bar on a phone. */
-function fitPadding(map: HTMLElement) {
+/** The first view and Fit to data bounds must clear the same panels. */
+function fitPadding(map: HTMLElement, controlsExpanded: boolean, railVisible: boolean) {
   if (isPhoneLayout()) {
     const side = isPhoneSideViewport()
     const insets = safeAreaInsets()
@@ -174,12 +170,7 @@ function fitPadding(map: HTMLElement) {
       pillEdge: pillRightEdge(side, insets),
     })
   }
-  return {
-    top: FIT_PADDING,
-    right: FIT_PADDING + DESKTOP_CONTROLS_INSET,
-    bottom: FIT_PADDING,
-    left: FIT_PADDING,
-  }
+  return desktopFitPadding(map.clientWidth, { controlsExpanded, railVisible })
 }
 
 // Placeholder until initialMapView resolves. The map mounts only after that.
@@ -376,6 +367,8 @@ function GeoMapInner({
   useEffect(() => saveFrameRatePreference(frameRateEnabled), [frameRateEnabled])
   const [serverMarkersEnabled, setServerMarkersEnabled] = useState(loadServerMarkersPreference)
   const [liveOverlays, setLiveOverlays] = useState<LiveOverlayPreferences>(loadLiveOverlays)
+  const [controlsExpanded, setControlsExpanded] = useState(loadMapControlsPreference)
+  const railVisible = liveMode && !isMobile && liveOverlays.rail
   const [popup, setPopup] = useState<PopupInfo | null>(null)
 
   // Flies to a Top IPs row or the inspector's ?focus target at the zoom
@@ -631,7 +624,7 @@ function GeoMapInner({
     if (!container) return
     const rect = container.getBoundingClientRect()
     const size = { width: rect.width, height: rect.height }
-    const padding = fitPadding(container)
+    const padding = fitPadding(container, controlsExpanded, railVisible)
     const view =
       (onTraffic ? trafficView(weightedPoints(geojson), size, padding) : null) ??
       initialMapView({
@@ -654,6 +647,8 @@ function GeoMapInner({
     isLoadingGeoJSON,
     geojson,
     isMobile,
+    controlsExpanded,
+    railVisible,
   ])
 
   useEffect(() => {
@@ -731,7 +726,7 @@ function GeoMapInner({
     if (!fitData?.features.length || !mapRef.current) return
     const container = mapRef.current.getContainer()
     const rect = container.getBoundingClientRect()
-    const padding = fitPadding(container)
+    const padding = fitPadding(container, controlsExpanded, railVisible)
     const window = trafficWindow(
       weightedPoints(fitData),
       { width: rect.width, height: rect.height },
@@ -754,7 +749,7 @@ function GeoMapInner({
       // pitch 0: the zoom assumes a flat map. linear: ease, rather than fly out and back in.
       { padding, maxZoom: 12, duration: 1000, pitch: 0, linear: true },
     )
-  }, [fitData])
+  }, [fitData, controlsExpanded, railVisible])
 
   const flyToCoordinate = useCallback((coordinates: Coordinate) => {
     mapRef.current?.flyTo({
@@ -1249,7 +1244,15 @@ function GeoMapInner({
           layer, only to land on the IP already in view. */}
         <DecisionAlertSheet state={decisionAlert} showFlyTo={false} onClose={recordLink.close} />
 
-        {liveMode && !isMobile && liveOverlays.rail && <LiveRail onSelect={handleLiveSelect} />}
+        {railVisible && (
+          <LiveRail
+            onSelect={handleLiveSelect}
+            onClose={() => {
+              changeLiveOverlay("rail", false)
+              mapRef.current?.getCanvas().focus({ preventScroll: true })
+            }}
+          />
+        )}
 
         {/* Mobile: the vitals pill is the only way into the feed, so it mounts
           whenever live mode is on regardless of the desktop overlay preference.
@@ -1288,6 +1291,11 @@ function GeoMapInner({
 
         {/* Controls overlay */}
         <MapControls
+          expanded={controlsExpanded}
+          onExpandedChange={(expanded) => {
+            setControlsExpanded(expanded)
+            saveMapControlsPreference(expanded)
+          }}
           activeLayer={activeLayer}
           onLayerChange={changeLayer}
           projection={projection}

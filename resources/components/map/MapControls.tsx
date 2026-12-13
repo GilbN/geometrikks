@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { useMap } from "react-map-gl/maplibre"
 import { MapActionPill, usePillSize } from "./MapActionPill"
+import { MAP_PANEL_WIDTH } from "@/lib/map-initial-view"
 import { MapOverlay } from "./MapOverlay"
 import { SideDrawerClose, useSideDrawer } from "./SideDrawer"
 import { Button } from "@/components/ui/button"
@@ -84,6 +85,8 @@ export interface BannedSummary {
 }
 
 interface MapControlsProps {
+  expanded: boolean
+  onExpandedChange: (expanded: boolean) => void
   activeLayer: LayerType
   onLayerChange: (layer: LayerType) => void
   projection: MapProjection
@@ -239,6 +242,8 @@ function Section({ label, children }: { label?: string; children: React.ReactNod
 }
 
 export function MapControls({
+  expanded,
+  onExpandedChange,
   activeLayer,
   onLayerChange,
   projection,
@@ -283,7 +288,6 @@ export function MapControls({
 }: MapControlsProps) {
   const { events, countries, cities, locations } = featureStats
   const hasMapData = activeLayer === "banned" ? (banned.stats?.ips ?? 0) > 0 : events > 0
-  const [isExpanded, setIsExpanded] = useState(true)
   const activeFilterCount =
     (selectedCountries.length ? 1 : 0) +
     (selectedCities.length ? 1 : 0) +
@@ -711,14 +715,14 @@ export function MapControls({
 
   // Desktop collapsed state: one button, with a dot while filters are active
   // so a filtered map is never mistaken for the whole dataset.
-  if (!isExpanded) {
+  if (!expanded) {
     return (
       <div className="absolute top-4 right-4 z-10">
         <Button
           size="icon"
           variant="outline"
           className="relative bg-floating backdrop-blur cursor-pointer"
-          onClick={() => setIsExpanded(true)}
+          onClick={() => onExpandedChange(true)}
           title="Show map controls"
           aria-label={
             activeFilterCount > 0
@@ -746,7 +750,8 @@ export function MapControls({
       placement="top-right"
       role="complementary"
       aria-label="Map controls"
-      className="w-[min(240px,calc(100vw-4rem))] max-h-[calc(100%-9rem)]"
+      style={{ width: MAP_PANEL_WIDTH }}
+      className="max-h-[calc(100%-9rem)]"
     >
       <div className="flex shrink-0 items-center justify-between gap-1 border-b border-border/50 py-1.5 pl-3 pr-1.5">
         <h2 className={FRAME_LABEL}>Map controls</h2>
@@ -757,7 +762,7 @@ export function MapControls({
             size="icon-sm"
             variant="ghost"
             className="cursor-pointer"
-            onClick={() => setIsExpanded(false)}
+            onClick={() => onExpandedChange(false)}
             title="Hide map controls"
           >
             <X className="h-4 w-4" />

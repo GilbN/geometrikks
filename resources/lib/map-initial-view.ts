@@ -37,6 +37,28 @@ export interface Padding {
   left: number
 }
 
+// The first view is calculated before either desktop overlay mounts.
+export const MAP_PANEL_WIDTH = 240
+const PANEL_INSET = MAP_PANEL_WIDTH + 16
+
+export function desktopFitPadding(
+  width: number,
+  { controlsExpanded, railVisible }: { controlsExpanded: boolean; railVisible: boolean },
+): Padding {
+  // When the panels meet, fitting into the sliver between them can zoom
+  // all the way in on one point. Fall back to the full map in that case.
+  const panels = Number(controlsExpanded) + Number(railVisible)
+  const gap = width - panels * PANEL_INSET
+  const inset = gap >= 2 * FIT_PADDING ? PANEL_INSET : 0
+  const margin = Math.min(FIT_PADDING, Math.max(0, Math.floor((width - panels * inset) / 4)))
+  return {
+    top: FIT_PADDING,
+    right: margin + (controlsExpanded ? inset : 0),
+    bottom: FIT_PADDING,
+    left: margin + (railVisible ? inset : 0),
+  }
+}
+
 export interface InitialMapViewInput {
   defaultView: MapView | null | undefined
   serverLocations: ServerLocationsData | undefined

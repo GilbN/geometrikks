@@ -72,7 +72,7 @@ async function desktop({ page, director, take, record, poster }: ClipContext): P
   director.chapter("A scanner")
   // Threats holds only refused requests, so its rows stay put long enough to click; All scrolls 4 rows a second.
   await director.click(rail.getByRole("tab", { name: /^Threats/ }))
-  const rows = rail.locator('button:not([role="tab"])').filter({ hasText: place })
+  const rows = rail.locator("[data-live-request]").filter({ hasText: place })
   await expect(rows.first()).toBeVisible({ timeout: LOAD_TIMEOUT })
   const popup = page.locator(".maplibregl-popup")
   let found = false

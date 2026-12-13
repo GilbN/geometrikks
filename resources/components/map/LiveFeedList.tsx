@@ -95,6 +95,7 @@ export function LiveFeedList({
             return (
               <button
                 key={request.id}
+                data-live-request=""
                 type="button"
                 onClick={() => onSelect(request)}
                 className={cn(

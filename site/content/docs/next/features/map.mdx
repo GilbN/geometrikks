@@ -9,7 +9,7 @@ The map plots every request GeoLite2 can place for the selected time range. A re
 
 ## Map controls
 
-On a desktop the controls sit in a panel in the top-right corner. Hide it with its close button. While filters are active, the collapsed button carries a dot, so a filtered map never passes for the whole dataset.
+On a desktop the controls open in the top-right corner. Close the panel with **×** and use the sliders button to reopen it. The map remembers your choice in this browser. A dot on the sliders button means filters are active.
 
 ### Visualization
 
@@ -32,7 +32,7 @@ The **Satellite** switch draws Esri World Imagery under CARTO's country borders 
 - **Live** streams requests onto the map as they are ingested. It is off by default. With demo traffic running, the switch reads Demo traffic.
 - **Route effects** animates each live request as a route flying to the server that logged it. Without a server location the row reads No server location and the switch is disabled.
 - **Server markers** puts a beacon on each server location. Click the beacon's head to fly to it.
-- **Live rail** shows or hides the live rail. The switch appears only while Live is on, and only on a desktop.
+- **Live rail** appears in the desktop controls while Live is on. Close the rail with **×** to keep watching live routes without the feed. Turn **Live rail** back on to reopen it.
 
 The live rail is a glass column over the map's left edge. From the top it shows the request rate and its trend, the response mix, the top origins, and a feed of every request in the window, newest first. The feed has two tabs: All, and Threats. A threat is a request the server turned away, with status 401, 403, 429 or 444, or any request from an IP CrowdSec has banned. A 404 doesn't count, and neither does a 5xx, which is the server's own failure. Click a feed row to open that request's details.
 
@@ -44,7 +44,7 @@ Country and City filter the map. The Server filter appears once two or more serv
 
 Under the filters, the panel counts the events, countries, cities and locations on the map, or the banned totals in the Banned view. Top IPs lists the busiest addresses; click one to jump to its location, or use its inspect button to open the [IP inspector](./ip-inspector.mdx).
 
-The map tools menu, behind the three dots, has Go to server location and Show frame rate. The panel header also has a Fit to data bounds button that zooms to everything on the map.
+The map tools menu, behind the three dots, has Go to server location and Show frame rate. On desktop, **Fit to data bounds** in the panel header frames traffic in the space between the visible panels. Opening or closing a panel leaves your view in place. If the panels nearly meet, the map uses its full width for the fit.
 
 The map remembers the view, Globe, Satellite, Live, Route effects, Server markers and the live rail in your browser's storage. Another browser starts from the defaults.
 
