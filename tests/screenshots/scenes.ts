@@ -312,7 +312,7 @@ async function liveRate(page: Page, shot: PlannedShot): Promise<void> {
   const rail = page.getByRole("complementary", { name: "Live traffic" })
   await expect(rail).toBeVisible({ timeout: LOAD_TIMEOUT })
   await expect
-    .poll(() => rail.locator('button:not([role="tab"])').count(), { timeout: LOAD_TIMEOUT })
+    .poll(() => rail.locator("[data-live-request]").count(), { timeout: LOAD_TIMEOUT })
     .toBeGreaterThanOrEqual(8)
 }
 

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The [desktop map](https://geometrikks.dev/docs/features/map#map-controls) remembers when you hide its controls, lets you close the live rail directly and fits traffic around open panels.
+
 ### Fixed
 
 - On phones, the Access Logs filter buttons stay beside the tabs when you add or clear filters.

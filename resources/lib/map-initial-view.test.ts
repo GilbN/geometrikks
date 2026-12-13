@@ -4,6 +4,7 @@ import {
   FIT_MAX_ZOOM,
   FIT_PADDING,
   WORLD_VIEW,
+  desktopFitPadding,
   initialMapView,
   trafficView,
   trafficWindow,
@@ -40,6 +41,37 @@ function offsetPx(view: MapView, c: { latitude: number; longitude: number }): [n
 function minZoomFor(height: number): number {
   return Math.max(Math.log2(height / 512), 0)
 }
+
+describe("desktopFitPadding", () => {
+  it.each([
+    { controlsExpanded: true, railVisible: true, left: 316, right: 316 },
+    { controlsExpanded: true, railVisible: false, left: 60, right: 316 },
+    { controlsExpanded: false, railVisible: true, left: 316, right: 60 },
+    { controlsExpanded: false, railVisible: false, left: 60, right: 60 },
+  ])(
+    "reserves space for controls=$controlsExpanded and rail=$railVisible",
+    ({ controlsExpanded, railVisible, left, right }) => {
+      expect(desktopFitPadding(1024, { controlsExpanded, railVisible })).toEqual({
+        top: FIT_PADDING,
+        bottom: FIT_PADDING,
+        left,
+        right,
+      })
+    },
+  )
+
+  it("fits the whole map when the two panels meet", () => {
+    const padding = desktopFitPadding(512, { controlsExpanded: true, railVisible: true })
+    expect(padding.left).toBe(FIT_PADDING)
+    expect(padding.right).toBe(FIT_PADDING)
+  })
+
+  it("reduces the margins inside a narrow gap", () => {
+    const padding = desktopFitPadding(640, { controlsExpanded: true, railVisible: true })
+    expect(padding.left).toBe(288)
+    expect(padding.right).toBe(288)
+  })
+})
 
 describe("initialMapView", () => {
   it("uses the configured default view over everything else", () => {
