@@ -10,6 +10,7 @@
  * The hook depends on AnalyticsFiltersContext, whose default is EMPTY_FILTERS
  * precisely so dashboard-shared hooks work outside the analytics provider.
  */
+import { Network } from "lucide-react"
 import { Link } from "@tanstack/react-router"
 import { ReadError, SnapshotTime, usePanelReadings, useSavedReading } from "./availability"
 import { Panel, MetricRow } from "./panels"
@@ -83,7 +84,11 @@ export function TrafficOriginStats({
 
   const top = data?.items[0]
   return (
-    <Panel title={compact ? "Network traffic" : "Traffic origin"} className="@container gap-0">
+    <Panel
+      title={compact ? "Network traffic" : "Traffic origin"}
+      icon={compact ? Network : undefined}
+      className="@container gap-0"
+    >
       {stale && (
         <div className="mt-3 space-y-1">
           <ReadError source="networks" quiet={!!data} saved={!!data} retry={refetch} />

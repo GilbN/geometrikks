@@ -1,3 +1,4 @@
+import { Map } from "lucide-react"
 import { useCallback, useState } from "react"
 import type { TrafficOriginsResponse } from "@/generated/api/types.gen"
 import { Link } from "@tanstack/react-router"
@@ -154,7 +155,7 @@ export function useOriginsPanel(scope: string, metrics: boolean) {
     [scope, metrics],
   )
   return (
-    <Panel title="Traffic origins" action={<Jump to="/map">Open map</Jump>}>
+    <Panel title="Traffic origins" icon={Map} action={<Jump to="/map">Open map</Jump>}>
       <div
         ref={panel}
         className="my-auto grid items-center gap-4 @min-[820px]:grid-cols-[1.65fr_1fr]"

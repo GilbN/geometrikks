@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, type ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
-import { Activity, ChevronRight, CircleAlert, SlidersHorizontal } from "lucide-react"
+import { Activity, ChevronRight, CircleAlert, FileText, SlidersHorizontal } from "lucide-react"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { useServiceStatus } from "@/hooks/use-service-status"
 import { errorLogsVisible } from "@/hooks/use-error-logs-status"
@@ -312,7 +312,11 @@ function SectionsGrid({
     />
   )
   const responses = period && range && (
-    <Panel title="HTTP responses" action={<Jump to="/access-logs">Access Logs</Jump>}>
+    <Panel
+      title="HTTP responses"
+      icon={FileText}
+      action={<Jump to="/access-logs">Access Logs</Jump>}
+    >
       {staleAt && <SnapshotTime at={staleAt} />}
       <Responses period={period} range={range} preview={actions} />
     </Panel>
@@ -453,6 +457,7 @@ function Health({
   return (
     <Panel
       title="Service health"
+      icon={Activity}
       className="gap-2"
       action={
         <Link

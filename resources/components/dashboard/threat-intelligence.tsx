@@ -110,12 +110,8 @@ export function ThreatIntelligence() {
   return (
     <Panel
       className="col-span-full gap-3"
-      title={
-        <span className="flex items-center gap-2">
-          <Radar aria-hidden className="size-5 text-primary" />
-          Threat intelligence
-        </span>
-      }
+      title="Threat intelligence"
+      icon={Radar}
       action={
         data &&
         (stale ? (

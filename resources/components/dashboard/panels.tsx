@@ -1,6 +1,6 @@
 import { StatSparkline } from "./stat-sparkline"
 import type { ReactNode } from "react"
-import { ArrowUpRight, ChevronRight } from "lucide-react"
+import { ArrowUpRight, ChevronRight, type LucideIcon } from "lucide-react"
 import { Link } from "@tanstack/react-router"
 import { StatusBar, StatusKey } from "@/components/status-marks"
 import { useTheme } from "@/components/theme-provider"
@@ -13,11 +13,13 @@ import { responseMix, type OpenPreview, type Interval } from "./traffic-series"
 
 export function Panel({
   title,
+  icon: Icon,
   action,
   children,
   className,
 }: {
-  title: ReactNode
+  title: string
+  icon?: LucideIcon
   action?: ReactNode
   children: ReactNode
   className?: string
@@ -25,7 +27,10 @@ export function Panel({
   return (
     <Card className={cn("min-w-0 gap-4 p-5 phone:gap-3 phone:p-4", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold tracking-tight">{title}</h2>
+        <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+          {Icon && <Icon aria-hidden className="size-5 shrink-0 text-primary" />}
+          {title}
+        </h2>
         {action}
       </div>
       {children}

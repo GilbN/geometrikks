@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { Shield, ChevronRight } from "lucide-react"
+import { ShieldBan, ChevronRight } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DecisionBadge } from "@/components/crowdsec/decision-badge"
 import { IpLabel } from "@/components/ip-actions/ip-label"
@@ -144,12 +144,8 @@ export function CrowdsecPanel({ security }: { security: Security }) {
   const { status, connected } = security
   return (
     <Panel
-      title={
-        <span className="flex items-center gap-2">
-          <Shield className="size-5 text-primary" />
-          CrowdSec
-        </span>
-      }
+      title="CrowdSec"
+      icon={ShieldBan}
       action={
         connected ? (
           <LapiPill

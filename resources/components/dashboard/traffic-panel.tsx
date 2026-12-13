@@ -1,4 +1,5 @@
 import { useId, useMemo, useState, type PointerEvent } from "react"
+import { BarChart3 } from "lucide-react"
 import { Area, AreaChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
@@ -364,7 +365,7 @@ export function TrafficPanel({
   )
   if (failed && !summary && (!shown || (access.failed && !access.data))) {
     return (
-      <Panel title="Traffic">
+      <Panel title="Traffic" icon={BarChart3}>
         <MissingTraffic />
         {totalsError}
         {trendError}
@@ -382,7 +383,7 @@ export function TrafficPanel({
   const controls = (
     <TabsList aria-label="Traffic metric">
       {keys.map((key) => (
-        <TabsTrigger key={key} value={key}>
+        <TabsTrigger key={key} value={key} className="max-[350px]:px-1 max-[350px]:text-xs">
           {metrics[key].label}
         </TabsTrigger>
       ))}
@@ -500,7 +501,7 @@ export function TrafficPanel({
   )
   return (
     <Tabs value={metric} onValueChange={(value) => setMetric(value as Metric)} className="min-w-0">
-      <Panel title="Traffic" action={controls} className="flex-1">
+      <Panel title="Traffic" icon={BarChart3} action={controls} className="flex-1">
         {keys.map((key) => (
           <TabsContent
             tabIndex={-1}
