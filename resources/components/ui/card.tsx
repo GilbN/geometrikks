@@ -1,5 +1,6 @@
 import * as React from "react"
 
+import { PANEL_TITLE } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 
 function Card({
@@ -37,10 +38,7 @@ function CardTitle({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-title"
-      className={cn(
-        "text-base leading-normal font-medium group-data-[size=sm]/card:text-sm",
-        className,
-      )}
+      className={cn(PANEL_TITLE, "group-data-[size=sm]/card:text-sm", className)}
       {...props}
     />
   )
@@ -50,7 +48,7 @@ function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-description"
-      className={cn("text-muted-foreground text-sm", className)}
+      className={cn("text-muted-foreground text-sm leading-normal", className)}
       {...props}
     />
   )

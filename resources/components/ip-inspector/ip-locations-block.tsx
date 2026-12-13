@@ -7,6 +7,7 @@ import { formatNumber } from "@/lib/api"
 import { flyToSearch } from "@/lib/map-filters"
 import { useInspectOnNavigate, useIpInspectorOrigin } from "@/lib/ip-inspector"
 import { useIpLocations } from "@/lib/queries"
+import { SECTION_LABEL } from "@/lib/typography"
 
 /** Every location this IP resolved to, minus the one the sheet was opened
  *  from. "Fly to" lands on the map with that location's popup open. */
@@ -19,9 +20,7 @@ export function IpLocationsBlock({ ip }: { ip: string }) {
   if (!isLoading && !isError && rows.length === 0) return null
   return (
     <section className="space-y-1">
-      <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        Also seen from
-      </h3>
+      <h3 className={SECTION_LABEL}>Also seen from</h3>
       {isLoading && <Skeleton className="h-10 w-full" />}
       {isError && <p className="text-xs text-destructive">Could not load other locations.</p>}
       {!isError && (

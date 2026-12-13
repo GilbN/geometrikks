@@ -129,7 +129,7 @@ function AppBreadcrumb() {
       )}
       <h1
         aria-describedby={subtitle ? PAGE_SUBTITLE_ID : undefined}
-        className="min-w-0 truncate text-sm text-foreground md:text-[17px] md:font-semibold phone:text-sm phone:font-normal"
+        className="line-clamp-2 min-w-0 text-xl leading-tight font-semibold tracking-tight text-foreground @max-xl:text-base phone:text-base phone:max-[22rem]:text-sm"
       >
         {subtitle ? (
           <BadgeHint hint={subtitle} hover="tooltip" side="bottom">

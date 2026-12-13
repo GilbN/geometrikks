@@ -1,4 +1,5 @@
 import { useId } from "react"
+import { SECTION_LABEL } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 
 /** One line of controls. Wraps only when the viewport is too narrow. */
@@ -11,9 +12,6 @@ export function FilterRow({ className, ...props }: React.ComponentProps<"div">) 
     />
   )
 }
-
-const FIELD_LABEL =
-  "text-[10px] font-medium uppercase leading-4 tracking-[0.06em] text-muted-foreground"
 
 /**
  * A labeled control, in the phone filter drawers and the Security filters. A
@@ -46,7 +44,7 @@ export function FilterField({
         aria-labelledby={captionId}
         className={cn("flex min-w-0 flex-col gap-1", className)}
       >
-        <span id={captionId} className={cn(FIELD_LABEL, hideLabel && "sr-only")}>
+        <span id={captionId} className={cn(SECTION_LABEL, hideLabel && "sr-only")}>
           {label}
         </span>
         {children}
@@ -55,7 +53,7 @@ export function FilterField({
   }
   return (
     <label data-slot="filter-field" className={cn("flex min-w-0 flex-col gap-1", className)}>
-      <span className={cn(FIELD_LABEL, hideLabel && "sr-only")}>{label}</span>
+      <span className={cn(SECTION_LABEL, hideLabel && "sr-only")}>{label}</span>
       {children}
     </label>
   )

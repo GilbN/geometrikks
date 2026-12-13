@@ -91,7 +91,7 @@ function RangeButton() {
       trigger={
         <Button
           variant="outline"
-          className="h-9 max-w-full gap-2 px-3 text-[13px] @max-2xl:max-w-52"
+          className="h-9 max-w-full gap-2 px-3 text-[13px] @max-5xl:max-w-64 @max-2xl:max-w-52 @max-xl:max-w-40 @max-xl:gap-1 @max-xl:px-2"
           aria-label={`Time range: ${[name, span].filter(Boolean).join(", ")}`}
         >
           <CalendarDays aria-hidden className="size-4 text-muted-foreground" />
@@ -203,10 +203,18 @@ export function PhoneTimeRangeControls({ chip = false }: { chip?: boolean }) {
             // show against the light theme's filled pill.
             className={cn(
               "shrink-0 gap-1 rounded-full px-3 text-xs font-semibold not-dark:hover:bg-[color-mix(in_oklab,var(--primary)_85%,var(--primary-state-mix))] not-dark:active:bg-[color-mix(in_oklab,var(--primary)_70%,var(--primary-state-mix))] focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-              chip && cn(CHIP_RANGE, "min-w-0 shrink"),
+              chip ? cn(CHIP_RANGE, "min-w-0 shrink") : "max-[23rem]:min-h-10 max-[23rem]:px-2",
             )}
           >
-            <span className="max-w-28 truncate tabular-nums">{rangeLabel}</span>
+            <span
+              className={cn(
+                "max-w-28 truncate tabular-nums",
+                !chip &&
+                  "max-[23rem]:line-clamp-2 max-[23rem]:max-w-16 max-[23rem]:whitespace-normal max-[23rem]:text-balance",
+              )}
+            >
+              {rangeLabel}
+            </span>
             <ChevronDown aria-hidden className="size-3.5" />
           </Button>
         }

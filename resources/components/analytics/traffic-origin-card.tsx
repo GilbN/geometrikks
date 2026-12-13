@@ -45,7 +45,7 @@ export function TrafficOriginCard() {
   return (
     <Card className="@container">
       <CardHeader>
-        <CardTitle className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+        <CardTitle className="flex items-center gap-1.5">
           Traffic origin
           <AsnCategoryInfo />
         </CardTitle>

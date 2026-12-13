@@ -178,9 +178,7 @@ export function AlertHistoryUnavailable() {
   return (
     <Card className="py-4">
       <CardHeader className="pb-2">
-        <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          Alert history
-        </CardTitle>
+        <CardTitle>Alert history</CardTitle>
       </CardHeader>
       <CardContent className="px-6 py-8 text-center text-sm leading-relaxed text-muted-foreground">
         <p>Alert history needs CrowdSec machine credentials.</p>
@@ -663,9 +661,7 @@ export function AlertsTable({ active }: { active: boolean }) {
       className="py-4 phone:gap-0 phone:pt-3"
     >
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2 phone:pb-2.5">
-        <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          Alert history
-        </CardTitle>
+        <CardTitle>Alert history</CardTitle>
         {!phone && (
           <div className="flex items-center gap-2">
             {dayChip}

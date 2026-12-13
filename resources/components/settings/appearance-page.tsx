@@ -19,6 +19,7 @@ import {
   type ResolvedTheme,
   type Theme,
 } from "@/lib/theme"
+import { DETAIL_TEXT, PANEL_TITLE } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 
 const SCHEME_LABELS: Record<Theme, string> = {
@@ -35,8 +36,6 @@ const OPTION =
 
 const FOCUS_OUTLINE =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-
-const HEADING = "text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
 
 const PREVIEW_BAR = "h-1 rounded-full bg-muted-foreground/30"
 
@@ -189,7 +188,7 @@ function ThemeCard({ colorTheme }: { colorTheme: ColorTheme }) {
       >
         {label}
       </button>
-      <span id={`${id}-description`} className="block text-xs text-muted-foreground">
+      <span id={`${id}-description`} className={cn(DETAIL_TEXT, "block text-muted-foreground")}>
         {description}
       </span>
     </div>
@@ -204,7 +203,7 @@ function ShortcutsSection() {
   const descriptionId = useId()
   return (
     <section aria-labelledby={headingId} className="space-y-3">
-      <h2 id={headingId} className={HEADING}>
+      <h2 id={headingId} className={PANEL_TITLE}>
         Keyboard shortcuts
       </h2>
       <div className="flex items-start justify-between gap-4 rounded-xl bg-glass-card p-4 ring-1 ring-border backdrop-blur-[2px]">
@@ -212,7 +211,7 @@ function ShortcutsSection() {
           <Label htmlFor={switchId} className="text-sm font-medium">
             Single-key shortcuts
           </Label>
-          <p id={descriptionId} className="text-[13px] text-muted-foreground">
+          <p id={descriptionId} className="text-sm leading-normal text-muted-foreground">
             Keys such as G then A, T and / work on every page. Turn them off if they clash with a
             browser extension. Ctrl+B keeps working either way.{" "}
             <button
@@ -246,10 +245,10 @@ export function AppearancePage() {
     <div className="space-y-8">
       <section aria-labelledby={schemeHeadingId} className="space-y-3">
         <div className="space-y-1">
-          <h2 id={schemeHeadingId} className={HEADING}>
+          <h2 id={schemeHeadingId} className={PANEL_TITLE}>
             Color scheme
           </h2>
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-sm leading-normal text-muted-foreground">
             System follows the device and switches live when it does.
           </p>
         </div>
@@ -266,7 +265,7 @@ export function AppearancePage() {
               className={cn(OPTION, FOCUS_OUTLINE, "p-2 pb-1.5 sm:p-2.5 sm:pb-2")}
             >
               <SchemeArt scheme={value} lightTheme={lightTheme} darkTheme={darkTheme} />
-              <span className="mt-1.5 block text-center text-[13px] text-muted-foreground group-data-[state=checked]:font-medium group-data-[state=checked]:text-foreground">
+              <span className="mt-1.5 block text-center text-sm text-muted-foreground group-data-[state=checked]:font-medium group-data-[state=checked]:text-foreground">
                 {SCHEME_LABELS[value]}
               </span>
             </RadioGroupPrimitive.Item>
@@ -276,10 +275,10 @@ export function AppearancePage() {
 
       <section aria-labelledby={themesHeadingId} className="@container space-y-3">
         <div className="space-y-1">
-          <h2 id={themesHeadingId} className={HEADING}>
+          <h2 id={themesHeadingId} className={PANEL_TITLE}>
             Themes
           </h2>
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-sm leading-normal text-muted-foreground">
             Pick a theme for both modes, or click a sun or moon to set one mode.
           </p>
         </div>

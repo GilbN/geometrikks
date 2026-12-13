@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The [desktop map](https://geometrikks.dev/docs/features/map#map-controls) remembers when you hide its controls, lets you close the live rail directly and fits traffic around open panels.
+- Page and panel titles stand out more, and long IP addresses and date ranges wrap in the inspector on phones.
 
 ### Fixed
 

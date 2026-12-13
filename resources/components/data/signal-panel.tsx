@@ -3,8 +3,9 @@ import { useId } from "react"
 import { ErrorBanner } from "@/components/error-banner"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { PANEL_TITLE } from "@/lib/typography"
 import { cn } from "@/lib/utils"
-import { FRAME_LABEL, FRAME_SURFACE } from "./frame"
+import { FRAME_SURFACE } from "./frame"
 import type { DataState } from "./types"
 
 /**
@@ -69,11 +70,13 @@ export function SignalPanel({
             readout && "max-xl:flex-1 xl:shrink-0 xl:whitespace-nowrap",
           )}
         >
-          <h2 id={titleId} className={FRAME_LABEL}>
+          <h2 id={titleId} className={PANEL_TITLE}>
             {title}
           </h2>
           {description && (
-            <p className="mt-0.5 text-[13px] text-muted-foreground max-md:sr-only">{description}</p>
+            <p className="mt-0.5 text-sm leading-normal text-muted-foreground max-md:sr-only">
+              {description}
+            </p>
           )}
         </div>
         {actions && (

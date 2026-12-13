@@ -12,6 +12,7 @@ import { SignatureText } from "@/components/error-logs/signature-text"
 import { useRecordLink } from "@/hooks/use-record-link"
 import { formatNumber } from "@/lib/api"
 import { errorLinesSearch, errorProblemSearch } from "@/lib/error-log-links"
+import { SECTION_LABEL } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 
 export function IpProxyErrors({ ip, profile }: { ip: string; profile: IpProfileResponse }) {
@@ -20,7 +21,7 @@ export function IpProxyErrors({ ip, profile }: { ip: string; profile: IpProfileR
   const total = linesText(profile.totalErrorLines)
   return (
     <section className="space-y-1">
-      <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+      <h3 className={SECTION_LABEL}>
         Proxy errors
         <span className="font-normal tracking-normal normal-case"> · {total} in the error log</span>
       </h3>

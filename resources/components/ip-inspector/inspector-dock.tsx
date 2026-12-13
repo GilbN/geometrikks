@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react"
 import { PanelRight, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { PANEL_TITLE } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 
 /** The inspector or a record beside the page on a wide screen. It is a column
@@ -85,7 +86,7 @@ export function InspectorDock({
     >
       <header className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 border-b border-border/50 p-4">
         {topLine && <div className="col-span-2">{topLine}</div>}
-        <h2 id={titleId} className="font-medium text-foreground">
+        <h2 id={titleId} className={cn(PANEL_TITLE, "wrap-anywhere text-foreground")}>
           {title}
         </h2>
         <div className={cn("flex items-center gap-1", description && "row-span-2")}>
@@ -101,7 +102,10 @@ export function InspectorDock({
           </Button>
         </div>
         {description && (
-          <p id={descriptionId} className="text-sm text-muted-foreground">
+          <p
+            id={descriptionId}
+            className="text-sm leading-normal wrap-anywhere text-muted-foreground"
+          >
             {description}
           </p>
         )}

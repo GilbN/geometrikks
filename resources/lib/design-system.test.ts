@@ -11,6 +11,8 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vite-plus/test"
 
 import { BrandMark } from "../components/brand/brand-mark"
+import { CardTitle } from "../components/ui/card"
+import { PANEL_TITLE } from "./typography"
 import { themeHead } from "./theme-bootstrap"
 import { COLOR_THEMES, THEME_STORAGE_KEYS } from "./theme"
 
@@ -79,29 +81,25 @@ describe("tokens", () => {
 })
 
 describe("page chrome", () => {
-  const LABEL = "text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
-
-  it("gives every data card the design-system label, never the stock title", () => {
-    expect(linesMatching(/<CardTitle className="text-(sm|xl) font-medium"/)).toEqual([])
-    const dataCards = sources().filter(
-      ({ path }) =>
-        /^components\/(analytics|geo-logs|security|dashboard)\/.*\.tsx$/.test(path) &&
-        /<CardTitle/.test(path ? read(path) : ""),
-    )
-    for (const { path, text } of dataCards) {
-      for (const m of text.matchAll(/<CardTitle className="([^"]+)"/g)) {
-        expect(m[1], `${path}: ${m[1]}`).toContain(LABEL)
-      }
+  it("uses the shared panel title on cards, charts and table frames", () => {
+    const card = renderToStaticMarkup(createElement(CardTitle, null, "Top URLs"))
+    expect(card).toContain(PANEL_TITLE)
+    for (const file of ["data-table-frame.tsx", "signal-panel.tsx"]) {
+      expect(read(`components/data/${file}`), file).toMatch(/<h2 [^>]*className=\{PANEL_TITLE\}/)
     }
   })
 
-  it("gives the data primitives the same label as the data cards", () => {
-    const frame = read("components/data/frame.ts")
-    expect(frame).toContain(`"${LABEL}"`)
-    for (const f of ["data-table-frame.tsx", "signal-panel.tsx"]) {
-      const text = read(`components/data/${f}`)
-      expect(text, f).toContain("FRAME_LABEL")
-      expect(text, f).not.toMatch(/<h2 className="(?!\{)/)
+  it("keeps local typography off card titles except for compact metrics", () => {
+    for (const { path, text } of sources()) {
+      if (path === "components/dashboard/statcard.tsx") {
+        expect(text).toContain(
+          "text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground",
+        )
+        continue
+      }
+      for (const [title] of text.matchAll(/<CardTitle\b[^>]*>/g)) {
+        expect(title, path).not.toMatch(/\b(?:text-|font-|leading-|tracking-|uppercase\b)/)
+      }
     }
   })
 

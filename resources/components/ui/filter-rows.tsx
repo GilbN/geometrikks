@@ -18,6 +18,7 @@ import {
   pickerStatusText,
   type PickerStatus,
 } from "@/lib/options-state"
+import { SECTION_LABEL } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 
 const ROW =
@@ -26,11 +27,7 @@ const ROW =
 export function FilterSection({ label, children }: { label?: string; children: ReactNode }) {
   return (
     <div role="group" aria-label={label} className="mt-1">
-      {label && (
-        <div className="mb-1.5 px-0.5 text-xs uppercase tracking-[0.08em] text-muted-foreground">
-          {label}
-        </div>
-      )}
+      {label && <div className={cn(SECTION_LABEL, "mb-1.5 px-0.5")}>{label}</div>}
       <div className="overflow-hidden rounded-xl border border-border bg-control">{children}</div>
     </div>
   )

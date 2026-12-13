@@ -39,9 +39,7 @@ export function TopUrlsTable() {
   return (
     <Card ref={layoutRef}>
       <CardHeader>
-        <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          Top URLs
-        </CardTitle>
+        <CardTitle>Top URLs</CardTitle>
       </CardHeader>
       <CardContent>
         {isLoading || !data ? (
