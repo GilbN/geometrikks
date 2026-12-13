@@ -18,12 +18,17 @@ export const accessLogsSearchSchema = z.object({
   server: z.array(z.string()).optional().catch(undefined),
   serverx: z.array(z.string()).optional().catch(undefined),
   logFormat: z.array(z.string()).optional().catch(undefined),
+  logFormatx: z.array(z.string()).optional().catch(undefined),
   asn: z.array(z.number().int()).optional().catch(undefined),
   asnx: z.array(z.number().int()).optional().catch(undefined),
   country: z.array(z.string()).optional().catch(undefined),
+  countryx: z.array(z.string()).optional().catch(undefined),
   city: z.array(z.string()).optional().catch(undefined),
+  cityx: z.array(z.string()).optional().catch(undefined),
   method: z.array(z.string()).optional().catch(undefined),
+  methodx: z.array(z.string()).optional().catch(undefined),
   status: z.array(z.number().int()).optional().catch(undefined),
+  statusx: z.array(z.number().int()).optional().catch(undefined),
   page: z.number().int().min(1).optional().catch(undefined),
   pageSize: z
     .number()
@@ -61,12 +66,17 @@ export function decodeAccessLogsSearch(search: AccessLogsSearch): AccessLogFilte
     servers: search.server ?? [],
     serversExclude: search.serverx ?? [],
     logFormats: search.logFormat ?? [],
+    logFormatsExclude: search.logFormatx ?? [],
     asns: search.asn ?? [],
     asnsExclude: search.asnx ?? [],
     methods: search.method ?? [],
+    methodsExclude: search.methodx ?? [],
     statusCodes: search.status ?? [],
+    statusCodesExclude: search.statusx ?? [],
     cities: search.city ?? [],
+    citiesExclude: search.cityx ?? [],
     countryCodes: search.country ?? [],
+    countryCodesExclude: search.countryx ?? [],
   }
 }
 
@@ -80,12 +90,17 @@ export function encodeAccessLogFilters(filters: AccessLogFilterState): Partial<A
     server: arrayParam(filters.servers),
     serverx: arrayParam(filters.serversExclude),
     logFormat: arrayParam(filters.logFormats),
+    logFormatx: arrayParam(filters.logFormatsExclude),
     asn: arrayParam(filters.asns),
     asnx: arrayParam(filters.asnsExclude),
     country: arrayParam(filters.countryCodes),
+    countryx: arrayParam(filters.countryCodesExclude),
     city: arrayParam(filters.cities),
+    cityx: arrayParam(filters.citiesExclude),
     method: arrayParam(filters.methods),
+    methodx: arrayParam(filters.methodsExclude),
     status: arrayParam(filters.statusCodes),
+    statusx: arrayParam(filters.statusCodesExclude),
   }
 }
 

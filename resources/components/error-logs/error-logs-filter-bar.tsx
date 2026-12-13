@@ -53,9 +53,10 @@ import {
   connectionFilterHint,
   HTTP_VERSIONS,
   isValidConnectionFilter,
+  normalizeConnectionInput,
   parseConnectionInput,
-  setDisjointPair,
 } from "@/lib/error-logs-search"
+import { addToPair, setDisjointPair } from "@/lib/filter-pairs"
 import { normalizeProblemSearch } from "@/lib/error-problem-options"
 import { HTTP_METHODS } from "@/lib/http-methods"
 import { ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"
@@ -69,22 +70,37 @@ import {
 import { useErrorLogFacets } from "@/lib/queries"
 
 type ListKey = "ips" | "ipsExclude"
-type StringPair = [
-  include: "levels" | "logFormats" | "contexts" | "hosts" | "serverNames" | "servers" | "upstreams",
-  exclude:
-    | "levelsExclude"
-    | "logFormatsExclude"
-    | "contextsExclude"
-    | "hostsExclude"
-    | "serverNamesExclude"
-    | "serversExclude"
-    | "upstreamsExclude",
-]
+type StringInclude =
+  | "levels"
+  | "logFormats"
+  | "contexts"
+  | "hosts"
+  | "serverNames"
+  | "servers"
+  | "upstreams"
+  | "problems"
+  | "methods"
+  | "httpVersions"
+  | "countryCodes"
+  | "cities"
+type StringPair = {
+  [Key in StringInclude]: [include: Key, exclude: `${Key}Exclude`]
+}[StringInclude]
 
 const IP_HELP = "Takes an address or a CIDR range."
 const CONNECTION_HELP = "Takes a proxy connection number."
 const SEARCH_PLACEHOLDER = "Message, path, upstream or referrer"
 const OPTIONS_FAILED = "Could not load the options."
+
+function parseConnections(values: string[]): number[] {
+  return [
+    ...new Set(values.map(parseConnectionInput).filter((value): value is number => value !== null)),
+  ]
+}
+
+function sameNumbers(next: number[], current: number[]): boolean {
+  return next.length === current.length && next.every((value, index) => value === current[index])
+}
 
 /** `leading` goes first in the desktop bar, such as the page's tabs, and `trailing` at its right end. */
 export function ErrorLogsFilterBar({
@@ -145,17 +161,27 @@ export function ErrorLogsFilterBar({
   }
   const remove = (key: ListKey, value: string) =>
     setFilters((prev) => ({ ...prev, [key]: prev[key].filter((v) => v !== value) }))
-  const addConnection = (raw: string) => {
+  // A link can put one number in both lists, so adding it must still take it off the other side.
+  const addConnection = (mode: "include" | "exclude") => (raw: string) => {
     const parsed = parseConnectionInput(raw)
-    if (parsed === null || filters.connections.includes(parsed)) return
-    setFilters((prev) =>
-      prev.connections.includes(parsed)
-        ? prev
-        : { ...prev, connections: [...prev.connections, parsed] },
-    )
+    if (parsed === null) return
+    const withConnection = (state: ErrorLogFilterState) =>
+      addToPair(state.connections, state.connectionsExclude, mode, parsed)
+    const [include, exclude] = withConnection(filters)
+    // Every filter write resets the page and closes the open record, an unchanged one too.
+    if (include === filters.connections && exclude === filters.connectionsExclude) return
+    setFilters((prev) => {
+      const [connections, connectionsExclude] = withConnection(prev)
+      return { ...prev, connections, connectionsExclude }
+    })
   }
   const removeConnection = (value: number) =>
     setFilters((prev) => ({ ...prev, connections: prev.connections.filter((v) => v !== value) }))
+  const removeConnectionExclude = (value: number) =>
+    setFilters((prev) => ({
+      ...prev,
+      connectionsExclude: prev.connectionsExclude.filter((v) => v !== value),
+    }))
   const myIp = useMyIpExclusion(filters.ipsExclude, add("ipsExclude"), (ip) =>
     remove("ipsExclude", ip),
   )
@@ -268,7 +294,7 @@ export function ErrorLogsFilterBar({
             </FilterRow>
           )}
           <TagInput
-            onAdd={addConnection}
+            onAdd={addConnection("include")}
             validate={isValidConnectionFilter}
             hint={connectionFilterHint}
             placeholder="Connection, e.g. *91402"
@@ -299,7 +325,7 @@ export function ErrorLogsFilterBar({
               search
               options={problems.keys}
               selected={filters.problems}
-              onChange={(values) => setFilters((prev) => ({ ...prev, problems: values }))}
+              onChange={setExclusiveStrings(["problems", "problemsExclude"], "include")}
               labelFor={problems.label}
               emptyText={problems.emptyText}
               status={problems.status}
@@ -370,13 +396,13 @@ export function ErrorLogsFilterBar({
               label="Method"
               options={[...HTTP_METHODS]}
               selected={filters.methods}
-              onChange={(methods) => setFilters((prev) => ({ ...prev, methods }))}
+              onChange={setExclusiveStrings(["methods", "methodsExclude"], "include")}
             />
             <FilterListRow
               label="HTTP version"
               options={[...HTTP_VERSIONS]}
               selected={filters.httpVersions}
-              onChange={(httpVersions) => setFilters((prev) => ({ ...prev, httpVersions }))}
+              onChange={setExclusiveStrings(["httpVersions", "httpVersionsExclude"], "include")}
             />
             <FilterListRow
               label="Country"
@@ -385,7 +411,7 @@ export function ErrorLogsFilterBar({
               iconFor={(code) => <CountryFlag code={code} />}
               options={countryOptions}
               selected={filters.countryCodes}
-              onChange={(countryCodes) => setFilters((prev) => ({ ...prev, countryCodes }))}
+              onChange={setExclusiveStrings(["countryCodes", "countryCodesExclude"], "include")}
               labelFor={countryLabel}
               valueFor={(code) => countryName(code) ?? code}
               emptyText="No geo data"
@@ -397,7 +423,7 @@ export function ErrorLogsFilterBar({
               search
               options={facets?.cities ?? []}
               selected={filters.cities}
-              onChange={(cities) => setFilters((prev) => ({ ...prev, cities }))}
+              onChange={setExclusiveStrings(["cities", "citiesExclude"], "include")}
               emptyText="No geo data"
               status={facetsStatus}
             />
@@ -424,6 +450,16 @@ export function ErrorLogsFilterBar({
               validate={isValidIpFilter}
               hint={ipFilterHint}
             />
+            <FilterExcludedIpRows
+              values={filters.connectionsExclude.map(String)}
+              onAdd={addConnection("exclude")}
+              onRemove={(value) => removeConnectionExclude(Number(value))}
+              validate={isValidConnectionFilter}
+              hint={connectionFilterHint}
+              label="Connection"
+              formatValue={(value) => `*${value}`}
+              placeholder="*91402"
+            />
             <FilterListRow
               label="Level"
               exclude
@@ -433,6 +469,21 @@ export function ErrorLogsFilterBar({
               onChange={setExclusiveStrings(["levels", "levelsExclude"], "exclude")}
               emptyText="No levels"
               status={facetsStatus}
+            />
+            <FilterListRow
+              label="Problem"
+              exclude
+              onOpen={retryProblems}
+              search
+              options={problems.keys}
+              selected={filters.problemsExclude}
+              onChange={setExclusiveStrings(["problems", "problemsExclude"], "exclude")}
+              labelFor={problems.label}
+              emptyText={problems.emptyText}
+              status={problems.status}
+              onSearchChange={problems.setSearch}
+              normalizeSearch={normalizeProblemSearch}
+              footerNote={problems.footerNote}
             />
             <FilterListRow
               label="Host"
@@ -499,6 +550,45 @@ export function ErrorLogsFilterBar({
               emptyText="No contexts"
               status={facetsStatus}
             />
+            <FilterListRow
+              label="Method"
+              exclude
+              options={[...HTTP_METHODS]}
+              selected={filters.methodsExclude}
+              onChange={setExclusiveStrings(["methods", "methodsExclude"], "exclude")}
+            />
+            <FilterListRow
+              label="HTTP version"
+              exclude
+              options={[...HTTP_VERSIONS]}
+              selected={filters.httpVersionsExclude}
+              onChange={setExclusiveStrings(["httpVersions", "httpVersionsExclude"], "exclude")}
+            />
+            <FilterListRow
+              label="Country"
+              exclude
+              onOpen={retryFacets}
+              search
+              iconFor={(code) => <CountryFlag code={code} />}
+              options={countryOptions}
+              selected={filters.countryCodesExclude}
+              onChange={setExclusiveStrings(["countryCodes", "countryCodesExclude"], "exclude")}
+              labelFor={countryLabel}
+              valueFor={(code) => countryName(code) ?? code}
+              emptyText="No geo data"
+              status={facetsStatus}
+            />
+            <FilterListRow
+              label="City"
+              exclude
+              onOpen={retryFacets}
+              search
+              options={facets?.cities ?? []}
+              selected={filters.citiesExclude}
+              onChange={setExclusiveStrings(["cities", "citiesExclude"], "exclude")}
+              emptyText="No geo data"
+              status={facetsStatus}
+            />
             <FilterListRow<number>
               label="ASN"
               exclude
@@ -538,7 +628,9 @@ export function ErrorLogsFilterBar({
       label: "Problem",
       icon: Layers,
       include: filters.problems,
-      onChange: (problems) => setFilters((prev) => ({ ...prev, problems })),
+      exclude: filters.problemsExclude,
+      onChange: (problems, problemsExclude) =>
+        setFilters((prev) => ({ ...prev, problems, problemsExclude })),
       labelFor: problems.label,
       chipValues: 1,
       options: problems.keys,
@@ -656,7 +748,9 @@ export function ErrorLogsFilterBar({
       label: "Method",
       icon: ArrowRight,
       include: filters.methods,
-      onChange: (methods) => setFilters((prev) => ({ ...prev, methods })),
+      exclude: filters.methodsExclude,
+      onChange: (methods, methodsExclude) =>
+        setFilters((prev) => ({ ...prev, methods, methodsExclude })),
       labelFor: String,
       chipValues: 3,
       options: [...HTTP_METHODS],
@@ -666,7 +760,9 @@ export function ErrorLogsFilterBar({
       label: "HTTP version",
       icon: Code,
       include: filters.httpVersions,
-      onChange: (httpVersions) => setFilters((prev) => ({ ...prev, httpVersions })),
+      exclude: filters.httpVersionsExclude,
+      onChange: (httpVersions, httpVersionsExclude) =>
+        setFilters((prev) => ({ ...prev, httpVersions, httpVersionsExclude })),
       labelFor: String,
       chipValues: 3,
       options: [...HTTP_VERSIONS],
@@ -676,20 +772,19 @@ export function ErrorLogsFilterBar({
       label: "Connection",
       icon: Link2,
       include: filters.connections.map(String),
-      onChange: (next) => {
-        const connections = [
-          ...new Set(
-            next.map(parseConnectionInput).filter((value): value is number => value !== null),
-          ),
-        ]
+      exclude: filters.connectionsExclude.map(String),
+      onChange: (nextInclude, nextExclude) => {
+        const connections = parseConnections(nextInclude)
+        const connectionsExclude = parseConnections(nextExclude)
         if (
-          connections.length === filters.connections.length &&
-          connections.every((value, index) => value === filters.connections[index])
+          sameNumbers(connections, filters.connections) &&
+          sameNumbers(connectionsExclude, filters.connectionsExclude)
         ) {
           return
         }
-        setFilters((prev) => ({ ...prev, connections }))
+        setFilters((prev) => ({ ...prev, connections, connectionsExclude }))
       },
+      normalize: normalizeConnectionInput,
       labelFor: (value) => `*${value}`,
       mono: true,
       validate: isValidConnectionFilter,
@@ -702,7 +797,9 @@ export function ErrorLogsFilterBar({
       label: "Country",
       icon: Flag,
       include: filters.countryCodes,
-      onChange: (countryCodes) => setFilters((prev) => ({ ...prev, countryCodes })),
+      exclude: filters.countryCodesExclude,
+      onChange: (countryCodes, countryCodesExclude) =>
+        setFilters((prev) => ({ ...prev, countryCodes, countryCodesExclude })),
       labelFor: countryLabel,
       chipValue: (code) => (
         <>
@@ -721,7 +818,9 @@ export function ErrorLogsFilterBar({
       label: "City",
       icon: MapPin,
       include: filters.cities,
-      onChange: (cities) => setFilters((prev) => ({ ...prev, cities })),
+      exclude: filters.citiesExclude,
+      onChange: (cities, citiesExclude) =>
+        setFilters((prev) => ({ ...prev, cities, citiesExclude })),
       labelFor: String,
       options: facets?.cities ?? [],
       emptyText: "No geo data",

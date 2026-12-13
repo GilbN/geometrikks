@@ -279,6 +279,10 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
         asns: list[int] | None = None,
         asns_exclude: list[int] | None = None,
         muted_networks: Sequence[IPv4Network | IPv6Network] | None = None,
+        *,
+        country_codes_exclude: list[str] | None = None,
+        cities_exclude: list[str] | None = None,
+        servers_exclude: list[str] | None = None,
     ) -> list[LocationWithEventCount]:
         """Retrieve all GeoLocations with their associated event counts.
 
@@ -292,9 +296,9 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
         are bounded by raw retention (default 180d). ``muted_networks`` alone
         (with optional country/city filters) stays on the CAGG path by
         subtracting matching ``ip_location_*_stats`` counts from
-        ``location_*_stats``; combining ``muted_networks`` with ``servers``
-        falls back to RAW because ``ip_location_*_stats`` has no per-server
-        counts. A server filter alone forces RAW only until the location CAGGs
+        ``location_*_stats``; combining ``muted_networks`` with ``servers`` or
+        ``servers_exclude`` falls back to RAW because ``ip_location_*_stats``
+        has no per-server counts. A server filter alone forces RAW only until the location CAGGs
         carry the server dimension (see ``timescale.location_caggs_have_server``);
         once they do, server filters read the CAGGs like any other range-only
         query.
@@ -309,7 +313,10 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
             servers: Optional servers to filter to.
             asns: Optional autonomous system numbers to filter to.
             asns_exclude: Optional autonomous system numbers to exclude.
-            muted_networks: Networks to leave out, with their IPv4-mapped twins already added; stays on CAGG subtraction unless combined with servers or an IP/ASN filter.
+            muted_networks: Networks to leave out, with their IPv4-mapped twins already added; stays on CAGG subtraction unless combined with a server include or exclude, or an IP/ASN filter.
+            country_codes_exclude: Optional ISO country codes to leave out.
+            cities_exclude: Optional city names to leave out. Locations without a city stay in.
+            servers_exclude: Optional servers to leave out. Routes like ``servers``.
 
         Returns:
             list[LocationWithEventCount]: List containing location and event count.
@@ -330,9 +337,9 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
                 or ip_addresses_exclude
                 or asns
                 or asns_exclude
-                or (muted_networks and servers)
+                or (muted_networks and (servers or servers_exclude))
             ),
-            has_server_filter=bool(servers),
+            has_server_filter=bool(servers or servers_exclude),
         )
         if granularity != StatsGranularity.RAW and muted_networks:
             from_utc = ensure_utc(from_timestamp)
@@ -368,6 +375,12 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
         if cities:
             location_filters_sql += " AND gl.city = ANY(:cities)"
             params["cities"] = cities
+        if country_codes_exclude:
+            location_filters_sql += " AND NOT (gl.country_code = ANY(:filter_countries_excl))"
+            params["filter_countries_excl"] = [code.upper() for code in country_codes_exclude]
+        if cities_exclude:
+            location_filters_sql += " AND (gl.city IS NULL OR NOT (gl.city = ANY(:filter_cities_excl)))"
+            params["filter_cities_excl"] = list(cities_exclude)
         # ge-aliased IP conditions are safe here: an IP filter always forces
         # the RAW branch above, and only that branch joins geo_events as ge.
         if ip_addresses:
@@ -397,8 +410,12 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
         cagg_server_sql = ""
         if servers:
             params["filter_servers"] = list(servers)
-            server_sql = " AND ge.server = ANY(:filter_servers)"
-            cagg_server_sql = " AND ls.server = ANY(:filter_servers)"
+            server_sql += " AND ge.server = ANY(:filter_servers)"
+            cagg_server_sql += " AND ls.server = ANY(:filter_servers)"
+        if servers_exclude:
+            params["filter_servers_excl"] = list(servers_exclude)
+            server_sql += " AND NOT (ge.server = ANY(:filter_servers_excl))"
+            cagg_server_sql += " AND NOT (ls.server = ANY(:filter_servers_excl))"
 
         location_cols = (
             "gl.id, gl.latitude, gl.longitude, gl.geohash, "

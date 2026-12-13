@@ -131,3 +131,30 @@ it("keeps the filter values on screen through a Refresh, not through a range cha
   expect(afterRefresh.placeholderData?.(shown, { queryKey: before })).toBe(shown)
   expect(afterRangeChange.placeholderData?.(shown, { queryKey: before })).toBeUndefined()
 })
+
+it("maps every error log exclude to its NotIn field", () => {
+  const fields = errorLogFilterFields({
+    ...EMPTY_ERROR_LOG_FILTERS,
+    problemsExclude: ["k"],
+    methodsExclude: ["GET"],
+    httpVersionsExclude: ["HTTP/1.1"],
+    connectionsExclude: [7],
+    countryCodesExclude: ["NO"],
+    citiesExclude: ["Oslo"],
+  })
+  expect(fields).toMatchObject({
+    problemKeyNotIn: ["k"],
+    methodNotIn: ["GET"],
+    httpVersionNotIn: ["HTTP/1.1"],
+    connectionNotIn: [7],
+    countryCodeNotIn: ["NO"],
+    cityNotIn: ["Oslo"],
+  })
+})
+
+it("keys the problem labels query on both problem lists", () => {
+  useErrorProblemLabels(["b".repeat(32)], ["a".repeat(32)])
+  const queryKey = JSON.stringify(mocks.options.at(-1)!.queryKey)
+  expect(queryKey).toContain("a".repeat(32))
+  expect(queryKey).toContain("b".repeat(32))
+})

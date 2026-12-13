@@ -12109,6 +12109,52 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           }
         ],
         "responses": {
@@ -12920,6 +12966,121 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+            "in": "query",
+            "name": "methodNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these HTTP status codes, such as `101`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "statusNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these HTTP status codes, such as `101`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines read with these log formats, as `/facets` lists them. Repeat the parameter to pass more than one. Lines without a format stay in.",
+            "in": "query",
+            "name": "logFormatNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines read with these log formats, as `/facets` lists them. Repeat the parameter to pass more than one. Lines without a format stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
             "in": "query",
             "name": "excludeMutedIps",
@@ -13572,6 +13733,121 @@
                 {
                   "items": {
                     "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+            "in": "query",
+            "name": "methodNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these HTTP status codes, such as `101`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "statusNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these HTTP status codes, such as `101`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines read with these log formats, as `/facets` lists them. Repeat the parameter to pass more than one. Lines without a format stay in.",
+            "in": "query",
+            "name": "logFormatNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines read with these log formats, as `/facets` lists them. Repeat the parameter to pass more than one. Lines without a format stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
                   },
                   "type": "array"
                 },
@@ -14678,7 +14954,7 @@
     "/api/v1/analytics/time-series": {
       "get": {
         "deprecated": false,
-        "description": "Returns requests, bytes, status classes, error rate and latency for each bucket that has requests, oldest first. Without filters it reads the hourly or daily aggregates at any range length, and those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. With `granularity=daily` and a `tz` other than UTC on a range of 30 days or less, those reads count local days instead. They start at the local midnight of the day holding `startDate` and run through the last hour that starts before `endDate`. A country, city, IP, ASN or host filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a host counts as a host filter. On that filtered path `tz` sets local days at any range length. `totalGeoEvents` is always 0 here, and `/api/v1/analytics/geo-time-series` has the geo series.",
+        "description": "Returns requests, bytes, status classes, error rate and latency for each bucket that has requests, oldest first. Without filters it reads the hourly or daily aggregates at any range length, and those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. With `granularity=daily` and a `tz` other than UTC on a range of 30 days or less, those reads count local days instead. They start at the local midnight of the day holding `startDate` and run through the last hour that starts before `endDate`. A country, city, IP, ASN or host filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a host, country or city counts as a filter. On that filtered path `tz` sets local days at any range length. `totalGeoEvents` is always 0 here, and `/api/v1/analytics/geo-time-series` has the geo series.",
         "operationId": "ApiV1AnalyticsTimeSeriesGetTimeSeries",
         "parameters": [
           {
@@ -15005,6 +15281,52 @@
                 }
               ]
             }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           }
         ],
         "responses": {
@@ -15221,7 +15543,7 @@
     "/api/v1/analytics/top-asns": {
       "get": {
         "deprecated": false,
-        "description": "Returns autonomous systems ordered by hits, each with a category. `categories` adds up every ASN in the range, not only the top `limit`. `totalRequests` and `totalBytes` count every request, so requests without ASN data count in them but in no category. A country, city, IP, ASN or host filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a host counts as a host filter.",
+        "description": "Returns autonomous systems ordered by hits, each with a category. `categories` adds up every ASN in the range, not only the top `limit`. `totalRequests` and `totalBytes` count every request, so requests without ASN data count in them but in no category. A country, city, IP, ASN or host filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a host, country or city counts as a filter.",
         "operationId": "ApiV1AnalyticsTopAsnsGetTopAsns",
         "parameters": [
           {
@@ -15503,6 +15825,52 @@
             "required": false,
             "schema": {
               "description": "Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -15877,6 +16245,52 @@
                 }
               ]
             }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           }
         ],
         "responses": {
@@ -16227,6 +16641,52 @@
             "required": false,
             "schema": {
               "description": "Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -16601,6 +17061,52 @@
                 }
               ]
             }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           }
         ],
         "responses": {
@@ -16669,7 +17175,7 @@
     "/api/v1/analytics/top-urls": {
       "get": {
         "deprecated": false,
-        "description": "Returns URLs ordered by hits, with error hits, bytes and the average request time. With one `hostIn` host or none, each row is a host and path pair. With two or more different hosts, each row is one URL (path plus query string) counted across those hosts, and `host` is null. Lines without a path are left out. Above 24 hours, a host filter on its own, include or exclude, reads the URL aggregates as an unfiltered request does, so it reaches past ANALYTICS_RAW_RETENTION_DAYS. A country, city, IP or ASN filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.",
+        "description": "Returns URLs ordered by hits, with error hits, bytes and the average request time. With one `hostIn` host or none, each row is a host and path pair. With two or more different hosts, each row is one URL (path plus query string) counted across those hosts, and `host` is null. Lines without a path are left out. Above 24 hours, a host filter on its own, include or exclude, reads the URL aggregates as an unfiltered request does, so it reaches past ANALYTICS_RAW_RETENTION_DAYS. A country, city, IP or ASN filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a country or city counts as a filter.",
         "operationId": "ApiV1AnalyticsTopUrlsGetTopUrls",
         "parameters": [
           {
@@ -16963,6 +17469,52 @@
                 }
               ]
             }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           }
         ],
         "responses": {
@@ -17031,7 +17583,7 @@
     "/api/v1/analytics/top-user-agents": {
       "get": {
         "deprecated": false,
-        "description": "Returns user agent strings ordered by hits. Lines without a user agent are left out. A country, city, IP, ASN or host filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a host counts as a host filter.",
+        "description": "Returns user agent strings ordered by hits. Lines without a user agent are left out. A country, city, IP, ASN or host filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a host, country or city counts as a filter.",
         "operationId": "ApiV1AnalyticsTopUserAgentsGetTopUserAgents",
         "parameters": [
           {
@@ -17313,6 +17865,52 @@
             "required": false,
             "schema": {
               "description": "Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
               "oneOf": [
                 {
                   "items": {
@@ -20355,6 +20953,144 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "problemKeyNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+            "in": "query",
+            "name": "methodNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.",
+            "in": "query",
+            "name": "httpVersionNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.",
+            "in": "query",
+            "name": "connectionNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "The page to return, counted from 1. Defaults to 1.",
             "in": "query",
             "name": "currentPage",
@@ -21329,6 +22065,144 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "problemKeyNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+            "in": "query",
+            "name": "methodNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.",
+            "in": "query",
+            "name": "httpVersionNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.",
+            "in": "query",
+            "name": "connectionNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "The page to return, counted from 1. Defaults to 1.",
             "in": "query",
             "name": "currentPage",
@@ -21565,7 +22439,7 @@
     "/api/v1/error-logs/problems/options": {
       "get": {
         "deprecated": false,
-        "description": "Returns problems with lines in scope for the Problem filter picker, most lines first, ties by key. Takes the same filters as the list, without pagination or sparklines; omit `problemKeyIn` when populating a picker. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. When `q` is set, matches masked signatures (`<n>`, `<ip>`, `<url>`) that hold `q` literally, ignoring case (`%`, `_` and `\\` are not wildcards, unlike `searchString`).",
+        "description": "Returns problems with lines in scope for the Problem filter picker, most lines first, ties by key. Takes the same filters as the list, without pagination or sparklines; omit `problemKeyIn` and `problemKeyNotIn` when populating a picker. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. When `q` is set, matches masked signatures (`<n>`, `<ip>`, `<url>`) that hold `q` literally, ignoring case (`%`, `_` and `\\` are not wildcards, unlike `searchString`).",
         "operationId": "ApiV1ErrorLogsProblemsOptionsListProblemOptions",
         "parameters": [
           {
@@ -22225,6 +23099,144 @@
               "oneOf": [
                 {
                   "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "problemKeyNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+            "in": "query",
+            "name": "methodNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.",
+            "in": "query",
+            "name": "httpVersionNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.",
+            "in": "query",
+            "name": "connectionNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -23004,6 +24016,144 @@
               "oneOf": [
                 {
                   "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "problemKeyNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+            "in": "query",
+            "name": "methodNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.",
+            "in": "query",
+            "name": "httpVersionNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.",
+            "in": "query",
+            "name": "connectionNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -23839,6 +24989,144 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "problemKeyNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+            "in": "query",
+            "name": "methodNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.",
+            "in": "query",
+            "name": "httpVersionNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.",
+            "in": "query",
+            "name": "connectionNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.",
             "examples": {
               "tz-example-1": {
@@ -24237,6 +25525,29 @@
                 }
               ]
             }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+            "in": "query",
+            "name": "serverNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           }
         ],
         "responses": {
@@ -24350,7 +25661,7 @@
     "/api/v1/geo-events/logs": {
       "get": {
         "deprecated": false,
-        "description": "Returns one row per location and IP pair with its event count, last event, ASN and the servers that recorded it, paged with `currentPage` and `pageSize`. Rows with a null sort value come last in both directions. Ranges over 24 hours read the per-IP aggregates, so `lastSeen` can be the start of the hour or UTC day of the last event. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.",
+        "description": "Returns one row per location and IP pair with its event count, last event, ASN and the servers that recorded it, paged with `currentPage` and `pageSize`. Rows with a null sort value come last in both directions. Ranges over 24 hours read the per-IP aggregates, so `lastSeen` can be the start of the hour or UTC day of the last event. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a server counts as a server filter.",
         "operationId": "ApiV1GeoEventsLogsGetGeoLogs",
         "parameters": [
           {
@@ -24505,6 +25816,75 @@
                 {
                   "items": {
                     "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+            "in": "query",
+            "name": "serverNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
                   },
                   "type": "array"
                 },
@@ -24723,7 +26103,7 @@
     "/api/v1/geo-events/summary": {
       "get": {
         "deprecated": false,
-        "description": "Returns the event count and the unique IPs, countries and cities for the range. With `comparePrevious` it adds the period of the same length that ends at `fromTimestamp`, and both comparison fields stay null when that period has no events. Unfiltered ranges over 24 hours read the hourly or daily aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`, and their unique counts are estimates. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.",
+        "description": "Returns the event count and the unique IPs, countries and cities for the range. With `comparePrevious` it adds the period of the same length that ends at `fromTimestamp`, and both comparison fields stay null when that period has no events. Unfiltered ranges over 24 hours read the hourly or daily aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`, and their unique counts are estimates. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a server counts as a server filter.",
         "operationId": "ApiV1GeoEventsSummaryGetGeoLogSummary",
         "parameters": [
           {
@@ -24891,6 +26271,75 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+            "in": "query",
+            "name": "serverNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
             "in": "query",
             "name": "excludeMutedIps",
@@ -25026,7 +26475,7 @@
     "/api/v1/geo-events/time-series": {
       "get": {
         "deprecated": false,
-        "description": "Returns events and unique IPs, countries and cities for each bucket that has events, oldest first. Unfiltered ranges over 24 hours read the aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`, and their unique counts are estimates. With `granularity=daily` and a `tz` other than UTC on a range of 30 days or less, those reads count local days instead. They start at the local midnight of the day holding `fromTimestamp` and run through the last hour that starts before `toTimestamp`. A server filter reads the raw rows, and so does any other filter with hourly buckets on a range over 30 days. Raw reads go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default, and a server filter with daily buckets applies `tz` at any range length.",
+        "description": "Returns events and unique IPs, countries and cities for each bucket that has events, oldest first. Unfiltered ranges over 24 hours read the aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`, and their unique counts are estimates. With `granularity=daily` and a `tz` other than UTC on a range of 30 days or less, those reads count local days instead. They start at the local midnight of the day holding `fromTimestamp` and run through the last hour that starts before `toTimestamp`. A server filter reads the raw rows, and so does any other filter with hourly buckets on a range over 30 days. Raw reads go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default, and a server filter with daily buckets applies `tz` at any range length. Excluding a server counts as a server filter.",
         "operationId": "ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeries",
         "parameters": [
           {
@@ -25181,6 +26630,75 @@
                 {
                   "items": {
                     "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+            "in": "query",
+            "name": "serverNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
                   },
                   "type": "array"
                 },
@@ -25364,7 +26882,7 @@
     "/api/v1/geo-events/top-asns": {
       "get": {
         "deprecated": false,
-        "description": "Returns autonomous systems ordered by event count, with the distinct IPs and the category of each. Events without ASN data are left out. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.",
+        "description": "Returns autonomous systems ordered by event count, with the distinct IPs and the category of each. Events without ASN data are left out. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a server counts as a server filter.",
         "operationId": "ApiV1GeoEventsTopAsnsGetGeoLogTopAsns",
         "parameters": [
           {
@@ -25532,6 +27050,75 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+            "in": "query",
+            "name": "serverNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
             "in": "query",
             "name": "excludeMutedIps",
@@ -25669,7 +27256,7 @@
     "/api/v1/geo-events/top-cities": {
       "get": {
         "deprecated": false,
-        "description": "Returns cities ordered by event count, with the distinct IPs from each. Events without a city are left out, and cities with the same name in different countries count as one. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.",
+        "description": "Returns cities ordered by event count, with the distinct IPs from each. Events without a city are left out, and cities with the same name in different countries count as one. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a server counts as a server filter.",
         "operationId": "ApiV1GeoEventsTopCitiesGetGeoLogTopCities",
         "parameters": [
           {
@@ -25837,6 +27424,75 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+            "in": "query",
+            "name": "serverNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
             "in": "query",
             "name": "excludeMutedIps",
@@ -25974,7 +27630,7 @@
     "/api/v1/geo-events/top-countries": {
       "get": {
         "deprecated": false,
-        "description": "Returns countries ordered by event count, with the distinct IPs from each. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.",
+        "description": "Returns countries ordered by event count, with the distinct IPs from each. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a server counts as a server filter.",
         "operationId": "ApiV1GeoEventsTopCountriesGetGeoLogTopCountries",
         "parameters": [
           {
@@ -26142,6 +27798,75 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+            "in": "query",
+            "name": "serverNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
             "in": "query",
             "name": "excludeMutedIps",
@@ -26279,7 +28004,7 @@
     "/api/v1/geo-events/top-ips": {
       "get": {
         "deprecated": false,
-        "description": "Returns client IPs ordered by event count across every location, with a country, city and ASN. For an IP seen in several locations, `countryCode` and `city` each show one of them. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.",
+        "description": "Returns client IPs ordered by event count across every location, with a country, city and ASN. For an IP seen in several locations, `countryCode` and `city` each show one of them. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a server counts as a server filter.",
         "operationId": "ApiV1GeoEventsTopIpsGetGeoLogTopIps",
         "parameters": [
           {
@@ -26434,6 +28159,75 @@
                 {
                   "items": {
                     "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+            "in": "query",
+            "name": "serverNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
                   },
                   "type": "array"
                 },
@@ -26706,7 +28500,7 @@
     "/api/v1/geo-locations/geojson": {
       "get": {
         "deprecated": false,
-        "description": "Returns a GeoJSON FeatureCollection with one point per location that had events in the range, busiest first, and totals in `stats`. Ranges over 24 hours read the location aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`. An IP or ASN filter reads the raw rows instead, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. A server filter does the same on a database whose location aggregates predate server tracking.",
+        "description": "Returns a GeoJSON FeatureCollection with one point per location that had events in the range, busiest first, and totals in `stats`. Ranges over 24 hours read the location aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`. An IP or ASN filter reads the raw rows instead, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. A server filter does the same on a database whose location aggregates predate server tracking. `serverNotIn` routes the same way as `serverIn`.",
         "operationId": "ApiV1GeoLocationsGeojsonGetGeojson",
         "parameters": [
           {
@@ -26919,6 +28713,75 @@
                 {
                   "items": {
                     "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+            "in": "query",
+            "name": "serverNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
                   },
                   "type": "array"
                 },

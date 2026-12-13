@@ -19,15 +19,20 @@ export interface AccessLogFilterState {
   /** Exact server values (the instance that recorded the row), chosen from the facets list. */
   servers: string[]
   serversExclude: string[]
-  /** Exact log-format values, chosen from the facets list. Include-only. */
+  /** Exact log-format values, chosen from the facets list. */
   logFormats: string[]
+  logFormatsExclude: string[]
   /** Autonomous system numbers, chosen from the facets list. */
   asns: number[]
   asnsExclude: number[]
   methods: string[]
+  methodsExclude: string[]
   statusCodes: number[]
+  statusCodesExclude: number[]
   cities: string[]
+  citiesExclude: string[]
   countryCodes: string[]
+  countryCodesExclude: string[]
 }
 
 export const EMPTY_ACCESS_LOG_FILTERS: AccessLogFilterState = {
@@ -39,12 +44,17 @@ export const EMPTY_ACCESS_LOG_FILTERS: AccessLogFilterState = {
   servers: [],
   serversExclude: [],
   logFormats: [],
+  logFormatsExclude: [],
   asns: [],
   asnsExclude: [],
   methods: [],
+  methodsExclude: [],
   statusCodes: [],
+  statusCodesExclude: [],
   cities: [],
+  citiesExclude: [],
   countryCodes: [],
+  countryCodesExclude: [],
 }
 
 /** How many filter groups are set; drives the mobile drawer's badge. */
@@ -58,12 +68,17 @@ export function countActiveAccessLogFilters(filters: AccessLogFilterState): numb
     (filters.servers.length ? 1 : 0) +
     (filters.serversExclude.length ? 1 : 0) +
     (filters.logFormats.length ? 1 : 0) +
+    (filters.logFormatsExclude.length ? 1 : 0) +
     (filters.asns.length ? 1 : 0) +
     (filters.asnsExclude.length ? 1 : 0) +
     (filters.methods.length ? 1 : 0) +
+    (filters.methodsExclude.length ? 1 : 0) +
     (filters.statusCodes.length ? 1 : 0) +
+    (filters.statusCodesExclude.length ? 1 : 0) +
     (filters.cities.length ? 1 : 0) +
-    (filters.countryCodes.length ? 1 : 0)
+    (filters.citiesExclude.length ? 1 : 0) +
+    (filters.countryCodes.length ? 1 : 0) +
+    (filters.countryCodesExclude.length ? 1 : 0)
   )
 }
 

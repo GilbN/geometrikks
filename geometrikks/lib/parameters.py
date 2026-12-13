@@ -286,12 +286,36 @@ MethodIn = Annotated[
     ),
 ]
 
+MethodNotIn = Annotated[
+    list[str] | None,
+    QueryParameter(
+        name="methodNotIn",
+        description=(
+            f"Leave out these HTTP methods, matched exactly, such as `GET`. {REPEAT_NOTE} Lines without a method "
+            "stay in."
+        ),
+        required=False,
+    ),
+]
+
 LogFormatIn = Annotated[
     list[str] | None,
     QueryParameter(
         name="logFormatIn",
         description=(
             f"Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. {REPEAT_NOTE}"
+        ),
+        required=False,
+    ),
+]
+
+LogFormatNotIn = Annotated[
+    list[str] | None,
+    QueryParameter(
+        name="logFormatNotIn",
+        description=(
+            f"Leave out lines read with these log formats, as `/facets` lists them. {REPEAT_NOTE} Lines without a "
+            "format stay in."
         ),
         required=False,
     ),
@@ -306,11 +330,35 @@ CountryCodeIn = Annotated[
     ),
 ]
 
+CountryCodeNotIn = Annotated[
+    list[str] | None,
+    QueryParameter(
+        name="countryCodeNotIn",
+        description=(
+            "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. "
+            f"{REPEAT_NOTE} Rows without a country stay in."
+        ),
+        required=False,
+    ),
+]
+
 CityIn = Annotated[
     list[str] | None,
     QueryParameter(
         name="cityIn",
         description=CITY_FILTER_DESCRIPTION,
+        required=False,
+    ),
+]
+
+CityNotIn = Annotated[
+    list[str] | None,
+    QueryParameter(
+        name="cityNotIn",
+        description=(
+            f"Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. {REPEAT_NOTE} Rows without a "
+            "city stay in."
+        ),
         required=False,
     ),
 ]

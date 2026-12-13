@@ -1,10 +1,9 @@
 /**
- * Filter bar for the geo-logs page: IP include/exclude, country, city and
- * server multiselects, and an ASN include/exclude combobox pair
- * (lazy-loaded facets). Renders as a FilterBar on desktop and inside a
- * FiltersDrawer on phones. Everything on the page (map, stats, chart, top
- * lists, table) reshapes through GeoLogFiltersContext, whose state lives in
- * the URL search params.
+ * Filter bar for the geo-logs page: IP, country, city, server and ASN, each
+ * with an include and an exclude list (lazy-loaded facets). Renders as a
+ * FilterBar on desktop and inside a FiltersDrawer on phones. Everything on
+ * the page (map, stats, chart, top lists, table) reshapes through
+ * GeoLogFiltersContext, whose state lives in the URL search params.
  */
 import { CountryFlag } from "@/components/country-flag"
 import { useState } from "react"
@@ -30,13 +29,23 @@ import { useGeoEventFacets } from "@/lib/queries"
 import { mutedDrawerCounts } from "@/lib/muted-ips"
 import { ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"
 import { countryDisplayName } from "@/lib/country-flags"
+import { addToPair, setDisjointPair } from "@/lib/filter-pairs"
 import {
+  type GeoLogFilterState,
   countActiveGeoLogFilters,
   EMPTY_GEO_LOG_FILTERS,
   useGeoLogFilters,
 } from "@/lib/geo-log-filters-context"
 
 type IpKey = "ips" | "ipsExclude"
+type StringInclude = "countryCodes" | "cities" | "servers"
+type NumberInclude = "asns"
+type StringPair = {
+  [Key in StringInclude]: [include: Key, exclude: `${Key}Exclude`]
+}[StringInclude]
+type NumberPair = {
+  [Key in NumberInclude]: [include: Key, exclude: `${Key}Exclude`]
+}[NumberInclude]
 
 /** `trailing` goes at the right end of the desktop bar, such as the Buckets menu and Charts switch. */
 export function GeoLogsFilterBar({ trailing }: { trailing?: React.ReactNode }) {
@@ -69,8 +78,20 @@ export function GeoLogsFilterBar({ trailing }: { trailing?: React.ReactNode }) {
     return name ? `${name} (${code})` : code
   }
   type AsnKey = "asns" | "asnsExclude"
-  const setAsns = (key: AsnKey) => (values: number[]) =>
-    setFilters((prev) => ({ ...prev, [key]: values }))
+  const setStrings =
+    ([includeKey, excludeKey]: StringPair, mode: "include" | "exclude") =>
+    (values: string[]) =>
+      setFilters((prev): GeoLogFilterState => {
+        const [include, exclude] = setDisjointPair(prev[includeKey], prev[excludeKey], mode, values)
+        return { ...prev, [includeKey]: include, [excludeKey]: exclude }
+      })
+  const setNumbers =
+    ([includeKey, excludeKey]: NumberPair, mode: "include" | "exclude") =>
+    (values: number[]) =>
+      setFilters((prev): GeoLogFilterState => {
+        const [include, exclude] = setDisjointPair(prev[includeKey], prev[excludeKey], mode, values)
+        return { ...prev, [includeKey]: include, [excludeKey]: exclude }
+      })
   const removeAsn = (key: AsnKey, asn: number) =>
     setFilters((prev) => ({ ...prev, [key]: prev[key].filter((v) => v !== asn) }))
 
@@ -144,7 +165,7 @@ export function GeoLogsFilterBar({ trailing }: { trailing?: React.ReactNode }) {
               iconFor={(code) => <CountryFlag code={code} />}
               options={facets?.countries.map((c) => c.code) ?? []}
               selected={filters.countryCodes}
-              onChange={(values) => setFilters((prev) => ({ ...prev, countryCodes: values }))}
+              onChange={setStrings(["countryCodes", "countryCodesExclude"], "include")}
               labelFor={countryLabel}
               valueFor={(code) => countryName(code) ?? code}
               loading={!facets}
@@ -155,7 +176,7 @@ export function GeoLogsFilterBar({ trailing }: { trailing?: React.ReactNode }) {
               search
               options={facets?.cities ?? []}
               selected={filters.cities}
-              onChange={(values) => setFilters((prev) => ({ ...prev, cities: values }))}
+              onChange={setStrings(["cities", "citiesExclude"], "include")}
               loading={!facets}
               emptyText="No geo data"
             />
@@ -163,7 +184,7 @@ export function GeoLogsFilterBar({ trailing }: { trailing?: React.ReactNode }) {
               label="Server"
               options={facets?.servers ?? []}
               selected={filters.servers}
-              onChange={(values) => setFilters((prev) => ({ ...prev, servers: values }))}
+              onChange={setStrings(["servers", "serversExclude"], "include")}
               loading={!facets}
               emptyText="No servers"
             />
@@ -172,7 +193,7 @@ export function GeoLogsFilterBar({ trailing }: { trailing?: React.ReactNode }) {
               search
               options={facets?.asns.map((a) => a.asn) ?? []}
               selected={filters.asns}
-              onChange={setAsns("asns")}
+              onChange={setNumbers(["asns", "asnsExclude"], "include")}
               labelFor={asnLabel}
               splitLabel
               loading={!facets}
@@ -189,13 +210,45 @@ export function GeoLogsFilterBar({ trailing }: { trailing?: React.ReactNode }) {
               validate={isValidIpFilter}
               hint={ipFilterHint}
             />
+            <FilterListRow
+              label="Country"
+              exclude
+              search
+              iconFor={(code) => <CountryFlag code={code} />}
+              options={facets?.countries.map((c) => c.code) ?? []}
+              selected={filters.countryCodesExclude}
+              onChange={setStrings(["countryCodes", "countryCodesExclude"], "exclude")}
+              labelFor={countryLabel}
+              valueFor={(code) => countryName(code) ?? code}
+              loading={!facets}
+              emptyText="No geo data"
+            />
+            <FilterListRow
+              label="City"
+              exclude
+              search
+              options={facets?.cities ?? []}
+              selected={filters.citiesExclude}
+              onChange={setStrings(["cities", "citiesExclude"], "exclude")}
+              loading={!facets}
+              emptyText="No geo data"
+            />
+            <FilterListRow
+              label="Server"
+              exclude
+              options={facets?.servers ?? []}
+              selected={filters.serversExclude}
+              onChange={setStrings(["servers", "serversExclude"], "exclude")}
+              loading={!facets}
+              emptyText="No servers"
+            />
             <FilterListRow<number>
               label="ASN"
               exclude
               search
               options={facets?.asns.map((a) => a.asn) ?? []}
               selected={filters.asnsExclude}
-              onChange={setAsns("asnsExclude")}
+              onChange={setNumbers(["asns", "asnsExclude"], "exclude")}
               labelFor={asnLabel}
               splitLabel
               loading={!facets}
@@ -229,7 +282,9 @@ export function GeoLogsFilterBar({ trailing }: { trailing?: React.ReactNode }) {
       label: "Country",
       icon: Flag,
       include: filters.countryCodes,
-      onChange: (countryCodes) => setFilters((prev) => ({ ...prev, countryCodes })),
+      exclude: filters.countryCodesExclude,
+      onChange: (countryCodes, countryCodesExclude) =>
+        setFilters((prev) => ({ ...prev, countryCodes, countryCodesExclude })),
       labelFor: countryLabel,
       chipValue: (code) => (
         <>
@@ -248,7 +303,9 @@ export function GeoLogsFilterBar({ trailing }: { trailing?: React.ReactNode }) {
       label: "City",
       icon: MapPin,
       include: filters.cities,
-      onChange: (cities) => setFilters((prev) => ({ ...prev, cities })),
+      exclude: filters.citiesExclude,
+      onChange: (cities, citiesExclude) =>
+        setFilters((prev) => ({ ...prev, cities, citiesExclude })),
       labelFor: String,
       options: facets?.cities ?? [],
       loading: !facets,
@@ -260,7 +317,9 @@ export function GeoLogsFilterBar({ trailing }: { trailing?: React.ReactNode }) {
       label: "Server",
       icon: Server,
       include: filters.servers,
-      onChange: (servers) => setFilters((prev) => ({ ...prev, servers })),
+      exclude: filters.serversExclude,
+      onChange: (servers, serversExclude) =>
+        setFilters((prev) => ({ ...prev, servers, serversExclude })),
       labelFor: String,
       options: facets?.servers ?? [],
       loading: !facets,
@@ -287,20 +346,38 @@ export function GeoLogsFilterBar({ trailing }: { trailing?: React.ReactNode }) {
   // name search ranks them by access-log requests.
   const onPick = (picked: PickedValue) =>
     setFilters((prev) => {
-      const add = <T,>(list: T[], value: T) => (list.includes(value) ? list : [...list, value])
       switch (picked.kind) {
-        case "country":
-          return { ...prev, countryCodes: add(prev.countryCodes, picked.code) }
-        case "city":
-          return { ...prev, cities: add(prev.cities, picked.city) }
-        case "server":
-          return { ...prev, servers: add(prev.servers, picked.server) }
-        case "asn":
-          return {
-            ...prev,
-            asns: add(prev.asns, picked.asn),
-            asnsExclude: prev.asnsExclude.filter((asn) => asn !== picked.asn),
-          }
+        case "country": {
+          const [countryCodes, countryCodesExclude] = addToPair(
+            prev.countryCodes,
+            prev.countryCodesExclude,
+            "include",
+            picked.code,
+          )
+          return { ...prev, countryCodes, countryCodesExclude }
+        }
+        case "city": {
+          const [cities, citiesExclude] = addToPair(
+            prev.cities,
+            prev.citiesExclude,
+            "include",
+            picked.city,
+          )
+          return { ...prev, cities, citiesExclude }
+        }
+        case "server": {
+          const [servers, serversExclude] = addToPair(
+            prev.servers,
+            prev.serversExclude,
+            "include",
+            picked.server,
+          )
+          return { ...prev, servers, serversExclude }
+        }
+        case "asn": {
+          const [asns, asnsExclude] = addToPair(prev.asns, prev.asnsExclude, "include", picked.asn)
+          return { ...prev, asns, asnsExclude }
+        }
         case "host":
           return prev
       }

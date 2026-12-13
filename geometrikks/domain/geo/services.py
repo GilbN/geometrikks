@@ -916,6 +916,9 @@ class GeoLocationService(SQLAlchemyAsyncRepositoryService[GeoLocation]):
         asns: list[int] | None = None,
         asns_exclude: list[int] | None = None,
         muted_networks: Sequence[IPv4Network | IPv6Network] | None = None,
+        country_codes_exclude: list[str] | None = None,
+        cities_exclude: list[str] | None = None,
+        servers_exclude: list[str] | None = None,
     ) -> list[LocationWithEventCount]:
         """Locations with event counts for the GeoJSON map layer."""
         return await self.repository.get_all_with_event_counts(
@@ -929,6 +932,9 @@ class GeoLocationService(SQLAlchemyAsyncRepositoryService[GeoLocation]):
             asns=asns,
             asns_exclude=asns_exclude,
             muted_networks=muted_networks,
+            country_codes_exclude=country_codes_exclude,
+            cities_exclude=cities_exclude,
+            servers_exclude=servers_exclude,
         )
 
     async def get_global_top_ips(

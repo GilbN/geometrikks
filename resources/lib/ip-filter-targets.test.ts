@@ -112,9 +112,11 @@ describe("page filter targets", () => {
       ["country", "Belgium", "include"],
     ])
     const country = targets[2]
-    expect(country.exclude).toBeUndefined()
-    country.remove()
+    country.exclude!()
     expect(filters.countryCodes).toEqual([])
+    expect(filters.countryCodesExclude).toEqual(["BE"])
+    country.remove()
+    expect(filters.countryCodesExclude).toEqual([])
   })
 
   it("filters and excludes the row's ASN on Access Logs as a number", () => {
@@ -179,6 +181,45 @@ describe("page filter targets", () => {
     asn?.exclude?.()
     expect(filters.asns).toEqual([64500])
     expect(filters.asnsExclude).toEqual([13335])
+  })
+
+  it("excludes the row's country on Geo Logs", () => {
+    let filters = { ...EMPTY_GEO_LOG_FILTERS, countryCodes: ["BE"] }
+    const country = geoLogFilterTargets(filters, (updater) => {
+      filters = updater(filters)
+    })({ ip: "192.0.2.1", countryCode: "BE", countryName: "Belgium" }).find(
+      (target) => target.noun === "country",
+    )
+    expect(country?.state).toBe("include")
+    country?.exclude?.()
+    expect(filters.countryCodes).toEqual([])
+    expect(filters.countryCodesExclude).toEqual(["BE"])
+  })
+
+  it("excludes the row's country on Analytics", () => {
+    let filters = { ...EMPTY_FILTERS, countryCodes: ["BE"] }
+    const country = analyticsFilterTargets(filters, (updater) => {
+      filters = updater(filters)
+    })({ ip: "192.0.2.1", countryCode: "BE", countryName: "Belgium" }).find(
+      (target) => target.noun === "country",
+    )
+    expect(country?.state).toBe("include")
+    country?.exclude?.()
+    expect(filters.countryCodes).toEqual([])
+    expect(filters.countryCodesExclude).toEqual(["BE"])
+  })
+
+  it("excludes the row's country on Error Logs", () => {
+    let filters = { ...EMPTY_ERROR_LOG_FILTERS, countryCodes: ["BE"] }
+    const country = errorLogFilterTargets(filters, (updater) => {
+      filters = updater(filters)
+    })({ ip: "192.0.2.1", countryCode: "BE", countryName: "Belgium" }).find(
+      (target) => target.noun === "country",
+    )
+    expect(country?.state).toBe("include")
+    country?.exclude?.()
+    expect(filters.countryCodes).toEqual([])
+    expect(filters.countryCodesExclude).toEqual(["BE"])
   })
 
   it("skips country and ASN when the row has none", () => {

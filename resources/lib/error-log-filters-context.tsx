@@ -20,7 +20,9 @@ export function countActiveErrorLogFilters(filters: ErrorLogFilterState): number
     filters.contexts.length,
     filters.contextsExclude.length,
     filters.methods.length,
+    filters.methodsExclude.length,
     filters.httpVersions.length,
+    filters.httpVersionsExclude.length,
     filters.hosts.length,
     filters.hostsExclude.length,
     filters.serverNames.length,
@@ -30,13 +32,17 @@ export function countActiveErrorLogFilters(filters: ErrorLogFilterState): number
     filters.ips.length,
     filters.ipsExclude.length,
     filters.countryCodes.length,
+    filters.countryCodesExclude.length,
     filters.cities.length,
+    filters.citiesExclude.length,
     filters.asns.length,
     filters.asnsExclude.length,
     filters.upstreams.length,
     filters.upstreamsExclude.length,
     filters.connections.length,
+    filters.connectionsExclude.length,
     filters.problems.length,
+    filters.problemsExclude.length,
   ].filter(Boolean).length
 }
 

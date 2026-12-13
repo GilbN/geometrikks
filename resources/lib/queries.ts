@@ -1794,16 +1794,21 @@ export interface UseAccessLogsOptions {
   ipAddressIn?: string[]
   ipAddressNotIn?: string[]
   methodIn?: string[]
+  methodNotIn?: string[]
   hostIn?: string[]
   hostNotIn?: string[]
   serverIn?: string[]
   serverNotIn?: string[]
   logFormatIn?: string[]
+  logFormatNotIn?: string[]
   asnIn?: number[]
   asnNotIn?: number[]
   cityIn?: string[]
+  cityNotIn?: string[]
   countryCodeIn?: string[]
+  countryCodeNotIn?: string[]
   statusIn?: number[]
+  statusNotIn?: number[]
   sortField?: AccessLogSortField
   sortOrder?: SortOrder
   /** The page's muted IPs scope; omit it for a query that never hides muted IPs. */
@@ -1823,16 +1828,21 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
     ipAddressIn,
     ipAddressNotIn,
     methodIn,
+    methodNotIn,
     hostIn,
     hostNotIn,
     serverIn,
     serverNotIn,
     logFormatIn,
+    logFormatNotIn,
     asnIn,
     asnNotIn,
     cityIn,
+    cityNotIn,
     countryCodeIn,
+    countryCodeNotIn,
     statusIn,
+    statusNotIn,
     sortField,
     sortOrder,
     muted = DEFAULT_MUTED_SCOPE,
@@ -1850,16 +1860,21 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
         ipAddressIn,
         ipAddressNotIn,
         methodIn,
+        methodNotIn,
         hostIn,
         hostNotIn,
         serverIn,
         serverNotIn,
         logFormatIn,
+        logFormatNotIn,
         asnIn,
         asnNotIn,
         cityIn,
+        cityNotIn,
         countryCodeIn,
+        countryCodeNotIn,
         statusIn,
+        statusNotIn,
         sortField,
         sortOrder,
         ...mutedKeyFields(muted),
@@ -1877,16 +1892,21 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
         ipAddressIn,
         ipAddressNotIn,
         methodIn,
+        methodNotIn,
         hostIn,
         hostNotIn,
         serverIn,
         serverNotIn,
         logFormatIn,
+        logFormatNotIn,
         asnIn,
         asnNotIn,
         cityIn,
+        cityNotIn,
         countryCodeIn,
+        countryCodeNotIn,
         statusIn,
+        statusNotIn,
         sortField,
         sortOrder,
         excludeMutedIps: muted.flag || undefined,
@@ -1950,6 +1970,8 @@ export interface UseAccessLogDebugOptions {
   malformed?: boolean
   sortField?: AccessLogDebugSortField
   sortOrder?: SortOrder
+  countryCodeNotIn?: string[]
+  cityNotIn?: string[]
 }
 
 /**
@@ -1968,6 +1990,8 @@ export function useAccessLogDebug(options: UseAccessLogDebugOptions = {}) {
     malformed,
     sortField,
     sortOrder,
+    countryCodeNotIn,
+    cityNotIn,
   } = options
   const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
 
@@ -1985,6 +2009,8 @@ export function useAccessLogDebug(options: UseAccessLogDebugOptions = {}) {
         malformed,
         sortField,
         sortOrder,
+        countryCodeNotIn,
+        cityNotIn,
       },
       lastRefresh,
     ),
@@ -2002,6 +2028,8 @@ export function useAccessLogDebug(options: UseAccessLogDebugOptions = {}) {
         malformed,
         sortField,
         sortOrder,
+        countryCodeNotIn,
+        cityNotIn,
       })
     },
     enabled,
@@ -2642,7 +2670,9 @@ export function errorLogFilterFields(filters: ErrorLogFilterState): ErrorLogFilt
     contextIn: filters.contexts,
     contextNotIn: filters.contextsExclude,
     methodIn: filters.methods,
+    methodNotIn: filters.methodsExclude,
     httpVersionIn: filters.httpVersions,
+    httpVersionNotIn: filters.httpVersionsExclude,
     hostIn: filters.hosts,
     hostNotIn: filters.hostsExclude,
     serverNameIn: filters.serverNames,
@@ -2652,13 +2682,17 @@ export function errorLogFilterFields(filters: ErrorLogFilterState): ErrorLogFilt
     clientIpIn: filters.ips,
     clientIpNotIn: filters.ipsExclude,
     countryCodeIn: filters.countryCodes,
+    countryCodeNotIn: filters.countryCodesExclude,
     cityIn: filters.cities,
+    cityNotIn: filters.citiesExclude,
     asnIn: filters.asns,
     asnNotIn: filters.asnsExclude,
     upstreamIn: filters.upstreams,
     upstreamNotIn: filters.upstreamsExclude,
     connectionIn: filters.connections,
+    connectionNotIn: filters.connectionsExclude,
     problemKeyIn: filters.problems,
+    problemKeyNotIn: filters.problemsExclude,
   }
 }
 
@@ -2743,8 +2777,11 @@ export function useErrorProblemOptions(options: {
 }
 
 /** Signatures for selected problem keys, regardless of the active range or filters. */
-export function useErrorProblemLabels(keys: readonly string[]) {
-  const normalized = normalizeProblemLabelKeys(keys)
+export function useErrorProblemLabels(
+  keys: readonly string[],
+  excludeKeys: readonly string[] = [],
+) {
+  const normalized = normalizeProblemLabelKeys(keys, excludeKeys)
   return useQuery<ProblemLabel[]>({
     queryKey: queryKeys.errorLogs.problemLabels(normalized),
     queryFn: ({ signal }) => fetchErrorProblemLabels(normalized, signal),

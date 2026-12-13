@@ -1,8 +1,9 @@
 /**
  * Debug-lines table: server-paginated, newest-first, scoped to the global
  * time range. Filters: combined raw-line/parse-error search, IP, country,
- * city, malformed tri-state. Clicking a row opens the raw-line detail
- * dialog. Pairs with GET /api/v1/access-log-debug/.
+ * city, malformed tri-state. Country and city each have is and is not.
+ * Clicking a row opens the raw-line detail dialog. Pairs with
+ * GET /api/v1/access-log-debug/.
  */
 import { memo, useCallback, useEffect, useId, useMemo, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
@@ -57,6 +58,12 @@ import {
 } from "@/lib/queries"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { countryDisplayName } from "@/lib/country-flags"
+import {
+  countDebugGeoFilters,
+  EMPTY_DEBUG_GEO_FILTERS,
+  type DebugGeoFilters,
+} from "@/lib/debug-geo-filters"
+import { addToPair, setDisjointPair } from "@/lib/filter-pairs"
 import { ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
@@ -79,6 +86,8 @@ const PAGE_SIZES = [10, 20, 50, 100, 200, 500, 1000] as const
 export const DEBUG_LOGS_TABLE_ID = "debug-logs"
 
 type MalformedFilter = "all" | "malformed" | "wellformed"
+type GeoInclude = "countries" | "cities"
+type GeoPair = { [Key in GeoInclude]: [include: Key, exclude: `${Key}Exclude`] }[GeoInclude]
 const MALFORMED_OPTIONS: { value: MalformedFilter; label: string }[] = [
   { value: "all", label: "All lines" },
   { value: "malformed", label: "Malformed only" },
@@ -439,8 +448,21 @@ export function DebugLogsTable() {
     if (initial.ip !== undefined) setIpInput(initial.ip)
   }
   useTableSearchRequest("debug-logs", setIpInput)
-  const [cities, setCities] = useState<string[]>([])
-  const [countries, setCountries] = useState<string[]>([])
+  const [geo, setGeo] = useState<DebugGeoFilters>(EMPTY_DEBUG_GEO_FILTERS)
+  const setGeoList =
+    ([includeKey, excludeKey]: GeoPair, mode: "include" | "exclude") =>
+    (values: string[]) =>
+      setGeo((prev) => {
+        const [include, exclude] = setDisjointPair(prev[includeKey], prev[excludeKey], mode, values)
+        return { ...prev, [includeKey]: include, [excludeKey]: exclude }
+      })
+  const pickGeo = ([includeKey, excludeKey]: GeoPair, value: string) =>
+    setGeo((prev) => {
+      const [include, exclude] = addToPair(prev[includeKey], prev[excludeKey], "include", value)
+      return include === prev[includeKey] && exclude === prev[excludeKey]
+        ? prev
+        : { ...prev, [includeKey]: include, [excludeKey]: exclude }
+    })
   const filterTargetsFor = useCallback(
     ({ ip, countryCode, countryName }: IpRowValues) => [
       singleFilterTarget({
@@ -455,16 +477,15 @@ export function DebugLogsTable() {
               noun: "country",
               value: countryCode,
               label: countryLabel(countryCode, countryName),
-              filters: { countries },
-              setFilters: (updater) =>
-                setCountries((prev) => updater({ countries: prev }).countries),
+              filters: geo,
+              setFilters: setGeo,
               includeKey: "countries",
-              excludeKey: null,
+              excludeKey: "countriesExclude",
             }),
           ]
         : []),
     ],
-    [ipInput, countries],
+    [ipInput, geo],
   )
   const [malformedFilter, setMalformedFilter] = useState<MalformedFilter>(
     initial.malformed ?? "all",
@@ -511,7 +532,18 @@ export function DebugLogsTable() {
   // Any filter/sort/page-size change returns to the first page.
   useEffect(() => {
     setPage(1)
-  }, [search, ip, cities, countries, malformedFilter, sortField, sortOrder, pageSize])
+  }, [
+    search,
+    ip,
+    geo.countries,
+    geo.countriesExclude,
+    geo.cities,
+    geo.citiesExclude,
+    malformedFilter,
+    sortField,
+    sortOrder,
+    pageSize,
+  ])
 
   const { data, isLoading, isError, isPlaceholderData } = useAccessLogDebug({
     currentPage: page,
@@ -519,11 +551,13 @@ export function DebugLogsTable() {
     searchString: search || undefined,
     // Only forward complete values; partial text cannot match an INET column.
     ipAddressIn: ip && isValidIpFilter(ip) ? [ip] : undefined,
-    countryCodeIn: countries.length ? countries : undefined,
-    cityIn: cities.length ? cities : undefined,
+    countryCodeIn: geo.countries.length ? geo.countries : undefined,
+    cityIn: geo.cities.length ? geo.cities : undefined,
     malformed: malformedFilter === "all" ? undefined : malformedFilter === "malformed",
     sortField,
     sortOrder,
+    countryCodeNotIn: geo.countriesExclude.length ? geo.countriesExclude : undefined,
+    cityNotIn: geo.citiesExclude.length ? geo.citiesExclude : undefined,
   })
 
   const rows = data?.items ?? []
@@ -545,8 +579,7 @@ export function DebugLogsTable() {
     }
   }
 
-  const otherFilterCount =
-    (malformedFilter !== "all" ? 1 : 0) + (countries.length ? 1 : 0) + (cities.length ? 1 : 0)
+  const otherFilterCount = (malformedFilter !== "all" ? 1 : 0) + countDebugGeoFilters(geo)
   // The phone drawer counts any IP text, so Clear can take back a half-typed one.
   const activeFilterCount = (search ? 1 : 0) + (ip ? 1 : 0) + otherFilterCount
   // The desktop bar's IP chip shows at once and only for an address the request uses.
@@ -556,8 +589,15 @@ export function DebugLogsTable() {
     setSearchInput("")
     setIpInput("")
     setMalformedFilter("all")
-    setCountries([])
-    setCities([])
+    setGeo(EMPTY_DEBUG_GEO_FILTERS)
+  }
+
+  // The browser names a country until the facets arrive.
+  const countryNameFor = (code: string) =>
+    facets?.countries.find((c) => c.code === code)?.name ?? countryDisplayName(code)
+  const countryLabelFor = (code: string) => {
+    const name = countryNameFor(code)
+    return name ? `${name} (${code})` : code
   }
 
   function renderDrawerFilters() {
@@ -599,7 +639,7 @@ export function DebugLogsTable() {
       <>
         {searchField}
         {ipField}
-        <FilterSection>
+        <FilterSection label="Show only">
           <FilterChoiceRow
             label="Lines"
             options={MALFORMED_OPTIONS}
@@ -611,13 +651,10 @@ export function DebugLogsTable() {
             search
             iconFor={(code) => <CountryFlag code={code} />}
             options={facets?.countries.map((c) => c.code) ?? []}
-            selected={countries}
-            onChange={setCountries}
-            labelFor={(code) => {
-              const name = facets?.countries.find((c) => c.code === code)?.name
-              return name ? `${name} (${code})` : code
-            }}
-            valueFor={(code) => facets?.countries.find((c) => c.code === code)?.name ?? code}
+            selected={geo.countries}
+            onChange={setGeoList(["countries", "countriesExclude"], "include")}
+            labelFor={countryLabelFor}
+            valueFor={(code) => countryNameFor(code) ?? code}
             loading={!facets}
             emptyText="No geo data"
           />
@@ -625,8 +662,33 @@ export function DebugLogsTable() {
             label="City"
             search
             options={facets?.cities ?? []}
-            selected={cities}
-            onChange={setCities}
+            selected={geo.cities}
+            onChange={setGeoList(["cities", "citiesExclude"], "include")}
+            loading={!facets}
+            emptyText="No geo data"
+          />
+        </FilterSection>
+        <FilterSection label="Exclude">
+          <FilterListRow
+            label="Country"
+            exclude
+            search
+            iconFor={(code) => <CountryFlag code={code} />}
+            options={facets?.countries.map((c) => c.code) ?? []}
+            selected={geo.countriesExclude}
+            onChange={setGeoList(["countries", "countriesExclude"], "exclude")}
+            labelFor={countryLabelFor}
+            valueFor={(code) => countryNameFor(code) ?? code}
+            loading={!facets}
+            emptyText="No geo data"
+          />
+          <FilterListRow
+            label="City"
+            exclude
+            search
+            options={facets?.cities ?? []}
+            selected={geo.citiesExclude}
+            onChange={setGeoList(["cities", "citiesExclude"], "exclude")}
             loading={!facets}
             emptyText="No geo data"
           />
@@ -635,13 +697,6 @@ export function DebugLogsTable() {
     )
   }
 
-  // The browser names a country until the facets arrive.
-  const countryNameFor = (code: string) =>
-    facets?.countries.find((c) => c.code === code)?.name ?? countryDisplayName(code)
-  const countryLabelFor = (code: string) => {
-    const name = countryNameFor(code)
-    return name ? `${name} (${code})` : code
-  }
   const loadFacets = () => setFacetsEnabled(true)
   const barFields: FilterBarField[] = [
     typedField({
@@ -674,8 +729,10 @@ export function DebugLogsTable() {
       id: "country",
       label: "Country",
       icon: Flag,
-      include: countries,
-      onChange: setCountries,
+      include: geo.countries,
+      exclude: geo.countriesExclude,
+      onChange: (countries, countriesExclude) =>
+        setGeo((prev) => ({ ...prev, countries, countriesExclude })),
       labelFor: countryLabelFor,
       chipValue: (code) => (
         <>
@@ -693,8 +750,9 @@ export function DebugLogsTable() {
       id: "city",
       label: "City",
       icon: MapPin,
-      include: cities,
-      onChange: setCities,
+      include: geo.cities,
+      exclude: geo.citiesExclude,
+      onChange: (cities, citiesExclude) => setGeo((prev) => ({ ...prev, cities, citiesExclude })),
       labelFor: String,
       options: facets?.cities ?? [],
       loading: !facets,
@@ -798,10 +856,9 @@ export function DebugLogsTable() {
               valueSearch={{
                 kinds: ["country", "city"],
                 onPick: (picked) => {
-                  const add = (list: string[], value: string) =>
-                    list.includes(value) ? list : [...list, value]
-                  if (picked.kind === "country") setCountries((prev) => add(prev, picked.code))
-                  if (picked.kind === "city") setCities((prev) => add(prev, picked.city))
+                  if (picked.kind === "country")
+                    pickGeo(["countries", "countriesExclude"], picked.code)
+                  if (picked.kind === "city") pickGeo(["cities", "citiesExclude"], picked.city)
                 },
               }}
               activeCount={barFilterCount}
@@ -861,8 +918,10 @@ export function DebugLogsTable() {
                   sortOrder,
                   search,
                   ip,
-                  cities,
-                  countries,
+                  geo.countries,
+                  geo.countriesExclude,
+                  geo.cities,
+                  geo.citiesExclude,
                   malformedFilter,
                   range,
                   customRange,

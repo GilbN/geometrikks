@@ -9,6 +9,7 @@ from advanced_alchemy.extensions.litestar.providers import create_service_depend
 from advanced_alchemy.filters import (
     CollectionFilter,
     FilterTypes,
+    NotInCollectionFilter,
     SearchFilter,
 )
 from advanced_alchemy.service import OffsetPagination
@@ -62,11 +63,15 @@ from geometrikks.lib.parameters import (
     AsnIn,
     AsnNotIn,
     CityIn,
+    CityNotIn,
     CountryCodeIn,
+    CountryCodeNotIn,
     IpAddressIn,
     IpAddressNotIn,
     LogFormatIn,
+    LogFormatNotIn,
     MethodIn,
+    MethodNotIn,
     ServerIn,
     ServerNotIn,
 )
@@ -143,6 +148,18 @@ def provide_access_log_in_filters(
     log_format_in: LogFormatIn = None,
     asn_in: AsnIn = None,
     asn_not_in: AsnNotIn = None,
+    method_not_in: MethodNotIn = None,
+    status_not_in: Annotated[
+        list[int] | None,
+        QueryParameter(
+            name="statusNotIn",
+            description=f"Leave out these HTTP status codes, such as `101`. {REPEAT_NOTE}",
+            required=False,
+        ),
+    ] = None,
+    log_format_not_in: LogFormatNotIn = None,
+    country_code_not_in: CountryCodeNotIn = None,
+    city_not_in: CityNotIn = None,
 ) -> list[FilterTypes]:
     """Include/exclude matches on method / IP / city / country / status / host / server / log format / ASN.
 
@@ -160,6 +177,8 @@ def provide_access_log_in_filters(
     nullable for the same reason ``host`` is (older rows predate the
     column), so ``serverNotIn`` gets the same NULL-OR treatment, and so does
     ``asnNotIn``: rows ingested without the ASN database carry no ASN.
+    ``method``, ``log_format``, ``country_code`` and ``city`` are nullable
+    too, so their excludes keep NULL rows the same way.
 
     Raises:
         DomainValidationError: If an ``ipAddressIn``/``ipAddressNotIn`` value
@@ -194,6 +213,16 @@ def provide_access_log_in_filters(
         result.append(CollectionFilter(field_name="autonomous_system_number", values=asn_in))
     if asn_not_in:
         result.append(exclude_nullable_filter("autonomous_system_number", asn_not_in))
+    if method_not_in:
+        result.append(exclude_nullable_filter("method", method_not_in))
+    if status_not_in:
+        result.append(NotInCollectionFilter(field_name="status_code", values=status_not_in))
+    if log_format_not_in:
+        result.append(exclude_nullable_filter("log_format", log_format_not_in))
+    if country_code_not_in:
+        result.append(exclude_nullable_filter("country_code", country_code_not_in))
+    if city_not_in:
+        result.append(exclude_nullable_filter("city", city_not_in))
     return result
 
 

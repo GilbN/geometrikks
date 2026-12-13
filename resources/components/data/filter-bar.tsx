@@ -28,11 +28,13 @@ import {
   orderChips,
   parseChipId,
   switchMode,
+  typedFieldValue,
   type FilterBarField,
   type FilterMode,
   type ListFilterBarField,
   type TypedFilterBarField,
 } from "@/components/data/filter-bar-fields"
+import { addToPair } from "@/lib/filter-pairs"
 import type { MutedScope } from "@/lib/muted-ips"
 import type { MyIpExclusion } from "@/lib/my-ip-exclusion"
 import { useFilterPins } from "@/lib/table-view"
@@ -638,7 +640,7 @@ function TypedChip(props: Omit<ChipProps, "field"> & { field: TypedFilterBarFiel
   const value = draft.trim()
   const invalid = value !== "" && !field.validate(value)
   const hintText = invalid && field.hint ? field.hint(value) : null
-  const setValues = (next: string[]) => setModeValues(field, mode, next)
+  const exclude = field.exclude ?? []
   // The bar can close the picker itself, as Clear does, without onOpenChange.
   useEffect(() => {
     if (!open) setDraft("")
@@ -675,7 +677,15 @@ function TypedChip(props: Omit<ChipProps, "field"> & { field: TypedFilterBarFiel
               if (event.key !== "Enter") return
               event.preventDefault()
               if (!value || invalid) return
-              if (!values.includes(value)) setValues([...values, value])
+              const stored = typedFieldValue(field, draft)
+              if (!stored) return
+              // A link can put one value in both lists. Typing a value touches that value alone,
+              // as the phone drawer does, so another value's overlap stays as the link set it.
+              const side = mode === "is" ? "include" : "exclude"
+              const [nextInclude, nextExclude] = addToPair(field.include, exclude, side, stored)
+              if (nextInclude !== field.include || nextExclude !== exclude) {
+                field.onChange(nextInclude, nextExclude)
+              }
               setDraft("")
             }}
             placeholder={field.placeholder}
@@ -705,7 +715,9 @@ function TypedChip(props: Omit<ChipProps, "field"> & { field: TypedFilterBarFiel
                   type="button"
                   aria-label={`Remove ${field.labelFor(entry)}`}
                   onClick={() => {
-                    setValues(values.filter((v) => v !== entry))
+                    const rest = values.filter((v) => v !== entry)
+                    if (mode === "is") field.onChange(rest, exclude)
+                    else field.onChange(field.include, rest)
                     // The row and its button go, so the field takes the focus.
                     inputRef.current?.focus()
                   }}

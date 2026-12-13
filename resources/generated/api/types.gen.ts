@@ -5988,6 +5988,14 @@ export type ApiV1AccessLogDebugListAccessLogDebugData = {
      * `asc` or `desc`. Defaults to `desc`.
      */
     sortOrder?: "asc" | "desc";
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/access-log-debug";
 };
@@ -6235,6 +6243,26 @@ export type ApiV1AccessLogsListAccessLogsData = {
      */
     asnNotIn?: Array<number> | null;
     /**
+     * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
+     */
+    methodNotIn?: Array<string> | null;
+    /**
+     * Leave out these HTTP status codes, such as `101`. Repeat the parameter to pass more than one.
+     */
+    statusNotIn?: Array<number> | null;
+    /**
+     * Leave out lines read with these log formats, as `/facets` lists them. Repeat the parameter to pass more than one. Lines without a format stay in.
+     */
+    logFormatNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
     excludeMutedIps?: boolean;
@@ -6431,6 +6459,26 @@ export type ApiV1AccessLogsTimelineGetAccessLogTimelineData = {
      * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
+    /**
+     * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
+     */
+    methodNotIn?: Array<string> | null;
+    /**
+     * Leave out these HTTP status codes, such as `101`. Repeat the parameter to pass more than one.
+     */
+    statusNotIn?: Array<number> | null;
+    /**
+     * Leave out lines read with these log formats, as `/facets` lists them. Repeat the parameter to pass more than one. Lines without a format stay in.
+     */
+    logFormatNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
     /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
@@ -6892,6 +6940,14 @@ export type ApiV1AnalyticsTimeSeriesGetTimeSeriesData = {
      * An IANA timezone such as `Europe/Oslo`. Daily buckets then start at midnight in that zone for ranges of 30 days or less, and longer ranges keep UTC days unless the endpoint's description says otherwise. Hourly buckets ignore it, so on ranges that get hourly buckets it changes nothing. An unknown zone gets a 400. Defaults to UTC.
      */
     tz?: string | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/analytics/time-series";
 };
@@ -7039,6 +7095,14 @@ export type ApiV1AnalyticsTopAsnsGetTopAsnsData = {
      * Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.
      */
     hostNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/analytics/top-asns";
 };
@@ -7132,6 +7196,14 @@ export type ApiV1AnalyticsTopCitiesGetTopCitiesData = {
      * Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.
      */
     hostNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/analytics/top-cities";
 };
@@ -7225,6 +7297,14 @@ export type ApiV1AnalyticsTopCountriesGetTopCountriesData = {
      * Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.
      */
     hostNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/analytics/top-countries";
 };
@@ -7318,6 +7398,14 @@ export type ApiV1AnalyticsTopIpsGetTopIpsData = {
      * Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.
      */
     hostNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/analytics/top-ips";
 };
@@ -7411,6 +7499,14 @@ export type ApiV1AnalyticsTopUrlsGetTopUrlsData = {
      * Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.
      */
     hostNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/analytics/top-urls";
 };
@@ -7504,6 +7600,14 @@ export type ApiV1AnalyticsTopUserAgentsGetTopUserAgentsData = {
      * Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.
      */
     hostNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/analytics/top-user-agents";
 };
@@ -8715,6 +8819,30 @@ export type ApiV1ErrorLogsListErrorLogsData = {
      */
     searchString?: string | null;
     /**
+     * Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.
+     */
+    problemKeyNotIn?: Array<string> | null;
+    /**
+     * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
+     */
+    methodNotIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    httpVersionNotIn?: Array<string> | null;
+    /**
+     * Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    connectionNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
      * The page to return, counted from 1. Defaults to 1.
      */
     currentPage?: number;
@@ -8955,6 +9083,30 @@ export type ApiV1ErrorLogsProblemsListProblemsData = {
      */
     searchString?: string | null;
     /**
+     * Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.
+     */
+    problemKeyNotIn?: Array<string> | null;
+    /**
+     * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
+     */
+    methodNotIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    httpVersionNotIn?: Array<string> | null;
+    /**
+     * Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    connectionNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
      * The page to return, counted from 1. Defaults to 1.
      */
     currentPage?: number;
@@ -9173,6 +9325,30 @@ export type ApiV1ErrorLogsProblemsOptionsListProblemOptionsData = {
      */
     searchString?: string | null;
     /**
+     * Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.
+     */
+    problemKeyNotIn?: Array<string> | null;
+    /**
+     * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
+     */
+    methodNotIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    httpVersionNotIn?: Array<string> | null;
+    /**
+     * Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    connectionNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
      * Literal case-insensitive substring to match against masked problem signatures (`<n>`, `<ip>`, `<url>`), up to 512 characters. Leading and trailing whitespace is trimmed; blank text leaves signatures unfiltered.
      */
     q?: string | null;
@@ -9342,6 +9518,30 @@ export type ApiV1ErrorLogsProblemsKeyGetProblemData = {
      * Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.
      */
     searchString?: string | null;
+    /**
+     * Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.
+     */
+    problemKeyNotIn?: Array<string> | null;
+    /**
+     * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
+     */
+    methodNotIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    httpVersionNotIn?: Array<string> | null;
+    /**
+     * Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    connectionNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
     /**
      * An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.
      */
@@ -9525,6 +9725,30 @@ export type ApiV1ErrorLogsTimelineGetErrorLogTimelineData = {
      */
     searchString?: string | null;
     /**
+     * Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.
+     */
+    problemKeyNotIn?: Array<string> | null;
+    /**
+     * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
+     */
+    methodNotIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    httpVersionNotIn?: Array<string> | null;
+    /**
+     * Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    connectionNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
      * An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.
      */
     tz?: string | null;
@@ -9659,6 +9883,10 @@ export type ApiV1GeoEventsListGeoEventsData = {
      * Keep only rows recorded under these server names. Repeat the parameter to pass more than one.
      */
     serverIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
   };
   url: "/api/v1/geo-events";
 };
@@ -9759,6 +9987,18 @@ export type ApiV1GeoEventsLogsGetGeoLogsData = {
      * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
     /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
@@ -9871,6 +10111,18 @@ export type ApiV1GeoEventsSummaryGetGeoLogSummaryData = {
      */
     asnNotIn?: Array<number> | null;
     /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
+    /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
     excludeMutedIps?: boolean;
@@ -9955,6 +10207,18 @@ export type ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeriesData = {
      * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
     /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
@@ -10045,6 +10309,18 @@ export type ApiV1GeoEventsTopAsnsGetGeoLogTopAsnsData = {
      */
     asnNotIn?: Array<number> | null;
     /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
+    /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
     excludeMutedIps?: boolean;
@@ -10129,6 +10405,18 @@ export type ApiV1GeoEventsTopCitiesGetGeoLogTopCitiesData = {
      * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
     /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
@@ -10215,6 +10503,18 @@ export type ApiV1GeoEventsTopCountriesGetGeoLogTopCountriesData = {
      */
     asnNotIn?: Array<number> | null;
     /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
+    /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
     excludeMutedIps?: boolean;
@@ -10299,6 +10599,18 @@ export type ApiV1GeoEventsTopIpsGetGeoLogTopIpsData = {
      * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
     /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
@@ -10459,6 +10771,18 @@ export type ApiV1GeoLocationsGeojsonGetGeojsonData = {
      * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
   };
   url: "/api/v1/geo-locations/geojson";
 };

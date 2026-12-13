@@ -7,6 +7,7 @@ tests cover the two project-specific providers appended alongside it.
 from __future__ import annotations
 
 import inspect
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -25,6 +26,18 @@ from geometrikks.domain.logs.controllers.access_logs import (
 )
 from geometrikks.lib.ip_filters import IpMatchFilter
 from geometrikks.lib.time_ranges import provide_log_time_window
+
+
+def _assert_keeps_nulls(result: Sequence[object], field: str, values: list[str]) -> None:
+    (group,) = result
+    assert isinstance(group, FilterGroup)
+    assert group.logical_operator is or_
+    excluded, is_null = group.filters
+    assert isinstance(excluded, NotInCollectionFilter)
+    assert excluded.field_name == field
+    assert excluded.values == values
+    assert isinstance(is_null, NullFilter)
+    assert is_null.field_name == field
 
 
 class TestTimeWindow:
@@ -279,3 +292,37 @@ class TestInFilters:
 
     def test_empty_asn_lists_yield_no_filters(self) -> None:
         assert provide_access_log_in_filters(asn_in=[], asn_not_in=[]) == []
+
+    def test_status_not_in_is_a_plain_not_in(self) -> None:
+        (status,) = provide_access_log_in_filters(status_not_in=[101, 0])
+        assert isinstance(status, NotInCollectionFilter)
+        assert status.field_name == "status_code"
+        assert status.values == [101, 0]
+
+    def test_method_not_in_keeps_rows_with_no_method(self) -> None:
+        _assert_keeps_nulls(provide_access_log_in_filters(method_not_in=["GET"]), "method", ["GET"])
+
+    def test_log_format_not_in_keeps_rows_with_no_format(self) -> None:
+        _assert_keeps_nulls(provide_access_log_in_filters(log_format_not_in=["nginx"]), "log_format", ["nginx"])
+
+    def test_country_code_not_in_keeps_rows_with_no_country(self) -> None:
+        _assert_keeps_nulls(provide_access_log_in_filters(country_code_not_in=["NO"]), "country_code", ["NO"])
+
+    def test_city_not_in_keeps_rows_with_no_city(self) -> None:
+        _assert_keeps_nulls(provide_access_log_in_filters(city_not_in=["Oslo"]), "city", ["Oslo"])
+
+    def test_empty_new_exclude_lists_yield_no_filters(self) -> None:
+        assert provide_access_log_in_filters(
+            method_not_in=[], status_not_in=[], log_format_not_in=[], country_code_not_in=[], city_not_in=[]
+        ) == []
+
+    def test_new_exclude_params_use_camel_case_names(self) -> None:
+        query_names = {
+            name: parameter.annotation.__metadata__[0].name
+            for name, parameter in inspect.signature(provide_access_log_in_filters, eval_str=True).parameters.items()
+        }
+        assert query_names["method_not_in"] == "methodNotIn"
+        assert query_names["status_not_in"] == "statusNotIn"
+        assert query_names["log_format_not_in"] == "logFormatNotIn"
+        assert query_names["country_code_not_in"] == "countryCodeNotIn"
+        assert query_names["city_not_in"] == "cityNotIn"

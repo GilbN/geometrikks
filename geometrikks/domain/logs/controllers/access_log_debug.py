@@ -28,6 +28,8 @@ from geometrikks.lib.parameters import (
     COUNTRY_FILTER_DESCRIPTION,
     IP_FILTER_NOTE,
     REPEAT_NOTE,
+    CityNotIn,
+    CountryCodeNotIn,
     range_end_examples,
     range_start_examples,
 )
@@ -166,6 +168,8 @@ class AccessLogDebugController(Controller):
             Literal["asc", "desc"],
             QueryParameter(name="sortOrder", description="`asc` or `desc`. Defaults to `desc`.", required=False),
         ] = "desc",
+        country_code_not_in: CountryCodeNotIn = None,
+        city_not_in: CityNotIn = None,
     ) -> OffsetPagination[AccessLogDebugEntry]:
         """List debug lines newest-first, with access-log context when linked."""
         all_filters = [*filters, *time_window]
@@ -177,6 +181,8 @@ class AccessLogDebugController(Controller):
             malformed=malformed,
             order_by=order_by,
             sort_order=sort_order,
+            country_codes_exclude=country_code_not_in,
+            cities_exclude=city_not_in,
         )
         limit_offset = next((f for f in all_filters if isinstance(f, LimitOffset)), None)
         return OffsetPagination[AccessLogDebugEntry](
