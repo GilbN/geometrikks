@@ -123,6 +123,11 @@
           "database": {
             "$ref": "#/components/schemas/DatabaseVersionsView"
           },
+          "dropEnabled": {
+            "default": false,
+            "description": "Whether DROP is enabled, even when the database cannot return list metadata.",
+            "type": "boolean"
+          },
           "dropLists": {
             "oneOf": [
               {
@@ -4163,6 +4168,10 @@
       "ErrorLogStatus": {
         "description": "Whether error logs are set up or have lines, and how many problems are new.",
         "properties": {
+          "attentionCount": {
+            "description": "Unacknowledged new or returned problems with a visible line in the last day.",
+            "type": "integer"
+          },
           "enabled": {
             "description": "This instance has LOGPARSER_ERROR_LOG_PATHS or LOKI_ERROR_LOG_QUERIES set, or a checking-in agent reports error log sources.",
             "type": "boolean"
@@ -4177,6 +4186,7 @@
           }
         },
         "required": [
+          "attentionCount",
           "enabled",
           "hasLines",
           "newCount"
@@ -7368,6 +7378,41 @@
         "title": "ListGeoLocationsGeoLocationResponseBody",
         "type": "object"
       },
+      "ListTraffic": {
+        "description": "Traffic from all matching clients and the five busiest IPs by request count.",
+        "properties": {
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/MatchedClient"
+            },
+            "type": "array"
+          },
+          "ips": {
+            "type": "integer"
+          },
+          "networks": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requests": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clients",
+          "ips",
+          "networks",
+          "requests"
+        ],
+        "title": "ListTraffic",
+        "type": "object"
+      },
       "LocationTopIPsResponse": {
         "description": "The client IPs with the most events at one location, most first.",
         "properties": {
@@ -7655,6 +7700,60 @@
         "title": "LokiSourceStats",
         "type": "object"
       },
+      "MalformedDataPoint": {
+        "description": "Malformed debug lines stored in one bucket.",
+        "properties": {
+          "malformedRequests": {
+            "type": "integer"
+          },
+          "timestamp": {
+            "description": "The bucket start, as ISO 8601 in UTC.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "malformedRequests",
+          "timestamp"
+        ],
+        "title": "MalformedDataPoint",
+        "type": "object"
+      },
+      "MalformedTimeSeriesResponse": {
+        "description": "Nonempty storage-time buckets, oldest first.",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/MalformedDataPoint"
+            },
+            "type": "array"
+          },
+          "endDate": {
+            "description": "The request's `endDate`, echoed as ISO 8601.",
+            "type": "string"
+          },
+          "granularity": {
+            "description": "The bucket size used, `hourly` or `daily`.",
+            "type": "string"
+          },
+          "keptSince": {
+            "description": "Debug retention cutoff in UTC. Older lines count until their storage chunk expires.",
+            "type": "string"
+          },
+          "startDate": {
+            "description": "The request's `startDate`, echoed as ISO 8601.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "endDate",
+          "granularity",
+          "keptSince",
+          "startDate"
+        ],
+        "title": "MalformedTimeSeriesResponse",
+        "type": "object"
+      },
       "MapSettingsView": {
         "description": "The map setup.",
         "properties": {
@@ -7735,6 +7834,34 @@
           "serverLongitude"
         ],
         "title": "MapSettingsView",
+        "type": "object"
+      },
+      "MatchedClient": {
+        "description": "One of the busiest clients on a local list, with its matching network for DROP.",
+        "properties": {
+          "ip": {
+            "type": "string"
+          },
+          "network": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requests": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ip",
+          "network",
+          "requests"
+        ],
+        "title": "MatchedClient",
         "type": "object"
       },
       "MutedIpView": {
@@ -8059,6 +8186,46 @@
         "title": "PeriodSummary",
         "type": "object"
       },
+      "ProblemAcknowledgement": {
+        "description": "Shared alert state for one problem across all hosts and devices.",
+        "properties": {
+          "ackRevision": {
+            "description": "Changes on acknowledgement, undo or return.",
+            "type": "integer"
+          },
+          "acknowledgedAt": {
+            "description": "When someone acknowledged this problem.",
+            "oneOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "returnedAt": {
+            "description": "Last return after 24 quiet hours, if any.",
+            "oneOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ackRevision",
+          "acknowledgedAt",
+          "returnedAt"
+        ],
+        "title": "ProblemAcknowledgement",
+        "type": "object"
+      },
       "ProblemClient": {
         "description": "A client address among a problem's lines, with its place from GeoIP.",
         "properties": {
@@ -8123,6 +8290,26 @@
               "$ref": "#/components/schemas/AccessStatusMatch"
             },
             "type": "array"
+          },
+          "ackRevision": {
+            "description": "Changes on acknowledgement, undo or return.",
+            "type": "integer"
+          },
+          "acknowledgedAt": {
+            "description": "When someone acknowledged this problem.",
+            "oneOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "alertInScope": {
+            "description": "A new or returned problem in its 24-hour alert window with a line in scope.",
+            "type": "boolean"
           },
           "buckets": {
             "description": "The bucket starts `counts` follows, oldest first, as ISO 8601 in UTC.",
@@ -8217,6 +8404,18 @@
             "description": "The error log format its lines were read with.",
             "type": "string"
           },
+          "returnedAt": {
+            "description": "Last return after 24 quiet hours, if any.",
+            "oneOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "servers": {
             "description": "Up to 10 GeoMetrikks server names with the most lines, most first.",
             "items": {
@@ -8252,6 +8451,9 @@
         },
         "required": [
           "accessMatches",
+          "ackRevision",
+          "acknowledgedAt",
+          "alertInScope",
           "buckets",
           "clients",
           "counts",
@@ -8266,6 +8468,7 @@
           "level",
           "lines",
           "logFormat",
+          "returnedAt",
           "servers",
           "signature",
           "topClients",
@@ -8414,6 +8617,22 @@
       "ProblemSummary": {
         "description": "One problem with lines in scope, as the Problems table shows it.",
         "properties": {
+          "ackRevision": {
+            "description": "Changes on acknowledgement, undo or return.",
+            "type": "integer"
+          },
+          "acknowledgedAt": {
+            "description": "When someone acknowledged this problem.",
+            "oneOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "clients": {
             "description": "Distinct client addresses among those lines.",
             "type": "integer"
@@ -8459,6 +8678,18 @@
             "description": "The error log format its lines were read with.",
             "type": "string"
           },
+          "returnedAt": {
+            "description": "Last return after 24 quiet hours, if any.",
+            "oneOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "signature": {
             "description": "The masked message every line of the problem shares.",
             "type": "string"
@@ -8483,6 +8714,8 @@
           }
         },
         "required": [
+          "ackRevision",
+          "acknowledgedAt",
           "clients",
           "counts",
           "firstSeen",
@@ -8493,6 +8726,7 @@
           "level",
           "lines",
           "logFormat",
+          "returnedAt",
           "signature",
           "topHosts",
           "topUpstreams",
@@ -9805,6 +10039,27 @@
         "title": "SessionUser",
         "type": "object"
       },
+      "SetAcknowledgement": {
+        "description": "The requested state and the revision the operator saw.",
+        "properties": {
+          "ackRevision": {
+            "description": "Current ackRevision.",
+            "maximum": 9.223372036854776e18,
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "acknowledged": {
+            "description": "True to acknowledge, false to undo.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ackRevision",
+          "acknowledged"
+        ],
+        "title": "SetAcknowledgement",
+        "type": "object"
+      },
       "SettingFieldView": {
         "description": "One setting, or a value worked out at runtime that has no setting of its own.",
         "properties": {
@@ -10137,7 +10392,7 @@
             ]
           },
           "previousPeriod": {
-            "description": "Null unless `comparePrevious` is true and the range and the previous period each have requests or geo events.",
+            "description": "Null unless `comparePrevious` is true and both periods have requests, geo events or malformed lines.",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PeriodSummary"
@@ -10338,6 +10593,69 @@
           "sections"
         ],
         "title": "SystemSettingsResponse",
+        "type": "object"
+      },
+      "ThreatGroups": {
+        "description": "Add IP and request counts across groups. Use drop.networks for distinct networks.",
+        "properties": {
+          "abuseipdbOnly": {
+            "$ref": "#/components/schemas/ListTraffic"
+          },
+          "both": {
+            "$ref": "#/components/schemas/ListTraffic"
+          },
+          "dropOnly": {
+            "$ref": "#/components/schemas/ListTraffic"
+          }
+        },
+        "required": [
+          "abuseipdbOnly",
+          "both",
+          "dropOnly"
+        ],
+        "title": "ThreatGroups",
+        "type": "object"
+      },
+      "ThreatIntelligenceResponse": {
+        "description": "Traffic matching each local list. A null result means that list is unavailable.",
+        "properties": {
+          "abuseipdb": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListTraffic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "drop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListTraffic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groups": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreatGroups"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "abuseipdb",
+          "drop",
+          "groups"
+        ],
+        "title": "ThreatIntelligenceResponse",
         "type": "object"
       },
       "TimeSeriesDataPoint": {
@@ -11297,6 +11615,49 @@
           "startDate"
         ],
         "title": "TopUserAgentsResponse",
+        "type": "object"
+      },
+      "TrafficOriginsResponse": {
+        "description": "Map preview and country totals from the same unfiltered event window.",
+        "properties": {
+          "countries": {
+            "description": "Distinct countries across all locations.",
+            "type": "integer"
+          },
+          "events": {
+            "description": "Geo events across all locations in the range.",
+            "type": "integer"
+          },
+          "points": {
+            "description": "Up to 16 [longitude, latitude] pairs, busiest location first.",
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "topCountries": {
+            "description": "The four busiest countries, counting every location in each.",
+            "items": {
+              "$ref": "#/components/schemas/TopCountryDTO"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "countries",
+          "events",
+          "points",
+          "topCountries"
+        ],
+        "title": "TrafficOriginsResponse",
         "type": "object"
       },
       "TrafficSummary": {
@@ -14630,7 +14991,7 @@
     "/api/v1/analytics/live-summary": {
       "get": {
         "deprecated": false,
-        "description": "Returns the same figures as `/api/v1/analytics/summary`, counted from the raw access log and geo event rows of the exact range, so the unique counts are exact. It gets slower as the range grows, and the raw rows go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. `percentChanges.malformedRate` is always null here.",
+        "description": "Returns the same figures as `/api/v1/analytics/summary`, counted from the raw access log and geo event rows of the exact range, so the unique counts are exact. It gets slower as the range grows, and the raw rows go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. A period with only malformed debug lines still counts for comparisons. `percentChanges.malformedRate` is always null here.",
         "operationId": "ApiV1AnalyticsLiveSummaryGetLiveSummary",
         "parameters": [
           {
@@ -14789,10 +15150,207 @@
         ]
       }
     },
+    "/api/v1/analytics/malformed-time-series": {
+      "get": {
+        "deprecated": false,
+        "description": "Counts retained malformed debug lines by storage time, including the start and excluding the end. Only nonempty buckets appear. Hourly buckets start on the hour in UTC. Daily buckets use local midnight for ranges up to 30 days and UTC midnight for longer ranges. `ANALYTICS_DEBUG_RETENTION_DAYS` defaults to 30 days.",
+        "operationId": "ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeries",
+        "parameters": [
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.",
+            "examples": {
+              "start_date-example-1": {
+                "value": "2026-11-01T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "startDate",
+            "required": false,
+            "schema": {
+              "description": "Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.",
+              "examples": [
+                "2026-11-01T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.",
+            "examples": {
+              "end_date-example-1": {
+                "value": "2026-11-02T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "endDate",
+            "required": false,
+            "schema": {
+              "description": "End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.",
+              "examples": [
+                "2026-11-02T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "`hourly` or `daily` buckets. Leave it out to get hourly buckets for ranges up to 30 days and daily buckets for longer ones.",
+            "in": "query",
+            "name": "granularity",
+            "required": false,
+            "schema": {
+              "description": "`hourly` or `daily` buckets. Leave it out to get hourly buckets for ranges up to 30 days and daily buckets for longer ones.",
+              "enum": [
+                "hourly",
+                "daily",
+                null
+              ],
+              "type": [
+                "null",
+                "string"
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "An IANA timezone such as `Europe/Oslo`. Daily buckets then start at midnight in that zone for ranges of 30 days or less, and longer ranges keep UTC days unless the endpoint's description says otherwise. Hourly buckets ignore it, so on ranges that get hourly buckets it changes nothing. An unknown zone gets a 400. Defaults to UTC.",
+            "examples": {
+              "tz-example-1": {
+                "value": "Europe/Oslo"
+              }
+            },
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "description": "An IANA timezone such as `Europe/Oslo`. Daily buckets then start at midnight in that zone for ranges of 30 days or less, and longer ranges keep UTC days unless the endpoint's description says otherwise. Hourly buckets ignore it, so on ranges that get hourly buckets it changes nothing. An unknown zone gets a 400. Defaults to UTC.",
+              "examples": [
+                "Europe/Oslo"
+              ],
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MalformedTimeSeriesResponse"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {}
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Validation Exception",
+                  "examples": [
+                    {
+                      "code": "validation_failed",
+                      "detail": "Bad Request",
+                      "extra": {},
+                      "status_code": 400
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "description": "A stable machine-readable error code.",
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "extra": {
+                      "additionalProperties": {},
+                      "type": [
+                        "null",
+                        "object",
+                        "array"
+                      ]
+                    },
+                    "status_code": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "detail",
+                    "status_code",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad request syntax or unsupported method"
+          }
+        },
+        "summary": "Get malformed request counts per hour or day",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
     "/api/v1/analytics/summary": {
       "get": {
         "deprecated": false,
-        "description": "Returns request, byte, status class, latency and geo event totals for the range. With `comparePrevious` it adds the period of the same length that ends just before `startDate`, which stays null unless the range and that period each have requests or geo events. Ranges over 24 hours read the hourly aggregates, or the daily ones above 30 days. Those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. The unique IP and country counts are then estimates, and `/api/v1/analytics/live-summary` gives exact figures.",
+        "description": "Returns request, byte, status class, latency and geo event totals for the range. With `comparePrevious` it adds the period of the same length that ends just before `startDate`, which stays null unless both periods have requests, geo events or malformed lines. Malformed counts include only debug lines stored within each period. Ranges over 24 hours read the hourly aggregates, or the daily ones above 30 days. Those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. The unique IP and country counts are then estimates, and `/api/v1/analytics/live-summary` gives exact figures.",
         "operationId": "ApiV1AnalyticsSummaryGetSummary",
         "parameters": [
           {
@@ -14946,6 +15504,154 @@
           }
         },
         "summary": "Get the traffic summary for a time range",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/analytics/threat-intelligence": {
+      "get": {
+        "deprecated": false,
+        "description": "Matches access logs in the selected range against current Spamhaus DROP networks and the local AbuseIPDB blacklist. Includes muted IPs. A client can appear on both lists and counts only once per list. The narrowest matching DROP network wins. Returns up to five clients per list and per group, busiest first. When both lists are available, the `groups` field separates IPs on one list from those on both. Otherwise `groups` and any unavailable list are null. No external checks.",
+        "operationId": "ApiV1AnalyticsThreatIntelligenceGetThreatIntelligence",
+        "parameters": [
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.",
+            "examples": {
+              "start_date-example-1": {
+                "value": "2026-11-01T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "startDate",
+            "required": false,
+            "schema": {
+              "description": "Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.",
+              "examples": [
+                "2026-11-01T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.",
+            "examples": {
+              "end_date-example-1": {
+                "value": "2026-11-02T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "endDate",
+            "required": false,
+            "schema": {
+              "description": "End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.",
+              "examples": [
+                "2026-11-02T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreatIntelligenceResponse"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {}
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Validation Exception",
+                  "examples": [
+                    {
+                      "code": "validation_failed",
+                      "detail": "Bad Request",
+                      "extra": {},
+                      "status_code": 400
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "description": "A stable machine-readable error code.",
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "extra": {
+                      "additionalProperties": {},
+                      "type": [
+                        "null",
+                        "object",
+                        "array"
+                      ]
+                    },
+                    "status_code": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "detail",
+                    "status_code",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad request syntax or unsupported method"
+          }
+        },
+        "summary": "Count traffic matching local threat lists",
         "tags": [
           "Analytics"
         ]
@@ -22262,6 +22968,20 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Only unacknowledged problems first seen or returned in the last day with a line in scope since the latest return. Filter before paging and sort lastSeen by latest line across both kinds.",
+            "in": "query",
+            "name": "attentionOnly",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only unacknowledged problems first seen or returned in the last day with a line in scope since the latest return. Filter before paging and sort lastSeen by latest line across both kinds.",
+              "type": "boolean"
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "`lastSeen` for new problems first, then the latest line, or `lines` for the most lines first. Defaults to `lastSeen`.",
             "in": "query",
             "name": "orderBy",
@@ -24283,10 +25003,132 @@
         ]
       }
     },
+    "/api/v1/error-logs/problems/{key}/acknowledgement": {
+      "put": {
+        "deprecated": false,
+        "description": "Send acknowledged and the ackRevision from the list or detail as JSON. This changes the Overview alert for all hosts and devices. A new line after 24 quiet hours brings the alert back. The original error lines and first-seen time stay intact.",
+        "operationId": "ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgement",
+        "parameters": [
+          {
+            "deprecated": false,
+            "description": "The problem's key.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "The problem's key.",
+              "maxLength": 32,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAcknowledgement"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemAcknowledgement"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {}
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Validation Exception",
+                  "examples": [
+                    {
+                      "code": "validation_failed",
+                      "detail": "Bad Request",
+                      "extra": {},
+                      "status_code": 400
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "description": "A stable machine-readable error code.",
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "extra": {
+                      "additionalProperties": {},
+                      "type": [
+                        "null",
+                        "object",
+                        "array"
+                      ]
+                    },
+                    "status_code": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "detail",
+                    "status_code",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad request syntax or unsupported method"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No problem has this key."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stale revision (conflict)."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Expected JSON."
+          }
+        },
+        "summary": "Acknowledge a problem or undo an acknowledgement",
+        "tags": [
+          "Error Logs"
+        ]
+      }
+    },
     "/api/v1/error-logs/status": {
       "get": {
         "deprecated": false,
-        "description": "Returns whether this instance or a checking-in agent reads error logs, whether any error line is stored, and how many problems are new: first seen in the last 24 hours, with a line in the last 24 hours that muted IPs do not hide.",
+        "description": "Returns whether this instance or a checking-in agent reads error logs, whether any error line is stored, and how many problems are new: first seen in the last 24 hours, with a line in the last 24 hours that muted IPs do not hide. The attention count includes unacknowledged new and returned problems.",
         "operationId": "ApiV1ErrorLogsStatusGetErrorLogStatus",
         "responses": {
           "200": {
@@ -29228,6 +30070,120 @@
           }
         },
         "summary": "List the busiest IPs with their main location",
+        "tags": [
+          "Geo Locations"
+        ]
+      }
+    },
+    "/api/v1/geo-locations/traffic-origins": {
+      "get": {
+        "deprecated": false,
+        "description": "Returns up to 16 map points and four countries by geo event count. The totals cover every location, including those outside the preview. Divide each country's event count by `events` for its share. As on the full map, ranges over 24 hours read the location aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`.",
+        "operationId": "ApiV1GeoLocationsTrafficOriginsGetTrafficOrigins",
+        "parameters": [
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`.",
+            "examples": {
+              "from_timestamp-example-1": {
+                "value": "2026-11-01T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "fromTimestamp",
+            "required": true,
+            "schema": {
+              "description": "Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`.",
+              "examples": [
+                "2026-11-01T00:00:00Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`.",
+            "examples": {
+              "to_timestamp-example-1": {
+                "value": "2026-11-02T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "toTimestamp",
+            "required": true,
+            "schema": {
+              "description": "End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`.",
+              "examples": [
+                "2026-11-02T00:00:00Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrafficOriginsResponse"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {}
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Validation Exception",
+                  "examples": [
+                    {
+                      "code": "validation_failed",
+                      "detail": "Bad Request",
+                      "extra": {},
+                      "status_code": 400
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "description": "A stable machine-readable error code.",
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "extra": {
+                      "additionalProperties": {},
+                      "type": [
+                        "null",
+                        "object",
+                        "array"
+                      ]
+                    },
+                    "status_code": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "detail",
+                    "status_code",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad request syntax or unsupported method"
+          }
+        },
+        "summary": "Preview the busiest traffic origins",
         "tags": [
           "Geo Locations"
         ]

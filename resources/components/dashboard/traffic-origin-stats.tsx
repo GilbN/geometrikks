@@ -11,11 +11,9 @@
  * precisely so dashboard-shared hooks work outside the analytics provider.
  */
 import { Link } from "@tanstack/react-router"
-import { Network, OctagonX, Server } from "lucide-react"
-
-import { ErrorBanner } from "@/components/error-banner"
-import { SectionHeader } from "@/components/section-header"
-import { StatCard, StatCardSkeleton, StatGrid } from "@/components/dashboard/statcard"
+import { ReadError, SnapshotTime, usePanelReadings, useSavedReading } from "./availability"
+import { Panel, MetricRow, metricColors } from "./panels"
+import { Skeleton } from "@/components/ui/skeleton"
 import { StatInfo } from "@/components/dashboard/stat-info"
 import { formatNumber } from "@/lib/api"
 import { asnCoverage } from "@/lib/asn-coverage"
@@ -58,16 +56,24 @@ function HostingTrafficHelp({ dropShown }: { dropShown: boolean }) {
         Traffic from these is mostly bots, scanners and VPN users rather than people browsing from
         home. Browse the list under Settings &gt; About.
       </p>
-      {dropShown && <p>Networks on Spamhaus DROP count on the Spamhaus DROP card instead.</p>}
+      {dropShown && <p>Networks on Spamhaus DROP count on the Spamhaus DROP row instead.</p>}
     </>
   )
 }
 
-export function TrafficOriginStats() {
+export function TrafficOriginStats({
+  scope,
+  compact = false,
+}: {
+  scope: string
+  compact?: boolean
+}) {
   // Default limit on purpose: a different limit would be a different query
   // key and the analytics page's cached response could not be reused. Only
   // items[0] is shown; category totals are exact regardless of limit.
-  const { data, isLoading, isError, error } = useTopAsns()
+  const networks = useTopAsns()
+  const { isLoading, refetch } = networks
+  const { data, stale, at } = useSavedReading(scope, networks, usePanelReadings().networks)
   const { data: crowdsecStatus } = useCrowdsecStatus()
 
   const { classified, hostingShare, dropShare, dropHits, coverage, hasData } = asnCoverage(
@@ -75,86 +81,64 @@ export function TrafficOriginStats() {
     data?.totalRequests ?? 0,
   )
 
-  // A failed request must not look like "no ASN data"; the section would
-  // vanish silently while the rest of Summary renders. Shown only when there
-  // is no usable data at all. A background refetch failure keeps the last
-  // good values, and stale KPIs beat an error card.
-  if (isError && !data) {
-    return (
-      <>
-        <SectionHeader>Traffic Origin</SectionHeader>
-        <ErrorBanner
-          title={`Failed to load ASN statistics: ${error?.message ?? "Unknown error"}`}
-        />
-      </>
-    )
-  }
-
-  // Placeholders on the initial load so the section does not pop in and
-  // shift the page once the query lands. On an install with no ASN data
-  // they flash once and vanish.
-  if (isLoading) {
-    return (
-      <>
-        <SectionHeader>Traffic Origin</SectionHeader>
-        <StatGrid>
-          <StatCardSkeleton />
-          <StatCardSkeleton />
-        </StatGrid>
-      </>
-    )
-  }
-
-  // Nothing enriched yet (fresh install, ASN disabled, history predating the
-  // feature). Render nothing; the analytics page explains it and names the
-  // backfill command.
-  if (!data || !hasData) return null
-
-  const top = data.items[0]
-  const dropAsnCount = data.dropAsnCount
-
+  const top = data?.items[0]
   return (
-    <>
-      <SectionHeader>Traffic Origin</SectionHeader>
-      <StatGrid className={dropShare !== null ? "md:grid-cols-3" : undefined}>
-        {dropShare !== null && (
-          <StatCard
-            title="Spamhaus DROP"
+    <Panel title={compact ? "Network traffic" : "Traffic origin"} className="@container gap-0">
+      {stale && (
+        <div className="mt-3 space-y-1">
+          <ReadError source="networks" quiet={!!data} saved={!!data} retry={refetch} />
+          {data && <SnapshotTime at={at} />}
+        </div>
+      )}
+      {isLoading && !data && !stale ? (
+        <Skeleton className="mt-4 h-40" />
+      ) : !data || !hasData ? (
+        (data || !stale) && (
+          <p className="mt-4 text-sm text-muted-foreground">No ASN data for this range.</p>
+        )
+      ) : (
+        <>
+          <MetricRow
+            name="Spamhaus DROP"
+            color={!compact && dropHits > 0 ? metricColors.danger : undefined}
             info={
               <StatInfo label="What Spamhaus DROP traffic is">
                 <DropTrafficHelp securityLink={crowdsecStatus?.enabled === true} />
               </StatInfo>
             }
-            value={`${dropShare.toFixed(1)}%`}
-            valueClassName="text-destructive"
-            subtitle={dropTrafficSubtitle(dropHits, dropAsnCount, classified, coverage)}
-            icon={OctagonX}
-            iconClassName="text-destructive"
+            value={dropShare === null ? "n/a" : dropShare.toFixed(1) + "%"}
+            detail={
+              dropShare === null
+                ? "ASN-DROP list unavailable"
+                : dropTrafficSubtitle(dropHits, data.dropAsnCount, classified, coverage)
+            }
           />
-        )}
-        <StatCard
-          title="Hosting Traffic"
-          info={
-            <StatInfo label="What hosting traffic is">
-              <HostingTrafficHelp dropShown={dropShare !== null} />
-            </StatInfo>
-          }
-          value={`${hostingShare.toFixed(1)}%`}
-          subtitle={
-            coverage < 99.5
-              ? `of ${formatNumber(classified)} classified requests (${coverage.toFixed(0)}% of range)`
-              : `of ${formatNumber(classified)} requests`
-          }
-          icon={Server}
-        />
-        <StatCard
-          title="Top Network"
-          value={top?.organization ?? `AS${top?.asn ?? "-"}`}
-          valueClassName="text-xl max-md:line-clamp-2 max-md:text-base max-md:break-words md:truncate"
-          subtitle={top ? `AS${top.asn} - ${formatNumber(top.hits)} requests` : "No ASN data"}
-          icon={Network}
-        />
-      </StatGrid>
-    </>
+          <MetricRow
+            name="Hosting traffic"
+            info={
+              <StatInfo label="What hosting traffic is">
+                <HostingTrafficHelp dropShown={dropShare !== null} />
+              </StatInfo>
+            }
+            value={hostingShare.toFixed(1) + "%"}
+            detail={
+              formatNumber(classified) +
+              " classified requests (" +
+              coverage.toFixed(1) +
+              "% of all requests)"
+            }
+          />
+          {!compact && (
+            <MetricRow
+              name="Top network"
+              value={top?.organization ?? (top ? "AS" + top.asn : "n/a")}
+              detail={
+                top ? "AS" + top.asn + " · " + formatNumber(top.hits) + " requests" : "No ASN data"
+              }
+            />
+          )}
+        </>
+      )}
+    </Panel>
   )
 }

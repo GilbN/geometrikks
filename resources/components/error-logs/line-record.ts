@@ -14,11 +14,12 @@ export function linesText(lines: number): string {
 
 /** A Problems row's accessible name: "error problem, <signature>, 12 lines". */
 export function problemRowLabel(problem: {
+  acknowledgedAt?: string | null
   level: string
   signature: string
   lines: number
 }): string {
-  return `${problem.level} problem, ${problem.signature}, ${linesText(problem.lines)}`
+  return `${problem.level} problem, ${problem.signature}, ${linesText(problem.lines)}${problem.acknowledgedAt ? ", acknowledged" : ""}`
 }
 
 /** "214 lines in 7 days", "1 line in the last hour", "3 lines today", "5 lines in range". */

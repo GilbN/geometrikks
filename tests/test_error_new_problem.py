@@ -6,7 +6,8 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.dialects import postgresql
 
 from geometrikks.domain.error_logs.models import ErrorProblem
-from geometrikks.domain.error_logs.services import NEW_PROBLEM_WINDOW, is_new
+from geometrikks.domain.error_logs.services import is_new
+from geometrikks.lib.error_problems import NEW_PROBLEM_WINDOW
 
 NOW = datetime(2026, 12, 4, 12, tzinfo=UTC)
 

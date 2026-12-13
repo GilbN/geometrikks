@@ -180,7 +180,7 @@ export function BytesChart() {
               isAnimationActive={isAnimationActive}
               activeDot={false}
               dataKey="totalBytesSent"
-              type="linear"
+              type="monotone"
               fill="var(--color-totalBytesSent)"
               fillOpacity={0.2}
               stroke="var(--color-totalBytesSent)"

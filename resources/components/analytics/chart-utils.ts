@@ -6,6 +6,10 @@
 import type { ChartConfig } from "@/components/ui/chart"
 import type { ChartOptionsSpec } from "@/lib/chart-options"
 
+// Independent slopes can cross between buckets even when two boundaries
+// coincide at both ends. Give stacked areas and percentiles the same bend.
+export const ORDERED_CURVE = "bumpX"
+
 export const statusChartConfig = {
   status2xx: { label: "2xx Success", color: "var(--status-2xx)" },
   status3xx: { label: "3xx Redirection", color: "var(--status-3xx)" },

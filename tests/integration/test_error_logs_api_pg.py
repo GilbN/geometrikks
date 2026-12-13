@@ -455,13 +455,13 @@ async def test_status_enabled_from_local_settings(
     )
     async with AsyncTestClient(app=create_app(settings=configured)) as test_client:
         status = await get_json(test_client, "/status")
-    assert status == {"enabled": True, "hasLines": False, "newCount": 0}
+    assert status == {"enabled": True, "hasLines": False, "attentionCount": 0, "newCount": 0}
 
 
 async def test_status_has_lines_without_local_paths(error_logs_client, seed_error_lines) -> None:
-    assert await get_json(error_logs_client, "/status") == {"enabled": False, "hasLines": False, "newCount": 0}
+    assert await get_json(error_logs_client, "/status") == {"enabled": False, "hasLines": False, "attentionCount": 0, "newCount": 0}
     await seed_error_lines(make_error_line(timestamp=ago(minutes=5)))
-    assert await get_json(error_logs_client, "/status") == {"enabled": False, "hasLines": True, "newCount": 1}
+    assert await get_json(error_logs_client, "/status") == {"enabled": False, "hasLines": True, "attentionCount": 1, "newCount": 1}
 
 
 async def test_status_new_count_respects_mutes(error_logs_client, seed_error_lines, pg_session_maker) -> None:
@@ -534,6 +534,7 @@ async def test_status_enabled_when_checking_in_agent_reports_error_sources(
     assert await get_json(error_logs_client, "/status") == {
         "enabled": False,
         "hasLines": False,
+        "attentionCount": 0,
         "newCount": 0,
     }
     await _seed_heartbeat(
@@ -545,6 +546,7 @@ async def test_status_enabled_when_checking_in_agent_reports_error_sources(
     assert await get_json(error_logs_client, "/status") == {
         "enabled": True,
         "hasLines": False,
+        "attentionCount": 0,
         "newCount": 0,
     }
 
@@ -569,5 +571,6 @@ async def test_status_ignores_non_qualifying_heartbeat_error_sources(
     assert await get_json(error_logs_client, "/status") == {
         "enabled": False,
         "hasLines": False,
+        "attentionCount": 0,
         "newCount": 0,
     }

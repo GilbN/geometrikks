@@ -183,13 +183,34 @@ export function PhoneTimeRangeControls({ chip = false }: { chip?: boolean }) {
   const phone = usePhoneLayout()
   const [drawerOpen, setDrawerOpen] = useState(false)
   // The palette's "Change the time range" opens this drawer on a phone.
-  useShortcutAction("time-range", phone ? () => setDrawerOpen(true) : null)
+  const opener = useRef<HTMLElement | null>(null)
+  useShortcutAction(
+    "time-range",
+    phone
+      ? () => {
+          const active = document.activeElement
+          opener.current =
+            active instanceof HTMLElement && active.hasAttribute("data-overview-charts")
+              ? active
+              : null
+          setDrawerOpen(true)
+        }
+      : null,
+  )
 
   return (
     <>
       <RefreshButton className={chip ? CHIP_REFRESH : undefined} />
       <TimeRangePicker
         drawerOpen={drawerOpen}
+        onCloseAutoFocus={(event) => {
+          const target = opener.current
+          opener.current = null
+          if (target?.isConnected) {
+            event.preventDefault()
+            target.focus({ preventScroll: true })
+          }
+        }}
         onDrawerOpenChange={setDrawerOpen}
         refreshControls={{
           chartBuckets: routeHeader.chartBuckets,

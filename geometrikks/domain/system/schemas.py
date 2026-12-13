@@ -182,6 +182,9 @@ class AboutResponse(msgspec.Struct, rename="camel"):
         msgspec.Meta(description="Whether ASN lookups are on. With it false, `geoipAsn` may still describe a file."),
     ] = False
     asn_classification: AsnClassificationView | None = None
+    drop_enabled: Annotated[
+        bool, msgspec.Meta(description="Whether DROP is enabled, even when the database cannot return list metadata.")
+    ] = False
     # None when DROP_ENABLED is off.
     drop_lists: DropListsAboutView | None = None
     abuseipdb_blacklist: AbuseIpdbBlacklistAboutView | None = None

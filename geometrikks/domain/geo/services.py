@@ -30,6 +30,7 @@ from geometrikks.domain.geo.repositories import (
     LocationTopIPs,
     LocationWithEventCount,
     StatsGranularity,
+    TrafficOrigins,
     get_stats_granularity,
     stitch_params,
     stitched_ip_location_cte,
@@ -902,6 +903,12 @@ class GeoLocationService(SQLAlchemyAsyncRepositoryService[GeoLocation]):
 
     repository_type = GeoLocationRepository
     repository: GeoLocationRepository
+
+    async def get_traffic_origins(
+        self, from_timestamp: datetime, to_timestamp: datetime
+    ) -> TrafficOrigins:
+        """The busiest locations and countries for Overview."""
+        return await self.repository.get_traffic_origins(from_timestamp, to_timestamp)
 
     async def get_all_with_event_counts(
         self,

@@ -1,5 +1,8 @@
 import type { GeoEventsTimeSeriesResponse, TimeSeriesResponse } from "@/lib/api"
-import type { GeoLogTimeSeriesResponse } from "@/generated/api/types.gen"
+import type {
+  GeoLogTimeSeriesResponse,
+  MalformedTimeSeriesResponse,
+} from "@/generated/api/types.gen"
 
 const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS
@@ -84,6 +87,7 @@ export interface CardSparklines<Lines> {
 
 export interface OverviewSparklines {
   requests: number[]
+  malformedRequests?: number[]
   geoEvents: number[]
   uniqueCountries: number[]
   uniqueIps: number[]
@@ -96,6 +100,33 @@ export interface OverviewSparklines {
   avgRequestTime: number[]
   maxRequestTime: number[]
   avgRequestSize: number[]
+}
+
+export function malformedSparkline(
+  series: MalformedTimeSeriesResponse,
+  total: number,
+  refresh: number,
+): number[] | undefined {
+  const end = Math.min(refresh, Date.parse(series.endDate))
+  const points = series.data.map(({ timestamp, malformedRequests }) => ({
+    timestamp,
+    value: malformedRequests,
+  }))
+  // Ingestion or retention can change the count between the two reads.
+  if (
+    points.some((point) => Date.parse(point.timestamp) >= end) ||
+    points.reduce((sum, point) => sum + point.value, 0) !== total
+  )
+    return undefined
+
+  // Retention drops whole chunks. Some older lines may still be present.
+  const first = points.length ? Date.parse(points[0].timestamp) : end
+  const start = Math.max(
+    Date.parse(series.startDate),
+    Math.min(Date.parse(series.keptSince), first),
+  )
+  if (start >= end) return undefined
+  return fillGaps(points, start, end, series.granularity === "daily" ? DAY_MS : HOUR_MS)
 }
 
 /**

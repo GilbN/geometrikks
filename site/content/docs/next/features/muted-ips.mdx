@@ -71,7 +71,7 @@ The Geo Logs table, summary totals and top lists keep their usual routing and re
 ## Known limits
 
 - On the Geo Logs embedded map, a location popup's Top IPs, Unique IPs and Last hit figures are location-wide and include muted IPs. Exclude IP behaves the same way.
-- The standalone Map page, Overview, Debug Logs and the Access Logs live tail don't apply Muted IPs. Live tail streams one shared WebSocket feed, so a per-browser switch can't filter it.
+- The standalone Map page, Overview totals and request previews, Debug Logs and the Access Logs live tail include muted IPs. The new problem on Overview follows the Error Logs switch. Live tail streams one shared WebSocket feed, so a per-browser switch can't filter it.
 - The GeoMetrikks browser extension never sends `excludeMutedIps`, so it keeps showing all traffic.
 
 ## IPv6 ranges

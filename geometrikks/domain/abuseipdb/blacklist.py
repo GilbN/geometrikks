@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
 import msgspec
@@ -239,6 +239,12 @@ async def _encoded_body(
                 _body_key = key
             key = stored_key
         return key, _body
+
+
+async def blacklist_available(repository: AbuseIpdbBlacklistRepository) -> bool:
+    """Check the local list's age without fetching its addresses."""
+    version = await repository.list_version()
+    return version is not None and not _expired(*version, now=datetime.now(UTC))
 
 
 async def current_blacklist(

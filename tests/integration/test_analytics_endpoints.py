@@ -1310,3 +1310,87 @@ async def test_top_lists_match_between_raw_and_log_ip_paths_under_excludes(pg_en
             assert {r.ip_address: r.hits for r in ips} == {"198.51.100.1": 2, "203.0.113.1": 1}, context
             assert {r.country_code: r.hits for r in countries} == {"SE": 2}, context
             assert {r.city: r.hits for r in cities} == {"Stockholm": 2}, context
+
+
+async def test_malformed_series_and_summaries_use_storage_time(
+    migrated_database_url, pg_session_maker, clean_tables, _reset_structlog_after_app
+):
+    from tests.integration.test_drop_snapshot_pg import build_settings
+
+    start = NOW - timedelta(hours=6, minutes=30)
+    end = NOW - timedelta(minutes=30)
+    previous = start - (end - start) - timedelta(seconds=1)
+    async with pg_session_maker() as session:
+        await session.execute(
+            text("""
+                INSERT INTO access_log_debug (created_at, log_timestamp, raw_line, is_malformed)
+                VALUES (:stored, :logged, 'test', :malformed)
+            """),
+            [
+                {"stored": previous, "logged": start, "malformed": True},
+                {"stored": start - timedelta(microseconds=1), "logged": None, "malformed": True},
+                {"stored": start, "logged": end, "malformed": True},
+                {"stored": start, "logged": start, "malformed": False},
+                {"stored": end - timedelta(microseconds=1), "logged": None, "malformed": True},
+                {"stored": end, "logged": start, "malformed": True},
+            ],
+        )
+        await session.commit()
+
+    params = {"startDate": start.isoformat(), "endDate": end.isoformat()}
+    settings = build_settings(migrated_database_url, drop_enabled=False)
+    async with AsyncTestClient(app=create_app(settings=settings)) as client:
+        path = "/api/v1/analytics/malformed-time-series"
+        response = await client.get(path, params=params)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["granularity"] == "hourly"
+        assert datetime.fromisoformat(body["keptSince"]) < start
+        assert body["data"] == [
+            {"timestamp": start.replace(minute=0).isoformat(), "malformedRequests": 1},
+            {"timestamp": end.replace(minute=0).isoformat(), "malformedRequests": 1},
+        ]
+        assert (await client.get(path, params={**params, "tz": "Unknown/Zone"})).status_code == 400
+
+        for endpoint in ("summary", "live-summary"):
+            response = await client.get(
+                f"/api/v1/analytics/{endpoint}", params={**params, "comparePrevious": "true"}
+            )
+            assert response.status_code == 200, response.text
+            summary = response.json()
+            assert summary["currentPeriod"]["malformedRequests"] == 2
+            assert summary["currentPeriod"]["totalRequests"] == 0
+            assert summary["previousPeriod"]["malformedRequests"] == 1
+            assert summary["percentChanges"]["malformedRate"] == (100 if endpoint == "summary" else None)
+
+        integration = await client.get("/api/v1/integration/summary", params={"window": "7d"})
+        assert integration.status_code == 200, integration.text
+        traffic = integration.json()["traffic"]["data"]
+        assert traffic["totals"]["malformedRequests"] == 5
+        assert traffic["latestEventAt"] is None
+
+
+async def test_malformed_daily_buckets_follow_the_analytics_timezone_cutoff(pg_session_maker, clean_tables):
+    from geometrikks.domain.analytics.repositories import StatsGranularity
+
+    midnight = NOW.replace(hour=0) - timedelta(days=2)
+    local_midnight = midnight - timedelta(hours=5, minutes=30)
+    async with pg_session_maker() as session:
+        await session.execute(
+            text("""
+                INSERT INTO access_log_debug (created_at, raw_line, is_malformed)
+                VALUES (:stored, 'test', true)
+            """),
+            [{"stored": local_midnight - timedelta(seconds=1)}, {"stored": local_midnight}],
+        )
+        repo = SummaryStatsRepository(session)
+        local = await repo.get_malformed_time_series(
+            NOW - timedelta(days=30), NOW, granularity=StatsGranularity.DAILY, tz="Asia/Kolkata"
+        )
+        utc = await repo.get_malformed_time_series(
+            NOW - timedelta(days=31), NOW, granularity=StatsGranularity.DAILY, tz="Asia/Kolkata"
+        )
+        assert local == [(local_midnight - timedelta(days=1), 1), (local_midnight, 1)]
+        assert utc == [(midnight - timedelta(days=1), 2)]
+        summary = await repo.get_summary(NOW - timedelta(days=31), NOW, include_percentiles=False)
+        assert summary is not None and summary.malformed_requests == 2

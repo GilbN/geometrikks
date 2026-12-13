@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime
 from ipaddress import IPv4Network, IPv6Network
 from typing import Any, Literal, overload
 
@@ -40,12 +40,14 @@ from geometrikks.domain.error_logs.schemas import (
     ErrorMatch,
     ErrorTimelineBucket,
     ErrorTimelineMarker,
+    ProblemAcknowledgement,
     ProblemClient,
     ProblemLabel,
     ProblemOption,
     ProblemOptionList,
     ProblemTop,
 )
+from geometrikks.domain.exceptions import DomainConflictError, DomainNotFoundError
 from geometrikks.domain.logs.models import AccessLog
 from geometrikks.domain.logs.schemas import AsnFacet, CountryFacet
 from geometrikks.domain.logs.timeline import (
@@ -55,10 +57,13 @@ from geometrikks.domain.logs.timeline import (
 )
 from geometrikks.domain.muted_ips.filters import MutedNetworksFilter
 from geometrikks.domain.muted_ips.service import load_muted_networks
+from geometrikks.lib.error_problems import NEW_PROBLEM_WINDOW
 from geometrikks.lib.time import ensure_utc
+from geometrikks.server.logging import get_logger
+
+logger = get_logger(__name__)
 
 MAX_TIMELINE_MARKERS = 20
-NEW_PROBLEM_WINDOW = timedelta(hours=24)
 ACCESS_MATCH_SAMPLE = 50
 ProblemOrder = Literal["lastSeen", "lines"]
 ProblemTopField = Literal["host", "upstream", "url", "server"]
@@ -73,6 +78,16 @@ def is_new(
 ) -> bool | ColumnElement[bool]:
     """Whether a problem first seen then is new at ``now``: first seen within the last 24 hours."""
     return first_seen >= now - NEW_PROBLEM_WINDOW
+
+
+def _needs_attention(now: datetime) -> ColumnElement[bool]:
+    return ErrorProblem.acknowledged_at.is_(None) & (
+        func.coalesce(ErrorProblem.returned_at, ErrorProblem.first_seen) >= now - NEW_PROBLEM_WINDOW
+    )
+
+
+def _in_episode(timestamp: ColumnElement[datetime]) -> ColumnElement[bool]:
+    return ErrorProblem.returned_at.is_(None) | (timestamp >= ErrorProblem.returned_at)
 
 
 def line_from_model(error_log: ErrorLog) -> ErrorLogLine:
@@ -131,6 +146,9 @@ class ProblemRow:
     log_format: str
     signature: str
     first_seen: datetime
+    acknowledged_at: datetime | None
+    returned_at: datetime | None
+    ack_revision: int
     lines: int
     last_seen: datetime
     is_new: bool
@@ -415,8 +433,10 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         """The saved muted list with IPv4-mapped twins, whatever the request asks."""
         return await load_muted_networks(self.repository.session)
 
-    async def count_new_problems(self, now: datetime, muted: Sequence[IPv4Network | IPv6Network]) -> int:
-        """New problems at ``now`` with a line in the new-problem window that the muted list does not hide."""
+    async def problem_counts(
+        self, now: datetime, muted: Sequence[IPv4Network | IPv6Network]
+    ) -> tuple[int, int]:
+        """Count first sightings and outstanding alerts over the last day, excluding muted clients."""
         recent_line: Select[Any] = select(ErrorLog.id).where(
             ErrorLog.problem_key == ErrorProblem.key,
             ErrorLog.timestamp >= now - NEW_PROBLEM_WINDOW,
@@ -424,12 +444,18 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         )
         if muted:
             recent_line = MutedNetworksFilter(muted, column="client_ip").append_to_statement(recent_line, ErrorLog)
+        new = is_new(ErrorProblem.first_seen, now)
+        attention = _needs_attention(now)
         statement = (
-            select(func.count())
+            select(
+                func.count().filter(new & recent_line.exists()),
+                func.count().filter(attention & recent_line.where(_in_episode(ErrorLog.timestamp.expression)).exists()),
+            )
             .select_from(ErrorProblem)
-            .where(is_new(ErrorProblem.first_seen, now), recent_line.exists())
+            .where(new | attention)
         )
-        return int((await self.repository.session.execute(statement)).scalar_one())
+        counts = (await self.repository.session.execute(statement)).one()
+        return int(counts[0]), int(counts[1])
 
     async def problem_options(
         self,
@@ -480,6 +506,7 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         now: datetime,
         limit: int,
         offset: int,
+        attention_only: bool = False,
     ) -> ProblemPage:
         """The problems with lines in scope, one page, with totals that hold on an empty page too."""
         grouped = _apply(
@@ -491,6 +518,13 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
             ).group_by(ErrorLog.problem_key),
             filters,
         ).cte("grouped")
+        if attention_only:
+            grouped = (
+                select(grouped)
+                .join(ErrorProblem, ErrorProblem.key == grouped.c.key)
+                .where(_needs_attention(now), _in_episode(grouped.c.last_line))
+                .cte("outstanding")
+            )
         totals = select(
             func.count().label("total_problems"),
             func.coalesce(func.sum(grouped.c.lines), 0).label("total_lines"),
@@ -499,6 +533,8 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
         new_problem = is_new(ErrorProblem.first_seen, now).label("is_new")
 
         def ordering(source: Any) -> list[ColumnElement[Any]]:
+            if attention_only and order_by == "lastSeen":
+                return [source.c.last_line.desc(), source.c.key.asc()]
             if order_by == "lines":
                 return [source.c.lines.desc(), source.c.key.asc()]
             return [source.c.is_new.desc(), source.c.last_line.desc(), source.c.key.asc()]
@@ -510,6 +546,9 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
                 ErrorProblem.log_format,
                 ErrorProblem.signature,
                 ErrorProblem.first_seen,
+                ErrorProblem.acknowledged_at,
+                ErrorProblem.returned_at,
+                ErrorProblem.ack_revision,
                 new_problem,
             )
             .select_from(grouped)
@@ -531,6 +570,9 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
                 log_format=row.log_format,
                 signature=row.signature,
                 first_seen=ensure_utc(row.first_seen),
+                acknowledged_at=row.acknowledged_at,
+                returned_at=row.returned_at,
+                ack_revision=row.ack_revision,
                 lines=int(row.lines),
                 last_seen=ensure_utc(row.last_line),
                 is_new=bool(row.is_new),
@@ -692,6 +734,21 @@ class ErrorProblemService(SQLAlchemyAsyncRepositoryService[ErrorProblem, ErrorPr
 
     repository_type = ErrorProblemRepository
     count_with_window_function = False
+
+    async def acknowledge(self, key: str, *, acknowledged: bool, revision: int) -> ProblemAcknowledgement:
+        problem = await self.repository.set_acknowledgement(
+            key, revision=revision, acknowledged_at=datetime.now(UTC) if acknowledged else None
+        )
+        if problem is None:
+            if not await self.repository.exists(key=key):
+                raise DomainNotFoundError("No problem has this key.")
+            raise DomainConflictError("The problem changed. Refresh and try again.")
+        state = ProblemAcknowledgement(
+            acknowledged_at=problem.acknowledged_at, returned_at=problem.returned_at, ack_revision=problem.ack_revision
+        )
+        await self.repository.session.commit()
+        logger.info("error_problem_acknowledgement_changed", key=key, acknowledged=acknowledged, revision=state.ack_revision)
+        return state
 
     async def get_labels(self, keys: Sequence[str]) -> list[ProblemLabel]:
         """Signatures for the requested problem keys, ordered by key."""

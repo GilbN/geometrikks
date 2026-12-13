@@ -227,6 +227,16 @@ class LocationSummary:
 
 
 @dataclass(slots=True)
+class TrafficOrigins:
+    """Country totals and map points ranked over the same locations."""
+
+    events: int
+    countries: int
+    points: list[tuple[float, float]]
+    top_countries: list[tuple[str, str, int]]
+
+
+@dataclass(slots=True)
 class LocationWithEventCount:
     """GeoLocation summary with aggregated event count."""
 
@@ -716,6 +726,64 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
                     top_ips.append((ip, total_count, location))
 
         return top_ips
+
+    async def get_traffic_origins(
+        self, from_timestamp: datetime, to_timestamp: datetime
+    ) -> TrafficOrigins:
+        """Rank map points and countries independently so the point limit cannot change the shares."""
+        granularity = get_stats_granularity(from_timestamp, to_timestamp)
+        if granularity == StatsGranularity.RAW:
+            counts = """
+                SELECT location_id, COUNT(*) AS hits
+                FROM geo_events
+                WHERE timestamp >= :from_ts AND timestamp < :to_ts
+                GROUP BY location_id
+            """
+        else:
+            interval = "1 hour" if granularity == StatsGranularity.HOURLY else "1 day"
+            counts = f"""
+                SELECT location_id, SUM(event_count) AS hits
+                FROM location_{granularity.value}_stats
+                WHERE bucket >= time_bucket('{interval}', CAST(:from_ts AS timestamptz))
+                  AND bucket < :to_ts
+                GROUP BY location_id
+            """
+        stmt = text(f"""
+            WITH counts AS ({counts}),
+            places AS (
+                SELECT gl.id, gl.longitude, gl.latitude, gl.country_code, gl.country_name, c.hits
+                FROM counts c JOIN geo_locations gl ON gl.id = c.location_id
+            ),
+            countries AS (
+                SELECT country_code, MIN(country_name) AS country_name, SUM(hits) AS event_count
+                FROM places
+                WHERE country_code <> ''
+                GROUP BY country_code
+            )
+            SELECT
+                (SELECT COALESCE(SUM(hits), 0) FROM places) AS events,
+                (SELECT COUNT(*) FROM countries) AS countries,
+                ARRAY(
+                    SELECT ARRAY[longitude, latitude] FROM places
+                    WHERE longitude BETWEEN -180 AND 180 AND latitude BETWEEN -90 AND 90
+                    ORDER BY hits DESC, id LIMIT 16
+                ) AS points,
+                (SELECT json_agg(ranked ORDER BY event_count DESC, country_code)
+                 FROM (
+                     SELECT * FROM countries ORDER BY event_count DESC, country_code LIMIT 4
+                 ) ranked) AS top_countries
+        """)
+        result = await self.session.execute(stmt, {"from_ts": from_timestamp, "to_ts": to_timestamp})
+        row = result.one()
+        return TrafficOrigins(
+            events=int(row.events),
+            countries=row.countries,
+            points=[(lon, lat) for lon, lat in row.points],
+            top_countries=[
+                (country["country_code"], country["country_name"], country["event_count"])
+                for country in row.top_countries or ()
+            ],
+        )
 
     async def get_top_countries(
         self, from_timestamp: datetime, to_timestamp: datetime, limit: int = 10

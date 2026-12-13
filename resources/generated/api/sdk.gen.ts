@@ -63,9 +63,15 @@ import type {
   ApiV1AnalyticsLiveSummaryGetLiveSummaryData,
   ApiV1AnalyticsLiveSummaryGetLiveSummaryErrors,
   ApiV1AnalyticsLiveSummaryGetLiveSummaryResponses,
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesData,
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors,
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses,
   ApiV1AnalyticsSummaryGetSummaryData,
   ApiV1AnalyticsSummaryGetSummaryErrors,
   ApiV1AnalyticsSummaryGetSummaryResponses,
+  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceData,
+  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors,
+  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses,
   ApiV1AnalyticsTimeSeriesCumulativeGetCumulativeTimeSeriesData,
   ApiV1AnalyticsTimeSeriesCumulativeGetCumulativeTimeSeriesErrors,
   ApiV1AnalyticsTimeSeriesCumulativeGetCumulativeTimeSeriesResponses,
@@ -171,6 +177,9 @@ import type {
   ApiV1ErrorLogsLogIdGetErrorLogData,
   ApiV1ErrorLogsLogIdGetErrorLogErrors,
   ApiV1ErrorLogsLogIdGetErrorLogResponses,
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementData,
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors,
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses,
   ApiV1ErrorLogsProblemsKeyGetProblemData,
   ApiV1ErrorLogsProblemsKeyGetProblemErrors,
   ApiV1ErrorLogsProblemsKeyGetProblemResponses,
@@ -234,6 +243,9 @@ import type {
   ApiV1GeoLocationsTopIpsGetGlobalTopIpsData,
   ApiV1GeoLocationsTopIpsGetGlobalTopIpsErrors,
   ApiV1GeoLocationsTopIpsGetGlobalTopIpsResponses,
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsData,
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors,
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses,
   ApiV1InstancesInstanceNameDeleteInstanceData,
   ApiV1InstancesInstanceNameDeleteInstanceErrors,
   ApiV1InstancesInstanceNameDeleteInstanceResponses,
@@ -901,7 +913,7 @@ export const apiV1AnalyticsIpProfileGetIpProfile = <
 /**
  * Get the exact traffic summary from the raw rows
  *
- * Returns the same figures as `/api/v1/analytics/summary`, counted from the raw access log and geo event rows of the exact range, so the unique counts are exact. It gets slower as the range grows, and the raw rows go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. `percentChanges.malformedRate` is always null here.
+ * Returns the same figures as `/api/v1/analytics/summary`, counted from the raw access log and geo event rows of the exact range, so the unique counts are exact. It gets slower as the range grows, and the raw rows go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. A period with only malformed debug lines still counts for comparisons. `percentChanges.malformedRate` is always null here.
  */
 export const apiV1AnalyticsLiveSummaryGetLiveSummary = <
   ThrowOnError extends boolean = false,
@@ -930,9 +942,43 @@ export const apiV1AnalyticsLiveSummaryGetLiveSummary = <
   });
 
 /**
+ * Get malformed request counts per hour or day
+ *
+ * Counts retained malformed debug lines by storage time, including the start and excluding the end. Only nonempty buckets appear. Hourly buckets start on the hour in UTC. Daily buckets use local midnight for ranges up to 30 days and UTC midnight for longer ranges. `ANALYTICS_DEBUG_RETENTION_DAYS` defaults to 30 days.
+ */
+export const apiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeries = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<
+    ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses,
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses,
+    ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/analytics/malformed-time-series",
+    ...options,
+  });
+
+/**
  * Get the traffic summary for a time range
  *
- * Returns request, byte, status class, latency and geo event totals for the range. With `comparePrevious` it adds the period of the same length that ends just before `startDate`, which stays null unless the range and that period each have requests or geo events. Ranges over 24 hours read the hourly aggregates, or the daily ones above 30 days. Those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. The unique IP and country counts are then estimates, and `/api/v1/analytics/live-summary` gives exact figures.
+ * Returns request, byte, status class, latency and geo event totals for the range. With `comparePrevious` it adds the period of the same length that ends just before `startDate`, which stays null unless both periods have requests, geo events or malformed lines. Malformed counts include only debug lines stored within each period. Ranges over 24 hours read the hourly aggregates, or the daily ones above 30 days. Those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. The unique IP and country counts are then estimates, and `/api/v1/analytics/live-summary` gives exact figures.
  */
 export const apiV1AnalyticsSummaryGetSummary = <
   ThrowOnError extends boolean = false,
@@ -957,6 +1003,40 @@ export const apiV1AnalyticsSummaryGetSummary = <
       { scheme: "bearer", type: "http" },
     ],
     url: "/api/v1/analytics/summary",
+    ...options,
+  });
+
+/**
+ * Count traffic matching local threat lists
+ *
+ * Matches access logs in the selected range against current Spamhaus DROP networks and the local AbuseIPDB blacklist. Includes muted IPs. A client can appear on both lists and counts only once per list. The narrowest matching DROP network wins. Returns up to five clients per list and per group, busiest first. When both lists are available, the `groups` field separates IPs on one list from those on both. Otherwise `groups` and any unavailable list are null. No external checks.
+ */
+export const apiV1AnalyticsThreatIntelligenceGetThreatIntelligence = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<
+    ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses,
+  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses,
+    ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/analytics/threat-intelligence",
     ...options,
   });
 
@@ -2204,9 +2284,46 @@ export const apiV1ErrorLogsProblemsKeyGetProblem = <
   });
 
 /**
+ * Acknowledge a problem or undo an acknowledgement
+ *
+ * Send acknowledged and the ackRevision from the list or detail as JSON. This changes the Overview alert for all hosts and devices. A new line after 24 quiet hours brings the alert back. The original error lines and first-seen time stay intact.
+ */
+export const apiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgement =
+  <ThrowOnError extends boolean = false>(
+    options: Options<
+      ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementData,
+      ThrowOnError
+    >,
+  ): RequestResult<
+    ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses,
+    ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors,
+    ThrowOnError
+  > =>
+    (options.client ?? client).put<
+      ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses,
+      ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors,
+      ThrowOnError
+    >({
+      security: [
+        {
+          in: "cookie",
+          name: "session",
+          type: "apiKey",
+        },
+        { scheme: "bearer", type: "http" },
+      ],
+      url: "/api/v1/error-logs/problems/{key}/acknowledgement",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+
+/**
  * Get the error logs status
  *
- * Returns whether this instance or a checking-in agent reads error logs, whether any error line is stored, and how many problems are new: first seen in the last 24 hours, with a line in the last 24 hours that muted IPs do not hide.
+ * Returns whether this instance or a checking-in agent reads error logs, whether any error line is stored, and how many problems are new: first seen in the last 24 hours, with a line in the last 24 hours that muted IPs do not hide. The attention count includes unacknowledged new and returned problems.
  */
 export const apiV1ErrorLogsStatusGetErrorLogStatus = <
   ThrowOnError extends boolean = false,
@@ -2776,6 +2893,40 @@ export const apiV1GeoLocationsTopIpsGetGlobalTopIps = <
       { scheme: "bearer", type: "http" },
     ],
     url: "/api/v1/geo-locations/top-ips",
+    ...options,
+  });
+
+/**
+ * Preview the busiest traffic origins
+ *
+ * Returns up to 16 map points and four countries by geo event count. The totals cover every location, including those outside the preview. Divide each country's event count by `events` for its share. As on the full map, ranges over 24 hours read the location aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`.
+ */
+export const apiV1GeoLocationsTrafficOriginsGetTrafficOrigins = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<
+    ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses,
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses,
+    ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/geo-locations/traffic-origins",
     ...options,
   });
 

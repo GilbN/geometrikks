@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from advanced_alchemy.repository import SQLAlchemyAsyncRepository
-from sqlalchemy import Row, text
+from sqlalchemy import Row, select, text, update
 
 from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
 from geometrikks.lib.time import ensure_utc
@@ -185,3 +185,31 @@ class ErrorLogRepository(SQLAlchemyAsyncRepository[ErrorLog]):
 class ErrorProblemRepository(SQLAlchemyAsyncRepository[ErrorProblem]):
     model_type = ErrorProblem
     id_attribute = "key"
+
+    async def set_acknowledgement(
+        self, key: str, *, revision: int, acknowledged_at: datetime | None
+    ) -> ErrorProblem | None:
+        statement = (
+            update(ErrorProblem)
+            .where(
+                ErrorProblem.key == key,
+                ErrorProblem.ack_revision == revision,
+                ErrorProblem.acknowledged_at.is_not(None) if acknowledged_at is None else ErrorProblem.acknowledged_at.is_(None),
+            )
+            .values(
+                acknowledged_at=acknowledged_at,
+                quiet_since=acknowledged_at,
+                ack_revision=ErrorProblem.ack_revision + 1,
+            )
+            .returning(ErrorProblem)
+        )
+        return (await self.session.execute(statement)).scalar_one_or_none()
+
+    async def acknowledged_problems(self, keys: list[str]) -> list[ErrorProblem]:
+        statement = (
+            select(ErrorProblem)
+            .where(ErrorProblem.key.in_(keys), ErrorProblem.acknowledged_at.is_not(None))
+            .order_by(ErrorProblem.key)
+            .with_for_update()
+        )
+        return list(await self.session.scalars(statement))

@@ -130,15 +130,22 @@ const PROBLEM = {
   firstSeen: FIRST_SEEN,
   lastSeen: LINE_TIME,
   isNew: true,
+  acknowledgedAt: null,
+  returnedAt: null,
+  ackRevision: 0,
   counts: [4, 8, 0],
 }
 
 const PROBLEM_DETAIL = {
+  alertInScope: true,
   key: PROBLEM_KEY,
   level: "error",
   logFormat: "nginx",
   signature: SIGNATURE,
   isNew: true,
+  acknowledgedAt: null,
+  returnedAt: null,
+  ackRevision: 0,
   firstSeen: FIRST_SEEN,
   firstSeenInScope: FIRST_SEEN,
   lastSeenInScope: LINE_TIME,
@@ -308,7 +315,7 @@ async function routeAccessLogs(
   )
 }
 
-const VISIBLE: ErrorLogStatus = { enabled: true, hasLines: true, newCount: 1 }
+const VISIBLE: ErrorLogStatus = { enabled: true, hasLines: true, newCount: 1, attentionCount: 1 }
 const IP_HINT =
   "This IP comes from the error line. Check it against the matched access request before you ban or report it."
 const SCREENSHOT_DIR = process.env.LINE_DOCK_SCREENSHOT_DIR
@@ -388,13 +395,13 @@ test.describe("on a desktop", () => {
     page,
   }) => {
     await login(page)
-    await routeErrorLogs(page, { enabled: false, hasLines: false, newCount: 0 })
+    await routeErrorLogs(page, { enabled: false, hasLines: false, newCount: 0, attentionCount: 0 })
     await page.goto("/access-logs")
     await expect(sidebar(page).getByRole("link", { name: "Access Logs" })).toBeVisible()
     await expect(sidebar(page).getByRole("link", { name: /^Error Logs/ })).toHaveCount(0)
 
     await page.unrouteAll({ behavior: "ignoreErrors" })
-    await routeErrorLogs(page, { enabled: false, hasLines: true, newCount: 1 })
+    await routeErrorLogs(page, { enabled: false, hasLines: true, newCount: 1, attentionCount: 1 })
     await page.reload()
     await expect(sidebar(page).getByRole("link", { name: /^Error Logs/ })).toBeVisible()
   })
@@ -1318,4 +1325,43 @@ test.describe("on a phone", () => {
       await page.keyboard.press("Escape")
     }
   })
+})
+
+test("acknowledging an Overview problem hides the alert and Undo restores it", async ({ page }) => {
+  await login(page)
+  await routeErrorLogs(page, VISIBLE)
+  let revision = 0
+  let acknowledgedAt: string | null = null
+  await page.route("**/error-logs/problems/**/acknowledgement", (route) => {
+    const body = route.request().postDataJSON()
+    expect(body).toEqual({ acknowledged: !acknowledgedAt, ackRevision: revision })
+    acknowledgedAt = body.acknowledged ? LINE_TIME : null
+    return route.fulfill({ json: { acknowledgedAt, returnedAt: null, ackRevision: ++revision } })
+  })
+  await page.route(
+    (url) => url.pathname === "/api/v1/error-logs/problems",
+    (route) => {
+      const hide = params(route).get("attentionOnly") === "true" && acknowledgedAt
+      const items = hide ? [] : [{ ...PROBLEM, ackRevision: revision, acknowledgedAt }]
+      return route.fulfill({
+        json: {
+          items,
+          totalProblems: items.length,
+          totalLines: hide ? 0 : 12,
+          granularity: "hourly",
+          buckets: BUCKETS,
+          limit: 1,
+          offset: 0,
+        },
+      })
+    },
+  )
+  await page.goto("/")
+  const acknowledge = page.getByRole("button", { name: "Acknowledge", exact: true })
+  await acknowledge.press("Enter")
+  await expect(acknowledge).toHaveCount(0)
+  await expect(page.getByText("Inspect problem")).toHaveCount(0)
+  await page.getByRole("button", { name: "Undo", exact: true }).click()
+  await expect(acknowledge).toBeVisible()
+  expect(revision).toBe(2)
 })

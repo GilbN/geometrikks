@@ -13,17 +13,39 @@ Most pages read the time range in the top bar, and Access Logs, Geo Logs, Analyt
 
 ## Overview
 
-Traffic, status codes and response times for the selected range, each figure with its trend against the previous range of the same length. The page has four sections: Traffic Overview, Traffic Origin, HTTP Status Codes, and Performance & Bandwidth. The Charts switch at the end of the Traffic Overview heading row draws a small chart under each figure, and the Buckets menu beside it sets Auto, Hourly or Daily buckets for every page with charts. Auto picks hourly buckets for ranges up to and including 7 days, even when a week gains an hour to daylight saving, and daily buckets above that, so the default Last 7 days range shows hourly charts. On a phone, both controls sit in the time range drawer.
+Summary opens with traffic for the selected range. Choose Requests, 5xx or Avg time to compare it with the previous period. The dashed line leaves out any bucket the two periods share. Select a problem to open it in [Error Logs](#error-logs). The marker shows when the problem first appeared or returned. [Acknowledge](../sources/error-logs.mdx#acknowledge-a-problem) hides the banner and marker across devices.
+
+If several readings fail to load, open **Details** to see what’s missing. Select **Retry all** to reload only the failed readings. A single failure has its own **Retry** button.
+
+When a refresh fails, timestamps show when Overview last loaded traffic and location data for the selected range. Request previews and country links for those readings stay unavailable until the refresh succeeds.
+
+Tap a point or use the arrow keys on the chart, then choose Show requests or press Enter. The preview shows up to ten requests without changing your time range. Avg time puts the slowest requests first. Select an HTTP response class to see requests in that class across the selected range. Chart buckets can include traffic outside the range. The preview stays inside it, and older requests may have expired.
+
+With [CrowdSec](./crowdsec.mdx), the active decision count includes blocklists. The rows below the total show the types of decisions, how many expire soon and where they came from. Select the total or a scenario to open Decisions. With machine credentials, you can open Alerts for any of the last seven local days. The count beside a banned IP includes requests before the ban. On phones, CrowdSec moves above Traffic if today has at least 10 alerts and at least twice yesterday's count when you open Summary. A connected CrowdSec panel also moves up when Traffic has no readings to show.
+
+Traffic origins loads as you scroll toward it. The map shows up to 16 of the busiest locations. Each of the top four countries shows its share of all geo events in the selected range. Tap the map to open the full Map or a country to see its Geo Logs.
+
+The snapshot time appears below the map. Change the time range or choose **Refresh data** to update it. Auto refresh leaves the snapshot in place.
+
+**Threat intelligence** compares traffic in the selected range with the local [Spamhaus DROP networks](./drop-lists.mdx) and [AbuseIPDB blacklist](./abuseipdb.mdx). It includes muted IPs. A match means the address is listed now, regardless of whether anyone blocked the request.
+
+When both lists are available, the bar shows how many requests matched each list alone or both lists. The striped section shows the overlap. Each request counts once in the combined total. Choose **Show busiest IPs** to see the five busiest across both lists. Select a segment or its label to see up to five IPs in that group. Choose **All** to clear the filter. The sort arrow reverses the rows on screen. Expand a row for the matching network and a link to the IP inspector.
+
+The panel appears when either list is enabled. An unavailable list has no count. A zero means the loaded list had no matches in the stored traffic. Refresh the page data to update the counts. With automatic refresh on, the panel checks every five minutes or at your chosen interval if longer. These reads use no AbuseIPDB quota. API clients can request the same counts and IPs from `GET /api/v1/analytics/threat-intelligence` with `startDate` and `endDate`. The `groups` field contains `dropOnly`, `both` and `abuseipdbOnly` when both lists are available.
+
+Open All metrics for traffic totals, HTTP status codes, timing, bandwidth and network statistics. Expand **Requests** to compare the geo event trend with the request trend. A request can appear in Access Logs even when the IP lookup returns no location. Use Card charts to show or hide trends in both views. In the Buckets menu, choose Auto, Hourly or Daily for all pages with charts. Auto uses hours through seven days, including a week with an extra hour at the end of daylight saving time. Longer ranges use days. On a phone, Charts opens these controls in the time range drawer.
+
+The red line beside Malformed requests counts lines by the time GeoMetrikks stored them. A malformed line can lack a valid request timestamp. The total and chart include only lines still in Debug Logs. [Debug retention](../reference/configuration.mdx) defaults to 30 days.
 
 <Screenshot scene="dashboard" />
 
-Traffic Origin splits the range's traffic by the network it came from:
+The Traffic origin group in All metrics breaks down requests by network.
 
-- **Spamhaus DROP** is the share of requests from networks on Spamhaus's ASN-DROP list, with the count of listed ASNs that sent them. It appears once the DROP lists have downloaded. See [Spamhaus DROP lists](./drop-lists.mdx).
-- **Hosting Traffic** is the share from networks on a bundled community list of hosting, VPN and datacenter operators. Settings > About has the list.
-- **Top Network** is the AS that sent the most requests.
+- **Spamhaus DROP** is the share of requests from networks on Spamhaus's ASN-DROP list, with the count of listed ASNs that sent them. The share reads `n/a` until the DROP lists finish downloading. See [Spamhaus DROP lists](./drop-lists.mdx).
+- **Hosting traffic** is the share from networks on a bundled community list of hosting, VPN and datacenter operators. Settings > About has the list.
+- **Top network** is the AS that sent the most requests.
 
-Both shares are of classified requests, the ones with ASN data. When part of the range has none, for example history from before ASN lookups or with `GEOIP_ASN_ENABLED=false`, the subtitle says how much of the range the share covers. With no ASN data in the range the section doesn't show at all.
+Both shares are of classified requests, the ones with ASN data. When part of the range has none, for example history from before ASN lookups or with `GEOIP_ASN_ENABLED=false`, the subtitle says how much of the range the share covers. If no requests carry ASN data, the group says so.
 
 ## Map
 

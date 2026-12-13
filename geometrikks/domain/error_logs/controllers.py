@@ -10,17 +10,22 @@ from typing import Annotated, cast
 from advanced_alchemy.extensions.litestar.providers import create_service_dependencies
 from advanced_alchemy.filters import FilterTypes, LimitOffset, OrderBy
 from advanced_alchemy.service import OffsetPagination
-from litestar import Controller, get
+from litestar import Controller, get, put
 from litestar.datastructures import ResponseHeader
 from litestar.di import NamedDependency, Provide
 from litestar.exceptions import NotFoundException
 from litestar.openapi.datastructures import ResponseSpec
 from litestar.openapi.spec import Example
-from litestar.params import PathParameter, QueryParameter, SkipValidation
-from litestar.status_codes import HTTP_404_NOT_FOUND
+from litestar.params import JSONBody, PathParameter, QueryParameter, SkipValidation
+from litestar.status_codes import (
+    HTTP_404_NOT_FOUND,
+    HTTP_409_CONFLICT,
+    HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from geometrikks.config.settings import Settings
+from geometrikks.domain.auth.api_key_controllers import requires_json_body
 from geometrikks.domain.error_logs.dependencies import (
     provide_error_log_service,
     provide_error_problem_service,
@@ -40,6 +45,7 @@ from geometrikks.domain.error_logs.schemas import (
     ErrorLogTimeline,
     ErrorMatchResponse,
     ErrorTimelineBucket,
+    ProblemAcknowledgement,
     ProblemClient,
     ProblemDetail,
     ProblemLabelList,
@@ -47,6 +53,7 @@ from geometrikks.domain.error_logs.schemas import (
     ProblemOptionList,
     ProblemSummary,
     ProblemTop,
+    SetAcknowledgement,
 )
 from geometrikks.domain.error_logs.services import (
     ErrorLogService,
@@ -319,7 +326,7 @@ class ErrorLogController(Controller):
         description=(
             "Returns whether this instance or a checking-in agent reads error logs, whether any error line is "
             "stored, and how many problems are new: first seen in the last 24 hours, with a line in the last "
-            "24 hours that muted IPs do not hide."
+            "24 hours that muted IPs do not hide. The attention count includes unacknowledged new and returned problems."
         ),
         response_headers=[ResponseHeader(name="Cache-Control", value="no-store")],
     )
@@ -336,10 +343,12 @@ class ErrorLogController(Controller):
             settings.error_logs_enabled
             or await has_checking_in_agent_error_sources(db_session)
         )
+        new_count, attention_count = await error_log_service.problem_counts(now, muted)
         return ErrorLogStatus(
             enabled=enabled,
             has_lines=await error_log_service.has_lines(),
-            new_count=await error_log_service.count_new_problems(now, muted),
+            new_count=new_count,
+            attention_count=attention_count,
         )
 
     @get(
@@ -408,6 +417,15 @@ class ErrorLogController(Controller):
         limit_offset_filter: NamedDependency[SkipValidation[LimitOffset]],
         settings: NamedDependency[SkipValidation[Settings]],
         tz: Timezone = None,
+        attention_only: Annotated[
+            bool,
+            QueryParameter(
+                name="attentionOnly",
+                description="Only unacknowledged problems first seen or returned in the last day with a line in scope "
+                "since the latest return. Filter before paging and sort lastSeen by latest line across both kinds.",
+                required=False,
+            ),
+        ] = False,
         order_by: Annotated[
             ProblemOrder,
             QueryParameter(
@@ -427,6 +445,7 @@ class ErrorLogController(Controller):
         page = await error_log_service.problem_page(
             filters,
             order_by=order_by,
+            attention_only=attention_only,
             now=bucketed.now,
             limit=limit_offset_filter.limit,
             offset=limit_offset_filter.offset,
@@ -459,6 +478,9 @@ class ErrorLogController(Controller):
                     first_seen=row.first_seen,
                     last_seen=row.last_seen,
                     is_new=row.is_new,
+                    acknowledged_at=row.acknowledged_at,
+                    returned_at=row.returned_at,
+                    ack_revision=row.ack_revision,
                     counts=fill_buckets(series.get(row.key, {}), buckets, _no_lines),
                 )
             )
@@ -551,6 +573,33 @@ class ErrorLogController(Controller):
             raise DomainValidationError("Each problem key must be 32 lowercase hex characters.")
         return ProblemLabelList(items=await error_problem_service.get_labels(key))
 
+    @put(
+        "/problems/{key:str}/acknowledgement",
+        guards=[requires_json_body],
+        summary="Acknowledge a problem or undo an acknowledgement",
+        description=(
+            "Send acknowledged and the ackRevision from the list or detail as JSON. This changes the Overview "
+            "alert for all hosts and devices. A new line after 24 quiet hours brings the alert back. "
+            "The original error lines and first-seen time stay intact."
+        ),
+        responses={
+            HTTP_404_NOT_FOUND: ResponseSpec(data_container=ErrorEnvelope, description="No problem has this key."),
+            HTTP_409_CONFLICT: ResponseSpec(data_container=ErrorEnvelope, description="Stale revision (conflict)."),
+            HTTP_415_UNSUPPORTED_MEDIA_TYPE: ResponseSpec(data_container=ErrorEnvelope, description="Expected JSON."),
+        },
+    )
+    async def set_problem_acknowledgement(
+        self,
+        error_problem_service: NamedDependency[ErrorProblemService],
+        key: Annotated[str, PathParameter(description="The problem's key.", max_length=32)],
+        data: JSONBody[SetAcknowledgement],
+    ) -> ProblemAcknowledgement:
+        if not PROBLEM_KEY_PATTERN.fullmatch(key):
+            raise DomainValidationError("The problem key must be 32 lowercase hex characters.")
+        return await error_problem_service.acknowledge(
+            key, acknowledged=data.acknowledged, revision=data.ack_revision
+        )
+
     @get(
         "/problems/{key:str}",
         summary="Get one error log problem",
@@ -612,7 +661,15 @@ class ErrorLogController(Controller):
             log_format=problem.log_format,
             signature=problem.signature,
             is_new=is_new(first_seen, bucketed.now),
+            acknowledged_at=problem.acknowledged_at,
+            returned_at=problem.returned_at,
+            ack_revision=problem.ack_revision,
             first_seen=first_seen,
+            alert_in_scope=(
+                counts.last_line is not None
+                and is_new(problem.returned_at or first_seen, bucketed.now)
+                and (problem.returned_at is None or counts.last_line >= problem.returned_at)
+            ),
             first_seen_in_scope=counts.first_line,
             last_seen_in_scope=counts.last_line,
             lines=counts.lines,

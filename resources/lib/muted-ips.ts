@@ -54,6 +54,15 @@ export function mutedScope(args: {
   return { flag, version, count, chip }
 }
 
+export function useMutedNotice() {
+  const { count, version } = useMutedVersion()
+  const [hidden] = useMutedIpsHidden()
+  return (
+    hidden &&
+    (count !== null ? count > 0 : version !== EMPTY_VERSION && !version.startsWith(UNKNOWN_PREFIX))
+  )
+}
+
 export function retentionNoteFor(args: {
   flag: boolean
   rangeStart: Date

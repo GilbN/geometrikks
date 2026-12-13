@@ -698,6 +698,20 @@
       },
       "uri": "/api/v1/geo-locations/{location_id}/top-ips"
     },
+    "get_malformed_time_series": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "endDate": "DateTime | undefined",
+        "granularity": "\"hourly\" | \"daily\" | undefined",
+        "startDate": "DateTime | undefined",
+        "tz": "string | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/analytics/malformed-time-series"
+    },
     "get_problem": {
       "method": "get",
       "methods": [
@@ -796,6 +810,18 @@
         "GET"
       ],
       "uri": "/api/v1/system/settings"
+    },
+    "get_threat_intelligence": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "endDate": "DateTime | undefined",
+        "startDate": "DateTime | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/analytics/threat-intelligence"
     },
     "get_time_series": {
       "method": "get",
@@ -977,6 +1003,17 @@
         "window": "string | undefined"
       },
       "uri": "/api/v1/analytics/top-user-agents"
+    },
+    "get_traffic_origins": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "fromTimestamp": "DateTime",
+        "toTimestamp": "DateTime"
+      },
+      "uri": "/api/v1/geo-locations/traffic-origins"
     },
     "health": {
       "method": "get",
@@ -1306,6 +1343,7 @@
       "queryParameters": {
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
+        "attentionOnly": "boolean | undefined",
         "cityIn": "string[] | undefined",
         "cityNotIn": "string[] | undefined",
         "clientIpIn": "string[] | undefined",
@@ -1497,6 +1535,19 @@
         "GET"
       ],
       "uri": "/api/v1/geo-locations/server-locations"
+    },
+    "set_problem_acknowledgement": {
+      "method": "put",
+      "methods": [
+        "PUT"
+      ],
+      "parameterTypes": {
+        "key": "string"
+      },
+      "parameters": [
+        "key"
+      ],
+      "uri": "/api/v1/error-logs/problems/{key}/acknowledgement"
     },
     "stats": {
       "method": "get",

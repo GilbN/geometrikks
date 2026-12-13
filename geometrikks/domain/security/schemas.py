@@ -620,3 +620,36 @@ class UnbanResponse(msgspec.Struct, rename="camel"):
     """How many decisions the unban deleted."""
 
     deleted: int
+
+
+class MatchedClient(msgspec.Struct, rename="camel", kw_only=True):
+    """One of the busiest clients on a local list, with its matching network for DROP."""
+
+    ip: str
+    requests: int
+    network: str | None
+
+
+class ListTraffic(msgspec.Struct, rename="camel", kw_only=True):
+    """Traffic from all matching clients and the five busiest IPs by request count."""
+
+    ips: int
+    requests: int
+    networks: int | None
+    clients: list[MatchedClient]
+
+
+class ThreatGroups(msgspec.Struct, rename="camel", kw_only=True):
+    """Add IP and request counts across groups. Use drop.networks for distinct networks."""
+
+    drop_only: ListTraffic
+    both: ListTraffic
+    abuseipdb_only: ListTraffic
+
+
+class ThreatIntelligenceResponse(msgspec.Struct, rename="camel"):
+    """Traffic matching each local list. A null result means that list is unavailable."""
+
+    drop: ListTraffic | None
+    abuseipdb: ListTraffic | None
+    groups: ThreatGroups | None

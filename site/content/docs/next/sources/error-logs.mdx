@@ -160,6 +160,16 @@ LOGPARSER_ERROR_LOG_SERVER_NAMES=["edge-01", "edge-02"]
 
 **Error-only agents.** Error log ingestion runs whenever `LOGPARSER_ERROR_LOG_PATHS` or `LOKI_ERROR_LOG_QUERIES` is set, independent of `LOGPARSER_ENABLED`. An `APP_MODE=agent` instance with `LOGPARSER_ENABLED=false` reads only its configured error logs and adds no map location. See [Multiple sources](./multiple-sources.mdx).
 
+## Acknowledge a problem
+
+Choose **Acknowledge** on Overview or open a problem in **Error Logs > Problems**. This hides the banner and its Traffic marker on every device after the next refresh. It covers every host that shares the signature. Overview shows the next problem that needs attention. The original lines, counts and first-seen time stay in Error Logs.
+
+The Error Logs navigation badge counts unacknowledged new and returned problems from the last 24 hours. It always excludes muted clients. The Overview banner follows your selected time range and mute switch.
+
+Choose **Undo** in the confirmation or open the acknowledged problem in Error Logs and choose **Undo** there. The banner can reappear while the problem is still within its 24-hour alert window and matches the selected range.
+
+A new line after 24 quiet hours brings the alert back as **Returned** for another 24 hours. The clock starts when you acknowledge and resets with each later matching line, including lines hidden by filters. Overview needs a visible line from the recurrence. Upgrade agents with the head so every writer tracks returns.
+
 ## Where error logs appear
 
 Turn on **Show patterns** in [Appearance](../features/app-tour.mdx#appearance) to distinguish levels by pattern on the Problems and Lines timelines. Hover over a bar, tap it or use the arrow keys to read the counts by level. On a phone, drag across several bars to see the totals before you choose **Show these**.

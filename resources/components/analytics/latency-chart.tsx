@@ -19,7 +19,12 @@ import {
   type ReadoutItem,
 } from "./chart-readout"
 import { useChartCursor, type ChartCursor } from "./chart-cursor"
-import { LATENCY_OPTIONS, latencyBandChartConfig, latencyChartConfig } from "./chart-utils"
+import {
+  LATENCY_OPTIONS,
+  ORDERED_CURVE,
+  latencyBandChartConfig,
+  latencyChartConfig,
+} from "./chart-utils"
 import { bandRows, LATENCY_KEYS } from "./latency-series"
 import { useTrafficBuckets } from "./use-traffic-buckets"
 import { isolatedDot, TimeChart } from "./time-chart"
@@ -172,7 +177,7 @@ export function LatencyChart() {
                   activeDot={false}
                   key="band"
                   dataKey="band"
-                  type="linear"
+                  type={ORDERED_CURVE}
                   fill="var(--color-band)"
                   fillOpacity={0.25}
                   stroke="none"
@@ -183,7 +188,7 @@ export function LatencyChart() {
                   activeDot={false}
                   key="p99"
                   dataKey="p99RequestTime"
-                  type="linear"
+                  type={ORDERED_CURVE}
                   stroke="var(--color-p99RequestTime)"
                   strokeDasharray={latencyMarks.p99RequestTime.dash?.join(" ")}
                   strokeWidth={1.5}
@@ -195,7 +200,7 @@ export function LatencyChart() {
                   activeDot={false}
                   key="avg"
                   dataKey="avgRequestTime"
-                  type="linear"
+                  type={ORDERED_CURVE}
                   stroke="var(--color-avgRequestTime)"
                   strokeWidth={2}
                   dot={isolatedDot(valuesOf("avgRequestTime"), "var(--color-avgRequestTime)")}
@@ -208,7 +213,7 @@ export function LatencyChart() {
                   activeDot={false}
                   key={key}
                   dataKey={key}
-                  type="linear"
+                  type={ORDERED_CURVE}
                   stroke={`var(--color-${key})`}
                   strokeDasharray={latencyMarks[key].dash?.join(" ")}
                   strokeWidth={2}

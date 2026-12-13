@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from ipaddress import IPv4Network, IPv6Network
 from typing import Annotated
 
@@ -10,6 +10,10 @@ from litestar import Controller, get
 from litestar.di import NamedDependency, Provide
 from litestar.params import QueryParameter, SkipValidation
 
+from geometrikks.config.settings import Settings
+from geometrikks.domain.abuseipdb.blacklist import blacklist_available
+from geometrikks.domain.abuseipdb.dependencies import provide_abuseipdb_blacklist
+from geometrikks.domain.abuseipdb.repositories import AbuseIpdbBlacklistRepository
 from geometrikks.domain.analytics.asn_classification import classify_asn
 from geometrikks.domain.analytics.dependencies import (
     provide_ip_profile_repo,
@@ -28,6 +32,8 @@ from geometrikks.domain.analytics.dtos import (
     IpProfileProblem,
     IpProfileResponse,
     IpProfileUserAgentDTO,
+    MalformedDataPoint,
+    MalformedTimeSeriesResponse,
     PercentChange,
     SummaryResponse,
     TimeSeriesDataPoint,
@@ -62,6 +68,9 @@ from geometrikks.domain.analytics.summary import period_summary
 from geometrikks.domain.drop.dependencies import provide_drop_snapshot
 from geometrikks.domain.drop.snapshot import DropSnapshot
 from geometrikks.domain.muted_ips.dependencies import provide_muted_networks
+from geometrikks.domain.security.dependencies import provide_drop_traffic_repo
+from geometrikks.domain.security.repositories import DropTrafficRepository
+from geometrikks.domain.security.schemas import ThreatIntelligenceResponse
 from geometrikks.lib.ip_filters import validate_ip_filter
 from geometrikks.lib.parameters import (
     AsnIn,
@@ -248,12 +257,46 @@ class AnalyticsController(Controller):
     }
 
     @get(
+        "/threat-intelligence",
+        summary="Count traffic matching local threat lists",
+        description=(
+            "Matches access logs in the selected range against current Spamhaus DROP networks and the "
+            "local AbuseIPDB blacklist. Includes muted IPs. A client can appear on both lists and counts "
+            "only once per list. The narrowest matching DROP network wins. Returns up to five clients "
+            "per list and per group, busiest first. When both lists are available, the `groups` field separates IPs "
+            "on one list from those on both. Otherwise `groups` and any unavailable list are null. No external checks."
+        ),
+        dependencies={
+            "drop_traffic_repo": Provide(provide_drop_traffic_repo),
+            "abuseipdb_blacklist": Provide(provide_abuseipdb_blacklist),
+        },
+    )
+    async def get_threat_intelligence(
+        self,
+        time_range: NamedDependency[SkipValidation[TimeRange]],
+        settings: NamedDependency[SkipValidation[Settings]],
+        drop_snapshot: NamedDependency[SkipValidation[DropSnapshot]],
+        drop_traffic_repo: NamedDependency[SkipValidation[DropTrafficRepository]],
+        abuseipdb_blacklist: NamedDependency[SkipValidation[AbuseIpdbBlacklistRepository]],
+    ) -> ThreatIntelligenceResponse:
+        available = settings.abuseipdb.blacklist_enabled and await blacklist_available(abuseipdb_blacklist)
+        result = await drop_traffic_repo.threat_intelligence(
+            time_range.start, time_range.end, drop=drop_snapshot.networks_loaded, abuseipdb=available
+        )
+        # A file import can replace the list with an older one while the traffic query runs.
+        if available and not await blacklist_available(abuseipdb_blacklist):
+            result.abuseipdb = None
+            result.groups = None
+        return result
+
+    @get(
         "/summary",
         summary="Get the traffic summary for a time range",
         description=(
             "Returns request, byte, status class, latency and geo event totals for the range. With "
             "`comparePrevious` it adds the period of the same length that ends just before `startDate`, which "
-            "stays null unless the range and that period each have requests or geo events. "
+            "stays null unless both periods have requests, geo events or malformed lines. "
+            "Malformed counts include only debug lines stored within each period. "
             f"{AGGREGATE_EDGE_NOTE} The unique IP and country counts are then estimates, and "
             "`/api/v1/analytics/live-summary` gives exact figures."
         ),
@@ -342,6 +385,7 @@ class AnalyticsController(Controller):
             "Returns the same figures as `/api/v1/analytics/summary`, counted from the raw access log and geo event "
             "rows of the exact range, so the unique counts are exact. It gets slower as the range grows, and "
             "the raw rows go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. "
+            "A period with only malformed debug lines still counts for comparisons. "
             "`percentChanges.malformedRate` is always null here."
         ),
     )
@@ -560,6 +604,41 @@ class AnalyticsController(Controller):
                     p99_request_time=row.p99_request_time,
                 )
                 for row in rows
+            ],
+        )
+
+    @get(
+        "/malformed-time-series",
+        summary="Get malformed request counts per hour or day",
+        description=(
+            "Counts retained malformed debug lines by storage time, including the start and excluding the end. "
+            "Only nonempty buckets appear. Hourly buckets start on the hour in UTC. Daily buckets use local "
+            "midnight for ranges up to 30 days and UTC midnight for longer ranges. "
+            "`ANALYTICS_DEBUG_RETENTION_DAYS` defaults to 30 days."
+        ),
+    )
+    async def get_malformed_time_series(
+        self,
+        summary_stats_repo: NamedDependency[SummaryStatsRepository],
+        time_range: NamedDependency[SkipValidation[TimeRange]],
+        settings: NamedDependency[SkipValidation[Settings]],
+        granularity: ChartGranularity = None,
+        tz: Timezone = None,
+    ) -> MalformedTimeSeriesResponse:
+        """Count lines using the same storage window as the summary."""
+        start, end = time_range.start, time_range.end
+        resolved = _resolve_chart_granularity(start, end, granularity)
+        if tz is not None:
+            validate_timezone(tz)
+        rows = await summary_stats_repo.get_malformed_time_series(start, end, granularity=resolved, tz=tz)
+        return MalformedTimeSeriesResponse(
+            granularity=resolved.value,
+            start_date=start.isoformat(),
+            end_date=end.isoformat(),
+            kept_since=(datetime.now(UTC) - timedelta(days=settings.analytics.debug_retention_days)).isoformat(),
+            data=[
+                MalformedDataPoint(timestamp=bucket.isoformat(), malformed_requests=count)
+                for bucket, count in rows
             ],
         )
 

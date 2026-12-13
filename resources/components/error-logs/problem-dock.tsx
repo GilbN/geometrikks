@@ -17,6 +17,7 @@ import {
 } from "@/components/data/detail-sheet"
 import { titleText } from "@/components/log-timeline"
 import { firstWithMore, lastSeenText, upstreamLabel } from "@/components/error-logs/columns"
+import { AcknowledgementButton } from "@/components/error-logs/acknowledgement-button"
 import { LevelBadge, NewBadge } from "@/components/error-logs/level-badge"
 import { problemMenuItems, type ProblemMenuItem } from "@/components/error-logs/problem-actions"
 import { linesText } from "@/components/error-logs/line-record"
@@ -331,7 +332,7 @@ export function ProblemDock({
             </p>
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <LevelBadge level={problem.level} />
-              {problem.isNew && <NewBadge />}
+              {problem.isNew && !problem.acknowledgedAt && <NewBadge />}
               <span>
                 First seen{" "}
                 {formatRowTime(problem.firstSeen, { seconds: false, format: timeFormat })}
@@ -339,6 +340,19 @@ export function ProblemDock({
             </div>
           </div>
 
+          {(problem.acknowledgedAt || problem.alertInScope) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2">
+              <span className="min-w-0 flex-1 basis-32 text-xs text-muted-foreground">
+                {problem.acknowledgedAt
+                  ? "Acknowledged " + formatRowTime(problem.acknowledgedAt, { format: timeFormat })
+                  : problem.returnedAt
+                    ? "Returned " + formatRowTime(problem.returnedAt, { format: timeFormat })
+                    : "Overview alert"}
+                <span className="block">All hosts and devices</span>
+              </span>
+              <AcknowledgementButton problem={problem} disabled={stale || !open} />
+            </div>
+          )}
           <ProblemChart problem={problem} />
 
           <div className="grid grid-cols-3 gap-2">

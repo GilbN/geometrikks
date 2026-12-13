@@ -76,7 +76,7 @@ def test_facets_take_only_the_range(openapi_document: dict[str, Any]) -> None:
 
 def test_problems_take_the_scope_tz_order_and_100_rows(openapi_document: dict[str, Any]) -> None:
     parameters = _parameters(openapi_document, "/api/v1/error-logs/problems")
-    expected = SHARED_SCOPE_PARAMETERS | {"tz", "orderBy", "currentPage", "pageSize"}
+    expected = SHARED_SCOPE_PARAMETERS | {"tz", "orderBy", "currentPage", "pageSize", "attentionOnly"}
     assert set(parameters) == expected
     assert parameters["pageSize"]["schema"]["maximum"] == 100
     assert parameters["orderBy"]["schema"]["enum"] == ["lastSeen", "lines"]

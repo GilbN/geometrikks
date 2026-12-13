@@ -132,7 +132,10 @@ export function navCountText(count: NavCount): string {
 
 export function newProblemsCount(newCount: number | null): NavCount | undefined {
   if (newCount === null || newCount <= 0) return undefined
-  return { value: newCount, label: newCount === 1 ? "new problem" : "new problems" }
+  return {
+    value: newCount,
+    label: newCount === 1 ? "problem needing attention" : "problems needing attention",
+  }
 }
 
 export function ingestionInFooter(variant: SidebarIngestionVariant): boolean {

@@ -31,6 +31,7 @@ import {
   barSpacer,
   formatLogCount,
   formatRate,
+  ORDERED_CURVE,
   REQUESTS_OPTIONS,
   statusChartConfig,
   statusErrorRateChartConfig,
@@ -268,7 +269,7 @@ export function RequestsChart({ className }: { className?: string }) {
         isAnimationActive={isAnimationActive}
         activeDot={false}
         dataKey="errorRate"
-        type="linear"
+        type="monotone"
         stroke="var(--color-errorRate)"
         strokeWidth={2}
         dot={isolatedDot(rates, "var(--color-errorRate)")}
@@ -281,7 +282,7 @@ export function RequestsChart({ className }: { className?: string }) {
           activeDot={false}
           key={key}
           dataKey={key}
-          type="linear"
+          type="monotone"
           stroke={`var(--color-${key})`}
           strokeWidth={2}
           strokeDasharray={seriesMarks[key].dash?.join(" ")}
@@ -301,7 +302,7 @@ export function RequestsChart({ className }: { className?: string }) {
           key={key}
           dataKey={key}
           stackId="s"
-          type="linear"
+          type={ORDERED_CURVE}
           fill={`url(#${prefix + key})`}
           fillOpacity={0.88}
           strokeDasharray={seriesMarks[key].dash?.join(" ")}

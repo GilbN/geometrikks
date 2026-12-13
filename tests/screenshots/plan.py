@@ -57,7 +57,7 @@ SCENES: tuple[Scene, ...] = (
     Scene(
         id="dashboard",
         title="Overview",
-        alt="The Overview page with request, geo event, country and malformed request totals and their sparklines, above the traffic origin cards.",
+        alt="The Overview summary with traffic trends, server errors and traffic origins.",
         path="/",
         viewports=("desktop", "phone"),
     ),

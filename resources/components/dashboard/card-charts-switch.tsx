@@ -12,7 +12,12 @@ export function CardChartsSwitch({
   const [chartsOn, setChartsOn] = useCardCharts(page)
   return (
     <label className="flex cursor-pointer items-center gap-2 text-[13px] text-muted-foreground phone:hidden">
-      <Switch size="sm" checked={chartsOn} onCheckedChange={setChartsOn} />
+      <Switch
+        id={page + "-card-charts"}
+        size="sm"
+        checked={chartsOn}
+        onCheckedChange={setChartsOn}
+      />
       {label}
     </label>
   )

@@ -126,7 +126,11 @@ function renderCell(
       return (
         <span className="flex min-w-0 items-center gap-2">
           <LevelBadge level={problem.level} className="shrink-0" />
-          {problem.isNew && <NewBadge className="shrink-0" />}
+          {problem.acknowledgedAt ? (
+            <span className="shrink-0 text-xs text-muted-foreground">Acknowledged</span>
+          ) : (
+            problem.isNew && <NewBadge className="shrink-0" />
+          )}
           <SignatureText signature={problem.signature} className="min-w-0 truncate" />
           <span className="shrink-0 text-[11px] text-muted-foreground">{problem.logFormat}</span>
         </span>
@@ -192,7 +196,11 @@ function ProblemNarrowCell({ problem }: { problem: ProblemSummary }) {
       <div className="flex min-w-0 items-start gap-2">
         <LevelBadge level={problem.level} className="mt-px shrink-0" />
         <span className="min-w-0 break-words">
-          {problem.isNew && <span className="font-medium text-primary">New · </span>}
+          {problem.acknowledgedAt ? (
+            <span className="text-muted-foreground">Acknowledged · </span>
+          ) : (
+            problem.isNew && <span className="font-medium text-primary">New · </span>
+          )}
           <SignatureText signature={problem.signature} />
         </span>
       </div>
@@ -510,7 +518,7 @@ export function ProblemsTable({
         open={openedKey !== null}
         problem={problemQuery.data ?? null}
         status={recordStatus(problemQuery)}
-        stale={problemQuery.isPlaceholderData}
+        stale={problemQuery.isPlaceholderData || problemQuery.isError}
         onShowLines={onShowLines}
         onOpenChange={(open) => !open && recordLink.close()}
       />
