@@ -174,10 +174,9 @@ export function IpInspectorSheet() {
   )
 
   const title = (
-    // One row: IP, ban action, then the range picker; wraps only when a custom range needs the room.
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span className="inline-flex items-center gap-2">
-        {ip ?? ""}
+      <span className="inline-flex min-w-0 items-center gap-2">
+        <span className="font-mono tracking-normal wrap-anywhere">{ip ?? ""}</span>
         {valid && <HeaderBanAction ip={ip} />}
       </span>
       {valid && <SheetRangeControls beforeZoom={beforeZoom} onRestore={restore} />}
@@ -326,13 +325,13 @@ function SheetRangeControls({
 }) {
   const { range, customRange } = useTimeRange()
   return (
-    <span className="inline-flex flex-wrap items-center gap-3">
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-3 tracking-normal">
       <TimeRangePicker
         trigger={
           <Button
             variant="ghost"
             size="sm"
-            className="h-auto gap-1 p-0 text-sm font-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
+            className="h-auto max-w-full gap-1 p-0 text-left text-sm font-normal whitespace-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
           >
             {sheetSubtitle(range, customRange)}
             <ChevronDown className="size-3.5" />
@@ -340,7 +339,12 @@ function SheetRangeControls({
         }
       />
       {beforeZoom && (
-        <Button size="sm" variant="ghost" className="h-6 gap-1 px-1.5 text-xs" onClick={onRestore}>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-auto min-h-6 max-w-full gap-1 px-1.5 text-left text-xs whitespace-normal"
+          onClick={onRestore}
+        >
           <RotateCcw className="size-3" />
           Back to {sheetSubtitle(beforeZoom.range, beforeZoom.customRange)}
         </Button>

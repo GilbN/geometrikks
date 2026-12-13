@@ -2,6 +2,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { formatBytes } from "@/lib/api"
 import { formatTs } from "@/lib/datetime"
 import { useIpLatestRequests } from "@/lib/queries"
+import { SECTION_LABEL } from "@/lib/typography"
 
 export function IpLatestRequests({ ip }: { ip: string }) {
   const { data, isLoading, isError } = useIpLatestRequests(ip)
@@ -9,9 +10,7 @@ export function IpLatestRequests({ ip }: { ip: string }) {
   if (!isLoading && !isError && rows.length === 0) return null
   return (
     <section className="space-y-1">
-      <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        Latest requests
-      </h3>
+      <h3 className={SECTION_LABEL}>Latest requests</h3>
       {isLoading && <Skeleton className="h-24 w-full" />}
       {isError && <p className="text-xs text-destructive">Could not load the latest requests.</p>}
       {rows.length > 0 && (

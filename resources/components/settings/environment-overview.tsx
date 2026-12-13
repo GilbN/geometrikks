@@ -26,7 +26,9 @@ function FieldRow({ field }: { field: SettingFieldView }) {
       <div className="min-w-0 sm:flex-1">
         <div className="text-sm font-medium">{field.key}</div>
         {field.description && (
-          <div className="max-w-md text-xs text-muted-foreground">{field.description}</div>
+          <div className="max-w-md text-sm leading-normal text-muted-foreground">
+            {field.description}
+          </div>
         )}
       </div>
       <div className="flex min-w-0 flex-col items-start gap-1 sm:max-w-1/2 sm:items-end sm:text-right">
@@ -61,7 +63,7 @@ function SectionCard({
               <Icon className="h-4 w-4 text-primary" />
             </div>
             <div>
-              <CardTitle className="text-base">{section.title}</CardTitle>
+              <CardTitle>{section.title}</CardTitle>
               {section.description && <CardDescription>{section.description}</CardDescription>}
             </div>
           </div>

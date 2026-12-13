@@ -515,7 +515,7 @@ export function LogsOverview() {
                   <FolderDown className="h-4 w-4 text-primary" />
                 </div>
                 <div>
-                  <CardTitle className="text-base">Log downloads</CardTitle>
+                  <CardTitle>Log downloads</CardTitle>
                   <CardDescription>
                     Raw files behind the live stream: the application log, login log, and ingested
                     reverse proxy access logs.
@@ -538,7 +538,7 @@ export function LogsOverview() {
                 <ScrollText className="h-4 w-4 text-primary" />
               </div>
               <div>
-                <CardTitle className="text-base">
+                <CardTitle>
                   <span className="inline-flex items-center gap-2">
                     <StatusLed tone={ledTone} pulse={ledPulse} />
                     Live log stream

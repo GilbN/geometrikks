@@ -49,6 +49,8 @@ import {
   useSystemSettings,
   useUnseenRelease,
 } from "@/lib/queries"
+import { DETAIL_TEXT, SECTION_LABEL } from "@/lib/typography"
+import { cn } from "@/lib/utils"
 import { THEME_CATALOG } from "@/lib/theme"
 import { usePortraitList } from "@/hooks/use-phone-map"
 import { displayVersion, publicVersion } from "@/lib/version"
@@ -203,10 +205,7 @@ export function SettingsHome() {
       )}
       {groups.map((group, index) => (
         <section key={group.title} aria-labelledby={`${idPrefix}-${index}`} className="space-y-2">
-          <h2
-            id={`${idPrefix}-${index}`}
-            className="px-1 text-xs font-medium text-muted-foreground"
-          >
+          <h2 id={`${idPrefix}-${index}`} className={cn(SECTION_LABEL, "px-1")}>
             {group.title}
           </h2>
           <ul className="overflow-hidden rounded-xl bg-glass-card ring-1 ring-border shadow-[var(--shadow-card)] backdrop-blur-[2px]">
@@ -228,7 +227,9 @@ export function SettingsHome() {
                         </>
                       )}
                     </span>
-                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <span
+                      className={cn(DETAIL_TEXT, "flex items-center gap-1.5 text-muted-foreground")}
+                    >
                       {link.tone && link.tone !== "emerald" && link.tone !== "muted" && (
                         <StatusLed tone={link.tone} />
                       )}

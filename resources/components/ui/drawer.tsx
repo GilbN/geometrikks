@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Drawer as DrawerPrimitive } from "vaul"
 
+import { PANEL_TITLE } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 
 const DrawerClosedContext = React.createContext<(() => void) | undefined>(undefined)
@@ -152,7 +153,7 @@ function DrawerTitle({ className, ...props }: React.ComponentProps<typeof Drawer
   return (
     <DrawerPrimitive.Title
       data-slot="drawer-title"
-      className={cn("text-foreground font-medium", className)}
+      className={cn(PANEL_TITLE, "wrap-anywhere text-foreground", className)}
       {...props}
     />
   )
@@ -165,7 +166,7 @@ function DrawerDescription({
   return (
     <DrawerPrimitive.Description
       data-slot="drawer-description"
-      className={cn("text-muted-foreground text-sm", className)}
+      className={cn("text-muted-foreground text-sm leading-normal wrap-anywhere", className)}
       {...props}
     />
   )

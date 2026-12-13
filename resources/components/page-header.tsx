@@ -37,7 +37,7 @@ export function PageHeader({
     >
       {meta && <div className="hidden min-h-7 min-w-0 items-center phone:flex">{meta}</div>}
       {phoneSubtitle && (
-        <p className="mt-1 hidden text-[13px] text-muted-foreground phone:block phone:flex-1">
+        <p className="mt-1 hidden text-sm leading-normal text-muted-foreground phone:block phone:flex-1">
           {subtitle}
         </p>
       )}

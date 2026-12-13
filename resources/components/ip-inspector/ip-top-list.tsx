@@ -1,5 +1,6 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { formatNumber } from "@/lib/api"
+import { SECTION_LABEL } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 
 export interface TopRow {
@@ -26,9 +27,7 @@ export function IpTopList({
   const max = Math.max(...rows.map((r) => r.hits))
   return (
     <section className="space-y-1">
-      <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        {title}
-      </h3>
+      <h3 className={SECTION_LABEL}>{title}</h3>
       <ul className="space-y-1">
         {rows.map((r) => (
           <li key={`${r.prefix ?? ""}|${r.label}`} className="text-xs">

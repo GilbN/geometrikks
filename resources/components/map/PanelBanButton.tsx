@@ -186,7 +186,7 @@ export function BanDrawer({
         <DrawerHeader>
           {layout.side ? (
             <div className="flex items-center gap-2">
-              <DrawerTitle className="flex min-w-0 flex-1 flex-wrap items-center gap-2 font-mono">
+              <DrawerTitle className="flex min-w-0 flex-1 flex-wrap items-center gap-2 font-mono tracking-normal">
                 <span className="min-w-0 break-all">{ip}</span>
                 {decision !== null && <DecisionBadge type={decision} className="font-sans" />}
                 {badges}
@@ -194,7 +194,7 @@ export function BanDrawer({
               <SideDrawerClose />
             </div>
           ) : (
-            <DrawerTitle className="flex flex-wrap items-center justify-center gap-2 font-mono">
+            <DrawerTitle className="flex flex-wrap items-center justify-center gap-2 font-mono tracking-normal">
               {ip}
               {decision !== null && <DecisionBadge type={decision} className="font-sans" />}
               {badges}

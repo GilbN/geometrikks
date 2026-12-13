@@ -87,9 +87,7 @@ export function AbuseIpdbReportsTable() {
   return (
     <Card ref={layoutRef} className="py-4 max-md:gap-0 max-md:pt-3">
       <CardHeader className="flex flex-row flex-wrap items-center gap-2 pb-2 max-md:pb-2.5">
-        <CardTitle className="mr-auto max-md:basis-full text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          AbuseIPDB reports
-        </CardTitle>
+        <CardTitle className="mr-auto max-md:basis-full">AbuseIPDB reports</CardTitle>
         {!phone && (
           <>
             <FilterCombobox<number>

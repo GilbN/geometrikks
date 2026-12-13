@@ -86,6 +86,7 @@ import {
 import { useTimeRange } from "@/lib/time-range-context"
 import { rangeSubtitle } from "@/lib/time-range-labels"
 import { requestTableSearch } from "@/lib/table-search-request"
+import { SECTION_LABEL } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 
 interface WindowSelection {
@@ -198,10 +199,9 @@ function Section({
   aside?: ReactNode
   children: ReactNode
 }) {
-  const heading = "text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"
   return (
     <section className="flex flex-col gap-1.5 py-1">
-      <div className={cn("flex min-h-6 items-center justify-between gap-2", heading)}>
+      <div className={cn("flex min-h-6 items-center justify-between gap-2", SECTION_LABEL)}>
         {labelFor ? <label htmlFor={labelFor}>{label}</label> : <h3>{label}</h3>}
         {aside}
       </div>
@@ -279,7 +279,7 @@ function CheckResult({ ip }: { ip: string }) {
             />
           </div>
           {(result.usageType || result.isTor || result.isWhitelisted) && (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs leading-normal text-muted-foreground">
               {[
                 result.usageType ? `Usage type: ${result.usageType}` : null,
                 result.isTor ? "Tor exit node" : null,
@@ -295,7 +295,7 @@ function CheckResult({ ip }: { ip: string }) {
           {errorDetail(check.error, "The check failed; AbuseIPDB may be unreachable.")}
         </p>
       ) : (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs leading-normal text-muted-foreground">
           Nothing goes to AbuseIPDB until you press Check.
         </p>
       )}
@@ -343,9 +343,9 @@ function EarlierReports({
       }
     >
       {loading ? (
-        <p className="text-[11px] text-muted-foreground">Loading…</p>
+        <p className="text-xs leading-normal text-muted-foreground">Loading…</p>
       ) : reports && reports.length > 0 ? (
-        <ul className="flex flex-col gap-0.5 text-[11px] text-muted-foreground">
+        <ul className="flex flex-col gap-0.5 text-xs leading-normal text-muted-foreground">
           {reports.map((report) => (
             <li key={report.id}>{earlierReportText(report)}</li>
           ))}
@@ -355,7 +355,7 @@ function EarlierReports({
           {errorDetail(error, "Could not load your earlier reports.")}
         </p>
       ) : (
-        <p className="text-[11px] text-muted-foreground">None from GeoMetrikks yet.</p>
+        <p className="text-xs leading-normal text-muted-foreground">None from GeoMetrikks yet.</p>
       )}
     </Section>
   )
@@ -524,7 +524,7 @@ function ReportForm({
 
   const title = (
     <>
-      Report <span className="font-mono [overflow-wrap:anywhere]">{ip}</span> to AbuseIPDB
+      Report <span className="font-mono tracking-normal wrap-anywhere">{ip}</span> to AbuseIPDB
     </>
   )
   const description =
@@ -550,7 +550,7 @@ function ReportForm({
     )
   ) : (
     <DialogHeader className="gap-1 border-b px-4 pt-3.5 pb-2.5 text-left">
-      <DialogTitle className="pr-6 text-[15px] leading-snug">{title}</DialogTitle>
+      <DialogTitle className="pr-6">{title}</DialogTitle>
       <DialogDescription className="text-xs">{description}</DialogDescription>
     </DialogHeader>
   )
@@ -645,7 +645,7 @@ function ReportForm({
             </p>
           ) : (
             !ready && (
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs leading-normal text-muted-foreground">
                 Loading the evidence for this window…
               </p>
             )
@@ -781,7 +781,7 @@ function ReportForm({
             <p className="text-xs text-red-500">{attackTimeError}</p>
           ) : (
             attackTimeIso && (
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs leading-normal text-muted-foreground">
                 sent as {utcMinutes(attackTimeIso)} UTC
               </p>
             )

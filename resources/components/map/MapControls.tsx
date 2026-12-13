@@ -66,7 +66,7 @@ import {
   X,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { FRAME_LABEL } from "@/components/data/frame"
+import { SECTION_LABEL } from "@/lib/typography"
 import type { LayerType, MapProjection } from "./GeoMap"
 import { GeoJSONFeatureStats, TopIPDTO, formatNumber } from "@/lib/api"
 import type { BannedMapStats } from "@/generated/api/types.gen"
@@ -235,7 +235,7 @@ function BannedSummaryRows({ banned }: { banned: BannedSummary }) {
 function Section({ label, children }: { label?: string; children: React.ReactNode }) {
   return (
     <section className="space-y-1 border-b border-border/50 pb-2.5 last:border-0 last:pb-0">
-      {label && <h3 className={cn(FRAME_LABEL, "mb-1.5")}>{label}</h3>}
+      {label && <h3 className={cn(SECTION_LABEL, "mb-1.5")}>{label}</h3>}
       {children}
     </section>
   )
@@ -506,7 +506,7 @@ export function MapControls({
           </TabsList>
         </Tabs>
         {activeLayer === "banned" && (
-          <p className="pt-1 text-[10px] leading-snug text-muted-foreground">
+          <p className="pt-1 text-xs leading-normal text-muted-foreground">
             IPs under a current CrowdSec decision, seen in your traffic for the selected range.
           </p>
         )}
@@ -754,7 +754,7 @@ export function MapControls({
       className="max-h-[calc(100%-9rem)]"
     >
       <div className="flex shrink-0 items-center justify-between gap-1 border-b border-border/50 py-1.5 pl-3 pr-1.5">
-        <h2 className={FRAME_LABEL}>Map controls</h2>
+        <h2 className={SECTION_LABEL}>Map controls</h2>
         <div className="flex items-center gap-0.5">
           {viewActions}
           {toolsMenu}

@@ -3,9 +3,10 @@ import { createPortal } from "react-dom"
 
 import { ErrorBanner } from "@/components/error-banner"
 import { Skeleton } from "@/components/ui/skeleton"
+import { PANEL_TITLE } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 import { useFilterBarToolsSlot } from "./filter-bar-slot"
-import { FRAME_LABEL, FRAME_SURFACE } from "./frame"
+import { FRAME_SURFACE } from "./frame"
 import type { DataState } from "./types"
 
 function TableSkeleton() {
@@ -123,7 +124,7 @@ export function DataTableFrame({
         >
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-2">
-              <h2 id={titleId} className={FRAME_LABEL}>
+              <h2 id={titleId} className={PANEL_TITLE}>
                 {title}
               </h2>
               {count !== undefined && (
@@ -137,7 +138,7 @@ export function DataTableFrame({
                 className={
                   stickyHeader
                     ? "sr-only"
-                    : "mt-0.5 text-[13px] text-muted-foreground max-md:sr-only"
+                    : "mt-0.5 text-sm leading-normal text-muted-foreground max-md:sr-only"
                 }
               >
                 {description}

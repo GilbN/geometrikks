@@ -134,9 +134,7 @@ function DropNetworksCardBody() {
       className="scroll-mt-4 py-4 outline-none"
     >
       <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-2 pb-1">
-        <CardTitle className="mr-auto text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          DROP networks in your traffic · last {days} days
-        </CardTitle>
+        <CardTitle className="mr-auto">DROP networks in your traffic · last {days} days</CardTitle>
         <ToggleGroup
           type="single"
           variant="outline"

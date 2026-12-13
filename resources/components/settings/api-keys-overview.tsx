@@ -323,7 +323,7 @@ export function CreateApiKey({
         >
           <DrawerHeader className="flex-row items-start gap-2 pb-3 group-data-[vaul-drawer-direction=bottom]/drawer-content:text-left">
             <div className="min-w-0 flex-1 space-y-1">
-              <DrawerTitle ref={drawerTitleRef} tabIndex={-1} className="text-[15px] outline-none">
+              <DrawerTitle ref={drawerTitleRef} tabIndex={-1} className="outline-none">
                 {created ? "Key created" : "Create API key"}
               </DrawerTitle>
               <DrawerDescription className="text-xs">

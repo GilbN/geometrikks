@@ -482,11 +482,7 @@ export function AgentsOverview({ focusInstance }: { focusInstance?: string }) {
           <div className="flex items-center gap-3">
             <SectionIcon icon={Network} />
             <div className="min-w-0">
-              <CardTitle
-                ref={headingRef}
-                tabIndex={-1}
-                className={cn("outline-none", narrow ? "text-[15px] font-semibold" : "text-base")}
-              >
+              <CardTitle ref={headingRef} tabIndex={-1} className="outline-none">
                 Instances
               </CardTitle>
               {narrow ? (

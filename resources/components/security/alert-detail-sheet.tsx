@@ -46,14 +46,11 @@ import { useRecordLink } from "@/hooks/use-record-link"
 import { queryKeys, useCrowdsecAlert, useCrowdsecDecisionAlert } from "@/lib/queries"
 import { foundSearch, type DecisionAlertState, type RecordSearch } from "@/lib/record-search"
 import { statusBadgeClass } from "@/lib/status-badge"
+import { SECTION_LABEL } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
-  return (
-    <h3 className="mt-5 mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-      {children}
-    </h3>
-  )
+  return <h3 className={cn(SECTION_LABEL, "mt-5 mb-1")}>{children}</h3>
 }
 
 // The challenge's own outcome words, colored like the decision badges:
@@ -99,12 +96,12 @@ function EventRow({ event, http }: { event: AlertEventView; http: boolean }) {
         )}
       </div>
       {showHttp && (meta.target_fqdn || meta.http_user_agent) && (
-        <p className="mt-0.5 break-words text-[11px] text-muted-foreground">
+        <p className="mt-0.5 break-words text-xs text-muted-foreground">
           {[meta.target_fqdn, meta.http_user_agent].filter(Boolean).join(" · ")}
         </p>
       )}
       {challenge && (meta.target_host || meta.challenge_fail_reason || meta.http_user_agent) && (
-        <p className="mt-0.5 break-words text-[11px] text-muted-foreground">
+        <p className="mt-0.5 break-words text-xs text-muted-foreground">
           {[meta.target_host, meta.challenge_fail_reason, meta.http_user_agent]
             .filter(Boolean)
             .join(" · ")}
@@ -112,12 +109,12 @@ function EventRow({ event, http }: { event: AlertEventView; http: boolean }) {
       )}
       {extras.length > 0 && (
         <Collapsible>
-          <CollapsibleTrigger className="group mt-1 inline-flex items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground">
+          <CollapsibleTrigger className="group mt-1 inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground">
             <ChevronRight className="size-3 transition-transform group-data-[state=open]:rotate-90" />
             {extras.length} more fields
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 font-mono text-[11px]">
+            <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 font-mono text-xs">
               {extras.map(([key, value]) => (
                 <div key={key} className="contents">
                   <dt className="text-muted-foreground">{key}</dt>
@@ -240,7 +237,7 @@ function AsValue({ name, number }: { name: string | null; number: string | null 
 function ScenarioTitle({ scenario }: { scenario: string }) {
   const hubUrl = crowdsecHubUrl(scenario)
   return (
-    <span className="break-all font-mono text-sm">
+    <span className="break-all font-mono tracking-normal">
       {scenario}
       {hubUrl && (
         <ExternalLinkButton href={hubUrl} label="Open in the CrowdSec Hub" className="ml-1" />
@@ -429,7 +426,7 @@ function AlertSheet({
         scenario ? (
           <ScenarioTitle scenario={scenario} />
         ) : (
-          <span className="font-mono text-sm">Alert details</span>
+          <span className="font-mono tracking-normal">Alert details</span>
         )
       }
       description={description}

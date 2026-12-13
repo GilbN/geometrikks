@@ -156,7 +156,7 @@ function ApiKeyDetail({
     <>
       <DrawerHeader className="flex-row items-start gap-2 pb-3 group-data-[vaul-drawer-direction=bottom]/drawer-content:text-left">
         <div className="min-w-0 flex-1 space-y-1">
-          <DrawerTitle tabIndex={-1} className="flex items-center gap-2 text-[15px] outline-none">
+          <DrawerTitle tabIndex={-1} className="flex items-center gap-2 outline-none">
             <span className="min-w-0 truncate">{apiKey.name}</span>
             <ApiKeyScopeBadge apiKey={apiKey} className={rowBadgeClasses} />
           </DrawerTitle>
