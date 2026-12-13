@@ -75,7 +75,7 @@ def test_every_analytics_route_documents_both_range_modes():
 
     schema = create_app(settings=Settings(auth_disabled=True)).openapi_schema.to_schema()
     routes = {path: item["get"] for path, item in schema["paths"].items() if path.startswith("/api/v1/analytics/")}
-    assert len(routes) == 12
+    assert len(routes) == 14
     for path, operation in routes.items():
         parameters = {param["name"]: param for param in operation["parameters"]}
         for name in ("window", "startDate", "endDate"):
