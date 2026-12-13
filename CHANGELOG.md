@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On phones, the Access Logs filter buttons stay beside the tabs when you add or clear filters.
+
 ## [0.28.0] - 2026-12-10
 
 ### Added

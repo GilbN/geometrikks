@@ -149,10 +149,10 @@ function AccessLogsPage() {
     >
       <TabsList ref={tabsRef}>
         <TabsTrigger value="history">
-          <History className="h-4 w-4" /> History
+          <History className="h-4 w-4 max-[375px]:hidden" /> History
         </TabsTrigger>
         <TabsTrigger value="live">
-          <Radio className="h-4 w-4" /> Live tail
+          <Radio className="h-4 w-4 max-[375px]:hidden" /> Live tail
         </TabsTrigger>
       </TabsList>
     </Tabs>
@@ -179,9 +179,7 @@ function AccessLogsPage() {
       {phone || mode === "live" ? (
         <div className="p-4 space-y-4">
           <PageHeader subtitle="Explore request history or follow new traffic as it arrives." />
-          {/* On a phone the filter bar is a single Filters button, so it shares
-              the row with the tabs. */}
-          <div className="space-y-4 phone:flex phone:flex-wrap phone:items-center phone:justify-between phone:gap-3 phone:space-y-0">
+          <div className="space-y-4 phone:flex phone:flex-wrap phone:items-center phone:justify-between phone:gap-2 phone:space-y-0">
             {tabs}
             {mode === "history" && <AccessLogsFilterBar />}
           </div>
