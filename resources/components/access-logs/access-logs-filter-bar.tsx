@@ -179,7 +179,7 @@ export function AccessLogsFilterBar({
     return (
       <div className="flex items-center gap-2" onClick={() => setFacetsEnabled(true)}>
         <ExcludeMyIpButton exclusion={myIp} />
-        <FiltersDrawer activeCount={activeCount} clearCount={clearCount} onClear={clear}>
+        <FiltersDrawer compact activeCount={activeCount} clearCount={clearCount} onClear={clear}>
           <Input
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
