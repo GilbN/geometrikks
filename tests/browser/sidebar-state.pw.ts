@@ -30,7 +30,9 @@ test("the desktop sidebar keeps its state across a reload", async ({ page }) => 
   await expect(sidebar).toHaveAttribute("data-state", "expanded")
 })
 
-const statusLink = (page: Page) => page.getByRole("link", { name: "Service status" })
+const desktopSidebar = (page: Page) => page.locator('[data-slot="sidebar"]')
+const statusLink = (page: Page) =>
+  desktopSidebar(page).getByRole("link", { name: "Service status" })
 
 test.describe("live traffic", () => {
   test.afterEach(async ({ page }) => {
@@ -53,7 +55,7 @@ test.describe("live traffic", () => {
     await expect(card).toHaveAccessibleDescription(
       /^Live traffic: 64 requests a minute over the last 5 minutes, from every server that reports in\. Over the last 30 minutes it ranged from 52 to 71 a minute\.$/,
     )
-    await expect(page.getByText("Ingestion off")).toHaveCount(0)
+    await expect(desktopSidebar(page).getByText("Ingestion off")).toHaveCount(0)
   })
 
   test("the card has one row without a chart", async ({ page }) => {

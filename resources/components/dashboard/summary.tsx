@@ -97,7 +97,7 @@ export function Summary({
   )
   return (
     <TooltipProvider>
-      <div className="overview @container space-y-4 px-6 py-4 tabular-nums phone:space-y-3 phone:px-3 phone:py-3">
+      <div className="overview @container space-y-4 px-6 py-4 tabular-nums phone:space-y-3 phone:px-3 phone:py-3 phone-side:px-4">
         <PageHeader
           subtitle="Review traffic, new problems and security activity."
           meta={<DateTimeRange start={window.startDate} end={window.endDate} />}
