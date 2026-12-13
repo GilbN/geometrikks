@@ -59,7 +59,7 @@ export function LiveFeedSheet({
           </DrawerDescription>
         </DrawerHeader>
 
-        <div className="shrink-0 px-4 pb-3">
+        <div className="max-h-[36vh] shrink-0 overflow-y-auto overscroll-contain px-4 pb-3">
           <LiveSummary summary={summary} dense />
         </div>
 
@@ -85,7 +85,7 @@ export function LiveFeedSheet({
         />
 
         {decisions && (
-          <div className="shrink-0 border-t px-4 py-2 text-[11px] text-red-400">
+          <div className="shrink-0 border-t px-4 py-2 text-[11px] text-foreground">
             {decisions} in this window
           </div>
         )}

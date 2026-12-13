@@ -9,13 +9,14 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { errorDetail } from "@/lib/abuse-report"
 import { formatNumber } from "@/lib/api"
-import { abuseScoreTone, agoText, type AbuseScoreTone } from "@/lib/abuseipdb"
+import { abuseScoreTone, riskLabels, agoText, type AbuseScoreTone } from "@/lib/abuseipdb"
 import { useAbuseIpdbCheck } from "@/lib/queries"
+import { severityChips } from "@/lib/status-badge"
 import { cn } from "@/lib/utils"
 
 const TONE_CLASS: Record<AbuseScoreTone, string> = {
-  high: "border-destructive/55 text-destructive",
-  medium: "border-amber-500/55 text-amber-500",
+  high: cn("border-transparent inset-badge", severityChips.error),
+  medium: cn("border-transparent inset-badge", severityChips.warning),
   low: "text-muted-foreground",
 }
 
@@ -43,7 +44,9 @@ export function AbuseIpdbBadge({ ip }: { ip: string }) {
 
   if (result) {
     const reports = `${formatNumber(result.totalReports)} ${result.totalReports === 1 ? "report" : "reports"}`
+    const tone = abuseScoreTone(result.abuseConfidenceScore)
     const label = [
+      riskLabels[tone],
       `AbuseIPDB ${result.abuseConfidenceScore}%`,
       reports,
       result.isTor ? "Tor" : null,
@@ -62,7 +65,7 @@ export function AbuseIpdbBadge({ ip }: { ip: string }) {
           variant="outline"
           className={cn(
             "h-auto max-w-full cursor-help whitespace-normal break-words text-left",
-            TONE_CLASS[abuseScoreTone(result.abuseConfidenceScore)],
+            TONE_CLASS[tone],
           )}
         >
           {label.filter(Boolean).join(" · ")}

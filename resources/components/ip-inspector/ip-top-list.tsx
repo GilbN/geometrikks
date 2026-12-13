@@ -43,7 +43,7 @@ export function IpTopList({
                   {r.prefix && `${r.prefix} `}
                   {r.label}
                   {r.errorHits !== undefined &&
-                    ` · ${formatNumber(r.errorHits)} with a 4xx or 5xx response`}
+                    ` · ${formatNumber(r.errorHits)} with status 400 and above`}
                 </TooltipContent>
               </Tooltip>
               <span className="shrink-0 tabular-nums text-muted-foreground">

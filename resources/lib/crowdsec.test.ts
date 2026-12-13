@@ -4,7 +4,6 @@ import {
   crowdsecCtiUrl,
   crowdsecHubUrl,
   decisionLabel,
-  decisionPopupColor,
   decisionWinner,
   distinctScenarioCount,
   forDuration,
@@ -12,8 +11,41 @@ import {
   isValidBanTarget,
   rangeSizeLabel,
   resolveDecision,
+  resolveMapDecision,
   winningDecision,
 } from "./crowdsec"
+
+it("distinguishes pending decisions from confirmed absence on the map", () => {
+  const ip = "192.0.2.1"
+  const missing = { data: undefined, isLoading: false }
+  expect(resolveMapDecision(missing, ip, null, "pending").kind).toBe("pending")
+  expect(resolveMapDecision({ ...missing, isLoading: true }, ip, null, "unavailable").kind).toBe(
+    "pending",
+  )
+  expect(resolveMapDecision(missing, ip, null, "unavailable").kind).toBe("unavailable")
+  expect(resolveMapDecision(missing, ip, null, { type: null }).kind).toBe("none")
+  expect(resolveMapDecision(missing, ip, "captcha").type).toBe("captcha")
+  expect(resolveMapDecision(missing, ip, null, { type: "throttle" }).type).toBe("throttle")
+  expect(resolveMapDecision({ data: new Map(), isLoading: false }, ip, "ban").kind).toBe("none")
+  expect(
+    resolveMapDecision({ data: new Map([[ip, "captcha"]]), isLoading: false }, ip, "ban", {
+      type: "ban",
+    }).type,
+  ).toBe("captcha")
+})
+
+it("withholds map actions while the IP lookup and the list disagree", () => {
+  const ip = "192.0.2.1"
+  const clear = { data: new Map<string, string>(), isLoading: false }
+  const marked = { data: new Map([[ip, "ban"]]), isLoading: false }
+  expect(resolveMapDecision(clear, ip, null, "pending").kind).toBe("pending")
+  expect(resolveMapDecision(clear, ip, null, "unavailable").kind).toBe("unavailable")
+  expect(resolveMapDecision(marked, ip, null, "unavailable").type).toBe("ban")
+  expect(resolveMapDecision(clear, ip, null, { type: "ban" }).kind).toBe("conflict")
+  expect(resolveMapDecision(marked, ip, null, { type: null }).kind).toBe("conflict")
+  expect(resolveMapDecision(marked, ip, null, { type: "ban" }).kind).toBe("decision")
+  expect(resolveMapDecision(clear, ip, null, { type: null }).kind).toBe("none")
+})
 
 describe("decisionWinner", () => {
   it("ranks ban over captcha over any other name", () => {
@@ -60,17 +92,11 @@ describe("resolveDecision", () => {
   })
 })
 
-describe("decisionLabel and decisionPopupColor", () => {
+describe("decisionLabel", () => {
   it("names ban and captcha, passes other types through", () => {
     expect(decisionLabel("ban")).toBe("Banned")
     expect(decisionLabel("captcha")).toBe("Captcha")
     expect(decisionLabel("throttle")).toBe("throttle")
-  })
-
-  it("colors ban red, captcha amber, anything else muted", () => {
-    expect(decisionPopupColor("ban")).toBe("var(--destructive)")
-    expect(decisionPopupColor("captcha")).toBe("#f59e0b")
-    expect(decisionPopupColor("throttle")).toBe("var(--popup-muted)")
   })
 })
 

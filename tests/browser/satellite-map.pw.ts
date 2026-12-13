@@ -1,4 +1,7 @@
-import { expect, test, type Page } from "@playwright/test"
+import { mapCenter } from "./map-center"
+import { visionPalette } from "../../resources/lib/color-vision"
+import { imageId } from "../../resources/components/map/bannedRingImage"
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test"
 
 test.use({
   launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
@@ -10,24 +13,35 @@ const PIXEL_PNG = Buffer.from(
   "base64",
 )
 
-async function setup(page: Page, esriApiKey: string | null, { satellite = false } = {}) {
+async function setup(
+  page: Page,
+  esriApiKey: string | null,
+  { satellite = false, live = false, path = "/map" } = {},
+) {
   const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
   if (!password) throw new Error("Administrator credentials are required")
   expect(
     (await page.request.post("/api/v1/auth/login", { data: { username: "admin", password } })).ok(),
   ).toBe(true)
   // Seeds only the first load, so a reload shows what the switches saved.
-  await page.addInitScript((satelliteOn) => {
-    if (sessionStorage.getItem("satellite-test-seeded")) return
-    sessionStorage.setItem("satellite-test-seeded", "true")
-    localStorage.setItem("geometrikks-map-layer", "markers")
-    localStorage.setItem("geometrikks-map-live", "false")
-    localStorage.setItem("geometrikks-map-projection", "mercator")
-    localStorage.setItem("geometrikks-map-satellite", String(satelliteOn))
-  }, satellite)
+  await page.addInitScript(
+    ({ satellite, live }) => {
+      if (sessionStorage.getItem("satellite-test-seeded")) return
+      sessionStorage.setItem("satellite-test-seeded", "true")
+      localStorage.setItem("geometrikks-map-layer", "markers")
+      localStorage.setItem("geometrikks-map-live", String(live))
+      localStorage.setItem("geometrikks-map-projection", "mercator")
+      localStorage.setItem("geometrikks-map-satellite", String(satellite))
+    },
+    { satellite, live },
+  )
   await page.route("**/api/v1/settings", async (route) => {
     const settings = await (await route.fetch()).json()
     settings.map.esriApiKey = esriApiKey
+    if (live) {
+      settings.map.serverLatitude = 59.91
+      settings.map.serverLongitude = 10.75
+    }
     settings.map.defaultView = { latitude: 50, longitude: 10, zoom: 3 }
     return route.fulfill({ json: settings })
   })
@@ -76,7 +90,7 @@ async function setup(page: Page, esriApiKey: string | null, { satellite = false 
     tokens.push(new URL(route.request().url()).searchParams.get("token") ?? "")
     return route.fulfill({ contentType: "image/png", body: PIXEL_PNG })
   })
-  await page.goto("/map")
+  await page.goto(path)
   await expect(page.locator(".maplibregl-canvas")).toBeVisible()
   return { tokens, styles }
 }
@@ -85,7 +99,10 @@ async function setup(page: Page, esriApiKey: string | null, { satellite = false 
 function mapState(page: Page) {
   return page.evaluate(() => {
     type StyledMap = {
-      getStyle(): { sources: Record<string, unknown> }
+      getStyle(): {
+        sources: Record<string, unknown>
+        layers: { id: string; paint?: Record<string, unknown> }[]
+      }
       getProjection(): { type?: unknown } | undefined
     }
     const isMap = (value: unknown): value is StyledMap =>
@@ -116,8 +133,10 @@ function mapState(page: Page) {
           typeof value?.getMap === "function" ? value.getMap() : undefined,
         ]) {
           if (isMap(candidate)) {
+            const { sources, layers } = candidate.getStyle()
             return {
-              sources: Object.keys(candidate.getStyle().sources).sort(),
+              sources: Object.keys(sources).sort(),
+              trail: layers.find((layer) => layer.id === "live-route-trail")?.paint?.["line-color"],
               projection: candidate.getProjection()?.type ?? "mercator",
             }
           }
@@ -227,4 +246,86 @@ test.describe("a phone held sideways", () => {
 
     await expect(show).toBeHidden()
   })
+})
+
+test("live response counts and symbols survive heatmap and satellite changes", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("geometrikks-theme", "light"))
+  let stream: WebSocketRoute | undefined
+  await page.routeWebSocket("**/ws/live", (socket) => {
+    stream = socket
+  })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await setup(page, "test-esri-key", { live: true })
+  await expect.poll(() => Boolean(stream)).toBe(true)
+  const feed = page.getByRole("complementary", { name: "Live traffic" })
+  const mix = feed.locator('[aria-label="Status split"]')
+  await expect(feed.getByText("Response mix")).toBeVisible()
+  await expect
+    .poll(async () => (await mapState(page)).trail)
+    .toContain(visionPalette("standard", "aurora", "light").variables["--status-3xx"])
+  const events = [200, 304, 404, 500, 101, null].map((code, index) => {
+    const geo = {
+      ip_address: "198.51.100." + (index + 1),
+      timestamp: new Date().toISOString(),
+      server: "edge",
+      latitude: 50,
+      longitude: index + 5,
+      city: "Frankfurt",
+      country_code: "DE",
+    }
+    return {
+      type: "request",
+      geo,
+      log:
+        code === null
+          ? null
+          : { ...geo, status_code: code, url: "/sample", method: "GET", bytes_sent: 1024 },
+    }
+  })
+  stream!.send(JSON.stringify({ type: "batch", events, dropped: 0 }))
+  await expect(mix.locator("b")).toHaveText(Array(6).fill("1"))
+  await expect(mix).toContainText("Other")
+  await expect(mix).toContainText("No status")
+  const legend = page.getByRole("button", { name: "Legend", exact: true })
+  await expect(legend).toHaveAttribute("aria-expanded", "false")
+  await legend.click()
+  await expect(page.getByText("Event count", { exact: true })).toBeVisible()
+  await page.getByRole("tab", { name: "Heatmap" }).click()
+  await expect(page.getByText("Density", { exact: true })).toBeVisible()
+  const controls = page.getByRole("complementary", { name: "Map controls" })
+  await expect(controls.getByText("Other", { exact: true })).toBeVisible()
+  const noStatus = controls.getByText("No status", { exact: true })
+  await expect(noStatus).toBeVisible()
+  for (const status of ["2xx", "3xx", "4xx", "5xx"]) {
+    await expect(controls.getByText(status, { exact: true })).toBeVisible()
+  }
+  await legend.press("Enter")
+  await expect(page.getByText("Density", { exact: true })).toBeHidden()
+  await expect(noStatus).toBeHidden()
+  await page.getByRole("switch", { name: "Satellite", exact: true }).click()
+  await expect
+    .poll(async () => (await mapState(page)).sources)
+    .toEqual(["geo-data", "live-routes", "satellite"])
+  await expect
+    .poll(async () => (await mapState(page)).trail)
+    .toContain(visionPalette("standard", "aurora", "dark").variables["--status-3xx"])
+  await expect(async () => {
+    await mapCenter(page, imageId("captcha", visionPalette("standard", "aurora", "dark")))
+  }).toPass({ timeout: 10000 })
+  await expect(mix.locator("b")).toHaveText(Array(6).fill("1"))
+})
+
+test("the Geo Logs map fills its card beside the chart", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await setup(page, null, { path: "/geo-logs" })
+  const map = page.getByRole("region", { name: "Spatial preview" })
+  const chart = page.getByRole("region", { name: "Geo events over time" })
+  await expect(map.getByText("Event count", { exact: true })).toHaveCount(0)
+  await expect(chart).toBeVisible()
+  const card = (await map.boundingBox())!
+  expect((await chart.boundingBox())!.y).toBeCloseTo(card.y, 0)
+  expect((await map.locator(".maplibregl-canvas").boundingBox())!.height).toBeCloseTo(
+    card.height,
+    0,
+  )
 })

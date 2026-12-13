@@ -9,10 +9,11 @@
 import type { LiveRequest, StatusClass } from "./types"
 
 /** Status classes in the order they read on the mix bar: healthy to worst. */
-export const MIX_ORDER: StatusClass[] = ["2xx", "3xx", "4xx", "5xx", "unknown"]
+type MixStatus = StatusClass | "other"
+export const MIX_ORDER: MixStatus[] = ["2xx", "3xx", "4xx", "5xx", "other", "unknown"]
 
 export interface MixSlice {
-  status: StatusClass
+  status: MixStatus
   count: number
   /** Share of the window, 0 to 1. */
   share: number
@@ -54,13 +55,17 @@ export const EMPTY_SUMMARY: LiveSummary = {
 export function summarize(requests: readonly LiveRequest[], maxOrigins = 4): LiveSummary {
   if (requests.length === 0) return EMPTY_SUMMARY
 
-  const byStatus = new Map<StatusClass, number>()
+  const byStatus = new Map<MixStatus, number>()
   const byCountry = new Map<string, number>()
   const decided = new Map<string, { type: string; receivedAt: number }>()
   let threats = 0
 
   for (const request of requests) {
-    byStatus.set(request.statusClass, (byStatus.get(request.statusClass) ?? 0) + 1)
+    const status =
+      request.statusClass === "unknown" && request.log?.status_code != null
+        ? "other"
+        : request.statusClass
+    byStatus.set(status, (byStatus.get(status) ?? 0) + 1)
     const country = request.countryCode ?? "??"
     byCountry.set(country, (byCountry.get(country) ?? 0) + 1)
     if (request.threat) threats += 1

@@ -104,7 +104,7 @@ test("a tap on a signal badge shows its explanation and a tap outside hides it",
   await login(page)
   await routeProfile(page)
   await page.goto(`/access-logs?inspect=${IP}`)
-  const badge = openSheet(page).getByText("Hosting ASN", { exact: true })
+  const badge = openSheet(page).getByText("Warning · Hosting ASN", { exact: true })
   await badge.tap()
   await expect(hint(page)).toHaveText(HOSTING_HINT)
   await page.touchscreen.tap(200, 700)

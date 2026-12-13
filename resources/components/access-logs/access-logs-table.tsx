@@ -45,7 +45,8 @@ import {
 import { useRecordLink } from "@/hooks/use-record-link"
 import { lineRecord, NO_RECORD, parseLineRecord } from "@/lib/record-search"
 import { useNavigate } from "@tanstack/react-router"
-import { ACCESS_TIMELINE_CONFIG, LogTimeline, useTimelineShown } from "@/components/log-timeline"
+import { useTheme } from "@/components/theme-provider"
+import { accessTimelines, LogTimeline, useTimelineShown } from "@/components/log-timeline"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
 import { accessLogFilterTargets, type IpRowValues } from "@/lib/ip-filter-targets"
@@ -202,7 +203,7 @@ function renderCombinedCell(
       return (
         <span className="flex items-center gap-1.5">
           {showFlag && <CountryFlag code={r.countryCode} name={r.countryName} standalone />}
-          <IpLabel ip={r.ipAddress} short />
+          <IpLabel ip={r.ipAddress} short className={showFlag ? "ml-0" : undefined} />
           <AccessLogIpActions row={r} />
         </span>
       )
@@ -321,7 +322,7 @@ function AccessLogNarrowCell({ row, timeFormat }: { row: AccessLog; timeFormat: 
         </span>
         <span className="ml-auto flex min-w-0 items-center gap-1.5">
           <CountryFlag code={row.countryCode} name={row.countryName} standalone />
-          <IpLabel ip={row.ipAddress} className="truncate" />
+          <IpLabel ip={row.ipAddress} className="ml-0 truncate" />
           <AccessLogIpActions row={row} />
         </span>
       </div>
@@ -421,6 +422,7 @@ export function AccessLogsTable({
   onPageSizeChange,
   onSortChange,
 }: AccessLogsTableProps) {
+  const { patternStyle } = useTheme()
   const { filters, setFilters, muted } = useAccessLogFilters()
   const filterTargetsFor = useMemo(
     () => accessLogFilterTargets(filters, setFilters),
@@ -631,7 +633,7 @@ export function AccessLogsTable({
               <LogTimeline
                 query={timeline}
                 onRangeChange={onTimelineRange}
-                config={ACCESS_TIMELINE_CONFIG}
+                config={accessTimelines[patternStyle]}
               />
             )
           }

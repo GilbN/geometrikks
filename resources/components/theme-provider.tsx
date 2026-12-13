@@ -1,6 +1,11 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react"
+import { createContext, useContext, useLayoutEffect, useEffect, useMemo, useState } from "react"
 import {
   type ColorTheme,
+  type ColorVision,
+  parseColorVision,
+  PATTERN_KEYS,
+  parsePatternStyle,
+  type PatternStyle,
   type ResolvedTheme,
   type Theme,
   parseColorTheme,
@@ -9,6 +14,13 @@ import {
   themeColor,
   THEME_STORAGE_KEYS,
 } from "@/lib/theme"
+
+import { visionPalette } from "@/lib/color-vision"
+
+// Routing between signed-out and signed-in views can remount the provider.
+let unsavedVision: ColorVision | undefined
+let unsavedThemeColors: boolean | undefined
+const unsavedPatterns: Partial<Record<ColorVision, PatternStyle>> = {}
 
 type ThemeProviderProps = {
   children: React.ReactNode
@@ -19,6 +31,14 @@ type ThemeProviderProps = {
 type ThemeProviderState = {
   /** The stored preference, "system" included. */
   theme: Theme
+  colorVision: ColorVision
+  setColorVision: (value: ColorVision) => void
+  patternStyles: Record<ColorVision, PatternStyle>
+  patternStyle: PatternStyle
+  setShowPatterns: (enabled: boolean) => void
+  themeColors: boolean
+  setThemeColors: (enabled: boolean) => void
+  paletteTheme: ColorTheme | undefined
   /** What the page is showing right now; "system" resolved against the OS. */
   resolvedTheme: ResolvedTheme
   setTheme: (theme: Theme) => void
@@ -49,9 +69,14 @@ function readStorage(key: string): string | null {
 function writeStorage(key: string, value: string) {
   try {
     localStorage.setItem(key, value)
+    return true
   } catch {
-    // Private mode or blocked storage: the choice still applies this session.
+    return false
   }
+}
+
+function readPatternStyle(vision: ColorVision) {
+  return unsavedPatterns[vision] ?? parsePatternStyle(vision, readStorage(PATTERN_KEYS[vision]))
 }
 
 export function ThemeProvider({
@@ -59,6 +84,16 @@ export function ThemeProvider({
   defaultTheme = "system",
   storageKey = THEME_STORAGE_KEYS.mode,
 }: ThemeProviderProps) {
+  const [colorVision, setVision] = useState(
+    () => unsavedVision ?? parseColorVision(readStorage(THEME_STORAGE_KEYS.colorVision)),
+  )
+  const [patternStyles, setPatternStyles] = useState(() => ({
+    standard: readPatternStyle("standard"),
+    colorblind: readPatternStyle("colorblind"),
+  }))
+  const [themeColors, setThemeColorsState] = useState(
+    () => unsavedThemeColors ?? readStorage(THEME_STORAGE_KEYS.themeColors) === "on",
+  )
   const [theme, setThemeState] = useState<Theme>(() =>
     parseTheme(readStorage(storageKey), defaultTheme),
   )
@@ -89,17 +124,23 @@ export function ThemeProvider({
   }, [theme])
 
   const colorTheme = resolvedTheme === "dark" ? darkTheme : lightTheme
+  const paletteTheme = themeColors ? colorTheme : undefined
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = window.document.documentElement
     root.classList.remove("light", "dark")
     root.classList.add(resolvedTheme)
     root.setAttribute("data-theme", colorTheme)
+    root.dataset.colorVision = colorVision
+    for (const [key, value] of Object.entries(
+      visionPalette(colorVision, paletteTheme, resolvedTheme).variables,
+    ))
+      root.style.setProperty(key, value)
     root.style.colorScheme = resolvedTheme
     document
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute("content", themeColor(resolvedTheme, colorTheme))
-  }, [resolvedTheme, colorTheme])
+  }, [resolvedTheme, colorTheme, colorVision, paletteTheme])
 
   const value = useMemo<ThemeProviderState>(() => {
     const setLightTheme = (next: ColorTheme) => {
@@ -112,6 +153,28 @@ export function ThemeProvider({
     }
     return {
       theme,
+      colorVision,
+      patternStyles,
+      patternStyle: patternStyles[colorVision],
+      setShowPatterns: (enabled) => {
+        const style = enabled ? "patterned" : "solid"
+        unsavedPatterns[colorVision] = writeStorage(PATTERN_KEYS[colorVision], style)
+          ? undefined
+          : style
+        setPatternStyles((current) => ({ ...current, [colorVision]: style }))
+      },
+      themeColors,
+      paletteTheme,
+      setThemeColors: (enabled) => {
+        unsavedThemeColors = writeStorage(THEME_STORAGE_KEYS.themeColors, enabled ? "on" : "off")
+          ? undefined
+          : enabled
+        setThemeColorsState(enabled)
+      },
+      setColorVision: (value) => {
+        unsavedVision = writeStorage(THEME_STORAGE_KEYS.colorVision, value) ? undefined : value
+        setVision(value)
+      },
       resolvedTheme,
       setTheme: (next) => {
         writeStorage(storageKey, next)
@@ -127,7 +190,18 @@ export function ThemeProvider({
         setDarkTheme(next)
       },
     }
-  }, [theme, resolvedTheme, colorTheme, lightTheme, darkTheme, storageKey])
+  }, [
+    theme,
+    colorVision,
+    patternStyles,
+    themeColors,
+    paletteTheme,
+    resolvedTheme,
+    colorTheme,
+    lightTheme,
+    darkTheme,
+    storageKey,
+  ])
 
   return <ThemeProviderContext.Provider value={value}>{children}</ThemeProviderContext.Provider>
 }

@@ -1,11 +1,13 @@
 import { defineConfig } from "@playwright/test"
 
+const themeSpecs = ["**/themes.pw.ts", "**/themes-map.pw.ts"]
+
 export default defineConfig({
   testDir: "./tests/browser",
   testMatch: "**/*.pw.ts",
   projects: [
-    { name: "smoke", testIgnore: "**/themes.pw.ts" },
-    { name: "themes", testMatch: "**/themes.pw.ts" },
+    { name: "smoke", testIgnore: themeSpecs },
+    { name: "themes", testMatch: themeSpecs },
   ],
   // Without it --shard splits by file, and banned-map.pw.ts alone fills a shard.
   fullyParallel: true,

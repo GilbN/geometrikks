@@ -195,10 +195,17 @@ for (const width of [1280, 390]) {
     await popup.getByRole("button", { name: "Next", exact: true }).click()
     await expect(popup.getByRole("button", { name: /^192\./ })).toHaveCount(5)
     await expect(popup).toBeInViewport({ ratio: 1 })
-    await popup
-      .getByRole("button", { name: /^192\./ })
-      .last()
-      .click()
+    const lastRow = popup.getByRole("button", { name: /^192\./ }).last()
+    const countColor = await lastRow
+      .getByText("1", { exact: true })
+      .evaluate((count) => getComputedStyle(count).color)
+    await lastRow.click()
+    const events = popup
+      .getByText("Events", { exact: true })
+      .locator("..")
+      .getByText("1", { exact: true })
+    await expect(events).toHaveCSS("color", countColor)
+    await expect(events).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
     await expect(popup.getByText("http-probing", { exact: true })).toBeVisible()
     await expect(popup.getByText("community-list", { exact: true })).toBeVisible()
     const inspect = popup.getByRole("button", { name: /^Inspect / })

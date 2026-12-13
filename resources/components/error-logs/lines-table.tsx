@@ -6,6 +6,7 @@
 import { memo, useCallback, useEffect, useMemo } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { CountryFlag, CountryLabel } from "@/components/country-flag"
+import { useTheme } from "@/components/theme-provider"
 import { LogTimeline, useTimelineShown } from "@/components/log-timeline"
 import { CombinedSortHead } from "@/components/data/combined-sort-head"
 import { DataTableFrame } from "@/components/data/data-table-frame"
@@ -35,7 +36,7 @@ import { useDockedColumns } from "@/components/error-logs/use-docked-columns"
 import { LevelBadge } from "@/components/error-logs/level-badge"
 import { LineDock } from "@/components/error-logs/line-dock"
 import { dockedProblemKey, problemLinkStale } from "@/components/error-logs/line-record"
-import { ERROR_TIMELINE_CONFIG } from "@/components/error-logs/timeline-config"
+import { errorTimelines } from "@/components/error-logs/timeline-config"
 import { IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
 import { PaginationFooter } from "@/components/ui/pagination-footer"
@@ -284,7 +285,7 @@ function renderCell(
       return line.clientIp ? (
         <span className="flex items-center gap-1.5">
           <CountryFlag code={line.countryCode} name={line.countryName} standalone />
-          <IpLabel ip={line.clientIp} short />
+          <IpLabel ip={line.clientIp} short className="ml-0" />
         </span>
       ) : (
         <Dash />
@@ -348,7 +349,7 @@ function LineNarrowCell({ line, timeFormat }: { line: ErrorLogLine; timeFormat: 
         {line.clientIp && (
           <span className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5">
             <CountryFlag code={line.countryCode} name={line.countryName} standalone />
-            <IpLabel ip={line.clientIp} short />
+            <IpLabel ip={line.clientIp} short className="ml-0" />
           </span>
         )}
       </div>
@@ -477,6 +478,7 @@ export function LinesTable({
     order,
     muted,
   })
+  const { patternStyle } = useTheme()
   const [timelineShown] = useTimelineShown("error-logs")
   const timeline = useErrorLogTimeline(isPlaceholderData ? undefined : data?.sent, dataUpdatedAt, {
     enabled: timelineShown,
@@ -598,7 +600,7 @@ export function LinesTable({
               <LogTimeline
                 query={timeline}
                 onRangeChange={onTimelineRange}
-                config={ERROR_TIMELINE_CONFIG}
+                config={errorTimelines[patternStyle]}
               />
             )
           }

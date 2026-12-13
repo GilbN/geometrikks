@@ -16,7 +16,8 @@ import {
 } from "@/components/ui/drawer"
 import { BanIpDialog } from "@/components/security/ban-ip-dialog"
 import { DecisionBadge } from "@/components/crowdsec/decision-badge"
-import { BAN_DURATIONS, resolveDecision } from "@/lib/crowdsec"
+import { decisionNotice } from "./map-decision"
+import { BAN_DURATIONS, resolveMapDecision, type DecisionLookup } from "@/lib/crowdsec"
 import { undoIpAction, useIpActions, usePendingIpAction } from "@/lib/pending-ip-actions"
 import { useBannedIps, useCrowdsecStatus } from "@/lib/queries"
 import { usePollingHold } from "@/lib/time-range-context"
@@ -31,16 +32,18 @@ export type CloseSlot = ComponentType<{ asChild?: boolean; children: ReactNode }
 export function PanelBanButton({
   ip,
   initialDecision = null,
+  lookup,
   footer = false,
 }: {
   ip: string
   /** Known decision type before the banned-IP query has loaded. */
   initialDecision?: string | null
+  lookup?: DecisionLookup
   /** A labelled outline button for the panel's footer, rather than an icon in a row. */
   footer?: boolean
 }) {
   const { data: status } = useCrowdsecStatus()
-  const { data: bannedIps } = useBannedIps()
+  const snapshot = useBannedIps()
   const pending = usePendingIpAction(ip)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -63,13 +66,23 @@ export function PanelBanButton({
   useOverlayEntry(`ban-drawer-${overlayId}`, sheetOpen, () => setSheetOpen(false))
   useCoverBar(sheetOpen && drawer.side)
 
-  if (!status?.writeEnabled) return null
-
-  const decision = resolveDecision(bannedIps, ip, initialDecision)
+  const state = resolveMapDecision(snapshot, ip, initialDecision, lookup)
+  const notice = decisionNotice(state)
+  const decision = state.type
   const banned = decision !== null
   const isPending = pending !== null
   const waiting = pending !== null && !pending.sending
   const sending = isPending && !waiting
+  if (!status?.writeEnabled || (notice && !isPending)) {
+    if (sheetOpen) setSheetOpen(false)
+    if (dialogOpen) setDialogOpen(false)
+    if (!status?.writeEnabled) return null
+    return (
+      <span role="status" className="text-xs text-muted-foreground">
+        {notice}
+      </span>
+    )
+  }
   const icon = sending ? (
     <Loader2 className="animate-spin" />
   ) : banned ? (
@@ -98,7 +111,7 @@ export function PanelBanButton({
             ref={triggerRef}
             variant={footer ? "outline" : "ghost"}
             disabled={sending}
-            aria-label={banned ? `Unban ${ip}` : `Ban ${ip}`}
+            aria-label={waiting ? "Undo pending action" : banned ? `Unban ${ip}` : `Ban ${ip}`}
             className={cn(
               "[&_svg]:size-5",
               footer
@@ -108,7 +121,7 @@ export function PanelBanButton({
             )}
           >
             {icon}
-            {footer && (banned ? "Unban" : "Ban")}
+            {footer && (waiting ? "Undo" : banned ? "Unban" : "Ban")}
           </Button>
         }
       />
@@ -283,7 +296,7 @@ export function BanChoices({
           </Close>
         ))}
         <Close asChild>
-          <Button variant="outline" className={height} onClick={onMoreOptions}>
+          <Button variant="outline" className={height} disabled={isPending} onClick={onMoreOptions}>
             More options…
           </Button>
         </Close>

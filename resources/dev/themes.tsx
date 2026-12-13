@@ -9,6 +9,8 @@ import {
 } from "@tanstack/react-router"
 import { ThemeProvider, useTheme } from "@/components/theme-provider"
 import { ModeToggle } from "@/components/mode-toggle"
+import { DecisionBadge } from "@/components/crowdsec/decision-badge"
+import { statusBadgeClass } from "@/lib/status-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -177,6 +179,15 @@ function Gallery() {
           </div>
         </div>
       </section>
+      <div data-testid="status-chips" className="flex flex-wrap gap-2 rounded-lg bg-card p-2">
+        {[200, 301, 404, 502, 101].map((code) => (
+          <Badge key={code} variant="outline" className={statusBadgeClass(code)}>
+            {code}
+          </Badge>
+        ))}
+        <DecisionBadge type="ban" />
+        <DecisionBadge type="captcha" />
+      </div>
       <section data-testid="settings-preview" className="space-y-2">
         <h2 className="font-medium">Settings preview</h2>
         <AppearancePage />

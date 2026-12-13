@@ -1,3 +1,4 @@
+import { latencyMarks } from "@/lib/color-vision"
 import { useMemo } from "react"
 import { Area, Line } from "recharts"
 import { SignalPanel } from "@/components/data/signal-panel"
@@ -46,12 +47,16 @@ function latencyItems(row: TimeSeriesDataPoint | null, band: boolean): ReadoutIt
         },
         {
           key: "p99RequestTime",
+          mark: latencyMarks.p99RequestTime,
+          line: true,
           label: String(latencyChartConfig.p99RequestTime.label),
           color: latencyChartConfig.p99RequestTime.color,
           value: time(row?.p99RequestTime),
         },
         {
           key: "avgRequestTime",
+          mark: latencyMarks.avgRequestTime,
+          line: true,
           label: String(latencyChartConfig.avgRequestTime.label),
           color: latencyChartConfig.avgRequestTime.color,
           value: time(row?.avgRequestTime),
@@ -59,6 +64,8 @@ function latencyItems(row: TimeSeriesDataPoint | null, band: boolean): ReadoutIt
       ]
     : LATENCY_KEYS.map((key) => ({
         key,
+        mark: latencyMarks[key],
+        line: true,
         label: String(latencyChartConfig[key].label),
         color: latencyChartConfig[key].color,
         value: time(row?.[key]),
@@ -146,7 +153,7 @@ export function LatencyChart() {
           marks={{
             kind: "line",
             dots: (band ? (["p99RequestTime", "avgRequestTime"] as const) : LATENCY_KEYS).map(
-              (key) => ({ key, color: `var(--color-${key})` }),
+              (key) => ({ key, color: latencyChartConfig[key].color }),
             ),
           }}
           // request_time is seconds; formatDurationOrNa takes seconds
@@ -178,8 +185,8 @@ export function LatencyChart() {
                   dataKey="p99RequestTime"
                   type="linear"
                   stroke="var(--color-p99RequestTime)"
+                  strokeDasharray={latencyMarks.p99RequestTime.dash?.join(" ")}
                   strokeWidth={1.5}
-                  strokeDasharray="4 3"
                   dot={isolatedDot(valuesOf("p99RequestTime"), "var(--color-p99RequestTime)")}
                   connectNulls={false}
                 />,
@@ -203,6 +210,7 @@ export function LatencyChart() {
                   dataKey={key}
                   type="linear"
                   stroke={`var(--color-${key})`}
+                  strokeDasharray={latencyMarks[key].dash?.join(" ")}
                   strokeWidth={2}
                   dot={isolatedDot(valuesOf(key), `var(--color-${key})`)}
                   connectNulls={false}

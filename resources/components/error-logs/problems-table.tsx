@@ -14,13 +14,14 @@ import { TableViewMenu } from "@/components/data/table-view-menu"
 import { dataState } from "@/components/data/types"
 import { VirtualTable, VirtualTableBody } from "@/components/data/virtual-table"
 import { recordStatus } from "@/components/data/detail-sheet"
+import { useTheme } from "@/components/theme-provider"
 import { LogTimeline, useTimelineShown } from "@/components/log-timeline"
 import { useDockedColumns } from "@/components/error-logs/use-docked-columns"
 import { LevelBadge, NewBadge } from "@/components/error-logs/level-badge"
 import { lineWord, problemRowLabel } from "@/components/error-logs/line-record"
 import { ProblemDock, type LinesFilter } from "@/components/error-logs/problem-dock"
 import { SignatureText } from "@/components/error-logs/signature-text"
-import { ERROR_PROBLEMS_TIMELINE_CONFIG, levelColor } from "@/components/error-logs/timeline-config"
+import { problemTimelines, levelColor } from "@/components/error-logs/timeline-config"
 import {
   BEFORE_RANGE,
   firstSeenText,
@@ -355,6 +356,7 @@ export function ProblemsTable({
     orderBy: sort,
     muted,
   })
+  const { patternStyle } = useTheme()
   const [timelineShown] = useTimelineShown("error-logs")
   const timeline = useErrorLogTimeline(isPlaceholderData ? undefined : data?.sent, dataUpdatedAt, {
     enabled: timelineShown,
@@ -448,7 +450,7 @@ export function ProblemsTable({
               <LogTimeline
                 query={timeline}
                 onRangeChange={onTimelineRange}
-                config={ERROR_PROBLEMS_TIMELINE_CONFIG}
+                config={problemTimelines[patternStyle]}
               />
             )
           }

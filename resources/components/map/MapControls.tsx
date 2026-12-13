@@ -8,6 +8,8 @@
  * Layers button opens a drawer with the same sections.
  */
 
+import type { VisionPalette } from "@/lib/color-vision"
+import { LiveKey, VolumeKey } from "./map-key"
 import { useCallback, useEffect, useState } from "react"
 import { useMap } from "react-map-gl/maplibre"
 import { MapActionPill, usePillSize } from "./MapActionPill"
@@ -16,6 +18,7 @@ import { MapOverlay } from "./MapOverlay"
 import { SideDrawerClose, useSideDrawer } from "./SideDrawer"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -49,6 +52,7 @@ import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Activity,
+  ChevronDown,
   Flame,
   Focus,
   Globe2,
@@ -62,7 +66,7 @@ import {
   Server,
   SlidersHorizontal,
   Sparkles,
-  ShieldBan,
+  Shield,
   X,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -87,6 +91,8 @@ export interface BannedSummary {
 interface MapControlsProps {
   expanded: boolean
   onExpandedChange: (expanded: boolean) => void
+  mapPalette: VisionPalette
+  volumeGradient: string
   activeLayer: LayerType
   onLayerChange: (layer: LayerType) => void
   projection: MapProjection
@@ -189,7 +195,8 @@ function SwitchRow({
 }
 
 // Three icon-and-label tabs share the panel width, so each sits tight.
-const LAYER_TAB = "gap-1 px-1.5 text-[11px]"
+const LAYER_TAB =
+  "gap-1 px-1.5 text-[11px] data-active:bg-primary/15 data-active:text-primary data-active:border-primary/30 dark:data-active:bg-primary/15 dark:data-active:text-primary dark:data-active:border-primary/30"
 
 /**
  * The banned layer's counterpart to the traffic totals. Errors keep the
@@ -244,6 +251,8 @@ function Section({ label, children }: { label?: string; children: React.ReactNod
 export function MapControls({
   expanded,
   onExpandedChange,
+  mapPalette,
+  volumeGradient,
   activeLayer,
   onLayerChange,
   projection,
@@ -466,50 +475,48 @@ export function MapControls({
   // mobile bottom drawer so there is a single source of truth for the controls.
   const sections = (
     <>
-      <Section label="Visualization">
-        <Tabs value={activeLayer} onValueChange={(value) => onLayerChange(value as LayerType)}>
-          <TabsList
-            className={cn("grid h-8 w-full", bannedAvailable ? "grid-cols-3" : "grid-cols-2")}
-          >
-            <TabsTrigger
-              value="heatmap"
-              className={cn(
-                LAYER_TAB,
-                "data-active:bg-primary/15 data-active:text-primary data-active:border-primary/30 dark:data-active:bg-primary/15 dark:data-active:text-primary dark:data-active:border-primary/30",
-              )}
+      <Section>
+        <Collapsible className="space-y-1">
+          <div className="flex items-center justify-between">
+            <h3 className={SECTION_LABEL}>Visualization</h3>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="xs" className="group text-muted-foreground">
+                Legend
+                <ChevronDown aria-hidden className="group-data-[state=open]:rotate-180" />
+              </Button>
+            </CollapsibleTrigger>
+          </div>
+          <Tabs value={activeLayer} onValueChange={(value) => onLayerChange(value as LayerType)}>
+            <TabsList
+              className={cn("grid h-8 w-full", bannedAvailable ? "grid-cols-3" : "grid-cols-2")}
             >
-              <Flame className="h-3.5 w-3.5" />
-              Heatmap
-            </TabsTrigger>
-            <TabsTrigger
-              value="markers"
-              className={cn(
-                LAYER_TAB,
-                "data-active:bg-primary/15 data-active:text-primary data-active:border-primary/30 dark:data-active:bg-primary/15 dark:data-active:text-primary dark:data-active:border-primary/30",
-              )}
-            >
-              <MapPin className="h-3.5 w-3.5" />
-              Markers
-            </TabsTrigger>
-            {bannedAvailable && (
-              <TabsTrigger
-                value="banned"
-                className={cn(
-                  LAYER_TAB,
-                  "data-active:bg-red-500/15 data-active:text-red-400 data-active:border-red-500/30 dark:data-active:bg-red-500/15 dark:data-active:text-red-400 dark:data-active:border-red-500/30",
-                )}
-              >
-                <ShieldBan className="h-3.5 w-3.5" />
-                Banned
+              <TabsTrigger value="heatmap" className={LAYER_TAB}>
+                <Flame className="h-3.5 w-3.5" />
+                Heatmap
               </TabsTrigger>
+              <TabsTrigger value="markers" className={LAYER_TAB}>
+                <MapPin className="h-3.5 w-3.5" />
+                Markers
+              </TabsTrigger>
+              {bannedAvailable && (
+                <TabsTrigger value="banned" className={LAYER_TAB}>
+                  <Shield className="h-3.5 w-3.5" />
+                  Banned
+                </TabsTrigger>
+              )}
+            </TabsList>
+          </Tabs>
+          <CollapsibleContent className="py-1">
+            {activeLayer === "banned" ? (
+              <p className="text-xs leading-normal text-muted-foreground">
+                Shield counts show IPs with an active CrowdSec decision seen in this range.
+              </p>
+            ) : (
+              <VolumeKey gradient={volumeGradient} density={activeLayer === "heatmap"} />
             )}
-          </TabsList>
-        </Tabs>
-        {activeLayer === "banned" && (
-          <p className="pt-1 text-xs leading-normal text-muted-foreground">
-            IPs under a current CrowdSec decision, seen in your traffic for the selected range.
-          </p>
-        )}
+            {liveMode && routeEffectsEnabled && <LiveKey palette={mapPalette} />}
+          </CollapsibleContent>
+        </Collapsible>
         <SwitchRow
           icon={Globe2}
           label="Globe"

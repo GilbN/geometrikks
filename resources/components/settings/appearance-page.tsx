@@ -1,5 +1,5 @@
 import { useId } from "react"
-import { Moon, Sun } from "lucide-react"
+import { Check, Moon, Sun } from "lucide-react"
 import { RadioGroup as RadioGroupPrimitive } from "radix-ui"
 
 import { useTheme } from "@/components/theme-provider"
@@ -10,8 +10,11 @@ import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { useSingleKeyShortcuts } from "@/lib/shortcut-preference"
 import { openShortcutsCheatSheet } from "@/components/shortcuts/keyboard-shortcuts"
 import { Toggle } from "@/components/ui/toggle"
+import { standardThemes } from "@/lib/color-vision"
 import {
   COLOR_THEMES,
+  VISION_OPTIONS,
+  parseColorVision,
   THEMES,
   THEME_CATALOG,
   parseTheme,
@@ -20,6 +23,7 @@ import {
   type Theme,
 } from "@/lib/theme"
 import { DETAIL_TEXT, PANEL_TITLE } from "@/lib/typography"
+import { ColorVisionPreview } from "./color-vision-preview"
 import { cn } from "@/lib/utils"
 
 const SCHEME_LABELS: Record<Theme, string> = {
@@ -36,6 +40,13 @@ const OPTION =
 
 const FOCUS_OUTLINE =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+
+const sharedThemes = COLOR_THEMES.filter((theme) => !standardThemes[theme])
+const VISION_LABELS = { standard: "Standard", colorblind: "Colorblind friendly" }
+const hasThemeColors = sharedThemes.length < COLOR_THEMES.length
+const sharedNames = new Intl.ListFormat("en").format(
+  sharedThemes.map((theme) => THEME_CATALOG[theme].label),
+)
 
 const PREVIEW_BAR = "h-1 rounded-full bg-muted-foreground/30"
 
@@ -236,7 +247,27 @@ function ShortcutsSection() {
 }
 
 export function AppearancePage() {
-  const { theme, setTheme, lightTheme, darkTheme } = useTheme()
+  const {
+    theme,
+    setTheme,
+    lightTheme,
+    darkTheme,
+    paletteTheme,
+    themeColors,
+    setThemeColors,
+    colorVision,
+    setColorVision,
+    patternStyle,
+    patternStyles,
+    setShowPatterns,
+    resolvedTheme,
+  } = useTheme()
+  const visionHeadingId = useId()
+  const visionDescriptionId = useId()
+  const patternsId = useId()
+  const patternsHintId = useId()
+  const themeColorsId = useId()
+  const themeColorsHintId = useId()
   const schemeHeadingId = useId()
   const themesHeadingId = useId()
   const phone = usePhoneLayout()
@@ -291,6 +322,89 @@ export function AppearancePage() {
             <ThemeCard key={value} colorTheme={value} />
           ))}
         </div>
+      </section>
+
+      <section aria-labelledby={visionHeadingId} className="@container space-y-3">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id={visionHeadingId} className={PANEL_TITLE}>
+              Color vision
+            </h2>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+              {hasThemeColors && (
+                <Label htmlFor={themeColorsId} className="cursor-pointer gap-2 py-1 text-sm">
+                  Use theme colors
+                  <Switch
+                    id={themeColorsId}
+                    checked={themeColors}
+                    onCheckedChange={setThemeColors}
+                    aria-describedby={themeColorsHintId}
+                  />
+                </Label>
+              )}
+              <Label htmlFor={patternsId} className="cursor-pointer gap-2 py-1 text-sm">
+                Show patterns
+                <Switch
+                  id={patternsId}
+                  checked={patternStyle === "patterned"}
+                  onCheckedChange={setShowPatterns}
+                  aria-describedby={patternsHintId}
+                />
+              </Label>
+            </div>
+          </div>
+          <p className="text-sm leading-normal text-muted-foreground">
+            <span id={visionDescriptionId}>
+              Choose how statuses appear in charts, logs and maps.
+            </span>{" "}
+            <span id={patternsHintId}>
+              Set patterns separately for each palette.
+              <span className="sr-only"> Editing {VISION_LABELS[colorVision]}.</span>
+            </span>{" "}
+            {hasThemeColors && (
+              <span id={themeColorsHintId}>
+                {sharedNames
+                  ? `Theme colors apply to Standard in every theme except ${sharedNames}.`
+                  : "Theme colors apply only to Standard."}
+              </span>
+            )}
+          </p>
+        </div>
+        <RadioGroup
+          aria-labelledby={visionHeadingId}
+          aria-describedby={visionDescriptionId}
+          value={colorVision}
+          onValueChange={(value) => setColorVision(parseColorVision(value))}
+          className="grid-cols-1 gap-3 @xl:grid-cols-2"
+        >
+          {VISION_OPTIONS.map((vision) => (
+            <RadioGroupPrimitive.Item
+              key={vision}
+              value={vision}
+              className={cn(
+                OPTION,
+                FOCUS_OUTLINE,
+                "@container min-w-0 p-2.5 data-[state=checked]:ring-2",
+              )}
+            >
+              <span className="flex items-center justify-between text-sm font-medium">
+                {VISION_LABELS[vision]}
+                <span
+                  aria-hidden
+                  className="grid size-5 place-items-center rounded-full border border-muted-foreground group-data-[state=checked]:border-primary group-data-[state=checked]:bg-primary group-data-[state=checked]:text-primary-foreground"
+                >
+                  {colorVision === vision && <Check size={14} strokeWidth={3} />}
+                </span>
+              </span>
+              <ColorVisionPreview
+                vision={vision}
+                patternStyle={patternStyles[vision]}
+                theme={paletteTheme}
+                scheme={resolvedTheme}
+              />
+            </RadioGroupPrimitive.Item>
+          ))}
+        </RadioGroup>
       </section>
 
       {!phone && <ShortcutsSection />}

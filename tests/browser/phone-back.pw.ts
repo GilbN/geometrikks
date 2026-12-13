@@ -115,6 +115,7 @@ test("Back closes a ban drawer over the map panel and leaves the panel open", as
       },
     }),
   )
+  await page.route("**/api/v1/crowdsec/banned-ips", (route) => route.fulfill({ json: [] }))
   await page.goto("/map?focus=131")
 
   const panel = page.getByRole("dialog", { name: "Oslo" })

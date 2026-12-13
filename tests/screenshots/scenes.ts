@@ -484,7 +484,7 @@ export const STAGES: Record<string, Stage> = {
               getLayer(id: string): unknown
               querySourceFeatures(id: string): unknown[]
             }
-            return map.getLayer("banned-points") ? map.querySourceFeatures("banned-data").length : 0
+            return map.getLayer("banned-count") ? map.querySourceFeatures("banned-data").length : 0
           }),
         { timeout: LOAD_TIMEOUT },
       )

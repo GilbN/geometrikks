@@ -58,6 +58,7 @@ import {
   MAX_COMMENT_LENGTH,
   REPORT_INTERVAL_MS,
   abuseScoreTone,
+  riskLabels,
   buildReportComment,
   CATEGORY_NAMES,
   categoryChipOrder,
@@ -219,20 +220,22 @@ function Fact({ value, label, title }: { value: string; label: string; title?: s
   )
 }
 
-const SCORE_TONE: Record<AbuseScoreTone, { value: string; meter: string }> = {
-  high: { value: "text-destructive", meter: "bg-destructive" },
-  medium: { value: "text-amber-600 dark:text-amber-400", meter: "bg-amber-500" },
-  low: { value: "", meter: "bg-muted-foreground/70" },
+const SCORE_METER: Record<AbuseScoreTone, string> = {
+  high: "bg-(--data-error)",
+  medium: "bg-(--data-warning)",
+  low: "bg-muted-foreground",
 }
 
 function ScoreFact({ score }: { score: number }) {
-  const tone = SCORE_TONE[abuseScoreTone(score)]
+  const tone = abuseScoreTone(score)
   return (
     <div className="relative min-w-0 overflow-hidden rounded-md bg-muted px-2 py-1.5">
-      <b className={cn("block truncate text-[13px] tabular-nums", tone.value)}>{score}%</b>
-      <span className="block text-[10.5px] leading-tight text-muted-foreground">confidence</span>
+      <b className="block text-[13px] tabular-nums">{score}%</b>
+      <span className="block text-[10.5px] leading-tight text-muted-foreground">
+        confidence · {riskLabels[tone]}
+      </span>
       <div aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-foreground/10">
-        <div className={cn("h-full", tone.meter)} style={{ width: `${score}%` }} />
+        <div className={cn("h-full", SCORE_METER[tone])} style={{ width: `${score}%` }} />
       </div>
     </div>
   )
@@ -260,7 +263,7 @@ function CheckResult({ ip }: { ip: string }) {
     >
       {result ? (
         <>
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
             <ScoreFact score={result.abuseConfidenceScore} />
             <Fact
               value={formatNumber(result.totalReports)}

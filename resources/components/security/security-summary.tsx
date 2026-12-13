@@ -3,6 +3,7 @@
  * and the top scenarios. One strip on desktop; on a phone the decisions
  * take the full width and the other two share the row below.
  */
+import { DecisionIcon } from "@/components/status-marks"
 import { Fragment } from "react"
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
@@ -35,7 +36,6 @@ import {
 import { cn } from "@/lib/utils"
 
 const ALERT_DAYS = 7
-const MANUAL_TYPE_DOT: Record<string, string> = { ban: "bg-red-500", captcha: "bg-amber-500" }
 const CAPPED_NOTE = "More alerts than one request reads, so some days count short."
 
 const LABEL_CLASS =
@@ -93,11 +93,16 @@ function DecisionsPart({ status }: { status: CrowdSecStatusResponse | undefined 
   const { data: stats, isPending } = useCrowdsecStats()
   const lines = stats
     ? [
-        { id: "split", icon: ShieldBan, tint: "text-red-500", phrases: splitPhrases(stats.split) },
+        {
+          id: "split",
+          icon: ShieldBan,
+          tint: "text-(color:--data-error)",
+          phrases: splitPhrases(stats.split),
+        },
         {
           id: "expiry",
           icon: Timer,
-          tint: "text-amber-500",
+          tint: "text-(color:--data-warning)",
           phrases: [expiryPhrase(stats.expiringSoon, stats.expiringSoonHours)],
         },
         { id: "origin", icon: Hand, tint: "text-primary", phrases: originPhrases(stats.byOrigin) },
@@ -348,13 +353,7 @@ function ScenariosPart() {
                           variant="outline"
                           className="h-[17px] gap-1 px-1.5 text-[10.5px] text-muted-foreground"
                         >
-                          <span
-                            aria-hidden
-                            className={cn(
-                              "size-1.5 rounded-full",
-                              MANUAL_TYPE_DOT[row.manualType] ?? "bg-muted-foreground",
-                            )}
-                          />
+                          <DecisionIcon type={row.manualType} className="size-3" />
                           {row.manualType}
                         </Badge>
                       )}

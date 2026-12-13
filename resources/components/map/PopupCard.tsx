@@ -89,13 +89,24 @@ export function PopupRow({
   )
 }
 
-/** Count pill in the accent tone, for a popup's headline number. */
-export function PopupBadge({ children }: { children: ReactNode }) {
+// Satellite imagery stays dark even when the popup uses the light theme.
+export function markerText(color: string) {
+  return `light-dark(oklch(from ${color} min(l, 0.46) c h), oklch(from ${color} max(l, 0.74) c h))`
+}
+
+export function PopupBadge({
+  children,
+  markerColor,
+}: {
+  children: ReactNode
+  markerColor: string
+}) {
   return (
     <span
       style={{
-        background: "var(--popup-badge-bg)",
-        color: "var(--popup-badge-text)",
+        background: `color-mix(in srgb, ${markerColor} 16%, transparent)`,
+        color: markerText(markerColor),
+        boxShadow: "inset 0 0 0 1px color-mix(in srgb, currentColor 60%, transparent)",
         padding: "2px 8px",
         borderRadius: "9999px",
         fontSize: "12px",

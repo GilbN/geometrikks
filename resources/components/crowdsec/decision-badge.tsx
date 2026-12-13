@@ -1,13 +1,10 @@
-/**
- * The badge for an active CrowdSec decision. Bans are red, captcha amber,
- * anything a bouncer defines itself grey with its own name. The table
- * variant is the shadcn Badge; the popup variant is the inline-styled pill
- * the map popups draw, since they render outside the app's stylesheet.
- */
+// The extension keeps the Badge colors below. The app styles table and popup
+// labels together through data-decision in main.css.
+import { DecisionIcon } from "@/components/status-marks"
 import type { ReactNode } from "react"
 import { BadgeHint } from "@/components/badge-hint"
 import { Badge } from "@/components/ui/badge"
-import { decisionLabel, decisionPopupColor } from "@/lib/crowdsec"
+import { decisionLabel } from "@/lib/crowdsec"
 import { cn } from "@/lib/utils"
 
 export function DecisionBadge({
@@ -30,22 +27,29 @@ export function DecisionBadge({
   children?: ReactNode
 }) {
   const badgeTitle = title ?? `Active CrowdSec ${type} decision`
+  const decision = type === "ban" || type === "captcha" ? type : "custom"
   if (variant === "popup") {
-    const color = decisionPopupColor(type)
     return (
       <BadgeHint hint={badgeTitle} tappable={!insideButton}>
         <span
+          data-decision={decision}
           style={{
             fontSize: "9px",
             fontWeight: 600,
             textTransform: "uppercase",
-            color,
-            background: `color-mix(in oklab, ${color} 15%, transparent)`,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 3,
+            background:
+              decision === "custom"
+                ? "color-mix(in oklab, var(--popup-muted) 15%, transparent)"
+                : undefined,
             padding: "1px 5px",
             borderRadius: "9999px",
             flexShrink: 0,
           }}
         >
+          <DecisionIcon type={type} className="size-3" />
           {children ?? decisionLabel(type)}
         </span>
       </BadgeHint>
@@ -54,12 +58,14 @@ export function DecisionBadge({
   return (
     <BadgeHint hint={badgeTitle} tappable={!insideButton} hover={hover}>
       <Badge
+        data-decision={decision}
         variant={type === "ban" ? "destructive" : "secondary"}
         className={cn(
           type === "captcha" && "bg-amber-500/10 text-amber-500 dark:bg-amber-500/20",
           className,
         )}
       >
+        <DecisionIcon type={type} className="app-decision-icon" />
         {children ?? decisionLabel(type)}
       </Badge>
     </BadgeHint>

@@ -4,6 +4,8 @@
  * With a mouse the cursor follows hover. On a touch screen it follows a
  * sideways drag or a held finger, and a vertical swipe still scrolls the page.
  */
+import { SymbolMark } from "@/components/status-marks"
+import type { MarkShape } from "@/lib/color-vision"
 import {
   useEffect,
   useId,
@@ -45,14 +47,18 @@ type TimeRange = { startMs: number; endMs: number }
  */
 export type CursorMarks =
   | { kind: "bar"; top: (row: Row) => number | null }
-  | { kind: "line"; dots: ReadonlyArray<{ key: string; color: string }> }
+  | { kind: "line"; dots: ReadonlyArray<{ key: string; color: string; shape?: MarkShape }> }
 
 /**
  * A line's dot renderer that marks only values with empty buckets on both
  * sides: a line through one point draws nothing, so a lone busy hour would
  * not show at all.
  */
-export function isolatedDot(values: ReadonlyArray<number | null | undefined>, color: string) {
+export function isolatedDot(
+  values: ReadonlyArray<number | null | undefined>,
+  color: string,
+  shape?: MarkShape,
+) {
   let hasAny = false
   for (let i = 0; i < values.length; i++) {
     if (isIsolated(values, i)) {
@@ -67,8 +73,15 @@ export function isolatedDot(values: ReadonlyArray<number | null | undefined>, co
     cx?: number
     cy?: number
   }) {
-    return isIsolated(values, props.index) ? (
-      <circle key={props.key ?? undefined} cx={props.cx} cy={props.cy} r={2.5} fill={color} />
+    return props.cx != null && props.cy != null && isIsolated(values, props.index) ? (
+      <SymbolMark
+        key={props.key ?? undefined}
+        shape={shape}
+        x={props.cx}
+        y={props.cy}
+        r={3.5}
+        color={color}
+      />
     ) : (
       <g key={props.key ?? undefined} />
     )
@@ -279,20 +292,14 @@ function CursorOverlay({
       className="pointer-events-none absolute inset-0 size-full [transform:translateZ(0)]"
     >
       <path d={`M${x},${top}V${bottom}`} {...CURSOR_LINE} />
-      {marks.dots.map(({ key, color }) => {
+      {marks.dots.map(({ key, color, shape }) => {
         const value = row[key]
         const y = typeof value === "number" ? yScale(value) : undefined
         if (y == null || !Number.isFinite(y)) return null
         return (
-          <circle
-            key={key}
-            cx={x}
-            cy={clampY(y)}
-            r={3.5}
-            fill="var(--card)"
-            stroke={color}
-            strokeWidth={2}
-          />
+          <g key={key} stroke="var(--card)" strokeWidth={1}>
+            <SymbolMark shape={shape} x={x} y={clampY(y)} r={5} color={color} />
+          </g>
         )
       })}
     </svg>
@@ -361,6 +368,24 @@ const STEP_KEYS: Record<string, (index: number, last: number) => number> = {
   ArrowRight: (index, last) => (index < 0 ? last : Math.min(last, index + 1)),
   Home: () => 0,
   End: (_, last) => last,
+}
+
+export function stepChartBucket(
+  event: React.KeyboardEvent,
+  rows: readonly { timestamp: string }[],
+  index: number,
+  select: (timestamp: string | null) => void,
+) {
+  // Alt+Left and Cmd+Left take the user back in the browser.
+  if (event.altKey || event.ctrlKey || event.metaKey) return
+  if (event.key === "Escape") {
+    select(null)
+    return
+  }
+  const move = STEP_KEYS[event.key]
+  if (!move || !rows.length) return
+  event.preventDefault()
+  select(rows[move(index, rows.length - 1)].timestamp)
 }
 
 /**
@@ -660,21 +685,13 @@ export function TimeChart({
   }, [frameRef, cursor])
 
   const step = (event: React.KeyboardEvent) => {
-    // Alt+Left and Cmd+Left are the browser's Back; modified keys are not ours.
-    if (event.altKey || event.ctrlKey || event.metaKey) return
-    if (event.key === "Escape") {
-      cursor.set(null)
-      speak("")
-      return
-    }
-    const move = STEP_KEYS[event.key]
-    if (!move || rows.length === 0) return
-    event.preventDefault()
     const current = cursor.get().bucket
     const index = rows.findIndex((row) => Date.parse(row.timestamp) === current)
-    const bucket = Date.parse(rows[move(index, rows.length - 1)].timestamp)
-    cursor.set(bucket)
-    speak(describe(bucket))
+    stepChartBucket(event, rows, index, (timestamp) => {
+      const bucket = timestamp == null ? null : Date.parse(timestamp)
+      cursor.set(bucket)
+      speak(bucket == null ? "" : describe(bucket))
+    })
   }
   // A chart that unmounts under the pointer, such as on a range change, sends no pointerleave.
   useEffect(

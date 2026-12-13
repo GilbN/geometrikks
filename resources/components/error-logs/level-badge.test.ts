@@ -3,13 +3,13 @@ import { describe, expect, it } from "vite-plus/test"
 import { levelCardClass } from "./level-badge"
 
 describe("levelCardClass", () => {
-  it("tints a card red for the severe levels", () => {
+  it("uses the error tone for the severe levels", () => {
     for (const level of ["emerg", "alert", "crit", "error"])
-      expect(levelCardClass(level)).toContain("border-red-500/30")
+      expect(levelCardClass(level)).toContain("--data-error")
   })
 
-  it("tints a card amber for warn", () => {
-    expect(levelCardClass("warn")).toContain("border-amber-500/30")
+  it("uses the warning tone for warn", () => {
+    expect(levelCardClass("warn")).toContain("--data-warning")
   })
 
   it("leaves the plain card for the quiet levels", () => {

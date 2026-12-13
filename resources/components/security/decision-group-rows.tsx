@@ -195,7 +195,7 @@ export function DecisionGroupRows(props: Props) {
               <>
                 {(group.requestCount24h ?? 0) > 0 && (
                   <span
-                    className="shrink-0 font-semibold tabular-nums text-amber-500"
+                    className="shrink-0 font-semibold tabular-nums text-(color:--status-4xx-text)"
                     title="Requests in this server's logs in the last 24 hours"
                   >
                     {group.requestCount24h} seen
@@ -303,7 +303,7 @@ export function DecisionGroupRows(props: Props) {
         <TableCell
           className={cn(
             "text-right tabular-nums",
-            (group.requestCount24h ?? 0) > 0 && "font-semibold text-amber-500",
+            (group.requestCount24h ?? 0) > 0 && "font-semibold text-(color:--status-4xx-text)",
           )}
         >
           {group.requestCount24h ?? "-"}

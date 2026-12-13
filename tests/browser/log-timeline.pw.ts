@@ -242,6 +242,26 @@ test.describe("with a record docked", () => {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true })
 
+  test("a tap reads one bucket before zooming", async ({ page }) => {
+    const { timeline } = await mockTraffic(page)
+    await page.goto("/access-logs")
+    await stripReady(page)
+    const at = await across(page, 0.5)
+    await page.touchscreen.tap(at.x, at.y)
+    await expect(strip(page)).toContainText("2xx")
+    await expect(strip(page).getByRole("button", { name: "Clear", exact: true })).toBeVisible()
+    await strip(page).getByRole("button", { name: "Show these" }).tap()
+    await expect
+      .poll(() => {
+        const url = timeline.at(-1)!
+        return (
+          Date.parse(url.searchParams.get("toTimestamp")!) -
+          Date.parse(url.searchParams.get("fromTimestamp")!)
+        )
+      })
+      .toBe(HOUR_MS - 1)
+  })
+
   test("a drag marks a span, and Show these zooms to it", async ({ page, context }) => {
     await mockTraffic(page)
     await page.goto("/access-logs")

@@ -1,7 +1,5 @@
-/**
- * The DROP mark: red text in a red ring with a stop icon. A CrowdSec ban is
- * a filled red tint, so a banned DROP IP still reads as two facts.
- */
+// The extension uses the colors below. In the app, main.css sets the
+// data-list-mark outline so it stays distinct from a filled decision badge.
 import { OctagonX } from "lucide-react"
 import { BadgeHint } from "@/components/badge-hint"
 import { Badge } from "@/components/ui/badge"
@@ -40,6 +38,7 @@ export function DropBadge({
   return (
     <BadgeHint hint={title} tappable={!insideButton} holdsLink={linked} hover={hover}>
       <Badge
+        data-list-mark=""
         variant="outline"
         className={cn(
           "border-destructive/55 font-semibold tracking-[0.02em] text-destructive",

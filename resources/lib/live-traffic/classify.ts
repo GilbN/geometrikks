@@ -4,27 +4,13 @@
  */
 import type { StatusClass } from "./types"
 
-export const PACKET_COLORS: Record<StatusClass, string> = {
-  "2xx": "#34d399",
-  "3xx": "#38bdf8",
-  "4xx": "#fbbf24",
-  "5xx": "#f87171",
-  // A geo event with no paired log line: we know where, not what.
-  unknown: "#22d3ee",
-}
-
-/** Cage rings drawn over a flagged IP's packet: red for a ban (matching the
- *  banned overlay), amber for a captcha. Other decision types use the red ring. */
-export const BANNED_RING_COLOR = "#ef4444"
-export const CAPTCHA_RING_COLOR = "#f59e0b"
-
 const MIN_RADIUS = 3
 const MAX_RADIUS = 7
 /** Bytes at which a packet reaches full size. */
 const RADIUS_CEILING_BYTES = 1_000_000
 
 export function statusClass(code: number | null | undefined): StatusClass {
-  if (typeof code !== "number") return "unknown"
+  if (typeof code !== "number" || !Number.isInteger(code)) return "unknown"
   if (code >= 200 && code < 300) return "2xx"
   if (code >= 300 && code < 400) return "3xx"
   if (code >= 400 && code < 500) return "4xx"
@@ -56,10 +42,6 @@ const REFUSED_STATUS_CODES = new Set([401, 403, 429, 444])
  */
 export function isThreat(code: number | null | undefined, banned: boolean): boolean {
   return banned || (typeof code === "number" && REFUSED_STATUS_CODES.has(code))
-}
-
-export function packetColor(status: StatusClass): string {
-  return PACKET_COLORS[status]
 }
 
 /** Log-scaled so a 40 MB download does not dwarf every other packet. */

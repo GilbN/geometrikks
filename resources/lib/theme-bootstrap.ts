@@ -1,5 +1,7 @@
 import {
   COLOR_THEMES,
+  DEFAULT_VISION,
+  VISION_OPTIONS,
   DEFAULT_COLOR_THEME,
   DEFAULT_MODE,
   LEGACY_ACCENT_THEMES,
@@ -9,10 +11,16 @@ import {
   themeColor,
 } from "./theme.ts"
 
+import { visionPalettes, standardThemes } from "./color-vision.ts"
+
 /** Inline, synchronous startup code. Both the HTML build and tests use this. */
 export function themeHead(): string {
   const config = JSON.stringify({
     modes: THEMES,
+    vision: VISION_OPTIONS,
+    defaultVision: DEFAULT_VISION,
+    palettes: visionPalettes,
+    standardThemes,
     defaultMode: DEFAULT_MODE,
     themes: COLOR_THEMES,
     catalog: THEME_CATALOG,
@@ -38,6 +46,13 @@ export function themeHead(): string {
       const root = document.documentElement;
       root.classList.add(dark ? 'dark' : 'light');
       root.setAttribute('data-theme', theme);
+      const savedVision = read(config.keys.colorVision);
+      const vision = config.vision.includes(savedVision) ? savedVision : config.defaultVision;
+      root.setAttribute('data-color-vision',vision);
+      const overrides = vision === 'standard' && read(config.keys.themeColors) === 'on'
+        ? config.standardThemes[theme] : undefined;
+      const colors = (overrides ?? config.palettes[vision])[dark ? 'dark' : 'light'];
+      for (const [key,value] of Object.entries(colors.variables)) root.style.setProperty(key,value);
       root.style.colorScheme = dark ? 'dark' : 'light';
       const palette = config.catalog[theme][dark ? 'dark' : 'light'];
       root.style.setProperty('--startup-background', palette.themeColor);

@@ -773,6 +773,7 @@ export function useBannedIps() {
   return useQuery({
     queryKey: queryKeys.crowdsec.bannedIps,
     queryFn: fetchCrowdsecBannedIps,
+    retry: false,
     enabled: status?.enabled === true,
     // With CAPI blocklists the list holds tens of thousands of IPs. Without a
     // staleTime, each IP sheet or popup that mounts refetches it.
@@ -2463,6 +2464,7 @@ export function useIpDecisions(ip: string | undefined) {
   return useQuery({
     queryKey: queryKeys.crowdsec.lookup(ip ?? "", lastRefresh),
     queryFn: () => fetchCrowdsecDecisionLookup(ip!),
+    retry: false,
     enabled: Boolean(ip) && status?.enabled === true,
     staleTime: 30 * 1000,
   })

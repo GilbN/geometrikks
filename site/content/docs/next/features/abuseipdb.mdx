@@ -38,7 +38,7 @@ Reporting needs the key. The blacklist needs the key or a file. Without them, st
 
 The inspector's header always links to the address's page on abuseipdb.com. Your browser opens that page only when you click the link, and the server sends nothing.
 
-With `ABUSEIPDB_API_KEY` set, opening a public IP in the inspector also asks AbuseIPDB for its score. A badge in the header shows the confidence score and the number of reports, and adds Tor or whitelisted when AbuseIPDB says so. The badge is gray below 25%, amber from 25% and red from 75%. Hover it, or tap it on a phone, for the number of users who reported the address, when it was last reported and its usage type.
+With `ABUSEIPDB_API_KEY` set, opening a public IP in the inspector also asks AbuseIPDB for its score. A badge in the header shows the confidence score and the number of reports, and adds Tor or whitelisted when AbuseIPDB says so. The badge reads Low risk below 25%, Medium risk from 25% and High risk from 75%. Hover it, or tap it on a phone, for the number of users who reported the address, when it was last reported and its usage type.
 
 Each lookup spends one of your daily AbuseIPDB checks, and the free plan gets 1,000 a day. GeoMetrikks keeps each answer for 15 minutes, and opening the same IP again in that time spends no check. There are two exceptions. The cache holds the 512 most recently checked IPs, so an IP costs a check again once GeoMetrikks has checked 512 other IPs after it. A restart empties the cache. A private or reserved address, such as one in 192.168.0.0/16, gets no badge and no lookup. If the lookup fails, the badge becomes Retry AbuseIPDB check with the error next to it.
 
@@ -95,9 +95,9 @@ The app log gets an `abuseipdb_report_sent` line for each sent report, with the 
 
 AbuseIPDB's blacklist lists IPs with a 100% confidence score. With `ABUSEIPDB_BLACKLIST_ENABLED=true`, GeoMetrikks downloads up to 10,000 of them every `ABUSEIPDB_BLACKLIST_REFRESH_HOURS` hours, 24 by default, and keeps the public addresses.
 
-An IP on the list gets the same dashed red outline as an IP on a [Spamhaus DROP list](./drop-lists.mdx), wherever the app shows it as a label, in tables and in map popups. A CrowdSec decision is a red fill, so a banned listed address shows the fill inside the outline. An address on both lists gets one outline, and the tooltip names both.
+An IP on the list gets the same dashed outline as an IP on a [Spamhaus DROP list](./drop-lists.mdx), wherever the app shows it as a label, in tables and in map popups. A CrowdSec decision adds an icon and a fill, so a banned listed address shows the fill inside the outline. An address on both lists gets one outline, and the tooltip names both.
 
-An AbuseIPDB blacklist mark, red text in a red ring with a shield icon, names the listing in:
+Look for the AbuseIPDB blacklist badge with a shield icon in these places.
 
 - the IP inspector's header;
 - the IP actions menu's header, and the ban drawer it opens on a phone;
