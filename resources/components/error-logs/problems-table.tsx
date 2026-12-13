@@ -356,7 +356,7 @@ export function ProblemsTable({
     orderBy: sort,
     muted,
   })
-  const { colorVision } = useTheme()
+  const { patternStyle } = useTheme()
   const [timelineShown] = useTimelineShown("error-logs")
   const timeline = useErrorLogTimeline(isPlaceholderData ? undefined : data?.sent, dataUpdatedAt, {
     enabled: timelineShown,
@@ -450,7 +450,7 @@ export function ProblemsTable({
               <LogTimeline
                 query={timeline}
                 onRangeChange={onTimelineRange}
-                config={problemTimelines[colorVision]}
+                config={problemTimelines[patternStyle]}
               />
             )
           }

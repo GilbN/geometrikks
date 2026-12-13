@@ -3,6 +3,9 @@ import {
   type ColorTheme,
   type ColorVision,
   parseColorVision,
+  PATTERN_KEYS,
+  parsePatternStyle,
+  type PatternStyle,
   type ResolvedTheme,
   type Theme,
   parseColorTheme,
@@ -17,6 +20,7 @@ import { visionPalette } from "@/lib/color-vision"
 // Routing between signed-out and signed-in views can remount the provider.
 let unsavedVision: ColorVision | undefined
 let unsavedThemeColors: boolean | undefined
+const unsavedPatterns: Partial<Record<ColorVision, PatternStyle>> = {}
 
 type ThemeProviderProps = {
   children: React.ReactNode
@@ -29,6 +33,9 @@ type ThemeProviderState = {
   theme: Theme
   colorVision: ColorVision
   setColorVision: (value: ColorVision) => void
+  patternStyles: Record<ColorVision, PatternStyle>
+  patternStyle: PatternStyle
+  setShowPatterns: (enabled: boolean) => void
   themeColors: boolean
   setThemeColors: (enabled: boolean) => void
   paletteTheme: ColorTheme | undefined
@@ -68,6 +75,10 @@ function writeStorage(key: string, value: string) {
   }
 }
 
+function readPatternStyle(vision: ColorVision) {
+  return unsavedPatterns[vision] ?? parsePatternStyle(vision, readStorage(PATTERN_KEYS[vision]))
+}
+
 export function ThemeProvider({
   children,
   defaultTheme = "system",
@@ -76,6 +87,10 @@ export function ThemeProvider({
   const [colorVision, setVision] = useState(
     () => unsavedVision ?? parseColorVision(readStorage(THEME_STORAGE_KEYS.colorVision)),
   )
+  const [patternStyles, setPatternStyles] = useState(() => ({
+    standard: readPatternStyle("standard"),
+    colorblind: readPatternStyle("colorblind"),
+  }))
   const [themeColors, setThemeColorsState] = useState(
     () => unsavedThemeColors ?? readStorage(THEME_STORAGE_KEYS.themeColors) === "on",
   )
@@ -139,6 +154,15 @@ export function ThemeProvider({
     return {
       theme,
       colorVision,
+      patternStyles,
+      patternStyle: patternStyles[colorVision],
+      setShowPatterns: (enabled) => {
+        const style = enabled ? "patterned" : "solid"
+        unsavedPatterns[colorVision] = writeStorage(PATTERN_KEYS[colorVision], style)
+          ? undefined
+          : style
+        setPatternStyles((current) => ({ ...current, [colorVision]: style }))
+      },
       themeColors,
       paletteTheme,
       setThemeColors: (enabled) => {
@@ -169,6 +193,7 @@ export function ThemeProvider({
   }, [
     theme,
     colorVision,
+    patternStyles,
     themeColors,
     paletteTheme,
     resolvedTheme,

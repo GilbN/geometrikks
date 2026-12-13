@@ -50,8 +50,8 @@ function responseMarks(patterned: boolean) {
 }
 
 export const httpMarks = {
-  standard: responseMarks(false),
-  colorblind: responseMarks(true),
+  solid: responseMarks(false),
+  patterned: responseMarks(true),
 }
 
 // MapLibre needs sRGB values for the same emerald, sky, amber and red shades as the badges.

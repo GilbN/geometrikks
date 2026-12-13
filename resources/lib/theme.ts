@@ -17,6 +17,18 @@ export function parseColorVision(value: string | null): ColorVision {
   return value === "colorblind" ? value : DEFAULT_VISION
 }
 
+export type PatternStyle = "solid" | "patterned"
+
+export const PATTERN_KEYS = {
+  standard: "geometrikks-patterns-standard",
+  colorblind: "geometrikks-patterns-colorblind",
+} as const satisfies Record<ColorVision, string>
+
+export function parsePatternStyle(vision: ColorVision, value: string | null): PatternStyle {
+  if (value === "solid" || value === "patterned") return value
+  return vision === "colorblind" ? "patterned" : "solid"
+}
+
 export type ResolvedTheme = Exclude<Theme, "system">
 
 /** The mode a preference lands on once "system" is read against the OS setting. */

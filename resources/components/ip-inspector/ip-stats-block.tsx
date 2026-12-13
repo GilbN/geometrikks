@@ -42,7 +42,7 @@ export function IpStatsBlock({
   onZoom: (from: string, to: string) => void
 }) {
   const patternId = useId()
-  const { colorVision } = useTheme()
+  const { patternStyle } = useTheme()
   const start = useRef<React.Touch | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const total = profile.totalRequests
@@ -96,7 +96,7 @@ export function IpStatsBlock({
         />
       </div>
 
-      <StatusSplit vision={colorVision} mix={mix} />
+      <StatusSplit patternStyle={patternStyle} mix={mix} />
       <div
         role="application"
         aria-label="Requests by time. Use arrow keys to read a bucket."

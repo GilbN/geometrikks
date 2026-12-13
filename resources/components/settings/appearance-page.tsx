@@ -42,6 +42,7 @@ const FOCUS_OUTLINE =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 
 const sharedThemes = COLOR_THEMES.filter((theme) => !standardThemes[theme])
+const VISION_LABELS = { standard: "Standard", colorblind: "Colorblind friendly" }
 const hasThemeColors = sharedThemes.length < COLOR_THEMES.length
 const sharedNames = new Intl.ListFormat("en").format(
   sharedThemes.map((theme) => THEME_CATALOG[theme].label),
@@ -256,10 +257,15 @@ export function AppearancePage() {
     setThemeColors,
     colorVision,
     setColorVision,
+    patternStyle,
+    patternStyles,
+    setShowPatterns,
     resolvedTheme,
   } = useTheme()
   const visionHeadingId = useId()
   const visionDescriptionId = useId()
+  const patternsId = useId()
+  const patternsHintId = useId()
   const themeColorsId = useId()
   const themeColorsHintId = useId()
   const schemeHeadingId = useId()
@@ -324,21 +330,36 @@ export function AppearancePage() {
             <h2 id={visionHeadingId} className={PANEL_TITLE}>
               Color vision
             </h2>
-            {hasThemeColors && (
-              <Label htmlFor={themeColorsId} className="cursor-pointer gap-2 py-1 text-sm">
-                Use theme colors
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+              {hasThemeColors && (
+                <Label htmlFor={themeColorsId} className="cursor-pointer gap-2 py-1 text-sm">
+                  Use theme colors
+                  <Switch
+                    id={themeColorsId}
+                    checked={themeColors}
+                    onCheckedChange={setThemeColors}
+                    aria-describedby={themeColorsHintId}
+                  />
+                </Label>
+              )}
+              <Label htmlFor={patternsId} className="cursor-pointer gap-2 py-1 text-sm">
+                Show patterns
                 <Switch
-                  id={themeColorsId}
-                  checked={themeColors}
-                  onCheckedChange={setThemeColors}
-                  aria-describedby={themeColorsHintId}
+                  id={patternsId}
+                  checked={patternStyle === "patterned"}
+                  onCheckedChange={setShowPatterns}
+                  aria-describedby={patternsHintId}
                 />
               </Label>
-            )}
+            </div>
           </div>
           <p className="text-sm leading-normal text-muted-foreground">
             <span id={visionDescriptionId}>
               Choose how statuses appear in charts, logs and maps.
+            </span>{" "}
+            <span id={patternsHintId}>
+              Set patterns separately for each palette.
+              <span className="sr-only"> Editing {VISION_LABELS[colorVision]}.</span>
             </span>{" "}
             {hasThemeColors && (
               <span id={themeColorsHintId}>
@@ -367,7 +388,7 @@ export function AppearancePage() {
               )}
             >
               <span className="flex items-center justify-between text-sm font-medium">
-                {vision === "standard" ? "Standard" : "Colorblind friendly"}
+                {VISION_LABELS[vision]}
                 <span
                   aria-hidden
                   className="grid size-5 place-items-center rounded-full border border-muted-foreground group-data-[state=checked]:border-primary group-data-[state=checked]:bg-primary group-data-[state=checked]:text-primary-foreground"
@@ -375,7 +396,12 @@ export function AppearancePage() {
                   {colorVision === vision && <Check size={14} strokeWidth={3} />}
                 </span>
               </span>
-              <ColorVisionPreview vision={vision} theme={paletteTheme} scheme={resolvedTheme} />
+              <ColorVisionPreview
+                vision={vision}
+                patternStyle={patternStyles[vision]}
+                theme={paletteTheme}
+                scheme={resolvedTheme}
+              />
             </RadioGroupPrimitive.Item>
           ))}
         </RadioGroup>

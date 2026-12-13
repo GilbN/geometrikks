@@ -8,7 +8,7 @@ import {
   type MarkPattern,
   type MarkShape,
 } from "@/lib/color-vision"
-import type { ColorVision } from "@/lib/theme"
+import type { PatternStyle } from "@/lib/theme"
 import type { MixSlice } from "@/lib/live-traffic/summary"
 
 export function DecisionIcon({ type, className }: { type: string; className?: string }) {
@@ -127,17 +127,29 @@ export function MarkKey({
   )
 }
 
-export function StatusKey({ status, vision }: { status: MixSlice["status"]; vision: ColorVision }) {
+export function StatusKey({
+  status,
+  patternStyle,
+}: {
+  status: MixSlice["status"]
+  patternStyle: PatternStyle
+}) {
   return (
     <>
-      <MarkKey color={statusColor(status)} mark={httpMarks[vision].byStatus[status]} />
+      <MarkKey color={statusColor(status)} mark={httpMarks[patternStyle].byStatus[status]} />
       {status === "unknown" ? "No status" : status === "other" ? "Other" : status}
     </>
   )
 }
 
-export function StatusSplit({ mix, vision }: { mix: MixSlice[]; vision: ColorVision }) {
-  const statusMarks = httpMarks[vision].byStatus
+export function StatusSplit({
+  mix,
+  patternStyle,
+}: {
+  mix: MixSlice[]
+  patternStyle: PatternStyle
+}) {
+  const statusMarks = httpMarks[patternStyle].byStatus
   const prefix = useId()
   return (
     <div aria-label="Status split" className="space-y-1.5">
@@ -158,7 +170,7 @@ export function StatusSplit({ mix, vision }: { mix: MixSlice[]; vision: ColorVis
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] tabular-nums text-foreground">
         {mix.map(({ status, share, count }) => (
           <span key={status} className="inline-flex items-center gap-1">
-            <StatusKey status={status} vision={vision} />
+            <StatusKey status={status} patternStyle={patternStyle} />
             <b>{count.toLocaleString()}</b> {Math.round(share * 100)}%
           </span>
         ))}

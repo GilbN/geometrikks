@@ -9,7 +9,7 @@ import {
 } from "@/lib/color-vision"
 import { DecisionRing } from "@/components/map/map-key"
 import { MarkKey, Pattern } from "@/components/status-marks"
-import type { ColorTheme, ColorVision, ResolvedTheme } from "@/lib/theme"
+import type { ColorTheme, ColorVision, PatternStyle, ResolvedTheme } from "@/lib/theme"
 
 const buckets = [
   [31, 8, 4, 2],
@@ -73,15 +73,17 @@ function SampleMap() {
 
 export function ColorVisionPreview({
   vision,
+  patternStyle,
   theme,
   scheme,
 }: {
   vision: ColorVision
+  patternStyle: PatternStyle
   theme: ColorTheme | undefined
   scheme: ResolvedTheme
 }) {
   const prefix = useId()
-  const statusMarks = httpMarks[vision].byStatus
+  const statusMarks = httpMarks[patternStyle].byStatus
   return (
     <span
       aria-hidden="true"

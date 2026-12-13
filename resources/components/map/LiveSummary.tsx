@@ -126,14 +126,14 @@ function Rate({ dense }: { dense: boolean }) {
 
 /** The shape of the traffic: a wave of 404s reads before any number does. */
 function ResponseMix({ summary }: { summary: Summary }) {
-  const { colorVision } = useTheme()
+  const { patternStyle } = useTheme()
   return (
     <div>
       <SectionLabel>Response mix</SectionLabel>
       {summary.total === 0 ? (
         <p className="text-[10px] text-muted-foreground">Waiting for traffic</p>
       ) : (
-        <StatusSplit vision={colorVision} mix={summary.mix} />
+        <StatusSplit patternStyle={patternStyle} mix={summary.mix} />
       )}
     </div>
   )

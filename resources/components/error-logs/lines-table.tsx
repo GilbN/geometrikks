@@ -478,7 +478,7 @@ export function LinesTable({
     order,
     muted,
   })
-  const { colorVision } = useTheme()
+  const { patternStyle } = useTheme()
   const [timelineShown] = useTimelineShown("error-logs")
   const timeline = useErrorLogTimeline(isPlaceholderData ? undefined : data?.sent, dataUpdatedAt, {
     enabled: timelineShown,
@@ -600,7 +600,7 @@ export function LinesTable({
               <LogTimeline
                 query={timeline}
                 onRangeChange={onTimelineRange}
-                config={errorTimelines[colorVision]}
+                config={errorTimelines[patternStyle]}
               />
             )
           }

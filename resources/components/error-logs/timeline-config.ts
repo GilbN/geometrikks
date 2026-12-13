@@ -69,12 +69,12 @@ export const ERROR_PROBLEMS_TIMELINE_CONFIG: TimelineSeriesConfig<ErrorLogTimeli
 
 const patternedMarks = levelMarks(true)
 export const errorTimelines = {
-  standard: ERROR_TIMELINE_CONFIG,
-  colorblind: { ...ERROR_TIMELINE_CONFIG, marks: patternedMarks },
+  solid: ERROR_TIMELINE_CONFIG,
+  patterned: { ...ERROR_TIMELINE_CONFIG, marks: patternedMarks },
 }
 export const problemTimelines = {
-  standard: ERROR_PROBLEMS_TIMELINE_CONFIG,
-  colorblind: { ...ERROR_PROBLEMS_TIMELINE_CONFIG, marks: patternedMarks },
+  solid: ERROR_PROBLEMS_TIMELINE_CONFIG,
+  patterned: { ...ERROR_PROBLEMS_TIMELINE_CONFIG, marks: patternedMarks },
 }
 
 /** A level's color on the page's charts, from the timeline config; muted for an unknown level. */

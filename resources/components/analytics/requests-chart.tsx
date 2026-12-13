@@ -126,7 +126,7 @@ function RequestsReadout({
   /** Adds the requests outside 2xx to 5xx to the count views' legend. */
   hasOther: boolean
 }) {
-  const seriesMarks = httpMarks[useTheme().colorVision].bySeries
+  const seriesMarks = httpMarks[useTheme().patternStyle].bySeries
   const dragged = useDraggedRows(cursor, buckets)
   const totals = useMemo(() => {
     const sums = trafficTotals(dragged ?? buckets)
@@ -156,7 +156,7 @@ function RequestsReadout({
 
 export function RequestsChart({ className }: { className?: string }) {
   const { data, error, isLoading, isError, refetch } = useTimeSeries()
-  const seriesMarks = httpMarks[useTheme().colorVision].bySeries
+  const seriesMarks = httpMarks[useTheme().patternStyle].bySeries
   const { range, customRange } = useTimeRange()
   // The Status classes chart's key: its view ids carry over, the old Requests chart's do not.
   const options = useChartOptions("status", REQUESTS_OPTIONS)

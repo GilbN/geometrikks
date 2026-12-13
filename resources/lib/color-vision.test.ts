@@ -7,7 +7,7 @@ import {
   httpMarks,
   visionPalettes,
 } from "./color-vision"
-import { parseColorVision, VISION_OPTIONS } from "./theme"
+import { parseColorVision, parsePatternStyle, VISION_OPTIONS } from "./theme"
 
 describe("Color vision", () => {
   it("keeps the four status hues in response order", () => {
@@ -23,19 +23,25 @@ describe("Color vision", () => {
       ["#005BAB", "#2E0C61", "#9A6B00", "#85182A"],
       ["#58D9FF", "#9776F2", "#FFF183", "#FF8957"],
     ])
-    expect(HTTP_CLASSES.map((key) => httpMarks.standard.byStatus[key].shape)).toEqual([
+    expect(HTTP_CLASSES.map((key) => httpMarks.solid.byStatus[key].shape)).toEqual([
       "circle",
       "diamond",
       "triangle",
       "square",
     ])
   })
-  it("adds patterns to HTTP classes only in Colorblind friendly", () => {
-    for (const key of HTTP_CLASSES) {
-      expect(httpMarks.standard.byStatus[key].pattern).toBe("solid")
-      expect(httpMarks.standard.bySeries[`status${key}`].dash).toBeUndefined()
+  it("defaults to patterns only for Colorblind friendly when the preference is missing or invalid", () => {
+    for (const value of [null, "invalid"]) {
+      expect(parsePatternStyle("standard", value)).toBe("solid")
+      expect(parsePatternStyle("colorblind", value)).toBe("patterned")
     }
-    expect(HTTP_CLASSES.map((key) => httpMarks.colorblind.byStatus[key].pattern)).toEqual([
+  })
+  it("pairs HTTP fills with matching line styles", () => {
+    for (const key of HTTP_CLASSES) {
+      expect(httpMarks.solid.byStatus[key].pattern).toBe("solid")
+      expect(httpMarks.solid.bySeries[`status${key}`].dash).toBeUndefined()
+    }
+    expect(HTTP_CLASSES.map((key) => httpMarks.patterned.byStatus[key].pattern)).toEqual([
       "solid",
       "rising",
       "dots",

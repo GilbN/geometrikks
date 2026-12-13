@@ -422,7 +422,7 @@ export function AccessLogsTable({
   onPageSizeChange,
   onSortChange,
 }: AccessLogsTableProps) {
-  const { colorVision } = useTheme()
+  const { patternStyle } = useTheme()
   const { filters, setFilters, muted } = useAccessLogFilters()
   const filterTargetsFor = useMemo(
     () => accessLogFilterTargets(filters, setFilters),
@@ -633,7 +633,7 @@ export function AccessLogsTable({
               <LogTimeline
                 query={timeline}
                 onRangeChange={onTimelineRange}
-                config={accessTimelines[colorVision]}
+                config={accessTimelines[patternStyle]}
               />
             )
           }

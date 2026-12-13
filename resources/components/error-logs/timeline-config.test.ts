@@ -50,12 +50,12 @@ describe("levelColor", () => {
   })
 })
 
-it("uses solid levels in Standard and distinct patterns in Colorblind friendly on both tabs", () => {
+it("offers solid fills or distinct patterns for each level on both tabs", () => {
   for (const timelines of [errorTimelines, problemTimelines]) {
-    const { standard, colorblind } = timelines
-    expect(standard.keys.every((level) => standard.marks[level].pattern === "solid")).toBe(true)
-    expect(new Set(colorblind.keys.map((level) => colorblind.marks[level].pattern)).size).toBe(
-      colorblind.keys.length,
+    const { solid, patterned } = timelines
+    expect(solid.keys.every((level) => solid.marks[level].pattern === "solid")).toBe(true)
+    expect(new Set(patterned.keys.map((level) => patterned.marks[level].pattern)).size).toBe(
+      patterned.keys.length,
     )
   }
 })

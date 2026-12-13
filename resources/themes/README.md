@@ -1,7 +1,7 @@
 # Themes
 
 A theme is a pair of palettes, one light and one dark. Aurora, Moss, Forge, Night,
-Glacier, Dusk, Lyng and Storm ship today. Settings > Appearance saves five
+Glacier, Dusk, Lyng and Storm ship today. Settings > Appearance saves these
 preferences in this browser.
 
 | Preference | Values | Storage key |
@@ -11,6 +11,8 @@ preferences in this browser.
 | Dark mode theme | `aurora`, `moss`, `forge`, `night`, `glacier`, `dusk`, `lyng`, `storm` | `geometrikks-dark-theme` |
 | Color vision | `standard`, `colorblind` | `geometrikks-color-vision` |
 | Use theme colors | `on`, `off` | `geometrikks-theme-colors` |
+| Standard patterns | `solid` (default), `patterned` | `geometrikks-patterns-standard` |
+| Colorblind friendly patterns | `solid`, `patterned` (default) | `geometrikks-patterns-colorblind` |
 
 Mode defaults to `dark` and both themes to `aurora`. `system` follows
 `prefers-color-scheme` and re-resolves when the OS setting changes. The page paints

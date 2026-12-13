@@ -38,7 +38,7 @@ export function DecisionRing({ type }: { type: (typeof decisionRings)[number] })
 }
 
 export function LiveKey({ palette }: { palette: VisionPalette }) {
-  const { colorVision, resolvedTheme } = useTheme()
+  const { patternStyle, resolvedTheme } = useTheme()
   // A custom ring can change hue between schemes. Outline bright satellite symbols on light panels.
   const satelliteKey = palette.customTheme !== undefined && palette.scheme !== resolvedTheme
   const symbolEdge =
@@ -51,7 +51,7 @@ export function LiveKey({ palette }: { palette: VisionPalette }) {
     >
       {MIX_ORDER.map((status) => (
         <span key={status} className={cn("inline-flex items-center gap-1", symbolEdge)}>
-          <StatusKey status={status} vision={colorVision} />
+          <StatusKey status={status} patternStyle={patternStyle} />
         </span>
       ))}
       <span className="inline-flex items-center gap-1">

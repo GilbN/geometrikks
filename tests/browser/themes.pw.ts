@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import {
+  PATTERN_KEYS,
   VISION_OPTIONS,
   COLOR_THEMES,
   THEME_CATALOG,
@@ -538,6 +539,8 @@ test("settings page mixes light and dark themes", async ({ context, page }) => {
   await page.keyboard.press("Tab")
   await expect(themeColors(page)).toBeFocused()
   await page.keyboard.press("Tab")
+  await expect(patterns(page)).toBeFocused()
+  await page.keyboard.press("Tab")
   await expect(settings.getByRole("radio", { name: "Standard", exact: true })).toBeFocused()
 
   // Mixed sides, so a circle that wrongly set both sides would change the pair.
@@ -556,6 +559,7 @@ test("settings page mixes light and dark themes", async ({ context, page }) => {
 })
 
 const visionGroup = (page: Page) => page.getByRole("radiogroup", { name: "Color vision" })
+const patterns = (page: Page) => page.getByRole("switch", { name: "Show patterns" })
 const themeColors = (page: Page) => page.getByRole("switch", { name: "Use theme colors" })
 
 test("Color vision remembers theme colors without changing Colorblind friendly", async ({
@@ -587,6 +591,34 @@ test("Color vision remembers theme colors without changing Colorblind friendly",
   expect(await green(root)).toBe(dataColors.colorblind.dark["2xx"])
   await group.getByRole("radio", { name: "Standard" }).click()
   expect(await green(root)).toBe(dataColors.standard.dark["2xx"])
+})
+
+test("Color vision remembers chart patterns separately for each palette", async ({ page }) => {
+  await openGallery(page, { mode: "dark", theme: "forge" })
+  const group = visionGroup(page)
+  const standard = group.getByRole("radio", { name: "Standard", exact: true })
+  const friendly = group.getByRole("radio", { name: "Colorblind friendly" })
+  const toggle = patterns(page)
+  const dots = (sample: Locator) => sample.locator("pattern circle").first()
+  await expect(toggle).not.toBeChecked()
+  await expect(dots(standard)).not.toBeAttached()
+  await expect(dots(friendly)).toBeAttached()
+
+  await toggle.press("Space")
+  await expect(dots(standard)).toBeAttached()
+  await friendly.click()
+  await expect(toggle).toBeChecked()
+  await toggle.click()
+  await expect(dots(friendly)).not.toBeAttached()
+  await expect(dots(standard)).toBeAttached()
+
+  await page.reload()
+  await expect(friendly).toBeChecked()
+  await expect(toggle).not.toBeChecked()
+  await expect(dots(friendly)).not.toBeAttached()
+  await standard.click()
+  await expect(toggle).toBeChecked()
+  await expect(dots(standard)).toBeAttached()
 })
 
 test("Color vision keeps each sample independent and saves only the selection", async ({
@@ -628,15 +660,28 @@ test("Color vision works for the session when storage is blocked", async ({ page
         })
       }
     },
-    [THEME_STORAGE_KEYS.colorVision, THEME_STORAGE_KEYS.themeColors],
+    [
+      THEME_STORAGE_KEYS.colorVision,
+      THEME_STORAGE_KEYS.themeColors,
+      ...Object.values(PATTERN_KEYS),
+    ],
   )
   await openGallery(page, { mode: "light", theme: "forge" })
   await themeColors(page).click()
   await expect(themeColors(page)).toBeChecked()
+  await patterns(page).click()
+  await expect(patterns(page)).toBeChecked()
   await visionGroup(page).getByRole("radio", { name: "Colorblind friendly" }).click()
+  await patterns(page).click()
+  await expect(patterns(page)).not.toBeChecked()
+  await visionGroup(page).getByRole("radio", { name: "Standard", exact: true }).click()
+  await expect(patterns(page)).toBeChecked()
+  await visionGroup(page).getByRole("radio", { name: "Colorblind friendly" }).click()
+  await expect(patterns(page)).not.toBeChecked()
   await expect(page.locator("html")).toHaveAttribute("data-color-vision", "colorblind")
   await page.reload()
   await expect(themeColors(page)).not.toBeChecked()
+  await expect(patterns(page)).not.toBeChecked()
   await expect(page.locator("html")).toHaveAttribute("data-color-vision", "standard")
 })
 
@@ -655,6 +700,10 @@ test.describe("Color vision on phones", () => {
       const wasChecked = await toggle.isChecked()
       await toggle.tap()
       await expect(toggle).toBeChecked({ checked: !wasChecked })
+      const patternSwitch = patterns(page)
+      const hadPatterns = await patternSwitch.isChecked()
+      await patternSwitch.tap()
+      await expect(patternSwitch).toBeChecked({ checked: !hadPatterns })
       const cards = group.getByRole("radio")
       for (const card of await cards.all()) {
         await card.tap()

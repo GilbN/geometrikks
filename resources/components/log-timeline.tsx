@@ -109,7 +109,7 @@ export const ACCESS_TIMELINE_CONFIG: TimelineSeriesConfig<
   keys: STATUS_COUNT_KEYS,
   emptyKeys: STATUS_KEYS,
   chartConfig: { ...statusChartConfig, ...otherChartConfig },
-  marks: httpMarks.standard.bySeries,
+  marks: httpMarks.solid.bySeries,
   shortLabels: {
     status2xx: "2xx",
     status3xx: "3xx",
@@ -137,8 +137,8 @@ export const ACCESS_TIMELINE_CONFIG: TimelineSeriesConfig<
 }
 
 export const accessTimelines = {
-  standard: ACCESS_TIMELINE_CONFIG,
-  colorblind: { ...ACCESS_TIMELINE_CONFIG, marks: httpMarks.colorblind.bySeries },
+  solid: ACCESS_TIMELINE_CONFIG,
+  patterned: { ...ACCESS_TIMELINE_CONFIG, marks: httpMarks.patterned.bySeries },
 }
 
 function sum<K extends string>(rows: readonly Counts<K>[], keys: readonly K[]): Counts<K> {
