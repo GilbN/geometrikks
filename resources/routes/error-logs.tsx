@@ -147,10 +147,10 @@ function ErrorLogsPage() {
   const tabs = (
     <TabsList ref={tabsRef} aria-label="Error Logs views">
       <TabsTrigger value="problems">
-        <Layers className="h-4 w-4" /> Problems
+        <Layers className="h-4 w-4 max-[375px]:hidden" /> Problems
       </TabsTrigger>
       <TabsTrigger value="lines">
-        <List className="h-4 w-4" /> Lines
+        <List className="h-4 w-4 max-[375px]:hidden" /> Lines
       </TabsTrigger>
     </TabsList>
   )
@@ -197,7 +197,7 @@ function ErrorLogsPage() {
       {phone ? (
         <Tabs value={tab} onValueChange={onTabChange} className="block space-y-4 p-4">
           <PageHeader subtitle={SUBTITLE} />
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             {tabs}
             <ErrorLogsFilterBar />
           </div>

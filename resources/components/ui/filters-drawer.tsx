@@ -167,7 +167,6 @@ export function FiltersDrawer({
           className={cn("h-8 pointer-coarse:h-11", compact && "min-w-20 px-1.5 tabular-nums")}
         >
           <SlidersHorizontal className={cn("h-3.5 w-3.5", !compact && "min-[360px]:mr-1")} />
-          {/* The standard trigger drops its label on narrow screens to make room for time range tabs. */}
           <span
             className={cn(
               !compact && "max-[359px]:sr-only",
