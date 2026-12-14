@@ -17,6 +17,16 @@ Summary opens with traffic for the selected range. Choose Requests, 5xx or Avg t
 
 The [Muted IPs](./muted-ips.mdx#the-switch) button beside the chart controls hides or shows traffic from your saved IPs and networks. It uses the same setting as Analytics and the log pages. The button appears on both tabs once you mute an IP.
 
+On any Traffic tab, click or tap a bucket to keep its values in view. Select the same bucket again or choose **Clear** to release it. With the chart focused, use the arrow keys to change buckets and Escape to clear the selection.
+
+When [Error Logs](#error-logs) is available, select **Error log lines** under Requests or open the **Error logs** tab. It counts all proxy log levels, including warnings and lines from acknowledged problems. One request can produce several lines, and some lines have no matching request. The client count includes each known client IP once. The muted IP switch applies to both requests and error lines.
+
+The shaded red area on Requests shows how many error log lines the proxy recorded in each bucket. Both areas use the same scale. Hover over the chart, tap it or use the arrow keys to read both counts. The **Error log lines** switch below the chart hides or shows the red area. Your browser remembers the setting.
+
+The Error logs tab stacks lines by level. The dashed line shows the previous period's total per bucket. Overview skips the comparison if older lines may have expired. Choose **Show lines** or press Enter to preview up to ten lines from the selected bucket. Select a line to open it in Error Logs. The preview keeps the dashboard time range.
+
+API clients can read the same line count from `GET /api/v1/error-logs/overview` with `fromTimestamp` and `toTimestamp`. Add `distinct=true` for problem and client counts and `granularity=hourly` or `granularity=daily` for counts by level. The `tz` parameter sets the time zone for daily buckets.
+
 If several readings fail to load, open **Details** to see what’s missing. Select **Retry all** to reload only the failed readings. A single failure has its own **Retry** button.
 
 When a refresh fails, timestamps show when Overview last loaded traffic and location data for the selected range. Request previews and country links for those readings stay unavailable until the refresh succeeds.

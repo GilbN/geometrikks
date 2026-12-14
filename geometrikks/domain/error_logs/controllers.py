@@ -39,6 +39,7 @@ from geometrikks.domain.error_logs.schemas import (
     ERROR_LEVELS,
     ErrorLogFacets,
     ErrorLogLine,
+    ErrorLogOverview,
     ErrorLogRecord,
     ErrorLogRecordProblem,
     ErrorLogStatus,
@@ -267,6 +268,57 @@ class ErrorLogController(Controller):
             limit=limit_offset_filter.limit,
             offset=limit_offset_filter.offset,
             total=total,
+        )
+
+    @get(
+        "/overview",
+        summary="Count error log lines for Overview",
+        description=(
+            f"Counts retained lines under the same filters as the list. {RANGE_REQUIRED_NOTE} "
+            "Set `distinct` for problem and client counts across the range. Set `granularity` for counts "
+            "by level per UTC hour or local day. Without either option only the total and retention cutoff apply."
+        ),
+        response_headers=[ResponseHeader(name="Cache-Control", value="no-store")],
+    )
+    async def get_error_log_overview(
+        self,
+        error_log_service: NamedDependency[ErrorLogService],
+        error_log_scope: NamedDependency[SkipValidation[LogTimeWindow]],
+        settings: NamedDependency[SkipValidation[Settings]],
+        granularity: Annotated[
+            TimelineGranularity | None,
+            QueryParameter(description="Return hourly or daily buckets. Omit to skip the series.", required=False),
+        ] = None,
+        distinct: Annotated[
+            bool, QueryParameter(description="Also count distinct problems and known client IPs.", required=False),
+        ] = False,
+        tz: Timezone = None,
+    ) -> ErrorLogOverview:
+        bucketed = _BucketedRange.resolve(error_log_scope, tz, granularity)
+        filters = error_log_scope.filters
+        if distinct and granularity:
+            await error_log_service.begin_snapshot()
+        buckets: list[ErrorTimelineBucket] = []
+        sparse = False
+        if granularity:
+            counted = await error_log_service.count_by_bucket(filters, granularity=granularity, tz=bucketed.zone)
+            grid = bucketed.grid(settings, min(counted, default=None))
+            sparse = bool(counted) and not grid
+            buckets = fill_buckets(counted, grid, _empty_bucket)
+        problems = clients = None
+        if distinct:
+            total, problems, clients = await error_log_service.overview_counts(filters)
+        elif granularity:
+            total = sum(bucket.total for bucket in buckets)
+        else:
+            total = await error_log_service.count(*filters)
+        return ErrorLogOverview(
+            total=total,
+            clients=clients,
+            problems=problems,
+            buckets=buckets,
+            sparse=sparse,
+            kept_since=bucketed.kept_since(settings),
         )
 
     @get(

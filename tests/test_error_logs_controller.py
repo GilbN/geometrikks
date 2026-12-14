@@ -15,6 +15,7 @@ from tests.test_auth_endpoints import make_app
 ERROR_LOG_OPERATIONS = {
     "/api/v1/error-logs",
     "/api/v1/error-logs/timeline",
+    "/api/v1/error-logs/overview",
     "/api/v1/error-logs/facets",
     "/api/v1/error-logs/status",
     "/api/v1/error-logs/{log_id}",

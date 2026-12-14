@@ -3,11 +3,24 @@
   .overview {
     --pulse-danger: var(--status-5xx-text);
   }
+  @media (prefers-reduced-motion: no-preference) {
+    .traffic-chart .recharts-area {
+      clip-path: var(--traffic-clip);
+    }
+    .traffic-sweep {
+      animation: traffic-sweep 1.5s ease;
+    }
+  }
+  @keyframes traffic-sweep {
+    from {
+      transform: scaleX(0);
+    }
+  }
   .overview :is(button:not([role="tab"]), a, input):focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
-  .overview div:has(> input[type="range"]:focus-visible) {
+  .overview div:has(> input[type="range"]:focus-visible:not([data-pointer-focus])) {
     outline: 2px solid var(--ring);
     border-radius: 6px;
   }

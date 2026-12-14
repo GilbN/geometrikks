@@ -88,11 +88,12 @@ def test_server_filter_params_replace_hostname_params(monkeypatch):
     assert "hostnameIn" not in declared
     assert "hostnameNotIn" not in declared
     assert {"serverIn", "serverNotIn"} <= params_by_operation["GET /api/v1/access-logs"]
+    assert {"serverIn", "serverNotIn"} <= params_by_operation["GET /api/v1/error-logs/overview"]
     assert "serverIn" in params_by_operation["GET /api/v1/geo-events"]
     operations_with_server_in = [
         operation for operation, names in params_by_operation.items() if "serverIn" in names
     ]
-    assert len(operations_with_server_in) == 17, operations_with_server_in
+    assert len(operations_with_server_in) == 18, operations_with_server_in
 
 
 def test_instances_routes_present_in_full_mode(monkeypatch):

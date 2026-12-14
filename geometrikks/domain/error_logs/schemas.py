@@ -103,6 +103,17 @@ class ErrorTimelineBucket(msgspec.Struct, kw_only=True, rename="camel"):
     debug: Annotated[int, msgspec.Meta(description="Lines at level `debug`.")]
 
 
+class ErrorLogOverview(msgspec.Struct, kw_only=True, rename="camel"):
+    """Counts across all retained error lines in the selected range, including acknowledged problems."""
+
+    total: Annotated[int, msgspec.Meta(description="Matching lines across all levels.")]
+    problems: Annotated[int | None, msgspec.Meta(description="Distinct problem keys, or null without distinct counts.")]
+    clients: Annotated[int | None, msgspec.Meta(description="Distinct known client IPs, or null without distinct counts.")]
+    kept_since: Annotated[datetime, msgspec.Meta(description="Lines before this time may have expired.")]
+    sparse: Annotated[bool, msgspec.Meta(description="True when the bucket limit leaves out empty intervals.")]
+    buckets: Annotated[list[ErrorTimelineBucket], msgspec.Meta(description="Counts by level, empty without granularity.")]
+
+
 class ErrorTimelineMarker(msgspec.Struct, kw_only=True, rename="camel"):
     """A problem first seen inside the range."""
 

@@ -177,6 +177,9 @@ import type {
   ApiV1ErrorLogsLogIdGetErrorLogData,
   ApiV1ErrorLogsLogIdGetErrorLogErrors,
   ApiV1ErrorLogsLogIdGetErrorLogResponses,
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewData,
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewErrors,
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewResponses,
   ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementData,
   ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors,
   ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses,
@@ -2150,6 +2153,40 @@ export const apiV1ErrorLogsFacetsGetErrorLogFacets = <
       { scheme: "bearer", type: "http" },
     ],
     url: "/api/v1/error-logs/facets",
+    ...options,
+  });
+
+/**
+ * Count error log lines for Overview
+ *
+ * Counts retained lines under the same filters as the list. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. Set `distinct` for problem and client counts across the range. Set `granularity` for counts by level per UTC hour or local day. Without either option only the total and retention cutoff apply.
+ */
+export const apiV1ErrorLogsOverviewGetErrorLogOverview = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<
+    ApiV1ErrorLogsOverviewGetErrorLogOverviewData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewResponses,
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1ErrorLogsOverviewGetErrorLogOverviewResponses,
+    ApiV1ErrorLogsOverviewGetErrorLogOverviewErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/overview",
     ...options,
   });
 

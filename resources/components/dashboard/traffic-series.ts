@@ -1,3 +1,5 @@
+import type { ErrorTimelineBucket } from "@/generated/api/types.gen"
+import type { MutedScope } from "@/lib/muted-ips"
 import type { AccessLogsParams, PeriodSummary, TimeSeriesResponse } from "@/lib/api"
 import { readsDailyRollup } from "@/lib/chart-zoom"
 import { bucketEndMs, fillHourlyGaps } from "@/components/analytics/traffic-series"
@@ -9,7 +11,12 @@ export const metrics = {
 }
 export type Metric = keyof typeof metrics
 export type Interval = { start: number; end: number }
-export type Preview = Interval & { status?: number; slowest?: boolean; clipped?: boolean }
+export type Preview = Interval & {
+  status?: number
+  slowest?: boolean
+  clipped?: boolean
+  errorLines?: { muted: MutedScope; toTimestamp: string }
+}
 export type OpenPreview = (range: Preview) => void
 export const statuses = [
   { code: 2, label: "Success", key: "status2xx" },
@@ -82,6 +89,20 @@ export function sourceInterval(start: number, end: number, localDays: boolean) {
   return localDays ? { start: ceilHour(start), end: ceilHour(end) } : { start, end }
 }
 
+export function usesUtcDays(
+  start: number,
+  end: number,
+  zone: string,
+  hourly: boolean,
+  readsRaw: boolean,
+) {
+  return readsDailyRollup(start, end, {
+    granularity: hourly ? "hourly" : "daily",
+    readsRaw,
+    utc: zone === "UTC",
+  })
+}
+
 export function plotSeries(
   series: TimeSeriesResponse,
   metric: Metric,
@@ -93,11 +114,7 @@ export function plotSeries(
   const start = Date.parse(series.startDate),
     end = Date.parse(series.endDate)
   const hourly = series.granularity === "hourly"
-  const dailyRollup = readsDailyRollup(start, end, {
-    granularity: hourly ? "hourly" : "daily",
-    readsRaw,
-    utc: zone === "UTC",
-  })
+  const dailyRollup = usesUtcDays(start, end, zone, hourly, readsRaw)
   const utc = dailyRollup || zone === "UTC"
   const gridStart = readsRaw ? Math.max(start, keptSince) : start
   const rows = fillHourlyGaps(
@@ -145,5 +162,30 @@ export function plotSeries(
         position: (from - start) / (end - start),
       },
     ]
+  })
+}
+
+export function errorPoints(
+  buckets: ErrorTimelineBucket[],
+  { start, end }: Interval,
+  granularity: "hourly" | "daily",
+  utcDays = false,
+) {
+  const times = buckets.map((bucket) => Date.parse(bucket.timestamp))
+  return buckets.map((levels, i) => {
+    const timestamp = times[i]
+    const covered = { start: timestamp, end: bucketEndMs(times, i, granularity, utcDays) }
+    const from = Math.max(timestamp, start)
+    // The log API includes a line exactly at the range end, even on a bucket boundary.
+    return {
+      timestamp,
+      levels,
+      value: levels.total,
+      covered,
+      start: from,
+      end: Math.min(covered.end, end + 1),
+      clipped: false,
+      position: (from - start) / Math.max(1, end - start),
+    }
   })
 }

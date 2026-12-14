@@ -43,6 +43,7 @@ import {
   apiV1AbuseipdbBlacklistGetBlacklist,
   apiV1AbuseipdbStatusGetAbuseipdbStatus,
   apiV1ErrorLogsStatusGetErrorLogStatus,
+  apiV1ErrorLogsOverviewGetErrorLogOverview,
   apiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgement,
   apiV1ErrorLogsProblemsListProblems,
   apiV1ErrorLogsProblemsOptionsListProblemOptions,
@@ -1355,6 +1356,25 @@ export async function fetchAccessErrorMatch(
   const { data } = await apiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch({
     path: { log_id: key.id },
     query: { at: key.at, ...window, excludeMutedIps: excludeMutedIps || undefined },
+    throwOnError: true,
+  })
+  return data
+}
+
+export async function fetchErrorLogOverview(
+  params: ErrorLogFilterParams & {
+    distinct?: boolean
+    granularity?: "hourly" | "daily"
+    tz?: string
+  },
+) {
+  const { data } = await apiV1ErrorLogsOverviewGetErrorLogOverview({
+    query: {
+      ...errorLogFilterQuery(params),
+      tz: params.tz ?? BROWSER_TZ,
+      distinct: params.distinct,
+      granularity: params.granularity,
+    },
     throwOnError: true,
   })
   return data

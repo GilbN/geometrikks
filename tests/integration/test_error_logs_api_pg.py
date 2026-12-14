@@ -317,6 +317,46 @@ async def test_offset_free_timestamps_are_utc(error_logs_client, seed_error_line
     assert (await get_json(error_logs_client, "/", offset_free))["total"] == 1
 
 
+async def test_overview_counts_clients_once_across_problems_and_keeps_lines_without_ips(
+    error_logs_client, seed_error_lines
+) -> None:
+    await seed_error_lines(
+        make_error_line(timestamp=ago(hours=25)),
+        make_error_line(timestamp=ago(hours=24)),
+        make_error_line(timestamp=ago(hours=14), level="warn"),
+        make_error_line(timestamp=ago(hours=9), client_ip=None),
+        make_error_line(timestamp=NOW, client_ip="198.51.100.9"),
+    )
+    count = await get_json(error_logs_client, "/overview", DAY_RANGE)
+    assert count["total"] == 4
+    assert count["problems"] is count["clients"] is None
+    assert count["buckets"] == []
+    params = {**DAY_RANGE, "distinct": True, "granularity": "daily", "tz": "Europe/Oslo"}
+    data = await get_json(error_logs_client, "/overview", params)
+    assert (data["total"], data["problems"], data["clients"]) == (4, 2, 2)
+    assert data["sparse"] is False
+    for bucket in data["buckets"]:
+        local = datetime.fromisoformat(bucket["timestamp"]).astimezone(ZoneInfo("Europe/Oslo"))
+        assert (local.hour, local.minute) == (0, 0)
+    assert sum(bucket["warn"] for bucket in data["buckets"]) == 1
+    assert sum(bucket["error"] for bucket in data["buckets"]) == 3
+
+    await mute(error_logs_client, "192.0.2.10")
+    filtered = {**params, "fromTimestamp": ago(days=400).isoformat(), "excludeMutedIps": True}
+    data = await get_json(error_logs_client, "/overview", filtered)
+    assert datetime.fromisoformat(data["keptSince"]) > ago(days=400)
+    assert (data["total"], data["problems"], data["clients"]) == (2, 1, 1)
+    assert sum(bucket["total"] for bucket in data["buckets"]) == 2
+
+
+async def test_overview_marks_a_single_hour_in_a_sparse_range(error_logs_client, seed_error_lines, monkeypatch) -> None:
+    monkeypatch.setattr("geometrikks.domain.logs.timeline.MAX_FILLED_BUCKETS", 12)
+    await seed_error_lines(make_error_line(timestamp=ago(hours=2)))
+    data = await get_json(error_logs_client, "/overview", {**DAY_RANGE, "granularity": "hourly"})
+    assert data["sparse"] is True
+    assert len(data["buckets"]) == data["total"] == 1
+
+
 async def test_timeline_requires_range(error_logs_client) -> None:
     response = await error_logs_client.get("/api/v1/error-logs/timeline")
     assert response.status_code == 400
