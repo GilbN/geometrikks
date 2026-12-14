@@ -127,6 +127,7 @@ export function TrafficPlot({
   const [hover, setHover] = useState<number | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const active = points.find((p) => p.timestamp === (hover ?? selected))
+  if (selected !== null && hover === null && !active) setSelected(null)
   const comparison =
     active && previousStart != null
       ? prior.find((p) => {

@@ -1317,12 +1317,13 @@ function previousPeriod(start: number, end: number) {
 }
 
 export function useOverviewErrors(
-  window: OverviewWindow,
+  series: ReturnType<typeof useOverviewSeries>,
   scope: MutedScope | undefined,
   mode: "count" | "details",
   granularity?: "hourly" | "daily",
   tz = BROWSER_TZ,
 ) {
+  const { window, access } = series
   const muted = scope ?? DEFAULT_MUTED_SCOPE
   const enabled = !!scope
   async function readPeriod(
@@ -1356,7 +1357,12 @@ export function useOverviewErrors(
         mode === "details" && Date.parse(prior.startDate) >= Date.parse(current.keptSince)
           ? await readPeriod(prior, false).catch(() => null)
           : undefined
-      return { ...current, previous, refresh: window.refresh }
+      // Requests can advance several polls while the overlay loads. Keep the curves for this read.
+      const requests =
+        mode === "count" && granularity && access.current && access.refresh === window.refresh
+          ? { current: access.current, previous: series.previous.current, refresh: access.refresh }
+          : undefined
+      return { ...current, previous, refresh: window.refresh, requests }
     },
     // The count stays valid while the switch adds or removes buckets for the same window.
     placeholderData: (previous, query) =>

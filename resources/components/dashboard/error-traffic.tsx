@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react"
+import { useMemo, type ReactNode } from "react"
 import { useReadsRawRows } from "@/components/analytics/use-traffic-buckets"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatNumber, type ProblemSummary } from "@/lib/api"
@@ -35,7 +35,7 @@ export function useRequestErrors(series: Series, muted?: MutedScope) {
   )
   const draw = !!muted && shown
   const count = useOverviewErrors(
-    window,
+    series,
     muted,
     "count",
     visible && draw ? granularity : undefined,
@@ -45,18 +45,13 @@ export function useRequestErrors(series: Series, muted?: MutedScope) {
     visible && draw && count.isSuccess && !count.isPlaceholderData && access.current
       ? count.data
       : undefined
-  // Keep the last matching curves together while a poll replaces the two readings in turn.
-  const [pair, setPair] = useState<Pick<Series, "access" | "previous">>()
   const matched =
     data &&
     access.current &&
     data.refresh === access.refresh &&
     data.start === Date.parse(access.current.startDate) &&
     data.end === Date.parse(access.current.endDate)
-  if (matched && pair?.access.refresh !== access.refresh)
-    setPair({ access, previous: series.previous })
-  else if (!data && pair) setPair(undefined)
-  const saved = data && !matched && pair?.access.refresh === data.refresh ? pair : undefined
+  const saved = matched ? undefined : data?.requests
   const reading = matched || saved ? data : undefined
   const points = useMemo(
     () =>
@@ -118,8 +113,8 @@ export function ErrorTraffic({
   problem?: ProblemSummary
   chartSettings: ReactNode
 }) {
-  const { window, granularity, shown } = series
-  const current = useOverviewErrors(window, muted, "details", shown ? granularity : undefined)
+  const { granularity, shown } = series
+  const current = useOverviewErrors(series, muted, "details", shown ? granularity : undefined)
   if (current.isPending) return <Skeleton className={shown ? "h-80 phone:h-64" : "h-16"} />
   if (current.isError)
     return (

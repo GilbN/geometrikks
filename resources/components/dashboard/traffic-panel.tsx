@@ -102,8 +102,11 @@ export function TrafficPanel({
     series,
     tab === "totalRequests" && (summary || access.current) ? errorScope : undefined,
   )
-  const plotAccess = errors.saved?.access ?? access
-  const plotPrevious = errors.saved?.previous ?? previous
+  const plotPrevious = errors.saved
+    ? errors.saved.previous
+    : access.current && access.refresh === previous.refresh
+      ? previous.current
+      : undefined
   const sameSnapshot =
     failed && summary && access.failed && access.data && totals.refresh === access.refresh
   const totalsError = failed && (
@@ -254,15 +257,11 @@ export function TrafficPanel({
             )}
             <Plot
               key={scope + series.granularity + metric}
-              refresh={plotAccess.refresh}
+              refresh={errors.saved?.refresh ?? access.refresh}
               comparisonError={comparisonError}
               overlay={errors.overlay}
-              current={plotAccess.data ?? access.data}
-              previous={
-                preview && plotAccess.current && base && plotAccess.refresh === plotPrevious.refresh
-                  ? plotPrevious.current
-                  : undefined
-              }
+              current={errors.saved?.current ?? access.data}
+              previous={preview && base ? plotPrevious : undefined}
               problem={access.current ? problem : undefined}
               metric={metric}
               preview={access.current ? preview : undefined}

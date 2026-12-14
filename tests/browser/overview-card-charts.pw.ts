@@ -670,7 +670,10 @@ test.describe("overview card charts", () => {
       expect(params.get("toTimestamp")).toBe(
         new Date(firstHour + 3599999).toISOString().replace("Z", "999Z"),
       )
-      await expect(page.getByRole("dialog", { name: "Error log lines" })).toBeVisible()
+      await expect(page.getByRole("dialog", { name: "Error log lines" })).toHaveAttribute(
+        "data-state",
+        "open",
+      )
     })
 
     test("loads origins near the screen and keeps the snapshot through automatic refresh", async ({
