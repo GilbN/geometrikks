@@ -353,8 +353,52 @@ test.describe("requests chart", () => {
     await expect(page.getByRole("menuitemradio", { name: "Stacked area" })).toBeFocused()
     await page.keyboard.press("Enter")
     await expect(page.getByRole("menu")).toBeHidden()
-    await expect(card.getByRole("button", { name: /^Chart options: Requests, Area/ })).toBeFocused()
+    await expect(
+      card.getByRole("button", { name: /^Chart options: Requests, Stacked area/ }),
+    ).toBeFocused()
     await expect(card.locator(".recharts-area")).toHaveCount(4)
+  })
+
+  test("Area and Lines draw equal status counts at the same height", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await mockTimeSeries(
+      page,
+      points.map((point, index) => {
+        const count = index + 1
+        return {
+          ...point,
+          totalRequests: 5 * count,
+          status2xx: count,
+          status3xx: count,
+          status4xx: count,
+          status5xx: count,
+          errorRate: 0.4,
+        }
+      }),
+    )
+    await page.goto("/analytics")
+    const card = panel(page, "Requests")
+    for (const [view, selector] of [
+      ["Area", ".recharts-area-curve"],
+      ["Lines", ".recharts-line-curve"],
+    ] as const) {
+      await choose(page, card, "Requests", view)
+      const curves = card.locator(selector)
+      // Equal counts include Other statuses. Stacking would put each curve above the last.
+      await expect
+        .poll(() =>
+          curves.evaluateAll((paths) => {
+            const shapes = paths.map((path) => path.getAttribute("d"))
+            return shapes.length === 5 && Boolean(shapes[0]) && new Set(shapes).size === 1
+          }),
+        )
+        .toBe(true)
+      await page.reload()
+      await expect(
+        card.getByRole("button", { name: `Chart options: Requests, ${view}`, exact: true }),
+      ).toBeVisible()
+      await expect(curves).toHaveCount(5)
+    }
   })
 })
 
