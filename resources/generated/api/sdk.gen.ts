@@ -848,7 +848,7 @@ export const apiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch = <
 /**
  * Get geo event counts per hour or day
  *
- * Returns geo events and unique IPs, countries and cities for each bucket that has events, oldest first. It reads the hourly or daily aggregates at any range length, so the unique counts are estimates, and those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. With `granularity=daily` and a `tz` other than UTC on a range of 30 days or less, those reads count local days instead. They start at the local midnight of the day holding `startDate` and run through the last hour that starts before `endDate`.
+ * Returns geo events and unique IPs, countries and cities for each bucket that has events, oldest first. With a nonempty mute filter, it counts retained raw events. Daily buckets then start at midnight in `tz` (UTC by default). Otherwise it reads the hourly or daily aggregates, so the unique counts are estimates, and those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. With `granularity=daily` and a `tz` other than UTC on a range of 30 days or less, those reads count local days instead. They start at the local midnight of the day holding `startDate` and run through the last hour that starts before `endDate`.
  */
 export const apiV1AnalyticsGeoTimeSeriesGetGeoTimeSeries = <
   ThrowOnError extends boolean = false,
@@ -944,7 +944,7 @@ export const apiV1AnalyticsLiveSummaryGetLiveSummary = <
 /**
  * Get malformed request counts per hour or day
  *
- * Counts retained malformed debug lines by storage time, including the start and excluding the end. Only nonempty buckets appear. Hourly buckets start on the hour in UTC. Daily buckets use local midnight for ranges up to 30 days and UTC midnight for longer ranges. `ANALYTICS_DEBUG_RETENTION_DAYS` defaults to 30 days.
+ * Counts retained malformed debug lines by storage time, including the start and excluding the end. Only nonempty buckets appear. Hiding muted IPs keeps lines that have no client IP. Hourly buckets start on the hour in UTC. Daily buckets start at midnight in `tz` (UTC by default). Beyond 30 days, daily buckets start at UTC midnight unless muted IPs are excluded. `ANALYTICS_DEBUG_RETENTION_DAYS` defaults to 30 days.
  */
 export const apiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeries = <
   ThrowOnError extends boolean = false,
@@ -978,7 +978,7 @@ export const apiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeries = <
 /**
  * Get the traffic summary for a time range
  *
- * Returns request, byte, status class, latency and geo event totals for the range. With `comparePrevious` it adds the period of the same length that ends just before `startDate`, which stays null unless both periods have requests, geo events or malformed lines. Malformed counts include only debug lines stored within each period. Ranges over 24 hours read the hourly aggregates, or the daily ones above 30 days. Those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. The unique IP and country counts are then estimates, and `/api/v1/analytics/live-summary` gives exact figures.
+ * Returns request, byte, status class, latency and geo event totals for the range. With `comparePrevious` it adds the period of the same length that ends just before `startDate`, which stays null unless both periods have requests, geo events or malformed lines. Malformed counts include only debug lines stored within each period. With a nonempty mute filter, the summary counts only retained raw rows, including lines with no IP. Without a mute filter, ranges over 24 hours read the hourly aggregates, or the daily ones above 30 days. Those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. The unique IP and country counts are then estimates, and `/api/v1/analytics/live-summary` gives exact figures.
  */
 export const apiV1AnalyticsSummaryGetSummary = <
   ThrowOnError extends boolean = false,
@@ -1009,7 +1009,7 @@ export const apiV1AnalyticsSummaryGetSummary = <
 /**
  * Count traffic matching local threat lists
  *
- * Matches access logs in the selected range against current Spamhaus DROP networks and the local AbuseIPDB blacklist. Includes muted IPs. A client can appear on both lists and counts only once per list. The narrowest matching DROP network wins. Returns up to five clients per list and per group, busiest first. When both lists are available, the `groups` field separates IPs on one list from those on both. Otherwise `groups` and any unavailable list are null. No external checks.
+ * Matches access logs in the selected range against current Spamhaus DROP networks and the local AbuseIPDB blacklist. A client can appear on both lists and counts only once per list. The narrowest matching DROP network wins. Returns up to five clients per list and per group, busiest first. When both lists are available, the `groups` field separates IPs on one list from those on both. Otherwise `groups` and any unavailable list are null. No external checks.
  */
 export const apiV1AnalyticsThreatIntelligenceGetThreatIntelligence = <
   ThrowOnError extends boolean = false,
@@ -2899,7 +2899,7 @@ export const apiV1GeoLocationsTopIpsGetGlobalTopIps = <
 /**
  * Preview the busiest traffic origins
  *
- * Returns up to 16 map points and four countries by geo event count. The totals cover every location, including those outside the preview. Divide each country's event count by `events` for its share. As on the full map, ranges over 24 hours read the location aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`.
+ * Returns up to 16 map points and four countries by geo event count. The totals cover every location, including those outside the preview. Divide each country's event count by `events` for its share. With a nonempty mute filter, it counts retained raw events. Otherwise, ranges over 24 hours read the location aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`.
  */
 export const apiV1GeoLocationsTrafficOriginsGetTrafficOrigins = <
   ThrowOnError extends boolean = false,

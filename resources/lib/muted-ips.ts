@@ -30,7 +30,7 @@ export type MutedScope = {
   chip: MutedChip
 }
 
-/** Outside a page's provider, such as Overview's hooks: the flag stays off. */
+/** Queries outside a page provider include muted IPs. */
 export const DEFAULT_MUTED_SCOPE: MutedScope = {
   flag: false,
   version: EMPTY_VERSION,
@@ -52,15 +52,6 @@ export function mutedScope(args: {
   else if (hasIpInclude) chip = "greyed"
   else chip = "hiding"
   return { flag, version, count, chip }
-}
-
-export function useMutedNotice() {
-  const { count, version } = useMutedVersion()
-  const [hidden] = useMutedIpsHidden()
-  return (
-    hidden &&
-    (count !== null ? count > 0 : version !== EMPTY_VERSION && !version.startsWith(UNKNOWN_PREFIX))
-  )
 }
 
 export function retentionNoteFor(args: {

@@ -151,6 +151,24 @@ describe("buildOverviewSparklines at other granularities", () => {
     ).toEqual([0, 0, 5, 0, 0, 0, 0])
   })
 
+  it("keeps quiet days after raw retention starts and skips expired days", () => {
+    const series = {
+      granularity: "daily",
+      startDate: "2025-11-01T00:00:00Z",
+      endDate: "2026-11-08T00:00:00Z",
+      data: [counted("2026-11-06T00:00:00Z")],
+    } as TimeSeriesResponse
+    const lines = buildOverviewSparklines(
+      series,
+      undefined,
+      at(series.startDate),
+      at(series.endDate),
+      at("2026-11-05T00:00:00Z"),
+    )
+    expect(lines.requests).toEqual([0, 5, 0])
+    expect(lines.geoEvents).toEqual([0, 0, 0])
+  })
+
   it("starts an hourly line at its first row past 30 days", () => {
     const series = {
       granularity: "hourly",

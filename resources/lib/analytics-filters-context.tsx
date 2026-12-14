@@ -68,8 +68,7 @@ interface AnalyticsFiltersValue {
   toggleMuted: () => void
 }
 
-// Default = empty filters: hooks shared with the dashboard keep working
-// outside the provider. This contract must not break.
+// Outside Analytics and Overview, shared queries include all traffic.
 const AnalyticsFiltersContext = createContext<AnalyticsFiltersValue>({
   filters: EMPTY_FILTERS,
   setFilters: () => {},

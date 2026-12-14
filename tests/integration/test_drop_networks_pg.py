@@ -389,7 +389,7 @@ async def test_the_endpoint_totals_count_a_nested_client_once(
 
 
 async def test_threat_intelligence_counts_both_lists_without_crowdsec(
-    migrated_database_url, pg_session_maker, pg_engine, seeded, clean_abuseipdb_blacklist
+    migrated_database_url, pg_session_maker, pg_engine, seeded, clean_abuseipdb_blacklist, clean_muted_ips
 ):
     reset_drop_snapshot()
     settings = build_settings(migrated_database_url).model_copy(
@@ -405,6 +405,8 @@ async def test_threat_intelligence_counts_both_lists_without_crowdsec(
         await session.commit()
     async with AsyncTestClient(app=create_app(settings=settings)) as client:
         await refresh_log_ip_caggs(pg_engine, seeded)
+        muted = await client.post("/api/v1/muted-ips/", json={"network": "192.0.2.10"})
+        assert muted.status_code == 201
         for days, networks, hits, ips, first in [(1, 1, 3, 1, 3), (7, 2, 7, 3, 4), (90, 3, 9, 5, 4)]:
             params = {"startDate": (seeded - timedelta(days=days)).isoformat(), "endDate": seeded.isoformat()}
             response = await client.get(path, params=params)
@@ -421,6 +423,11 @@ async def test_threat_intelligence_counts_both_lists_without_crowdsec(
             blacklist = response.json()["abuseipdb"]
             assert (blacklist["ips"], blacklist["requests"]) == (2, first + 1)
             assert blacklist["clients"][0] == {"ip": "192.0.2.10", "network": None, "requests": first}
+            filtered = await client.get(path, params={**params, "excludeMutedIps": "true"})
+            assert filtered.status_code == 200, filtered.text
+            assert filtered.json()["groups"]["both"]["requests"] == 0
+            assert filtered.json()["drop"]["requests"] == hits - first
+            assert filtered.json()["abuseipdb"]["requests"] == 1
         async with pg_session_maker() as session:
             await AbuseIpdbBlacklistRepository(session=session).replace(
                 ["192.0.2.10"], generated_at=seeded - timedelta(days=4), refreshed_at=seeded

@@ -16,8 +16,11 @@ import { formatNumber, type ProblemSummary, type PeriodSummary } from "@/lib/api
 import { useTimeRange } from "@/lib/time-range-context"
 import { useCardCharts } from "@/lib/card-charts"
 
-import { useMutedPage } from "@/lib/use-muted-page"
-import { useMutedNotice } from "@/lib/muted-ips"
+import { useKeptSinceMs } from "@/components/analytics/use-traffic-buckets"
+import { MutedIpsButton } from "@/components/data/muted-ips-button"
+import { MutedRetentionNote } from "@/components/data/muted-retention-note"
+import { useAnalyticsFilters, useMutedScope } from "@/lib/analytics-filters-context"
+import { useMutedRetention } from "@/lib/use-muted-retention"
 import {
   buildOverviewSparklines,
   malformedSparkline,
@@ -66,7 +69,9 @@ export function Summary({
   const recovery = useCrowdsecRecovery()
   const origins = useOriginsPanel(window.scope, metrics)
   const { access, geo, malformed } = series
-  const showMuted = useMutedNotice()
+  const { muted, toggleMuted } = useAnalyticsFilters()
+  const retention = useMutedRetention(muted)
+  const keptSince = useKeptSinceMs()
   const [selection, setSelection] = useState<Preview | null>(null)
   const scope = JSON.stringify([window.scope, metrics, series.granularity])
   const [selectedScope, setSelectedScope] = useState(scope)
@@ -88,13 +93,11 @@ export function Summary({
       geo.current,
       Date.parse(window.startDate),
       Math.max(Date.parse(window.startDate), Math.min(window.refresh, Date.parse(window.endDate))),
+      muted.flag ? keptSince : undefined,
     )
     if (access.current) Object.assign(lines, requests)
     if (geo.current) Object.assign(lines, { geoEvents, uniqueCountries, uniqueIps })
   }
-  const muted = showMuted && (
-    <span className="text-xs text-muted-foreground">Includes muted IPs</span>
-  )
   return (
     <TooltipProvider>
       <div className="overview @container space-y-4 px-6 py-4 tabular-nums phone:space-y-3 phone:px-3 phone:py-3 phone-side:px-4">
@@ -112,26 +115,46 @@ export function Summary({
               <TabsTrigger value="summary">Summary</TabsTrigger>
               <TabsTrigger value="metrics">All metrics</TabsTrigger>
             </TabsList>
-            {phone ? (
-              <button
-                className="tap-area flex min-h-10 items-center gap-1 text-[13px] font-medium text-primary"
-                data-overview-charts
-                onClick={(event) => {
-                  event.currentTarget.focus()
-                  settings()
-                }}
-              >
-                <SlidersHorizontal className="size-4" /> Charts
-              </button>
-            ) : (
-              <div className="flex flex-wrap items-center gap-5">
-                {muted}
-                <ChartBucketsMenu />
-                <CardChartsSwitch page="overview" label="Card charts" />
-              </div>
-            )}
+            <div className="ml-auto flex flex-wrap items-center gap-5 phone:gap-3">
+              <MutedIpsButton scope={muted} onToggle={toggleMuted} />
+              {phone ? (
+                <button
+                  aria-label="Charts"
+                  className="tap-area flex min-h-10 min-w-10 items-center justify-center gap-1 text-[13px] font-medium text-primary"
+                  data-overview-charts
+                  onClick={(event) => {
+                    event.currentTarget.focus()
+                    settings()
+                  }}
+                >
+                  <SlidersHorizontal className="size-4" />{" "}
+                  <span className={muted.chip !== "none" ? "max-[350px]:hidden" : undefined}>
+                    Charts
+                  </span>
+                </button>
+              ) : (
+                <>
+                  <ChartBucketsMenu />
+                  <CardChartsSwitch page="overview" label="Card charts" />
+                </>
+              )}
+            </div>
           </div>
-          {phone && muted && <div className="text-right leading-none">{muted}</div>}
+          {retention.previous && (
+            <MutedRetentionNote
+              items={
+                retention.active
+                  ? [
+                      "request and geo totals",
+                      "their charts",
+                      "traffic by location and network",
+                      "period comparisons",
+                    ]
+                  : ["the comparison with the previous period"]
+              }
+              days={retention.days}
+            />
+          )}
           <Availability
             range={window.scope}
             scope={JSON.stringify([scope, window.refresh, charts])}
@@ -202,7 +225,7 @@ function Overview(props: Sections) {
     }
   }, [lastRefresh, refetch])
   const visible = status.isSuccess && errorLogsVisible(status.data)
-  const { muted } = useMutedPage(false, undefined, visible)
+  const muted = useMutedScope()
   const query = useErrorProblems({
     filters: errorLogFilterFields(EMPTY_ERROR_LOG_FILTERS),
     currentPage: 1,
@@ -243,7 +266,6 @@ function Overview(props: Sections) {
                   host + (problem.hostCount > 1 ? " +" + (problem.hostCount - 1) : "") + " · "}
                 {formatNumber(problem.lines)} {problem.lines === 1 ? "error line" : "error lines"} ·{" "}
                 {formatNumber(problem.clients)} {problem.clients === 1 ? "client" : "clients"}
-                {muted.flag && " · Muted IPs hidden"}
               </span>
             </span>
             <span className="ml-auto inline-flex items-center gap-1 font-medium text-[var(--pulse-danger)] phone:ml-8 phone:basis-full">

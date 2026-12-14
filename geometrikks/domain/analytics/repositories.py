@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, TypedDict, cast
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from geometrikks.domain.muted_ips.filters import muted_ip_sql
 from geometrikks.domain.muted_ips.networks import host_ips_if_all_single
 from geometrikks.lib.cagg_coverage import cagg_covered_by_raw
 from geometrikks.lib.ip_filters import ip_match_sql
@@ -215,10 +216,11 @@ class SummaryStatsRepository:
         end: datetime,
         *,
         include_percentiles: bool = True,
+        muted_networks: Sequence[IPv4Network | IPv6Network] | None = None,
     ) -> SummaryStats | None:
         """Get combined summary stats for a time range.
 
-        Routes to optimal source based on time range:
+        Hiding muted IPs requires raw rows. Otherwise the range decides the source:
         - ≤ 24 hours: RAW hypertables (exact granularity)
         - > 24 hours, ≤ 30 days: hourly CAGGs with HyperLogLog
         - > 30 days: daily CAGGs with HyperLogLog
@@ -239,12 +241,14 @@ class SummaryStatsRepository:
         if not start.tzinfo or not end.tzinfo:
             raise ValueError("start and end must be timezone-aware")
 
-        granularity = get_stats_granularity(start, end)
+        granularity = StatsGranularity.RAW if muted_networks else get_stats_granularity(start, end)
 
         logger.debug(f"Fetching summary stats from {granularity.value} source for range {start} to {end}")
 
         if granularity == StatsGranularity.RAW:
-            return await self._get_summary_from_raw(start, end, include_percentiles=include_percentiles)
+            return await self._get_summary_from_raw(
+                start, end, include_percentiles=include_percentiles, muted_networks=muted_networks
+            )
         else:
             return await self._get_summary_from_cagg(
                 start, end, granularity, include_percentiles=include_percentiles
@@ -256,13 +260,14 @@ class SummaryStatsRepository:
         end: datetime,
         *,
         include_percentiles: bool = True,
+        muted_networks: Sequence[IPv4Network | IPv6Network] | None = None,
     ) -> SummaryStats | None:
         """Get summary stats by querying raw hypertables.
 
         Provides exact time range granularity for short ranges.
         """
         return await LiveStatsRepository(self.session).get_summary(
-            start, end, include_percentiles=include_percentiles
+            start, end, include_percentiles=include_percentiles, muted_networks=muted_networks
         )
 
     async def _get_summary_from_cagg(
@@ -384,24 +389,29 @@ class SummaryStatsRepository:
         )
 
     async def get_malformed_time_series(
-        self, start: datetime, end: datetime, *, granularity: StatsGranularity, tz: str | None
+        self, start: datetime, end: datetime, *, granularity: StatsGranularity, tz: str | None,
+        muted_networks: Sequence[IPv4Network | IPv6Network] | None = None,
     ) -> list[tuple[datetime, int]]:
         """Count malformed lines by storage time, including lines with no parsed timestamp."""
-        zone = postgres_zone_name(tz) if tz and use_local_days(granularity, start, end, tz) else None
+        local_days = use_local_days(granularity, start, end, tz) or (
+            bool(muted_networks) and granularity == StatsGranularity.DAILY
+        )
+        zone = postgres_zone_name(tz) if tz and local_days else None
         if zone:
             bucket = "time_bucket('1 day', created_at, CAST(:tz AS TEXT))"
         elif granularity == StatsGranularity.DAILY:
             bucket = "time_bucket('1 day', created_at)"
         else:
             bucket = "time_bucket('1 hour', created_at)"
+        muted_sql, params = muted_ip_sql(muted_networks)
         result = await self.session.execute(
             text(f"""
                 SELECT {bucket} AS bucket, COUNT(*) AS malformed_requests
                 FROM access_log_debug
-                WHERE created_at >= :start AND created_at < :end AND is_malformed
+                WHERE created_at >= :start AND created_at < :end AND is_malformed {muted_sql}
                 GROUP BY 1 ORDER BY 1
             """),
-            {"start": start, "end": end, "tz": zone},
+            {"start": start, "end": end, "tz": zone, **params},
         )
         return [(ensure_utc(row.bucket), row.malformed_requests) for row in result]
 
@@ -516,6 +526,7 @@ class SummaryStatsRepository:
         end: datetime,
         granularity: StatsGranularity | None = None,
         tz: str | None = None,
+        muted_networks: Sequence[IPv4Network | IPv6Network] | None = None,
     ) -> Sequence[dict]:
         """Get geo event time series data for charts.
 
@@ -537,7 +548,27 @@ class SummaryStatsRepository:
             granularity = StatsGranularity.HOURLY  # no raw CAGG; hourly + real-time agg covers <=24h
 
         local_tz = postgres_zone_name(tz) if tz is not None and use_local_days(granularity, start, end, tz) else None
-        if local_tz is not None:
+        if muted_networks:
+            await plan_for_wide_scan(self.session)
+            muted_sql, params = muted_ip_sql(muted_networks)
+            params.update(start=start, end=end)
+            if granularity == StatsGranularity.HOURLY:
+                bucket = "time_bucket('1 hour', ge.timestamp)"
+            elif tz:
+                bucket = "time_bucket('1 day', ge.timestamp, CAST(:tz AS TEXT))"
+                params["tz"] = postgres_zone_name(tz)
+            else:
+                bucket = "time_bucket('1 day', ge.timestamp)"
+            stmt = text(f"""
+                SELECT {bucket} AS bucket, COUNT(*) AS total_events,
+                       COUNT(DISTINCT ge.ip_address) AS unique_ips,
+                       COUNT(DISTINCT gl.country_code) AS unique_countries,
+                       COUNT(DISTINCT gl.city) AS unique_cities
+                FROM geo_events ge JOIN geo_locations gl ON gl.id = ge.location_id
+                WHERE ge.timestamp >= :start AND ge.timestamp < :end {muted_sql}
+                GROUP BY 1 ORDER BY 1
+            """)
+        elif local_tz is not None:
             # GROUP BY 1: a bare "bucket" would resolve to the source column.
             stmt = text("""
                 SELECT
@@ -552,7 +583,7 @@ class SummaryStatsRepository:
                 GROUP BY 1
                 ORDER BY 1 ASC
             """)
-            params: dict = {"start": start, "end": end, "tz": local_tz}
+            params = {"start": start, "end": end, "tz": local_tz}
         else:
             table = f"geo_summary_{granularity.value}_stats"
             bucket_interval = "1 hour" if granularity == StatsGranularity.HOURLY else "1 day"
@@ -1639,6 +1670,7 @@ class LiveStatsRepository:
         end: datetime,
         *,
         include_percentiles: bool = True,
+        muted_networks: Sequence[IPv4Network | IPv6Network] | None = None,
     ) -> SummaryStats | None:
         """Get exact summary stats by querying raw hypertables directly.
 
@@ -1662,6 +1694,8 @@ class LiveStatsRepository:
         """
         await plan_for_wide_scan(self.session)
 
+        muted_sql, params = muted_ip_sql(muted_networks)
+        params.update(start=start, end=end)
         percentile_cols = (
             f""",
                 PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY request_time) FILTER (WHERE {LATENCY_FILTER}) AS p50_request_time,
@@ -1682,16 +1716,16 @@ class LiveStatsRepository:
                 AVG(request_time) FILTER (WHERE {LATENCY_FILTER}) AS avg_request_time,
                 MAX(request_time) FILTER (WHERE {LATENCY_FILTER}) AS max_request_time{percentile_cols}
             FROM access_logs
-            WHERE timestamp >= :start AND timestamp < :end
+            WHERE timestamp >= :start AND timestamp < :end {muted_sql}
         """)
-        access_result = await self.session.execute(access_stmt, {"start": start, "end": end})
+        access_result = await self.session.execute(access_stmt, params)
         access_row = access_result.one_or_none()
 
-        geo_stmt = text("""
+        geo_stmt = text(f"""
             WITH per_loc_ip AS (
                 SELECT location_id, ip_address, COUNT(*) AS event_count
                 FROM geo_events
-                WHERE timestamp >= :start AND timestamp < :end
+                WHERE timestamp >= :start AND timestamp < :end {muted_sql}
                 GROUP BY location_id, ip_address
             )
             SELECT
@@ -1702,16 +1736,16 @@ class LiveStatsRepository:
             FROM per_loc_ip p
             JOIN geo_locations gl ON p.location_id = gl.id
         """)
-        geo_result = await self.session.execute(geo_stmt, {"start": start, "end": end})
+        geo_result = await self.session.execute(geo_stmt, params)
         geo_row = geo_result.one_or_none()
 
-        malformed_stmt = text("""
+        malformed_stmt = text(f"""
             SELECT COUNT(*) AS malformed_requests
             FROM access_log_debug
             WHERE created_at >= :start AND created_at < :end
-              AND is_malformed = true
+              AND is_malformed = true {muted_sql}
         """)
-        malformed_result = await self.session.execute(malformed_stmt, {"start": start, "end": end})
+        malformed_result = await self.session.execute(malformed_stmt, params)
         malformed_row = malformed_result.one_or_none()
 
         total_log_records = access_row.total_log_records if access_row else 0

@@ -139,6 +139,7 @@ export function buildOverviewSparklines(
   geoSeries: GeoEventsTimeSeriesResponse | undefined,
   startMs: number,
   endMs: number,
+  rawSinceMs?: number,
 ): OverviewSparklines {
   const step = (timeSeries?.granularity ?? geoSeries?.granularity) === "daily" ? DAY_MS : HOUR_MS
   const access = timeSeries?.data ?? []
@@ -146,7 +147,9 @@ export function buildOverviewSparklines(
   const counts = <T extends { timestamp: string }>(rows: readonly T[], pick: (row: T) => number) =>
     fillGaps(
       rows.map((row) => ({ timestamp: row.timestamp, value: pick(row) })),
-      lineStartMs(rows, step, startMs, endMs),
+      rawSinceMs === undefined
+        ? lineStartMs(rows, step, startMs, endMs)
+        : Math.max(startMs, rawSinceMs),
       endMs,
       step,
     )

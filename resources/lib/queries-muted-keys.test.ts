@@ -78,7 +78,7 @@ it("keys and sends the flag on a flagged Analytics query", async () => {
   )
 })
 
-it("keeps the flag out of Overview's key and request", async () => {
+it("omits the mute flag from the Top ASNs key and request when showing all IPs", async () => {
   mocks.analytics = { filters, muted: DEFAULT_MUTED_SCOPE }
   useTopAsns()
   const options = mocks.options.at(-1)!

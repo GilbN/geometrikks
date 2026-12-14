@@ -11,7 +11,7 @@
  */
 import { Fragment, useEffect, useId, useRef, useState } from "react"
 import { Combobox as ComboboxPrimitive } from "@base-ui/react"
-import { Ban, ChevronDown, EyeOff, Eye, X } from "lucide-react"
+import { Ban, ChevronDown, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Combobox, ComboboxContent } from "@/components/ui/combobox"
 import { FilterComboboxOptions } from "@/components/ui/filter-combobox"
@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input"
 import { Kbd } from "@/components/ui/kbd"
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { MutedIpsButton } from "./muted-ips-button"
 import { FilterBarToolsSlot } from "@/components/data/filter-bar-slot"
 import { AddFilterMenu, type FilterValueSearch } from "@/components/data/filter-bar-menu"
 import {
@@ -285,51 +286,6 @@ export function FilterBar({
         <FilterBarToolsSlot />
       </div>
     </div>
-  )
-}
-
-const HIDING =
-  "border-primary/45 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary dark:border-primary/45 dark:bg-primary/10"
-
-/** The Muted IPs switch at the right of the bar, while the list has entries. */
-function MutedIpsButton({ scope, onToggle }: { scope: MutedScope; onToggle: () => void }) {
-  const hintId = useId()
-  if (scope.chip === "none") return null
-  const hiding = scope.chip === "hiding"
-  const greyed = scope.chip === "greyed"
-  const title = greyed
-    ? "Muted IPs: off while filtering by IP"
-    : hiding
-      ? "Muted IPs hidden"
-      : "Muted IPs shown"
-  // aria-disabled, not disabled, so the button keeps focus and its reason reaches a keyboard.
-  return (
-    <>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        aria-label="Hide muted IPs"
-        aria-pressed={greyed ? undefined : hiding}
-        aria-disabled={greyed || undefined}
-        aria-describedby={greyed ? hintId : undefined}
-        title={title}
-        onClick={greyed ? undefined : onToggle}
-        className={cn(
-          "h-8 gap-1.5 px-2.5 text-[13px] tabular-nums",
-          hiding && HIDING,
-          greyed && "cursor-not-allowed opacity-50 hover:bg-transparent",
-        )}
-      >
-        {scope.chip === "shown" ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
-        {scope.count}
-      </Button>
-      {greyed && (
-        <span id={hintId} className="sr-only">
-          Off while filtering by IP
-        </span>
-      )}
-    </>
   )
 }
 

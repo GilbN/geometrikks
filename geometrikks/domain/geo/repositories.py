@@ -24,8 +24,10 @@ from advanced_alchemy.repository import SQLAlchemyAsyncRepository
 from sqlalchemy import text
 
 from geometrikks.domain.geo.models import GeoEvent, GeoLocation
+from geometrikks.domain.muted_ips.filters import muted_ip_sql
 from geometrikks.lib.cagg_coverage import cagg_pair_subtraction_safe
 from geometrikks.lib.ip_filters import ip_match_sql
+from geometrikks.lib.scan_planning import plan_for_wide_scan
 from geometrikks.lib.time import ensure_utc
 from geometrikks.server.logging import get_logger
 
@@ -728,15 +730,19 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
         return top_ips
 
     async def get_traffic_origins(
-        self, from_timestamp: datetime, to_timestamp: datetime
+        self, from_timestamp: datetime, to_timestamp: datetime, *,
+        muted_networks: Sequence[IPv4Network | IPv6Network] | None = None,
     ) -> TrafficOrigins:
         """Rank map points and countries independently so the point limit cannot change the shares."""
         granularity = get_stats_granularity(from_timestamp, to_timestamp)
-        if granularity == StatsGranularity.RAW:
-            counts = """
+        muted_sql, params = muted_ip_sql(muted_networks)
+        if muted_networks:
+            await plan_for_wide_scan(self.session)
+        if granularity == StatsGranularity.RAW or muted_networks:
+            counts = f"""
                 SELECT location_id, COUNT(*) AS hits
                 FROM geo_events
-                WHERE timestamp >= :from_ts AND timestamp < :to_ts
+                WHERE timestamp >= :from_ts AND timestamp < :to_ts {muted_sql}
                 GROUP BY location_id
             """
         else:
@@ -773,7 +779,7 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
                      SELECT * FROM countries ORDER BY event_count DESC, country_code LIMIT 4
                  ) ranked) AS top_countries
         """)
-        result = await self.session.execute(stmt, {"from_ts": from_timestamp, "to_ts": to_timestamp})
+        result = await self.session.execute(stmt, {"from_ts": from_timestamp, "to_ts": to_timestamp, **params})
         row = result.one()
         return TrafficOrigins(
             events=int(row.events),

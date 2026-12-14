@@ -905,10 +905,11 @@ class GeoLocationService(SQLAlchemyAsyncRepositoryService[GeoLocation]):
     repository: GeoLocationRepository
 
     async def get_traffic_origins(
-        self, from_timestamp: datetime, to_timestamp: datetime
+        self, from_timestamp: datetime, to_timestamp: datetime, *,
+        muted_networks: Sequence[IPv4Network | IPv6Network] | None = None,
     ) -> TrafficOrigins:
         """The busiest locations and countries for Overview."""
-        return await self.repository.get_traffic_origins(from_timestamp, to_timestamp)
+        return await self.repository.get_traffic_origins(from_timestamp, to_timestamp, muted_networks=muted_networks)
 
     async def get_all_with_event_counts(
         self,

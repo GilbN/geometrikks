@@ -15,11 +15,13 @@ Most pages read the time range in the top bar, and Access Logs, Geo Logs, Analyt
 
 Summary opens with traffic for the selected range. Choose Requests, 5xx or Avg time to compare it with the previous period. The dashed line leaves out any bucket the two periods share. Select a problem to open it in [Error Logs](#error-logs). The marker shows when the problem first appeared or returned. [Acknowledge](../sources/error-logs.mdx#acknowledge-a-problem) hides the banner and marker across devices.
 
+The [Muted IPs](./muted-ips.mdx#the-switch) button beside the chart controls hides or shows traffic from your saved IPs and networks. It uses the same setting as Analytics and the log pages. The button appears on both tabs once you mute an IP.
+
 If several readings fail to load, open **Details** to see what’s missing. Select **Retry all** to reload only the failed readings. A single failure has its own **Retry** button.
 
 When a refresh fails, timestamps show when Overview last loaded traffic and location data for the selected range. Request previews and country links for those readings stay unavailable until the refresh succeeds.
 
-Tap a point or use the arrow keys on the chart, then choose Show requests or press Enter. The preview shows up to ten requests without changing your time range. Select an HTTP response class to see requests in that class across the selected range. Chart buckets can include traffic outside the range. The preview stays inside it, and older requests may have expired.
+Tap a point or use the arrow keys on the chart, then choose Show requests or press Enter. The preview shows up to ten requests without changing your time range. Select an HTTP response class to see requests in that class across the selected range. When muted IPs are visible, chart buckets can include traffic outside the range. The preview stays inside it, and older requests may have expired.
 
 The **Slowest requests** preview under **Avg time** hides statuses 0 and 101 by default. Status 0 means the proxy recorded no response. For status 101, the proxy can log the entire WebSocket connection as the request time. The switch at the top of the preview adds both to the list and its total. It leaves the chart unchanged and resets when you close the preview.
 
@@ -29,7 +31,7 @@ Traffic origins loads as you scroll toward it. The map shows up to 16 of the bus
 
 The snapshot time appears below the map. Change the time range or choose **Refresh data** to update it. Auto refresh leaves the snapshot in place.
 
-**Threat intelligence** compares traffic in the selected range with the local [Spamhaus DROP networks](./drop-lists.mdx) and [AbuseIPDB blacklist](./abuseipdb.mdx). It includes muted IPs. A match means the address is listed now, regardless of whether anyone blocked the request.
+**Threat intelligence** compares traffic in the selected range with the local [Spamhaus DROP networks](./drop-lists.mdx) and [AbuseIPDB blacklist](./abuseipdb.mdx). A match means the address is listed now, regardless of whether anyone blocked the request.
 
 When both lists are available, the bar shows how many requests matched each list alone or both lists. The striped section shows the overlap. Each request counts once in the combined total. Choose **Show busiest IPs** to see the five busiest across both lists. Select a segment or its label to see up to five IPs in that group. Choose **All** to clear the filter. The sort arrow reverses the rows on screen. Expand a row for the matching network and a link to the IP inspector.
 

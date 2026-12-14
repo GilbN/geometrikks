@@ -12,6 +12,13 @@ from sqlalchemy.dialects import postgresql
 from geometrikks.lib.ip_filters import exclude_match, model_column
 
 
+def muted_ip_sql(networks: Sequence[IPv4Network | IPv6Network] | None) -> tuple[str, dict]:
+    """Keep malformed lines without a client IP. NOT alone would discard NULL addresses."""
+    if not networks:
+        return "", {}
+    return "AND (ip_address <<= ANY(CAST(:muted_networks AS cidr[]))) IS NOT TRUE", {"muted_networks": list(networks)}
+
+
 @dataclass
 class MutedNetworksFilter(StatementFilter):
     """``NOT (column <<= ANY(networks))``; a NULL address on a nullable column is never muted."""

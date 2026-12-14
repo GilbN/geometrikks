@@ -1,9 +1,9 @@
 ---
 title: Muted IPs
-description: Save your own IPs and CIDR ranges in the database and hide them from Access Logs, Geo Logs and Analytics with one switch.
+description: Save your own IPs and CIDR ranges in the database and hide them from Overview, Analytics and the log pages with one switch.
 ---
 
-Muted IPs is a saved list of IP addresses and CIDR ranges stored in the database. While the Muted IPs switch is on, Access Logs History, Geo Logs and Analytics hide matching traffic without deleting anything. The list holds up to 20 entries, each with an optional note of up to 100 characters, and changes take effect at once with no restart.
+Muted IPs is a saved list of IP addresses and CIDR ranges stored in the database. While the Muted IPs switch is on, Overview, Analytics, Access Logs History, Error Logs and Geo Logs hide matching traffic without deleting anything. The list holds up to 20 entries, each with an optional note of up to 100 characters, and changes take effect at once with no restart.
 
 <Screenshot scene="muted-ips" />
 
@@ -34,13 +34,15 @@ Security, Debug Logs and the IP inspector sheet don't show Mute IP in their IP a
 
 The list is shared across every browser and device that connects to the server. The switch that hides or shows the list is stored per browser and starts on by default.
 
-On desktop Access Logs History, Geo Logs and Analytics, the right end of the filter bar shows a Muted IPs button once the list has at least one entry, and the Filter menu has a Hide muted IPs switch with the entry count.
+On Overview, the eye button beside the chart controls shows how many entries you have. It applies to Summary and All metrics, including request previews, traffic origins and threat matches. CrowdSec decisions and alerts stay visible. Malformed lines without a client IP still count.
+
+On desktop Access Logs History, Error Logs, Geo Logs and Analytics, the right end of the filter bar shows a Muted IPs button once the list has at least one entry, and the Filter menu has a Hide muted IPs switch with the entry count.
 
 - With the switch on, the bar button shows an eye-off icon and the entry count.
 - Click the button, or flip Hide muted IPs in the Filter menu, to turn hiding off. The bar button then shows an eye icon, and matching traffic appears again. Its tooltip says whether muted IPs are hidden or shown.
 - When the list is empty, no bar button appears.
 
-On a phone, there is no bar button. Instead, the Filters drawer includes a Muted IPs switch in its Exclude section whenever the list has entries, and the Filters button badge counts active muting as one filter. Clear filters only clears URL filters and leaves the Muted IPs switch alone.
+On a phone, Overview keeps the eye button beside Charts. On the other pages, the Filters drawer includes a Muted IPs switch in its Exclude section whenever the list has entries, and the Filters button badge counts active muting as one filter. Clear filters only clears URL filters and leaves the Muted IPs switch alone.
 
 Flipping the switch resets Access Logs and Geo Logs back to page 1. Flipping the switch, or adding or removing an entry, closes any open Geo Logs map popup, phone location panel or row detail sheet.
 
@@ -51,6 +53,8 @@ Whenever you filter by an IP address or CIDR range on Access Logs, Geo Logs or A
 ## Retention limits
 
 With muting on, some charts and cards switch from global summary aggregates to raw log rows. Raw rows only reach back `ANALYTICS_RAW_RETENTION_DAYS`, 180 days by default. Whenever the selected time range starts earlier than that window, a one-line note under the filter bar names the affected items.
+
+On Overview, hiding muted IPs limits request and geo totals, their charts and traffic by location and network to retained raw rows. The previous period can reach past that limit even when the selected range fits. Overview warns you when either period may be incomplete.
 
 On Analytics, these cards reach back only `ANALYTICS_RAW_RETENTION_DAYS` while muting is on:
 
@@ -71,7 +75,7 @@ The Geo Logs table, summary totals and top lists keep their usual routing and re
 ## Known limits
 
 - On the Geo Logs embedded map, a location popup's Top IPs, Unique IPs and Last hit figures are location-wide and include muted IPs. Exclude IP behaves the same way.
-- The standalone Map page, Overview totals and request previews, Debug Logs and the Access Logs live tail include muted IPs. The new problem on Overview follows the Error Logs switch. Live tail streams one shared WebSocket feed, so a per-browser switch can't filter it.
+- The standalone Map page, Debug Logs and the Access Logs live tail include muted IPs. Opening the full map from Overview can reveal locations that the preview hides. Live tail streams one shared WebSocket feed, so a per-browser switch can't filter it.
 - The GeoMetrikks browser extension never sends `excludeMutedIps`, so it keeps showing all traffic.
 
 ## IPv6 ranges
@@ -92,4 +96,4 @@ Manage the list at `/api/v1/muted-ips`. Each entry has the shape `{id, network, 
 
 Read-only API keys can call `GET /api/v1/muted-ips` and get a `403` on `POST` and `DELETE`. When app authentication is enabled, changing the list requires a browser session or a Read/write API key. With `APP_AUTH_DISABLED=true`, anyone who can reach the app can change the list without a session or key.
 
-To exclude muted IPs from log or analytics queries, pass `excludeMutedIps=true` to `GET /api/v1/access-logs/`, `GET /api/v1/geo-events/logs`, `GET /api/v1/geo-events/{summary,time-series,top-ips,top-countries,top-cities,top-asns}`, `GET /api/v1/geo-locations/geojson`, and `GET /api/v1/analytics/{time-series,top-urls,top-user-agents,top-asns,top-ips,top-countries,top-cities}`. Passing an IP include filter on the same request overrides `excludeMutedIps=true`.
+To exclude muted IPs from log or analytics queries, pass `excludeMutedIps=true` to `GET /api/v1/access-logs/`, `GET /api/v1/geo-events/logs`, `GET /api/v1/geo-events/{summary,time-series,top-ips,top-countries,top-cities,top-asns}`, `GET /api/v1/geo-locations/{geojson,traffic-origins}`, and `GET /api/v1/analytics/{summary,time-series,geo-time-series,malformed-time-series,threat-intelligence,top-urls,top-user-agents,top-asns,top-ips,top-countries,top-cities}`. Passing an IP include filter on the same request overrides `excludeMutedIps=true`.
