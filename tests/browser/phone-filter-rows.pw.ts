@@ -55,6 +55,23 @@ test.describe("touch screen", () => {
       )
     })
 
+    test("the native Status list lets a code and its class replace each other", async ({
+      page,
+    }) => {
+      const drawer = await openFilters(page, "?statusClass=5")
+      const status = drawer.getByRole("listbox", { name: "Status", exact: true })
+      await expect(status).toHaveValues(["5xx"])
+      await status.selectOption(["5xx", "502"])
+      await expect(status).toHaveValues(["502"])
+      await status.selectOption(["502", "5xx"])
+      await expect(status).toHaveValues(["5xx"])
+      const excluded = drawer.getByRole("listbox", { name: "Exclude Status" })
+      await excluded.selectOption("503")
+      await expect(excluded).toHaveValues(["503"])
+      await expect(status).toHaveValues(["5xx"])
+      await expect(page).toHaveURL(/statusClass=5/)
+    })
+
     test("a short list is a native multi-select and the row shows the picks", async ({ page }) => {
       const drawer = await openFilters(page)
       const methods = drawer.getByRole("listbox", { name: "Method", exact: true })

@@ -1,6 +1,8 @@
 /** URL codec for the access-logs page filters, plus the route's search schema.
  *  Pure module: vitest runs without a DOM, so no router imports here. */
 import { z } from "zod"
+import { HTTP_CLASSES } from "./color-vision"
+import { statusList, statusValue, type StatusValue } from "./status-filters"
 import { logWindow, statusClass } from "./request-investigation"
 import type { AccessLogFilterState } from "@/lib/access-log-filters-context"
 import { NO_RECORD, recordSearchShape } from "@/lib/record-search"
@@ -30,8 +32,8 @@ export const accessLogsSearchSchema = z.object({
   cityx: z.array(z.string()).optional().catch(undefined),
   method: z.array(z.string()).optional().catch(undefined),
   methodx: z.array(z.string()).optional().catch(undefined),
-  status: z.array(z.number().int()).optional().catch(undefined),
-  statusx: z.array(z.number().int()).optional().catch(undefined),
+  status: z.array(statusValue).optional().catch(undefined),
+  statusx: z.array(statusValue).optional().catch(undefined),
   page: z.number().int().min(1).optional().catch(undefined),
   pageSize: z
     .number()
@@ -60,6 +62,7 @@ export type AccessLogsSearch = z.infer<typeof accessLogsSearchSchema>
 // Module-level so their identity is stable across renders (useUrlFilters
 // memoizes on them).
 export function decodeAccessLogsSearch(search: AccessLogsSearch): AccessLogFilterState {
+  const group = HTTP_CLASSES.find((value) => Number(value[0]) === search.statusClass)
   return {
     search: search.q ?? "",
     ips: search.ip ?? [],
@@ -74,9 +77,8 @@ export function decodeAccessLogsSearch(search: AccessLogsSearch): AccessLogFilte
     asnsExclude: search.asnx ?? [],
     methods: search.method ?? [],
     methodsExclude: search.methodx ?? [],
-    statusClass: search.status?.length ? undefined : search.statusClass,
-    statusCodes: search.status ?? [],
-    statusCodesExclude: search.statusx ?? [],
+    statusCodes: !search.status?.length && group ? [group] : statusList(search.status ?? []),
+    statusCodesExclude: statusList(search.statusx ?? []),
     cities: search.city ?? [],
     citiesExclude: search.cityx ?? [],
     countryCodes: search.country ?? [],
@@ -85,6 +87,9 @@ export function decodeAccessLogsSearch(search: AccessLogsSearch): AccessLogFilte
 }
 
 export function encodeAccessLogFilters(filters: AccessLogFilterState): Partial<AccessLogsSearch> {
+  const [first] = filters.statusCodes
+  const group =
+    filters.statusCodes.length === 1 && typeof first === "string" ? Number(first[0]) : undefined
   return {
     q: filters.search || undefined,
     ip: arrayParam(filters.ips),
@@ -103,8 +108,8 @@ export function encodeAccessLogFilters(filters: AccessLogFilterState): Partial<A
     cityx: arrayParam(filters.citiesExclude),
     method: arrayParam(filters.methods),
     methodx: arrayParam(filters.methodsExclude),
-    statusClass: filters.statusCodes.length ? undefined : filters.statusClass,
-    status: arrayParam(filters.statusCodes),
+    statusClass: group,
+    status: group ? undefined : arrayParam(filters.statusCodes),
     statusx: arrayParam(filters.statusCodesExclude),
   }
 }
@@ -115,8 +120,17 @@ export const ACCESS_LOGS_RESET_ON_CHANGE: Partial<AccessLogsSearch> = {
   ...NO_RECORD,
 }
 
+function expandStatuses(values: StatusValue[]) {
+  return arrayParam(
+    values.flatMap((value) =>
+      typeof value === "number"
+        ? [value]
+        : Array.from({ length: 100 }, (_, offset) => Number(value[0]) * 100 + offset),
+    ),
+  )
+}
+
 export function accessLogParams(filters: AccessLogFilterState) {
-  const group = filters.statusClass
   return {
     searchString: filters.search || undefined,
     ipAddressIn: arrayParam(filters.ips),
@@ -135,9 +149,7 @@ export function accessLogParams(filters: AccessLogFilterState) {
     cityNotIn: arrayParam(filters.citiesExclude),
     countryCodeIn: arrayParam(filters.countryCodes),
     countryCodeNotIn: arrayParam(filters.countryCodesExclude),
-    statusIn: group
-      ? Array.from({ length: 100 }, (_, offset) => group * 100 + offset)
-      : arrayParam(filters.statusCodes),
-    statusNotIn: arrayParam(filters.statusCodesExclude),
+    statusIn: expandStatuses(filters.statusCodes),
+    statusNotIn: expandStatuses(filters.statusCodesExclude),
   }
 }

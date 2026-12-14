@@ -2,7 +2,7 @@
  * Error Logs links keep the tab, filters and docked record.
  * A linked interval overrides the global range on both tabs.
  */
-import { LogWindowChips } from "@/components/log-window-chips"
+import { LogWindowChip } from "@/components/log-window-chip"
 import { useCallback, useLayoutEffect, useRef } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { Layers, List } from "lucide-react"
@@ -156,7 +156,7 @@ function ErrorLogsPage() {
   )
   const body = (
     <>
-      <LogWindowChips
+      <LogWindowChip
         window={search.logWindow}
         clear={() => patchSearch({ logWindow: undefined, page: undefined })}
       />

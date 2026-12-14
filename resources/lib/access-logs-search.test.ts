@@ -130,3 +130,18 @@ it("drops an invalid class and reversed window without losing other filters", ()
   expect(search.statusClass).toBeUndefined()
   expect(search.host).toEqual(["example.test"])
 })
+
+it("keeps compact class links and expands mixed selections only for the API", () => {
+  const single = decodeUrl("?statusClass=5")
+  expect(single.statusCodes).toEqual(["5xx"])
+  expect(encodeAccessLogFilters(single)).toMatchObject({ statusClass: 5, status: undefined })
+  const mixed = decodeUrl(
+    defaultStringifySearch({ status: [0, 101, 404, "5xx", 522], statusx: ["3xx", 503] }),
+  )
+  expect(mixed.statusCodes).toEqual([0, 101, 404, "5xx"])
+  expect(decodeUrl(defaultStringifySearch(encodeAccessLogFilters(mixed)))).toEqual(mixed)
+  const params = accessLogParams(mixed)
+  expect(params.statusIn).toHaveLength(103)
+  expect(params.statusNotIn).toHaveLength(101)
+  expect(params.statusNotIn).toEqual(expect.arrayContaining([300, 399, 503]))
+})

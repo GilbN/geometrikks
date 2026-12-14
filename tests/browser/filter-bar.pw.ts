@@ -150,6 +150,21 @@ test("a pinned field stays in the bar and its x keeps the button", async ({ page
   await expect(bar(page).getByRole("combobox", { name: "Status filter" })).toBeFocused()
 })
 
+test("a linked status class opens in the Status picker and moves to Exclude", async ({ page }) => {
+  await page.goto("/access-logs?statusClass=5")
+  await bar(page).getByRole("combobox", { name: "Status is 5xx" }).click()
+  await page.getByRole("radio", { name: "is not" }).click()
+  await expect.poll(() => param(page, "statusx")).toBe('["5xx"]')
+  expect(param(page, "statusClass")).toBeNull()
+  const search = page.getByPlaceholder("Search status…")
+  await search.fill("503")
+  await search.press("Enter")
+  await expect.poll(() => param(page, "statusx")).toBe("[503]")
+  await search.fill("5xx")
+  await search.press("Enter")
+  await expect.poll(() => param(page, "statusx")).toBe('["5xx"]')
+})
+
 test("filters set elsewhere show as chips, and Clear takes them all", async ({ page }) => {
   await page.goto(
     `/access-logs?hostx=${encodeURIComponent('["status.example.com"]')}&method=${encodeURIComponent('["GET"]')}`,

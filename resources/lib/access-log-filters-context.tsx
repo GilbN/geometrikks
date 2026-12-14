@@ -5,6 +5,7 @@
  * the filter state from its validated search and implements setFilters via
  * router.navigate, then mounts this provider as a plain conduit.
  */
+import type { StatusValue } from "./status-filters"
 import { createContext, useContext } from "react"
 import { DEFAULT_MUTED_SCOPE, type MutedScope } from "./muted-ips"
 
@@ -27,9 +28,8 @@ export interface AccessLogFilterState {
   asnsExclude: number[]
   methods: string[]
   methodsExclude: string[]
-  statusClass?: number
-  statusCodes: number[]
-  statusCodesExclude: number[]
+  statusCodes: StatusValue[]
+  statusCodesExclude: StatusValue[]
   cities: string[]
   citiesExclude: string[]
   countryCodes: string[]
@@ -74,7 +74,7 @@ export function countActiveAccessLogFilters(filters: AccessLogFilterState): numb
     (filters.asnsExclude.length ? 1 : 0) +
     (filters.methods.length ? 1 : 0) +
     (filters.methodsExclude.length ? 1 : 0) +
-    (filters.statusClass || filters.statusCodes.length ? 1 : 0) +
+    (filters.statusCodes.length ? 1 : 0) +
     (filters.statusCodesExclude.length ? 1 : 0) +
     (filters.cities.length ? 1 : 0) +
     (filters.citiesExclude.length ? 1 : 0) +
