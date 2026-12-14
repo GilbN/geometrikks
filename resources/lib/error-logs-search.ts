@@ -1,6 +1,7 @@
 /** URL codec for the Error Logs page, plus the route's search schema.
  *  Pure module: vitest runs without a DOM, so no router imports here. */
 import { z } from "zod"
+import { logWindow } from "./request-investigation"
 import { ACCESS_LOGS_PAGE_SIZES } from "@/lib/access-logs-search"
 import { stripOverlap } from "@/lib/filter-pairs"
 import { NO_RECORD, recordSearchShape } from "@/lib/record-search"
@@ -59,6 +60,7 @@ const connectionSchema = z
 // Absent keys mean "default", so a clean state gives a clean URL. Sort and
 // page size take either tab's values here; tabParams() drops the other tab's.
 export const errorLogsSearchSchema = z.object({
+  logWindow,
   tab: z.enum(ERROR_LOGS_TABS).optional().catch(undefined),
   q: z.string().optional().catch(undefined),
   level: z.array(z.string()).optional().catch(undefined),

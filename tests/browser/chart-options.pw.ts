@@ -264,7 +264,11 @@ test.describe("requests chart", () => {
     await page.mouse.up()
     await page.mouse.move(0, 0)
     await page.keyboard.press("End")
-    await expect(card.locator('rect[fill="var(--card)"]')).toHaveCount(0)
+    await expect(chart).not.toBeFocused()
+    await expect(card.getByRole("button", { name: "Show requests" })).toBeVisible()
+    await expectReadout(card, `${points[30].totalRequests.toLocaleString("en-US")} requests`)
+    await page.keyboard.press("Escape")
+    await expect(card.getByRole("button", { name: "Show requests" })).toHaveCount(0)
     await chart.focus()
 
     // Home goes to the first bucket even as the first key press.

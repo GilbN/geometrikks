@@ -181,6 +181,7 @@ export function ErrorTraffic({
           start={current.data.start}
           end={current.data.end}
           metric="logs"
+          granularity={granularity}
           points={points}
           prior={prior}
           previousStart={previous?.start}
@@ -188,11 +189,9 @@ export function ErrorTraffic({
           problem={problem}
           preview={(point) =>
             preview({
-              start: point.start,
-              end: point.end,
               errorLines: {
-                muted,
-                toTimestamp:
+                from: new Date(point.start).toISOString(),
+                to:
                   point.covered.end > current.data.end
                     ? current.data.endDate
                     : new Date(point.end - 1).toISOString().replace("Z", "999Z"),

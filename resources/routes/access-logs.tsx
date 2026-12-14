@@ -2,14 +2,10 @@
  * Access Logs route: a History tab with the paginated access-logs table and
  * a Live tail tab.
  *
- * The filter and table state lives in the URL search params so filtered
- * views are shareable links; this route validates the params (zod, with
- * .catch() fallbacks so mangled URLs degrade to defaults instead of
- * erroring) and feeds them to AccessLogFiltersContext. The date range stays
- * global via TimeRangeProvider and is deliberately not in the URL, as on
- * geo-logs. The tab and the visible-column set stay local: a mode and a
- * per-device preference, not part of the shared view.
+ * Links keep the filters, sort and page. A linked interval overrides
+ * the global range. The tab and visible columns stay local.
  */
+import { LogWindowChips } from "@/components/log-window-chips"
 import { defaultPageSize, useTableView } from "@/lib/table-view"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createFileRoute } from "@tanstack/react-router"
@@ -157,6 +153,14 @@ function AccessLogsPage() {
       </TabsList>
     </Tabs>
   )
+  const chips = (
+    <LogWindowChips
+      window={search.logWindow}
+      clear={() => patchSearch({ logWindow: undefined, page: undefined })}
+      status={filters.statusClass}
+      clearStatus={() => setFilters((prev) => ({ ...prev, statusClass: undefined }))}
+    />
+  )
   const table = (
     <AccessLogsTable
       page={page}
@@ -183,6 +187,7 @@ function AccessLogsPage() {
             {tabs}
             {mode === "history" && <AccessLogsFilterBar />}
           </div>
+          {mode === "history" && chips}
           {mode === "history" ? table : <LiveTail enabled={mode === "live"} />}
         </div>
       ) : (
@@ -194,6 +199,7 @@ function AccessLogsPage() {
               leading={tabs}
               trailing={<CardChartsSwitch page="access-logs" label="Timeline" />}
             />
+            {chips}
             {table}
           </div>
         </FilterBarToolsProvider>

@@ -1,6 +1,6 @@
 /**
  * Historical access-logs table: server-paginated, newest-first, scoped to the
- * global time range. Sorting and pagination state live on the parent route
+ * active time range. Sorting and pagination state live on the parent route
  * (URL search params), driven here via props and callbacks; column visibility
  * persists per browser and the open record lives in the URL. Filter values come from AccessLogFiltersContext
  * (search, IP, host, server, source format, status, method, country and
@@ -58,7 +58,7 @@ import {
   type SortOrder,
 } from "@/lib/api"
 import { cn } from "@/lib/utils"
-import { ACCESS_LOGS_PAGE_SIZES } from "@/lib/access-logs-search"
+import { accessLogParams, ACCESS_LOGS_PAGE_SIZES } from "@/lib/access-logs-search"
 import { useColumnVisibility } from "@/lib/column-visibility"
 import { useAccessLogFilters } from "@/lib/access-log-filters-context"
 import { statusBadgeClass } from "@/lib/status-badge"
@@ -365,6 +365,7 @@ const AccessLogTableBody = memo(function AccessLogTableBody({
         {(row) => (
           <TableRow
             key={row.id}
+            data-access-record={row.id}
             aria-label={`Request ${row.id}, ${row.method ?? ""} ${row.url ?? ""}, HTTP ${row.statusCode}`}
             {...rowActivation<HTMLTableRowElement>(() => onSelect(row))}
           >
@@ -459,25 +460,7 @@ export function AccessLogsTable({
   const { data, isLoading, isError, isPlaceholderData, dataUpdatedAt } = useAccessLogs({
     currentPage: page,
     pageSize,
-    searchString: filters.search || undefined,
-    ipAddressIn: filters.ips.length ? filters.ips : undefined,
-    ipAddressNotIn: filters.ipsExclude.length ? filters.ipsExclude : undefined,
-    methodIn: filters.methods.length ? filters.methods : undefined,
-    methodNotIn: filters.methodsExclude.length ? filters.methodsExclude : undefined,
-    hostIn: filters.hosts.length ? filters.hosts : undefined,
-    hostNotIn: filters.hostsExclude.length ? filters.hostsExclude : undefined,
-    serverIn: filters.servers.length ? filters.servers : undefined,
-    serverNotIn: filters.serversExclude.length ? filters.serversExclude : undefined,
-    logFormatIn: filters.logFormats.length ? filters.logFormats : undefined,
-    logFormatNotIn: filters.logFormatsExclude.length ? filters.logFormatsExclude : undefined,
-    asnIn: filters.asns.length ? filters.asns : undefined,
-    asnNotIn: filters.asnsExclude.length ? filters.asnsExclude : undefined,
-    cityIn: filters.cities.length ? filters.cities : undefined,
-    cityNotIn: filters.citiesExclude.length ? filters.citiesExclude : undefined,
-    countryCodeIn: filters.countryCodes.length ? filters.countryCodes : undefined,
-    countryCodeNotIn: filters.countryCodesExclude.length ? filters.countryCodesExclude : undefined,
-    statusIn: filters.statusCodes.length ? filters.statusCodes : undefined,
-    statusNotIn: filters.statusCodesExclude.length ? filters.statusCodesExclude : undefined,
+    ...accessLogParams(filters),
     sortField,
     sortOrder,
     muted,

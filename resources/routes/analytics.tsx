@@ -8,6 +8,7 @@
  * feeds them to AnalyticsFiltersContext. The date range stays global via
  * TimeRangeProvider and is deliberately not in the URL, as on geo-logs.
  */
+import { RequestPreview } from "@/components/dashboard/request-preview"
 import { createFileRoute } from "@tanstack/react-router"
 import { PageHeader } from "@/components/page-header"
 import { SectionHeader } from "@/components/section-header"
@@ -76,6 +77,7 @@ function AnalyticsPage() {
         <AnalyticsFilterBar />
         <AnalyticsMutedNote scope={muted} />
         <TrafficSection />
+        <RequestPreview />
         <SectionHeader>Top Lists</SectionHeader>
         <div className="grid gap-4 lg:grid-cols-2">
           <JumpTarget id="top-ips">

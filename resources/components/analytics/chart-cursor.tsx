@@ -58,7 +58,11 @@ export type ChartZoom = {
   to: (startMs: number, endMs: number) => void
 }
 
-const SharedCursor = createContext<{ cursor: ChartCursor; zoom?: ChartZoom } | null>(null)
+const SharedCursor = createContext<{
+  cursor: ChartCursor
+  zoom?: ChartZoom
+  pinned?: number
+} | null>(null)
 
 /** Auto refresh would move the buckets under a running drag. */
 function HoldPollingWhileDragging({ cursor }: { cursor: ChartCursor }) {
@@ -72,13 +76,15 @@ function HoldPollingWhileDragging({ cursor }: { cursor: ChartCursor }) {
 /** One cursor for every traffic chart inside, and drag to zoom when `zoom` is given. */
 export function ChartCursorProvider({
   zoom,
+  pinned,
   children,
 }: {
   zoom?: ChartZoom
+  pinned?: number
   children: React.ReactNode
 }) {
   const [cursor] = useState(createChartCursor)
-  const value = useMemo(() => ({ cursor, zoom }), [cursor, zoom])
+  const value = useMemo(() => ({ cursor, zoom, pinned }), [cursor, zoom, pinned])
   return (
     <SharedCursor.Provider value={value}>
       <HoldPollingWhileDragging cursor={cursor} />
@@ -98,11 +104,16 @@ export function useChartZoom(): ChartZoom | undefined {
   return useContext(SharedCursor)?.zoom
 }
 
+export function usePinnedBucket() {
+  return useContext(SharedCursor)?.pinned
+}
+
 export function useCursorBucket(cursor: ChartCursor): number | null {
+  const pinned = usePinnedBucket()
   return useSyncExternalStore(
     cursor.subscribe,
-    () => cursor.get().bucket,
-    () => cursor.get().bucket,
+    () => cursor.get().bucket ?? (cursor.get().drag ? null : (pinned ?? null)),
+    () => cursor.get().bucket ?? (cursor.get().drag ? null : (pinned ?? null)),
   )
 }
 

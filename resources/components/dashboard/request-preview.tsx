@@ -1,6 +1,8 @@
 import { LevelBadge } from "@/components/error-logs/level-badge"
-import { useState } from "react"
-import { useRouter } from "@tanstack/react-router"
+import { Button } from "@/components/ui/button"
+import { useRequestPreview, previewFocus } from "@/hooks/use-request-preview"
+import { useAnalyticsFilters } from "@/lib/analytics-filters-context"
+import type { RequestSelection } from "@/lib/request-investigation"
 import {
   ArrowDownWideNarrow,
   ChevronRight,
@@ -17,38 +19,53 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { useRecordLink } from "@/hooks/use-record-link"
-import { formatNumber, type AccessLog } from "@/lib/api"
+import { formatNumber, type AccessLog, type ErrorLogLine } from "@/lib/api"
 import { accessRecordSearch, errorLineSearch } from "@/lib/error-log-links"
-import { useOverlayEntry, afterOverlayEntry } from "@/lib/overlay-history"
-import { useOverviewErrorLines, useOverviewRequests, useRuntimeSettings } from "@/lib/queries"
+import { useOverviewErrorLines, usePreviewRequests, useRuntimeSettings } from "@/lib/queries"
 import { statusBadgeClass } from "@/lib/status-badge"
 import { formatTableTime, useTimeFormat } from "@/lib/table-view"
 import { usePollingHold } from "@/lib/time-range-context"
 import { formatDurationOrNa } from "@/lib/timing"
 import { LocalError } from "./panels"
-import { bucketLabel, previewParams, type Preview } from "./traffic-series"
+import { bucketLabel, previewParams, requestSearch } from "./traffic-series"
 
-const overlay = "overview-requests"
-export function RequestPreview({
-  selection,
-  close,
-}: {
-  selection: Preview | null
-  close: () => void
-}) {
-  usePollingHold(!!selection)
-  useOverlayEntry(overlay, !!selection, close)
-  const shown = useRecordWhileClosing(selection, !!selection)
-  const Icon = shown?.errorLines
+export function RequestPreview() {
+  const { preview, close, replace } = useRequestPreview()
+  usePollingHold(!!preview)
+  const shown = useRecordWhileClosing(preview, !!preview)
+  const lineWindow = shown && "errorLines" in shown ? shown.errorLines : undefined
+  const request = shown && "start" in shown ? shown : undefined
+  const { filters, muted } = useAnalyticsFilters()
+  const search = request && requestSearch(request, filters)
+  const read = usePreviewRequests(search ? previewParams(search) : undefined, !!preview)
+  const lines = useOverviewErrorLines(
+    lineWindow && { fromTimestamp: lineWindow.from, toTimestamp: lineWindow.to },
+    !!preview,
+  )
+  const total = lineWindow ? lines.data?.total : read.data?.total
+  const { openOnRoute } = useRecordLink()
+  function open(row?: AccessLog | ErrorLogLine) {
+    previewFocus.remember(row ? String(row.id) : "all")
+    if (lineWindow) {
+      openOnRoute("/error-logs", {
+        logWindow: lineWindow,
+        tab: "lines",
+        ...(row && errorLineSearch(row)),
+      })
+    } else if (search) {
+      openOnRoute("/access-logs", { ...search, ...(row && accessRecordSearch(row)) })
+    }
+  }
+  const Icon = lineWindow
     ? FileWarning
-    : shown?.slowest
+    : request?.slowest
       ? Timer
-      : shown?.status
+      : request?.status
         ? ListFilter
         : Clock3
   return (
     <DetailSheet
-      open={!!selection}
+      open={!!preview}
       onOpenChange={(open) => {
         if (!open) close()
       }}
@@ -56,11 +73,11 @@ export function RequestPreview({
       title={
         <span className="flex items-center gap-2 text-lg font-semibold tracking-tight">
           <Icon aria-hidden className="size-5 shrink-0 text-primary" />
-          {shown?.errorLines
+          {lineWindow
             ? "Error log lines"
-            : shown?.status
-              ? shown.status + "xx responses"
-              : shown?.slowest
+            : request?.status
+              ? request.status + "xx responses"
+              : request?.slowest
                 ? "Slowest requests"
                 : "Latest requests"}
         </span>
@@ -69,24 +86,45 @@ export function RequestPreview({
         shown && (
           <span className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs tracking-tight tabular-nums">
             <span>From</span>
-            <span className="text-foreground">{bucketLabel(shown.start)}</span>
-            <span>{shown.errorLines ? "Through" : "Before"}</span>
             <span className="text-foreground">
-              {bucketLabel(shown.errorLines ? shown.end - 1 : shown.end)}
+              {bucketLabel("errorLines" in shown ? Date.parse(shown.errorLines.from) : shown.start)}
+            </span>
+            <span>{lineWindow ? "Through" : "Before"}</span>
+            <span className="text-foreground">
+              {bucketLabel("errorLines" in shown ? Date.parse(shown.errorLines.to) : shown.end)}
             </span>
           </span>
         )
       }
+      footer={
+        total ? (
+          <Button
+            className="w-full phone:min-h-11"
+            ref={previewFocus.restore}
+            data-return-action="all"
+            onClick={() => open()}
+          >
+            View all {formatNumber(total)} in {lineWindow ? "Error Logs" : "Access Logs"}{" "}
+            <ChevronRight aria-hidden />
+          </Button>
+        ) : undefined
+      }
       returnFocus={() =>
+        document.querySelector<HTMLElement>("[data-show-requests]") ??
         document.querySelector<HTMLElement>('#overview-views [aria-selected="true"]')
       }
     >
       {shown && (
-        <div inert={!selection}>
-          {shown.errorLines ? (
-            <ErrorLines start={shown.start} {...shown.errorLines} close={close} />
+        <div inert={!preview}>
+          {"errorLines" in shown ? (
+            <ErrorLines read={lines} muted={muted.flag} open={open} />
           ) : (
-            <Requests selection={shown} close={close} />
+            <Requests
+              selection={shown}
+              read={read}
+              open={open}
+              setIncludeAllStatuses={(value) => replace({ ...shown, includeAllStatuses: value })}
+            />
           )}
         </div>
       )}
@@ -94,25 +132,22 @@ export function RequestPreview({
   )
 }
 
-function Requests({ selection, close }: { selection: Preview; close: () => void }) {
-  const [includeAllStatuses, setIncludeAllStatuses] = useState(false)
-  const { data, isError, isPending, refetch } = useOverviewRequests(
-    previewParams(selection, includeAllStatuses),
-  )
-  const { openOnRoute } = useRecordLink()
-  const { history } = useRouter()
+function Requests({
+  selection,
+  read,
+  open,
+  setIncludeAllStatuses,
+}: {
+  selection: RequestSelection
+  read: ReturnType<typeof usePreviewRequests>
+  open: (row: AccessLog) => void
+  setIncludeAllStatuses: (value: boolean) => void
+}) {
+  const includeAllStatuses = !!selection.includeAllStatuses
+  const { data, isError, isPending, refetch } = read
   const [timeFormat] = useTimeFormat()
   const days = useRuntimeSettings().data?.analytics.rawRetentionDays
   const limited = days != null && selection.start < Date.now() - days * 86400000
-  function open(row: AccessLog) {
-    close()
-    afterOverlayEntry(
-      history,
-      overlay,
-      () => openOnRoute("/access-logs", accessRecordSearch(row)),
-      { requireLeave: true },
-    )
-  }
   return (
     <div className="space-y-3 text-sm tabular-nums">
       {(selection.clipped || limited) && (
@@ -188,6 +223,8 @@ function RequestRow({ row, time, onOpen }: { row: AccessLog; time: string; onOpe
   return (
     <button
       className="group/request flex w-full flex-col gap-2 rounded-md py-3.5 text-left wrap-anywhere outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+      ref={previewFocus.restore}
+      data-return-action={row.id}
       onClick={onOpen}
     >
       <span className="flex w-full items-center gap-2">
@@ -225,17 +262,14 @@ function RequestRow({ row, time, onOpen }: { row: AccessLog; time: string; onOpe
 }
 
 function ErrorLines({
-  start,
-  toTimestamp,
+  read,
   muted,
-  close,
-}: NonNullable<Preview["errorLines"]> & { start: number; close: () => void }) {
-  const read = useOverviewErrorLines(
-    { fromTimestamp: new Date(start).toISOString(), toTimestamp },
-    muted,
-  )
-  const { openOnRoute } = useRecordLink()
-  const { history } = useRouter()
+  open,
+}: {
+  read: ReturnType<typeof useOverviewErrorLines>
+  muted: boolean
+  open: (row: ErrorLogLine) => void
+}) {
   const [timeFormat] = useTimeFormat()
   if (read.isPending) return <Skeleton className="h-32" />
   if (read.isError) return <LocalError title="Could not load error lines" retry={read.refetch} />
@@ -247,7 +281,7 @@ function ErrorLines({
       <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
         <span>
           {items.length} of {formatNumber(total)} {total === 1 ? "line" : "lines"}
-          {muted.flag && " · Muted IPs hidden"}
+          {muted && " · Muted IPs hidden"}
         </span>
         <span>Newest first</span>
       </div>
@@ -256,15 +290,9 @@ function ErrorLines({
           <li key={row.id}>
             <button
               className="flex w-full flex-col gap-2 rounded-md py-3.5 text-left wrap-anywhere focus-visible:outline-2 focus-visible:outline-ring"
-              onClick={() => {
-                close()
-                afterOverlayEntry(
-                  history,
-                  overlay,
-                  () => openOnRoute("/error-logs", errorLineSearch(row)),
-                  { requireLeave: true },
-                )
-              }}
+              ref={previewFocus.restore}
+              data-return-action={row.id}
+              onClick={() => open(row)}
             >
               <span className="flex w-full items-center gap-2 text-xs">
                 <LevelBadge level={row.level} />

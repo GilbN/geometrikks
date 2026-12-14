@@ -303,7 +303,7 @@ export function LogTimeline<D extends TimelineResponse, K extends string>({
   const phone = usePhoneLayout()
   const [shown, setShown] = useTimelineShown(config.page)
   const { zoomTo, zoomOut, back, depth } = useChartZoomStack()
-  const { range, customRange, granularity } = useTimeRange()
+  const { range, customRange, granularity, logWindow } = useTimeRange()
   const requestedGranularity = resolveChartGranularity(granularity, range, customRange)
   // The bars on screen, which a drag holds while newer counts arrive. A zoom reads its edges from these.
   const drawn = useRef<D | undefined>(undefined)
@@ -333,16 +333,24 @@ export function LogTimeline<D extends TimelineResponse, K extends string>({
           return
         const to = { from: new Date(startMs).toISOString(), to: new Date(end).toISOString() }
         if (range === "custom" && customRange?.from === to.from && customRange.to === to.to) return
-        onRangeChange(startMs, end)
+        if (!logWindow) onRangeChange(startMs, end)
         zoomTo(startMs, end)
       },
     }),
-    [onRangeChange, zoomTo, range, customRange, requestedGranularity, query.isPlaceholderData],
+    [
+      onRangeChange,
+      logWindow,
+      zoomTo,
+      range,
+      customRange,
+      requestedGranularity,
+      query.isPlaceholderData,
+    ],
   )
   const zoomOutTo = () => {
     if (!back) return
     const { startDate, endDate } = parseTimeRange(back.range, Date.now(), back.customRange)
-    onRangeChange(Date.parse(startDate), Date.parse(endDate))
+    if (!logWindow) onRangeChange(Date.parse(startDate), Date.parse(endDate))
     zoomOut()
   }
 

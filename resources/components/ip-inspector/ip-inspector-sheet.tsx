@@ -52,7 +52,8 @@ import { useShortcutAction } from "@/components/shortcuts/keyboard-shortcuts"
 import { moveRow } from "@/components/data/table-shortcuts"
 import { abuseipdbCheckUrl, isPublicIp } from "@/lib/abuseipdb"
 import { useCoverBar } from "@/lib/phone-chrome"
-import { usePhoneMapSide } from "@/hooks/use-phone-map"
+import { zoomLogWindow } from "@/lib/request-investigation"
+import { usePhoneLayout, usePhoneMapSide } from "@/hooks/use-phone-map"
 import {
   useAbuseIpdbBlacklisted,
   useAbuseIpdbStatus,
@@ -93,7 +94,7 @@ import { scenarioText } from "@/lib/scenario-name"
 export function IpInspectorSheet() {
   const { ip, close } = useIpInspector()
   const { canDock, docked, setDocked } = useIpInspectorDock()
-  const { range, customRange, setRange, setCustomRange } = useTimeRange()
+  const { range, customRange, setRange, zoomRange, logWindow } = useTimeRange()
   const side = usePhoneMapSide()
   const open = ip !== undefined
   const valid = open && isValidIp(ip)
@@ -130,13 +131,16 @@ export function IpInspectorSheet() {
     )
   }, [range, customRange])
   const zoomTo = (from: string, to: string) => {
-    setBeforeZoom((prev) => ({ ...(prev ?? { range, customRange }), zoomed: { from, to } }))
-    setCustomRange({ from, to })
+    const zoomed = logWindow
+      ? zoomLogWindow(logWindow, { start: Date.parse(from), end: Date.parse(to) })
+      : { from, to }
+    if (!zoomed) return
+    setBeforeZoom((prev) => ({ ...(prev ?? { range, customRange }), zoomed }))
+    zoomRange(zoomed)
   }
   const restore = () => {
     if (!beforeZoom) return
-    if (beforeZoom.range === "custom" && beforeZoom.customRange)
-      setCustomRange(beforeZoom.customRange)
+    if (beforeZoom.range === "custom" && beforeZoom.customRange) zoomRange(beforeZoom.customRange)
     else setRange(beforeZoom.range)
     setBeforeZoom(null)
   }
@@ -503,6 +507,8 @@ function IpInspectorBody({
 function IpInspectorFooter({ ip }: { ip: string }) {
   const profile = useIpProfile(ip).data
   const inspect = useInspectOnNavigate(ip)
+  const phone = usePhoneLayout()
+  const { logWindow } = useTimeRange()
   const reporting = useAbuseIpdbStatus().data?.reportingEnabled === true
   const malformed = profile !== undefined && profile.malformedRequests > 0
   const abuseIpdb = reporting && isPublicIp(ip)
@@ -520,7 +526,10 @@ function IpInspectorFooter({ ip }: { ip: string }) {
         <Link to="/analytics" search={{ ip: [ip], inspect }} />
       </FooterLink>
       <FooterLink icon={FileText} label="Access logs" iconClassName={iconClassName}>
-        <Link to="/access-logs" search={{ ip: [ip], inspect }} />
+        <Link
+          to="/access-logs"
+          search={{ ip: [ip], inspect: phone ? undefined : inspect, logWindow }}
+        />
       </FooterLink>
       {/* Wraps as one piece, so a report button never ends up alone on a row. */}
       <div className={cn("flex gap-2", malformed && "flex-1")}>

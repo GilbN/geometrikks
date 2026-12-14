@@ -1,3 +1,4 @@
+import { overviewTrafficSearch } from "@/lib/request-investigation"
 import { createFileRoute } from "@tanstack/react-router"
 import { z } from "zod"
 import { AnalyticsFiltersProvider, EMPTY_FILTERS } from "@/lib/analytics-filters-context"
@@ -6,7 +7,10 @@ import { Summary } from "@/components/dashboard/summary"
 
 export const Route = createFileRoute("/")({
   staticData: { timeRange: true, chartBuckets: true, cardCharts: "overview" },
-  validateSearch: z.object({ view: z.literal("metrics").optional().catch(undefined) }),
+  validateSearch: z.object({
+    ...overviewTrafficSearch,
+    view: z.literal("metrics").optional().catch(undefined),
+  }),
   component: SummaryPage,
 })
 

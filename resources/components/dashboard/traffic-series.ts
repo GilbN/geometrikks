@@ -1,8 +1,19 @@
+import {
+  accessLogParams,
+  decodeAccessLogsSearch,
+  type AccessLogsSearch,
+} from "@/lib/access-logs-search"
+import { encodeAnalyticsFilters } from "@/lib/analytics-search"
+import type { AnalyticsFilterState } from "@/lib/analytics-filters-context"
+import {
+  inclusiveWindow,
+  type OverviewPreview,
+  type RequestSelection,
+} from "@/lib/request-investigation"
 import type { ErrorTimelineBucket } from "@/generated/api/types.gen"
-import type { MutedScope } from "@/lib/muted-ips"
 import type { AccessLogsParams, PeriodSummary, TimeSeriesResponse } from "@/lib/api"
 import { readsDailyRollup } from "@/lib/chart-zoom"
-import { bucketEndMs, fillHourlyGaps } from "@/components/analytics/traffic-series"
+import { bucketInterval, bucketEndMs, fillHourlyGaps } from "@/components/analytics/traffic-series"
 
 export const metrics = {
   totalRequests: { label: "Requests", title: "Total requests", color: "var(--primary)" },
@@ -11,13 +22,7 @@ export const metrics = {
 }
 export type Metric = keyof typeof metrics
 export type Interval = { start: number; end: number }
-export type Preview = Interval & {
-  status?: number
-  slowest?: boolean
-  clipped?: boolean
-  errorLines?: { muted: MutedScope; toTimestamp: string }
-}
-export type OpenPreview = (range: Preview) => void
+export type OpenPreview = (range: OverviewPreview) => void
 export const statuses = [
   { code: 2, label: "Success", key: "status2xx" },
   { code: 3, label: "Redirects", key: "status3xx" },
@@ -49,23 +54,26 @@ export function responseMix(
     : counts
 }
 
-export function previewParams(
-  { start, end, status, slowest }: Preview,
-  includeAllStatuses = false,
-): AccessLogsParams {
-  // The list includes its upper bound. PostgreSQL can store six fractional digits.
+export function requestSearch(selection: RequestSelection, filters?: AnalyticsFilterState) {
   return {
+    ...(filters && encodeAnalyticsFilters(filters)),
+    logWindow: inclusiveWindow(selection),
+    statusClass: selection.status,
+    // Match the Avg time chart's LATENCY_STATUS_EXCLUSIONS in timescale.py.
+    statusx: selection.slowest && !selection.includeAllStatuses ? [0, 101] : undefined,
+    sort: selection.slowest ? ("requestTime" as const) : ("timestamp" as const),
+  } satisfies AccessLogsSearch
+}
+
+export function previewParams(search: ReturnType<typeof requestSearch>): AccessLogsParams {
+  return {
+    ...accessLogParams(decodeAccessLogsSearch(search)),
     currentPage: 1,
     pageSize: 10,
-    sortField: slowest ? "requestTime" : "timestamp",
+    sortField: search.sort,
     sortOrder: "desc",
-    fromTimestamp: new Date(start).toISOString(),
-    toTimestamp: new Date(end - 1).toISOString().replace("Z", "999Z"),
-    // Match the Avg time chart's LATENCY_STATUS_EXCLUSIONS in timescale.py.
-    statusNotIn: slowest && !includeAllStatuses ? [0, 101] : undefined,
-    statusIn: status
-      ? Array.from({ length: 100 }, (_, offset) => status * 100 + offset)
-      : undefined,
+    fromTimestamp: search.logWindow.from,
+    toTimestamp: search.logWindow.to,
   }
 }
 
@@ -80,13 +88,6 @@ const timestamp = new Intl.DateTimeFormat(undefined, {
 
 export function bucketLabel(stamp: number) {
   return timestamp.format(stamp)
-}
-
-const HOUR = 3_600_000
-const ceilHour = (ms: number) => Math.ceil(ms / HOUR) * HOUR
-export function sourceInterval(start: number, end: number, localDays: boolean) {
-  // A local day groups UTC hours by their start, including in half-hour zones.
-  return localDays ? { start: ceilHour(start), end: ceilHour(end) } : { start, end }
 }
 
 export function usesUtcDays(
@@ -142,24 +143,22 @@ export function plotSeries(
     if (times.every((time) => grid.has(time))) times.splice(0, times.length, ...days)
   }
   return times.flatMap((timestamp, index) => {
-    const covered = sourceInterval(
-      timestamp,
-      bucketEndMs(times, index, series.granularity, utc),
-      !readsRaw && !hourly && !utc,
+    const interval = bucketInterval(
+      times,
+      index,
+      series.granularity,
+      { startMs: start, endMs: end },
+      utc,
+      readsRaw,
     )
-    const from = Math.max(start, covered.start),
-      to = Math.min(end, covered.end)
-    if (from >= to || from >= now) return []
+    if (!interval || interval.start >= now) return []
     const value = values.get(timestamp) ?? (metric === "avgRequestTime" ? null : 0)
     return [
       {
         timestamp,
         value,
-        covered,
-        start: from,
-        end: to,
-        clipped: !readsRaw && (from !== covered.start || to !== covered.end),
-        position: (from - start) / (end - start),
+        ...interval,
+        position: (interval.start - start) / (end - start),
       },
     ]
   })

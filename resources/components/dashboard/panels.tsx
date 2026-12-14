@@ -1,3 +1,5 @@
+import { analyticsFocus } from "@/hooks/use-request-preview"
+import type { TrafficPoint } from "@/lib/request-investigation"
 import { StatSparkline } from "./stat-sparkline"
 import type { ReactNode } from "react"
 import { ArrowUpRight, ChevronRight, type LucideIcon } from "lucide-react"
@@ -40,14 +42,20 @@ export function Panel({
 
 export function Jump({
   to,
+  point,
   children,
 }: {
   to: "/map" | "/security" | "/analytics" | "/access-logs"
+  point?: TrafficPoint
   children: ReactNode
 }) {
   return (
     <Link
       to={to}
+      search={point ? { point } : undefined}
+      data-return-action={point && "analytics"}
+      ref={point && analyticsFocus.restore}
+      onClick={point && (() => analyticsFocus.remember("analytics"))}
       className="tap-area inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-primary hover:underline"
     >
       {children}

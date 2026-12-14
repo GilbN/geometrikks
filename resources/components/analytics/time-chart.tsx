@@ -4,6 +4,7 @@
  * With a mouse the cursor follows hover. On a touch screen it follows a
  * sideways drag or a held finger, and a vertical swipe still scrolls the page.
  */
+import { useRequestActions } from "./request-actions"
 import { SymbolMark } from "@/components/status-marks"
 import type { MarkShape } from "@/lib/color-vision"
 import {
@@ -32,7 +33,13 @@ import {
   observeSettledResize,
 } from "@/lib/layout-transition"
 import { cn } from "@/lib/utils"
-import { useChartZoom, useCursorBucket, useCursorDrag, type ChartCursor } from "./chart-cursor"
+import {
+  useChartZoom,
+  useCursorBucket,
+  useCursorDrag,
+  usePinnedBucket,
+  type ChartCursor,
+} from "./chart-cursor"
 import { isIsolated } from "./status-series"
 import { dragSelection, hourlyTicks, type DragSelection, type TimeTicks } from "./traffic-series"
 import { useReadsRawRows } from "./use-traffic-buckets"
@@ -573,6 +580,8 @@ export function TimeChart({
   })
   const zoom = useChartZoom()
   const utcDays = useUtcDays(granularity, range, readsRaw)
+  const pinned = usePinnedBucket()
+  const actions = useRequestActions(id, rows, granularity, range, utcDays, frameRef)
   /** The bucket a mouse drag started on, the pointer it captured, and where it went down. */
   const dragStart = useRef<{ bucket: number; pointerId: number; x: number } | null>(null)
 
@@ -620,6 +629,8 @@ export function TimeChart({
     const drag = cursor.get().drag
     const started = dragStart.current
     cancelDrag()
+    if (!drag && started && insideFrame(clientY) && bucketAt(clientX) === started.bucket)
+      actions?.pick(started.bucket)
     const times = rows.map((row) => Date.parse(row.timestamp))
     const selection =
       drag?.source === id
@@ -649,11 +660,14 @@ export function TimeChart({
   })
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && dragStart.current != null) cancelRef.current()
+      if (event.key === "Escape" && dragStart.current != null) {
+        event.preventDefault()
+        cancelRef.current()
+      }
     }
-    window.addEventListener("keydown", onKeyDown)
+    document.addEventListener("keydown", onKeyDown)
     return () => {
-      window.removeEventListener("keydown", onKeyDown)
+      document.removeEventListener("keydown", onKeyDown)
       // A drag whose chart goes away, such as on a refresh, would hold the shared cursor.
       if (cursor.get().drag?.source === id) cursor.setDrag(null)
     }
@@ -685,11 +699,24 @@ export function TimeChart({
   }, [frameRef, cursor])
 
   const step = (event: React.KeyboardEvent) => {
-    const current = cursor.get().bucket
+    if (event.key === "Escape" && dragStart.current) return
+    if (
+      event.key === "Enter" &&
+      actions?.bucket != null &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
+      event.preventDefault()
+      actions.show()
+      return
+    }
+    const current = cursor.get().bucket ?? pinned
     const index = rows.findIndex((row) => Date.parse(row.timestamp) === current)
     stepChartBucket(event, rows, index, (timestamp) => {
       const bucket = timestamp == null ? null : Date.parse(timestamp)
       cursor.set(bucket)
+      actions?.pick(bucket)
       speak(bucket == null ? "" : describe(bucket))
     })
   }
@@ -702,7 +729,7 @@ export function TimeChart({
     [cursor],
   )
 
-  return (
+  const frame = (
     <div
       ref={frameRef}
       tabIndex={0}
@@ -808,7 +835,19 @@ export function TimeChart({
       }}
       onPointerUp={(event) => {
         if (event.pointerType !== "mouse") {
-          if (touch.current?.id === event.pointerId) endTouch()
+          const held = touch.current
+          if (held?.id === event.pointerId) {
+            if (
+              !held.scrubbing &&
+              Math.abs(event.clientX - held.x) <= SLOP_PX &&
+              Math.abs(event.clientY - held.y) <= SLOP_PX &&
+              insideFrame(event.clientY)
+            ) {
+              const at = bucketAt(event.clientX)
+              if (at != null) actions?.pick(at)
+            }
+            endTouch()
+          }
           return
         }
         if (dragStart.current != null) finishDrag(event.clientX, event.clientY)
@@ -876,10 +915,16 @@ export function TimeChart({
         />
       )}
       <p id={summaryId} className="sr-only">
-        {summary}
+        {summary} {actions && "Press Enter to show requests for the selected bucket."}
       </p>
       {/* Only keyboard steps speak; hover and touch stay silent. */}
       <span ref={spoken} className="sr-only" aria-live="polite" />
     </div>
+  )
+  return (
+    <>
+      {frame}
+      {actions?.controls}
+    </>
   )
 }

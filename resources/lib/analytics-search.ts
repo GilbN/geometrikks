@@ -1,6 +1,7 @@
 /** URL codec for the analytics page filters, plus the route's search schema.
  *  It imports no router code, because vitest runs without a DOM. */
 import { z } from "zod"
+import { trafficSearch } from "./request-investigation"
 import type { AnalyticsFilterState } from "@/lib/analytics-filters-context"
 import { arrayParam } from "@/lib/url-filters"
 
@@ -8,6 +9,7 @@ import { arrayParam } from "@/lib/url-filters"
 // clean states produce clean URLs. Param names match the geo-logs and
 // access-logs pages.
 export const analyticsSearchSchema = z.object({
+  ...trafficSearch,
   country: z.array(z.string()).optional().catch(undefined),
   city: z.array(z.string()).optional().catch(undefined),
   ip: z.array(z.string()).optional().catch(undefined),

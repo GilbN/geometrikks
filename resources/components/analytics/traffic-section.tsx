@@ -2,13 +2,14 @@
  * The Analytics page's Traffic section: the three charts under one cursor,
  * drag to zoom, and the Buckets menu and Zoom out button on the section line.
  */
+import { RequestActionsProvider } from "./request-actions"
 import { useMemo } from "react"
 import { ChartBucketsMenu } from "@/components/chart-buckets-menu"
 import { JumpTarget } from "@/components/jump-bar"
 import { SectionHeader } from "@/components/section-header"
 import { useChartZoomStack, zoomFits, type ZoomStep } from "@/lib/chart-zoom"
 import { BytesChart } from "./bytes-chart"
-import { ChartCursorProvider, useChartCursor, type ChartZoom } from "./chart-cursor"
+import { useChartCursor, type ChartZoom } from "./chart-cursor"
 import { LatencyChart } from "./latency-chart"
 import { RequestsChart } from "./requests-chart"
 import { useKeptSinceMs, useReadsRawRows } from "./use-traffic-buckets"
@@ -75,7 +76,7 @@ export function TrafficSection() {
   )
 
   return (
-    <ChartCursorProvider zoom={zoom}>
+    <RequestActionsProvider zoom={zoom}>
       <TrafficHeader back={back} zoomOut={zoomOut} last={depth === 1} />
       <div className="grid gap-4 lg:grid-cols-2">
         <JumpTarget id="requests">
@@ -88,6 +89,6 @@ export function TrafficSection() {
           <LatencyChart />
         </JumpTarget>
       </div>
-    </ChartCursorProvider>
+    </RequestActionsProvider>
   )
 }
