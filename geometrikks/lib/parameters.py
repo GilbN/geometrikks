@@ -123,6 +123,17 @@ ChartGranularity = Annotated[
     ),
 ]
 
+LogTimelineGranularity = Annotated[
+    Literal["hourly", "daily"] | None,
+    QueryParameter(
+        description=(
+            "Group lines by hour or by local day. Omit this parameter for hourly buckets up to 7 days "
+            "and 1 hour and daily buckets for longer ranges."
+        ),
+        required=False,
+    ),
+]
+
 ComparePrevious = Annotated[
     bool,
     QueryParameter(

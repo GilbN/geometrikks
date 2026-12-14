@@ -799,10 +799,10 @@
         "type": "object"
       },
       "AccessLogTimeline": {
-        "description": "Lines per hour or day over a range, oldest first, with every bucket listed.",
+        "description": "Lines per hour or day over a range, oldest first.",
         "properties": {
           "buckets": {
-            "description": "Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that cutoff, or earlier at the first bucket with lines that retention has not removed yet.",
+            "description": "The first bucket covers the range start or the raw retention cutoff, whichever comes later. Older lines still awaiting removal can move the first bucket back. The timeline includes zeros for quiet periods through the last bucket that has begun. If the grid exceeds 10,000 buckets, only buckets with matching lines appear.",
             "items": {
               "$ref": "#/components/schemas/TimelineBucket"
             },
@@ -813,7 +813,7 @@
             "type": "string"
           },
           "granularity": {
-            "description": "`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.",
+            "description": "The bucket size used for this range. Daily buckets start at midnight in `tz`.",
             "enum": [
               "hourly",
               "daily"
@@ -4198,7 +4198,7 @@
         "description": "Error lines per hour or day over a range, oldest first, with markers for new problems.",
         "properties": {
           "buckets": {
-            "description": "Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that cutoff, or earlier at the first bucket with lines that retention has not removed yet.",
+            "description": "The first bucket covers the range start or the raw retention cutoff, whichever comes later. Older lines still awaiting removal can move the first bucket back. The timeline includes zeros for quiet periods through the last bucket that has begun. If the grid exceeds 10,000 buckets, only buckets with matching lines appear.",
             "items": {
               "$ref": "#/components/schemas/ErrorTimelineBucket"
             },
@@ -4209,7 +4209,7 @@
             "type": "string"
           },
           "granularity": {
-            "description": "`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.",
+            "description": "The bucket size used for this range. Daily buckets start at midnight in `tz`.",
             "enum": [
               "hourly",
               "daily"
@@ -13683,7 +13683,7 @@
     "/api/v1/access-logs/timeline": {
       "get": {
         "deprecated": false,
-        "description": "Returns how many lines each hour or day of the range holds, split by status class, under the same parameters and the same meaning as the list, so the buckets add up to its total. It needs a start: `fromTimestamp` or `window`, and without `toTimestamp` it runs to now. Ranges up to 7 days and 1 hour get hours, longer ones get days that start at midnight in `tz`. Lines go back ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.",
+        "description": "Returns how many lines each hour or day of the range holds, split by status class, under the same parameters and the same meaning as the list, so the buckets add up to its total. It needs a start: `fromTimestamp` or `window`, and without `toTimestamp` it runs to now. Daily buckets start at midnight in `tz`. Lines go back ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.",
         "operationId": "ApiV1AccessLogsTimelineGetAccessLogTimeline",
         "parameters": [
           {
@@ -14257,6 +14257,27 @@
                 {
                   "type": "null"
                 }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Group lines by hour or by local day. Omit this parameter for hourly buckets up to 7 days and 1 hour and daily buckets for longer ranges.",
+            "in": "query",
+            "name": "granularity",
+            "required": false,
+            "schema": {
+              "description": "Group lines by hour or by local day. Omit this parameter for hourly buckets up to 7 days and 1 hour and daily buckets for longer ranges.",
+              "enum": [
+                "hourly",
+                "daily",
+                null
+              ],
+              "type": [
+                "null",
+                "string"
               ]
             }
           }
@@ -25160,7 +25181,7 @@
     "/api/v1/error-logs/timeline": {
       "get": {
         "deprecated": false,
-        "description": "Returns how many lines each hour or day of the range holds, split by error level, under the same filters as the list, so the buckets add up to its total. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. Ranges up to 7 days and 1 hour get hours, longer ones get days that start at midnight in `tz`. `markers` lists the problems first seen inside the range that have lines in scope, the 20 with the most lines.",
+        "description": "Returns how many lines each hour or day of the range holds, split by error level, under the same filters as the list, so the buckets add up to its total. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. Daily buckets start at midnight in `tz`. `markers` lists the problems first seen inside the range that have lines in scope, the 20 with the most lines.",
         "operationId": "ApiV1ErrorLogsTimelineGetErrorLogTimeline",
         "parameters": [
           {
@@ -25990,6 +26011,27 @@
                 {
                   "type": "null"
                 }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Group lines by hour or by local day. Omit this parameter for hourly buckets up to 7 days and 1 hour and daily buckets for longer ranges.",
+            "in": "query",
+            "name": "granularity",
+            "required": false,
+            "schema": {
+              "description": "Group lines by hour or by local day. Omit this parameter for hourly buckets up to 7 days and 1 hour and daily buckets for longer ranges.",
+              "enum": [
+                "hourly",
+                "daily",
+                null
+              ],
+              "type": [
+                "null",
+                "string"
               ]
             }
           }

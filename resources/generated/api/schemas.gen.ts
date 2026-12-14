@@ -808,12 +808,11 @@ export const AccessLogFacetsSchema = {
 } as const;
 
 export const AccessLogTimelineSchema = {
-  description:
-    "Lines per hour or day over a range, oldest first, with every bucket listed.",
+  description: "Lines per hour or day over a range, oldest first.",
   properties: {
     buckets: {
       description:
-        "Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that cutoff, or earlier at the first bucket with lines that retention has not removed yet.",
+        "The first bucket covers the range start or the raw retention cutoff, whichever comes later. Older lines still awaiting removal can move the first bucket back. The timeline includes zeros for quiet periods through the last bucket that has begun. If the grid exceeds 10,000 buckets, only buckets with matching lines appear.",
       items: {
         $ref: "#/components/schemas/TimelineBucket",
       },
@@ -826,7 +825,7 @@ export const AccessLogTimelineSchema = {
     },
     granularity: {
       description:
-        "`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.",
+        "The bucket size used for this range. Daily buckets start at midnight in `tz`.",
       enum: ["hourly", "daily"],
       type: "string",
     },
@@ -4175,7 +4174,7 @@ export const ErrorLogTimelineSchema = {
   properties: {
     buckets: {
       description:
-        "Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that cutoff, or earlier at the first bucket with lines that retention has not removed yet.",
+        "The first bucket covers the range start or the raw retention cutoff, whichever comes later. Older lines still awaiting removal can move the first bucket back. The timeline includes zeros for quiet periods through the last bucket that has begun. If the grid exceeds 10,000 buckets, only buckets with matching lines appear.",
       items: {
         $ref: "#/components/schemas/ErrorTimelineBucket",
       },
@@ -4188,7 +4187,7 @@ export const ErrorLogTimelineSchema = {
     },
     granularity: {
       description:
-        "`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.",
+        "The bucket size used for this range. Daily buckets start at midnight in `tz`.",
       enum: ["hourly", "daily"],
       type: "string",
     },

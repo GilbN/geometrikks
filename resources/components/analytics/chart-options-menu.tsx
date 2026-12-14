@@ -6,7 +6,7 @@
 import { SlidersHorizontal } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { SignalPanelNote } from "@/components/data/signal-panel"
-import { ResponsiveRadioMenu } from "@/components/responsive-radio-menu"
+import { ResponsiveRadioMenu, type RadioMenuGroup } from "@/components/responsive-radio-menu"
 import { useIsMobile } from "@/hooks/use-mobile"
 import {
   CHART_SCALE_LABELS,
@@ -21,69 +21,84 @@ export function ChartOptionsMenu({
   title,
   spec,
   options,
+  viewOnly = false,
+  compactPhone = false,
 }: {
   title: string
   spec: ChartOptionsSpec
   options: ChartOptionsState
+  viewOnly?: boolean
+  compactPhone?: boolean
 }) {
   const isMobile = useIsMobile()
   const chips = chartOptionChips(options)
   const { view } = options
+  const groups: RadioMenuGroup[] = [
+    {
+      label: "View",
+      value: view.id,
+      options: spec.views.map((choice) => ({ value: choice.id, label: choice.label })),
+      onValueChange: options.setView,
+    },
+  ]
+  if (!viewOnly) {
+    groups.push({
+      label: "Scale",
+      value: options.scale,
+      options: view.scales.map((scale) => ({
+        value: scale,
+        label: CHART_SCALE_LABELS[scale],
+        hint: view.scaleHints?.[scale],
+      })),
+      onValueChange: (value) => options.setScale(value as ChartScale),
+      stacked: true,
+      note:
+        view.scales.length > 1
+          ? undefined
+          : (view.fixedScaleNote ?? CHART_SCALE_LABELS[view.scales[0]]),
+    })
+  }
 
   return (
     <ResponsiveRadioMenu
       title={title}
-      description="Choose how this chart draws its data and scales its y-axis."
+      drawer={compactPhone || isMobile}
+      description={
+        viewOnly
+          ? "Choose how to draw the chart."
+          : "Choose how this chart draws its data and scales its y-axis."
+      }
       // The shared content matches the trigger width; this trigger is tiny.
       contentClassName="w-56"
       trigger={
         <Button
           type="button"
-          variant={isMobile ? "outline" : "ghost"}
-          size={isMobile ? "default" : "xs"}
+          variant={isMobile && !compactPhone ? "outline" : "ghost"}
+          size={compactPhone ? "icon-sm" : isMobile ? "default" : "xs"}
           aria-label={chartOptionsLabel(title, chips)}
           className={
-            isMobile
-              ? "min-w-9 gap-1.5 px-2 text-muted-foreground pointer-coarse:min-w-10"
-              : "gap-1 px-1.5 text-muted-foreground pointer-coarse:min-w-10"
+            compactPhone
+              ? "-my-2.5"
+              : isMobile
+                ? "min-w-9 gap-1.5 px-2 text-muted-foreground pointer-coarse:min-w-10"
+                : "gap-1 px-1.5 text-muted-foreground pointer-coarse:min-w-10"
           }
         >
           {/* Under 360px the chips would squeeze the chart title down to a
               few letters a line; the accessible name still lists them. */}
-          {chips.map((chip) => (
-            <span
-              key={chip}
-              className="rounded-md bg-primary/15 px-1.5 text-[11px] font-semibold text-primary max-[22.5rem]:hidden"
-            >
-              {chip}
-            </span>
-          ))}
+          {!compactPhone &&
+            chips.map((chip) => (
+              <span
+                key={chip}
+                className="rounded-md bg-primary/15 px-1.5 text-[11px] font-semibold text-primary max-[22.5rem]:hidden"
+              >
+                {chip}
+              </span>
+            ))}
           <SlidersHorizontal aria-hidden />
         </Button>
       }
-      groups={[
-        {
-          label: "View",
-          value: view.id,
-          options: spec.views.map((item) => ({ value: item.id, label: item.label })),
-          onValueChange: options.setView,
-        },
-        {
-          label: "Scale",
-          value: options.scale,
-          options: view.scales.map((scale) => ({
-            value: scale,
-            label: CHART_SCALE_LABELS[scale],
-            hint: view.scaleHints?.[scale],
-          })),
-          onValueChange: (value) => options.setScale(value as ChartScale),
-          stacked: true,
-          note:
-            view.scales.length > 1
-              ? undefined
-              : (view.fixedScaleNote ?? CHART_SCALE_LABELS[view.scales[0]]),
-        },
-      ]}
+      groups={groups}
     />
   )
 }

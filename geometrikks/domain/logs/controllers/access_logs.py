@@ -70,6 +70,7 @@ from geometrikks.lib.parameters import (
     IpAddressNotIn,
     LogFormatIn,
     LogFormatNotIn,
+    LogTimelineGranularity,
     MethodIn,
     MethodNotIn,
     ServerIn,
@@ -334,9 +335,8 @@ class AccessLogController(Controller):
         description=(
             "Returns how many lines each hour or day of the range holds, split by status class, under the same "
             "parameters and the same meaning as the list, so the buckets add up to its total. It needs a start: "
-            "`fromTimestamp` or `window`, and without `toTimestamp` it runs to now. Ranges up to 7 days and 1 "
-            "hour get hours, longer ones get days that start at midnight in `tz`. Lines go back "
-            "ANALYTICS_RAW_RETENTION_DAYS days, 180 by default."
+            "`fromTimestamp` or `window`, and without `toTimestamp` it runs to now. Daily buckets start at "
+            "midnight in `tz`. Lines go back ANALYTICS_RAW_RETENTION_DAYS days, 180 by default."
         ),
         response_headers=[ResponseHeader(name="Cache-Control", value="no-store")],
     )
@@ -358,6 +358,7 @@ class AccessLogController(Controller):
                 required=False,
             ),
         ] = None,
+        granularity: LogTimelineGranularity = None,
     ) -> AccessLogTimeline:
         """Lines per bucket, for the timeline above the Access Logs rows."""
         if time_window.start is None:
@@ -371,7 +372,7 @@ class AccessLogController(Controller):
         filters: list[FilterTypes] = [*time_window.filters, *in_filters]
         if search_filter.value is not None:
             filters.append(search_filter)
-        granularity = timeline_granularity(start, end)
+        granularity = granularity or timeline_granularity(start, end)
         counted = await access_log_service.count_by_bucket(filters, granularity=granularity, tz=zone)
         grid = bucket_grid(
             start,

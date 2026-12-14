@@ -28,8 +28,8 @@ TimelineGranularity = Literal["hourly", "daily"]
 HOUR = timedelta(hours=1)
 # A week that gains an hour to daylight saving is 169 hours and stays hourly.
 HOURLY_UP_TO = timedelta(days=7) + HOUR
-# Past this many buckets the gaps stay out, like a grid of hours over years would.
-MAX_FILLED_BUCKETS = 5000
+# A leap year can touch 8,785 hourly buckets, including the partial hours at both ends.
+MAX_FILLED_BUCKETS = 10_000
 
 
 def timeline_granularity(start: datetime, end: datetime) -> TimelineGranularity:
@@ -204,7 +204,8 @@ def bucket_grid(
     retention has not dropped that chunk yet, so expired time is not drawn as
     quiet hours.
     """
-    last = min(ensure_utc(end), ensure_utc(now))
+    end = ensure_utc(end)
+    last = min(end, ensure_utc(now))
     if ensure_utc(start) < ensure_utc(kept_since):
         start = ensure_utc(kept_since)
         if first_with_lines is not None:
@@ -212,13 +213,13 @@ def bucket_grid(
     starts = _hour_starts(start, last) if granularity == "hourly" else _day_starts(start, last, ZoneInfo(tz))
     grid: list[datetime] = []
     for bucket in starts:
+        # An end right on a bucket boundary adds no empty bucket to the limit.
+        # Lines stamped at that instant still get their bucket from fill_buckets.
+        if grid and bucket == end:
+            break
         if len(grid) == MAX_FILLED_BUCKETS:
             return []
         grid.append(bucket)
-    # A range that ends on a bucket start, as an Analytics zoom does, would draw that bucket for one
-    # instant. Lines stamped at that instant still get it from fill_buckets.
-    if len(grid) > 1 and grid[-1] == ensure_utc(end):
-        grid.pop()
     return grid
 
 

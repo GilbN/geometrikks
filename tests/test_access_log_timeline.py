@@ -78,6 +78,19 @@ def test_lines_retention_has_not_dropped_yet_start_the_grid() -> None:
     assert hours[0] == first
 
 
+def test_a_full_year_keeps_quiet_hours_with_extended_retention() -> None:
+    start = NOW - timedelta(days=366)
+    hours = grid(start, NOW, kept_since=start)
+    assert len(hours) == 366 * 24 + 1
+
+
+def test_an_exact_end_does_not_push_hourly_buckets_over_the_limit() -> None:
+    end = NOW.replace(minute=0)
+    start = end - timedelta(hours=MAX_FILLED_BUCKETS)
+    assert len(grid(start, end, kept_since=start)) == MAX_FILLED_BUCKETS
+    assert grid(start, end + timedelta(seconds=1), kept_since=start) == []
+
+
 def test_too_many_buckets_leave_the_gaps_out() -> None:
     days = grid(NOW - timedelta(days=MAX_FILLED_BUCKETS + 10), NOW, "daily", kept_since=NOW - timedelta(days=99999))
     assert days == []

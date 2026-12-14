@@ -43,7 +43,7 @@ const SUBTITLE = "Review proxy errors grouped into problems, and the lines behin
 export const Route = createFileRoute("/error-logs")({
   validateSearch: (search: Record<string, unknown>): ErrorLogsSearch =>
     errorLogsSearchSchema.parse(search),
-  staticData: { timeRange: true },
+  staticData: { timeRange: true, chartBuckets: true },
   component: ErrorLogsPage,
 })
 

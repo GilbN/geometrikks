@@ -1349,9 +1349,10 @@ export async function fetchAccessErrorMatch(
 
 export async function fetchErrorLogTimeline(
   params: ErrorLogFilterParams,
+  granularity?: "hourly" | "daily",
 ): Promise<ErrorLogTimeline> {
   const { data } = await apiV1ErrorLogsTimelineGetErrorLogTimeline({
-    query: errorLogFilterQuery(params),
+    query: { ...errorLogFilterQuery(params), granularity },
     throwOnError: true,
   })
   return data
@@ -1847,9 +1848,10 @@ export async function fetchAccessLogs(params: AccessLogsParams): Promise<AccessL
 /** Lines per hour or day under the list's filters; the buckets add up to the list's total. */
 export async function fetchAccessLogTimeline(
   params: AccessLogFilterParams,
+  granularity?: "hourly" | "daily",
 ): Promise<AccessLogTimeline> {
   const { data } = await api.get<AccessLogTimeline>("/access-logs/timeline", {
-    params: { ...accessLogFilterQuery(params), tz: BROWSER_TZ },
+    params: { ...accessLogFilterQuery(params), tz: BROWSER_TZ, granularity },
   })
   return data
 }

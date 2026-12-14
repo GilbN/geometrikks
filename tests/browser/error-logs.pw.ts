@@ -583,9 +583,14 @@ test.describe("on a desktop", () => {
     await page.goto("/error-logs")
     await expect(tab(page, "Problems")).toHaveAttribute("aria-selected", "true")
     await expect(markerLabel).toHaveText(`New: ${SIGNATURE}`)
+    const timeline = page.locator('[data-slot="log-timeline"]')
+    await timeline.getByRole("button", { name: /^Chart options/ }).click()
+    await page.getByRole("menuitemradio", { name: "Stacked area" }).click()
+    await expect(timeline.locator(".recharts-area-area").first()).toBeVisible()
+    await expect(markerLabel).toBeVisible()
 
     await tab(page, "Lines").click()
-    await expect(page.locator('[data-slot="log-timeline"]')).toBeVisible()
+    await expect(timeline.locator(".recharts-area-area").first()).toBeVisible()
     await expect(markerLabel).toHaveCount(0)
   })
 

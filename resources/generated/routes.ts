@@ -346,6 +346,7 @@ export interface RouteQueryParams {
     countryCodeNotIn?: string[];
     excludeMutedIps?: boolean;
     fromTimestamp?: DateTime;
+    granularity?: "hourly" | "daily";
     hostIn?: string[];
     hostNotIn?: string[];
     ipAddressIn?: string[];
@@ -403,6 +404,7 @@ export interface RouteQueryParams {
     countryCodeNotIn?: string[];
     excludeMutedIps?: boolean;
     fromTimestamp?: DateTime;
+    granularity?: "hourly" | "daily";
     hostIn?: string[];
     hostNotIn?: string[];
     httpVersionIn?: string[];
@@ -1220,7 +1222,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["asnIn", "asnNotIn", "cityIn", "cityNotIn", "countryCodeIn", "countryCodeNotIn", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "ipAddressIn", "ipAddressNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "searchIgnoreCase", "searchString", "serverIn", "serverNotIn", "statusIn", "statusNotIn", "toTimestamp", "tz", "window"] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "cityNotIn", "countryCodeIn", "countryCodeNotIn", "excludeMutedIps", "fromTimestamp", "granularity", "hostIn", "hostNotIn", "ipAddressIn", "ipAddressNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "searchIgnoreCase", "searchString", "serverIn", "serverNotIn", "statusIn", "statusNotIn", "toTimestamp", "tz", "window"] as const,
   },
   "get_alert": {
     path: "/api/v1/crowdsec/alerts/{alert_id}",
@@ -1311,7 +1313,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["asnIn", "asnNotIn", "cityIn", "cityNotIn", "clientIpIn", "clientIpNotIn", "connectionIn", "connectionNotIn", "contextIn", "contextNotIn", "countryCodeIn", "countryCodeNotIn", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "httpVersionIn", "httpVersionNotIn", "levelIn", "levelNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "problemKeyIn", "problemKeyNotIn", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "toTimestamp", "tz", "upstreamIn", "upstreamNotIn", "window"] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "cityNotIn", "clientIpIn", "clientIpNotIn", "connectionIn", "connectionNotIn", "contextIn", "contextNotIn", "countryCodeIn", "countryCodeNotIn", "excludeMutedIps", "fromTimestamp", "granularity", "hostIn", "hostNotIn", "httpVersionIn", "httpVersionNotIn", "levelIn", "levelNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "problemKeyIn", "problemKeyNotIn", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "toTimestamp", "tz", "upstreamIn", "upstreamNotIn", "window"] as const,
   },
   "get_geo_log_facets": {
     path: "/api/v1/geo-events/facets",

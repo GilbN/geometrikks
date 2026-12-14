@@ -83,7 +83,7 @@ from geometrikks.lib.pagination import (
     limit_offset_provider,
     order_by_provider,
 )
-from geometrikks.lib.parameters import BIGINT_MAX, REPEAT_NOTE
+from geometrikks.lib.parameters import BIGINT_MAX, REPEAT_NOTE, LogTimelineGranularity
 from geometrikks.lib.time import ensure_utc
 from geometrikks.lib.time_ranges import (
     LogTimeWindow,
@@ -159,13 +159,15 @@ class _BucketedRange:
     granularity: TimelineGranularity
 
     @classmethod
-    def resolve(cls, scope: LogTimeWindow, tz: str | None) -> _BucketedRange:
+    def resolve(
+        cls, scope: LogTimeWindow, tz: str | None, granularity: TimelineGranularity | None = None
+    ) -> _BucketedRange:
         start = _required_start(scope)
         zone = validate_timezone(tz) if tz is not None else "UTC"
         now = datetime.now(UTC)
         end = ensure_utc(scope.end or now)
         reject_inverted_range(start, end)
-        return cls(start, end, now, zone, timeline_granularity(start, end))
+        return cls(start, end, now, zone, granularity or timeline_granularity(start, end))
 
     def kept_since(self, settings: Settings) -> datetime:
         return self.now - timedelta(days=settings.analytics.raw_retention_days)
@@ -272,8 +274,8 @@ class ErrorLogController(Controller):
         summary="Count error log lines per hour or day",
         description=(
             "Returns how many lines each hour or day of the range holds, split by error level, under the same "
-            f"filters as the list, so the buckets add up to its total. {RANGE_REQUIRED_NOTE} Ranges up to 7 days "
-            "and 1 hour get hours, longer ones get days that start at midnight in `tz`. `markers` lists the "
+            f"filters as the list, so the buckets add up to its total. {RANGE_REQUIRED_NOTE} "
+            "Daily buckets start at midnight in `tz`. `markers` lists the "
             "problems first seen inside the range that have lines in scope, the 20 with the most lines."
         ),
         response_headers=[ResponseHeader(name="Cache-Control", value="no-store")],
@@ -284,9 +286,10 @@ class ErrorLogController(Controller):
         error_log_scope: NamedDependency[SkipValidation[LogTimeWindow]],
         settings: NamedDependency[SkipValidation[Settings]],
         tz: Timezone = None,
+        granularity: LogTimelineGranularity = None,
     ) -> ErrorLogTimeline:
         """Lines per bucket and new problems, for the timeline above the Error Logs rows."""
-        bucketed = _BucketedRange.resolve(error_log_scope, tz)
+        bucketed = _BucketedRange.resolve(error_log_scope, tz, granularity)
         await error_log_service.begin_snapshot()
         counted = await error_log_service.count_by_bucket(
             error_log_scope.filters, granularity=bucketed.granularity, tz=bucketed.zone
