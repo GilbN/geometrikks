@@ -626,6 +626,7 @@ test.describe("overview card charts", () => {
       page,
     }) => {
       await page.setViewportSize({ width: 320, height: 690 })
+      await mockSeries(page)
       const requests = await mockErrorTraffic(page)
       await page.route("**/api/v1/error-logs?*", (route) =>
         route.fulfill({ json: { items: [], total: 0 } }),
