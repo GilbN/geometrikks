@@ -1082,7 +1082,9 @@ test.describe("on a phone", () => {
         }),
     )
     const chart = page.getByRole("application", { name: /^Requests/ })
-    await chart.locator(".recharts-cartesian-grid").tap({ force: true })
+    const grid = chart.locator(".recharts-cartesian-grid")
+    await expect(grid).toBeVisible()
+    await grid.tap({ force: true })
     const show = page.getByRole("button", { name: "Show requests" })
     const modes = page.getByRole("tablist", { name: "Request order and status" })
     const errors = modes.getByRole("tab", { name: "5xx" })

@@ -5,7 +5,7 @@
  * Links keep the filters, sort and page. A linked interval overrides
  * the global range. The tab and visible columns stay local.
  */
-import { LogWindowChips } from "@/components/log-window-chips"
+import { LogWindowChip } from "@/components/log-window-chip"
 import { defaultPageSize, useTableView } from "@/lib/table-view"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createFileRoute } from "@tanstack/react-router"
@@ -154,11 +154,9 @@ function AccessLogsPage() {
     </Tabs>
   )
   const chips = (
-    <LogWindowChips
+    <LogWindowChip
       window={search.logWindow}
       clear={() => patchSearch({ logWindow: undefined, page: undefined })}
-      status={filters.statusClass}
-      clearStatus={() => setFilters((prev) => ({ ...prev, statusClass: undefined }))}
     />
   )
   const table = (

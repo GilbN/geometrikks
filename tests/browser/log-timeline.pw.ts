@@ -340,7 +340,9 @@ test.describe("a linked day on a phone", () => {
     timezoneId: "Europe/Oslo",
   })
 
-  test("the date and status fit on one line even when the clocks change", async ({ page }) => {
+  test("editing a linked status in Filters keeps the selected day across a clock change", async ({
+    page,
+  }) => {
     await mockTraffic(page)
     const logWindow = { from: "2026-03-28T23:00:00.000Z", to: "2026-03-29T21:59:59.999999Z" }
     await page.goto(
@@ -348,12 +350,13 @@ test.describe("a linked day on a phone", () => {
         new URLSearchParams({ logWindow: JSON.stringify(logWindow), statusClass: "5" }),
     )
     const day = page.getByRole("button", { name: /Clear time filter/ })
-    const status = page.getByRole("button", { name: "Clear Status 5xx" })
     await expect(day).toHaveText("29. mars 2026", { useInnerText: true })
-    await expect(status).toBeVisible()
-    expect((await status.boundingBox())?.y).toBe((await day.boundingBox())?.y)
-    await status.tap()
-    await expect(status).toHaveCount(0)
+    await page.getByRole("button", { name: /^Filters/ }).tap()
+    await page.getByRole("button", { name: "Status: 5xx" }).tap()
+    const group = page.getByRole("button", { name: "5xx", exact: true })
+    await expect(group).toHaveAttribute("aria-pressed", "true")
+    await group.tap()
+    await expect(page).not.toHaveURL(/statusClass=/)
     expect(JSON.parse(new URL(page.url()).searchParams.get("logWindow")!)).toEqual(logWindow)
   })
 })

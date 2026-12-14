@@ -43,6 +43,8 @@ import { mutedDrawerCounts } from "@/lib/muted-ips"
 import { ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"
 import { countryDisplayName } from "@/lib/country-flags"
 import { addToPair, setDisjointPair } from "@/lib/filter-pairs"
+import { HTTP_CLASSES } from "@/lib/color-vision"
+import { statusSelection, type StatusValue } from "@/lib/status-filters"
 import { HTTP_METHODS } from "@/lib/http-methods"
 import {
   type AccessLogFilterState,
@@ -57,17 +59,14 @@ const STATUS_CODES = [
   415, 416, 417, 418, 421, 422, 423, 424, 425, 426, 428, 429, 431, 444, 451, 499, 500, 501, 502,
   503, 504, 505, 506, 507, 508, 510, 511,
 ] as const
+const STATUS_OPTIONS: StatusValue[] = [...HTTP_CLASSES, ...STATUS_CODES]
 
 type ListKey = "ips" | "ipsExclude" | "hostsExclude" | "serversExclude"
 type AsnKey = "asns" | "asnsExclude"
 type StringInclude = "hosts" | "servers" | "methods" | "logFormats" | "countryCodes" | "cities"
-type NumberInclude = "statusCodes" | "asns"
 type StringPair = {
   [Key in StringInclude]: [include: Key, exclude: `${Key}Exclude`]
 }[StringInclude]
-type NumberPair = {
-  [Key in NumberInclude]: [include: Key, exclude: `${Key}Exclude`]
-}[NumberInclude]
 
 const IP_HELP = "Takes an address or a CIDR range."
 
@@ -142,13 +141,21 @@ export function AccessLogsFilterBar({
         const [include, exclude] = setDisjointPair(prev[includeKey], prev[excludeKey], mode, values)
         return { ...prev, [includeKey]: include, [excludeKey]: exclude }
       })
-  const setNumbers =
-    ([includeKey, excludeKey]: NumberPair, mode: "include" | "exclude") =>
-    (values: number[]) =>
-      setFilters((prev): AccessLogFilterState => {
-        const [include, exclude] = setDisjointPair(prev[includeKey], prev[excludeKey], mode, values)
-        return { ...prev, [includeKey]: include, [excludeKey]: exclude }
-      })
+  const setAsns = (mode: "include" | "exclude") => (values: number[]) =>
+    setFilters((prev) => {
+      const [asns, asnsExclude] = setDisjointPair(prev.asns, prev.asnsExclude, mode, values)
+      return { ...prev, asns, asnsExclude }
+    })
+  const setStatuses = (mode: "include" | "exclude") => (values: StatusValue[]) =>
+    setFilters((prev) => {
+      const [include, exclude] = setDisjointPair(
+        prev.statusCodes,
+        prev.statusCodesExclude,
+        mode,
+        values,
+      )
+      return { ...prev, ...statusSelection(prev, include, exclude) }
+    })
   const removeAsn = (key: AsnKey, asn: number) =>
     setFilters((prev) => ({ ...prev, [key]: prev[key].filter((v) => v !== asn) }))
 
@@ -244,9 +251,9 @@ export function AccessLogsFilterBar({
             />
             <FilterListRow
               label="Status"
-              options={[...STATUS_CODES]}
+              options={STATUS_OPTIONS}
               selected={filters.statusCodes}
-              onChange={setNumbers(["statusCodes", "statusCodesExclude"], "include")}
+              onChange={setStatuses("include")}
             />
             <FilterListRow
               label="Source format"
@@ -281,7 +288,7 @@ export function AccessLogsFilterBar({
               search
               options={facets?.asns.map((a) => a.asn) ?? []}
               selected={filters.asns}
-              onChange={setNumbers(["asns", "asnsExclude"], "include")}
+              onChange={setAsns("include")}
               labelFor={asnLabel}
               splitLabel
               loading={!facets}
@@ -325,9 +332,9 @@ export function AccessLogsFilterBar({
             <FilterListRow
               label="Status"
               exclude
-              options={[...STATUS_CODES]}
+              options={STATUS_OPTIONS}
               selected={filters.statusCodesExclude}
-              onChange={setNumbers(["statusCodes", "statusCodesExclude"], "exclude")}
+              onChange={setStatuses("exclude")}
             />
             <FilterListRow
               label="Source format"
@@ -366,7 +373,7 @@ export function AccessLogsFilterBar({
               search
               options={facets?.asns.map((a) => a.asn) ?? []}
               selected={filters.asnsExclude}
-              onChange={setNumbers(["asns", "asnsExclude"], "exclude")}
+              onChange={setAsns("exclude")}
               labelFor={asnLabel}
               splitLabel
               loading={!facets}
@@ -491,11 +498,11 @@ export function AccessLogsFilterBar({
       icon: Activity,
       include: filters.statusCodes,
       exclude: filters.statusCodesExclude,
-      onChange: (statusCodes, statusCodesExclude) =>
-        setFilters((prev) => ({ ...prev, statusCodes, statusCodesExclude })),
+      onChange: (include, exclude) =>
+        setFilters((prev) => ({ ...prev, ...statusSelection(prev, include, exclude) })),
       labelFor: String,
       chipValues: 3,
-      options: [...STATUS_CODES],
+      options: STATUS_OPTIONS,
     }),
 
     listField({
