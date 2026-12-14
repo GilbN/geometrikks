@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { useRouter } from "@tanstack/react-router"
 import { ArrowDownWideNarrow, ChevronRight, Clock3, Inbox, ListFilter, Timer } from "lucide-react"
 import { CountryFlag } from "@/components/country-flag"
@@ -5,6 +6,7 @@ import { DetailSheet, useRecordWhileClosing } from "@/components/data/detail-she
 import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Switch } from "@/components/ui/switch"
 import { useRecordLink } from "@/hooks/use-record-link"
 import { formatNumber, type AccessLog } from "@/lib/api"
 import { accessRecordSearch } from "@/lib/error-log-links"
@@ -71,7 +73,10 @@ export function RequestPreview({
 }
 
 function Requests({ selection, close }: { selection: Preview; close: () => void }) {
-  const { data, isError, isPending, refetch } = useOverviewRequests(previewParams(selection))
+  const [includeAllStatuses, setIncludeAllStatuses] = useState(false)
+  const { data, isError, isPending, refetch } = useOverviewRequests(
+    previewParams(selection, includeAllStatuses),
+  )
   const { openOnRoute } = useRecordLink()
   const { history } = useRouter()
   const [timeFormat] = useTimeFormat()
@@ -97,6 +102,15 @@ function Requests({ selection, close }: { selection: Preview; close: () => void 
           {limited && <p>Some requests may have expired. Raw logs are kept for {days} days.</p>}
         </div>
       )}
+      {selection.slowest && (
+        <label className="flex min-h-8 cursor-pointer items-center justify-between gap-2 text-[13px] font-medium phone:min-h-11">
+          <span className="text-balance">
+            Include requests with <span className="whitespace-nowrap">no response (0)</span> and{" "}
+            <span className="whitespace-nowrap">WebSockets (101)</span>
+          </span>
+          <Switch checked={includeAllStatuses} onCheckedChange={setIncludeAllStatuses} />
+        </label>
+      )}
       {isPending ? (
         <div role="status" className="space-y-4">
           <span className="sr-only">Loading requests…</span>
@@ -110,7 +124,11 @@ function Requests({ selection, close }: { selection: Preview; close: () => void 
       ) : !data.items.length ? (
         <div className="flex flex-col items-center gap-3 py-10 text-center text-muted-foreground">
           <Inbox aria-hidden className="size-7" />
-          <p>No matching requests in this interval.</p>
+          <p>
+            {selection.slowest && !includeAllStatuses
+              ? "No matching requests. Try including statuses 0 and 101."
+              : "No matching requests in this interval."}
+          </p>
         </div>
       ) : (
         <>

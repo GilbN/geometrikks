@@ -42,7 +42,10 @@ export function responseMix(
     : counts
 }
 
-export function previewParams({ start, end, status, slowest }: Preview): AccessLogsParams {
+export function previewParams(
+  { start, end, status, slowest }: Preview,
+  includeAllStatuses = false,
+): AccessLogsParams {
   // The list includes its upper bound. PostgreSQL can store six fractional digits.
   return {
     currentPage: 1,
@@ -51,6 +54,8 @@ export function previewParams({ start, end, status, slowest }: Preview): AccessL
     sortOrder: "desc",
     fromTimestamp: new Date(start).toISOString(),
     toTimestamp: new Date(end - 1).toISOString().replace("Z", "999Z"),
+    // Match the Avg time chart's LATENCY_STATUS_EXCLUSIONS in timescale.py.
+    statusNotIn: slowest && !includeAllStatuses ? [0, 101] : undefined,
     statusIn: status
       ? Array.from({ length: 100 }, (_, offset) => status * 100 + offset)
       : undefined,
