@@ -112,18 +112,22 @@ class GeoLocationController(Controller):
         description=(
             "Returns up to 16 map points and four countries by geo event count. The totals cover every "
             "location, including those outside the preview. Divide each country's event count by `events` "
-            "for its share. As on the full map, ranges over 24 hours read the location aggregates, which "
+            "for its share. With a nonempty mute filter, it counts retained raw events. "
+            "Otherwise, ranges over 24 hours read the location aggregates, which "
             f"{GEO_WHOLE_BUCKETS_NOTE}."
         ),
     )
     async def get_traffic_origins(
         self,
+        muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
         geo_location_service: NamedDependency[GeoLocationService],
         from_timestamp: FromTimestamp,
         to_timestamp: ToTimestamp,
     ) -> TrafficOriginsResponse:
         """Return one snapshot for the map preview and its country list."""
-        origins = await geo_location_service.get_traffic_origins(ensure_utc(from_timestamp), ensure_utc(to_timestamp))
+        origins = await geo_location_service.get_traffic_origins(
+            ensure_utc(from_timestamp), ensure_utc(to_timestamp), muted_networks=muted_networks
+        )
         return TrafficOriginsResponse(
             events=origins.events,
             countries=origins.countries,

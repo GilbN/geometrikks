@@ -547,6 +547,7 @@ export interface RouteQueryParams {
   };
   "get_geo_time_series": {
     endDate?: DateTime;
+    excludeMutedIps?: boolean;
     granularity?: "hourly" | "daily";
     startDate?: DateTime;
     tz?: string;
@@ -592,6 +593,7 @@ export interface RouteQueryParams {
   };
   "get_malformed_time_series": {
     endDate?: DateTime;
+    excludeMutedIps?: boolean;
     granularity?: "hourly" | "daily";
     startDate?: DateTime;
     tz?: string;
@@ -642,12 +644,14 @@ export interface RouteQueryParams {
   "get_summary": {
     comparePrevious?: boolean;
     endDate?: DateTime;
+    excludeMutedIps?: boolean;
     startDate?: DateTime;
     window?: string;
   };
   "get_system_settings": Record<string, never>;
   "get_threat_intelligence": {
     endDate?: DateTime;
+    excludeMutedIps?: boolean;
     startDate?: DateTime;
     window?: string;
   };
@@ -777,6 +781,7 @@ export interface RouteQueryParams {
     window?: string;
   };
   "get_traffic_origins": {
+    excludeMutedIps?: boolean;
     fromTimestamp: DateTime;
     toTimestamp: DateTime;
   };
@@ -1376,7 +1381,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["endDate", "granularity", "startDate", "tz", "window"] as const,
+    queryParams: ["endDate", "excludeMutedIps", "granularity", "startDate", "tz", "window"] as const,
   },
   "get_geojson": {
     path: "/api/v1/geo-locations/geojson",
@@ -1418,7 +1423,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["endDate", "granularity", "startDate", "tz", "window"] as const,
+    queryParams: ["endDate", "excludeMutedIps", "granularity", "startDate", "tz", "window"] as const,
   },
   "get_problem": {
     path: "/api/v1/error-logs/problems/{key}",
@@ -1460,7 +1465,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["comparePrevious", "endDate", "startDate", "window"] as const,
+    queryParams: ["comparePrevious", "endDate", "excludeMutedIps", "startDate", "window"] as const,
   },
   "get_system_settings": {
     path: "/api/v1/system/settings",
@@ -1474,7 +1479,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["endDate", "startDate", "window"] as const,
+    queryParams: ["endDate", "excludeMutedIps", "startDate", "window"] as const,
   },
   "get_time_series": {
     path: "/api/v1/analytics/time-series",
@@ -1537,7 +1542,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["fromTimestamp", "toTimestamp"] as const,
+    queryParams: ["excludeMutedIps", "fromTimestamp", "toTimestamp"] as const,
   },
   "health": {
     path: "/health",

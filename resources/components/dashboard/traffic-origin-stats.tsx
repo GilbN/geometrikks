@@ -3,12 +3,9 @@
  *
  * Owns its own query instead of extending /summary: the summary CAGGs carry
  * no ASN dimension, and adding one means drop and recreate, which discards
- * history older than raw retention. The query key matches the analytics
- * page's (same default limit, same range, no filters), so TanStack serves
- * one cached response to both pages.
- *
- * The hook depends on AnalyticsFiltersContext, whose default is EMPTY_FILTERS
- * precisely so dashboard-shared hooks work outside the analytics provider.
+ * history older than raw retention.
+ * With the same range and muted list, Overview can reuse the Analytics
+ * response when Analytics has no URL filters.
  */
 import { Network } from "lucide-react"
 import { Link } from "@tanstack/react-router"

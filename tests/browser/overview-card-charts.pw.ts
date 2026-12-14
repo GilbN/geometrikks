@@ -8,6 +8,13 @@ const SERIES_PATHS = new Set([
   "/api/v1/analytics/malformed-time-series",
 ])
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.mutedIpsVersion ??= "empty"
+  })
+  await page.route("**/api/v1/muted-ips", (route) => route.fulfill({ json: [] }))
+})
+
 async function login(page: Page) {
   const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
   if (!password) throw new Error("Administrator credentials are required")
@@ -85,6 +92,50 @@ async function mockSeries(page: Page) {
 
 const firstChart = (page: Page): Locator =>
   page.locator('.overview [data-slot="card"] [data-chart]').first()
+
+test("Overview shares the muted IP switch across tabs and request previews", async ({ page }) => {
+  await page.route("**/api/v1/muted-ips", (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: "00000000-0000-4000-8000-000000000001",
+          network: "203.0.113.7/32",
+          note: null,
+          createdAt: "2026-11-20T10:00:00Z",
+        },
+      ],
+    }),
+  )
+  await page.route("**/analytics/summary?*", async (route) => {
+    const response = await route.fetch()
+    const json = await response.json()
+    json.currentPeriod.totalRequests =
+      new URL(route.request().url()).searchParams.get("excludeMutedIps") === "true" ? 7 : 12
+    await route.fulfill({ json })
+  })
+  await openOverview(page, { range: "7d" })
+  const toggle = page.getByRole("button", { name: "Hide muted IPs" })
+  const total = page.getByText("Total requests", { exact: true }).locator("..").locator("strong")
+  await expect(toggle).toHaveAttribute("aria-pressed", "true")
+  await expect(total).toHaveText("7")
+  const preview = page.waitForRequest((request) =>
+    new URL(request.url()).searchParams.has("statusIn"),
+  )
+  await page
+    .getByRole("button", { name: /^Server errors/ })
+    .first()
+    .click()
+  expect(new URL((await preview).url()).searchParams.get("excludeMutedIps")).toBe("true")
+  await page.keyboard.press("Escape")
+  await page.getByRole("tab", { name: "All metrics" }).click()
+  await toggle.click()
+  await expect(toggle).toHaveAttribute("aria-pressed", "false")
+  await page.getByRole("tab", { name: "Summary", exact: true }).click()
+  await expect(total).toHaveText("12")
+  await page.reload()
+  await expect(toggle).toHaveAttribute("aria-pressed", "false")
+  await expect(total).toHaveText("12")
+})
 
 test.describe("overview card charts", () => {
   test("follow Chart buckets", async ({ page }) => {
@@ -440,11 +491,14 @@ test.describe("overview card charts", () => {
       await expect(page.getByText(/^Last available snapshot at/)).toBeVisible()
       await expect(country).toContainText("40%")
       await expect(country).toBeDisabled()
+      const beforeReturn = reads.length
       await page.getByRole("tab", { name: "All metrics" }).tap()
       await page.getByRole("tab", { name: "Summary" }).tap()
       await page.getByRole("heading", { name: "Traffic origins" }).scrollIntoViewIfNeeded()
       await expect(country).toContainText("40%")
       await expect(country).toBeDisabled()
+      // Returning to Summary starts a read and one automatic retry. Either can remove the button before the tap.
+      await expect.poll(() => reads.length).toBe(beforeReturn + 2)
       await expect(retry).toBeVisible()
       unavailable = false
       await retry.tap()

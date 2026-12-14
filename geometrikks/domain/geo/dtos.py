@@ -159,7 +159,7 @@ class TopCountryDTO(msgspec.Struct, rename="camel"):
 
 
 class TrafficOriginsResponse(msgspec.Struct, rename="camel", kw_only=True):
-    """Map preview and country totals from the same unfiltered event window."""
+    """Map preview and country totals from the same set of geo events."""
 
     events: Annotated[int, msgspec.Meta(description="Geo events across all locations in the range.")]
     countries: Annotated[int, msgspec.Meta(description="Distinct countries across all locations.")]

@@ -6,6 +6,7 @@ import { useTimeRange } from "./time-range-context"
 /** Whether muted IPs push the selected range past raw retention, and the days it reaches back. */
 export function useMutedRetention(scope: MutedScope): {
   active: boolean
+  previous: boolean
   days: number
   rangeMs: number
 } {
@@ -15,13 +16,15 @@ export function useMutedRetention(scope: MutedScope): {
   const { startDate, endDate } = parseTimeRange(range, now, customRange)
   const days = data?.analytics.rawRetentionDays ?? 0
   const start = new Date(startDate)
-  const active =
+  const rangeMs = Date.parse(endDate) - start.getTime()
+  const exceedsRetention = (rangeStart: Date) =>
     data !== undefined &&
-    retentionNoteFor({
-      flag: scope.flag,
-      rangeStart: start,
-      now: new Date(now),
-      rawRetentionDays: days,
-    })
-  return { active, days, rangeMs: Date.parse(endDate) - start.getTime() }
+    retentionNoteFor({ flag: scope.flag, rangeStart, now: new Date(now), rawRetentionDays: days })
+  return {
+    active: exceedsRetention(start),
+    // Counting the one-second gap between periods would warn at exactly half the retention window.
+    previous: exceedsRetention(new Date(start.getTime() - rangeMs)),
+    days,
+    rangeMs,
+  }
 }

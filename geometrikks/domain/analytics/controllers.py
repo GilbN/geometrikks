@@ -236,7 +236,7 @@ WHOLE_BUCKETS_NOTE = (
     "before `endDate`"
 )
 AGGREGATE_EDGE_NOTE = (
-    "Ranges over 24 hours read the hourly aggregates, or the daily ones above 30 days. Those reads "
+    "Without a mute filter, ranges over 24 hours read the hourly aggregates, or the daily ones above 30 days. Those reads "
     f"{WHOLE_BUCKETS_NOTE}."
 )
 
@@ -261,7 +261,7 @@ class AnalyticsController(Controller):
         summary="Count traffic matching local threat lists",
         description=(
             "Matches access logs in the selected range against current Spamhaus DROP networks and the "
-            "local AbuseIPDB blacklist. Includes muted IPs. A client can appear on both lists and counts "
+            "local AbuseIPDB blacklist. A client can appear on both lists and counts "
             "only once per list. The narrowest matching DROP network wins. Returns up to five clients "
             "per list and per group, busiest first. When both lists are available, the `groups` field separates IPs "
             "on one list from those on both. Otherwise `groups` and any unavailable list are null. No external checks."
@@ -273,6 +273,7 @@ class AnalyticsController(Controller):
     )
     async def get_threat_intelligence(
         self,
+        muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
         time_range: NamedDependency[SkipValidation[TimeRange]],
         settings: NamedDependency[SkipValidation[Settings]],
         drop_snapshot: NamedDependency[SkipValidation[DropSnapshot]],
@@ -281,7 +282,8 @@ class AnalyticsController(Controller):
     ) -> ThreatIntelligenceResponse:
         available = settings.abuseipdb.blacklist_enabled and await blacklist_available(abuseipdb_blacklist)
         result = await drop_traffic_repo.threat_intelligence(
-            time_range.start, time_range.end, drop=drop_snapshot.networks_loaded, abuseipdb=available
+            time_range.start, time_range.end, drop=drop_snapshot.networks_loaded, abuseipdb=available,
+            muted_networks=muted_networks,
         )
         # A file import can replace the list with an older one while the traffic query runs.
         if available and not await blacklist_available(abuseipdb_blacklist):
@@ -297,12 +299,14 @@ class AnalyticsController(Controller):
             "`comparePrevious` it adds the period of the same length that ends just before `startDate`, which "
             "stays null unless both periods have requests, geo events or malformed lines. "
             "Malformed counts include only debug lines stored within each period. "
+            "With a nonempty mute filter, the summary counts only retained raw rows, including lines with no IP. "
             f"{AGGREGATE_EDGE_NOTE} The unique IP and country counts are then estimates, and "
             "`/api/v1/analytics/live-summary` gives exact figures."
         ),
     )
     async def get_summary(
         self,
+        muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
         summary_stats_repo: NamedDependency[SummaryStatsRepository],
         time_range: NamedDependency[SkipValidation[TimeRange]],
         compare_previous: ComparePrevious = False,
@@ -316,7 +320,7 @@ class AnalyticsController(Controller):
 
         # PeriodSummary has no percentile fields.
         current_stats: SummaryStats | None = await summary_stats_repo.get_summary(
-            start_date, end_date, include_percentiles=False
+            start_date, end_date, include_percentiles=False, muted_networks=muted_networks
         )
 
         if current_stats is None:
@@ -340,7 +344,7 @@ class AnalyticsController(Controller):
             prev_start: datetime = prev_end - period_length
 
             prev_stats: SummaryStats | None = await summary_stats_repo.get_summary(
-                prev_start, prev_end, include_percentiles=False
+                prev_start, prev_end, include_percentiles=False, muted_networks=muted_networks
             )
 
             if prev_stats:
@@ -612,13 +616,15 @@ class AnalyticsController(Controller):
         summary="Get malformed request counts per hour or day",
         description=(
             "Counts retained malformed debug lines by storage time, including the start and excluding the end. "
-            "Only nonempty buckets appear. Hourly buckets start on the hour in UTC. Daily buckets use local "
-            "midnight for ranges up to 30 days and UTC midnight for longer ranges. "
+            "Only nonempty buckets appear. Hiding muted IPs keeps lines that have no client IP. "
+            "Hourly buckets start on the hour in UTC. Daily buckets start at midnight in `tz` (UTC by default). "
+            "Beyond 30 days, daily buckets start at UTC midnight unless muted IPs are excluded. "
             "`ANALYTICS_DEBUG_RETENTION_DAYS` defaults to 30 days."
         ),
     )
     async def get_malformed_time_series(
         self,
+        muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
         summary_stats_repo: NamedDependency[SummaryStatsRepository],
         time_range: NamedDependency[SkipValidation[TimeRange]],
         settings: NamedDependency[SkipValidation[Settings]],
@@ -630,7 +636,9 @@ class AnalyticsController(Controller):
         resolved = _resolve_chart_granularity(start, end, granularity)
         if tz is not None:
             validate_timezone(tz)
-        rows = await summary_stats_repo.get_malformed_time_series(start, end, granularity=resolved, tz=tz)
+        rows = await summary_stats_repo.get_malformed_time_series(
+            start, end, granularity=resolved, tz=tz, muted_networks=muted_networks
+        )
         return MalformedTimeSeriesResponse(
             granularity=resolved.value,
             start_date=start.isoformat(),
@@ -647,12 +655,15 @@ class AnalyticsController(Controller):
         summary="Get geo event counts per hour or day",
         description=(
             "Returns geo events and unique IPs, countries and cities for each bucket that has events, oldest "
-            "first. It reads the hourly or daily aggregates at any range length, so the unique counts are "
+            "first. With a nonempty mute filter, it counts retained raw events. Daily buckets then start at "
+            "midnight in `tz` (UTC by default). "
+            "Otherwise it reads the hourly or daily aggregates, so the unique counts are "
             f"estimates, and those reads {WHOLE_BUCKETS_NOTE}. {local_days_edge_note('startDate', 'endDate')}"
         ),
     )
     async def get_geo_time_series(
         self,
+        muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
         summary_stats_repo: NamedDependency[SummaryStatsRepository],
         time_range: NamedDependency[SkipValidation[TimeRange]],
         granularity: ChartGranularity = None,
@@ -664,7 +675,7 @@ class AnalyticsController(Controller):
         if tz is not None:
             validate_timezone(tz)
         rows = await summary_stats_repo.get_geo_time_series(
-            start_date, end_date, granularity=resolved, tz=tz
+            start_date, end_date, granularity=resolved, tz=tz, muted_networks=muted_networks
         )
         return GeoEventsTimeSeriesResponse(
             granularity=resolved.value,

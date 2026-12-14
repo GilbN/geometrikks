@@ -614,6 +614,7 @@
       ],
       "queryParameters": {
         "endDate": "DateTime | undefined",
+        "excludeMutedIps": "boolean | undefined",
         "granularity": "\"hourly\" | \"daily\" | undefined",
         "startDate": "DateTime | undefined",
         "tz": "string | undefined",
@@ -707,6 +708,7 @@
       ],
       "queryParameters": {
         "endDate": "DateTime | undefined",
+        "excludeMutedIps": "boolean | undefined",
         "granularity": "\"hourly\" | \"daily\" | undefined",
         "startDate": "DateTime | undefined",
         "tz": "string | undefined",
@@ -801,6 +803,7 @@
       "queryParameters": {
         "comparePrevious": "boolean | undefined",
         "endDate": "DateTime | undefined",
+        "excludeMutedIps": "boolean | undefined",
         "startDate": "DateTime | undefined",
         "window": "string | undefined"
       },
@@ -820,6 +823,7 @@
       ],
       "queryParameters": {
         "endDate": "DateTime | undefined",
+        "excludeMutedIps": "boolean | undefined",
         "startDate": "DateTime | undefined",
         "window": "string | undefined"
       },
@@ -1012,6 +1016,7 @@
         "GET"
       ],
       "queryParameters": {
+        "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime",
         "toTimestamp": "DateTime"
       },

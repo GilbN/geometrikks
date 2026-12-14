@@ -179,7 +179,7 @@ import type { LogRecord } from "./logstream"
 import { shouldRefetchOnFocus } from "./polling-hold"
 import { useTimeRange } from "./time-range-context"
 import { hasUnseenChanges, pageBuildKey, saveSeenBuild, useSeenBuild } from "./changelog-seen"
-import { useAnalyticsFilters } from "./analytics-filters-context"
+import { useAnalyticsFilters, useMutedScope } from "./analytics-filters-context"
 import { useGeoLogFilters } from "./geo-log-filters-context"
 import { useErrorLogFilters } from "./error-log-filters-context"
 import { CLOSE_TRY_AGAIN_LATER } from "./websocket"
@@ -1199,10 +1199,12 @@ export function useCrowdsecLiveUpdates(active = true) {
 function useOverviewWindow() {
   const client = useQueryClient()
   const { range, customRange, lastRefresh, refetchInterval } = useTimeRange()
-  const scope = JSON.stringify([range, customRange])
+  const muted = useMutedScope()
+  const mutedFields = mutedKeyFields(muted)
+  const scope = JSON.stringify([range, customRange, mutedFields])
   const resolve = () => {
     const refresh = Date.now()
-    return { ...parseTimeRange(range, refresh, customRange), refresh, scope }
+    return { ...parseTimeRange(range, refresh, customRange), refresh, scope, mutedFields }
   }
   const queryKey = ["overview-window", scope, lastRefresh]
   return useQuery({
@@ -1288,22 +1290,36 @@ function useOverviewRead<T>(
   }
 }
 
-function useSummary({ startDate, endDate, refresh, scope }: OverviewWindow) {
-  const params = { startDate, endDate, comparePrevious: true }
-  return useOverviewRead(scope, refresh, queryKeys.analytics.summary(params, refresh), () =>
-    fetchSummary(params),
+function useSummary({ startDate, endDate, refresh, scope, mutedFields }: OverviewWindow) {
+  const params = {
+    startDate,
+    endDate,
+    comparePrevious: true,
+    excludeMutedIps: mutedFields.excludeMutedIps,
+  }
+  return useOverviewRead(
+    scope,
+    refresh,
+    queryKeys.analytics.summary({ ...params, ...mutedFields }, refresh),
+    () => fetchSummary(params),
   )
 }
 
 export function useOverviewSeries(window: OverviewWindow, metrics: boolean, charts: boolean) {
-  const { startDate, endDate, refresh } = window
+  const { startDate, endDate, refresh, mutedFields } = window
   const granularity = useCardChartGranularity()
   const start = Date.parse(startDate),
     end = Date.parse(endDate)
   const drawable = hasSparklines(start, end, granularity)
   const shown = charts && drawable
   const scope = JSON.stringify([window.scope, granularity, BROWSER_TZ])
-  const params = { startDate, endDate, granularity, tz: BROWSER_TZ }
+  const params = {
+    startDate,
+    endDate,
+    granularity,
+    tz: BROWSER_TZ,
+    excludeMutedIps: mutedFields.excludeMutedIps,
+  }
   // The summary controller leaves one second between the periods.
   const previousEnd = start - 1000
   const prior = {
@@ -1314,28 +1330,28 @@ export function useOverviewSeries(window: OverviewWindow, metrics: boolean, char
   const access = useOverviewRead(
     scope,
     refresh,
-    queryKeys.analytics.timeSeries(params, refresh),
+    queryKeys.analytics.timeSeries({ ...params, ...mutedFields }, refresh),
     () => fetchTimeSeries(params),
     shown,
   )
   const previous = useOverviewRead(
     scope,
     refresh,
-    queryKeys.analytics.timeSeries(prior, refresh),
+    queryKeys.analytics.timeSeries({ ...prior, ...mutedFields }, refresh),
     () => fetchTimeSeries(prior),
     shown && !metrics,
   )
   const geo = useOverviewRead(
     scope,
     refresh,
-    queryKeys.analytics.geoTimeSeries(params, refresh),
+    queryKeys.analytics.geoTimeSeries({ ...params, ...mutedFields }, refresh),
     () => fetchGeoTimeSeries(params),
     shown && metrics,
   )
   const malformed = useOverviewRead(
     scope,
     refresh,
-    queryKeys.analytics.malformedTimeSeries(params, refresh),
+    queryKeys.analytics.malformedTimeSeries({ ...params, ...mutedFields }, refresh),
     () => fetchMalformedTimeSeries(params),
     shown && metrics,
   )
@@ -1373,9 +1389,10 @@ export function useOverviewData(metrics: boolean, charts: boolean) {
 }
 
 export function useOverviewRequests(params: AccessLogsParams) {
+  const muted = useMutedScope()
   return useQuery({
-    queryKey: queryKeys.accessLogs.list({ ...params, preview: true }),
-    queryFn: () => fetchAccessLogs(params),
+    queryKey: queryKeys.accessLogs.list({ ...params, preview: true, ...mutedKeyFields(muted) }),
+    queryFn: () => fetchAccessLogs({ ...params, excludeMutedIps: muted.flag || undefined }),
     retry: false,
     refetchOnWindowFocus: false,
   })
@@ -1422,6 +1439,7 @@ export interface UseTimeSeriesOptions {
 }
 
 export function useThreatIntelligence() {
+  const muted = useMutedScope()
   const about = useAbout()
   const status = useAbuseIpdbStatus()
   const { range, customRange, lastRefresh, refetchInterval } = useTimeRange()
@@ -1434,6 +1452,7 @@ export function useThreatIntelligence() {
   const queryKey = queryKeys.analytics.threatIntelligence({
     range,
     customRange,
+    ...mutedKeyFields(muted),
     drop,
     blacklist,
     dropUpdated: about.data?.dropLists?.updatedAt,
@@ -1444,7 +1463,7 @@ export function useThreatIntelligence() {
     queryKey,
     queryFn: () => {
       const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
-      return fetchThreatIntelligence(startDate, endDate)
+      return fetchThreatIntelligence(startDate, endDate, muted.flag || undefined)
     },
     enabled,
     gcTime: 0,
@@ -1467,12 +1486,16 @@ export function useThreatIntelligence() {
 }
 
 export function useTrafficOrigins(enabled: boolean) {
+  const muted = useMutedScope()
   const { range, customRange, lastRefresh } = useTimeRange()
   return useQuery({
-    queryKey: queryKeys.geo.trafficOrigins({ range, customRange }, lastRefresh),
+    queryKey: queryKeys.geo.trafficOrigins(
+      { range, customRange, ...mutedKeyFields(muted) },
+      lastRefresh,
+    ),
     queryFn: () => {
       const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
-      return fetchTrafficOrigins(startDate, endDate)
+      return fetchTrafficOrigins(startDate, endDate, muted.flag || undefined)
     },
     enabled,
     staleTime: Infinity,

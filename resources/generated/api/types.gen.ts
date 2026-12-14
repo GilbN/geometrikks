@@ -2492,7 +2492,7 @@ export type GeoEventFacets = {
 /**
  * GeoEventsDataPoint
  *
- * Geo event counts for one bucket. The unique counts are estimates.
+ * Geo event counts for one bucket. Aggregates estimate the unique counts.
  */
 export type GeoEventsDataPoint = {
   /**
@@ -5802,7 +5802,7 @@ export type TopUserAgentsResponse = {
 /**
  * TrafficOriginsResponse
  *
- * Map preview and country totals from the same unfiltered event window.
+ * Map preview and country totals from the same set of geo events.
  */
 export type TrafficOriginsResponse = {
   /**
@@ -6832,6 +6832,10 @@ export type ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesData = {
   path?: never;
   query?: {
     /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
+    /**
      * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.
      */
     startDate?: string | null;
@@ -7011,6 +7015,10 @@ export type ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesData = {
   path?: never;
   query?: {
     /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
+    /**
      * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.
      */
     startDate?: string | null;
@@ -7072,6 +7080,10 @@ export type ApiV1AnalyticsSummaryGetSummaryData = {
   path?: never;
   query?: {
     /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
+    /**
      * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.
      */
     startDate?: string | null;
@@ -7128,6 +7140,10 @@ export type ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceData = {
   body?: never;
   path?: never;
   query?: {
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
     /**
      * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.
      */
@@ -11365,6 +11381,10 @@ export type ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsData = {
   body?: never;
   path?: never;
   query: {
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
     /**
      * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`.
      */

@@ -4661,7 +4661,7 @@ export const GeoEventFacetsSchema = {
 
 export const GeoEventsDataPointSchema = {
   description:
-    "Geo event counts for one bucket. The unique counts are estimates.",
+    "Geo event counts for one bucket. Aggregates estimate the unique counts.",
   properties: {
     timestamp: {
       description: "The bucket start, as ISO 8601 in UTC.",
@@ -11465,7 +11465,7 @@ export const TopUserAgentsResponseSchema = {
 
 export const TrafficOriginsResponseSchema = {
   description:
-    "Map preview and country totals from the same unfiltered event window.",
+    "Map preview and country totals from the same set of geo events.",
   properties: {
     countries: {
       description: "Distinct countries across all locations.",

@@ -15,6 +15,7 @@ from geometrikks.domain.geo.repositories import (
     stitched_ip_location_cte,
 )
 from geometrikks.domain.geo.schemas import GeoEventFilters
+from geometrikks.domain.muted_ips.filters import muted_ip_sql
 from geometrikks.domain.security.schemas import (
     DropNetworkHits,
     DropNetworkOrigin,
@@ -239,7 +240,10 @@ class DropTrafficRepository:
         self.session = session
 
     @staticmethod
-    def _per_client(start: datetime, end: datetime) -> tuple[str, dict]:
+    def _per_client(
+        start: datetime, end: datetime, muted_networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] | None = None,
+    ) -> tuple[str, dict]:
+        muted_sql, muted_params = muted_ip_sql(muted_networks)
         start_ts, end_ts = ensure_utc(start), ensure_utc(end)
         granularity = get_stats_granularity(start_ts, end_ts)
         if granularity == StatsGranularity.RAW:
@@ -250,13 +254,13 @@ class DropTrafficRepository:
             cagg_leg = f"""
                 SELECT {_client_ip_sql("ip_address")} AS client_ip, hits, bucket AS seen_at
                 FROM log_ip_{granularity.value}_stats
-                WHERE bucket >= :a_start AND bucket < :a_end
+                WHERE bucket >= :a_start AND bucket < :a_end {muted_sql}
                 UNION ALL
             """
         raw_leg = f"""
                 SELECT {_client_ip_sql("ip_address")} AS client_ip, CAST(1 AS BIGINT) AS hits, timestamp AS seen_at
                 FROM access_logs
-                WHERE timestamp >= :{{leg_start}} AND timestamp < :{{leg_end}}
+                WHERE timestamp >= :{{leg_start}} AND timestamp < :{{leg_end}} {muted_sql}
         """
         return f"""
             WITH combined AS (
@@ -270,10 +274,11 @@ class DropTrafficRepository:
                 FROM combined
                 GROUP BY client_ip
             )
-        """, params
+        """, {**params, **muted_params}
 
     async def threat_intelligence(
-        self, start: datetime, end: datetime, *, drop: bool, abuseipdb: bool
+        self, start: datetime, end: datetime, *, drop: bool, abuseipdb: bool,
+        muted_networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] | None = None,
     ) -> ThreatIntelligenceResponse:
         """Count each client once per list, including clients on both lists."""
         traffic: dict[str, ListTraffic] = {}
@@ -310,7 +315,7 @@ class DropTrafficRepository:
                 ) classified
                 WHERE NOT shared OR source = 'drop'
             """
-        per_client, params = self._per_client(start, end)
+        per_client, params = self._per_client(start, end, muted_networks)
         stmt = text(f"""
             {per_client}, matches AS (
                 {" UNION ALL ".join(sources)}

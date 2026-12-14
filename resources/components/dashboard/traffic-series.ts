@@ -88,23 +88,34 @@ export function plotSeries(
   keptSince: number,
   zone: string,
   now: number,
+  readsRaw = false,
 ) {
   const start = Date.parse(series.startDate),
     end = Date.parse(series.endDate)
   const hourly = series.granularity === "hourly"
-  const utc = readsDailyRollup(start, end, {
+  const dailyRollup = readsDailyRollup(start, end, {
     granularity: hourly ? "hourly" : "daily",
-    readsRaw: false,
+    readsRaw,
     utc: zone === "UTC",
   })
-  const rows = fillHourlyGaps(series, keptSince, now)
+  const utc = dailyRollup || zone === "UTC"
+  const gridStart = readsRaw ? Math.max(start, keptSince) : start
+  const rows = fillHourlyGaps(
+    hourly && gridStart > start
+      ? { ...series, startDate: new Date(gridStart).toISOString() }
+      : series,
+    keptSince,
+    now,
+  )
   const times = rows.map((row) => Date.parse(row.timestamp))
   const values = new Map(rows.map((row, i) => [times[i], row[metric]]))
   if (!hourly && times.length) {
-    const first = new Date(start)
+    const first = new Date(gridStart)
     if (utc) first.setUTCHours(0, 0, 0, 0)
     else first.setHours(0, 0, 0, 0)
-    let cursor = utc || start >= keptSince ? first.getTime() : times[0]
+    // Retention drops whole chunks, so the first row can predate the cutoff.
+    let cursor =
+      dailyRollup || gridStart >= keptSince ? Math.min(first.getTime(), times[0]) : times[0]
     const days: number[] = []
     while (cursor < Math.min(end, now) && days.length < 10000) {
       days.push(cursor)
@@ -117,7 +128,7 @@ export function plotSeries(
     const covered = sourceInterval(
       timestamp,
       bucketEndMs(times, index, series.granularity, utc),
-      !hourly && !utc,
+      !readsRaw && !hourly && !utc,
     )
     const from = Math.max(start, covered.start),
       to = Math.min(end, covered.end)
@@ -130,7 +141,7 @@ export function plotSeries(
         covered,
         start: from,
         end: to,
-        clipped: from !== covered.start || to !== covered.end,
+        clipped: !readsRaw && (from !== covered.start || to !== covered.end),
         position: (from - start) / (end - start),
       },
     ]

@@ -106,6 +106,43 @@ async def get(client: AsyncTestClient, path: str, window: dict, **extra) -> dict
     return response.json()
 
 
+async def test_overview_excludes_muted_clients_but_keeps_unidentified_lines(client, traffic, pg_session_maker):
+    await mute(client, "203.0.113.0/24")
+    window = {"startDate": traffic["fromTimestamp"], "endDate": traffic["toTimestamp"]}
+    start = datetime.fromisoformat(window["startDate"])
+    async with pg_session_maker() as session:
+        for ip in (MAPPED, None):
+            await session.execute(
+                text("INSERT INTO access_log_debug (created_at, ip_address, raw_line, is_malformed) "
+                     "VALUES (:at, :ip, 'bad line', true)"),
+                {"at": start + timedelta(hours=1), "ip": ip},
+            )
+        for ip in (MUTED, "198.51.100.1"):
+            await session.execute(
+                text("INSERT INTO access_logs (timestamp, ip_address, method, url, status_code, bytes_sent) "
+                     "VALUES (:at, :ip, 'GET', '/', 200, 20)"),
+                {"at": start - timedelta(hours=1), "ip": ip},
+            )
+        await session.commit()
+
+    summary = await get(client, "/analytics/summary", window, comparePrevious="true", **FLAG)
+    current = summary["currentPeriod"]
+    assert current["totalRequests"] == current["totalGeoEvents"] == UNLISTED_ROWS
+    assert current["uniqueIps"] == 2
+    assert current["malformedRequests"] == 1
+    assert summary["previousPeriod"]["totalRequests"] == 1
+    geo = await get(client, "/analytics/geo-time-series", window, **FLAG)
+    assert sum(point["totalGeoEvents"] for point in geo["data"]) == UNLISTED_ROWS
+    malformed = await get(client, "/analytics/malformed-time-series", window, **FLAG)
+    assert sum(point["malformedRequests"] for point in malformed["data"]) == 1
+    origins = await get(client, "/geo-locations/traffic-origins", traffic, **FLAG)
+    assert origins["events"] == UNLISTED_ROWS
+    assert [row["eventCount"] for row in origins["topCountries"]] == [3, 2]
+    unfiltered = await get(client, "/analytics/summary", window)
+    assert unfiltered["currentPeriod"]["totalRequests"] == 10
+    assert unfiltered["currentPeriod"]["malformedRequests"] == 2
+
+
 async def test_access_logs_drop_the_muted_ip_and_count_only_the_rest(client, traffic):
     await mute(client)
     body = await get(client, "/access-logs/", {}, **FLAG)

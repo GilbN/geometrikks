@@ -4,7 +4,7 @@ import { Area, AreaChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "rec
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
 import { ChartContainer } from "@/components/ui/chart"
-import { useKeptSinceMs } from "@/components/analytics/use-traffic-buckets"
+import { useKeptSinceMs, useReadsRawRows } from "@/components/analytics/use-traffic-buckets"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatBytes, formatNumber, type TimeSeriesResponse, type ProblemSummary } from "@/lib/api"
 import { BROWSER_TZ } from "@/lib/datetime"
@@ -65,20 +65,21 @@ function Plot({
   const id = useId().replaceAll(":", "")
   const { range } = useTimeRange()
   const kept = useKeptSinceMs()
+  const readsRaw = useReadsRawRows()
   const start = Date.parse(current.startDate),
     end = Date.parse(current.endDate)
   const points = useMemo(
-    () => plotSeries(current, metric, kept, BROWSER_TZ, refresh),
-    [current, metric, kept, refresh],
+    () => plotSeries(current, metric, kept, BROWSER_TZ, refresh, readsRaw),
+    [current, metric, kept, refresh, readsRaw],
   )
   const prior = useMemo(
     () =>
       previous
-        ? plotSeries(previous, metric, kept, BROWSER_TZ, refresh).filter(
+        ? plotSeries(previous, metric, kept, BROWSER_TZ, refresh, readsRaw).filter(
             (p) => p.covered.end <= start,
           )
         : [],
-    [previous, metric, kept, start, refresh],
+    [previous, metric, kept, start, refresh, readsRaw],
   )
   const [hover, setHover] = useState<number | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
@@ -128,6 +129,11 @@ function Plot({
     : "Select a bucket with the arrow keys"
   return (
     <>
+      {!readsRaw && (
+        <div className="sr-only">
+          Chart values include whole buckets. Request previews stay within the selected range.
+        </div>
+      )}
       <div className="relative mt-auto pt-5">
         {marker != null && (
           <span
@@ -266,7 +272,8 @@ function Plot({
             className="pointer-events-none absolute top-8 z-20 rounded-md border bg-popover p-2 text-xs text-popover-foreground shadow-sm"
             style={active.position > 0.5 ? { left: 42 } : { right: 8 }}
           >
-            <b>{readout}</b> · Whole bucket
+            <b>{readout}</b>
+            {!readsRaw && " · Whole bucket"}
             {compared && comparison && (
               <div>
                 Previous · {label(comparison.timestamp)} · {bucketValue(comparison.value, metric)}
@@ -279,7 +286,8 @@ function Plot({
       {active && hover === null && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-2 text-xs">
           <div>
-            <b>{readout}</b> · Whole bucket
+            <b>{readout}</b>
+            {!readsRaw && " · Whole bucket"}
             {compared && comparison && (
               <div>
                 Previous · {label(comparison.timestamp)} · {bucketValue(comparison.value, metric)}
@@ -443,9 +451,6 @@ export function TrafficPanel({
       {shown ? (
         access.data ? (
           <>
-            <div className="sr-only">
-              Chart values include whole buckets. Request previews stay within the selected range.
-            </div>
             {access.failed && !sameSnapshot && (
               <SnapshotTime label="Trend from" at={access.refresh} />
             )}

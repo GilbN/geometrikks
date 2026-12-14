@@ -86,7 +86,7 @@ class BandwidthDataPoint(msgspec.Struct, rename="camel"):
 
 
 class GeoEventsDataPoint(msgspec.Struct, rename="camel"):
-    """Geo event counts for one bucket. The unique counts are estimates."""
+    """Geo event counts for one bucket. Aggregates estimate the unique counts."""
 
     timestamp: BucketStart
     total_geo_events: int

@@ -16,7 +16,6 @@ import { statusBadgeClass } from "@/lib/status-badge"
 import { formatTableTime, useTimeFormat } from "@/lib/table-view"
 import { usePollingHold } from "@/lib/time-range-context"
 import { formatDurationOrNa } from "@/lib/timing"
-import { useMutedNotice } from "@/lib/muted-ips"
 import { LocalError } from "./panels"
 import { bucketLabel, previewParams, type Preview } from "./traffic-series"
 
@@ -80,7 +79,6 @@ function Requests({ selection, close }: { selection: Preview; close: () => void 
   const { openOnRoute } = useRecordLink()
   const { history } = useRouter()
   const [timeFormat] = useTimeFormat()
-  const showMuted = useMutedNotice()
   const days = useRuntimeSettings().data?.analytics.rawRetentionDays
   const limited = days != null && selection.start < Date.now() - days * 86400000
   function open(row: AccessLog) {
@@ -138,7 +136,6 @@ function Requests({ selection, close }: { selection: Preview; close: () => void 
                 {formatNumber(data.items.length)}
               </strong>{" "}
               of {formatNumber(data.total)} {data.total === 1 ? "request" : "requests"}
-              {showMuted && ", including muted IPs"}
             </span>
             <span className="inline-flex items-center gap-1">
               <ArrowDownWideNarrow aria-hidden className="size-3.5" />

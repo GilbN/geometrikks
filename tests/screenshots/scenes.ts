@@ -116,7 +116,7 @@ const MUTED_ENTRIES = MUTED_NOTES.length
 async function mutedSwitch(page: Page, shot: PlannedShot, urlFilters?: number): Promise<void> {
   const count = urlFilters === undefined ? "\\d+" : String(urlFilters + 1)
   const control =
-    shot.viewport.name === "desktop"
+    shot.viewport.name === "desktop" || shot.scene === "dashboard"
       ? page
           .getByRole("button", { name: "Hide muted IPs", pressed: true })
           .filter({ hasText: String(MUTED_ENTRIES) })
@@ -322,7 +322,8 @@ export const STAGES: Record<string, Stage> = {
       timeout: LOAD_TIMEOUT,
     })
   },
-  async dashboard(page) {
+  async dashboard(page, shot) {
+    await mutedSwitch(page, shot)
     await expect(page.locator(".overview [data-chart] .recharts-surface").first()).toBeVisible({
       timeout: LOAD_TIMEOUT,
     })

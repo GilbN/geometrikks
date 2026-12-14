@@ -698,12 +698,15 @@ export interface SummaryParams {
   comparePrevious?: boolean
 }
 
-export async function fetchSummary(params: SummaryParams): Promise<SummaryResponse> {
+export async function fetchSummary(
+  params: SummaryParams & { excludeMutedIps?: boolean },
+): Promise<SummaryResponse> {
   const { data } = await api.get<SummaryResponse>("/analytics/summary", {
     params: {
       startDate: params.startDate,
       endDate: params.endDate,
       comparePrevious: params.comparePrevious ?? true,
+      excludeMutedIps: params.excludeMutedIps,
     },
   })
   return data
@@ -750,9 +753,13 @@ export interface GeoJSONParams {
   excludeMutedIps?: boolean
 }
 
-export async function fetchTrafficOrigins(fromTimestamp: string, toTimestamp: string) {
+export async function fetchTrafficOrigins(
+  fromTimestamp: string,
+  toTimestamp: string,
+  excludeMutedIps?: boolean,
+) {
   const { data } = await api.get<TrafficOriginsResponse>("/geo-locations/traffic-origins", {
-    params: { fromTimestamp, toTimestamp },
+    params: { fromTimestamp, toTimestamp, excludeMutedIps },
   })
   return data
 }
@@ -887,9 +894,8 @@ export async function fetchTopCountries(params: TopIPsParams): Promise<TopCountr
 
 /**
  * Country/city/IP/host/ASN filters shared by the analytics page's seven filterable
- * endpoints (not geo-time-series, which stays unfiltered). The generated
- * fetch client serializes arrays as repeated keys (?countryCode=NO&countryCode=SE)
- * by default, matching what Litestar expects.
+ * endpoints. The generated client repeats array keys (?countryCode=NO&countryCode=SE)
+ * as Litestar expects.
  */
 export interface AnalyticsFilterParams {
   countryCodes?: string[]
@@ -935,15 +941,21 @@ export async function fetchTimeSeries(params: TimeSeriesParams & AnalyticsFilter
   return data
 }
 
-export async function fetchThreatIntelligence(startDate: string, endDate: string) {
+export async function fetchThreatIntelligence(
+  startDate: string,
+  endDate: string,
+  excludeMutedIps?: boolean,
+) {
   const { data } = await apiV1AnalyticsThreatIntelligenceGetThreatIntelligence({
-    query: { startDate, endDate },
+    query: { startDate, endDate, excludeMutedIps },
     throwOnError: true,
   })
   return data
 }
 
-export async function fetchMalformedTimeSeries(params: TimeSeriesParams) {
+export async function fetchMalformedTimeSeries(
+  params: TimeSeriesParams & { excludeMutedIps?: boolean },
+) {
   const { data } = await apiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeries({
     query: { ...params, tz: BROWSER_TZ },
     throwOnError: true,
@@ -951,13 +963,14 @@ export async function fetchMalformedTimeSeries(params: TimeSeriesParams) {
   return data
 }
 
-export async function fetchGeoTimeSeries(params: TimeSeriesParams) {
+export async function fetchGeoTimeSeries(params: TimeSeriesParams & { excludeMutedIps?: boolean }) {
   const { data } = await apiV1AnalyticsGeoTimeSeriesGetGeoTimeSeries({
     query: {
       startDate: params.startDate,
       endDate: params.endDate,
       granularity: params.granularity,
       tz: BROWSER_TZ,
+      excludeMutedIps: params.excludeMutedIps,
     },
     throwOnError: true,
   })
