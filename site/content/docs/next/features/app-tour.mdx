@@ -19,7 +19,9 @@ If several readings fail to load, open **Details** to see what’s missing. Sele
 
 When a refresh fails, timestamps show when Overview last loaded traffic and location data for the selected range. Request previews and country links for those readings stay unavailable until the refresh succeeds.
 
-Tap a point or use the arrow keys on the chart, then choose Show requests or press Enter. The preview shows up to ten requests without changing your time range. Avg time puts the slowest requests first. Select an HTTP response class to see requests in that class across the selected range. Chart buckets can include traffic outside the range. The preview stays inside it, and older requests may have expired.
+Tap a point or use the arrow keys on the chart, then choose Show requests or press Enter. The preview shows up to ten requests without changing your time range. Select an HTTP response class to see requests in that class across the selected range. Chart buckets can include traffic outside the range. The preview stays inside it, and older requests may have expired.
+
+The **Slowest requests** preview under **Avg time** hides statuses 0 and 101 by default. Status 0 means the proxy recorded no response. For status 101, the proxy can log the entire WebSocket connection as the request time. The switch at the top of the preview adds both to the list and its total. It leaves the chart unchanged and resets when you close the preview.
 
 With [CrowdSec](./crowdsec.mdx), the active decision count includes blocklists. The rows below the total show the types of decisions, how many expire soon and where they came from. Select the total or a scenario to open Decisions. With machine credentials, you can open Alerts for any of the last seven local days. The count beside a banned IP includes requests before the ban. On phones, CrowdSec moves above Traffic if today has at least 10 alerts and at least twice yesterday's count when you open Summary. A connected CrowdSec panel also moves up when Traffic has no readings to show.
 

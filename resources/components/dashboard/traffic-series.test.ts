@@ -15,6 +15,15 @@ it("previews the UTC hours grouped into a Kolkata day", () => {
   })
 })
 
+it("hides statuses 0 and 101 by default only in Slowest requests", () => {
+  const interval = { start: 0, end: 3_600_000 }
+  const slowest = { ...interval, slowest: true }
+  expect(previewParams(slowest).statusNotIn).toEqual([0, 101])
+  expect(previewParams(slowest, true).statusNotIn).toBeUndefined()
+  expect(previewParams(interval).statusNotIn).toBeUndefined()
+  expect(previewParams({ ...interval, status: 5 }).statusNotIn).toBeUndefined()
+})
+
 it("keeps requests outside the four named HTTP classes in Other", () => {
   const counts = { totalRequests: 8, status2xx: 4, status3xx: 1, status4xx: 1, status5xx: 0 }
   expect(responseMix(counts).at(-1)).toMatchObject({ label: "Other", count: 2 })
