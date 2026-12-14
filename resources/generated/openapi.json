@@ -4096,6 +4096,63 @@
         "title": "ErrorLogLine",
         "type": "object"
       },
+      "ErrorLogOverview": {
+        "description": "Counts across all retained error lines in the selected range, including acknowledged problems.",
+        "properties": {
+          "buckets": {
+            "description": "Counts by level, empty without granularity.",
+            "items": {
+              "$ref": "#/components/schemas/ErrorTimelineBucket"
+            },
+            "type": "array"
+          },
+          "clients": {
+            "description": "Distinct known client IPs, or null without distinct counts.",
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "keptSince": {
+            "description": "Lines before this time may have expired.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "problems": {
+            "description": "Distinct problem keys, or null without distinct counts.",
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sparse": {
+            "description": "True when the bucket limit leaves out empty intervals.",
+            "type": "boolean"
+          },
+          "total": {
+            "description": "Matching lines across all levels.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "buckets",
+          "clients",
+          "keptSince",
+          "problems",
+          "sparse",
+          "total"
+        ],
+        "title": "ErrorLogOverview",
+        "type": "object"
+      },
       "ErrorLogRecord": {
         "description": "One error line with its problem and its matched access log request.",
         "properties": {
@@ -22169,6 +22226,949 @@
           }
         },
         "summary": "List the filter values in the error logs",
+        "tags": [
+          "Error Logs"
+        ]
+      }
+    },
+    "/api/v1/error-logs/overview": {
+      "get": {
+        "deprecated": false,
+        "description": "Counts retained lines under the same filters as the list. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. Set `distinct` for problem and client counts across the range. Set `granularity` for counts by level per UTC hour or local day. Without either option only the total and retention cutoff apply.",
+        "operationId": "ApiV1ErrorLogsOverviewGetErrorLogOverview",
+        "parameters": [
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines logged at or after this time, as ISO 8601 with a timezone.",
+            "examples": {
+              "from_timestamp-example-1": {
+                "value": "2026-11-01T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "fromTimestamp",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines logged at or after this time, as ISO 8601 with a timezone.",
+              "examples": [
+                "2026-11-01T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines logged at or before this time, as ISO 8601 with a timezone.",
+            "examples": {
+              "to_timestamp-example-1": {
+                "value": "2026-11-02T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "toTimestamp",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines logged at or before this time, as ISO 8601 with a timezone.",
+              "examples": [
+                "2026-11-02T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
+            "in": "query",
+            "name": "excludeMutedIps",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
+              "type": "boolean"
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "problemKeyIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these error levels, such as `error` or `crit`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "levelIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these error levels, such as `error` or `crit`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "levelNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "logFormatIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "logFormatNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.",
+            "in": "query",
+            "name": "contextIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.",
+            "in": "query",
+            "name": "contextNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "methodIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.",
+            "in": "query",
+            "name": "httpVersionIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.",
+            "in": "query",
+            "name": "hostIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.",
+            "in": "query",
+            "name": "hostNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.",
+            "in": "query",
+            "name": "serverNameIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.",
+            "in": "query",
+            "name": "serverNameNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "serverIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only rows recorded under these server names. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+            "in": "query",
+            "name": "serverNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client are left out.",
+            "in": "query",
+            "name": "clientIpIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client stay in.",
+            "in": "query",
+            "name": "clientIpNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "countryCodeIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "cityIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "in": "query",
+            "name": "asnIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "in": "query",
+            "name": "asnNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.",
+            "in": "query",
+            "name": "upstreamIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.",
+            "in": "query",
+            "name": "upstreamNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.",
+            "in": "query",
+            "name": "connectionIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+            "in": "query",
+            "name": "searchString",
+            "required": false,
+            "schema": {
+              "description": "Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "problemKeyNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+            "in": "query",
+            "name": "methodNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.",
+            "in": "query",
+            "name": "httpVersionNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.",
+            "in": "query",
+            "name": "connectionNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Return hourly or daily buckets. Omit to skip the series.",
+            "in": "query",
+            "name": "granularity",
+            "required": false,
+            "schema": {
+              "description": "Return hourly or daily buckets. Omit to skip the series.",
+              "enum": [
+                "hourly",
+                "daily",
+                null
+              ],
+              "type": [
+                "null",
+                "string"
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Also count distinct problems and known client IPs.",
+            "in": "query",
+            "name": "distinct",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also count distinct problems and known client IPs.",
+              "type": "boolean"
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.",
+            "examples": {
+              "tz-example-1": {
+                "value": "Europe/Oslo"
+              }
+            },
+            "in": "query",
+            "name": "tz",
+            "required": false,
+            "schema": {
+              "description": "An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.",
+              "examples": [
+                "Europe/Oslo"
+              ],
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorLogOverview"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {
+              "Cache-Control": {
+                "deprecated": false,
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Validation Exception",
+                  "examples": [
+                    {
+                      "code": "validation_failed",
+                      "detail": "Bad Request",
+                      "extra": {},
+                      "status_code": 400
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "description": "A stable machine-readable error code.",
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "extra": {
+                      "additionalProperties": {},
+                      "type": [
+                        "null",
+                        "object",
+                        "array"
+                      ]
+                    },
+                    "status_code": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "detail",
+                    "status_code",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad request syntax or unsupported method"
+          }
+        },
+        "summary": "Count error log lines for Overview",
         "tags": [
           "Error Logs"
         ]

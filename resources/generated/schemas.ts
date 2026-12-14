@@ -174,6 +174,9 @@ import type {
   ApiV1ErrorLogsLogIdGetErrorLogData,
   ApiV1ErrorLogsLogIdGetErrorLogErrors,
   ApiV1ErrorLogsLogIdGetErrorLogResponses,
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewData,
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewErrors,
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewResponses,
   ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementData,
   ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors,
   ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses,
@@ -352,6 +355,7 @@ export type OperationName =
   | "get_drop_lists"
   | "get_error_log"
   | "get_error_log_facets"
+  | "get_error_log_overview"
   | "get_error_log_status"
   | "get_error_log_timeline"
   | "get_geo_log_facets"
@@ -466,6 +470,7 @@ export interface OperationDataTypes {
   "get_drop_lists": ApiV1DropListsGetDropListsData
   "get_error_log": ApiV1ErrorLogsLogIdGetErrorLogData
   "get_error_log_facets": ApiV1ErrorLogsFacetsGetErrorLogFacetsData
+  "get_error_log_overview": ApiV1ErrorLogsOverviewGetErrorLogOverviewData
   "get_error_log_status": ApiV1ErrorLogsStatusGetErrorLogStatusData
   "get_error_log_timeline": ApiV1ErrorLogsTimelineGetErrorLogTimelineData
   "get_geo_log_facets": ApiV1GeoEventsFacetsGetGeoLogFacetsData
@@ -581,6 +586,7 @@ export interface OperationResponseTypes {
   "get_drop_lists": ApiV1DropListsGetDropListsResponses
   "get_error_log": ApiV1ErrorLogsLogIdGetErrorLogResponses
   "get_error_log_facets": ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses
+  "get_error_log_overview": ApiV1ErrorLogsOverviewGetErrorLogOverviewResponses
   "get_error_log_status": ApiV1ErrorLogsStatusGetErrorLogStatusResponses
   "get_error_log_timeline": ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses
   "get_geo_log_facets": ApiV1GeoEventsFacetsGetGeoLogFacetsResponses
@@ -696,6 +702,7 @@ export interface OperationErrorTypes {
   "get_drop_lists": never
   "get_error_log": ApiV1ErrorLogsLogIdGetErrorLogErrors
   "get_error_log_facets": ApiV1ErrorLogsFacetsGetErrorLogFacetsErrors
+  "get_error_log_overview": ApiV1ErrorLogsOverviewGetErrorLogOverviewErrors
   "get_error_log_status": never
   "get_error_log_timeline": ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors
   "get_geo_log_facets": never

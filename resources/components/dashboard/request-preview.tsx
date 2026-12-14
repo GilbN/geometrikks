@@ -1,6 +1,15 @@
+import { LevelBadge } from "@/components/error-logs/level-badge"
 import { useState } from "react"
 import { useRouter } from "@tanstack/react-router"
-import { ArrowDownWideNarrow, ChevronRight, Clock3, Inbox, ListFilter, Timer } from "lucide-react"
+import {
+  ArrowDownWideNarrow,
+  ChevronRight,
+  Clock3,
+  FileWarning,
+  Inbox,
+  ListFilter,
+  Timer,
+} from "lucide-react"
 import { CountryFlag } from "@/components/country-flag"
 import { DetailSheet, useRecordWhileClosing } from "@/components/data/detail-sheet"
 import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
@@ -9,9 +18,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { useRecordLink } from "@/hooks/use-record-link"
 import { formatNumber, type AccessLog } from "@/lib/api"
-import { accessRecordSearch } from "@/lib/error-log-links"
+import { accessRecordSearch, errorLineSearch } from "@/lib/error-log-links"
 import { useOverlayEntry, afterOverlayEntry } from "@/lib/overlay-history"
-import { useOverviewRequests, useRuntimeSettings } from "@/lib/queries"
+import { useOverviewErrorLines, useOverviewRequests, useRuntimeSettings } from "@/lib/queries"
 import { statusBadgeClass } from "@/lib/status-badge"
 import { formatTableTime, useTimeFormat } from "@/lib/table-view"
 import { usePollingHold } from "@/lib/time-range-context"
@@ -30,7 +39,13 @@ export function RequestPreview({
   usePollingHold(!!selection)
   useOverlayEntry(overlay, !!selection, close)
   const shown = useRecordWhileClosing(selection, !!selection)
-  const Icon = shown?.slowest ? Timer : shown?.status ? ListFilter : Clock3
+  const Icon = shown?.errorLines
+    ? FileWarning
+    : shown?.slowest
+      ? Timer
+      : shown?.status
+        ? ListFilter
+        : Clock3
   return (
     <DetailSheet
       open={!!selection}
@@ -41,11 +56,13 @@ export function RequestPreview({
       title={
         <span className="flex items-center gap-2 text-lg font-semibold tracking-tight">
           <Icon aria-hidden className="size-5 shrink-0 text-primary" />
-          {shown?.status
-            ? shown.status + "xx responses"
-            : shown?.slowest
-              ? "Slowest requests"
-              : "Latest requests"}
+          {shown?.errorLines
+            ? "Error log lines"
+            : shown?.status
+              ? shown.status + "xx responses"
+              : shown?.slowest
+                ? "Slowest requests"
+                : "Latest requests"}
         </span>
       }
       description={
@@ -53,8 +70,10 @@ export function RequestPreview({
           <span className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs tracking-tight tabular-nums">
             <span>From</span>
             <span className="text-foreground">{bucketLabel(shown.start)}</span>
-            <span>Before</span>
-            <span className="text-foreground">{bucketLabel(shown.end)}</span>
+            <span>{shown.errorLines ? "Through" : "Before"}</span>
+            <span className="text-foreground">
+              {bucketLabel(shown.errorLines ? shown.end - 1 : shown.end)}
+            </span>
           </span>
         )
       }
@@ -64,7 +83,11 @@ export function RequestPreview({
     >
       {shown && (
         <div inert={!selection}>
-          <Requests selection={shown} close={close} />
+          {shown.errorLines ? (
+            <ErrorLines start={shown.start} {...shown.errorLines} close={close} />
+          ) : (
+            <Requests selection={shown} close={close} />
+          )}
         </div>
       )}
     </DetailSheet>
@@ -198,5 +221,64 @@ function RequestRow({ row, time, onOpen }: { row: AccessLog; time: string; onOpe
         <time dateTime={row.timestamp}>{time}</time>
       </span>
     </button>
+  )
+}
+
+function ErrorLines({
+  start,
+  toTimestamp,
+  muted,
+  close,
+}: NonNullable<Preview["errorLines"]> & { start: number; close: () => void }) {
+  const read = useOverviewErrorLines(
+    { fromTimestamp: new Date(start).toISOString(), toTimestamp },
+    muted,
+  )
+  const { openOnRoute } = useRecordLink()
+  const { history } = useRouter()
+  const [timeFormat] = useTimeFormat()
+  if (read.isPending) return <Skeleton className="h-32" />
+  if (read.isError) return <LocalError title="Could not load error lines" retry={read.refetch} />
+  const { items, total } = read.data
+  if (!total)
+    return <p className="text-sm text-muted-foreground">No error lines remain in this interval.</p>
+  return (
+    <div className="space-y-3 text-sm tabular-nums">
+      <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
+        <span>
+          {items.length} of {formatNumber(total)} {total === 1 ? "line" : "lines"}
+          {muted.flag && " · Muted IPs hidden"}
+        </span>
+        <span>Newest first</span>
+      </div>
+      <ul className="divide-y border-y">
+        {items.map((row) => (
+          <li key={row.id}>
+            <button
+              className="flex w-full flex-col gap-2 rounded-md py-3.5 text-left wrap-anywhere focus-visible:outline-2 focus-visible:outline-ring"
+              onClick={() => {
+                close()
+                afterOverlayEntry(
+                  history,
+                  overlay,
+                  () => openOnRoute("/error-logs", errorLineSearch(row)),
+                  { requireLeave: true },
+                )
+              }}
+            >
+              <span className="flex w-full items-center gap-2 text-xs">
+                <LevelBadge level={row.level} />
+                <time className="ml-auto" dateTime={row.timestamp}>
+                  {formatTableTime(row.timestamp, timeFormat)}
+                </time>
+                <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              </span>
+              <span className="font-mono text-[13px]">{row.message}</span>
+              <span className="text-xs text-muted-foreground">{row.host ?? row.server}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }

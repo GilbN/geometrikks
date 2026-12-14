@@ -93,6 +93,7 @@ import {
   fetchErrorLogStatus,
   fetchErrorLogFacets,
   fetchErrorLogTimeline,
+  fetchErrorLogOverview,
   fetchErrorLogLines,
   fetchAccessErrorMatch,
   fetchErrorLogRecord,
@@ -221,6 +222,7 @@ export const queryKeys = {
       ["error-logs", "lines", params, refreshKey] as const,
     line: (id: number, at: string, params: Record<string, unknown>) =>
       ["error-logs", "line", id, at, params] as const,
+    overview: (params: Record<string, unknown>) => ["error-logs", "overview", params] as const,
     timeline: (params: Record<string, unknown>) => ["error-logs", "timeline", params] as const,
     facets: (params: Record<string, unknown>, refreshKey?: number) =>
       ["error-logs", "facets", params, refreshKey] as const,
@@ -1305,6 +1307,91 @@ function useSummary({ startDate, endDate, refresh, scope, mutedFields }: Overvie
   )
 }
 
+// The summary controller leaves one second between the periods.
+function previousPeriod(start: number, end: number) {
+  const previousEnd = start - 1000
+  return {
+    startDate: new Date(previousEnd - (end - start)).toISOString(),
+    endDate: new Date(previousEnd).toISOString(),
+  }
+}
+
+export function useOverviewErrors(
+  window: OverviewWindow,
+  scope: MutedScope | undefined,
+  mode: "count" | "details",
+  granularity?: "hourly" | "daily",
+  tz = BROWSER_TZ,
+) {
+  const muted = scope ?? DEFAULT_MUTED_SCOPE
+  const enabled = !!scope
+  async function readPeriod(
+    { startDate, endDate }: Pick<OverviewWindow, "startDate" | "endDate">,
+    distinct: boolean,
+  ) {
+    const data = await fetchErrorLogOverview({
+      fromTimestamp: startDate,
+      toTimestamp: endDate,
+      excludeMutedIps: muted.flag || undefined,
+      distinct,
+      granularity,
+      tz,
+    })
+    return { ...data, start: Date.parse(startDate), end: Date.parse(endDate), endDate }
+  }
+  const read = useQuery({
+    enabled,
+    queryKey: queryKeys.errorLogs.overview({
+      scope: window.scope,
+      mode,
+      granularity,
+      tz,
+      ...mutedKeyFields(muted),
+    }),
+    queryFn: async () => {
+      // Publish both periods together so a faster read never replaces half the chart.
+      const current = await readPeriod(window, mode === "details")
+      const prior = previousPeriod(current.start, current.end)
+      const previous =
+        mode === "details" && Date.parse(prior.startDate) >= Date.parse(current.keptSince)
+          ? await readPeriod(prior, false).catch(() => null)
+          : undefined
+      return { ...current, previous, refresh: window.refresh }
+    },
+    // The count stays valid while the switch adds or removes buckets for the same window.
+    placeholderData: (previous, query) =>
+      mode === "count" &&
+      previous?.refresh === window.refresh &&
+      previous.start === Date.parse(window.startDate) &&
+      previous.end === Date.parse(window.endDate)
+        ? keepIfSameMuted(mutedKeyFields(muted))(previous, query)
+        : undefined,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+  // Keep the chart mounted during a poll. A slow error-log read must not hold up the other cards.
+  const { refetch, isFetching } = read
+  const lastRefresh = useRef(window.refresh)
+  const loaded = read.data?.refresh
+  useEffect(() => {
+    if (!enabled || isFetching || lastRefresh.current === window.refresh) return
+    lastRefresh.current = window.refresh
+    if (loaded !== window.refresh) void refetch({ cancelRefetch: false })
+  }, [window.refresh, loaded, refetch, isFetching, enabled])
+  return read
+}
+
+export function useOverviewErrorLines(params: ErrorLogFilterParams, muted: MutedScope) {
+  return useQuery({
+    queryKey: queryKeys.errorLogs.lines({ ...params, ...mutedKeyFields(muted), preview: true }),
+    queryFn: () =>
+      fetchErrorLogLines({ ...params, excludeMutedIps: muted.flag || undefined, pageSize: 10 }),
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+}
+
 export function useOverviewSeries(window: OverviewWindow, metrics: boolean, charts: boolean) {
   const { startDate, endDate, refresh, mutedFields } = window
   const granularity = useCardChartGranularity()
@@ -1320,13 +1407,7 @@ export function useOverviewSeries(window: OverviewWindow, metrics: boolean, char
     tz: BROWSER_TZ,
     excludeMutedIps: mutedFields.excludeMutedIps,
   }
-  // The summary controller leaves one second between the periods.
-  const previousEnd = start - 1000
-  const prior = {
-    ...params,
-    startDate: new Date(previousEnd - (end - start)).toISOString(),
-    endDate: new Date(previousEnd).toISOString(),
-  }
+  const prior = { ...params, ...previousPeriod(start, end) }
   const access = useOverviewRead(
     scope,
     refresh,
@@ -1355,7 +1436,7 @@ export function useOverviewSeries(window: OverviewWindow, metrics: boolean, char
     () => fetchMalformedTimeSeries(params),
     shown && metrics,
   )
-  return { access, previous, geo, malformed, shown, drawable, granularity }
+  return { window, access, previous, geo, malformed, shown, drawable, granularity }
 }
 
 export function useOverviewData(metrics: boolean, charts: boolean) {

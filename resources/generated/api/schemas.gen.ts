@@ -4074,6 +4074,59 @@ export const ErrorLogLineSchema = {
   type: "object",
 } as const;
 
+export const ErrorLogOverviewSchema = {
+  description:
+    "Counts across all retained error lines in the selected range, including acknowledged problems.",
+  properties: {
+    buckets: {
+      description: "Counts by level, empty without granularity.",
+      items: {
+        $ref: "#/components/schemas/ErrorTimelineBucket",
+      },
+      type: "array",
+    },
+    clients: {
+      description:
+        "Distinct known client IPs, or null without distinct counts.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    keptSince: {
+      description: "Lines before this time may have expired.",
+      format: "date-time",
+      type: "string",
+    },
+    problems: {
+      description: "Distinct problem keys, or null without distinct counts.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    sparse: {
+      description: "True when the bucket limit leaves out empty intervals.",
+      type: "boolean",
+    },
+    total: {
+      description: "Matching lines across all levels.",
+      type: "integer",
+    },
+  },
+  required: ["buckets", "clients", "keptSince", "problems", "sparse", "total"],
+  title: "ErrorLogOverview",
+  type: "object",
+} as const;
+
 export const ErrorLogRecordSchema = {
   description:
     "One error line with its problem and its matched access log request.",

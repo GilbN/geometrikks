@@ -20,6 +20,7 @@ import { useKeptSinceMs } from "@/components/analytics/use-traffic-buckets"
 import { MutedIpsButton } from "@/components/data/muted-ips-button"
 import { MutedRetentionNote } from "@/components/data/muted-retention-note"
 import { useAnalyticsFilters, useMutedScope } from "@/lib/analytics-filters-context"
+import type { MutedScope } from "@/lib/muted-ips"
 import { useMutedRetention } from "@/lib/use-muted-retention"
 import {
   buildOverviewSparklines,
@@ -279,7 +280,11 @@ function Overview(props: Sections) {
           />
         </div>
       )}
-      <SectionsGrid {...props} problem={problem} />
+      <SectionsGrid
+        {...props}
+        problem={problem}
+        errorScope={errorLogsVisible(status.data) ? muted : undefined}
+      />
     </>
   )
 }
@@ -293,9 +298,10 @@ function SectionsGrid({
   preview,
   series,
   problem,
+  errorScope,
   showMetrics,
   scope,
-}: Sections & { problem?: ProblemSummary }) {
+}: Sections & { problem?: ProblemSummary; errorScope?: MutedScope }) {
   const missing = summary.failed && !summary.data
   const security = useOverviewSecurity(
     phone,
@@ -329,6 +335,8 @@ function SectionsGrid({
       series={series}
       phone={phone}
       preview={actions}
+      errorPreview={preview}
+      errorScope={errorScope}
       problem={problem}
       settings={settings}
     />

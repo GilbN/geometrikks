@@ -345,6 +345,9 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
             statement = MutedNetworksFilter(muted, column="client_ip").append_to_statement(statement, ErrorLog)
         return int((await self.repository.session.execute(statement)).scalar_one())
 
+    async def overview_counts(self, filters: Sequence[FilterTypes]) -> tuple[int, int, int]:
+        return await self.repository.overview_counts(filters)
+
     async def count_by_bucket(
         self,
         filters: Sequence[FilterTypes],

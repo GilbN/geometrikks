@@ -56,6 +56,7 @@ export type RouteName =
   | "get_drop_lists"
   | "get_error_log"
   | "get_error_log_facets"
+  | "get_error_log_overview"
   | "get_error_log_status"
   | "get_error_log_timeline"
   | "get_geo_log_facets"
@@ -197,6 +198,7 @@ export interface RoutePathParams {
     log_id: number;
   };
   "get_error_log_facets": Record<string, never>;
+  "get_error_log_overview": Record<string, never>;
   "get_error_log_status": Record<string, never>;
   "get_error_log_timeline": Record<string, never>;
   "get_geo_log_facets": Record<string, never>;
@@ -386,6 +388,46 @@ export interface RouteQueryParams {
   "get_error_log_facets": {
     fromTimestamp?: DateTime;
     toTimestamp?: DateTime;
+    window?: string;
+  };
+  "get_error_log_overview": {
+    asnIn?: number[];
+    asnNotIn?: number[];
+    cityIn?: string[];
+    cityNotIn?: string[];
+    clientIpIn?: string[];
+    clientIpNotIn?: string[];
+    connectionIn?: number[];
+    connectionNotIn?: number[];
+    contextIn?: string[];
+    contextNotIn?: string[];
+    countryCodeIn?: string[];
+    countryCodeNotIn?: string[];
+    distinct?: boolean;
+    excludeMutedIps?: boolean;
+    fromTimestamp?: DateTime;
+    granularity?: "hourly" | "daily";
+    hostIn?: string[];
+    hostNotIn?: string[];
+    httpVersionIn?: string[];
+    httpVersionNotIn?: string[];
+    levelIn?: string[];
+    levelNotIn?: string[];
+    logFormatIn?: string[];
+    logFormatNotIn?: string[];
+    methodIn?: string[];
+    methodNotIn?: string[];
+    problemKeyIn?: string[];
+    problemKeyNotIn?: string[];
+    searchString?: string;
+    serverIn?: string[];
+    serverNameIn?: string[];
+    serverNameNotIn?: string[];
+    serverNotIn?: string[];
+    toTimestamp?: DateTime;
+    tz?: string;
+    upstreamIn?: string[];
+    upstreamNotIn?: string[];
     window?: string;
   };
   "get_error_log_status": Record<string, never>;
@@ -1305,6 +1347,13 @@ export const routeDefinitions = {
     method: "get",
     pathParams: [] as const,
     queryParams: ["fromTimestamp", "toTimestamp", "window"] as const,
+  },
+  "get_error_log_overview": {
+    path: "/api/v1/error-logs/overview",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "cityNotIn", "clientIpIn", "clientIpNotIn", "connectionIn", "connectionNotIn", "contextIn", "contextNotIn", "countryCodeIn", "countryCodeNotIn", "distinct", "excludeMutedIps", "fromTimestamp", "granularity", "hostIn", "hostNotIn", "httpVersionIn", "httpVersionNotIn", "levelIn", "levelNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "problemKeyIn", "problemKeyNotIn", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "toTimestamp", "tz", "upstreamIn", "upstreamNotIn", "window"] as const,
   },
   "get_error_log_status": {
     path: "/api/v1/error-logs/status",

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
+from advanced_alchemy.filters import FilterTypes
 from advanced_alchemy.repository import SQLAlchemyAsyncRepository
-from sqlalchemy import Row, select, text, update
+from sqlalchemy import Row, func, select, text, update
 
 from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
 from geometrikks.lib.time import ensure_utc
@@ -172,6 +174,17 @@ def _render_facet_query(legs: tuple[_FacetLeg, ...]) -> tuple[str, dict[str, dat
 
 class ErrorLogRepository(SQLAlchemyAsyncRepository[ErrorLog]):
     model_type = ErrorLog
+
+    async def overview_counts(self, filters: Sequence[FilterTypes]) -> tuple[int, int, int]:
+        statement = select(
+            func.count(),
+            func.count(ErrorLog.problem_key.distinct()),
+            func.count(ErrorLog.client_ip.distinct()),
+        )
+        for statement_filter in filters:
+            statement = statement_filter.append_to_statement(statement, ErrorLog)
+        total, problems, clients = (await self.session.execute(statement)).one()
+        return total, problems, clients
 
     async def fetch_facets(self, start: datetime, end: datetime | None = None) -> Row[Any] | None:
         """Run the stitched facet aggregate query over ``[start, end]``, or None for an inverted range."""

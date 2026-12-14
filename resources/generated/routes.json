@@ -382,6 +382,53 @@
       },
       "uri": "/api/v1/error-logs/facets"
     },
+    "get_error_log_overview": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "asnIn": "number[] | undefined",
+        "asnNotIn": "number[] | undefined",
+        "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
+        "clientIpIn": "string[] | undefined",
+        "clientIpNotIn": "string[] | undefined",
+        "connectionIn": "number[] | undefined",
+        "connectionNotIn": "number[] | undefined",
+        "contextIn": "string[] | undefined",
+        "contextNotIn": "string[] | undefined",
+        "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
+        "distinct": "boolean | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "fromTimestamp": "DateTime | undefined",
+        "granularity": "\"hourly\" | \"daily\" | undefined",
+        "hostIn": "string[] | undefined",
+        "hostNotIn": "string[] | undefined",
+        "httpVersionIn": "string[] | undefined",
+        "httpVersionNotIn": "string[] | undefined",
+        "levelIn": "string[] | undefined",
+        "levelNotIn": "string[] | undefined",
+        "logFormatIn": "string[] | undefined",
+        "logFormatNotIn": "string[] | undefined",
+        "methodIn": "string[] | undefined",
+        "methodNotIn": "string[] | undefined",
+        "problemKeyIn": "string[] | undefined",
+        "problemKeyNotIn": "string[] | undefined",
+        "searchString": "string | undefined",
+        "serverIn": "string[] | undefined",
+        "serverNameIn": "string[] | undefined",
+        "serverNameNotIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
+        "toTimestamp": "DateTime | undefined",
+        "tz": "string | undefined",
+        "upstreamIn": "string[] | undefined",
+        "upstreamNotIn": "string[] | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/error-logs/overview"
+    },
     "get_error_log_status": {
       "method": "get",
       "methods": [

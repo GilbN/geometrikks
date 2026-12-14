@@ -137,6 +137,51 @@ test("Overview shares the muted IP switch across tabs and request previews", asy
   await expect(total).toHaveText("12")
 })
 
+async function mockErrorTraffic(
+  page: Page,
+  beforeReply?: (params: URLSearchParams) => Promise<void>,
+) {
+  await page.addInitScript(() => {
+    localStorage.mutedIpsVersion = "empty"
+  })
+  await page.route("**/api/v1/error-logs/status", (route) =>
+    route.fulfill({ json: { enabled: true, hasLines: true, newCount: 0, attentionCount: 0 } }),
+  )
+  const requests: URLSearchParams[] = []
+  await page.route("**/error-logs/overview?*", async (route) => {
+    const params = new URL(route.request().url()).searchParams
+    requests.push(params)
+    await beforeReply?.(params)
+    const start = Date.parse(params.get("fromTimestamp")!)
+    const at = Math.ceil(start / 3600000) * 3600000
+    const buckets = params.has("granularity")
+      ? [0, 1].map((index) => ({
+          timestamp: new Date(at + index * 3600000).toISOString(),
+          total: 3,
+          error: 2,
+          warn: 1,
+          crit: 0,
+          alert: 0,
+          emerg: 0,
+          info: 0,
+          debug: 0,
+          notice: 0,
+        }))
+      : []
+    return route.fulfill({
+      json: {
+        total: 6,
+        problems: 2,
+        clients: 1,
+        keptSince: new Date(start - 3 * 86400000).toISOString(),
+        sparse: false,
+        buckets,
+      },
+    })
+  })
+  return requests
+}
+
 test.describe("overview card charts", () => {
   test("follow Chart buckets", async ({ page }) => {
     const requests = await mockSeries(page)
@@ -221,6 +266,26 @@ test.describe("overview card charts", () => {
       .toBe(false)
   })
 
+  test("hovering over Traffic shows the bucket while the chart keeps drawing", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" })
+    await mockSeries(page)
+    await openOverview(page, { range: "7d" })
+    await page.addStyleTag({ content: ".traffic-sweep { animation-duration: 60s !important }" })
+    await page.getByRole("tab", { name: "5xx", exact: true }).click()
+    const chart = firstChart(page)
+    const sweep = await chart
+      .locator(".traffic-sweep")
+      .evaluateHandle((rect) => rect.getAnimations()[0])
+    const before = await sweep.evaluate((animation) => Number(animation.currentTime))
+    await page.getByRole("slider", { name: "5xx by bucket" }).hover()
+    await expect(page.getByText("Click to select a bucket")).toBeVisible()
+    await expect
+      .poll(() => sweep.evaluate((animation) => Number(animation.currentTime)))
+      .toBeGreaterThan(before)
+    expect(await sweep.evaluate((animation) => animation.playState)).toBe("running")
+    await expect(chart.locator(".recharts-area").first()).toHaveCSS("clip-path", /-sweep/)
+  })
+
   test("hide when Chart buckets leaves too few points to draw", async ({ page }) => {
     const requests = await mockSeries(page)
     await openOverview(page, { range: "24h", granularity: "daily" })
@@ -248,6 +313,7 @@ test.describe("overview card charts", () => {
     const slider = page.getByRole("slider", { name: "5xx by bucket" })
     await page.keyboard.press("Tab")
     await expect(slider).toBeFocused()
+    await expect(slider.locator("..")).toHaveCSS("outline-style", "solid")
     await slider.press("ArrowRight")
     await expect(slider).toHaveAttribute("aria-valuetext", /2 server errors/)
     await expect(page.getByRole("button", { name: "Show requests" })).toBeEnabled()
@@ -441,8 +507,171 @@ test.describe("overview card charts", () => {
     }
   })
 
+  test("remembers the error line switch and includes the selected hour in the Requests readout", async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(new Date("2026-12-14T10:00:00Z"))
+    await mockSeries(page)
+    const reads = await mockErrorTraffic(page)
+    await openOverview(page, { range: "24h", granularity: "hourly" })
+    const slider = page.getByRole("slider", { name: "Requests by bucket" })
+    const toggle = page.getByRole("switch", { name: "Show error log lines" })
+    await expect(toggle).toBeChecked()
+    await slider.focus()
+    await expect(slider).toHaveAttribute("aria-valuetext", /3 error lines/)
+    await toggle.click()
+    await expect(slider).not.toHaveAttribute("aria-valuetext", /error lines/)
+    await page.reload()
+    await expect(toggle).not.toBeChecked()
+    await expect(page.getByRole("button", { name: "6 Error log lines" })).toBeVisible()
+    expect(reads.at(-1)?.has("granularity")).toBe(false)
+    await toggle.press("Space")
+    await slider.focus()
+    await expect(slider).toHaveAttribute("aria-valuetext", /3 error lines/)
+    await page.getByRole("button", { name: "Clear", exact: true }).click()
+    await expect(slider).toBeFocused()
+    await expect(page.getByRole("button", { name: "Show requests" })).toHaveCount(0)
+    await slider.press("ArrowRight")
+    await expect(slider).toHaveAttribute("aria-valuetext", /101 requests/)
+    await page.getByRole("tab", { name: "5xx", exact: true }).click()
+    await expect(toggle).toHaveCount(0)
+  })
+
+  test("keeps the selected error bucket visible when the pointer moves", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-12-14T10:00:00Z"))
+    await mockErrorTraffic(page)
+    await openOverview(page, { range: "24h", granularity: "hourly" })
+    await page.getByRole("tab", { name: "Error logs", exact: true }).click()
+    const slider = page.getByRole("slider", { name: "Error log lines by bucket" })
+    await expect(slider).toBeVisible()
+    const hour = (await slider.boundingBox())!.width / 24
+    const show = page.getByRole("button", { name: "Show lines" })
+    await slider.click({ position: { x: hour / 2, y: 40 } })
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+    await expect(show).toBeVisible()
+    await expect(slider.locator("..")).toHaveCSS("outline-style", "none")
+    await slider.hover({ position: { x: hour * 1.5, y: 40 } })
+    await expect(slider).toHaveValue("0")
+    await expect(show).toBeVisible()
+    await slider.press("Enter")
+    const sheet = page.getByRole("dialog", { name: "Error log lines" })
+    await expect(sheet).toHaveAttribute("data-state", "open")
+    await page.keyboard.press("Escape")
+    await expect(slider).toBeFocused()
+    await slider.hover({ position: { x: hour * 1.75, y: 40 } })
+    await expect(show).toBeVisible()
+    await slider.press("Escape")
+    await expect(show).toHaveCount(0)
+    await expect(slider.locator("..")).toHaveCSS("outline-style", "solid")
+    await slider.hover({ position: { x: hour * 1.5, y: 40 } })
+    await expect(slider).toHaveValue("1")
+    await expect(page.getByText("Click to select a bucket")).toBeVisible()
+    await slider.click({ position: { x: hour * 1.5, y: 40 } })
+    await expect(show).toBeVisible()
+    await slider.click({ position: { x: hour / 2, y: 40 } })
+    await expect(slider).toHaveValue("0")
+    await expect(show).toBeVisible()
+    await slider.click({ position: { x: hour / 3, y: 40 } })
+    await expect(show).toHaveCount(0)
+  })
+
+  test("keeps the comparison visible and catches up after a slow error log refresh", async ({
+    page,
+  }) => {
+    await login(page)
+    await page.clock.install()
+    await page.addInitScript(() => {
+      localStorage.setItem("geometrikks-overview-request-errors", "false")
+      localStorage.setItem(
+        "geometrikks-time-range",
+        JSON.stringify({ range: "24h", pollInterval: 5000, granularity: "hourly" }),
+      )
+    })
+    const starts: number[] = []
+    let comparisons = 0
+    let release = () => {}
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await mockErrorTraffic(page, async (params) => {
+      if (params.get("distinct") === "true") starts.push(Date.parse(params.get("fromTimestamp")!))
+      else if (params.has("granularity") && ++comparisons === 2) await delayed
+    })
+    await page.goto("/")
+    await page.getByRole("tab", { name: "Error logs", exact: true }).click()
+    const slider = page.getByRole("slider", { name: "Error log lines by bucket" })
+    await slider.focus()
+    const legend = page.getByText("Previous period", { exact: true })
+    await expect(legend).toBeVisible()
+    try {
+      await page.clock.fastForward(5100)
+      await expect.poll(() => comparisons).toBe(2)
+      await page.clock.fastForward(5100)
+      await expect(legend).toBeVisible()
+      await expect(slider).toBeFocused()
+      expect(starts).toHaveLength(2)
+    } finally {
+      release()
+    }
+    await expect.poll(() => comparisons).toBe(3)
+    expect(starts[2]).toBeGreaterThan(starts[1])
+    await expect(legend).toBeVisible()
+    await expect(slider).toBeFocused()
+  })
+
   test.describe("on a phone", () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+    test("tapping an error bucket shows its levels before opening the matching lines", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 320, height: 690 })
+      const requests = await mockErrorTraffic(page)
+      await page.route("**/api/v1/error-logs?*", (route) =>
+        route.fulfill({ json: { items: [], total: 0 } }),
+      )
+      await openOverview(page, { range: "24h", granularity: "hourly" })
+      const count = page.getByRole("button", { name: "6 Error log lines" })
+      await expect(count).toBeVisible()
+      expect(requests.map((params) => params.get("granularity"))).toEqual(["hourly"])
+      const toggle = page.getByRole("switch", { name: "Show error log lines" })
+      await toggle.tap()
+      await expect(toggle).not.toBeChecked()
+      await expect
+        .poll(() => requests.map((params) => params.get("granularity")))
+        .toEqual(["hourly", null])
+      await expect(count).toBeVisible()
+      await count.tap()
+      const slider = page.getByRole("slider", { name: "Error log lines by bucket" })
+      await expect(slider).toBeVisible()
+      const start = Date.parse(requests[0].get("fromTimestamp")!)
+      const firstHour = Math.ceil(start / 3600000) * 3600000
+      const width = (await slider.boundingBox())!.width
+      const position = { x: (width * (firstHour + 1800000 - start)) / 86400000, y: 40 }
+      await slider.tap({ position })
+      await expect(slider).toHaveAttribute("aria-valuetext", /error 2 · warn 1/)
+      await expect(slider.locator("..")).toHaveCSS("outline-style", "none")
+      const show = page.getByRole("button", { name: "Show lines" })
+      await expect(show).toBeVisible()
+      await slider.tap({ position })
+      await expect(page.getByRole("dialog")).toHaveCount(0)
+      await expect(show).toHaveCount(0)
+      await slider.tap({ position })
+      await expect(show).toBeVisible()
+      await page.getByRole("button", { name: "Clear", exact: true }).tap()
+      await expect(show).toHaveCount(0)
+      await slider.tap({ position })
+      const read = page.waitForRequest(
+        (req) => new URL(req.url()).pathname === "/api/v1/error-logs",
+      )
+      await show.tap()
+      const params = new URL((await read).url()).searchParams
+      expect(params.get("fromTimestamp")).toBe(new Date(firstHour).toISOString())
+      expect(params.get("toTimestamp")).toBe(
+        new Date(firstHour + 3599999).toISOString().replace("Z", "999Z"),
+      )
+      await expect(page.getByRole("dialog", { name: "Error log lines" })).toBeVisible()
+    })
 
     test("loads origins near the screen and keeps the snapshot through automatic refresh", async ({
       page,
