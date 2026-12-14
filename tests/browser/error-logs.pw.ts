@@ -1040,6 +1040,81 @@ test.describe("on a phone", () => {
     await expect(tab(page, "Problems")).toHaveAttribute("aria-selected", "true")
   })
 
+  test("a phone tap opens the same filtered hour in both logs and Back restores the preview", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeAccessLogs(page)
+    const hour = Math.floor(Date.parse(ACCESS_TIME) / 3600000) * 3600000
+    const from = new Date(hour).toISOString()
+    const to = new Date(hour + 3600000).toISOString()
+    await page.route("**/analytics/time-series?*", (route) =>
+      route.fulfill({
+        json: {
+          startDate: from,
+          endDate: to,
+          granularity: "hourly",
+          data: [
+            {
+              timestamp: from,
+              totalRequests: 1,
+              status2xx: 0,
+              status3xx: 0,
+              status4xx: 0,
+              status5xx: 1,
+              totalBytesSent: 15,
+              timedRequests: 0,
+              avgRequestTime: null,
+              p50RequestTime: null,
+              p95RequestTime: null,
+              p99RequestTime: null,
+            },
+          ],
+        },
+      }),
+    )
+    await page.goto(
+      "/analytics?" +
+        new URLSearchParams({
+          host: JSON.stringify([ACCESS_ROW.host]),
+          countryx: JSON.stringify(["SE"]),
+        }),
+    )
+    const chart = page.getByRole("application", { name: /^Requests/ })
+    await chart.locator(".recharts-cartesian-grid").tap({ force: true })
+    const show = page.getByRole("button", { name: "Show requests" })
+    const modes = page.getByRole("tablist", { name: "Request order and status" })
+    const errors = modes.getByRole("tab", { name: "5xx" })
+    await errors.tap()
+    await show.tap()
+    const all = sheet(page).getByRole("button", { name: /View all 1 in Access Logs/ })
+    await all.tap()
+    const search = () => new URL(page.url()).searchParams
+    await page.getByText("/api/upload").first().tap()
+    const bounds = search().get("logWindow")
+    expect(JSON.parse(bounds!)).toEqual({
+      from,
+      to: new Date(hour + 3599999).toISOString().replace("Z", "999Z"),
+    })
+    expect(search().get("host")).toBe(JSON.stringify([ACCESS_ROW.host]))
+    expect(search().get("countryx")).toBe('["SE"]')
+    expect(search().get("statusClass")).toBe("5")
+    await sheet(page).getByRole("button", { name: "Open error line" }).tap()
+    await expect(sheet(page)).toContainText("Probable access log match")
+    expect(search().get("logWindow")).toBe(bounds)
+    expect(search().has("statusClass")).toBe(false)
+    await page.goBack()
+    await expect(sheet(page)).toContainText("Request #7")
+    await page.goBack()
+    await expect(sheet(page)).toHaveCount(0)
+    await page.goBack()
+    await expect(all).toBeFocused()
+    await page.goBack()
+    await expect(show).toBeFocused()
+    await expect(errors).toHaveAttribute("aria-selected", "true")
+  })
+
   test("an error line opened from Access Logs closes to Lines, and Back returns to the request", async ({
     page,
   }) => {

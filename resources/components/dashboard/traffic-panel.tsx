@@ -1,3 +1,4 @@
+import { useTrafficPoint } from "@/hooks/use-request-preview"
 import type { MutedScope } from "@/lib/muted-ips"
 import { ErrorTraffic, ErrorCount, useRequestErrors } from "./error-traffic"
 import { TrafficPlot, trafficNumber, type RequestOverlay } from "./traffic-plot"
@@ -54,6 +55,7 @@ function Plot({
   )
   return (
     <TrafficPlot
+      granularity={current.granularity === "hourly" ? "hourly" : "daily"}
       {...{ start, end, points, prior, metric, problem, comparisonError, overlay, readsRaw }}
       previousStart={previous && Date.parse(previous.startDate)}
       preview={
@@ -93,8 +95,18 @@ export function TrafficPanel({
   settings: () => void
 }) {
   const errorTab = useRef<HTMLButtonElement>(null)
-  const [tab, setTab] = useState<Metric | "logs">("totalRequests")
-  if (!errorScope && tab === "logs") setTab("totalRequests")
+  const { point, select } = useTrafficPoint()
+  const [chosen, setTab] = useState<Metric | "logs">(point?.metric ?? "totalRequests")
+  const tab = chosen === "logs" && !errorScope ? "totalRequests" : chosen
+  const [linkedMetric, setLinkedMetric] = useState(point?.metric)
+  if (linkedMetric !== point?.metric) {
+    setLinkedMetric(point?.metric)
+    if (point) setTab(point.metric)
+  }
+  function changeTab(value: typeof tab) {
+    if (point) select()
+    setTab(value)
+  }
   const metric = tab === "logs" ? "totalRequests" : tab
   const { access, previous, shown, drawable } = series
   const { data: summary, failed } = totals
@@ -188,7 +200,7 @@ export function TrafficPanel({
       count={errors.count}
       muted={errorScope}
       open={() => {
-        setTab("logs")
+        changeTab("logs")
         errorTab.current?.focus()
       }}
     />
@@ -286,7 +298,7 @@ export function TrafficPanel({
     </>
   )
   return (
-    <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)} className="min-w-0">
+    <Tabs value={tab} onValueChange={(value) => changeTab(value as typeof tab)} className="min-w-0">
       <Panel title="Traffic" icon={BarChart3} action={controls} className="flex-1">
         {keys.map((key) => (
           <TabsContent

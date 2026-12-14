@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Select an hour or day in [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) to preview requests and open the filtered list in Access Logs.
 - The Requests chart in [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) now offers Area and Lines to compare status classes without stacking them.
 - Switch between bars, lines and areas on the [Access Logs and Error Logs timelines](https://geometrikks.dev/docs/features/app-tour#timeline) and choose hourly or daily buckets in the app or API.
 - [Appearance](https://geometrikks.dev/docs/features/app-tour#appearance) now offers a Colorblind friendly palette, optional chart patterns and consistent status colors across charts, logs and maps.

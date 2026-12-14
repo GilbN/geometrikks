@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 import { Activity, ChevronRight, CircleAlert, FileText, SlidersHorizontal } from "lucide-react"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
@@ -45,12 +45,13 @@ import { TrafficOriginStats } from "./traffic-origin-stats"
 import { ThreatIntelligence } from "./threat-intelligence"
 import { useOriginsPanel } from "./traffic-origins"
 import { TrafficPanel } from "./traffic-panel"
+import { useRequestPreview } from "@/hooks/use-request-preview"
 import { RequestPreview } from "./request-preview"
 import { CrowdsecPanel, useCrowdsecRecovery, useOverviewSecurity } from "./crowdsec-panel"
 import { Availability, ReadError, SnapshotTime, MissingTraffic } from "./availability"
 import { Panel, Responses, Jump, share } from "./panels"
 import { StatSparkline } from "./stat-sparkline"
-import type { Preview, Interval, OpenPreview } from "./traffic-series"
+import type { Interval, OpenPreview } from "./traffic-series"
 import "./overview.css"
 
 function settings() {
@@ -73,13 +74,8 @@ export function Summary({
   const { muted, toggleMuted } = useAnalyticsFilters()
   const retention = useMutedRetention(muted)
   const keptSince = useKeptSinceMs()
-  const [selection, setSelection] = useState<Preview | null>(null)
+  const { open } = useRequestPreview()
   const scope = JSON.stringify([window.scope, metrics, series.granularity])
-  const [selectedScope, setSelectedScope] = useState(scope)
-  if (selectedScope !== scope) {
-    setSelectedScope(scope)
-    setSelection(null)
-  }
   const lines: Partial<OverviewSparklines> = {}
   if (summary.current && malformed.current) {
     lines.malformedRequests = malformedSparkline(
@@ -191,13 +187,13 @@ export function Summary({
                 lines={lines}
                 summary={summary}
                 showMetrics={() => changeView(true)}
-                preview={setSelection}
+                preview={open}
                 scope={window.scope}
               />
             </TabsContent>
           </Availability>
         </Tabs>
-        <RequestPreview selection={selection} close={() => setSelection(null)} />
+        <RequestPreview />
       </div>
     </TooltipProvider>
   )

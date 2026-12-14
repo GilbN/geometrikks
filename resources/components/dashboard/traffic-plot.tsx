@@ -1,3 +1,4 @@
+import { useTrafficPoint } from "@/hooks/use-request-preview"
 import { useId, useMemo, useRef, useState, type PointerEvent } from "react"
 import { Area, AreaChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts"
 import { Link } from "@tanstack/react-router"
@@ -84,6 +85,7 @@ export function TrafficPlot({
   comparisonError,
   overlay,
   metric,
+  granularity,
   readsRaw = false,
   preview,
   problem,
@@ -94,6 +96,7 @@ export function TrafficPlot({
   comparisonError: React.ReactNode
   overlay?: RequestOverlay
   metric: ChartMetric
+  granularity?: "hourly" | "daily"
   readsRaw?: boolean
   preview?: (point: Point) => void
   problem?: ProblemSummary
@@ -125,7 +128,23 @@ export function TrafficPlot({
   // Focus and native range changes can update the selection before pointerup.
   const repeatPress = useRef<{ bucket: number; x: number } | null>(null)
   const [hover, setHover] = useState<number | null>(null)
-  const [selected, setSelected] = useState<number | null>(null)
+  const { point, select } = useTrafficPoint()
+  const linked = point?.metric === metric && point.granularity === granularity ? point.bucket : null
+  // While dragging, the slider follows the pointer. Only the release goes in the URL.
+  const [selected, setSelected] = useState(linked)
+  const [previous, setPrevious] = useState(linked)
+  if (previous !== linked) {
+    setPrevious(linked)
+    setSelected(linked)
+    setHover(null)
+  }
+  function commit(bucket: number | null) {
+    setSelected(bucket)
+    if (!granularity || bucket === linked) return
+    if (bucket == null) select()
+    else if (metric === "logs") select({ bucket, granularity, metric, chart: "logs" })
+    else select({ bucket, granularity, metric, chart: "requests" })
+  }
   const active = points.find((p) => p.timestamp === (hover ?? selected))
   if (selected !== null && hover === null && !active) setSelected(null)
   const comparison =
@@ -151,7 +170,7 @@ export function TrafficPlot({
     slider.current?.focus({ preventScroll: true })
     setPointerFocus(fromPointer)
     setHover(null)
-    setSelected(null)
+    commit(null)
   }
   const color = logs ? "var(--data-error)" : metrics[metric].color
   if (!points.some((p) => p.value != null))
@@ -395,10 +414,13 @@ export function TrafficPlot({
           style={{ left: width, width: "calc(100% - " + (width + right) + "px)" }}
           onFocus={() => {
             setHover(null)
-            setSelected(active?.timestamp ?? points[0].timestamp)
+            const bucket = active?.timestamp ?? points[0].timestamp
+            if (slider.current?.matches(":focus-visible") && !slider.current.matches(":active"))
+              commit(bucket)
+            else setSelected(bucket)
           }}
           onBlur={() => setPointerFocus(false)}
-          onChange={(event) => setSelected(points[event.currentTarget.valueAsNumber].timestamp)}
+          onChange={(event) => commit(points[event.currentTarget.valueAsNumber].timestamp)}
           onPointerDown={(event) => {
             if (!event.isPrimary || event.button !== 0) return
             event.preventDefault()
@@ -418,7 +440,7 @@ export function TrafficPlot({
             const bucket = bucketAt(event)
             setPointerFocus(true)
             event.currentTarget.focus({ preventScroll: true })
-            setSelected(repeatPress.current?.bucket === bucket ? null : bucket)
+            commit(repeatPress.current?.bucket === bucket ? null : bucket)
             repeatPress.current = null
           }}
           onPointerLeave={() => setHover(null)}
@@ -473,8 +495,9 @@ export function TrafficPlot({
             <Button
               variant="outline"
               size="sm"
+              data-show-requests=""
               disabled={!preview}
-              className="phone:h-11 phone:flex-1"
+              className="phone:h-11 phone:flex-1 phone:scroll-mb-16"
               onClick={open}
             >
               {logs ? "Show lines" : "Show requests"}
@@ -553,7 +576,20 @@ export function TrafficPlot({
             </span>
           )}
           <span className="ml-auto">
-            {logs ? <ErrorLogsLink /> : <Jump to="/analytics">Analytics</Jump>}
+            {logs ? (
+              <ErrorLogsLink />
+            ) : (
+              <Jump
+                to="/analytics"
+                point={
+                  active && selected !== null && granularity && preview
+                    ? { bucket: active.timestamp, granularity, metric, chart: "requests" }
+                    : undefined
+                }
+              >
+                Analytics
+              </Jump>
+            )}
           </span>
         </div>
       </div>

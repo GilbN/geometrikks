@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test"
 import { EMPTY_ACCESS_LOG_FILTERS } from "./access-log-filters-context"
 import {
   ACCESS_LOGS_RESET_ON_CHANGE,
+  accessLogParams,
   accessLogsSearchSchema,
   decodeAccessLogsSearch,
   encodeAccessLogFilters,
@@ -106,4 +107,26 @@ describe("access-logs search codec", () => {
     expect(next.statusx).toEqual([101])
     expect(next.page).toBeUndefined()
   })
+})
+
+it("excludes codes within a class and replaces the class on an explicit include", () => {
+  const filters = decodeAccessLogsSearch({ statusClass: 5, statusx: [503] })
+  const params = accessLogParams(filters)
+  expect(params.statusIn).toHaveLength(100)
+  expect(params.statusIn?.at(-1)).toBe(599)
+  expect(params.statusNotIn).toEqual([503])
+  const search = encodeAccessLogFilters({ ...filters, statusCodes: [404] })
+  expect(search.statusClass).toBeUndefined()
+  expect(accessLogParams(decodeAccessLogsSearch(search)).statusIn).toEqual([404])
+})
+
+it("drops an invalid class and reversed window without losing other filters", () => {
+  const search = accessLogsSearchSchema.parse({
+    host: ["example.test"],
+    statusClass: 6,
+    logWindow: { from: "2026-01-02T00:00:00Z", to: "2026-01-01T00:00:00Z" },
+  })
+  expect(search.logWindow).toBeUndefined()
+  expect(search.statusClass).toBeUndefined()
+  expect(search.host).toEqual(["example.test"])
 })

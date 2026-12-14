@@ -3,6 +3,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react"
+import { exclusiveLogEnd } from "./request-investigation"
 import { releaseCheckPollMs, showsReleaseDot } from "@/lib/release-check"
 import { useSeenRelease } from "@/lib/release-seen"
 import { useReloadNotice } from "@/lib/reload-notice"
@@ -1388,11 +1389,13 @@ export function useOverviewErrors(
   return read
 }
 
-export function useOverviewErrorLines(params: ErrorLogFilterParams, muted: MutedScope) {
+export function useOverviewErrorLines(params: ErrorLogFilterParams | undefined, open: boolean) {
+  const muted = useMutedScope()
   return useQuery({
     queryKey: queryKeys.errorLogs.lines({ ...params, ...mutedKeyFields(muted), preview: true }),
+    enabled: open && !!params,
     queryFn: () =>
-      fetchErrorLogLines({ ...params, excludeMutedIps: muted.flag || undefined, pageSize: 10 }),
+      fetchErrorLogLines({ ...params!, excludeMutedIps: muted.flag || undefined, pageSize: 10 }),
     retry: false,
     refetchOnWindowFocus: false,
   })
@@ -1475,11 +1478,12 @@ export function useOverviewData(metrics: boolean, charts: boolean) {
   return next
 }
 
-export function useOverviewRequests(params: AccessLogsParams) {
+export function usePreviewRequests(params: AccessLogsParams | undefined, open: boolean) {
   const muted = useMutedScope()
   return useQuery({
     queryKey: queryKeys.accessLogs.list({ ...params, preview: true, ...mutedKeyFields(muted) }),
-    queryFn: () => fetchAccessLogs({ ...params, excludeMutedIps: muted.flag || undefined }),
+    enabled: open && !!params,
+    queryFn: () => fetchAccessLogs({ ...params!, excludeMutedIps: muted.flag || undefined }),
     retry: false,
     refetchOnWindowFocus: false,
   })
@@ -2743,8 +2747,8 @@ export function useLogFiles() {
 // ---- IP inspector ---------------------------------------------------------
 
 export function useIpProfile(ip: string | undefined) {
-  const { range, customRange, lastRefresh } = useTimeRange()
-  return useQuery({
+  const { range, customRange, lastRefresh, logWindow } = useTimeRange()
+  const profile = useQuery({
     queryKey: queryKeys.analytics.ipProfile({ range, customRange, ip }, lastRefresh),
     queryFn: () => {
       const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
@@ -2753,6 +2757,29 @@ export function useIpProfile(ip: string | undefined) {
     enabled: Boolean(ip),
     staleTime: 60 * 1000,
   })
+
+  // The profile includes proxy errors at the end but excludes requests there.
+  // Reuse the inspector's latest requests to check for a row at that exact microsecond.
+  const latest = useIpLatestRequests(logWindow ? ip : undefined).data?.items[0]
+  const endDate =
+    logWindow &&
+    latest?.timestamp &&
+    exclusiveLogEnd(latest.timestamp) === exclusiveLogEnd(logWindow.to)
+      ? exclusiveLogEnd(logWindow.to)
+      : undefined
+  const requests = useQuery({
+    queryKey: queryKeys.analytics.ipProfile(
+      { ip, startDate: logWindow?.from, endDate },
+      lastRefresh,
+    ),
+    queryFn: () => fetchIpProfile({ ip: ip!, startDate: logWindow!.from, endDate: endDate! }),
+    enabled: !!ip && !!endDate,
+    staleTime: 60 * 1000,
+  })
+  if (!endDate || !profile.data || profile.isError) return profile
+  if (!requests.data) return requests
+  const { proxyErrors, totalErrorLines } = profile.data
+  return { ...requests, data: { ...requests.data, proxyErrors, totalErrorLines } }
 }
 
 /** Every location this IP resolved to in range; geo-logs is already

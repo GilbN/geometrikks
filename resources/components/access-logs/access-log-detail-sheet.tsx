@@ -3,6 +3,7 @@
  * Every field on the DTO is listed; missing values read "Not recorded" so
  * the list is the same shape for every request.
  */
+import { useEffect } from "react"
 import { ProxyErrorCard } from "@/components/access-logs/proxy-error-card"
 import { CountryLabel } from "@/components/country-flag"
 import { DetailIpActions, DetailIpBlock } from "@/components/ip-actions/detail-ip"
@@ -46,12 +47,20 @@ export function AccessLogDetailSheet({
 }) {
   const entry = useRecordWhileClosing(liveEntry, open)
   const status = useRecordWhileClosing(liveStatus, open)
+  const id = entry?.id
+  const row = () =>
+    id == null ? null : document.querySelector<HTMLElement>(`[data-access-record="${id}"]`)
+  // A dock restored by Back has no opener and may never have received focus.
+  useEffect(() => {
+    if (!open && document.activeElement === document.body) row()?.focus({ preventScroll: true })
+  }, [open, id])
   const title = entry ? `Request #${entry.id}` : "Request details"
   return (
     <DetailSheet
       open={open}
       onOpenChange={onOpenChange}
       historyEntry={false}
+      returnFocus={row}
       dock={{ label: title }}
       title={title}
       description={

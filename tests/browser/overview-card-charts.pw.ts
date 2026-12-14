@@ -626,11 +626,26 @@ test.describe("overview card charts", () => {
       page,
     }) => {
       await page.setViewportSize({ width: 320, height: 690 })
+      await page.clock.setFixedTime(new Date("2026-12-14T10:00:00Z"))
       await mockSeries(page)
       const requests = await mockErrorTraffic(page)
-      await page.route("**/api/v1/error-logs?*", (route) =>
-        route.fulfill({ json: { items: [], total: 0 } }),
-      )
+      await page.route("**/api/v1/error-logs?*", (route) => {
+        const from = new URL(route.request().url()).searchParams.get("fromTimestamp")
+        return route.fulfill({
+          json: {
+            items: [
+              {
+                id: 7,
+                timestamp: from,
+                level: "error",
+                message: "Connection refused",
+                host: "example.test",
+              },
+            ],
+            total: 1,
+          },
+        })
+      })
       await openOverview(page, { range: "24h", granularity: "hourly" })
       const count = page.getByRole("button", { name: "6 Error log lines" })
       await expect(count).toBeVisible()
@@ -671,10 +686,32 @@ test.describe("overview card charts", () => {
       expect(params.get("toTimestamp")).toBe(
         new Date(firstHour + 3599999).toISOString().replace("Z", "999Z"),
       )
-      await expect(page.getByRole("dialog", { name: "Error log lines" })).toHaveAttribute(
-        "data-state",
-        "open",
-      )
+      const sheet = page.getByRole("dialog", { name: "Error log lines" })
+      const all = sheet.getByRole("button", { name: "View all 1 in Error Logs" })
+      const window = { from: params.get("fromTimestamp"), to: params.get("toTimestamp") }
+      const checkLines = async () => {
+        await expect(page).toHaveURL(/\/error-logs\?/)
+        const search = new URL(page.url()).searchParams
+        expect(search.get("tab")).toBe("lines")
+        expect(JSON.parse(search.get("logWindow")!)).toEqual(window)
+        return search
+      }
+      await all.tap()
+      expect((await checkLines()).has("record")).toBe(false)
+      await page.goBack()
+      await expect(all).toBeFocused()
+      const row = sheet.getByRole("button", { name: /Connection refused/ })
+      await row.tap()
+      const search = await checkLines()
+      expect(search.get("record")).toBe("7")
+      expect(search.get("at")).toBe(window.from)
+      await page.goBack()
+      await expect(row).toBeFocused()
+      await page.reload()
+      await expect(all).toBeVisible()
+      await page.goBack()
+      await expect(show).toBeFocused()
+      await expect(slider).toHaveValue("0")
     })
 
     test("loads origins near the screen and keeps the snapshot through automatic refresh", async ({

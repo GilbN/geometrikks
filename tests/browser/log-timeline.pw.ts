@@ -199,13 +199,38 @@ test("a drag zooms, the rows start over at page 1, and Zoom out goes back", asyn
   await expect(strip(page).getByRole("button", { name: /Zoom out/ })).toHaveCount(0)
 })
 
+test("a linked interval zooms independently of the dashboard range", async ({ page }) => {
+  await mockTraffic(page)
+  const end = Math.floor(Date.now() / HOUR_MS) * HOUR_MS
+  const window = {
+    from: new Date(end - 12 * HOUR_MS).toISOString(),
+    to: new Date(end - 1).toISOString().replace("Z", "999Z"),
+  }
+  await page.goto("/access-logs?" + new URLSearchParams({ logWindow: JSON.stringify(window) }))
+  await stripReady(page)
+  const at = await across(page, 0.5)
+  await page.mouse.click(at.x, at.y)
+  const zoomOut = strip(page).getByRole("button", { name: /Zoom out/ })
+  await expect(zoomOut).toBeVisible()
+  const bounds = () => JSON.parse(new URL(page.url()).searchParams.get("logWindow") ?? "null")
+  expect(bounds().from).not.toBe(window.from)
+  expect(bounds().to).toMatch(/59:59\.999999Z$/)
+  await page.reload()
+  await zoomOut.click()
+  await expect.poll(bounds).toEqual(window)
+  await page.getByRole("button", { name: /Clear time filter/ }).click()
+  await expect(rangeButton(page)).toContainText("Last 7 days")
+})
+
 test("a click on a bar zooms to that hour", async ({ page }) => {
   const { timeline } = await mockTraffic(page)
   await page.goto("/access-logs")
   await stripReady(page)
+  const before = timeline.length
   const at = await across(page, 0.5)
   await page.mouse.click(at.x, at.y)
   await expect(strip(page).getByRole("button", { name: /Zoom out/ })).toBeVisible()
+  await expect.poll(() => timeline.length).toBeGreaterThan(before)
   const last = timeline.at(-1)!
   const span =
     Date.parse(last.searchParams.get("toTimestamp")!) -
@@ -303,6 +328,33 @@ test.describe("with a record docked", () => {
     await page.mouse.click(oldest.x, oldest.y)
     await expect(strip(page).getByRole("button", { name: /Zoom out/ })).toBeVisible()
     await expect(page).not.toHaveURL(/record=/)
+  })
+})
+
+test.describe("a linked day on a phone", () => {
+  test.use({
+    viewport: { width: 375, height: 812 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "nb-NO",
+    timezoneId: "Europe/Oslo",
+  })
+
+  test("the date and status fit on one line even when the clocks change", async ({ page }) => {
+    await mockTraffic(page)
+    const logWindow = { from: "2026-03-28T23:00:00.000Z", to: "2026-03-29T21:59:59.999999Z" }
+    await page.goto(
+      "/access-logs?" +
+        new URLSearchParams({ logWindow: JSON.stringify(logWindow), statusClass: "5" }),
+    )
+    const day = page.getByRole("button", { name: /Clear time filter/ })
+    const status = page.getByRole("button", { name: "Clear Status 5xx" })
+    await expect(day).toHaveText("29. mars 2026", { useInnerText: true })
+    await expect(status).toBeVisible()
+    expect((await status.boundingBox())?.y).toBe((await day.boundingBox())?.y)
+    await status.tap()
+    await expect(status).toHaveCount(0)
+    expect(JSON.parse(new URL(page.url()).searchParams.get("logWindow")!)).toEqual(logWindow)
   })
 })
 

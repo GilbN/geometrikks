@@ -1,5 +1,7 @@
 import { expect, it } from "vite-plus/test"
-import { plotSeries, previewParams, responseMix, sourceInterval } from "./traffic-series"
+import { plotSeries, previewParams, requestSearch, responseMix } from "./traffic-series"
+import { decodeAnalyticsSearch } from "@/lib/analytics-search"
+import { bucketInterval, sourceInterval } from "../analytics/traffic-series"
 
 it("previews the UTC hours grouped into a Kolkata day", () => {
   const covered = sourceInterval(
@@ -7,7 +9,7 @@ it("previews the UTC hours grouped into a Kolkata day", () => {
     Date.parse("2026-10-15T00:00:00+05:30"),
     true,
   )
-  expect(previewParams({ ...covered, slowest: true })).toMatchObject({
+  expect(previewParams(requestSearch({ ...covered, slowest: true }))).toMatchObject({
     fromTimestamp: "2026-10-13T19:00:00.000Z",
     toTimestamp: "2026-10-14T18:59:59.999999Z",
     sortField: "requestTime",
@@ -18,10 +20,12 @@ it("previews the UTC hours grouped into a Kolkata day", () => {
 it("hides statuses 0 and 101 by default only in Slowest requests", () => {
   const interval = { start: 0, end: 3_600_000 }
   const slowest = { ...interval, slowest: true }
-  expect(previewParams(slowest).statusNotIn).toEqual([0, 101])
-  expect(previewParams(slowest, true).statusNotIn).toBeUndefined()
-  expect(previewParams(interval).statusNotIn).toBeUndefined()
-  expect(previewParams({ ...interval, status: 5 }).statusNotIn).toBeUndefined()
+  expect(previewParams(requestSearch(slowest)).statusNotIn).toEqual([0, 101])
+  expect(
+    previewParams(requestSearch({ ...slowest, includeAllStatuses: true })).statusNotIn,
+  ).toBeUndefined()
+  expect(previewParams(requestSearch(interval)).statusNotIn).toBeUndefined()
+  expect(previewParams(requestSearch({ ...interval, status: 5 })).statusNotIn).toBeUndefined()
 })
 
 it("keeps requests outside the four named HTTP classes in Other", () => {
@@ -69,4 +73,41 @@ it("clips partial hours for inspection and leaves gaps in timing", () => {
     null,
     null,
   ])
+})
+
+it("matches the end of a calendar preset on rollups and filtered charts", () => {
+  const range = { startMs: 0, endMs: 3599999 }
+  const point = bucketInterval([0], 0, "hourly", range, false, false)!
+  expect(point.clipped).toBe(false)
+  expect(requestSearch(point).logWindow.to).toBe("1970-01-01T00:59:59.999999Z")
+  const filtered = bucketInterval([0], 0, "hourly", range, false, true)!
+  expect(requestSearch(filtered).logWindow.to).toBe("1970-01-01T00:59:59.998999Z")
+})
+
+it("keeps the exact clipped interval and Analytics filters in the preview and list", () => {
+  const point = bucketInterval([0], 0, "hourly", { startMs: 500, endMs: 3599876 }, false, true)!
+  const search = requestSearch(
+    { ...point, status: 5 },
+    decodeAnalyticsSearch({
+      country: ["NO"],
+      hostx: ["cdn.example.test"],
+      asn: [64496],
+      ipx: ["192.0.2.0/24"],
+      cityx: ["Oslo"],
+    }),
+  )
+  const preview = previewParams(search)
+  expect(search.logWindow).toEqual({
+    from: "1970-01-01T00:00:00.500Z",
+    to: "1970-01-01T00:59:59.875999Z",
+  })
+  expect(preview).toMatchObject({
+    fromTimestamp: search.logWindow.from,
+    toTimestamp: search.logWindow.to,
+    countryCodeIn: ["NO"],
+    hostNotIn: ["cdn.example.test"],
+    asnIn: [64496],
+    ipAddressNotIn: ["192.0.2.0/24"],
+    cityNotIn: ["Oslo"],
+  })
 })

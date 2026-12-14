@@ -1,8 +1,8 @@
 /**
- * Error Logs route: proxy error log lines grouped into problems, with a
- * Problems tab and a Lines tab. The tab, the filters and the docked record
- * live in the URL; the time range stays global, as on Access Logs.
+ * Error Logs links keep the tab, filters and docked record.
+ * A linked interval overrides the global range on both tabs.
  */
+import { LogWindowChips } from "@/components/log-window-chips"
 import { useCallback, useLayoutEffect, useRef } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { Layers, List } from "lucide-react"
@@ -156,6 +156,10 @@ function ErrorLogsPage() {
   )
   const body = (
     <>
+      <LogWindowChips
+        window={search.logWindow}
+        clear={() => patchSearch({ logWindow: undefined, page: undefined })}
+      />
       <TabsContent value="problems" tabIndex={-1} className="flex min-h-0 flex-col text-base">
         <ProblemsTable
           page={page}
