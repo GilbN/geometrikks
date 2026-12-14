@@ -88,10 +88,11 @@ export const REQUESTS_OPTIONS = {
     {
       id: "area",
       label: "Stacked area",
-      chip: "Area",
       scales: ["clip", "full", "log"],
       scaleHints: { log: "Shows as lines" },
     },
+    { id: "overlay", label: "Area", scales: ["clip", "full", "log"] },
+    { id: "lines", label: "Lines", scales: ["clip", "full", "log"] },
     {
       id: "share",
       label: "Share of responses",

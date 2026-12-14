@@ -42,7 +42,14 @@ describe("formatLogCount", () => {
 
 describe("default chart options", () => {
   it("opens the Analytics charts linear with spikes clipped", () => {
-    expect(REQUESTS_OPTIONS.views.map((v) => v.scales[0])).toEqual(["clip", "clip", "full", "clip"])
+    expect(REQUESTS_OPTIONS.views.map((v) => v.scales[0])).toEqual([
+      "clip",
+      "clip",
+      "clip",
+      "clip",
+      "full",
+      "clip",
+    ])
     expect(BYTES_OPTIONS.views.map((v) => v.scales[0])).toEqual(["clip", "clip"])
     expect(LATENCY_OPTIONS.views.map((v) => v.scales[0])).toEqual(["clip", "clip"])
   })
