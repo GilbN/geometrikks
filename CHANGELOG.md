@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Tapping a log timeline on a phone no longer presses "Show these" when the button appears under your finger.
-- On phones, the Access Logs filter buttons stay beside the tabs when you add or clear filters.
+- On phones, active filters now fit beside the tabs on [Access Logs](https://geometrikks.dev/docs/features/app-tour#access-logs), [Error Logs](https://geometrikks.dev/docs/sources/error-logs) and [Security alerts](https://geometrikks.dev/docs/features/crowdsec#alert-history).
 
 ## [0.28.0] - 2026-12-10
 

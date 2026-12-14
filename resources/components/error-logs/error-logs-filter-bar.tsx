@@ -265,6 +265,7 @@ export function ErrorLogsFilterBar({
       <div className="flex items-center gap-2">
         <ExcludeMyIpButton exclusion={myIp} />
         <FiltersDrawer
+          compact
           activeCount={activeCount}
           clearCount={clearCount}
           onClear={clear}
