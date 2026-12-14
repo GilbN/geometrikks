@@ -1,15 +1,24 @@
 /**
- * The timeline above a log page's rows: requests or lines per hour (or per day
- * on ranges over a week) by the page's series, under the page's filters and
+ * The timeline counts requests or error lines per hour or day, under the page's filters and
  * over the window the rows were fetched with, so its total is the pager's. With a
  * mouse a drag or a click zooms, through the zoom stack the Analytics charts
  * use. On a phone a drag marks a span, two handles adjust it, and Show these
  * zooms to it.
  */
-import { MarkKey } from "@/components/status-marks"
+import { ChartBucketsMenu } from "@/components/chart-buckets-menu"
+import { MarkKey, Pattern } from "@/components/status-marks"
 import { httpMarks, type Mark } from "@/lib/color-vision"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { ReferenceLine } from "recharts"
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+import { Area, Line, ReferenceLine } from "recharts"
 import type { UseQueryResult } from "@tanstack/react-query"
 import { ChevronDown, ChevronUp, RotateCw, Search, Sparkles, ZoomOut } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -25,17 +34,23 @@ import {
   type ChartZoom,
 } from "@/components/analytics/chart-cursor"
 import { spokenReadout, useCursorRow, useDraggedRows } from "@/components/analytics/chart-readout"
-import { barSpacer, statusChartConfig } from "@/components/analytics/chart-utils"
+import { ChartOptionsMenu } from "@/components/analytics/chart-options-menu"
+import { barSpacer, ORDERED_CURVE, statusChartConfig } from "@/components/analytics/chart-utils"
 import { otherChartConfig, STATUS_KEYS } from "@/components/analytics/status-series"
 import { selectionText, TimeChart, type Geometry } from "@/components/analytics/time-chart"
 import { StackedBarsLayer } from "@/components/analytics/stacked-bars"
 import { chartRangeText, dragSelection } from "@/components/analytics/traffic-series"
 import { ZoomOutButton } from "@/components/analytics/zoom-out-button"
-import { formatNumber, parseTimeRange, type AccessLogTimeline } from "@/lib/api"
+import {
+  formatNumber,
+  parseTimeRange,
+  resolveChartGranularity,
+  type AccessLogTimeline,
+} from "@/lib/api"
 import { useCardCharts, type CardChartsPage } from "@/lib/card-charts"
 import { useChartZoomStack } from "@/lib/chart-zoom"
+import { useChartOptions, type ChartOptionsSpec, type ChartOptionsState } from "@/lib/chart-options"
 import { useTimeRange } from "@/lib/time-range-context"
-import { scaleSeries } from "@/lib/chart-scale"
 import { formatTs } from "@/lib/datetime"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { measureContentBox, observeSettledResize } from "@/lib/layout-transition"
@@ -43,12 +58,20 @@ import { cn } from "@/lib/utils"
 
 const ID = "log-timeline"
 const HOUR_MS = 3_600_000
+const TIMELINE_OPTIONS = {
+  views: [
+    { id: "bars", label: "Stacked bars", scales: ["full"] },
+    { id: "area", label: "Stacked area", scales: ["full"] },
+    { id: "overlay", label: "Area", scales: ["full"] },
+    { id: "lines", label: "Lines", scales: ["full"] },
+  ],
+} satisfies ChartOptionsSpec
 
 /** What a page's timeline counts and how it names it. */
 export interface TimelineSeriesConfig<D, K extends string> {
   /** Keeps the page's own shown or hidden choice. */
   page: CardChartsPage
-  /** What the stacks split by, as the screen-reader summary names it. */
+  /** How the screen reader names the series. */
   seriesLabel: string
   /** What one count is, as every count and title in the strip names it. */
   unit: { one: string; other: string }
@@ -280,7 +303,8 @@ export function LogTimeline<D extends TimelineResponse, K extends string>({
   const phone = usePhoneLayout()
   const [shown, setShown] = useTimelineShown(config.page)
   const { zoomTo, zoomOut, back, depth } = useChartZoomStack()
-  const { range, customRange } = useTimeRange()
+  const { range, customRange, granularity } = useTimeRange()
+  const requestedGranularity = resolveChartGranularity(granularity, range, customRange)
   // The bars on screen, which a drag holds while newer counts arrive. A zoom reads its edges from these.
   const drawn = useRef<D | undefined>(undefined)
   const zoom = useMemo<ChartZoom>(
@@ -291,6 +315,7 @@ export function LogTimeline<D extends TimelineResponse, K extends string>({
         const data = drawn.current
         // While a new range loads, the bars on screen are the last range's; they don't zoom.
         if (data && query.isPlaceholderData) {
+          if (data.granularity !== requestedGranularity) return
           const wanted = Date.parse(parseTimeRange(range, Date.now(), customRange).startDate)
           if (Math.abs(Date.parse(data.startDate) - wanted) > HOUR_MS) return
         }
@@ -303,14 +328,16 @@ export function LogTimeline<D extends TimelineResponse, K extends string>({
             )
           : endMs
         if (end == null) return
-        // A click on the only bar of a one-hour zoom asks for the range on screen; the rows stay put.
+        // Selecting the whole range would freeze a rolling preset without zooming in.
+        if (data && startMs === Date.parse(data.startDate) && end === Date.parse(data.endDate))
+          return
         const to = { from: new Date(startMs).toISOString(), to: new Date(end).toISOString() }
         if (range === "custom" && customRange?.from === to.from && customRange.to === to.to) return
         onRangeChange(startMs, end)
         zoomTo(startMs, end)
       },
     }),
-    [onRangeChange, zoomTo, range, customRange, query.isPlaceholderData],
+    [onRangeChange, zoomTo, range, customRange, requestedGranularity, query.isPlaceholderData],
   )
   const zoomOutTo = () => {
     if (!back) return
@@ -323,7 +350,7 @@ export function LogTimeline<D extends TimelineResponse, K extends string>({
     return phone ? (
       <div data-slot="log-timeline" className="border-b border-border/50 px-4 py-2.5">
         <div className="flex items-center gap-2">
-          <Title granularity={query.data?.granularity} unit={config.unit} />
+          <Title granularity={requestedGranularity} unit={config.unit} />
           <Button
             type="button"
             variant="ghost"
@@ -345,6 +372,7 @@ export function LogTimeline<D extends TimelineResponse, K extends string>({
       <TimelineBody
         config={config}
         data={query.data}
+        requestedGranularity={requestedGranularity}
         drawn={drawn}
         loading={query.isLoading}
         error={query.isError}
@@ -372,7 +400,7 @@ function Title({
   unit: { other: string }
 }) {
   return (
-    <h3 className="shrink-0 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+    <h3 className="shrink-0 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase phone:shrink">
       {titleText(unit, granularity)}
     </h3>
   )
@@ -381,6 +409,7 @@ function Title({
 function TimelineBody<D extends TimelineResponse, K extends string>({
   config,
   data,
+  requestedGranularity,
   drawn,
   loading,
   error,
@@ -394,6 +423,7 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
 }: {
   config: TimelineSeriesConfig<D, K>
   data: D | undefined
+  requestedGranularity: "hourly" | "daily"
   drawn: React.RefObject<D | undefined>
   loading: boolean
   error: boolean
@@ -420,8 +450,10 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
   })
   const { keys: countKeys, emptyKeys, toRows, toMarkers } = config
   const rows = useMemo(() => (shown ? toRows(shown) : []), [shown, toRows])
+  const options = useChartOptions(`${config.page}-timeline`, TIMELINE_OPTIONS)
+  const prefix = useId()
   const markers = useMemo(() => (shown && toMarkers ? toMarkers(shown) : []), [shown, toMarkers])
-  const granularity = shown?.granularity
+  const granularity = shown?.granularity ?? requestedGranularity
   const range = useMemo(
     () =>
       shown
@@ -430,18 +462,20 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
     [shown],
   )
   const totals = useMemo(() => sum(rows, countKeys), [rows, countKeys])
+  // Curves need two points. On an empty range they would draw a colored baseline.
+  const view = rows.length > 1 && totals.total > 0 ? options.view.id : "bars"
+  const stacked = view === "bars" || view === "area"
   const keys = useMemo(
     () => visibleKeys(totals, { keys: countKeys, emptyKeys }),
     [totals, countKeys, emptyKeys],
   )
-  const scaled = useMemo(
-    () =>
-      scaleSeries<CountRow<K>, K>(rows, countKeys, "clip", {
-        integer: true,
-        clipValues: rows.map((row) => row.total),
-      }),
-    [rows, countKeys],
-  )
+  const yMax = useMemo(() => {
+    const heights = rows.map((row) =>
+      stacked ? row.total : Math.max(...keys.map((key) => row[key])),
+    )
+    // Leave room above the peak for the stroke and the 5px hover marker.
+    return Math.max(1, ...heights) * 1.1
+  }, [rows, keys, stacked])
   // The strip has no margins and a hidden Y axis of no width, so the plot is as wide as its wrapper.
   // Only pages with markers read plotWidth, so pages without markers skip the observer. Above
   // 2 * (offset + min) px the marker label fits at every bucket position, so clamping avoids
@@ -464,7 +498,7 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
     [markers, rows, range, plotWidth, config.markerNoun],
   )
   const byTime = useMemo(() => new Map(rows.map((row) => [Date.parse(row.timestamp), row])), [rows])
-  const barSeries = useMemo(
+  const series = useMemo(
     () =>
       keys.map((key) => ({
         dataKey: key,
@@ -476,8 +510,9 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
   const barSpacerStyle = useMemo(() => barSpacer(rows.length), [rows.length])
   const geometry = useRef<Geometry | null>(null)
   const [span, setSpan] = useState<{ from: number; to: number } | null>(null)
-  // A new range or bucket size can drop the span's buckets; a span with no bars under it goes.
-  // New counts can move the grid under a span: it keeps the bars it still has, or goes with them.
+  // Midnight can start both an hour and a day. A span only makes sense at its original bucket size.
+  const previousGranularity = useRef(granularity)
+  // When a refresh moves the grid, keep only the part of the span that still has buckets.
   const spanBars =
     phone &&
     span != null &&
@@ -498,19 +533,23 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
     setTouching(false)
     if (cursor.get().drag?.source === ID) cursor.setDrag(null)
   }, [phone, cursor])
-  useEffect(() => {
-    if (spanGone) {
+  useLayoutEffect(() => {
+    const changed = previousGranularity.current !== granularity
+    previousGranularity.current = granularity
+    if (changed || spanGone) {
       setSpan(null)
       if (cursor.get().drag?.source === ID) cursor.setDrag(null)
     } else if (spanFrom != null && spanTo != null) {
       setSpan({ from: spanFrom, to: spanTo })
       cursor.setDrag({ source: ID, from: spanFrom, to: spanTo, settled: true })
     }
-  }, [spanGone, spanFrom, spanTo, cursor])
+  }, [granularity, spanGone, spanFrom, spanTo, cursor])
 
   const header = (
     <Header
       config={config}
+      options={options}
+      line={view === "lines"}
       cursor={cursor}
       rows={rows}
       totals={totals}
@@ -535,19 +574,6 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
   return (
     <div
       data-slot="log-timeline"
-      onKeyDownCapture={(event) => {
-        if (
-          phone &&
-          span &&
-          !event.altKey &&
-          !event.ctrlKey &&
-          !event.metaKey &&
-          ["ArrowLeft", "ArrowRight", "Home", "End", "Escape"].includes(event.key)
-        ) {
-          setSpan(null)
-          cursor.setDrag(null)
-        }
-      }}
       className={cn(
         "@container shrink-0 border-b border-border/50 px-4",
         phone ? "pt-2.5 pb-2.5" : "pt-2.5 pb-1.5",
@@ -567,6 +593,19 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
         // After a failed refresh the bars may be another range's, so they only show, they don't zoom.
         <div
           ref={measurePlot}
+          onKeyDownCapture={(event) => {
+            if (
+              phone &&
+              span &&
+              !event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              ["ArrowLeft", "ArrowRight", "Home", "End", "Escape"].includes(event.key)
+            ) {
+              setSpan(null)
+              cursor.setDrag(null)
+            }
+          }}
           className={cn(
             "relative mt-2 transition-opacity",
             stale && "opacity-60",
@@ -589,19 +628,31 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
                 : stamp
             }}
             config={config.chartConfig}
-            rows={scaled.rows}
+            rows={rows}
             granularity={shown.granularity}
             range={range}
             cursor={cursor}
-            marks={{
-              kind: "bar",
-              top: (row) => byTime.get(Date.parse(row.timestamp))?.total ?? null,
-            }}
-            // The tallest bar, or the clip line over a spike, reaches the top of the strip.
+            marks={
+              view === "bars"
+                ? {
+                    kind: "bar",
+                    top: (row) => byTime.get(Date.parse(row.timestamp))?.total ?? null,
+                  }
+                : {
+                    kind: "line",
+                    dots: stacked
+                      ? []
+                      : keys.map((key) => ({
+                          key,
+                          color: config.chartConfig[key].color,
+                          shape: config.marks[key].shape,
+                        })),
+                  }
+            }
             yAxis={{
               width: 0,
               hide: true,
-              domain: [0, scaled.clipMax ?? Math.max(1, ...rows.map((row) => row.total))],
+              domain: [0, yMax],
               allowDataOverflow: true,
               niceTicks: "none",
             }}
@@ -615,12 +666,52 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
             geometryRef={geometry}
             className="h-[74px]"
           >
-            <StackedBarsLayer
-              rows={scaled.rows}
-              series={barSeries}
-              spacer={barSpacerStyle}
-              isAnimationActive={false}
-            />
+            {view === "bars" ? (
+              <StackedBarsLayer
+                rows={rows}
+                series={series}
+                spacer={barSpacerStyle}
+                isAnimationActive={false}
+              />
+            ) : view === "lines" ? (
+              series.map(({ dataKey, fill }) => (
+                <Line
+                  key={dataKey}
+                  dataKey={dataKey}
+                  type="monotone"
+                  stroke={fill}
+                  strokeWidth={2}
+                  strokeDasharray={config.marks[dataKey].dash?.join(" ")}
+                  dot={false}
+                  activeDot={false}
+                  isAnimationActive={false}
+                />
+              ))
+            ) : (
+              // Recharts stacks in mount order. A newly visible series can belong below an existing one.
+              <Fragment key={keys.join(",")}>
+                <defs>
+                  {series.map(({ dataKey, fill, pattern }) => (
+                    <Pattern key={dataKey} id={prefix + dataKey} color={fill} pattern={pattern} />
+                  ))}
+                </defs>
+                {series.map(({ dataKey, fill }) => (
+                  <Area
+                    key={dataKey}
+                    dataKey={dataKey}
+                    stackId={stacked ? "s" : undefined}
+                    type={stacked ? ORDERED_CURVE : "monotone"}
+                    fill={`url(#${prefix + dataKey})`}
+                    fillOpacity={0.25}
+                    stroke={fill}
+                    strokeWidth={1.5}
+                    strokeDasharray={config.marks[dataKey].dash?.join(" ")}
+                    activeDot={false}
+                    isAnimationActive={false}
+                  />
+                ))}
+              </Fragment>
+            )}
             {placed.map(({ x }) => (
               <ReferenceLine key={x} x={x} stroke="var(--primary)" strokeDasharray="2 2" />
             ))}
@@ -642,6 +733,7 @@ function TimelineBody<D extends TimelineResponse, K extends string>({
         <SpanLine
           breakdown={
             <Breakdown
+              line={view === "lines"}
               config={config}
               keys={keys}
               source={sum(
@@ -717,17 +809,19 @@ function Breakdown<D, K extends string>({
   source,
   totals,
   keys,
+  line,
 }: {
   config: TimelineSeriesConfig<D, K>
   source: Counts<K>
   totals?: Counts<K>
+  line: boolean
   keys: readonly K[]
 }) {
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] tabular-nums">
       {readoutItems(config, source, keys).map((item) => (
         <span className="inline-flex items-center gap-1" key={item.key}>
-          <MarkKey color={item.color} mark={config.marks[item.key]} />
+          <MarkKey line={line} color={item.color} mark={config.marks[item.key]} />
           {item.label}{" "}
           <b
             className="font-semibold text-foreground"
@@ -743,6 +837,8 @@ function Breakdown<D, K extends string>({
 
 function Header<D, K extends string>({
   config,
+  options,
+  line,
   cursor,
   rows,
   totals,
@@ -760,6 +856,8 @@ function Header<D, K extends string>({
   clearSpan,
 }: {
   config: TimelineSeriesConfig<D, K>
+  options: ChartOptionsState
+  line: boolean
   failed: boolean
   retry: () => void
   cursor: ChartCursor
@@ -785,10 +883,19 @@ function Header<D, K extends string>({
     drag && drag.source === ID ? dragSelection(times, drag.from, drag.to, granularity, range) : null
 
   const source = dragged ? sum(dragged, config.keys) : failed ? totals : (hovered ?? totals)
+  const viewMenu = (
+    <ChartOptionsMenu
+      title={titleText(config.unit, granularity)}
+      spec={TIMELINE_OPTIONS}
+      options={options}
+      viewOnly
+      compactPhone={phone}
+    />
+  )
   if (phone) {
     return (
       <>
-        <div className="flex min-h-5 items-center gap-2 text-[12.5px] text-muted-foreground">
+        <div className="flex min-h-5 items-center gap-1 text-[12.5px] text-muted-foreground">
           <Title granularity={granularity} unit={config.unit} />
           {failed && (
             <Button
@@ -827,12 +934,12 @@ function Header<D, K extends string>({
               <span className="@max-[20rem]:sr-only">Zoom out</span>
             </Button>
           ) : failed ? null : (
-            <span className="ml-auto truncate">
-              {/* 22rem fits the long hint beside the widest title, "Requests per hour". */}
-              <span className="@max-[22rem]:hidden">Drag across to pick a span</span>
-              <span className="hidden @max-[22rem]:inline">Drag to pick</span>
+            <span className="ml-auto">
+              <span className="@max-[24rem]:hidden">Drag across to pick a span</span>
+              <span className="hidden @min-[19rem]:@max-[24rem]:inline">Drag to pick</span>
             </span>
           )}
+          {viewMenu}
           <Button
             type="button"
             variant="ghost"
@@ -851,7 +958,7 @@ function Header<D, K extends string>({
             <strong className="text-foreground">
               {formatNumber(source.total)} {config.unit.other}
             </strong>
-            <Breakdown config={config} source={source} keys={keys} />
+            <Breakdown line={line} config={config} source={source} keys={keys} />
           </div>
         )}
       </>
@@ -878,7 +985,7 @@ function Header<D, K extends string>({
         {config.unit.other}
       </span>
       <div className="min-w-0 flex-1 @max-[46rem]:order-last @max-[46rem]:basis-full">
-        <Breakdown config={config} source={source} totals={totals} keys={keys} />
+        <Breakdown line={line} config={config} source={source} totals={totals} keys={keys} />
       </div>
       <div className="ml-auto w-56 max-w-full text-right text-xs @max-[60rem]:w-36">
         {failed ? (
@@ -905,7 +1012,7 @@ function Header<D, K extends string>({
           </span>
         ) : back ? null : (
           <span className="text-xs @max-[60rem]:hidden">
-            Drag to zoom, click a bar for that {granularity === "daily" ? "day" : "hour"}
+            Drag to zoom or click one {granularity === "daily" ? "day" : "hour"}
           </span>
         )}
       </div>
@@ -923,6 +1030,8 @@ function Header<D, K extends string>({
           }}
         />
       )}
+      <ChartBucketsMenu />
+      {viewMenu}
     </div>
   )
 }
@@ -1016,6 +1125,10 @@ function SpanPicker({
     <div
       ref={layer}
       className="absolute inset-0 touch-pan-y"
+      // After a tap moves the chart up, the browser can send its click to Show these.
+      onTouchEnd={(event) => {
+        if (event.cancelable) event.preventDefault()
+      }}
       onPointerDown={(event) => {
         const handle = (event.target as HTMLElement).closest<HTMLElement>("[data-handle]")
         const end = handle?.dataset.handle

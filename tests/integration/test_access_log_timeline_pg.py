@@ -148,6 +148,17 @@ async def test_the_end_is_inclusive_as_on_the_list(client, lines) -> None:
     assert sum(bucket["totalRequests"] for bucket in timeline["buckets"]) == listed["total"] == 10
 
 
+async def test_daily_override_keeps_the_partial_days_and_filters(client, lines) -> None:
+    params = {**RANGE, "tz": "Europe/Oslo", "statusIn": 503, "granularity": "daily"}
+    timeline = await get(client, "/timeline", params)
+    assert timeline["granularity"] == "daily"
+    zone = ZoneInfo("Europe/Oslo")
+    starts = [datetime.fromisoformat(bucket["timestamp"]).astimezone(zone) for bucket in timeline["buckets"]]
+    assert [at.date() for at in starts] == sorted({START.astimezone(zone).date(), END.astimezone(zone).date()})
+    assert all(at.hour == at.minute == 0 for at in starts)
+    assert sum(bucket["totalRequests"] for bucket in timeline["buckets"]) == 1
+
+
 async def test_a_long_range_gets_local_days(client, lines) -> None:
     params = {
         "fromTimestamp": (NOW - timedelta(days=10)).isoformat(),

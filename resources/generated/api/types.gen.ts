@@ -372,11 +372,11 @@ export type AccessLogFacets = {
 /**
  * AccessLogTimeline
  *
- * Lines per hour or day over a range, oldest first, with every bucket listed.
+ * Lines per hour or day over a range, oldest first.
  */
 export type AccessLogTimeline = {
   /**
-   * Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that cutoff, or earlier at the first bucket with lines that retention has not removed yet.
+   * The first bucket covers the range start or the raw retention cutoff, whichever comes later. Older lines still awaiting removal can move the first bucket back. The timeline includes zeros for quiet periods through the last bucket that has begun. If the grid exceeds 10,000 buckets, only buckets with matching lines appear.
    */
   buckets: Array<TimelineBucket>;
   /**
@@ -384,7 +384,7 @@ export type AccessLogTimeline = {
    */
   endDate: string;
   /**
-   * `hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.
+   * The bucket size used for this range. Daily buckets start at midnight in `tz`.
    */
   granularity: "hourly" | "daily";
   /**
@@ -2178,7 +2178,7 @@ export type ErrorLogStatus = {
  */
 export type ErrorLogTimeline = {
   /**
-   * Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that cutoff, or earlier at the first bucket with lines that retention has not removed yet.
+   * The first bucket covers the range start or the raw retention cutoff, whichever comes later. Older lines still awaiting removal can move the first bucket back. The timeline includes zeros for quiet periods through the last bucket that has begun. If the grid exceeds 10,000 buckets, only buckets with matching lines appear.
    */
   buckets: Array<ErrorTimelineBucket>;
   /**
@@ -2186,7 +2186,7 @@ export type ErrorLogTimeline = {
    */
   endDate: string;
   /**
-   * `hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.
+   * The bucket size used for this range. Daily buckets start at midnight in `tz`.
    */
   granularity: "hourly" | "daily";
   /**
@@ -6666,6 +6666,10 @@ export type ApiV1AccessLogsTimelineGetAccessLogTimelineData = {
      * An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.
      */
     tz?: string | null;
+    /**
+     * Group lines by hour or by local day. Omit this parameter for hourly buckets up to 7 days and 1 hour and daily buckets for longer ranges.
+     */
+    granularity?: "hourly" | "daily" | null;
   };
   url: "/api/v1/access-logs/timeline";
 };
@@ -10109,6 +10113,10 @@ export type ApiV1ErrorLogsTimelineGetErrorLogTimelineData = {
      * An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.
      */
     tz?: string | null;
+    /**
+     * Group lines by hour or by local day. Omit this parameter for hourly buckets up to 7 days and 1 hour and daily buckets for longer ranges.
+     */
+    granularity?: "hourly" | "daily" | null;
   };
   url: "/api/v1/error-logs/timeline";
 };

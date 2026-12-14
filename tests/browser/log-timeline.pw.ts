@@ -42,7 +42,7 @@ function row(index: number, timestamp: string): AccessLog {
   }
 }
 
-/** Hours from the one holding `from` through `to`, ten requests each. */
+/** Hours from the one holding `from` through `to`. */
 function hours(from: number, to: number) {
   const first = Math.floor(from / HOUR_MS) * HOUR_MS
   return Array.from(
@@ -55,7 +55,7 @@ function hours(from: number, to: number) {
  * The list and the timeline over the same mocked hours, so their totals agree
  * as the server's do. Rows sit a second apart back from the range's end, so the first stays in the newest hour.
  */
-async function mockTraffic(page: Page) {
+async function mockTraffic(page: Page, extraFirstHour = 0) {
   const timeline: URL[] = []
   const list: URL[] = []
   const range = (url: URL) => ({
@@ -73,14 +73,17 @@ async function mockTraffic(page: Page) {
           granularity: "hourly",
           startDate: new Date(from).toISOString(),
           endDate: new Date(to).toISOString(),
-          buckets: hours(from, to).map((ms) => ({
-            timestamp: new Date(ms).toISOString(),
-            totalRequests: PER_HOUR,
-            status2xx: PER_HOUR - 2,
-            status3xx: 0,
-            status4xx: 2,
-            status5xx: 0,
-          })),
+          buckets: hours(from, to).map((ms, index) => {
+            const totalRequests = PER_HOUR + (index === 0 ? extraFirstHour : 0)
+            return {
+              timestamp: new Date(ms).toISOString(),
+              totalRequests,
+              status2xx: totalRequests - 2,
+              status3xx: 0,
+              status4xx: 2,
+              status5xx: 0,
+            }
+          }),
         },
       })
     },
@@ -95,7 +98,7 @@ async function mockTraffic(page: Page) {
       const items = Array.from({ length: size }, (_, i) =>
         row(i, new Date(to - (i + 1) * 1_000).toISOString()),
       )
-      const total = hours(from, to).length * PER_HOUR
+      const total = hours(from, to).length * PER_HOUR + extraFirstHour
       await route.fulfill({ json: { items, total, limit: size, offset: 0 } })
     },
   )
@@ -153,6 +156,28 @@ test("the timeline asks for the rows' window and filters, and its total is their
   await expect(strip(page)).toContainText(`${total} requests`)
 })
 
+test("changing buckets keeps the list and its exact window", async ({ page }) => {
+  const { timeline, list } = await mockTraffic(page)
+  await page.goto("/access-logs")
+  await stripReady(page)
+  const count = list.length
+  const original = timeline.at(-1)!
+  const menu = strip(page).getByRole("button", { name: /^Buckets/ })
+  for (const label of ["Daily", "Hourly"]) {
+    await menu.click()
+    await page.getByRole("menuitemradio", { name: label }).click()
+    const expected = new URL(original)
+    expected.searchParams.set("granularity", label.toLowerCase())
+    await expect
+      .poll(() => timeline.at(-1)?.searchParams.get("granularity"))
+      .toBe(label.toLowerCase())
+    expect(Object.fromEntries(timeline.at(-1)!.searchParams)).toEqual(
+      Object.fromEntries(expected.searchParams),
+    )
+  }
+  expect(list).toHaveLength(count)
+})
+
 test("a drag zooms, the rows start over at page 1, and Zoom out goes back", async ({ page }) => {
   await mockTraffic(page)
   await page.goto("/access-logs?page=2")
@@ -201,6 +226,48 @@ test("the Timeline switch folds the strip, and the page remembers it", async ({ 
   await expect(page.getByRole("switch", { name: "Timeline" })).not.toBeChecked()
 })
 
+test("a spike fits in the area chart with room for its hover marker", async ({ page }) => {
+  await mockTraffic(page, 1000)
+  await page.goto("/access-logs")
+  await stripReady(page)
+  await strip(page)
+    .getByRole("button", { name: /^Chart options/ })
+    .click()
+  await page.getByRole("menuitemradio", { name: "Area", exact: true }).click()
+  const curve = strip(page).locator("path.recharts-area-curve").first()
+  await expect(curve).toHaveAttribute("d", /^M.+C/)
+  expect(await curve.evaluate((path: SVGPathElement) => path.getBBox().y)).toBeGreaterThan(5)
+})
+
+test("the timeline remembers lines across a reload and a zoom to one hour", async ({ page }) => {
+  await mockTraffic(page)
+  await page.goto("/access-logs")
+  await stripReady(page)
+  const menu = strip(page).getByRole("button", { name: /^Chart options/ })
+  const lines = strip(page).locator(".recharts-line-curve")
+  await menu.click()
+  await page.getByRole("menuitemradio", { name: "Lines", exact: true }).click()
+  await expect(lines).toHaveCount(2)
+  await page.reload()
+  await expect(lines.first()).toHaveAttribute("d", /^M.+C/)
+  const at = await across(page, 0.5)
+  await page.mouse.click(at.x, at.y)
+  await expect(strip(page).locator('.recharts-bar[data-bar-count="1"]').first()).toBeVisible()
+  await strip(page)
+    .getByRole("button", { name: /Zoom out/ })
+    .click()
+  await expect(lines.first()).toHaveAttribute("d", /^M.+C/)
+  await menu.click()
+  await page.getByRole("menuitemradio", { name: "Area", exact: true }).click()
+  await expect(strip(page).locator(".recharts-area-area").first()).toHaveAttribute(
+    "fill-opacity",
+    "0.25",
+  )
+  await menu.click()
+  await page.getByRole("menuitemradio", { name: "Stacked bars" }).click()
+  await expect(strip(page).locator(".recharts-bar path").first()).toBeVisible()
+})
+
 test("arrow keys read the hours, and J still moves through the rows", async ({ page }) => {
   await mockTraffic(page)
   await page.goto("/access-logs")
@@ -242,6 +309,26 @@ test.describe("with a record docked", () => {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true })
 
+  test("switching to hourly buckets clears the selected day", async ({ page }) => {
+    await page.goto("/access-logs")
+    const choose = async (name: string) => {
+      await page.getByRole("button", { name: /^Time range and refresh/ }).tap()
+      const buckets = page.getByRole("radiogroup", { name: "Chart buckets" })
+      await buckets.getByRole("radio", { name }).tap()
+      await page.keyboard.press("Escape")
+      await expect(buckets).toBeHidden()
+    }
+    await choose("Daily")
+    await expect(strip(page)).toContainText("Requests per day")
+    const at = await across(page, 0.5)
+    await page.touchscreen.tap(at.x, at.y)
+    const show = strip(page).getByRole("button", { name: "Show these" })
+    await expect(show).toBeVisible()
+    await choose("Hourly")
+    await expect(strip(page)).toContainText("Requests per hour")
+    await expect(show).toHaveCount(0)
+  })
+
   test("a tap reads one bucket before zooming", async ({ page }) => {
     const { timeline } = await mockTraffic(page)
     await page.goto("/access-logs")
@@ -250,6 +337,14 @@ test.describe("on a phone", () => {
     await page.touchscreen.tap(at.x, at.y)
     await expect(strip(page)).toContainText("2xx")
     await expect(strip(page).getByRole("button", { name: "Clear", exact: true })).toBeVisible()
+    const menu = strip(page).getByRole("button", { name: /^Chart options/ })
+    await menu.tap()
+    await expect(page.getByRole("radio", { name: "Stacked bars" })).toBeChecked()
+    await page.keyboard.press("Escape")
+    await expect(strip(page).getByRole("button", { name: "Show these" })).toBeVisible()
+    await menu.tap()
+    await page.getByRole("radio", { name: "Stacked area" }).tap()
+    await expect(strip(page).locator(".recharts-area-area").first()).toBeVisible()
     await strip(page).getByRole("button", { name: "Show these" }).tap()
     await expect
       .poll(() => {

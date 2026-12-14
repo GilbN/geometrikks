@@ -243,11 +243,11 @@ class TimelineBucket(msgspec.Struct, rename="camel"):
 
 
 class AccessLogTimeline(msgspec.Struct, rename="camel"):
-    """Lines per hour or day over a range, oldest first, with every bucket listed."""
+    """Lines per hour or day over a range, oldest first."""
 
     granularity: Annotated[
         Literal["hourly", "daily"],
-        msgspec.Meta(description="`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone."),
+        msgspec.Meta(description="The bucket size used for this range. Daily buckets start at midnight in `tz`."),
     ]
     start_date: Annotated[str, msgspec.Meta(description="The range's resolved start, as ISO 8601.")]
     end_date: Annotated[
@@ -263,9 +263,10 @@ class AccessLogTimeline(msgspec.Struct, rename="camel"):
         list[TimelineBucket],
         msgspec.Meta(
             description=(
-                "Every bucket from the one holding the start through the last one that has begun, empty ones "
-                "with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that "
-                "cutoff, or earlier at the first bucket with lines that retention has not removed yet."
+                "The first bucket covers the range start or the raw retention cutoff, whichever comes later. "
+                "Older lines still awaiting removal can move the first bucket back. The timeline includes zeros "
+                "for quiet periods through the last bucket that has begun. If the grid exceeds 10,000 buckets, "
+                "only buckets with matching lines appear."
             )
         ),
     ]

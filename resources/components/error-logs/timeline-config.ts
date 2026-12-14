@@ -1,7 +1,7 @@
 import type { TimelineMarker, TimelineSeriesConfig } from "@/components/log-timeline"
 import type { ChartConfig } from "@/components/ui/chart"
 import type { ErrorLogTimeline, ErrorTimelineMarker } from "@/lib/api"
-import type { Mark } from "@/lib/color-vision"
+import { strokes, type Mark } from "@/lib/color-vision"
 
 const LEVEL_KEYS = ["emerg", "alert", "crit", "error", "warn", "notice", "info", "debug"] as const
 type LevelKey = (typeof LEVEL_KEYS)[number]
@@ -28,14 +28,23 @@ const levelChartConfig = {
 
 function levelMarks(patterned: boolean): Record<LevelKey, Mark> {
   return {
-    emerg: { pattern: patterned ? "cross" : "solid" },
-    alert: { pattern: patterned ? "horizontal" : "solid" },
-    crit: { pattern: patterned ? "rising" : "solid" },
-    error: { pattern: patterned ? "vertical" : "solid" },
-    warn: { pattern: patterned ? "dots" : "solid" },
-    notice: { pattern: patterned ? "falling" : "solid" },
+    emerg: { pattern: patterned ? "cross" : "solid", dash: patterned ? [9, 3] : undefined },
+    alert: {
+      pattern: patterned ? "horizontal" : "solid",
+      dash: patterned ? [8, 2, 2, 2] : undefined,
+    },
+    crit: { pattern: patterned ? "rising" : "solid", dash: patterned ? strokes.dashed : undefined },
+    error: {
+      pattern: patterned ? "vertical" : "solid",
+      dash: patterned ? strokes.dashDot : undefined,
+    },
+    warn: { pattern: patterned ? "dots" : "solid", dash: patterned ? strokes.dotted : undefined },
+    notice: { pattern: patterned ? "falling" : "solid", dash: patterned ? [3, 2] : undefined },
     info: { pattern: "solid" },
-    debug: { pattern: patterned ? "hollow" : "solid" },
+    debug: {
+      pattern: patterned ? "hollow" : "solid",
+      dash: patterned ? [6, 2, 1, 2, 1, 2] : undefined,
+    },
   }
 }
 

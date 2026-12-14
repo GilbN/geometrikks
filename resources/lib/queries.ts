@@ -2139,9 +2139,10 @@ export function useAccessLogTimeline(
   version: number,
   { enabled = true }: { enabled?: boolean } = {},
 ) {
+  const { granularity } = useTimeRange()
   return useQuery({
-    queryKey: queryKeys.accessLogs.timeline({ sent, version }),
-    queryFn: () => fetchAccessLogTimeline(sent!),
+    queryKey: queryKeys.accessLogs.timeline({ sent, version, granularity }),
+    queryFn: () => fetchAccessLogTimeline(sent!, granularity === "auto" ? undefined : granularity),
     enabled: enabled && sent !== undefined,
     // The old bars stay up until the new ones arrive; the strip dims them meanwhile.
     placeholderData: keepPreviousData,
@@ -3171,9 +3172,10 @@ export function useErrorLogTimeline(
   version: number,
   { enabled = true }: { enabled?: boolean } = {},
 ) {
+  const { granularity } = useTimeRange()
   return useQuery({
-    queryKey: queryKeys.errorLogs.timeline({ sent, version }),
-    queryFn: () => fetchErrorLogTimeline(sent!),
+    queryKey: queryKeys.errorLogs.timeline({ sent, version, granularity }),
+    queryFn: () => fetchErrorLogTimeline(sent!, granularity === "auto" ? undefined : granularity),
     enabled: enabled && sent !== undefined,
     placeholderData: keepPreviousData,
     staleTime: Infinity,

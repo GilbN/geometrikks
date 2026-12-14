@@ -350,6 +350,21 @@ async def test_timeline_levels_and_tz_days(error_logs_client, seed_error_lines) 
     assert sum(bucket["total"] for bucket in buckets) == 3
 
 
+async def test_hourly_timeline_override_keeps_quiet_hours_and_markers(error_logs_client, seed_error_lines) -> None:
+    end = NOW.replace(minute=0, second=0, microsecond=0)
+    start = end - timedelta(days=8)
+    await seed_error_lines(make_error_line(timestamp=start + timedelta(hours=3, minutes=5)))
+    params = {"fromTimestamp": start.isoformat(), "toTimestamp": end.isoformat()}
+    daily = await get_json(error_logs_client, "/timeline", params)
+    hourly = await get_json(error_logs_client, "/timeline", {**params, "granularity": "hourly"})
+    assert daily["granularity"] == "daily"
+    assert hourly["granularity"] == "hourly"
+    assert len(hourly["buckets"]) == 8 * 24
+    assert hourly["buckets"][3]["total"] == 1
+    assert sum(bucket["total"] for bucket in hourly["buckets"]) == 1
+    assert hourly["markers"] == daily["markers"]
+
+
 async def test_timeline_markers_top_20(error_logs_client, seed_error_lines) -> None:
     names = [chr(ord("a") + index) * 3 for index in range(22)]
     lines = [
