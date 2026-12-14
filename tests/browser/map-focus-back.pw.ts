@@ -89,9 +89,6 @@ async function setup(page: Page) {
   )
   const lookup = holder()
   const geojson = holder()
-  // The router keeps rendering the map until the next page's code-split
-  // chunk arrives, which is the window a stale rewrite of the URL lands in.
-  const analyticsChunk = holder()
   await page.route("**/api/v1/geo-events/logs?*", (route) => {
     if (new URL(route.request().url()).searchParams.has("ipAddressIn")) return lookup.hold(route)
     return route.fulfill({ json: logsPage })
@@ -100,8 +97,7 @@ async function setup(page: Page) {
     route.fulfill({ json: { items: [topIp] } }),
   )
   await page.route("**/api/v1/geo-locations/geojson*", (route) => geojson.hold(route))
-  await page.route("**/assets/analytics-*.js", (route) => analyticsChunk.hold(route))
-  return { lookup, geojson, analyticsChunk }
+  return { lookup, geojson }
 }
 
 async function flyTo(page: Page, ip: string) {
@@ -114,14 +110,18 @@ async function flyTo(page: Page, ip: string) {
   await expect(page).toHaveURL(/\/map\?/)
 }
 
-async function leaveForAnalytics(
-  page: Page,
-  analyticsChunk: ReturnType<typeof holder>,
-  releaseData: () => Promise<void>,
-) {
+async function startAnalyticsNavigation(page: Page) {
+  // Geo Logs preloads analytics-search. Hold the route chunk only once the map is open.
+  const analyticsChunk = holder()
+  await page.route("**/assets/analytics-*.js", (route) => analyticsChunk.hold(route))
   await page.getByRole("link", { name: "Analytics", exact: true }).click()
   await expect(page).toHaveURL(/\/analytics$/)
   await expect.poll(() => analyticsChunk.held.length).toBeGreaterThan(0)
+  return analyticsChunk
+}
+
+async function leaveForAnalytics(page: Page, releaseData: () => Promise<void>) {
+  const analyticsChunk = await startAnalyticsNavigation(page)
   await releaseData()
   // There is no event for a rewrite that never happens. Give the map, still
   // mounted, time to act on the data before the router swaps it out.
@@ -133,22 +133,20 @@ async function leaveForAnalytics(
 }
 
 test("leaving the map before the IP lookup returns keeps the next page", async ({ page }) => {
-  const { lookup, analyticsChunk } = await setup(page)
+  const { lookup } = await setup(page)
   await flyTo(page, TOP_IP)
   await expect(page).toHaveURL(/focusIp=203\.0\.113\.9/)
   await expect.poll(() => lookup.held.length).toBeGreaterThan(0)
-  await leaveForAnalytics(page, analyticsChunk, () =>
-    lookup.release((route) => route.fulfill({ json: logsPage })),
-  )
+  await leaveForAnalytics(page, () => lookup.release((route) => route.fulfill({ json: logsPage })))
 })
 
 test("leaving the map before its data returns keeps the next page", async ({ page }) => {
-  const { geojson, analyticsChunk } = await setup(page)
+  const { geojson } = await setup(page)
   await flyTo(page, LOGGED_IP)
   await expect(page).toHaveURL(/focus=130/)
   await expect.poll(() => geojson.held.length).toBeGreaterThan(0)
   await expect(page.locator(".maplibregl-canvas")).toBeVisible()
-  await leaveForAnalytics(page, analyticsChunk, () =>
+  await leaveForAnalytics(page, () =>
     geojson.release((route) => route.fulfill({ json: locations })),
   )
 })
@@ -166,13 +164,11 @@ test("going back before the IP lookup returns keeps the previous page", async ({
 })
 
 test("returning to the map before the next page loads still flies to the IP", async ({ page }) => {
-  const { lookup, geojson, analyticsChunk } = await setup(page)
+  const { lookup, geojson } = await setup(page)
   await geojson.release((route) => route.fulfill({ json: locations }))
   await flyTo(page, TOP_IP)
   await expect.poll(() => lookup.held.length).toBeGreaterThan(0)
-  await page.getByRole("link", { name: "Analytics", exact: true }).click()
-  await expect(page).toHaveURL(/\/analytics$/)
-  await expect.poll(() => analyticsChunk.held.length).toBeGreaterThan(0)
+  await startAnalyticsNavigation(page)
   await lookup.release((route) => route.fulfill({ json: logsPage }))
   await page.waitForTimeout(1000)
   await page.goBack()
