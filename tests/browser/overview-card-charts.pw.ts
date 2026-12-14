@@ -768,6 +768,11 @@ test("Threat intelligence filters the busiest IPs without double-counting shared
   const panel = page.locator('[data-slot="card"]').filter({ hasText: "Threat intelligence" })
   const tabs = panel.getByRole("tablist")
   const show = panel.getByRole("button", { name: "Show busiest IPs" })
+  const groups = panel.getByRole("group", { name: "Filter IPs by list membership" })
+  const [dropShare, bothShare, abuseShare] = await page.evaluate(() =>
+    [25, 47.22, 27.78].map((percent) => percent.toLocaleString() + "%"),
+  )
+  await expect(groups.getByRole("button")).toContainText([dropShare, bothShare, abuseShare])
   await expect(show).toHaveAttribute("aria-expanded", "false")
   await expect(tabs).toBeHidden()
   await show.click()
@@ -776,9 +781,13 @@ test("Threat intelligence filters the busiest IPs without double-counting shared
   await page.setViewportSize({ width: 375, height: 812 })
   await expect(show).toBeVisible()
   await expect(tabs).toBeHidden()
-  await panel.getByRole("button", { name: "Both lists, 17 requests, 1 IP" }).click()
+  await panel
+    .getByRole("button", {
+      name: `Both lists, ${bothShare} of matched requests, 17 requests, 1 IP`,
+    })
+    .click()
   await expect(panel.getByRole("tab", { name: "Both" })).toHaveAttribute("aria-selected", "true")
-  await expect(panel).toContainText("47% of matched requests")
+  await expect(panel).toContainText(`${bothShare} of matched requests`)
   await expect(panel).not.toContainText(drop.ip)
   await panel.getByRole("tab", { name: "All" }).click()
   await expect(panel).toContainText("17 of 36 requests matched both lists.")

@@ -7,6 +7,7 @@ import type { ListTraffic, MatchedClient, ThreatGroups } from "@/generated/api/t
 import { formatNumber } from "@/lib/format-number"
 import { compareIpAddresses } from "@/lib/ip-filter-values"
 import { useIpInspectorActions } from "@/lib/ip-inspector"
+import { share } from "./panels"
 import "./threat-intelligence.css"
 
 const regions = ["dropOnly", "both", "abuseipdbOnly"] as const
@@ -16,6 +17,14 @@ const labels = { all: "All", dropOnly: "DROP only", both: "Both", abuseipdbOnly:
 
 function plural(n: number, word: string) {
   return formatNumber(n) + " " + word + (n === 1 ? "" : "s")
+}
+
+function matchedShare(requests: number, total: number) {
+  // At two decimal places, share() can round a partial match to 0% or 100%.
+  if (requests > 0 && requests < total / 10_000) return "<" + (0.01).toLocaleString() + "%"
+  if (requests < total && total - requests < total / 10_000)
+    return ">" + (99.99).toLocaleString() + "%"
+  return share(requests, total)
 }
 
 function RequestShare({
@@ -47,13 +56,21 @@ function RequestShare({
       {regions.map((key) => {
         const { requests, ips } = groups[key]
         const name = key === "both" ? "Both lists" : labels[key]
+        const percentage = total ? matchedShare(requests, total) : null
         return (
           <button
             key={key}
             data-group={key}
             disabled={stale || !total}
             style={{ flexGrow: total ? requests : 1 }}
-            aria-label={name + ", " + plural(requests, "request") + ", " + plural(ips, "IP")}
+            aria-label={[
+              name,
+              percentage && percentage + " of matched requests",
+              plural(requests, "request"),
+              plural(ips, "IP"),
+            ]
+              .filter(Boolean)
+              .join(", ")}
             aria-pressed={key === selected}
             onClick={() => choose(key)}
           >
@@ -69,7 +86,10 @@ function RequestShare({
                 }}
               />
             )}
-            <b>{name}</b>
+            <span className="flex items-baseline gap-x-2 @max-[616px]:flex-col">
+              <b>{name}</b>
+              {percentage && <span className="text-xs font-medium">{percentage}</span>}
+            </span>
             <span>
               <strong>{formatNumber(requests)}</strong> {requests === 1 ? "request" : "requests"}
               <span className="threat-ips">{plural(ips, "IP")}</span>
@@ -195,7 +215,7 @@ function ClientRow({
             <div>
               <small>Share of matched traffic</small>
               {formatNumber(requests)} of {plural(total, "request")} (
-              {Math.round((requests / total) * 100)}%)
+              {matchedShare(requests, total)})
             </div>
           )}
           <button
@@ -349,9 +369,7 @@ export function ThreatOverlap({
                         <span>
                           {plural(current.ips, "IP")} · {plural(current.requests, "request")}
                         </span>
-                        <span>
-                          {Math.round((current.requests / requests) * 100)}% of matched requests
-                        </span>
+                        <span>{matchedShare(current.requests, requests)} of matched requests</span>
                       </>
                     )}
                   </div>
