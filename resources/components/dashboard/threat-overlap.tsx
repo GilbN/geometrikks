@@ -8,7 +8,7 @@ import { formatNumber } from "@/lib/format-number"
 import { compareIpAddresses } from "@/lib/ip-filter-values"
 import { useIpInspectorActions } from "@/lib/ip-inspector"
 import { share } from "./panels"
-import "./threat-intelligence.css"
+import "./flagged-traffic.css"
 
 const regions = ["dropOnly", "both", "abuseipdbOnly"] as const
 type Group = (typeof regions)[number]

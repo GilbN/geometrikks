@@ -388,14 +388,14 @@ async def test_the_endpoint_totals_count_a_nested_client_once(
     assert (body["totalNetworks"], body["totalIps"], body["totalHits"]) == (4, 5, 9)
 
 
-async def test_threat_intelligence_counts_both_lists_without_crowdsec(
+async def test_flagged_traffic_counts_both_lists_without_crowdsec(
     migrated_database_url, pg_session_maker, pg_engine, seeded, clean_abuseipdb_blacklist, clean_muted_ips
 ):
     reset_drop_snapshot()
     settings = build_settings(migrated_database_url).model_copy(
         update={"abuseipdb": AbuseIpdbSettings(api_key="test-key", blacklist_enabled=True, _env_file=None)}
     )
-    path = "/api/v1/analytics/threat-intelligence"
+    path = "/api/v1/analytics/flagged-traffic"
     async with pg_session_maker() as session:
         await insert_log(session, ip="::ffff:192.0.2.10", age=timedelta(hours=1), now=seeded)
         await insert_log(session, ip="192.0.2.10", age=timedelta(0), now=seeded)
@@ -439,7 +439,7 @@ async def test_threat_intelligence_counts_both_lists_without_crowdsec(
         assert response.json()["drop"] == drop
 
 
-async def test_threat_intelligence_bounds_the_preview_only(pg_session_maker, clean_tables, clean_abuseipdb_blacklist):
+async def test_flagged_traffic_bounds_the_preview_only(pg_session_maker, clean_tables, clean_abuseipdb_blacklist):
     now = datetime.now(UTC)
     # PostgreSQL host() spells these IPv6 addresses as ::192.0.2.1 and so on.
     ips = [f"::c000:20{suffix}" for suffix in range(1, 9)]
@@ -448,11 +448,11 @@ async def test_threat_intelligence_bounds_the_preview_only(pg_session_maker, cle
             await insert_log(session, ip=ip, age=timedelta(hours=1), now=now)
         await AbuseIpdbBlacklistRepository(session=session).replace(ips, generated_at=now, refreshed_at=now)
         repo = DropTrafficRepository(session)
-        matches = await repo.threat_intelligence(now - timedelta(hours=1), now, drop=False, abuseipdb=True)
+        matches = await repo.flagged_traffic(now - timedelta(hours=1), now, drop=False, abuseipdb=True)
         assert matches.drop is None
         assert matches.abuseipdb and matches.abuseipdb.ips == 8
         assert [client.ip for client in matches.abuseipdb.clients] == ips[:5]
-        empty = await repo.threat_intelligence(now - timedelta(minutes=1), now, drop=False, abuseipdb=True)
+        empty = await repo.flagged_traffic(now - timedelta(minutes=1), now, drop=False, abuseipdb=True)
         assert empty.abuseipdb and empty.abuseipdb.ips == 0 and not empty.abuseipdb.clients
 
 
@@ -471,7 +471,7 @@ async def test_threat_overlap_includes_ips_below_both_previews(pg_session_maker,
                 await insert_log(session, ip=ip, age=timedelta(minutes=age), now=now)
         await insert_log(session, ip=f"::ffff:{shared}", age=timedelta(minutes=3), now=now)
         repo = DropTrafficRepository(session)
-        matches = await repo.threat_intelligence(now - timedelta(hours=1), now, drop=True, abuseipdb=True)
+        matches = await repo.flagged_traffic(now - timedelta(hours=1), now, drop=True, abuseipdb=True)
         assert matches.drop and matches.abuseipdb and matches.groups
         for source in (matches.drop, matches.abuseipdb):
             assert len(source.clients) == 5 and all(client.ip != shared for client in source.clients)

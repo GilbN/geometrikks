@@ -4592,6 +4592,46 @@ export const FilterValueMatchesSchema = {
   type: "object",
 } as const;
 
+export const FlaggedTrafficResponseSchema = {
+  description:
+    "Traffic matching each local list. A null result means that list is unavailable.",
+  properties: {
+    abuseipdb: {
+      oneOf: [
+        {
+          $ref: "#/components/schemas/ListTraffic",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    drop: {
+      oneOf: [
+        {
+          $ref: "#/components/schemas/ListTraffic",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    groups: {
+      oneOf: [
+        {
+          $ref: "#/components/schemas/ThreatGroups",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+  },
+  required: ["abuseipdb", "drop", "groups"],
+  title: "FlaggedTrafficResponse",
+  type: "object",
+} as const;
+
 export const FormatRejectedSourceHealthSchema = {
   description:
     "A log source whose log format GeoMetrikks rejected. It stays listed until the next restart.",
@@ -10546,46 +10586,6 @@ export const ThreatGroupsSchema = {
   },
   required: ["abuseipdbOnly", "both", "dropOnly"],
   title: "ThreatGroups",
-  type: "object",
-} as const;
-
-export const ThreatIntelligenceResponseSchema = {
-  description:
-    "Traffic matching each local list. A null result means that list is unavailable.",
-  properties: {
-    abuseipdb: {
-      oneOf: [
-        {
-          $ref: "#/components/schemas/ListTraffic",
-        },
-        {
-          type: "null",
-        },
-      ],
-    },
-    drop: {
-      oneOf: [
-        {
-          $ref: "#/components/schemas/ListTraffic",
-        },
-        {
-          type: "null",
-        },
-      ],
-    },
-    groups: {
-      oneOf: [
-        {
-          $ref: "#/components/schemas/ThreatGroups",
-        },
-        {
-          type: "null",
-        },
-      ],
-    },
-  },
-  required: ["abuseipdb", "drop", "groups"],
-  title: "ThreatIntelligenceResponse",
   type: "object",
 } as const;
 

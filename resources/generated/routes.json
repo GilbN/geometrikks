@@ -482,6 +482,19 @@
       },
       "uri": "/api/v1/error-logs/timeline"
     },
+    "get_flagged_traffic": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "endDate": "DateTime | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "startDate": "DateTime | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/analytics/flagged-traffic"
+    },
     "get_geo_log_facets": {
       "method": "get",
       "methods": [
@@ -862,19 +875,6 @@
         "GET"
       ],
       "uri": "/api/v1/system/settings"
-    },
-    "get_threat_intelligence": {
-      "method": "get",
-      "methods": [
-        "GET"
-      ],
-      "queryParameters": {
-        "endDate": "DateTime | undefined",
-        "excludeMutedIps": "boolean | undefined",
-        "startDate": "DateTime | undefined",
-        "window": "string | undefined"
-      },
-      "uri": "/api/v1/analytics/threat-intelligence"
     },
     "get_time_series": {
       "method": "get",

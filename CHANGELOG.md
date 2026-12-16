@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [Appearance](https://geometrikks.dev/docs/features/app-tour#appearance) now offers a Colorblind friendly palette, optional chart patterns and consistent status colors across charts, logs and maps.
 - Every field in the Filter menu on Access Logs, Geo Logs, Analytics and Error Logs, plus Country and City on Debug Logs, now has an `is / is not` switch, and the API accepts the matching exclude parameters. See [App tour](https://geometrikks.dev/docs/features/app-tour#access-logs) and the [API reference](https://geometrikks.dev/docs/reference/api).
 - [Acknowledge problems](https://geometrikks.dev/docs/sources/error-logs#acknowledge-a-problem) from Overview, Error Logs or the API to silence alerts across devices until the problem returns after 24 quiet hours.
-- [Threat intelligence](https://geometrikks.dev/docs/features/app-tour#overview) shows which IPs match Spamhaus DROP, the AbuseIPDB blacklist or both in Overview and through the analytics API.
+- [Flagged traffic](https://geometrikks.dev/docs/features/app-tour#overview) shows which IPs match Spamhaus DROP, the AbuseIPDB blacklist or both in Overview and through the analytics API.
 
 ### Changed
 

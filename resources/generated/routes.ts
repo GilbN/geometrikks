@@ -59,6 +59,7 @@ export type RouteName =
   | "get_error_log_overview"
   | "get_error_log_status"
   | "get_error_log_timeline"
+  | "get_flagged_traffic"
   | "get_geo_log_facets"
   | "get_geo_log_summary"
   | "get_geo_log_time_series"
@@ -81,7 +82,6 @@ export type RouteName =
   | "get_status"
   | "get_summary"
   | "get_system_settings"
-  | "get_threat_intelligence"
   | "get_time_series"
   | "get_top_asns"
   | "get_top_cities"
@@ -201,6 +201,7 @@ export interface RoutePathParams {
   "get_error_log_overview": Record<string, never>;
   "get_error_log_status": Record<string, never>;
   "get_error_log_timeline": Record<string, never>;
+  "get_flagged_traffic": Record<string, never>;
   "get_geo_log_facets": Record<string, never>;
   "get_geo_log_summary": Record<string, never>;
   "get_geo_log_time_series": Record<string, never>;
@@ -227,7 +228,6 @@ export interface RoutePathParams {
   "get_status": Record<string, never>;
   "get_summary": Record<string, never>;
   "get_system_settings": Record<string, never>;
-  "get_threat_intelligence": Record<string, never>;
   "get_time_series": Record<string, never>;
   "get_top_asns": Record<string, never>;
   "get_top_cities": Record<string, never>;
@@ -470,6 +470,12 @@ export interface RouteQueryParams {
     upstreamNotIn?: string[];
     window?: string;
   };
+  "get_flagged_traffic": {
+    endDate?: DateTime;
+    excludeMutedIps?: boolean;
+    startDate?: DateTime;
+    window?: string;
+  };
   "get_geo_log_facets": Record<string, never>;
   "get_geo_log_summary": {
     asnIn?: number[];
@@ -691,12 +697,6 @@ export interface RouteQueryParams {
     window?: string;
   };
   "get_system_settings": Record<string, never>;
-  "get_threat_intelligence": {
-    endDate?: DateTime;
-    excludeMutedIps?: boolean;
-    startDate?: DateTime;
-    window?: string;
-  };
   "get_time_series": {
     asnIn?: number[];
     asnNotIn?: number[];
@@ -1369,6 +1369,13 @@ export const routeDefinitions = {
     pathParams: [] as const,
     queryParams: ["asnIn", "asnNotIn", "cityIn", "cityNotIn", "clientIpIn", "clientIpNotIn", "connectionIn", "connectionNotIn", "contextIn", "contextNotIn", "countryCodeIn", "countryCodeNotIn", "excludeMutedIps", "fromTimestamp", "granularity", "hostIn", "hostNotIn", "httpVersionIn", "httpVersionNotIn", "levelIn", "levelNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "problemKeyIn", "problemKeyNotIn", "searchString", "serverIn", "serverNameIn", "serverNameNotIn", "serverNotIn", "toTimestamp", "tz", "upstreamIn", "upstreamNotIn", "window"] as const,
   },
+  "get_flagged_traffic": {
+    path: "/api/v1/analytics/flagged-traffic",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["endDate", "excludeMutedIps", "startDate", "window"] as const,
+  },
   "get_geo_log_facets": {
     path: "/api/v1/geo-events/facets",
     methods: ["GET"] as const,
@@ -1522,13 +1529,6 @@ export const routeDefinitions = {
     method: "get",
     pathParams: [] as const,
     queryParams: [] as const,
-  },
-  "get_threat_intelligence": {
-    path: "/api/v1/analytics/threat-intelligence",
-    methods: ["GET"] as const,
-    method: "get",
-    pathParams: [] as const,
-    queryParams: ["endDate", "excludeMutedIps", "startDate", "window"] as const,
   },
   "get_time_series": {
     path: "/api/v1/analytics/time-series",

@@ -54,6 +54,9 @@ import type {
   ApiV1AccessLogsTimelineGetAccessLogTimelineData,
   ApiV1AccessLogsTimelineGetAccessLogTimelineErrors,
   ApiV1AccessLogsTimelineGetAccessLogTimelineResponses,
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficData,
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors,
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesData,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesErrors,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesResponses,
@@ -69,9 +72,6 @@ import type {
   ApiV1AnalyticsSummaryGetSummaryData,
   ApiV1AnalyticsSummaryGetSummaryErrors,
   ApiV1AnalyticsSummaryGetSummaryResponses,
-  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceData,
-  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors,
-  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses,
   ApiV1AnalyticsTimeSeriesCumulativeGetCumulativeTimeSeriesData,
   ApiV1AnalyticsTimeSeriesCumulativeGetCumulativeTimeSeriesErrors,
   ApiV1AnalyticsTimeSeriesCumulativeGetCumulativeTimeSeriesResponses,
@@ -849,6 +849,40 @@ export const apiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch = <
   });
 
 /**
+ * Count traffic matching local threat lists
+ *
+ * Matches access logs in the selected range against current Spamhaus DROP networks and the local AbuseIPDB blacklist. A client can appear on both lists and counts only once per list. The narrowest matching DROP network wins. Returns up to five clients per list and per group, busiest first. When both lists are available, the `groups` field separates IPs on one list from those on both. Otherwise `groups` and any unavailable list are null. No external checks.
+ */
+export const apiV1AnalyticsFlaggedTrafficGetFlaggedTraffic = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<
+    ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses,
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses,
+    ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/analytics/flagged-traffic",
+    ...options,
+  });
+
+/**
  * Get geo event counts per hour or day
  *
  * Returns geo events and unique IPs, countries and cities for each bucket that has events, oldest first. With a nonempty mute filter, it counts retained raw events. Daily buckets then start at midnight in `tz` (UTC by default). Otherwise it reads the hourly or daily aggregates, so the unique counts are estimates, and those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. With `granularity=daily` and a `tz` other than UTC on a range of 30 days or less, those reads count local days instead. They start at the local midnight of the day holding `startDate` and run through the last hour that starts before `endDate`.
@@ -1006,40 +1040,6 @@ export const apiV1AnalyticsSummaryGetSummary = <
       { scheme: "bearer", type: "http" },
     ],
     url: "/api/v1/analytics/summary",
-    ...options,
-  });
-
-/**
- * Count traffic matching local threat lists
- *
- * Matches access logs in the selected range against current Spamhaus DROP networks and the local AbuseIPDB blacklist. A client can appear on both lists and counts only once per list. The narrowest matching DROP network wins. Returns up to five clients per list and per group, busiest first. When both lists are available, the `groups` field separates IPs on one list from those on both. Otherwise `groups` and any unavailable list are null. No external checks.
- */
-export const apiV1AnalyticsThreatIntelligenceGetThreatIntelligence = <
-  ThrowOnError extends boolean = false,
->(
-  options?: Options<
-    ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceData,
-    ThrowOnError
-  >,
-): RequestResult<
-  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses,
-  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).get<
-    ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses,
-    ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors,
-    ThrowOnError
-  >({
-    security: [
-      {
-        in: "cookie",
-        name: "session",
-        type: "apiKey",
-      },
-      { scheme: "bearer", type: "http" },
-    ],
-    url: "/api/v1/analytics/threat-intelligence",
     ...options,
   });
 

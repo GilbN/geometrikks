@@ -70,7 +70,7 @@ from geometrikks.domain.drop.snapshot import DropSnapshot
 from geometrikks.domain.muted_ips.dependencies import provide_muted_networks
 from geometrikks.domain.security.dependencies import provide_drop_traffic_repo
 from geometrikks.domain.security.repositories import DropTrafficRepository
-from geometrikks.domain.security.schemas import ThreatIntelligenceResponse
+from geometrikks.domain.security.schemas import FlaggedTrafficResponse
 from geometrikks.lib.ip_filters import validate_ip_filter
 from geometrikks.lib.parameters import (
     AsnIn,
@@ -257,7 +257,7 @@ class AnalyticsController(Controller):
     }
 
     @get(
-        "/threat-intelligence",
+        "/flagged-traffic",
         summary="Count traffic matching local threat lists",
         description=(
             "Matches access logs in the selected range against current Spamhaus DROP networks and the "
@@ -271,7 +271,7 @@ class AnalyticsController(Controller):
             "abuseipdb_blacklist": Provide(provide_abuseipdb_blacklist),
         },
     )
-    async def get_threat_intelligence(
+    async def get_flagged_traffic(
         self,
         muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
         time_range: NamedDependency[SkipValidation[TimeRange]],
@@ -279,9 +279,9 @@ class AnalyticsController(Controller):
         drop_snapshot: NamedDependency[SkipValidation[DropSnapshot]],
         drop_traffic_repo: NamedDependency[SkipValidation[DropTrafficRepository]],
         abuseipdb_blacklist: NamedDependency[SkipValidation[AbuseIpdbBlacklistRepository]],
-    ) -> ThreatIntelligenceResponse:
+    ) -> FlaggedTrafficResponse:
         available = settings.abuseipdb.blacklist_enabled and await blacklist_available(abuseipdb_blacklist)
-        result = await drop_traffic_repo.threat_intelligence(
+        result = await drop_traffic_repo.flagged_traffic(
             time_range.start, time_range.end, drop=drop_snapshot.networks_loaded, abuseipdb=available,
             muted_networks=muted_networks,
         )

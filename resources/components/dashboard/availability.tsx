@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react"
 import { Check, ChevronDown, Clock3, CloudOff, RefreshCw } from "lucide-react"
-import type { ThreatIntelligenceResponse, TopAsnsResponse } from "@/generated/api/types.gen"
+import type { FlaggedTrafficResponse, TopAsnsResponse } from "@/generated/api/types.gen"
 import { Button } from "@/components/ui/button"
 import { formatTableTime, useTimeFormat } from "@/lib/table-view"
 import { cn } from "@/lib/utils"
@@ -28,9 +28,9 @@ const sources = {
   stats: ["CrowdSec", "Decisions unavailable"],
   decisions: ["CrowdSec", "Local decisions unavailable"],
   alerts: ["CrowdSec", "Alerts unavailable"],
-  about: ["Threat intelligence", "Could not check Spamhaus DROP"],
-  blacklist: ["Threat intelligence", "Could not check the AbuseIPDB blacklist"],
-  threats: ["Threat intelligence", "Could not update threat intelligence"],
+  about: ["Flagged traffic", "Could not check Spamhaus DROP"],
+  blacklist: ["Flagged traffic", "Could not check the AbuseIPDB blacklist"],
+  threats: ["Flagged traffic", "Could not update flagged traffic"],
 } as const
 
 type Failure = {
@@ -51,7 +51,7 @@ export function useReadingState<T>(range: string) {
 
 const AvailabilityContext = createContext<{
   networks: ReturnType<typeof useReadingState<TopAsnsResponse>>
-  threats: ReturnType<typeof useReadingState<ThreatIntelligenceResponse>>
+  threats: ReturnType<typeof useReadingState<FlaggedTrafficResponse>>
   report: (failure: Failure) => () => void
   grouped: boolean
   busy: boolean
@@ -187,7 +187,7 @@ export function Availability({
   children: ReactNode
 }) {
   const networks = useReadingState<TopAsnsResponse>(range)
-  const threats = useReadingState<ThreatIntelligenceResponse>(range)
+  const threats = useReadingState<FlaggedTrafficResponse>(range)
   const [failures, setFailures] = useState<Failure[]>([])
   const [attempt, setAttempt] = useState<Attempt>()
   const report = useCallback((failure: Failure) => {

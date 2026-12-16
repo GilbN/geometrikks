@@ -4623,6 +4623,48 @@
         "title": "FilterValueMatches",
         "type": "object"
       },
+      "FlaggedTrafficResponse": {
+        "description": "Traffic matching each local list. A null result means that list is unavailable.",
+        "properties": {
+          "abuseipdb": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListTraffic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "drop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListTraffic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groups": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ThreatGroups"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "abuseipdb",
+          "drop",
+          "groups"
+        ],
+        "title": "FlaggedTrafficResponse",
+        "type": "object"
+      },
       "FormatRejectedSourceHealth": {
         "description": "A log source whose log format GeoMetrikks rejected. It stays listed until the next restart.",
         "properties": {
@@ -10673,48 +10715,6 @@
         "title": "ThreatGroups",
         "type": "object"
       },
-      "ThreatIntelligenceResponse": {
-        "description": "Traffic matching each local list. A null result means that list is unavailable.",
-        "properties": {
-          "abuseipdb": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ListTraffic"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "drop": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ListTraffic"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "groups": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ThreatGroups"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "abuseipdb",
-          "drop",
-          "groups"
-        ],
-        "title": "ThreatIntelligenceResponse",
-        "type": "object"
-      },
       "TimeSeriesDataPoint": {
         "description": "Request metrics for one bucket.\n\nRequest times are in seconds and cover the requests `timedRequests` counts. Each one is null when the\nbucket has none. Without a filter, the percentiles are estimates.",
         "properties": {
@@ -14680,6 +14680,168 @@
         ]
       }
     },
+    "/api/v1/analytics/flagged-traffic": {
+      "get": {
+        "deprecated": false,
+        "description": "Matches access logs in the selected range against current Spamhaus DROP networks and the local AbuseIPDB blacklist. A client can appear on both lists and counts only once per list. The narrowest matching DROP network wins. Returns up to five clients per list and per group, busiest first. When both lists are available, the `groups` field separates IPs on one list from those on both. Otherwise `groups` and any unavailable list are null. No external checks.",
+        "operationId": "ApiV1AnalyticsFlaggedTrafficGetFlaggedTraffic",
+        "parameters": [
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
+            "in": "query",
+            "name": "excludeMutedIps",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
+              "type": "boolean"
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.",
+            "examples": {
+              "start_date-example-1": {
+                "value": "2026-11-01T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "startDate",
+            "required": false,
+            "schema": {
+              "description": "Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.",
+              "examples": [
+                "2026-11-01T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.",
+            "examples": {
+              "end_date-example-1": {
+                "value": "2026-11-02T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "endDate",
+            "required": false,
+            "schema": {
+              "description": "End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.",
+              "examples": [
+                "2026-11-02T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlaggedTrafficResponse"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {}
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Validation Exception",
+                  "examples": [
+                    {
+                      "code": "validation_failed",
+                      "detail": "Bad Request",
+                      "extra": {},
+                      "status_code": 400
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "description": "A stable machine-readable error code.",
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "extra": {
+                      "additionalProperties": {},
+                      "type": [
+                        "null",
+                        "object",
+                        "array"
+                      ]
+                    },
+                    "status_code": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "detail",
+                    "status_code",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad request syntax or unsupported method"
+          }
+        },
+        "summary": "Count traffic matching local threat lists",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
     "/api/v1/analytics/geo-time-series": {
       "get": {
         "deprecated": false,
@@ -15624,168 +15786,6 @@
           }
         },
         "summary": "Get the traffic summary for a time range",
-        "tags": [
-          "Analytics"
-        ]
-      }
-    },
-    "/api/v1/analytics/threat-intelligence": {
-      "get": {
-        "deprecated": false,
-        "description": "Matches access logs in the selected range against current Spamhaus DROP networks and the local AbuseIPDB blacklist. A client can appear on both lists and counts only once per list. The narrowest matching DROP network wins. Returns up to five clients per list and per group, busiest first. When both lists are available, the `groups` field separates IPs on one list from those on both. Otherwise `groups` and any unavailable list are null. No external checks.",
-        "operationId": "ApiV1AnalyticsThreatIntelligenceGetThreatIntelligence",
-        "parameters": [
-          {
-            "allowEmptyValue": false,
-            "allowReserved": false,
-            "deprecated": false,
-            "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
-            "in": "query",
-            "name": "excludeMutedIps",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
-              "type": "boolean"
-            }
-          },
-          {
-            "allowEmptyValue": false,
-            "allowReserved": false,
-            "deprecated": false,
-            "description": "Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.",
-            "examples": {
-              "start_date-example-1": {
-                "value": "2026-11-01T00:00:00Z"
-              }
-            },
-            "in": "query",
-            "name": "startDate",
-            "required": false,
-            "schema": {
-              "description": "Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.",
-              "examples": [
-                "2026-11-01T00:00:00Z"
-              ],
-              "oneOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          {
-            "allowEmptyValue": false,
-            "allowReserved": false,
-            "deprecated": false,
-            "description": "End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.",
-            "examples": {
-              "end_date-example-1": {
-                "value": "2026-11-02T00:00:00Z"
-              }
-            },
-            "in": "query",
-            "name": "endDate",
-            "required": false,
-            "schema": {
-              "description": "End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.",
-              "examples": [
-                "2026-11-02T00:00:00Z"
-              ],
-              "oneOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          {
-            "allowEmptyValue": false,
-            "allowReserved": false,
-            "deprecated": false,
-            "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
-            "in": "query",
-            "name": "window",
-            "required": false,
-            "schema": {
-              "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
-              "oneOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ThreatIntelligenceResponse"
-                }
-              }
-            },
-            "description": "Request fulfilled, document follows",
-            "headers": {}
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "description": "Validation Exception",
-                  "examples": [
-                    {
-                      "code": "validation_failed",
-                      "detail": "Bad Request",
-                      "extra": {},
-                      "status_code": 400
-                    }
-                  ],
-                  "properties": {
-                    "code": {
-                      "description": "A stable machine-readable error code.",
-                      "type": "string"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "extra": {
-                      "additionalProperties": {},
-                      "type": [
-                        "null",
-                        "object",
-                        "array"
-                      ]
-                    },
-                    "status_code": {
-                      "type": "integer"
-                    }
-                  },
-                  "required": [
-                    "detail",
-                    "status_code",
-                    "code"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Bad request syntax or unsupported method"
-          }
-        },
-        "summary": "Count traffic matching local threat lists",
         "tags": [
           "Analytics"
         ]
