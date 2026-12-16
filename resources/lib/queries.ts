@@ -23,7 +23,7 @@ import {
   fetchLiveSummary,
   fetchGeoJSON,
   fetchTrafficOrigins,
-  fetchThreatIntelligence,
+  fetchFlaggedTraffic,
   fetchGeoTimeSeries,
   fetchMalformedTimeSeries,
   fetchGlobalTopIPs,
@@ -294,8 +294,8 @@ export const queryKeys = {
       [...queryKeys.analytics.all, "time-series", params, refreshKey] as const,
     geoTimeSeries: (params: Record<string, unknown>, refreshKey?: number) =>
       [...queryKeys.analytics.all, "geo-time-series", params, refreshKey] as const,
-    threatIntelligence: (params: Record<string, unknown>) =>
-      [...queryKeys.analytics.all, "threat-intelligence", params] as const,
+    flaggedTraffic: (params: Record<string, unknown>) =>
+      [...queryKeys.analytics.all, "flagged-traffic", params] as const,
     malformedTimeSeries: (params: Record<string, unknown>, refreshKey: number) =>
       [...queryKeys.analytics.all, "malformed-time-series", params, refreshKey] as const,
     topUrls: (params: Record<string, unknown>, refreshKey?: number) =>
@@ -1529,7 +1529,7 @@ export interface UseTimeSeriesOptions {
   enabled?: boolean
 }
 
-export function useThreatIntelligence() {
+export function useFlaggedTraffic() {
   const muted = useMutedScope()
   const about = useAbout()
   const status = useAbuseIpdbStatus()
@@ -1540,7 +1540,7 @@ export function useThreatIntelligence() {
   const aboutError = !about.data && overviewReadFailed(about) ? about : undefined
   const blacklistError = !status.data && overviewReadFailed(status) ? status : undefined
   const enabled = !about.isPending && !status.isPending && !!(drop || blacklist)
-  const queryKey = queryKeys.analytics.threatIntelligence({
+  const queryKey = queryKeys.analytics.flaggedTraffic({
     range,
     customRange,
     ...mutedKeyFields(muted),
@@ -1554,7 +1554,7 @@ export function useThreatIntelligence() {
     queryKey,
     queryFn: () => {
       const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
-      return fetchThreatIntelligence(startDate, endDate, muted.flag || undefined)
+      return fetchFlaggedTraffic(startDate, endDate, muted.flag || undefined)
     },
     enabled,
     gcTime: 0,

@@ -5,7 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import type { ListTraffic } from "@/generated/api/types.gen"
 import { formatNumber } from "@/lib/api"
 import { useIpInspectorActions } from "@/lib/ip-inspector"
-import { useThreatIntelligence } from "@/lib/queries"
+import { useFlaggedTraffic } from "@/lib/queries"
 import { ThreatOverlap } from "./threat-overlap"
 import { ReadError, SnapshotTime, usePanelReadings, useSavedReading } from "./availability"
 import { Panel } from "./panels"
@@ -102,15 +102,15 @@ function Source({
   )
 }
 
-export function ThreatIntelligence() {
-  const { query, scope, drop, blacklist, aboutError, blacklistError } = useThreatIntelligence()
+export function FlaggedTraffic() {
+  const { query, scope, drop, blacklist, aboutError, blacklistError } = useFlaggedTraffic()
   const { data: saved, stale, at } = useSavedReading(scope, query, usePanelReadings().threats)
   const data = stale ? saved : query.data
   if (!drop && !blacklist && !aboutError && !blacklistError) return null
   return (
     <Panel
       className="col-span-full gap-3"
-      title="Threat intelligence"
+      title="Flagged traffic"
       icon={Radar}
       action={
         data &&

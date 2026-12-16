@@ -34,7 +34,7 @@ Security, Debug Logs and the IP inspector sheet don't show Mute IP in their IP a
 
 The list is shared across every browser and device that connects to the server. The switch that hides or shows the list is stored per browser and starts on by default.
 
-On Overview, the eye button beside the chart controls shows how many entries you have. It applies to Summary and All metrics, including request previews, traffic origins and threat matches. CrowdSec decisions and alerts stay visible. Malformed lines without a client IP still count.
+On Overview, the eye button beside the chart controls shows how many entries you have. It applies to Summary and All metrics, including request previews, traffic origins and flagged traffic. CrowdSec decisions and alerts stay visible. Malformed lines without a client IP still count.
 
 On desktop Access Logs History, Error Logs, Geo Logs and Analytics, the right end of the filter bar shows a Muted IPs button once the list has at least one entry, and the Filter menu has a Hide muted IPs switch with the entry count.
 
@@ -96,4 +96,4 @@ Manage the list at `/api/v1/muted-ips`. Each entry has the shape `{id, network, 
 
 Read-only API keys can call `GET /api/v1/muted-ips` and get a `403` on `POST` and `DELETE`. When app authentication is enabled, changing the list requires a browser session or a Read/write API key. With `APP_AUTH_DISABLED=true`, anyone who can reach the app can change the list without a session or key.
 
-To exclude muted IPs from log or analytics queries, pass `excludeMutedIps=true` to `GET /api/v1/access-logs/`, `GET /api/v1/geo-events/logs`, `GET /api/v1/geo-events/{summary,time-series,top-ips,top-countries,top-cities,top-asns}`, `GET /api/v1/geo-locations/{geojson,traffic-origins}`, and `GET /api/v1/analytics/{summary,time-series,geo-time-series,malformed-time-series,threat-intelligence,top-urls,top-user-agents,top-asns,top-ips,top-countries,top-cities}`. Passing an IP include filter on the same request overrides `excludeMutedIps=true`.
+To exclude muted IPs from log or analytics queries, pass `excludeMutedIps=true` to `GET /api/v1/access-logs/`, `GET /api/v1/geo-events/logs`, `GET /api/v1/geo-events/{summary,time-series,top-ips,top-countries,top-cities,top-asns}`, `GET /api/v1/geo-locations/{geojson,traffic-origins}`, and `GET /api/v1/analytics/{summary,time-series,geo-time-series,malformed-time-series,flagged-traffic,top-urls,top-user-agents,top-asns,top-ips,top-countries,top-cities}`. Passing an IP include filter on the same request overrides `excludeMutedIps=true`.

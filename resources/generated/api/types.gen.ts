@@ -2441,6 +2441,17 @@ export type FilterValueMatches = {
 };
 
 /**
+ * FlaggedTrafficResponse
+ *
+ * Traffic matching each local list. A null result means that list is unavailable.
+ */
+export type FlaggedTrafficResponse = {
+  abuseipdb: ListTraffic | null;
+  drop: ListTraffic | null;
+  groups: ThreatGroups | null;
+};
+
+/**
  * FormatRejectedSourceHealth
  *
  * A log source whose log format GeoMetrikks rejected. It stays listed until the next restart.
@@ -5331,17 +5342,6 @@ export type ThreatGroups = {
 };
 
 /**
- * ThreatIntelligenceResponse
- *
- * Traffic matching each local list. A null result means that list is unavailable.
- */
-export type ThreatIntelligenceResponse = {
-  abuseipdb: ListTraffic | null;
-  drop: ListTraffic | null;
-  groups: ThreatGroups | null;
-};
-
-/**
  * TimeSeriesDataPoint
  *
  * Request metrics for one bucket.
@@ -6859,6 +6859,63 @@ export type ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses = {
 export type ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponse =
   ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses[keyof ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses];
 
+export type ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
+    /**
+     * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.
+     */
+    startDate?: string | null;
+    /**
+     * End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.
+     */
+    endDate?: string | null;
+    /**
+     * A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.
+     */
+    window?: string | null;
+  };
+  url: "/api/v1/analytics/flagged-traffic";
+};
+
+export type ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficError =
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors[keyof ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors];
+
+export type ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: FlaggedTrafficResponse;
+};
+
+export type ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponse =
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses[keyof ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses];
+
 export type ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesData = {
   body?: never;
   path?: never;
@@ -7167,63 +7224,6 @@ export type ApiV1AnalyticsSummaryGetSummaryResponses = {
 
 export type ApiV1AnalyticsSummaryGetSummaryResponse =
   ApiV1AnalyticsSummaryGetSummaryResponses[keyof ApiV1AnalyticsSummaryGetSummaryResponses];
-
-export type ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceData = {
-  body?: never;
-  path?: never;
-  query?: {
-    /**
-     * Leave out the muted IPs. An IP include filter on the same request wins.
-     */
-    excludeMutedIps?: boolean;
-    /**
-     * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.
-     */
-    startDate?: string | null;
-    /**
-     * End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.
-     */
-    endDate?: string | null;
-    /**
-     * A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.
-     */
-    window?: string | null;
-  };
-  url: "/api/v1/analytics/threat-intelligence";
-};
-
-export type ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors = {
-  /**
-   * Validation Exception
-   */
-  400: {
-    /**
-     * A stable machine-readable error code.
-     */
-    code: string;
-    detail: string;
-    extra?:
-      | null
-      | {
-          [key: string]: unknown;
-        }
-      | Array<unknown>;
-    status_code: number;
-  };
-};
-
-export type ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceError =
-  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors[keyof ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors];
-
-export type ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses = {
-  /**
-   * Request fulfilled, document follows
-   */
-  200: ThreatIntelligenceResponse;
-};
-
-export type ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponse =
-  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses[keyof ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses];
 
 export type ApiV1AnalyticsTimeSeriesGetTimeSeriesData = {
   body?: never;

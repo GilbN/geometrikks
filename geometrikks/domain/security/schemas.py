@@ -647,7 +647,7 @@ class ThreatGroups(msgspec.Struct, rename="camel", kw_only=True):
     abuseipdb_only: ListTraffic
 
 
-class ThreatIntelligenceResponse(msgspec.Struct, rename="camel"):
+class FlaggedTrafficResponse(msgspec.Struct, rename="camel"):
     """Traffic matching each local list. A null result means that list is unavailable."""
 
     drop: ListTraffic | None

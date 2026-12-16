@@ -24,7 +24,7 @@ import {
   apiV1GeoEventsTopIpsGetGeoLogTopIps,
   apiV1AnalyticsGeoTimeSeriesGetGeoTimeSeries,
   apiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeries,
-  apiV1AnalyticsThreatIntelligenceGetThreatIntelligence,
+  apiV1AnalyticsFlaggedTrafficGetFlaggedTraffic,
   apiV1AnalyticsTimeSeriesGetTimeSeries,
   apiV1AnalyticsTopCitiesGetTopCities,
   apiV1AnalyticsTopCountriesGetTopCountries,
@@ -942,12 +942,12 @@ export async function fetchTimeSeries(params: TimeSeriesParams & AnalyticsFilter
   return data
 }
 
-export async function fetchThreatIntelligence(
+export async function fetchFlaggedTraffic(
   startDate: string,
   endDate: string,
   excludeMutedIps?: boolean,
 ) {
-  const { data } = await apiV1AnalyticsThreatIntelligenceGetThreatIntelligence({
+  const { data } = await apiV1AnalyticsFlaggedTrafficGetFlaggedTraffic({
     query: { startDate, endDate, excludeMutedIps },
     throwOnError: true,
   })

@@ -42,7 +42,7 @@ import { CardChartsSwitch } from "./card-charts-switch"
 import { DateTimeRange } from "./date-time-range"
 import { AllMetrics, timingNote } from "./summary-sections"
 import { TrafficOriginStats } from "./traffic-origin-stats"
-import { ThreatIntelligence } from "./threat-intelligence"
+import { FlaggedTraffic } from "./flagged-traffic"
 import { useOriginsPanel } from "./traffic-origins"
 import { TrafficPanel } from "./traffic-panel"
 import { useRequestPreview } from "@/hooks/use-request-preview"
@@ -354,7 +354,7 @@ function SectionsGrid({
         {security.first && crowdsec}
         {traffic}
         {!security.first && crowdsec}
-        <ThreatIntelligence key={"threats-" + scope} />
+        <FlaggedTraffic key={"threats-" + scope} />
         {origins}
         {missing && health}
         {responses}
@@ -364,7 +364,7 @@ function SectionsGrid({
     <div className="grid gap-4 @min-[900px]:grid-cols-[minmax(0,1.66fr)_minmax(0,1fr)]">
       {traffic}
       {security.disabled ? health : crowdsec}
-      <ThreatIntelligence key={"threats-" + scope} />
+      <FlaggedTraffic key={"threats-" + scope} />
       {origins}
       {security.disabled ? (
         series.shown ? (

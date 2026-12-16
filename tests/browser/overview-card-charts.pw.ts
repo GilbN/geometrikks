@@ -837,7 +837,7 @@ test("Summary shows list matches independently and opens the IP inspector on a p
     external.push(route.request().url())
     await route.abort()
   })
-  await page.route("**/analytics/threat-intelligence?*", async (route) => {
+  await page.route("**/analytics/flagged-traffic?*", async (route) => {
     reads.push(new URL(route.request().url()))
     await route.fulfill({
       json: {
@@ -852,7 +852,7 @@ test("Summary shows list matches independently and opens the IP inspector on a p
     })
   })
   await openOverview(page, { range: "7d" })
-  const panel = page.locator('[data-slot="card"]').filter({ hasText: "Threat intelligence" })
+  const panel = page.locator('[data-slot="card"]').filter({ hasText: "Flagged traffic" })
   const source = panel.getByRole("button", { name: /AbuseIPDB blacklist/ })
   await expect(source).toContainText("13 requests")
   await expect(panel).toHaveCount(1)
@@ -933,7 +933,7 @@ test("Unavailable list metadata and a failed refresh keep the last DROP count un
       },
     }),
   )
-  await page.route("**/analytics/threat-intelligence?*", async (route) => {
+  await page.route("**/analytics/flagged-traffic?*", async (route) => {
     if (failed) {
       await route.fulfill({ status: 503, json: { detail: "Unavailable" } })
       return
@@ -953,7 +953,7 @@ test("Unavailable list metadata and a failed refresh keep the last DROP count un
     })
   })
   await openOverview(page, { range: "24h" })
-  const panel = page.locator('[data-slot="card"]').filter({ hasText: "Threat intelligence" })
+  const panel = page.locator('[data-slot="card"]').filter({ hasText: "Flagged traffic" })
   const source = panel.getByRole("button", { name: /Spamhaus DROP/ })
   await expect(source).toContainText("12 requests")
   const refresh = page.getByRole("button", { name: "Refresh data" })
@@ -963,7 +963,7 @@ test("Unavailable list metadata and a failed refresh keep the last DROP count un
   failed = false
   recovering = true
   try {
-    const request = page.waitForRequest("**/analytics/threat-intelligence?*")
+    const request = page.waitForRequest("**/analytics/flagged-traffic?*")
     await refresh.click()
     await request
     await expect(source).toHaveCount(0)
@@ -987,7 +987,7 @@ test("Unavailable list metadata and a failed refresh keep the last DROP count un
   await expect(source).toHaveCount(0)
 })
 
-test("Threat intelligence filters the busiest IPs without double-counting shared requests", async ({
+test("Flagged traffic filters the busiest IPs without double-counting shared requests", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -1010,7 +1010,7 @@ test("Threat intelligence filters the busiest IPs without double-counting shared
   const drop = { ip: "192.0.2.50", network: shared.network, requests: 9 }
   const abuse = { ip: "203.0.113.81", network: null, requests: 10 }
   let reads = 0
-  await page.route("**/analytics/threat-intelligence?*", (route) => {
+  await page.route("**/analytics/flagged-traffic?*", (route) => {
     reads++
     return route.fulfill({
       json: {
@@ -1035,7 +1035,7 @@ test("Threat intelligence filters the busiest IPs without double-counting shared
       lists.push(request.url())
   })
   await openOverview(page, { range: "24h" })
-  const panel = page.locator('[data-slot="card"]').filter({ hasText: "Threat intelligence" })
+  const panel = page.locator('[data-slot="card"]').filter({ hasText: "Flagged traffic" })
   const tabs = panel.getByRole("tablist")
   const show = panel.getByRole("button", { name: "Show busiest IPs" })
   const groups = panel.getByRole("group", { name: "Filter IPs by list membership" })

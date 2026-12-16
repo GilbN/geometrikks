@@ -51,6 +51,9 @@ import type {
   ApiV1AccessLogsTimelineGetAccessLogTimelineData,
   ApiV1AccessLogsTimelineGetAccessLogTimelineErrors,
   ApiV1AccessLogsTimelineGetAccessLogTimelineResponses,
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficData,
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors,
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesData,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesErrors,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesResponses,
@@ -66,9 +69,6 @@ import type {
   ApiV1AnalyticsSummaryGetSummaryData,
   ApiV1AnalyticsSummaryGetSummaryErrors,
   ApiV1AnalyticsSummaryGetSummaryResponses,
-  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceData,
-  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors,
-  ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses,
   ApiV1AnalyticsTimeSeriesCumulativeGetCumulativeTimeSeriesData,
   ApiV1AnalyticsTimeSeriesCumulativeGetCumulativeTimeSeriesErrors,
   ApiV1AnalyticsTimeSeriesCumulativeGetCumulativeTimeSeriesResponses,
@@ -358,6 +358,7 @@ export type OperationName =
   | "get_error_log_overview"
   | "get_error_log_status"
   | "get_error_log_timeline"
+  | "get_flagged_traffic"
   | "get_geo_log_facets"
   | "get_geo_log_summary"
   | "get_geo_log_time_series"
@@ -380,7 +381,6 @@ export type OperationName =
   | "get_status"
   | "get_summary"
   | "get_system_settings"
-  | "get_threat_intelligence"
   | "get_time_series"
   | "get_top_asns"
   | "get_top_cities"
@@ -473,6 +473,7 @@ export interface OperationDataTypes {
   "get_error_log_overview": ApiV1ErrorLogsOverviewGetErrorLogOverviewData
   "get_error_log_status": ApiV1ErrorLogsStatusGetErrorLogStatusData
   "get_error_log_timeline": ApiV1ErrorLogsTimelineGetErrorLogTimelineData
+  "get_flagged_traffic": ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficData
   "get_geo_log_facets": ApiV1GeoEventsFacetsGetGeoLogFacetsData
   "get_geo_log_summary": ApiV1GeoEventsSummaryGetGeoLogSummaryData
   "get_geo_log_time_series": ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeriesData
@@ -495,7 +496,6 @@ export interface OperationDataTypes {
   "get_status": ApiV1CrowdsecStatusGetStatusData
   "get_summary": ApiV1AnalyticsSummaryGetSummaryData
   "get_system_settings": ApiV1SystemSettingsGetSystemSettingsData
-  "get_threat_intelligence": ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceData
   "get_time_series": ApiV1AnalyticsTimeSeriesGetTimeSeriesData
   "get_top_asns": ApiV1AnalyticsTopAsnsGetTopAsnsData
   "get_top_cities": ApiV1AnalyticsTopCitiesGetTopCitiesData
@@ -589,6 +589,7 @@ export interface OperationResponseTypes {
   "get_error_log_overview": ApiV1ErrorLogsOverviewGetErrorLogOverviewResponses
   "get_error_log_status": ApiV1ErrorLogsStatusGetErrorLogStatusResponses
   "get_error_log_timeline": ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses
+  "get_flagged_traffic": ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses
   "get_geo_log_facets": ApiV1GeoEventsFacetsGetGeoLogFacetsResponses
   "get_geo_log_summary": ApiV1GeoEventsSummaryGetGeoLogSummaryResponses
   "get_geo_log_time_series": ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeriesResponses
@@ -611,7 +612,6 @@ export interface OperationResponseTypes {
   "get_status": ApiV1CrowdsecStatusGetStatusResponses
   "get_summary": ApiV1AnalyticsSummaryGetSummaryResponses
   "get_system_settings": ApiV1SystemSettingsGetSystemSettingsResponses
-  "get_threat_intelligence": ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceResponses
   "get_time_series": ApiV1AnalyticsTimeSeriesGetTimeSeriesResponses
   "get_top_asns": ApiV1AnalyticsTopAsnsGetTopAsnsResponses
   "get_top_cities": ApiV1AnalyticsTopCitiesGetTopCitiesResponses
@@ -705,6 +705,7 @@ export interface OperationErrorTypes {
   "get_error_log_overview": ApiV1ErrorLogsOverviewGetErrorLogOverviewErrors
   "get_error_log_status": never
   "get_error_log_timeline": ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors
+  "get_flagged_traffic": ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors
   "get_geo_log_facets": never
   "get_geo_log_summary": ApiV1GeoEventsSummaryGetGeoLogSummaryErrors
   "get_geo_log_time_series": ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeriesErrors
@@ -727,7 +728,6 @@ export interface OperationErrorTypes {
   "get_status": never
   "get_summary": ApiV1AnalyticsSummaryGetSummaryErrors
   "get_system_settings": never
-  "get_threat_intelligence": ApiV1AnalyticsThreatIntelligenceGetThreatIntelligenceErrors
   "get_time_series": ApiV1AnalyticsTimeSeriesGetTimeSeriesErrors
   "get_top_asns": ApiV1AnalyticsTopAsnsGetTopAsnsErrors
   "get_top_cities": ApiV1AnalyticsTopCitiesGetTopCitiesErrors

@@ -19,12 +19,12 @@ from geometrikks.domain.muted_ips.filters import muted_ip_sql
 from geometrikks.domain.security.schemas import (
     DropNetworkHits,
     DropNetworkOrigin,
+    FlaggedTrafficResponse,
     IpEnrichment,
     IpLocation,
     ListTraffic,
     MatchedClient,
     ThreatGroups,
-    ThreatIntelligenceResponse,
 )
 from geometrikks.lib.scan_planning import plan_for_wide_scan
 from geometrikks.lib.time import ensure_utc
@@ -276,10 +276,10 @@ class DropTrafficRepository:
             )
         """, {**params, **muted_params}
 
-    async def threat_intelligence(
+    async def flagged_traffic(
         self, start: datetime, end: datetime, *, drop: bool, abuseipdb: bool,
         muted_networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] | None = None,
-    ) -> ThreatIntelligenceResponse:
+    ) -> FlaggedTrafficResponse:
         """Count each client once per list, including clients on both lists."""
         traffic: dict[str, ListTraffic] = {}
         sources = []
@@ -298,7 +298,7 @@ class DropTrafficRepository:
                 JOIN abuseipdb_blacklist bl ON bl.ip_address = per_client.client_ip
             """)
         if not sources:
-            return ThreatIntelligenceResponse(drop=None, abuseipdb=None, groups=None)
+            return FlaggedTrafficResponse(drop=None, abuseipdb=None, groups=None)
 
         groups_sql = ""
         if drop and abuseipdb:
@@ -351,7 +351,7 @@ class DropTrafficRepository:
             groups = ThreatGroups(
                 drop_only=traffic["drop_only"], both=traffic["both"], abuseipdb_only=traffic["abuseipdb_only"]
             )
-        return ThreatIntelligenceResponse(drop=traffic.get("drop"), abuseipdb=traffic.get("abuseipdb"), groups=groups)
+        return FlaggedTrafficResponse(drop=traffic.get("drop"), abuseipdb=traffic.get("abuseipdb"), groups=groups)
 
     async def network_hits(self, start: datetime, end: datetime) -> list[DropNetworkHits]:
         """Hits and distinct IPs per DROP network with traffic in ``[start, end)``.
