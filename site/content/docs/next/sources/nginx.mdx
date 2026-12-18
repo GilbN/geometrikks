@@ -1,9 +1,11 @@
 ---
 title: nginx
-description: Make nginx write the geometrikks-json access log and point GeoMetrikks at it.
+description: Record the hostname and response times for each nginx request, then explore the traffic in GeoMetrikks.
 ---
 
-GeoMetrikks reads a keyed JSON access log called `geometrikks-json`. nginx writes it once you add a `log_format` and use it on an `access_log`.
+For live traffic, define a JSON log format in `nginx.conf` and [mount the log directory](#point-geometrikks-at-the-file) in GeoMetrikks. The format below includes the host and timing fields that nginx's built-in `combined` format leaves out.
+
+Already have a `combined` log? You can [import older requests](#backfilling-archives-in-nginxs-own-format) without changing the file. For a one-off report, see [GoAccess vs GeoMetrikks](/guides/goaccess-vs-geometrikks/).
 
 ## Add the log format
 

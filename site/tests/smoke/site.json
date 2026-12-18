@@ -1,5 +1,82 @@
 [
-  { "path": "/", "status": 200, "headers": { "x-content-type-options": "nosniff" } },
+  {
+    "path": "/",
+    "status": 200,
+    "headers": { "x-content-type-options": "nosniff" },
+    "contains": [
+      "<title>GeoMetrikks | Self-hosted access log analyzer and live map</title>",
+      "\"@type\":\"WebSite\"",
+      "\"@type\":\"SoftwareApplication\"",
+      "rel=\"icon\" href=\"/favicon.svg\"",
+      "href=\"/guides/pangolin-access-logs/\"",
+      "href=\"/guides/goaccess-vs-geometrikks/\"",
+      "href=\"/guides/analytics-without-tracking-scripts/\""
+    ]
+  },
+  { "path": "/robots.txt", "status": 200, "contains": ["Sitemap: https://geometrikks.dev/sitemap.xml"] },
+  {
+    "path": "/sitemap.xml",
+    "status": 200,
+    "contains": [
+      "<loc>https://geometrikks.dev/docs/</loc>",
+      "<loc>https://geometrikks.dev/guides/pangolin-access-logs/</loc>",
+      "<loc>https://geometrikks.dev/guides/goaccess-vs-geometrikks/</loc>",
+      "<loc>https://geometrikks.dev/guides/analytics-without-tracking-scripts/</loc>"
+    ],
+    "absent": ["/docs/next/"]
+  },
+  {
+    "path": "/guides/pangolin-access-logs/",
+    "status": 200,
+    "contains": [
+      "<title>Map Pangolin traffic with Traefik access logs | GeoMetrikks</title>",
+      "rel=\"canonical\" href=\"https://geometrikks.dev/guides/pangolin-access-logs/\"",
+      "property=\"og:url\" content=\"https://geometrikks.dev/guides/pangolin-access-logs/\"",
+      "/docs/sources/traefik/#pangolin"
+    ],
+    "absent": ["name=\"robots\" content=\"noindex"]
+  },
+  {
+    "path": "/guides/goaccess-vs-geometrikks/",
+    "status": 200,
+    "contains": [
+      "<title>GoAccess vs GeoMetrikks</title>",
+      "rel=\"canonical\" href=\"https://geometrikks.dev/guides/goaccess-vs-geometrikks/\"",
+      "property=\"og:url\" content=\"https://geometrikks.dev/guides/goaccess-vs-geometrikks/\"",
+      "goaccess access.log --log-format=COMBINED"
+    ],
+    "absent": ["name=\"robots\" content=\"noindex"]
+  },
+  {
+    "path": "/guides/analytics-without-tracking-scripts/",
+    "status": 200,
+    "contains": [
+      "<title>Self-hosted analytics without tracking scripts | GeoMetrikks</title>",
+      "rel=\"canonical\" href=\"https://geometrikks.dev/guides/analytics-without-tracking-scripts/\"",
+      "property=\"og:url\" content=\"https://geometrikks.dev/guides/analytics-without-tracking-scripts/\"",
+      "/docs/#outbound-traffic"
+    ],
+    "absent": ["name=\"robots\" content=\"noindex"]
+  },
+  {
+    "path": "/docs/sources/traefik/",
+    "status": 200,
+    "contains": [
+      "<title>Traefik access logs and GeoIP mapping | GeoMetrikks docs</title>",
+      "name=\"description\" content=\"Write Traefik access logs to a JSON file, keep the client IP and hostname, and map requests from Traefik or a self-hosted Pangolin server.\"",
+      "property=\"og:url\" content=\"https://geometrikks.dev/docs/sources/traefik/\"",
+      "property=\"og:image\" content=\"https://geometrikks.dev/og.png\"",
+      "name=\"twitter:card\" content=\"summary_large_image\"",
+      "\"@type\":\"BreadcrumbList\"",
+      "\"item\":\"https://geometrikks.dev/docs/sources/traefik/\""
+    ],
+    "absent": ["\"item\":\"https://geometrikks.dev/docs/sources/\"", "name=\"robots\" content=\"noindex"]
+  },
+  {
+    "path": "/docs/",
+    "status": 200,
+    "contains": ["<title>Reverse proxy log analysis and setup | GeoMetrikks docs</title>"]
+  },
   { "path": "/docs/", "status": 200, "scope": "article", "contains": ["Introduction"] },
   {
     "path": "/docs/next/",
@@ -10,7 +87,7 @@
     "path": "/docs/next/",
     "status": 200,
     "scope": "article",
-    "contains": ["Introduction", "api.github.com", "www.spamhaus.org", "RDAP"]
+    "contains": ["Introduction", "api.github.com", "www.spamhaus.org", "RDAP", "href=\"/guides/analytics-without-tracking-scripts/\""]
   },
   {
     "path": "/docs/next/get-started/quickstart/",
@@ -35,7 +112,7 @@
     "path": "/docs/next/sources/nginx/",
     "status": 200,
     "scope": "article",
-    "contains": ["geometrikks-json", "LOGPARSER_LOG_FORMATS"]
+    "contains": ["geometrikks-json", "LOGPARSER_LOG_FORMATS", "href=\"/guides/goaccess-vs-geometrikks/\""]
   },
   {
     "path": "/docs/next/sources/nginx-proxy-manager/",
@@ -47,7 +124,7 @@
     "path": "/docs/next/sources/traefik/",
     "status": 200,
     "scope": "article",
-    "contains": ["traefik-json", "OriginDuration"]
+    "contains": ["traefik-json", "OriginDuration", "href=\"/guides/pangolin-access-logs/\""]
   },
   {
     "path": "/docs/next/sources/caddy/",

@@ -1,5 +1,10 @@
 [
-  { "path": "/docs/quickstart/", "status": 200, "contains": ["FIXTURE-LATEST-QUICKSTART"] },
+  {
+    "path": "/docs/quickstart/",
+    "status": 200,
+    "contains": ["FIXTURE-LATEST-QUICKSTART", "<title>Quickstart | GeoMetrikks docs</title>"],
+    "absent": ["name=\"robots\" content=\"noindex"]
+  },
   { "path": "/docs/next/quickstart/", "status": 200, "contains": ["FIXTURE-NEXT-QUICKSTART"] },
   { "path": "/docs/guides/nested/", "status": 200, "contains": ["FIXTURE-LATEST-NESTED"] },
   { "path": "/docs/new-feature/", "status": 302, "location": "/docs/next/new-feature/" },
@@ -27,9 +32,25 @@
   {
     "path": "/docs/reference/api/health/HealthHealth/",
     "status": 200,
+    "contains": ["name=\"description\" content=\"GET /health · FIXTURE-API-0.1.0.\""]
+  },
+  {
+    "path": "/docs/reference/api/health/HealthHealth/",
+    "status": 200,
     "scope": "article",
     "contains": ["FIXTURE-API-0.1.0", "https://geometrikks.example.com/health"],
     "absent": ["Check that the app is up", "'https://example.com/health"]
+  },
+  {
+    "path": "/docs/next/reference/api/health/HealthHealth/",
+    "status": 200,
+    "contains": [
+      "name=\"robots\" content=\"noindex, follow\"",
+      "\"item\":\"https://geometrikks.dev/docs/next/\"",
+      "\"item\":\"https://geometrikks.dev/docs/next/reference/api/\"",
+      "\"item\":\"https://geometrikks.dev/docs/next/reference/api/health/HealthHealth/\""
+    ],
+    "absent": ["\"item\":\"https://geometrikks.dev/docs/\"", "\"item\":\"https://geometrikks.dev/docs/next/reference/api/health/\""]
   },
   {
     "path": "/docs/next/reference/api/health/HealthHealth/",

@@ -3,18 +3,13 @@ import type { ReactNode } from "react";
 import { Mark } from "@/components/brand/Mark";
 import { Wordmark } from "@/components/brand/Wordmark";
 import { Footer } from "@/components/landing/Footer";
+import { pageMetadata } from "@/lib/seo";
 
 const title = "GeoMetrikks for Chrome privacy policy";
 const description =
   "What the GeoMetrikks for Chrome extension stores on your device and sends to your own GeoMetrikks server. Nothing goes to its authors.";
 
-export const metadata: Metadata = {
-  title,
-  description,
-  alternates: { canonical: "/chrome-extension/privacy/" },
-  icons: { icon: { url: "/favicon.svg", type: "image/svg+xml" } },
-  openGraph: { type: "website", siteName: "GeoMetrikks", title, description, url: "/chrome-extension/privacy/" },
-};
+export const metadata: Metadata = pageMetadata("/chrome-extension/privacy/", title, description);
 
 export const viewport: Viewport = { themeColor: "#010810" };
 

@@ -1,15 +1,17 @@
 ---
 title: Nginx Proxy Manager
-description: Have Nginx Proxy Manager write a geometrikks-json log next to its own, and import the logs it already wrote.
+description: Collect live traffic from Nginx Proxy Manager and import older requests from its per-host logs.
 ---
 
-Nginx Proxy Manager writes each proxy host's log in its own `proxy` format. That format has no request time, upstream time, protocol, remote user or raw request line, so GeoMetrikks doesn't tail it live. Setting `LOGPARSER_LOG_FORMATS=npm` fails startup with a message that says to have NPM write a `geometrikks-json` log instead. The `npm` format is for `import-logs` only, as [Import NPM's existing logs](#import-npms-existing-logs) describes.
+For live traffic, have Nginx Proxy Manager (NPM) write a [second JSON log](#set-up-the-json-log) alongside its own logs. With the usual Docker mount, the new file is `./data/logs/geometrikks_access.log` on the host.
 
-NPM can write a second log next to its own through its [custom nginx configuration](https://nginxproxymanager.com/advanced-config/#custom-nginx-configurations) files. Point that second log at the `geometrikks-json` format and tail it. NPM's own logs stay as they are.
+For past traffic, [import NPM's rotated logs](#import-npms-existing-logs). Use the cutoff time to avoid counting requests that GeoMetrikks already read from the JSON file.
+
+NPM's own format omits request and upstream times, protocol, remote user and the raw request line. Only `import-logs` reads this format. Setting `LOGPARSER_LOG_FORMATS=npm` prevents the app from starting.
 
 ## Set up the JSON log
 
-The `/data/...` paths below are inside the NPM container. With the usual `./data:/data` mount, `/data/nginx/custom/http_top.conf` is `./data/nginx/custom/http_top.conf` on the host.
+The paths in [NPM's custom nginx configuration](https://nginxproxymanager.com/advanced-config/#custom-nginx-configurations) are inside the NPM container. With the usual `./data:/data` mount, `/data/nginx/custom/http_top.conf` is `./data/nginx/custom/http_top.conf` on the host.
 
 1. Copy the `log_format geometrikks_json` block from the [nginx page](./nginx.mdx#add-the-log-format) into `/data/nginx/custom/http_top.conf`. NPM includes this file at the top of the `http` block, before it loads the proxy hosts. If the file already exists, append the block. Define it once.
 

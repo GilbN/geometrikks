@@ -3,6 +3,7 @@ import { Agents } from "@/components/landing/Agents";
 import { BuiltWith } from "@/components/landing/BuiltWith";
 import { Features } from "@/components/landing/Features";
 import { Footer } from "@/components/landing/Footer";
+import { Guides } from "@/components/landing/Guides";
 import { Hero } from "@/components/landing/Hero";
 import { Install } from "@/components/landing/Install";
 import { Lightbox } from "@/components/landing/Lightbox";
@@ -11,46 +12,41 @@ import { Phone } from "@/components/landing/Phone";
 import { Screens } from "@/components/landing/Screens";
 import { Security } from "@/components/landing/Security";
 import { Sources } from "@/components/landing/Sources";
+import { JsonLd, pageMetadata, siteOrigin } from "@/lib/seo";
 
-const title = "GeoMetrikks · Your access logs, on a live map";
+const title = "GeoMetrikks | Self-hosted access log analyzer and live map";
 const description =
-  "Your reverse proxy's access log on a live map. nginx, Traefik, Caddy or Loki. Self-hosted, one Docker image.";
+  "Map nginx, Nginx Proxy Manager, Traefik and Caddy access logs in real time. Explore traffic, investigate IPs and manage CrowdSec bans on your own server.";
 
-export const metadata: Metadata = {
-  title,
-  description,
-  alternates: { canonical: "/" },
-  icons: { icon: { url: "/favicon.svg", type: "image/svg+xml" } },
-  openGraph: {
-    type: "website",
-    siteName: "GeoMetrikks",
-    title,
-    description,
-    url: "/",
-    images: [{ url: "/og.png", width: 1280, height: 640 }],
-  },
-  twitter: { card: "summary_large_image" },
-};
+export const metadata: Metadata = pageMetadata("/", title, description);
 
 export const viewport: Viewport = { themeColor: "#010810" };
 
-const jsonLd = {
+const website = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: "GeoMetrikks",
+  url: `${siteOrigin}/`,
+};
+
+const software = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   name: "GeoMetrikks",
-  url: "https://geometrikks.dev/",
+  url: `${siteOrigin}/`,
   description,
   applicationCategory: "DeveloperApplication",
   operatingSystem: "Docker",
   license: "https://opensource.org/licenses/MIT",
-  codeRepository: "https://github.com/GilbN/geometrikks",
+  sameAs: "https://github.com/GilbN/geometrikks",
 };
 
 export default function HomePage() {
   return (
     <>
       <link rel="sitemap" href="/sitemap.xml" />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <JsonLd data={website} />
+      <JsonLd data={software} />
       <Nav />
       <Hero />
       <Screens />
@@ -60,6 +56,7 @@ export default function HomePage() {
       <Sources />
       <Agents />
       <Install />
+      <Guides />
       <BuiltWith />
       <Footer />
       <Lightbox />

@@ -1,9 +1,11 @@
 ---
 title: Caddy
-description: Write Caddy's JSON access log to a file, add upstream timing, and keep the time and duration formats GeoMetrikks reads.
+description: Read Caddy's JSON access logs in GeoMetrikks and measure how long upstream requests take.
 ---
 
-GeoMetrikks reads Caddy's native JSON access log, the `caddy-json` format. Caddy logs to stderr by default, so give the site, or a wildcard site block, a `log` directive that writes to a file.
+Enable access logging with the [`log` directive](https://caddyserver.com/docs/caddyfile/directives/log) in your Caddyfile. Its default output is stderr. Set `output file` and `format json` so GeoMetrikks can read the `caddy-json` format from the [mounted file](#point-geometrikks-at-the-file).
+
+If Caddy sits behind a CDN, [check the client address](#client-address) before mapping traffic. Seeing every request come from one data center can mean you're logging the CDN's IP.
 
 ## Write the log to a file
 
