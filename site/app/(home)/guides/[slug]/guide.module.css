@@ -1,0 +1,116 @@
+.nav,
+.nav a:first-child {
+  display: flex;
+  align-items: center;
+}
+.nav {
+  flex-wrap: wrap;
+  padding: 20px 0;
+  gap: 12px clamp(12px, 3vw, 32px);
+  font-size: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.nav a:first-child {
+  gap: 10px;
+  margin-right: auto;
+}
+.nav a:hover,
+.header > div > span {
+  color: var(--accent);
+}
+.header {
+  --stacked-phone-display: none;
+  display: grid;
+  grid-template-columns: 4fr 5fr;
+  align-items: center;
+  gap: 5%;
+  padding: clamp(44px, 6vw, 84px) 0;
+  border-bottom: 1px solid var(--line-strong);
+}
+.header > div > span {
+  font-size: 14px;
+}
+.header h1 {
+  margin: 16px 0 20px;
+  font-size: clamp(34px, 3.8vw, 56px);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.07;
+  text-wrap: balance;
+}
+.header p {
+  font-size: clamp(17px, 1.5vw, 20px);
+  color: var(--fg-dim);
+}
+.header a img {
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+}
+.body {
+  max-width: 68ch;
+  margin: 0 auto;
+  padding: 48px 0 96px;
+  font-size: clamp(16px, 1.4vw, 18px);
+  line-height: 1.75;
+  color: color-mix(in oklab, var(--fg) 72%, var(--fg-dim));
+  overflow-wrap: anywhere;
+}
+.body h2 {
+  margin: 1.8em 0 0.6em;
+  font-weight: 600;
+  font-size: 1.55em;
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+  color: var(--fg);
+}
+.body p,
+.body pre {
+  margin-bottom: 1em;
+}
+.body a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.body a:hover,
+.body strong {
+  color: var(--fg);
+}
+.body code {
+  font-size: 0.9em;
+  color: var(--fg);
+}
+.body table {
+  width: 100%;
+  overflow-wrap: normal;
+  font-size: 0.88em;
+}
+.body th,
+.body td {
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line-strong);
+  padding: 12px clamp(6px, 2vw, 16px) 12px 0;
+}
+.body th {
+  color: var(--fg);
+}
+@media (max-width: 850px) {
+  .header {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+}
+@media (max-width: 640px) {
+  .header {
+    padding: 32px 0;
+    gap: 24px;
+  }
+  .body {
+    padding: 32px 0 64px;
+  }
+  .body th:last-child,
+  .body td:last-child {
+    padding-right: 0;
+  }
+}

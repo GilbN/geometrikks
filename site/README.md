@@ -98,6 +98,19 @@ says what reads it.
 
 Run the `unslop` skill over a page before you commit it.
 
+### Access log guides
+
+The home page links to guides at `/guides/<slug>/`. They publish with the
+site, independently of docs releases. Add the slug, category, title, summary and screenshot
+scene to `lib/guides.ts`. Write the article beside
+`app/(home)/guides/[slug]/page.tsx` and register it in that page's
+`articles` map. The home page and sitemap read the same list.
+
+Link to the latest released docs and check the instructions against that
+version. Add the route to `tests/smoke/site.json` and include any new link
+targets and headings in the docs fixture. Once a docs release links to a
+guide, keep that URL working for readers of the frozen page.
+
 ## Versions and URLs
 
 Docs live in `content/docs/<version>/`, one folder per version: `next` for
@@ -307,3 +320,41 @@ what that build does.
 referrer policy on every response. Pages under `/docs/next/` carry a
 `robots` meta tag with `noindex, follow`, set in
 `app/docs/[[...slug]]/page.tsx`, which keeps `next` out of search results.
+
+### Search and link previews
+
+`lib/docs-metadata.ts` sets search titles and optional descriptions by
+unversioned slug. Use `""` for the docs home page. Write copy that fits
+both latest and next. Omit the description to use each version's own
+frontmatter. The layout adds ` | GeoMetrikks docs` to the browser title.
+Keep both keys after a rename until no docs version uses the old slug.
+
+API previews show the HTTP method and path followed by the first sentence
+of the operation description. If that would exceed 160 characters or the
+description is missing, the preview uses the operation summary. The API
+page and site search keep the full text.
+
+`public/robots.txt` points crawlers to the [sitemap](https://geometrikks.dev/sitemap.xml).
+Keep `/docs/next/` crawlable so search engines can read its `noindex` tag.
+After deployment, check that [robots.txt](https://geometrikks.dev/robots.txt)
+still lists the sitemap below any text Cloudflare adds.
+
+### Redirect HTTP and www
+
+Cloudflare's [static asset redirects](https://developers.cloudflare.com/workers/static-assets/redirects/)
+match paths only. Set up one [Single Redirect](https://developers.cloudflare.com/rules/url-forwarding/single-redirects/)
+in the geometrikks.dev zone. Both the apex and www need proxied DNS records
+and a certificate that covers them.
+
+| Setting | Value |
+| --- | --- |
+| Custom filter expression | `(http.host eq "www.geometrikks.dev") or (http.host eq "geometrikks.dev" and not ssl)` |
+| Dynamic target URL | `concat("https://geometrikks.dev", http.request.uri.path)` |
+| Status code | 301 |
+| Preserve query string | On |
+
+Verify that HTTP on both hosts and HTTPS on www each return one 301 for
+`/docs/sources/traefik/?example=1`. The destination should be
+[the same path and query on the HTTPS apex](https://geometrikks.dev/docs/sources/traefik/?example=1)
+and return 200. If HTTP on www takes two hops, check for an earlier
+Always Use HTTPS redirect.

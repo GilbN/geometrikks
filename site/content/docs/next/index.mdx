@@ -1,21 +1,25 @@
 ---
 title: Introduction
-description: What GeoMetrikks does, what it runs on and which outside services it contacts.
+description: Map requests, search reverse proxy logs and investigate traffic on your own server.
 ---
 
-GeoMetrikks reads the access logs your reverse proxy writes, looks up where each request came from in MaxMind's GeoLite2 databases, and shows the result on a live world map and a traffic analytics dashboard. If you run CrowdSec, it connects to the CrowdSec Local API, so you can see who is banned next to the traffic they sent and ban or unban an IP from the app.
+GeoMetrikks reads the access logs your reverse proxy writes. It looks up each IP in MaxMind's GeoLite2 databases and plots requests on a live world map. You can [analyze a traffic spike without adding a tracking script](/guides/analytics-without-tracking-scripts/) to your site.
+
+Start with the [Docker Compose quickstart](./get-started/quickstart.mdx). If you already run GeoMetrikks, [choose a log source](#what-it-reads) or [troubleshoot an empty map](./operate/faq.mdx#the-map-is-empty).
 
 <Screenshot scene="live" />
 
 ## What it reads
 
-GeoMetrikks tails log files from nginx, Nginx Proxy Manager, Traefik and Caddy. Pangolin works through its Traefik log. If your proxies already ship their logs to Grafana Loki, GeoMetrikks can read the lines from Loki instead of a mounted file, or do both side by side. Archived and rotated logs, plain or `.gz`, can be imported after the fact.
+- For local files, follow the setup for [nginx](./sources/nginx.mdx), [Nginx Proxy Manager](./sources/nginx-proxy-manager.mdx), [Traefik](./sources/traefik.mdx) or [Caddy](./sources/caddy.mdx). [Pangolin](./sources/traefik.mdx#pangolin) uses Traefik's log.
+- If your proxies already send logs to [Grafana Loki](./sources/loki.mdx), read them there. You can also read local files alongside Loki.
+- To investigate older traffic, [import plain or gzip archives](./operate/cli/import-logs.mdx) or [load a time range from Loki](./operate/cli/import-loki.mdx).
 
-With several proxies or hosts, each request records the server it came from, and Access Logs, Geo Logs and the map filter by server.
+With [multiple servers](./sources/multiple-sources.mdx), filter by Server in Access Logs, Geo Logs or on the map to see which machine handled a request.
 
 ## What you get
 
-The Overview page shows requests, bytes, unique visitors and the status mix for the selected time range, with trends against the previous range.
+On Overview, compare requests, server errors and response times with the previous period. Select a time interval to inspect the requests behind a spike. With [CrowdSec](./features/crowdsec.mdx) connected, you can also check active bans and see which scenarios triggered them.
 
 <Screenshot scene="dashboard" />
 

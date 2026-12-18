@@ -1,9 +1,11 @@
 ---
 title: Traefik
-description: Write Traefik's JSON access log to a file, keep the headers GeoMetrikks needs, and set it up for Pangolin.
+description: Collect Traefik access logs in JSON and check which hosts, paths and status codes appear in GeoMetrikks.
 ---
 
-GeoMetrikks reads Traefik's JSON access log, the `traefik-json` format. Traefik logs to stdout by default, and GeoMetrikks can't read stdout, so the log has to go to a file.
+For a local file source, set `accessLog.filePath` in Traefik's static configuration. GeoMetrikks reads the `traefik-json` format from the file. It can't read Traefik's stdout directly.
+
+Running Pangolin? Check the [Pangolin settings](#pangolin) before adding an `accessLog` block. Pangolin's installer adds one when you install CrowdSec with it.
 
 ## Write the log to a file
 
@@ -60,6 +62,8 @@ Traefik strips `X-Forwarded-For` from peers it doesn't trust. List the CDN's or 
 Don't set `forwardedHeaders.insecure`. It trusts the header from anyone, so a client can put any address on your map. [Real client IP behind a proxy](./proxy-setup.mdx#traefik) has the full setup, including what happens with more than one hop.
 
 ## Pangolin
+
+To follow one request from a public resource to the live map, see [Map Pangolin traffic with Traefik access logs](/guides/pangolin-access-logs/).
 
 [Pangolin](https://github.com/fosrl/pangolin) puts Traefik in front of its tunnels, so GeoMetrikks reads its log as a Traefik log. Run GeoMetrikks on the Pangolin server, where the log file is, or ship the file to [Loki](./loki.mdx).
 
