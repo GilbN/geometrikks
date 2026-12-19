@@ -21,6 +21,7 @@ from geometrikks.domain.error_logs.controllers import (
 )
 from geometrikks.domain.geo.controllers.events import GeoEventController
 from geometrikks.domain.geo.controllers.locations import GeoLocationController
+from geometrikks.domain.host_icons.controllers import HostIconController
 from geometrikks.domain.instances.controllers import InstanceController
 from geometrikks.domain.integrations.controllers import IntegrationController
 from geometrikks.domain.logs.controllers.access_log_debug import (
@@ -91,6 +92,7 @@ def get_route_handlers() -> list[ControllerRouterHandler]:
         SystemController,
         AuthController,
         ApiKeyController,
+        HostIconController,
         MutedIpController,
         read_settings,
         stats,

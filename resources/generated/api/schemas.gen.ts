@@ -5959,6 +5959,59 @@ export const HeartbeatPayloadSchema = {
   type: "object",
 } as const;
 
+export const HostIconChangeSchema = {
+  description:
+    "The saved assignment and the previous choice to send back for Undo.",
+  properties: {
+    current: {
+      $ref: "#/components/schemas/HostIconView",
+    },
+    previous: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+  },
+  required: ["current", "previous"],
+  title: "HostIconChange",
+  type: "object",
+} as const;
+
+export const HostIconViewSchema = {
+  description:
+    "The host and its revision. A null slug with no upload means a generated initial.",
+  properties: {
+    host: {
+      type: "string",
+    },
+    revision: {
+      format: "uuid",
+      type: "string",
+    },
+    slug: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    uploaded: {
+      type: "boolean",
+    },
+  },
+  required: ["host", "revision", "slug", "uploaded"],
+  title: "HostIconView",
+  type: "object",
+} as const;
+
 export const HostMatchSchema = {
   description: "A Host header value that matches the search.",
   properties: {
@@ -10038,6 +10091,40 @@ export const SetAcknowledgementSchema = {
   },
   required: ["ackRevision", "acknowledged"],
   title: "SetAcknowledgement",
+  type: "object",
+} as const;
+
+export const SetHostIconPayloadSchema = {
+  description:
+    "Send a catalogue slug, a PNG data URL or null to reset. Use null as the revision for a new host.",
+  properties: {
+    choice: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    expectedRevision: {
+      oneOf: [
+        {
+          format: "uuid",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    host: {
+      type: "string",
+    },
+  },
+  required: ["choice", "expectedRevision", "host"],
+  title: "SetHostIconPayload",
   type: "object",
 } as const;
 

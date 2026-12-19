@@ -24,6 +24,7 @@ dependencies = [
     # The litestar brotli extra still allows 1.2.0, which has CVE-2026-111497.
     "brotli>=1.2.1",
     "packaging>=24",
+    "pillow>=12.0.0",
 ]
 
 [build-system]

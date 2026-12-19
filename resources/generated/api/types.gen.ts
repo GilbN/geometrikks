@@ -3037,6 +3037,28 @@ export type HeartbeatPayload = {
 };
 
 /**
+ * HostIconChange
+ *
+ * The saved assignment and the previous choice to send back for Undo.
+ */
+export type HostIconChange = {
+  current: HostIconView;
+  previous: string | null;
+};
+
+/**
+ * HostIconView
+ *
+ * The host and its revision. A null slug with no upload means a generated initial.
+ */
+export type HostIconView = {
+  host: string;
+  revision: string;
+  slug: string | null;
+  uploaded: boolean;
+};
+
+/**
  * HostMatch
  *
  * A Host header value that matches the search.
@@ -5054,6 +5076,17 @@ export type SetAcknowledgement = {
    * True to acknowledge, false to undo.
    */
   acknowledged: boolean;
+};
+
+/**
+ * SetHostIconPayload
+ *
+ * Send a catalogue slug, a PNG data URL or null to reset. Use null as the revision for a new host.
+ */
+export type SetHostIconPayload = {
+  choice: string | null;
+  expectedRevision: string | null;
+  host: string;
 };
 
 /**
@@ -11712,6 +11745,116 @@ export type ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponses = {
 
 export type ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponse =
   ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponses[keyof ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponses];
+
+export type ApiV1HostIconsListHostIconsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/host-icons";
+};
+
+export type ApiV1HostIconsListHostIconsResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: Array<HostIconView>;
+};
+
+export type ApiV1HostIconsListHostIconsResponse =
+  ApiV1HostIconsListHostIconsResponses[keyof ApiV1HostIconsListHostIconsResponses];
+
+export type ApiV1HostIconsSetHostIconData = {
+  body: SetHostIconPayload;
+  path?: never;
+  query?: never;
+  url: "/api/v1/host-icons";
+};
+
+export type ApiV1HostIconsSetHostIconErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+  /**
+   * The host icon changed. Reload the list.
+   */
+  409: ErrorEnvelope;
+  /**
+   * Send application/json.
+   */
+  415: ErrorEnvelope;
+};
+
+export type ApiV1HostIconsSetHostIconError =
+  ApiV1HostIconsSetHostIconErrors[keyof ApiV1HostIconsSetHostIconErrors];
+
+export type ApiV1HostIconsSetHostIconResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: HostIconChange;
+};
+
+export type ApiV1HostIconsSetHostIconResponse =
+  ApiV1HostIconsSetHostIconResponses[keyof ApiV1HostIconsSetHostIconResponses];
+
+export type ApiV1HostIconsRevisionReadHostIconData = {
+  body?: never;
+  path: {
+    /**
+     * The uploaded image revision from the host icon list.
+     */
+    revision: string;
+  };
+  query?: never;
+  url: "/api/v1/host-icons/{revision}";
+};
+
+export type ApiV1HostIconsRevisionReadHostIconErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1HostIconsRevisionReadHostIconError =
+  ApiV1HostIconsRevisionReadHostIconErrors[keyof ApiV1HostIconsRevisionReadHostIconErrors];
+
+export type ApiV1HostIconsRevisionReadHostIconResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: Blob | File;
+};
+
+export type ApiV1HostIconsRevisionReadHostIconResponse =
+  ApiV1HostIconsRevisionReadHostIconResponses[keyof ApiV1HostIconsRevisionReadHostIconResponses];
 
 export type ApiV1InstancesListInstancesData = {
   body?: never;

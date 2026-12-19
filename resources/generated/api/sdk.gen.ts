@@ -249,6 +249,14 @@ import type {
   ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsData,
   ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors,
   ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses,
+  ApiV1HostIconsListHostIconsData,
+  ApiV1HostIconsListHostIconsResponses,
+  ApiV1HostIconsRevisionReadHostIconData,
+  ApiV1HostIconsRevisionReadHostIconErrors,
+  ApiV1HostIconsRevisionReadHostIconResponses,
+  ApiV1HostIconsSetHostIconData,
+  ApiV1HostIconsSetHostIconErrors,
+  ApiV1HostIconsSetHostIconResponses,
   ApiV1InstancesInstanceNameDeleteInstanceData,
   ApiV1InstancesInstanceNameDeleteInstanceErrors,
   ApiV1InstancesInstanceNameDeleteInstanceResponses,
@@ -2998,6 +3006,97 @@ export const apiV1GeoLocationsLocationIdTopIpsGetLocationTopIps = <
       { scheme: "bearer", type: "http" },
     ],
     url: "/api/v1/geo-locations/{location_id}/top-ips",
+    ...options,
+  });
+
+/**
+ * List host icons
+ *
+ * Returns current revisions, including resets. Read uploaded images separately by revision.
+ */
+export const apiV1HostIconsListHostIcons = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<ApiV1HostIconsListHostIconsData, ThrowOnError>,
+): RequestResult<ApiV1HostIconsListHostIconsResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<
+    ApiV1HostIconsListHostIconsResponses,
+    unknown,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/host-icons",
+    ...options,
+  });
+
+/**
+ * Set a host icon
+ *
+ * Send the HTTP host including its port, expectedRevision and choice. Use the last listed revision or null for a new host. Choose a bundled icon slug, a base64 PNG data URL up to 96 × 96 pixels and 64 KiB decoded, or null to restore the initial. To undo, send previous with the new revision.
+ */
+export const apiV1HostIconsSetHostIcon = <ThrowOnError extends boolean = false>(
+  options: Options<ApiV1HostIconsSetHostIconData, ThrowOnError>,
+): RequestResult<
+  ApiV1HostIconsSetHostIconResponses,
+  ApiV1HostIconsSetHostIconErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).put<
+    ApiV1HostIconsSetHostIconResponses,
+    ApiV1HostIconsSetHostIconErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/host-icons",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Read an uploaded host icon
+ *
+ * Returns a PNG up to 96 pixels wide and tall. An expired revision or a built-in icon gets a 404.
+ */
+export const apiV1HostIconsRevisionReadHostIcon = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<ApiV1HostIconsRevisionReadHostIconData, ThrowOnError>,
+): RequestResult<
+  ApiV1HostIconsRevisionReadHostIconResponses,
+  ApiV1HostIconsRevisionReadHostIconErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1HostIconsRevisionReadHostIconResponses,
+    ApiV1HostIconsRevisionReadHostIconErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/host-icons/{revision}",
     ...options,
   });
 

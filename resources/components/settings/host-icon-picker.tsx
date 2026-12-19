@@ -53,11 +53,13 @@ export function HostIconPicker({
   host,
   choice,
   onPick,
+  revision,
   back,
 }: {
   host: string
   choice?: string
-  onPick: (value?: string) => void
+  revision?: string
+  onPick: (value: string | undefined, expectedRevision?: string) => void
   back?: () => void
 }) {
   const catalog = useQuery({
@@ -72,18 +74,23 @@ export function HostIconPicker({
   const [error, setError] = useState("")
   const input = useRef<HTMLInputElement>(null)
   const pending = useRef(0)
+  const uploadRevision = useRef<string | undefined>(undefined)
   const results = findLogos(catalog.data ?? [], search)
   const upload = choice && !isLogoId(choice)
   function pick(value?: string) {
     pending.current++
     setError("")
-    onPick(value)
+    onPick(value, revision)
   }
   async function uploadFile(file: File) {
     const attempt = ++pending.current
+    const expected = uploadRevision.current
     try {
       const icon = await readUpload(file)
-      if (input.current && attempt === pending.current) pick(icon)
+      if (input.current && attempt === pending.current) {
+        setError("")
+        onPick(icon, expected)
+      }
     } catch (reason) {
       if (input.current && attempt === pending.current)
         setError(reason instanceof Error ? reason.message : "Could not read this image.")
@@ -143,7 +150,11 @@ export function HostIconPicker({
           aria-label={upload ? "Replace custom upload" : "Upload image"}
           aria-pressed={!!upload}
           className={cn(option, "gap-1.5 px-2 text-xs")}
-          onClick={() => input.current?.click()}
+          onClick={() => {
+            // Polling can change the host revision while the file chooser is open.
+            uploadRevision.current = revision
+            input.current?.click()
+          }}
         >
           {upload ? (
             <>

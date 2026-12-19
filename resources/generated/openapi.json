@@ -6004,6 +6004,63 @@
         "title": "HeartbeatPayload",
         "type": "object"
       },
+      "HostIconChange": {
+        "description": "The saved assignment and the previous choice to send back for Undo.",
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/HostIconView"
+          },
+          "previous": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "current",
+          "previous"
+        ],
+        "title": "HostIconChange",
+        "type": "object"
+      },
+      "HostIconView": {
+        "description": "The host and its revision. A null slug with no upload means a generated initial.",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "slug": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "uploaded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "revision",
+          "slug",
+          "uploaded"
+        ],
+        "title": "HostIconView",
+        "type": "object"
+      },
       "HostMatch": {
         "description": "A Host header value that matches the search.",
         "properties": {
@@ -10157,6 +10214,42 @@
           "acknowledged"
         ],
         "title": "SetAcknowledgement",
+        "type": "object"
+      },
+      "SetHostIconPayload": {
+        "description": "Send a catalogue slug, a PNG data URL or null to reset. Use null as the revision for a new host.",
+        "properties": {
+          "choice": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expectedRevision": {
+            "oneOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "host": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "choice",
+          "expectedRevision",
+          "host"
+        ],
+        "title": "SetHostIconPayload",
         "type": "object"
       },
       "SettingFieldView": {
@@ -31442,6 +31535,212 @@
         ]
       }
     },
+    "/api/v1/host-icons": {
+      "get": {
+        "deprecated": false,
+        "description": "Returns current revisions, including resets. Read uploaded images separately by revision.",
+        "operationId": "ApiV1HostIconsListHostIcons",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HostIconView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {}
+          }
+        },
+        "summary": "List host icons",
+        "tags": [
+          "Host icons"
+        ]
+      },
+      "put": {
+        "deprecated": false,
+        "description": "Send the HTTP host including its port, expectedRevision and choice. Use the last listed revision or null for a new host. Choose a bundled icon slug, a base64 PNG data URL up to 96 × 96 pixels and 64 KiB decoded, or null to restore the initial. To undo, send previous with the new revision.",
+        "operationId": "ApiV1HostIconsSetHostIcon",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetHostIconPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostIconChange"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {}
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Validation Exception",
+                  "examples": [
+                    {
+                      "code": "validation_failed",
+                      "detail": "Bad Request",
+                      "extra": {},
+                      "status_code": 400
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "description": "A stable machine-readable error code.",
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "extra": {
+                      "additionalProperties": {},
+                      "type": [
+                        "null",
+                        "object",
+                        "array"
+                      ]
+                    },
+                    "status_code": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "detail",
+                    "status_code",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad request syntax or unsupported method"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The host icon changed. Reload the list."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Send application/json."
+          }
+        },
+        "summary": "Set a host icon",
+        "tags": [
+          "Host icons"
+        ]
+      }
+    },
+    "/api/v1/host-icons/{revision}": {
+      "get": {
+        "deprecated": false,
+        "description": "Returns a PNG up to 96 pixels wide and tall. An expired revision or a built-in icon gets a 404.",
+        "operationId": "ApiV1HostIconsRevisionReadHostIcon",
+        "parameters": [
+          {
+            "deprecated": false,
+            "description": "The uploaded image revision from the host icon list.",
+            "in": "path",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "description": "The uploaded image revision from the host icon list.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {}
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Validation Exception",
+                  "examples": [
+                    {
+                      "code": "validation_failed",
+                      "detail": "Bad Request",
+                      "extra": {},
+                      "status_code": 400
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "description": "A stable machine-readable error code.",
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "extra": {
+                      "additionalProperties": {},
+                      "type": [
+                        "null",
+                        "object",
+                        "array"
+                      ]
+                    },
+                    "status_code": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "detail",
+                    "status_code",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad request syntax or unsupported method"
+          }
+        },
+        "summary": "Read an uploaded host icon",
+        "tags": [
+          "Host icons"
+        ]
+      }
+    },
     "/api/v1/instances": {
       "get": {
         "deprecated": false,
@@ -32822,6 +33121,10 @@
     {
       "description": "Log in and out of the web app, see who is logged in, and list, create and revoke API keys. Login, the login options and the OIDC login routes need no credentials. Everything else here needs a browser session.",
       "name": "Auth"
+    },
+    {
+      "description": "Instance-wide HTTP host icons. Read keys can list assignments and fetch uploads. Changes require a session or a read_write key.",
+      "name": "Host icons"
     },
     {
       "description": "The saved list of IPs and CIDR ranges that the hide switch on the log pages filters out. Read keys can list it. Adding and removing entries needs a read_write key or a session.",

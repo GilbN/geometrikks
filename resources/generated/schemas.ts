@@ -246,6 +246,14 @@ import type {
   ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsData,
   ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors,
   ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses,
+  ApiV1HostIconsListHostIconsData,
+  ApiV1HostIconsListHostIconsResponses,
+  ApiV1HostIconsRevisionReadHostIconData,
+  ApiV1HostIconsRevisionReadHostIconErrors,
+  ApiV1HostIconsRevisionReadHostIconResponses,
+  ApiV1HostIconsSetHostIconData,
+  ApiV1HostIconsSetHostIconErrors,
+  ApiV1HostIconsSetHostIconResponses,
   ApiV1InstancesInstanceNameDeleteInstanceData,
   ApiV1InstancesInstanceNameDeleteInstanceErrors,
   ApiV1InstancesInstanceNameDeleteInstanceResponses,
@@ -406,6 +414,7 @@ export type OperationName =
   | "list_files"
   | "list_geo_events"
   | "list_geo_locations"
+  | "list_host_icons"
   | "list_instances"
   | "list_muted_ips"
   | "list_problem_labels"
@@ -420,12 +429,14 @@ export type OperationName =
   | "me"
   | "oidc_status"
   | "options"
+  | "read_host_icon"
   | "read_settings"
   | "revoke_api_key"
   | "rotate"
   | "run_scheduler_job"
   | "search_access_log_facets"
   | "server_locations"
+  | "set_host_icon"
   | "set_problem_acknowledgement"
   | "stats"
   | "summary"
@@ -521,6 +532,7 @@ export interface OperationDataTypes {
   "list_files": ApiV1LogsFilesListFilesData
   "list_geo_events": ApiV1GeoEventsListGeoEventsData
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsData
+  "list_host_icons": ApiV1HostIconsListHostIconsData
   "list_instances": ApiV1InstancesListInstancesData
   "list_muted_ips": ApiV1MutedIpsListMutedIpsData
   "list_problem_labels": ApiV1ErrorLogsProblemsLabelsListProblemLabelsData
@@ -535,12 +547,14 @@ export interface OperationDataTypes {
   "me": ApiV1AuthMeMeData
   "oidc_status": ApiV1AuthOidcStatusOidcStatusData
   "options": ApiV1AuthOptionsOptionsData
+  "read_host_icon": ApiV1HostIconsRevisionReadHostIconData
   "read_settings": ApiV1SettingsReadSettingsData
   "revoke_api_key": ApiV1AuthApiKeysKeyIdRevokeApiKeyData
   "rotate": ApiV1LogsRotateRotateData
   "run_scheduler_job": ApiV1SystemSchedulerJobsJobIdRunRunSchedulerJobData
   "search_access_log_facets": ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsData
   "server_locations": ApiV1GeoLocationsServerLocationsServerLocationsData
+  "set_host_icon": ApiV1HostIconsSetHostIconData
   "set_problem_acknowledgement": ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementData
   "stats": ApiV1StatsStatsData
   "summary": ApiV1IntegrationSummarySummaryData
@@ -637,6 +651,7 @@ export interface OperationResponseTypes {
   "list_files": ApiV1LogsFilesListFilesResponses
   "list_geo_events": ApiV1GeoEventsListGeoEventsResponses
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsResponses
+  "list_host_icons": ApiV1HostIconsListHostIconsResponses
   "list_instances": ApiV1InstancesListInstancesResponses
   "list_muted_ips": ApiV1MutedIpsListMutedIpsResponses
   "list_problem_labels": ApiV1ErrorLogsProblemsLabelsListProblemLabelsResponses
@@ -651,12 +666,14 @@ export interface OperationResponseTypes {
   "me": ApiV1AuthMeMeResponses
   "oidc_status": ApiV1AuthOidcStatusOidcStatusResponses
   "options": ApiV1AuthOptionsOptionsResponses
+  "read_host_icon": ApiV1HostIconsRevisionReadHostIconResponses
   "read_settings": ApiV1SettingsReadSettingsResponses
   "revoke_api_key": ApiV1AuthApiKeysKeyIdRevokeApiKeyResponses
   "rotate": ApiV1LogsRotateRotateResponses
   "run_scheduler_job": ApiV1SystemSchedulerJobsJobIdRunRunSchedulerJobResponses
   "search_access_log_facets": ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponses
   "server_locations": ApiV1GeoLocationsServerLocationsServerLocationsResponses
+  "set_host_icon": ApiV1HostIconsSetHostIconResponses
   "set_problem_acknowledgement": ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses
   "stats": ApiV1StatsStatsResponses
   "summary": ApiV1IntegrationSummarySummaryResponses
@@ -753,6 +770,7 @@ export interface OperationErrorTypes {
   "list_files": never
   "list_geo_events": ApiV1GeoEventsListGeoEventsErrors
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsErrors
+  "list_host_icons": never
   "list_instances": ApiV1InstancesListInstancesErrors
   "list_muted_ips": never
   "list_problem_labels": ApiV1ErrorLogsProblemsLabelsListProblemLabelsErrors
@@ -767,12 +785,14 @@ export interface OperationErrorTypes {
   "me": ApiV1AuthMeMeErrors
   "oidc_status": ApiV1AuthOidcStatusOidcStatusErrors
   "options": never
+  "read_host_icon": ApiV1HostIconsRevisionReadHostIconErrors
   "read_settings": never
   "revoke_api_key": ApiV1AuthApiKeysKeyIdRevokeApiKeyErrors
   "rotate": never
   "run_scheduler_job": ApiV1SystemSchedulerJobsJobIdRunRunSchedulerJobErrors
   "search_access_log_facets": ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsErrors
   "server_locations": never
+  "set_host_icon": ApiV1HostIconsSetHostIconErrors
   "set_problem_acknowledgement": ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors
   "stats": never
   "summary": ApiV1IntegrationSummarySummaryErrors

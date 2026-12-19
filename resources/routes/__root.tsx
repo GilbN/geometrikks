@@ -4,6 +4,7 @@ import type { ErrorComponentProps } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { fetchHealth } from "@/lib/api"
 import { GEOLITE2_DOCS_URL } from "@/lib/docs-links"
+import { HostIconProvider } from "@/components/host-icon-provider"
 import { ThemeProvider } from "@/components/theme-provider"
 import { isPhoneSideViewport, usePhoneLayout, usePhoneMapSide } from "@/hooks/use-phone-map"
 import { mapTopInset, rangeChipBottom, safeAreaInsets } from "@/components/map/phone-map-actions"
@@ -377,7 +378,9 @@ function RootLayout() {
                         ref={setMain}
                         className="relative min-h-0 flex-1 overflow-auto phone:pb-[var(--tab-bar-clear)] phone:scroll-pb-[var(--tab-bar-clear)] phone-side:pl-[max(0px,calc(env(safe-area-inset-left,0px)-1rem))] phone-side:pr-[max(0px,calc(env(safe-area-inset-right,0px)-1rem))] phone-side:has-[.fullscreen-map]:px-0 phone:has-[.fullscreen-map]:pb-0"
                       >
-                        <Outlet />
+                        <HostIconProvider>
+                          <Outlet />
+                        </HostIconProvider>
                       </main>
                     </PageInset>
                     {phone && <TabBar compact={phoneSide} />}

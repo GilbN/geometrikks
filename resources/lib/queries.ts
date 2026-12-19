@@ -68,6 +68,8 @@ import {
   createApiKey,
   revokeApiKey,
   type CreateApiKeyPayload,
+  fetchHostIcons,
+  setHostIcon,
   fetchMutedIps,
   addMutedIp,
   removeMutedIp,
@@ -201,7 +203,7 @@ import {
   noteListLoaded,
   type MutedScope,
 } from "./muted-ips"
-import type { CreateMutedIpPayload } from "@/generated/api/types.gen"
+import type { CreateMutedIpPayload, HostIconView } from "@/generated/api/types.gen"
 
 // ============================================================================
 // Query Keys
@@ -237,6 +239,7 @@ export const queryKeys = {
       ["records", "geo-log", key.locationId, key.ip, key.from, key.to, filters] as const,
   },
   settings: ["settings"] as const,
+  hostIcons: ["host-icons"] as const,
   mutedIps: ["muted-ips"] as const,
   auth: {
     me: ["auth", "me"] as const,
@@ -729,6 +732,34 @@ export async function settleMutedIpWrite(queryClient: QueryClient): Promise<void
   // fetchQuery, not refetchQueries: that skips a disabled query, and a row menu's passive observer may be the only reader.
   await queryClient.fetchQuery({ ...mutedIpsQueryOptions, staleTime: 0 }).catch(() => {
     // The store stays unconfirmed until a later GET succeeds.
+  })
+}
+
+export function useHostIconsQuery() {
+  return useQuery({
+    queryKey: queryKeys.hostIcons,
+    queryFn: ({ signal }) => fetchHostIcons(signal),
+    retry: false,
+    refetchInterval: 30_000,
+    staleTime: 0,
+  })
+}
+
+export function useSetHostIcon() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: setHostIcon,
+    gcTime: 0,
+    onSuccess: async ({ current }) => {
+      await client.cancelQueries({ queryKey: queryKeys.hostIcons })
+      client.setQueryData<HostIconView[]>(
+        queryKeys.hostIcons,
+        (prior) => prior && [...prior.filter((row) => row.host !== current.host), current],
+      )
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.hostIcons })
+    },
   })
 }
 

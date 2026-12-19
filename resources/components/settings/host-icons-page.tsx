@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { ChevronRight } from "lucide-react"
 import { useNarrowLayout } from "@/components/data/narrow-layout"
 import { ErrorBanner } from "@/components/error-banner"
@@ -6,15 +6,11 @@ import { HostIcon } from "@/components/host-icon"
 import { Button } from "@/components/ui/button"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { iconName } from "@/lib/host-icon-catalog"
-import {
-  hostList,
-  hostSummary,
-  onExternalChoice,
-  saveChoice,
-  useHostChoices,
-} from "@/lib/host-icons"
+import { hostList, hostSummary } from "@/lib/host-icons"
+import { useHostIcons } from "@/components/host-icon-provider"
+import type { HostIconChange, SetHostIconPayload } from "@/generated/api/types.gen"
 import { useOverlayEntry } from "@/lib/overlay-history"
-import { useAccessLogFacets } from "@/lib/queries"
+import { useAccessLogFacets, useSetHostIcon } from "@/lib/queries"
 import { PANEL_TITLE } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 import { HostIconPicker, SearchBox } from "./host-icon-picker"
@@ -50,16 +46,30 @@ function Preview({ host }: { host: string }) {
     </div>
   )
 }
-type Change = { host: string; previous?: string; value?: string }
-
 export function HostIconsPage() {
+  const { loaded, isError, refetch } = useHostIcons()
+  return (
+    <>
+      {isError && (
+        <>
+          <ErrorBanner title="Could not refresh shared icons." />
+          <Button onClick={() => void refetch()}>Retry</Button>
+        </>
+      )}
+      {loaded ? <HostIconEditor /> : !isError && <p>Loading icons…</p>}
+    </>
+  )
+}
+
+function HostIconEditor() {
   const facets = useAccessLogFacets()
-  const saved = useHostChoices()
+  const { choices: saved, revisions } = useHostIcons()
+  const write = useSetHostIcon()
   // Keep the row on its page when a pick would move it ahead of unassigned hosts.
   const [initial] = useState(saved)
   const [query, setQuery] = useState("")
   const [limit, setLimit] = useState(50)
-  const hosts = hostList(initial, facets.data?.hosts)
+  const hosts = hostList(initial, [...(facets.data?.hosts ?? []), ...saved.keys()])
   // A facets refresh can reorder or drop hosts while the file chooser is open.
   const [host, setSelected] = useState<string | undefined>(hosts[0])
   if (!host && hosts.length) setSelected(hosts[0])
@@ -72,48 +82,65 @@ export function HostIconsPage() {
   const phone = usePhoneLayout()
   const single = phone || narrow
   const picker = single && detail && !!host
-  const [undo, setUndo] = useState<Change>()
-  useEffect(() => {
-    if (undo) return onExternalChoice(undo.host, () => setUndo(undefined))
-  }, [undo])
+  const [undo, setUndo] = useState<HostIconChange>()
   const [error, setError] = useState("")
   const panel = useRef<HTMLDivElement>(null)
+  const returnFocus = useRef(false)
   function goBack() {
+    returnFocus.current = true
     setDetail(false)
-    requestAnimationFrame(() =>
-      panel.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus(),
-    )
   }
-  useOverlayEntry("host-icon-picker", picker, goBack)
-  function commit(change: Change, restore = false) {
-    try {
-      const { host, previous, value } = change
-      if (!saveChoice(host, value, previous)) {
-        setError("The icon changed in another tab. Choose it again.")
-        return
-      }
-      setError("")
-      setUndo(restore ? undefined : change)
-      if (picker) goBack()
-    } catch {
-      setError("Could not save the icon. Check this browser's site storage.")
+  useLayoutEffect(() => {
+    if (!detail && returnFocus.current) {
+      returnFocus.current = false
+      panel.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus()
     }
+  }, [detail])
+  useOverlayEntry("host-icon-picker", picker, goBack)
+  function commit(payload: SetHostIconPayload, restore = false) {
+    if (write.isPending) return
+    setError("")
+    write.mutate(payload, {
+      onSuccess(change) {
+        setUndo(restore ? undefined : change)
+        if (picker) goBack()
+      },
+      onError(reason) {
+        const conflict =
+          reason &&
+          typeof reason === "object" &&
+          "status_code" in reason &&
+          reason.status_code === 409
+        setError(
+          conflict
+            ? "Someone changed this icon. Check the latest choice and try again."
+            : "Could not save the icon. Check your connection and try again.",
+        )
+      },
+    })
   }
   return (
-    <div ref={ref}>
+    <div ref={ref} aria-busy={write.isPending}>
       {!picker && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-1 text-sm text-muted-foreground">
           <p>Hosts use their first letter until you choose a logo.</p>
-          {undo && saved.get(undo.host) === undo.value && (
+          {undo && revisions.get(undo.current.host) === undo.current.revision && (
             <div role="status" className="flex min-w-0 items-center gap-2 text-xs">
               <span className="truncate">
-                {undo.host} · {iconName(undo.value)}
+                {undo.current.host} · {iconName(saved.get(undo.current.host))}
               </span>
               <Button
                 size="sm"
                 variant="link"
                 onClick={() =>
-                  commit({ host: undo.host, previous: undo.value, value: undo.previous }, true)
+                  commit(
+                    {
+                      host: undo.current.host,
+                      expectedRevision: undo.current.revision,
+                      choice: undo.previous,
+                    },
+                    true,
+                  )
                 }
               >
                 Undo
@@ -178,6 +205,7 @@ export function HostIconsPage() {
                       !single && name === host && "border-primary/70 bg-primary/10",
                     )}
                     onClick={() => {
+                      if (write.isPending) return
                       setSelected(name)
                       setError("")
                       if (single) {
@@ -214,9 +242,15 @@ export function HostIconsPage() {
             host={host}
             choice={saved.get(host)}
             back={single ? goBack : undefined}
-            onPick={(value) => {
+            revision={revisions.get(host)}
+            onPick={(value, expectedRevision) => {
               const previous = saved.get(host)
-              if (previous !== value) commit({ host, value, previous })
+              if (previous !== value)
+                commit({
+                  host,
+                  choice: value ?? null,
+                  expectedRevision: expectedRevision ?? null,
+                })
               else if (picker) goBack()
             }}
           />

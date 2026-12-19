@@ -107,6 +107,7 @@ export type RouteName =
   | "list_files"
   | "list_geo_events"
   | "list_geo_locations"
+  | "list_host_icons"
   | "list_instances"
   | "list_muted_ips"
   | "list_problem_labels"
@@ -123,12 +124,14 @@ export type RouteName =
   | "me"
   | "oidc_status"
   | "options"
+  | "read_host_icon"
   | "read_settings"
   | "revoke_api_key"
   | "rotate"
   | "run_scheduler_job"
   | "search_access_log_facets"
   | "server_locations"
+  | "set_host_icon"
   | "set_problem_acknowledgement"
   | "stats"
   | "summary"
@@ -253,6 +256,7 @@ export interface RoutePathParams {
   "list_files": Record<string, never>;
   "list_geo_events": Record<string, never>;
   "list_geo_locations": Record<string, never>;
+  "list_host_icons": Record<string, never>;
   "list_instances": Record<string, never>;
   "list_muted_ips": Record<string, never>;
   "list_problem_labels": Record<string, never>;
@@ -269,6 +273,9 @@ export interface RoutePathParams {
   "me": Record<string, never>;
   "oidc_status": Record<string, never>;
   "options": Record<string, never>;
+  "read_host_icon": {
+    revision: UUID;
+  };
   "read_settings": Record<string, never>;
   "revoke_api_key": {
     key_id: UUID;
@@ -279,6 +286,7 @@ export interface RoutePathParams {
   };
   "search_access_log_facets": Record<string, never>;
   "server_locations": Record<string, never>;
+  "set_host_icon": Record<string, never>;
   "set_problem_acknowledgement": {
     key: string;
   };
@@ -971,6 +979,7 @@ export interface RouteQueryParams {
     currentPage?: number;
     pageSize?: number;
   };
+  "list_host_icons": Record<string, never>;
   "list_instances": Record<string, never>;
   "list_muted_ips": Record<string, never>;
   "list_problem_labels": {
@@ -1078,6 +1087,7 @@ export interface RouteQueryParams {
   "me": Record<string, never>;
   "oidc_status": Record<string, never>;
   "options": Record<string, never>;
+  "read_host_icon": Record<string, never>;
   "read_settings": Record<string, never>;
   "revoke_api_key": Record<string, never>;
   "rotate": Record<string, never>;
@@ -1087,6 +1097,7 @@ export interface RouteQueryParams {
     q: string;
   };
   "server_locations": Record<string, never>;
+  "set_host_icon": Record<string, never>;
   "set_problem_acknowledgement": Record<string, never>;
   "stats": Record<string, never>;
   "summary": {
@@ -1705,6 +1716,13 @@ export const routeDefinitions = {
     pathParams: [] as const,
     queryParams: ["currentPage", "pageSize"] as const,
   },
+  "list_host_icons": {
+    path: "/api/v1/host-icons",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: [] as const,
+  },
   "list_instances": {
     path: "/api/v1/instances",
     methods: ["GET"] as const,
@@ -1821,6 +1839,13 @@ export const routeDefinitions = {
     pathParams: [] as const,
     queryParams: [] as const,
   },
+  "read_host_icon": {
+    path: "/api/v1/host-icons/{revision}",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["revision"] as const,
+    queryParams: [] as const,
+  },
   "read_settings": {
     path: "/api/v1/settings",
     methods: ["GET"] as const,
@@ -1860,6 +1885,13 @@ export const routeDefinitions = {
     path: "/api/v1/geo-locations/server-locations",
     methods: ["GET"] as const,
     method: "get",
+    pathParams: [] as const,
+    queryParams: [] as const,
+  },
+  "set_host_icon": {
+    path: "/api/v1/host-icons",
+    methods: ["PUT"] as const,
+    method: "put",
     pathParams: [] as const,
     queryParams: [] as const,
   },

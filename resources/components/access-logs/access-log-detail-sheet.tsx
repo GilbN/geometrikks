@@ -5,6 +5,7 @@
  */
 import { useEffect } from "react"
 import { ProxyErrorCard } from "@/components/access-logs/proxy-error-card"
+import { HostIcon } from "@/components/host-icon"
 import { CountryLabel } from "@/components/country-flag"
 import { DetailIpActions, DetailIpBlock } from "@/components/ip-actions/detail-ip"
 import {
@@ -91,7 +92,18 @@ export function AccessLogDetailSheet({
           <DetailField label="Time" value={new Date(entry.timestamp).toLocaleString()} />
           <DetailField label="Method" value={entry.method} mono />
           <DetailField label="URL" value={entry.url} mono />
-          <DetailField label="Host" value={entry.host} mono />
+          <DetailField
+            label="Host"
+            value={
+              entry.host?.trim() ? (
+                <span className="flex items-start gap-1.5">
+                  <HostIcon host={entry.host} size={16} className="mt-0.5" />
+                  <span className="min-w-0 wrap-anywhere">{entry.host}</span>
+                </span>
+              ) : null
+            }
+            mono
+          />
           <DetailField label="Remote user" value={entry.remoteUser} mono />
           <DetailField label="HTTP version" value={entry.httpVersion} mono />
           <DetailField label="Bytes sent" value={formatBytes(entry.bytesSent)} />

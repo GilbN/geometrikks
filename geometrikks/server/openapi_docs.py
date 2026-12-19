@@ -158,6 +158,10 @@ API_TAGS: list[Tag] = [
         ),
     ),
     Tag(
+        name="Host icons",
+        description="Instance-wide HTTP host icons. Read keys can list assignments and fetch uploads. Changes require a session or a read_write key.",
+    ),
+    Tag(
         name="Muted IPs",
         description=(
             "The saved list of IPs and CIDR ranges that the hide switch on the log pages filters out. "

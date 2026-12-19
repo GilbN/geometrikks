@@ -1,4 +1,4 @@
-import { isChoice } from "./host-icons"
+import { isUpload } from "./host-icons"
 
 export async function readUpload(file: File) {
   if (file.size > 2 * 1024 * 1024) throw new Error("Choose an image no larger than 2 MiB.")
@@ -30,8 +30,8 @@ export async function readUpload(file: File) {
     const ctx = canvas.getContext("2d")
     if (!ctx) throw new Error("This browser could not resize the image.")
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-    const encoded = canvas.toDataURL("image/webp", 0.9)
-    if (!isChoice(encoded)) throw new Error("Could not resize this image. Try another file.")
+    const encoded = canvas.toDataURL("image/png")
+    if (!isUpload(encoded)) throw new Error("Could not resize this image. Try another file.")
     return encoded
   } finally {
     URL.revokeObjectURL(url)

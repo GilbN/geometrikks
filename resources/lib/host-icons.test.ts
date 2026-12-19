@@ -1,9 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test"
+import { describe, expect, it } from "vite-plus/test"
 import { buildCatalog, findLogos } from "./host-icon-catalog"
-import { hostKey, isChoice, saveChoice } from "./host-icons"
+import { hostKey, logoUrl } from "./host-icons"
 
 describe("host icons", () => {
-  afterEach(() => vi.unstubAllGlobals())
   it("ignores case and keeps the HTTP port", () => {
     expect(hostKey(" Media.example:8080 ")).toBe("media.example:8080")
   })
@@ -15,20 +14,8 @@ describe("host icons", () => {
       "file:bad",
       "",
     ]) {
-      expect(isChoice(value)).toBe(false)
+      expect(logoUrl(value)).toBeUndefined()
     }
-  })
-  it("leaves a newer choice in place when Undo runs from another tab", () => {
-    const storage = new Map<string, string>()
-    vi.stubGlobal("localStorage", {
-      getItem: (key: string) => storage.get(key),
-      setItem: (key: string, value: string) => storage.set(key, value),
-      removeItem: (key: string) => storage.delete(key),
-    })
-    expect(saveChoice("Photos", "immich", undefined)).toBe(true)
-    expect(saveChoice("photos", "nextcloud", "immich")).toBe(true)
-    expect(saveChoice("photos", undefined, "immich")).toBe(false)
-    expect([...storage.values()]).toEqual(["nextcloud"])
   })
   it("searches variant names and aliases without listing absent artwork", () => {
     const results = buildCatalog([

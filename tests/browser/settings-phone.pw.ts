@@ -101,9 +101,13 @@ test("choosing a host logo returns to the list and Undo restores an upload", asy
   )
   await page.goto("/settings/appearance")
   await page.getByRole("link", { name: /Host icons/ }).click()
-  const host = page.getByRole("button", { name: /^media\.example/ })
+  const host = page.getByRole("button", { name: /^media\.example\s/ })
   await host.click()
-  await page.locator("input[type=file]").setInputFiles("resources/static/pwa-192x192.png")
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: /^(Upload image|Replace custom upload)$/ }).click(),
+  ])
+  await chooser.setFiles("resources/static/pwa-192x192.png")
   await expect(host).toContainText("Custom upload")
   await host.click()
   await page.getByRole("searchbox", { name: "Search logos" }).fill("jellyfin")
@@ -115,8 +119,16 @@ test("choosing a host logo returns to the list and Undo restores an upload", asy
   await expect(host).toBeFocused()
   await expect(host).toContainText("Jellyfin")
   await page.getByRole("button", { name: "Undo" }).click()
+  await expect(host).toContainText("Custom upload")
   await page.reload()
   await expect(host).toContainText("Custom upload")
+  await expect
+    .poll(() =>
+      host
+        .locator('img[src*="/api/v1/host-icons/"]')
+        .evaluate((img: HTMLImageElement) => img.naturalWidth),
+    )
+    .toBeGreaterThan(0)
   await host.click()
   await page.getByRole("button", { name: "Generated initial" }).click()
   await expect(host).toContainText("Generated initial")

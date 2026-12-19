@@ -1,5 +1,6 @@
 import { useState } from "react"
-import { hostKey, logoUrl, useHostChoice } from "@/lib/host-icons"
+import { hostKey, logoUrl } from "@/lib/host-icons"
+import { useHostIcons } from "@/components/host-icon-provider"
 import { cn } from "@/lib/utils"
 
 const colors = [
@@ -13,7 +14,7 @@ const colors = [
 type Props = { host: string; size?: number; className?: string }
 
 export function HostIcon({ host, ...props }: Props) {
-  const choice = useHostChoice(host)
+  const choice = useHostIcons().choices.get(hostKey(host))
   return <IconTile host={host} choice={choice} {...props} />
 }
 

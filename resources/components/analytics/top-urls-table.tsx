@@ -1,3 +1,4 @@
+import { HostIcon } from "@/components/host-icon"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Table,
@@ -46,7 +47,11 @@ export function TopUrlsTable() {
           <Skeleton className="h-48 w-full" />
         ) : (
           <>
-            <Table className={narrow ? "table-fixed" : undefined}>
+            <Table
+              className={
+                narrow ? "table-fixed" : showHost ? "[&_td]:px-1.5 [&_th]:px-1.5" : undefined
+              }
+            >
               {narrow ? (
                 <RankedNarrowHeader label="Path" valueLabel="Hits" />
               ) : (
@@ -77,8 +82,9 @@ export function TopUrlsTable() {
                         value={formatNumber(row.hits)}
                         secondary={
                           <>
-                            {showHost && row.host && (
+                            {showHost && row.host?.trim() && (
                               <span className="flex min-w-0 items-center gap-1">
+                                <HostIcon host={row.host} size={16} />
                                 <span className="min-w-0 truncate" title={row.host}>
                                   {row.host}
                                 </span>
@@ -101,8 +107,9 @@ export function TopUrlsTable() {
                     <TableRow key={`${row.host ?? ""} ${row.url}`}>
                       {showHost && (
                         <TableCell className="text-xs text-muted-foreground">
-                          {row.host ? (
+                          {row.host?.trim() ? (
                             <div className="flex min-w-0 max-w-[220px] items-center gap-1">
+                              <HostIcon host={row.host} size={16} />
                               <span className="min-w-0 truncate" title={row.host}>
                                 {row.host}
                               </span>

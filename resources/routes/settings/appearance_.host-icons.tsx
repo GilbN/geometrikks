@@ -4,7 +4,7 @@ import { HostIconsPage } from "@/components/settings/host-icons-page"
 
 export const Route = createFileRoute("/settings/appearance_/host-icons")({
   component: () => (
-    <SettingsPage subtitle="Choose the icons this browser shows in Access Logs.">
+    <SettingsPage subtitle="Choose the icons everyone sees in Access Logs and Analytics.">
       <HostIconsPage />
     </SettingsPage>
   ),
