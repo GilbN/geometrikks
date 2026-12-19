@@ -63,7 +63,9 @@ export function TimeRangeProvider({ children }: { children: React.ReactNode }) {
   const logWindow = useMatches({
     select: (matches) => {
       const page = matches.at(-1)
-      return page?.routeId === "/access-logs" || page?.routeId === "/error-logs"
+      return page?.routeId === "/access-logs" ||
+        page?.routeId === "/error-logs" ||
+        page?.routeId === "/map"
         ? page.search.logWindow
         : undefined
     },

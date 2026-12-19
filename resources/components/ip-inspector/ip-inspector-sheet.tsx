@@ -25,19 +25,17 @@ import {
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AbuseReportButton } from "@/components/abuse-report/abuse-report-dialog"
-import { AbuseIpdbBadge } from "@/components/abuseipdb/abuseipdb-badge"
 import { AbuseIpdbIcon } from "@/components/abuseipdb/abuseipdb-icon"
 import { AbuseIpdbReportDialog } from "@/components/abuseipdb/abuseipdb-report-dialog"
+import { LocationPlaceholder, LocationPreview } from "@/components/ip-actions/location-preview"
+import { canPreview, placeName } from "@/lib/ip-locations"
 import { CountryFlag } from "@/components/country-flag"
 import { DetailSheet } from "@/components/data/detail-sheet"
-import { DecisionBadge } from "@/components/crowdsec/decision-badge"
-import { AbuseIpdbBlacklistBadge } from "@/components/abuseipdb/abuseipdb-blacklist-badge"
-import { DropBadge } from "@/components/drop/drop-badge"
 import { ExternalLink } from "@/components/crowdsec/external-link"
 import { IpBanAction } from "@/components/crowdsec/ip-ban-controls"
 import { TimeRangePicker } from "@/components/time-range-picker"
 import type { CustomTimeRange, TimeRangeValue } from "@/lib/api"
-import { bgpAsUrl, crowdsecCtiUrl, decisionLabel, isValidIp, winningDecision } from "@/lib/crowdsec"
+import { bgpAsUrl, crowdsecCtiUrl, isValidIp, winningDecision } from "@/lib/crowdsec"
 import { cn } from "@/lib/utils"
 import { formatTs } from "@/lib/datetime"
 import {
@@ -46,6 +44,7 @@ import {
   onIpInspectorOpen,
   useIpInspectorActions,
   useIpInspectorDock,
+  useIpInspectorOrigin,
   useRecordReturn,
 } from "@/lib/ip-inspector"
 import { useShortcutAction } from "@/components/shortcuts/keyboard-shortcuts"
@@ -55,10 +54,9 @@ import { useCoverBar } from "@/lib/phone-chrome"
 import { zoomLogWindow } from "@/lib/request-investigation"
 import { usePhoneLayout, usePhoneMapSide } from "@/hooks/use-phone-map"
 import {
-  useAbuseIpdbBlacklisted,
+  useAbuseIpdbCheck,
   useAbuseIpdbStatus,
   useCrowdsecStatus,
-  useDropNetwork,
   useIpDecisions,
   useIpLatestAlert,
   useIpLocations,
@@ -84,12 +82,10 @@ import {
 import { IpLatestRequests } from "./ip-latest-requests"
 import { IpLocationsBlock } from "./ip-locations-block"
 import { IpProxyErrors } from "./ip-proxy-errors"
-import { IpSignalsStrip } from "./ip-signals-strip"
+import { InspectorBadges } from "./inspector-badges"
 import { IpStatsBlock } from "./ip-stats-block"
 import { IpTopList } from "./ip-top-list"
 import { banAlertTime, computeSignals } from "./signals"
-import { timeLeftText } from "@/lib/crowdsec-alerts"
-import { scenarioText } from "@/lib/scenario-name"
 
 export function IpInspectorSheet() {
   const { ip, close } = useIpInspector()
@@ -207,6 +203,7 @@ export function IpInspectorSheet() {
 
   return (
     <>
+      {valid && isPublicIp(ip) && <InspectorScore key={ip} ip={ip} />}
       <DetailSheet
         historyEntry={false}
         open={open && !docked}
@@ -363,6 +360,14 @@ function HeaderBanAction({ ip }: { ip: string }) {
   return <IpBanAction ip={ip} decision={winningDecision(decisions.data)?.type ?? null} />
 }
 
+// Only this observer starts a check. Docking remounts the body, and changing
+// IPs on a single observer would retry failed checks on the way back.
+function InspectorScore({ ip }: { ip: string }) {
+  const enabled = useAbuseIpdbStatus().data?.enabled === true
+  useAbuseIpdbCheck(ip, enabled)
+  return null
+}
+
 function IpInspectorBody({
   ip,
   onZoom,
@@ -375,74 +380,56 @@ function IpInspectorBody({
   const decisions = useIpDecisions(ip)
   const latestAlert = useIpLatestAlert(ip)
   const locations = useIpLocations(ip)
-  const dropNetwork = useDropNetwork(ip)
-  const blacklisted = useAbuseIpdbBlacklisted(ip)
-  const abuseChecksOn = useAbuseIpdbStatus().data?.enabled === true && isPublicIp(ip)
+  const origin = useIpInspectorOrigin()
+  const side = usePhoneMapSide()
 
   const profile = profileQuery.data
   const decision = winningDecision(decisions.data)
   const banned = decision?.type === "ban"
   const banCreatedAt = banAlertTime(ip, decision?.type, latestAlert.data)
-  const primary = locations.data?.items?.[0]
+  const places = locations.data?.items ?? []
+  const primary = places.find((place) => place.locationId === origin) ?? places[0]
+  const preview = primary && !locations.isError && canPreview(primary) ? primary : undefined
   const asUrl = bgpAsUrl(profile?.asn)
   const signals = profile ? computeSignals({ profile, banned, banCreatedAt }) : []
 
   return (
     <div className="space-y-4">
-      <header className="space-y-2">
-        <p className="text-xs text-muted-foreground">
-          {primary && (
-            <CountryFlag
-              code={primary.countryCode}
-              name={primary.countryName}
-              className="mr-1.5 inline-block align-[-1px]"
-            />
+      <header className="space-y-2.5">
+        <div className="flex flex-col gap-3 phone-side:flex-row phone-side:items-center">
+          {locations.isLoading ? (
+            <LocationPlaceholder />
+          ) : (
+            preview && <LocationPreview place={preview} />
           )}
-          {primary && `${primary.city ?? primary.countryName}, ${primary.countryCode}`}
-          {primary && profile?.asn != null && " · "}
-          {profile?.asn != null && asUrl && (
-            <ExternalLink href={asUrl}>
-              {`AS${profile.asn}${profile.asnOrganization ? ` ${profile.asnOrganization}` : ""}`}
-            </ExternalLink>
-          )}
-          {crowdsecEnabled && (
-            <>
-              {(primary || profile?.asn != null) && " · "}
-              <ExternalLink href={crowdsecCtiUrl(ip)}>CrowdSec CTI</ExternalLink>
-            </>
-          )}
-          {(primary || profile?.asn != null || crowdsecEnabled) && " · "}
-          <ExternalLink href={abuseipdbCheckUrl(ip)}>AbuseIPDB</ExternalLink>
-        </p>
-        {(decision || dropNetwork || blacklisted || abuseChecksOn) && (
-          <div className="flex flex-wrap items-center gap-2">
-            {decision && (
-              <DecisionBadge
-                type={decision.type}
-                hover="tooltip"
-                className="h-auto max-w-full cursor-help whitespace-normal break-words text-left"
-                title={`Origin: ${decision.origin}`}
-              >
-                {decisionLabel(decision.type)} · {scenarioText(decision.scenario)} ·{" "}
-                {timeLeftText(decision.duration)}
-              </DecisionBadge>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+            {primary && (!preview || side) && (
+              <span className="w-full wrap-anywhere font-medium text-foreground">
+                <CountryFlag
+                  code={primary.countryCode}
+                  name={primary.countryName}
+                  className="mr-1.5 align-[-1px]"
+                />
+                {placeName(primary)}
+              </span>
             )}
-            {dropNetwork && (
-              <DropBadge
-                variant="long"
-                sblId={dropNetwork.sblId}
-                linked
-                hover="tooltip"
-                className="cursor-help"
-              />
+            {profile?.asn != null && asUrl && (
+              <ExternalLink className="max-w-full wrap-anywhere phone-side:w-full" href={asUrl}>
+                {`AS${profile.asn}${profile.asnOrganization ? ` ${profile.asnOrganization}` : ""}`}
+              </ExternalLink>
             )}
-            {blacklisted && <AbuseIpdbBlacklistBadge hover="tooltip" className="cursor-help" />}
-            {abuseChecksOn && <AbuseIpdbBadge key={ip} ip={ip} />}
+            <span className="flex flex-wrap items-center gap-x-1">
+              {crowdsecEnabled && (
+                <>
+                  <ExternalLink href={crowdsecCtiUrl(ip)}>CrowdSec CTI</ExternalLink> ·
+                </>
+              )}
+              <ExternalLink href={abuseipdbCheckUrl(ip)}>AbuseIPDB</ExternalLink>
+            </span>
           </div>
-        )}
+        </div>
+        <InspectorBadges key={ip} ip={ip} decision={decision} signals={signals} />
       </header>
-
-      <IpSignalsStrip signals={signals} />
 
       <section>
         {profileQuery.isLoading && <Skeleton className="h-40 w-full" />}
@@ -496,7 +483,12 @@ function IpInspectorBody({
         />
       )}
 
-      <IpLocationsBlock ip={ip} />
+      <IpLocationsBlock
+        ip={ip}
+        rows={places.filter((place) => place.locationId !== primary?.locationId)}
+        isLoading={locations.isLoading}
+        isError={locations.isError}
+      />
 
       <IpLatestRequests ip={ip} />
     </div>

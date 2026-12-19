@@ -6,6 +6,7 @@
 import { useEffect } from "react"
 import { ProxyErrorCard } from "@/components/access-logs/proxy-error-card"
 import { HostIcon } from "@/components/host-icon"
+import { useRecordLocation } from "@/components/ip-actions/use-record-location"
 import { CountryLabel } from "@/components/country-flag"
 import { DetailIpActions, DetailIpBlock } from "@/components/ip-actions/detail-ip"
 import {
@@ -48,6 +49,7 @@ export function AccessLogDetailSheet({
 }) {
   const entry = useRecordWhileClosing(liveEntry, open)
   const status = useRecordWhileClosing(liveStatus, open)
+  const { place, locating } = useRecordLocation(open, entry)
   const id = entry?.id
   const row = () =>
     id == null ? null : document.querySelector<HTMLElement>(`[data-access-record="${id}"]`)
@@ -69,10 +71,14 @@ export function AccessLogDetailSheet({
           ? `${new Date(entry.timestamp).toLocaleString()} · ${entry.method ?? "Unknown method"}`
           : undefined
       }
-      footer={entry && <DetailIpActions values={ipValues(entry)} muteToggle />}
+      footer={
+        entry && (
+          <DetailIpActions values={ipValues(entry)} locationId={place?.locationId} muteToggle />
+        )
+      }
     >
       {!entry && <RecordPending status={status} noun="request" />}
-      {entry && <DetailIpBlock values={ipValues(entry)} />}
+      {entry && <DetailIpBlock locating={locating} place={place} values={ipValues(entry)} />}
       {entry && <ProxyErrorCard entry={entry} />}
       {entry && (
         <dl>

@@ -87,7 +87,7 @@ function plainState(state: HistoryLocation["state"]) {
   return rest
 }
 
-type OpenOverlay = { id: string; adopt: boolean }
+type OpenOverlay = { id: string; adopt: boolean; index: number }
 
 export function createOverlayHistory(history: RouterHistory) {
   const registered = new Map<
@@ -152,6 +152,8 @@ export function createOverlayHistory(history: RouterHistory) {
         history.push(href, pushed, { ignoreBlocker: true })
       }
       history.flush()
+      const opened = stack.find((open) => open.id === step.overlay)
+      if (opened) opened.index = history.location.state.__TSR_index
     }
   }
 
@@ -199,10 +201,16 @@ export function createOverlayHistory(history: RouterHistory) {
     }
 
     const entry = location.state.overlay
-    const closing = overlaysAbove(
-      stack.map((open) => open.id),
-      entry,
-    )
+    // A map preview and the inspector it came from can both sit above a
+    // still-open panel. Neither has to be in the stack when Back lands there.
+    // A replace changes an entry's key but keeps its position.
+    const returning = !entry || !stack.some((open) => open.id === entry)
+    const closing = returning
+      ? stack.filter((open) => open.index >= location.state.__TSR_index).map((open) => open.id)
+      : overlaysAbove(
+          stack.map((open) => open.id),
+          entry,
+        )
     const toClose = stack.filter((open) => closing.includes(open.id) && !open.adopt)
     stack = stack.filter((open) => !closing.includes(open.id))
     for (const open of toClose) registered.get(open.id)?.close()
@@ -237,7 +245,7 @@ export function createOverlayHistory(history: RouterHistory) {
     opened(id: string) {
       if (!active || stack.some((open) => open.id === id)) return
       const adopt = registered.get(id)?.adopt ?? false
-      stack.push({ id, adopt })
+      stack.push({ id, adopt, index: history.location.state.__TSR_index })
       if (adopt) return
       if (!pendingClose.delete(id)) pendingOpen.add(id)
       queueFlush()

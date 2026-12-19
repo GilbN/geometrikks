@@ -558,6 +558,7 @@ export function GeoLogsTable({
       </div>
 
       <GeoLogDetailSheet
+        recordWindow={recordKey}
         open={recordKey !== null}
         entry={recordQuery.data ?? null}
         status={recordStatus(recordQuery)}

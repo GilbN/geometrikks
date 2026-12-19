@@ -187,6 +187,7 @@ import { shouldRefetchOnFocus } from "./polling-hold"
 import { useTimeRange } from "./time-range-context"
 import { hasUnseenChanges, pageBuildKey, saveSeenBuild, useSeenBuild } from "./changelog-seen"
 import { useAnalyticsFilters, useMutedScope } from "./analytics-filters-context"
+import { groupIpLocations } from "@/lib/ip-locations"
 import { useGeoLogFilters } from "./geo-log-filters-context"
 import { useErrorLogFilters } from "./error-log-filters-context"
 import { CLOSE_TRY_AGAIN_LATER } from "./websocket"
@@ -2883,12 +2884,16 @@ export function useIpProfile(ip: string | undefined) {
   return { ...requests, data: { ...requests.data, proxyErrors, totalErrorLines } }
 }
 
-/** Every location this IP resolved to in range; geo-logs is already
- *  grouped by (location, IP), so one page with the IP filter is the list. */
+/** A partial page can rank locations but cannot prove a unique match. */
 export function useIpLocations(ip: string | undefined) {
   const { range, customRange, lastRefresh } = useTimeRange()
+  const params = { range, customRange, ip }
   return useQuery({
-    queryKey: queryKeys.ipInspector.locations({ range, customRange, ip }, lastRefresh),
+    select: groupIpLocations,
+    queryKey: queryKeys.ipInspector.locations(params, lastRefresh),
+    placeholderData: (previous, query) =>
+      JSON.stringify(query?.queryKey[2]) === JSON.stringify(params) ? previous : undefined,
+    retry: false,
     queryFn: () => {
       const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
       return fetchGeoLogs({

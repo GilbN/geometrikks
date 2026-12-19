@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { errorDetail } from "@/lib/abuse-report"
 import { formatNumber } from "@/lib/api"
 import { abuseScoreTone, riskLabels, agoText, type AbuseScoreTone } from "@/lib/abuseipdb"
-import { useAbuseIpdbCheck } from "@/lib/queries"
+import type { useAbuseIpdbCheck } from "@/lib/queries"
 import { severityChips } from "@/lib/status-badge"
 import { cn } from "@/lib/utils"
 
@@ -20,8 +20,13 @@ const TONE_CLASS: Record<AbuseScoreTone, string> = {
   low: "text-muted-foreground",
 }
 
-export function AbuseIpdbBadge({ ip }: { ip: string }) {
-  const check = useAbuseIpdbCheck(ip, true)
+export function AbuseIpdbBadge({
+  check,
+  compact = false,
+}: {
+  check: ReturnType<typeof useAbuseIpdbCheck>
+  compact?: boolean
+}) {
   const result = check.data
 
   if (check.isError) {
@@ -36,7 +41,7 @@ export function AbuseIpdbBadge({ ip }: { ip: string }) {
           Retry AbuseIPDB check
         </Button>
         <span className="text-xs text-red-500">
-          {errorDetail(check.error, "The check failed; AbuseIPDB may be unreachable.")}
+          {errorDetail(check.error, "The check failed. AbuseIPDB may be unreachable.")}
         </span>
       </>
     )
@@ -52,7 +57,9 @@ export function AbuseIpdbBadge({ ip }: { ip: string }) {
       result.isTor ? "Tor" : null,
       result.isWhitelisted ? "whitelisted" : null,
     ]
+    const full = label.filter(Boolean).join(" · ")
     const title = [
+      compact ? full : null,
       `${result.abuseConfidenceScore}% confidence from ${formatNumber(result.numDistinctUsers)} ${result.numDistinctUsers === 1 ? "reporter" : "reporters"}`,
       result.lastReportedAt
         ? `last reported ${agoText(result.lastReportedAt, Date.now())}`
@@ -68,7 +75,7 @@ export function AbuseIpdbBadge({ ip }: { ip: string }) {
             TONE_CLASS[tone],
           )}
         >
-          {label.filter(Boolean).join(" · ")}
+          {compact ? `AbuseIPDB ${result.abuseConfidenceScore}%` : full}
         </Badge>
       </BadgeHint>
     )

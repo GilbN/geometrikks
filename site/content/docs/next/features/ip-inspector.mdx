@@ -15,11 +15,18 @@ The IP inspector is a side sheet, or a docked panel on wide screens, about one a
 
 ## What it shows
 
-The header names the address's city and country, its AS number and organization with a link to bgp.he.net, and, when CrowdSec is set up, a link to the address on CrowdSec CTI. A link to the address's page on AbuseIPDB is always there, and works without an AbuseIPDB key. Under it, a badge shows the active CrowdSec decision with its scenario and time left, and a DROP badge shows the Spamhaus listing with a link to its SBL record. With an AbuseIPDB key, a badge shows a public address's AbuseIPDB score. With the AbuseIPDB blacklist on, a mark shows an address on the blacklist. The score lookup spends one of your daily AbuseIPDB checks, and the free plan gets 1,000 a day. Opening the same IP again within 15 minutes spends none, unless the server restarted or checked 512 other IPs in between. [AbuseIPDB](./abuseipdb.mdx#the-score-in-the-ip-inspector) covers both. With CrowdSec write access, the ban or unban button sits next to the address.
+Select the small map to zoom to the IP's approximate location. Use Back to return. The inspector shows the location you selected or the one with the most hits. In Geo Logs, the map opens at the selected location for the time range the row covers.
 
-Below that come:
+Request details and error lines show a map only when the recorded country and city match a single known location for the IP. A country alone doesn't identify a city. The map on an error line uses the client IP named in that line.
 
-- **Signals**, the chips described in the next section.
+The header shows the AS number and organization with a link to bgp.he.net, and, when CrowdSec is set up, a link to the address on CrowdSec CTI. A link to the address's page on AbuseIPDB is always there, and works without an AbuseIPDB key.
+
+The first two rows put active decisions and traffic after a ban alert ahead of list matches and other signals. If more badges are available, select the count to see them all with full labels. Select **Less** to collapse them.
+
+A badge shows the active CrowdSec decision with its scenario and time left, and a DROP badge shows the Spamhaus listing with a link to its SBL record. With an AbuseIPDB key, a badge shows a public address's AbuseIPDB score. With the AbuseIPDB blacklist on, a mark shows an address on the blacklist. The score lookup spends one of your daily AbuseIPDB checks, and the free plan gets 1,000 a day. Opening the same IP again within 15 minutes spends none, unless the server restarted or checked 512 other IPs in between. [AbuseIPDB](./abuseipdb.mdx#the-score-in-the-ip-inspector) covers both. With CrowdSec write access, the ban or unban button sits next to the address.
+
+Below the badges, you can check the IP's traffic and recent requests.
+
 - **Stats**: requests, bytes sent, average response time, the split by status class, and a bar chart of requests over the range. Click a bar to zoom the time range to that hour or day; Back to returns to the range you had. The chart marks traffic after a ban alert only when the IP has an active ban and the alert lists only bans for that address. Counts labeled “400 and above” include any recorded code of 400 or higher.
 - **Targets**, the hosts the address hit, when the log records a host.
 - **Paths** and **User agents**, its busiest requests and clients.
@@ -30,7 +37,7 @@ The footer has Analytics, Access logs, Debug logs when the address sent malforme
 
 ## Signals
 
-Each chip flags a pattern worth a second look. Hover a chip for its explanation. None of them bans anything.
+Each chip flags a pattern worth a second look. Tap or hover over a chip for its explanation. None of them bans anything.
 
 | Chip | When it appears | Severity |
 | --- | --- | --- |

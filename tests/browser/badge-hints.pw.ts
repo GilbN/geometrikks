@@ -20,7 +20,7 @@ async function login(page: Page) {
   ).toBe(true)
 }
 
-async function routeProfile(page: Page) {
+async function routeProfile(page: Page, overrides = {}) {
   await page.route("**/api/v1/analytics/ip-profile?*", (route) =>
     route.fulfill({
       json: {
@@ -52,6 +52,7 @@ async function routeProfile(page: Page) {
         totalErrorLines: 0,
         totalRequests: 1,
         userAgents: [],
+        ...overrides,
       },
     }),
   )
@@ -182,4 +183,33 @@ test("the DROP badge's explanation and its record link stay separate taps", asyn
   await openSheet(page).getByRole("link", { name: "SBL1" }).tap()
   await (await opened).close()
   await expect(hint(page)).toHaveCount(0)
+})
+
+test("the badge count reveals full labels and keeps keyboard focus", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await login(page)
+  await routeProfile(page, {
+    totalRequests: 200,
+    status4xx: 180,
+    distinctPaths: 125,
+    malformedRequests: 5,
+    peak: { hits: 125, timestamp: "2026-11-07T00:00:00Z" },
+  })
+  await routeDropListing(page)
+  await page.goto(`/access-logs?inspect=${IP}`)
+  const badges = page.getByRole("group", { name: "IP badges" })
+  const toggle = openSheet(page).locator("button[aria-controls][aria-label*='badge']")
+  await expect(badges).toContainText("DROP")
+  await expect(badges).toContainText("90% 4xx")
+  const shown = await badges.locator(":scope > span").count()
+  await expect(toggle).toHaveAccessibleName(new RegExp(`Show ${6 - shown} more`))
+  await toggle.press("Enter")
+  await expect(toggle).toBeFocused()
+  await expect(toggle).toHaveAttribute("aria-expanded", "true")
+  await expect(badges.getByRole("link", { name: "SBL1" })).toBeVisible()
+  await expect(badges).toContainText("Warning · Hosting ASN")
+  await toggle.press("Space")
+  await expect(toggle).toBeFocused()
+  await expect(toggle).toHaveAttribute("aria-expanded", "false")
+  await expect(badges).not.toContainText("Hosting ASN")
 })

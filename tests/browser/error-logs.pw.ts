@@ -487,6 +487,33 @@ test.describe("on a desktop", () => {
     await expect(recordDock(page)).toHaveAccessibleName("Error line #41")
   })
 
+  test("an error line maps its client city even when another city has more hits", async ({
+    page,
+  }) => {
+    await login(page)
+    const line = { ...LINE, city: "Oslo", countryName: "Norway", countryCode: "NO" }
+    await routeErrorLogs(page, VISIBLE, { ...RECORD, line })
+    const oslo = {
+      ipAddress: CLIENT,
+      city: line.city,
+      countryCode: line.countryCode,
+      countryName: line.countryName,
+      locationId: 41,
+      latitude: 59.9,
+      longitude: 10.7,
+      eventCount: 1,
+    }
+    const items = [{ ...oslo, city: "Bergen", locationId: 42, eventCount: 20 }, oslo]
+    await page.route("**/api/v1/geo-events/logs?*", (route) =>
+      route.fulfill({ json: { items, total: items.length, offset: 0 } }),
+    )
+    await page.goto(`/error-logs?tab=lines&record=${line.id}&at=${line.timestamp}`)
+    const preview = recordDock(page).getByRole("link", {
+      name: /Show approximate location on map, Oslo/,
+    })
+    await expect(preview).toHaveAttribute("href", /[?&]focus=41(?:&|$)/)
+  })
+
   test("a docked line with a client says its IP comes from the error line", async ({ page }) => {
     await login(page)
     await routeErrorLogs(page, VISIBLE)
