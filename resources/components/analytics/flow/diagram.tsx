@@ -11,6 +11,7 @@ import type { TrafficFlowCell } from "@/generated/api/types.gen"
 import type { Dimension } from "@/lib/analytics-search"
 import { icons, labels } from "./controls"
 import { groups, share, sum, type Key, type Pins } from "./model"
+import "./diagram.css"
 
 const meanings = {
   "2xx": "Success",
@@ -252,49 +253,55 @@ export function Diagram({
             })}
           </div>
           {index < tracks.length - 1 && (
-            <svg className="h-full w-full" viewBox={`0 0 100 ${height}`} preserveAspectRatio="none">
-              {links[index].map(({ id, from, to, hits, path }, position) => {
-                const gradient = prefix + index + "-" + position
-                const description =
-                  from.name + " to " + to.name + ", " + formatNumber(hits) + " requests"
-                const select = () => pick({ [from.axis]: from.key, [to.axis]: to.key })
-                const highlighted = active === id || active === from.id || active === to.id
-                return (
-                  <g key={id}>
-                    <defs>
-                      <linearGradient id={gradient}>
-                        <stop stopColor={from.color} />
-                        <stop offset="1" stopColor={to.color} />
-                      </linearGradient>
-                    </defs>
-                    <path
-                      d={path}
-                      fill={`url(#${gradient})`}
-                      stroke={`url(#${gradient})`}
-                      strokeWidth={0.45}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={description}
-                      className="cursor-pointer focus-visible:stroke-foreground"
-                      opacity={!highlight ? 0.68 : highlighted ? 1 : 0.14}
-                      onClick={select}
-                      onPointerEnter={() => setActive(id)}
-                      onPointerLeave={() => setActive(null)}
-                      onFocus={() => setActive(id)}
-                      onBlur={() => setActive(null)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault()
-                          select()
-                        }
-                      }}
-                    >
-                      <title>{description}</title>
-                    </path>
-                  </g>
-                )
-              })}
-            </svg>
+            <div className="relative min-w-0 overflow-clip">
+              <svg
+                className="traffic-flow-bands absolute inset-0"
+                viewBox={`0 0 100 ${height}`}
+                preserveAspectRatio="none"
+              >
+                {links[index].map(({ id, from, to, hits, path }, position) => {
+                  const gradient = prefix + index + "-" + position
+                  const description =
+                    from.name + " to " + to.name + ", " + formatNumber(hits) + " requests"
+                  const select = () => pick({ [from.axis]: from.key, [to.axis]: to.key })
+                  const highlighted = active === id || active === from.id || active === to.id
+                  return (
+                    <g key={id}>
+                      <defs>
+                        <linearGradient id={gradient}>
+                          <stop stopColor={from.color} />
+                          <stop offset="1" stopColor={to.color} />
+                        </linearGradient>
+                      </defs>
+                      <path
+                        d={path}
+                        fill={`url(#${gradient})`}
+                        stroke={`url(#${gradient})`}
+                        vectorEffect="non-scaling-stroke"
+                        role="button"
+                        tabIndex={0}
+                        aria-label={description}
+                        className="cursor-pointer focus-visible:stroke-foreground"
+                        opacity={!highlight ? 0.68 : highlighted ? 1 : 0.14}
+                        onClick={select}
+                        onPointerEnter={() => setActive(id)}
+                        onPointerLeave={() => setActive(null)}
+                        onFocus={() => setActive(id)}
+                        onBlur={() => setActive(null)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault()
+                            select()
+                          }
+                        }}
+                      >
+                        <title>{description}</title>
+                      </path>
+                    </g>
+                  )
+                })}
+              </svg>
+            </div>
           )}
         </Fragment>
       ))}
