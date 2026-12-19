@@ -7,14 +7,17 @@ import { ErrorBanner } from "@/components/error-banner"
 import { IpMarksProvider } from "@/components/ip-actions/ip-label"
 import { Button } from "@/components/ui/button"
 import { Card, CardTitle } from "@/components/ui/card"
+import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { TrafficFlowResponse } from "@/generated/api/types.gen"
+import { useMediaQuery } from "@/hooks/use-media-query"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { useRecordLink } from "@/hooks/use-record-link"
 import { accessLogParams, decodeAccessLogsSearch } from "@/lib/access-logs-search"
 import { useAnalyticsFilters } from "@/lib/analytics-filters-context"
 import { formatNumber } from "@/lib/api"
+import { useCardCharts } from "@/lib/card-charts"
 import { statusColor } from "@/lib/color-vision"
 import { accessRecordSearch } from "@/lib/error-log-links"
 import { useTimeRange } from "@/lib/time-range-context"
@@ -114,6 +117,8 @@ function Flow({
   updatedAt,
 }: Controls & { data: TrafficFlowResponse; updatedAt: number }) {
   const panelId = useId()
+  const [waves, setWaves] = useCardCharts("traffic-flow-waves")
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const [timeFormat] = useTimeFormat()
   const { range, customRange } = useTimeRange()
   const [ref, narrow] = useNarrowLayout<HTMLDivElement>(660)
@@ -129,6 +134,7 @@ function Flow({
   const search = logSearch(data, filters, pins)
   const active = flowDimensions.filter((axis) => pins[axis] !== undefined)
   const done = axes.every((axis) => pins[axis] !== undefined)
+  const showDiagram = total > 0 && !done
   const logsButton = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
   const pick = (patch: Pins) => {
@@ -153,9 +159,23 @@ function Flow({
   const hosts = new Set(rows.map((row) => row.host))
   return (
     <Card ref={ref} className="gap-3 px-6 py-4 tabular-nums phone:gap-2.5 phone:px-2.5">
-      <div className="border-b pb-3">
+      <div className="grid grid-cols-[1fr_auto] items-center gap-x-2 border-b pb-3">
         <CardTitle>Traffic flow</CardTitle>
-        <div role="status" className="mt-1 text-[13px] text-muted-foreground phone:text-xs">
+        {showDiagram && (
+          <label className="row-span-2 flex min-h-10 cursor-pointer items-center gap-2 text-[13px] text-muted-foreground has-disabled:cursor-default phone:text-xs max-[365px]:row-span-1 max-[365px]:-my-2.5">
+            Waves
+            <Switch
+              checked={waves && !reducedMotion}
+              onCheckedChange={setWaves}
+              disabled={reducedMotion}
+              aria-describedby={reducedMotion ? panelId + "-motion" : undefined}
+            />
+          </label>
+        )}
+        <div
+          role="status"
+          className="col-start-1 mt-1 text-[13px] max-[365px]:col-span-2 text-muted-foreground phone:text-xs"
+        >
           <strong className="font-semibold text-foreground">
             {formatNumber(total)} {total === 1 ? "request" : "requests"}
           </strong>
@@ -165,6 +185,11 @@ function Flow({
               ? " in retained logs"
               : " across " + hosts.size + (hosts.size === 1 ? " host" : " hosts")}
         </div>
+        {showDiagram && reducedMotion && (
+          <p id={panelId + "-motion"} className="col-span-2 mt-1 text-xs text-muted-foreground">
+            Your reduced motion setting turns off waves.
+          </p>
+        )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         {compact ? (
@@ -253,8 +278,9 @@ function Flow({
           </p>
         ) : (
           <>
-            {!done && (
+            {showDiagram && (
               <Diagram
+                waves={waves && !reducedMotion}
                 axes={compact ? axes.slice(side, side + 2) : axes}
                 rows={rows}
                 total={total}

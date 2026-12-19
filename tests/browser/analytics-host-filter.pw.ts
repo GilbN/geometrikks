@@ -421,9 +421,7 @@ test.describe("phone", () => {
 test.describe("Traffic flow on a phone", () => {
   test.use({ hasTouch: true, viewport: { width: 375, height: 812 } })
 
-  test("a band keeps the host, hidden status and exact interval in Access Logs", async ({
-    page,
-  }) => {
+  test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.mutedIpsVersion = "empty"
       localStorage.setItem(
@@ -450,6 +448,38 @@ test.describe("Traffic flow on a phone", () => {
         },
       }),
     )
+  })
+
+  test("waves remember the switch and respect changes to reduced motion", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" })
+    await openAnalytics(page)
+    await page.getByRole("tab", { name: "Traffic flow" }).tap()
+    const waves = page.getByRole("switch", { name: "Waves" })
+    const diagram = page.getByRole("group", { name: "Request flow" })
+    const moving = () =>
+      diagram.evaluate((element) =>
+        element
+          .getAnimations({ subtree: true })
+          .some((animation) => animation.effect?.getTiming().iterations === Infinity),
+      )
+    await expect.poll(moving).toBe(true)
+    await waves.tap()
+    await expect.poll(moving).toBe(false)
+    await page.reload()
+    await expect(waves).not.toBeChecked()
+    await waves.tap()
+    await expect.poll(moving).toBe(true)
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await expect(waves).toBeDisabled()
+    await expect.poll(moving).toBe(false)
+    await page.emulateMedia({ reducedMotion: "no-preference" })
+    await expect(waves).toBeChecked()
+    await expect.poll(moving).toBe(true)
+  })
+
+  test("a band keeps the host, hidden status and exact interval in Access Logs", async ({
+    page,
+  }) => {
     const requests = await openAnalytics(page, analyticsQuery({ hostx: ["git.example.com"] }))
     await page.getByRole("tab", { name: "Traffic flow" }).tap()
     await page.getByRole("button", { name: "Trace 5xx" }).tap()

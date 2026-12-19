@@ -1,4 +1,4 @@
-import { Fragment, useId, useState } from "react"
+import { Fragment, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react"
 import { formatLogCount } from "../chart-utils"
 import { useTheme } from "@/components/theme-provider"
 import { CountryFlag } from "@/components/country-flag"
@@ -11,6 +11,7 @@ import type { TrafficFlowCell } from "@/generated/api/types.gen"
 import type { Dimension } from "@/lib/analytics-search"
 import { icons, labels } from "./controls"
 import { groups, share, sum, type Key, type Pins } from "./model"
+import { useBandWidth, Wave, WaveShapes } from "./waves"
 import "./diagram.css"
 
 const meanings = {
@@ -110,20 +111,23 @@ function bands(left: Track, right: Track, scale: number) {
       const end = offsets[index]
       const width = hits * scale
       const path = `M0 ${start} C47 ${start} 53 ${end} 100 ${end} v${width} C53 ${end + width} 47 ${start + width} 0 ${start + width} Z`
+      const band = { id: from.id + to.id, from, to, hits, path, start, end, thickness: width }
       start += width
       offsets[index] += width
-      return [{ id: from.id + to.id, from, to, hits, path }]
+      return [band]
     })
   })
 }
 
 export function Diagram({
+  waves,
   axes,
   rows,
   total,
   pick,
   pins,
 }: {
+  waves: boolean
   axes: Dimension[]
   rows: TrafficFlowCell[]
   total: number
@@ -131,6 +135,28 @@ export function Diagram({
   pins: Pins
 }) {
   const prefix = useId()
+  const [measure, width] = useBandWidth(waves)
+  const chart = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const root = chart.current
+    if (!root) return
+    // A change in rank can reinsert a keyed SVG group, restarting its animations.
+    // Resolve this layout before saving its coordinates for the next @starting-style.
+    for (const effect of root.getAnimations({ subtree: true })) {
+      if (effect instanceof CSSAnimation && effect.animationName.includes("flow-wave"))
+        effect.startTime = 0
+    }
+    for (const element of root.querySelectorAll<HTMLElement | SVGElement>(
+      ".flow-node, .flow-rail, .flow-contour, .flow-projection",
+    )) {
+      const path = element.getAttribute("d")
+      const { style } = element
+      style.setProperty(
+        "--flow-from",
+        path ? `path("${path}")` : style.top || style.height || style.transform,
+      )
+    }
+  }, [rows, width])
   const [active, setActive] = useState<string | null>(null)
   const compact = axes.length === 2
   const outerPadding = compact ? 6 : 8
@@ -159,9 +185,10 @@ export function Diagram({
     links.some((pair) => pair.some((band) => band.id === active))
   return (
     <div
+      ref={chart}
       aria-label="Request flow"
       role="group"
-      className="grid items-stretch"
+      className="flow-chart grid items-stretch"
       style={{
         height,
         gridTemplateColumns: compact
@@ -204,7 +231,7 @@ export function Diagram({
                   aria-label={info}
                   title={info}
                   aria-pressed={pins[axis] === key}
-                  className="absolute flex w-full -translate-y-1/2 items-center gap-1.5 rounded-md text-left text-[13px] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-primary/10 phone:text-xs"
+                  className="flow-node absolute flex w-full -translate-y-1/2 items-center gap-1.5 rounded-md bg-card text-left text-[13px] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-primary/10 phone:text-xs"
                   style={{
                     top: node.center,
                     height: org && !compact ? 54 : 44,
@@ -222,7 +249,7 @@ export function Diagram({
                       (edge === "left" ? index > 0 : index < axes.length - 1) && (
                         <span
                           key={edge}
-                          className="absolute w-[5px] rounded-sm"
+                          className="flow-rail absolute w-[5px] rounded-sm"
                           style={{ [edge]: 0, height: Math.max(3, node.size), background: color }}
                         />
                       ),
@@ -254,58 +281,109 @@ export function Diagram({
             })}
           </div>
           {index < tracks.length - 1 && (
-            <div className="relative min-w-0 overflow-clip">
+            <div ref={index === 0 ? measure : undefined} className="relative min-w-0 overflow-clip">
               <svg
                 className="traffic-flow-bands absolute inset-0"
+                style={{ "--flow-height": height + "px" } as CSSProperties}
                 viewBox={`0 0 100 ${height}`}
                 preserveAspectRatio="none"
               >
-                {links[index].map(({ id, from, to, hits, path }, position) => {
-                  const gradient = prefix + index + "-" + position
-                  const description =
-                    from.name + " to " + to.name + ", " + formatNumber(hits) + " requests"
-                  const select = () => pick({ [from.axis]: from.key, [to.axis]: to.key })
-                  const highlighted = active === id || active === from.id || active === to.id
-                  return (
-                    <g key={id}>
-                      <defs>
-                        <linearGradient id={gradient}>
-                          <stop stopColor={from.color} />
-                          <stop offset="1" stopColor={to.color} />
-                        </linearGradient>
-                      </defs>
-                      <path
-                        d={path}
-                        fill={`url(#${gradient})`}
-                        stroke={`url(#${gradient})`}
-                        vectorEffect="non-scaling-stroke"
-                        role="button"
-                        tabIndex={0}
-                        aria-label={description}
-                        className="cursor-pointer focus-visible:stroke-foreground"
-                        opacity={!highlight ? 0.68 : highlighted ? 1 : 0.14}
-                        onClick={select}
-                        onPointerEnter={() => setActive(id)}
-                        onPointerLeave={() => setActive(null)}
-                        onFocus={() => setActive(id)}
-                        onBlur={() => setActive(null)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault()
-                            select()
-                          }
-                        }}
-                      >
-                        <title>{description}</title>
-                      </path>
-                    </g>
-                  )
-                })}
+                {width > 0 && <WaveShapes id={prefix + index} />}
+                {links[index].map((band) => (
+                  <Band
+                    key={band.id}
+                    band={band}
+                    pick={pick}
+                    active={active}
+                    setActive={setActive}
+                    highlight={highlight}
+                    shape={prefix + index}
+                    width={width}
+                  />
+                ))}
               </svg>
             </div>
           )}
         </Fragment>
       ))}
     </div>
+  )
+}
+
+function Band({
+  band,
+  pick,
+  active,
+  setActive,
+  highlight,
+  shape,
+  width,
+}: {
+  band: ReturnType<typeof bands>[number]
+  pick: (patch: Pins) => void
+  active: string | null
+  setActive: (id: string | null) => void
+  highlight: boolean
+  shape: string
+  width: number
+}) {
+  const gradient = useId()
+  const clip = gradient + "-clip"
+  const { id, from, to, hits, path } = band
+  const description = from.name + " to " + to.name + ", " + formatNumber(hits) + " requests"
+  const select = () => pick({ [from.axis]: from.key, [to.axis]: to.key })
+  const highlighted = active === id || active === from.id || active === to.id
+  // Group opacity forces a separate blending layer per animated band.
+  const opacity = !highlight ? 0.68 : highlighted ? 1 : 0.14
+  return (
+    <g>
+      <defs>
+        <linearGradient id={gradient}>
+          <stop stopColor={from.color} />
+          <stop offset="1" stopColor={to.color} />
+        </linearGradient>
+        {/* A band can grow past the wave cutoff mid-transition. Its clip must move from the same starting path. */}
+        <clipPath id={clip}>
+          <path d={path} className="flow-contour" />
+        </clipPath>
+      </defs>
+      <path
+        d={path}
+        fill={`url(#${gradient})`}
+        stroke={`url(#${gradient})`}
+        vectorEffect="non-scaling-stroke"
+        role="button"
+        tabIndex={0}
+        aria-label={description}
+        opacity={opacity}
+        className="flow-contour cursor-pointer focus-visible:stroke-foreground"
+        onClick={select}
+        onPointerEnter={() => setActive(id)}
+        onPointerLeave={() => setActive(null)}
+        onFocus={() => setActive(id)}
+        onBlur={() => setActive(null)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault()
+            select()
+          }
+        }}
+      >
+        <title>{description}</title>
+      </path>
+      {width > 0 && (
+        <Wave
+          shape={shape}
+          clip={clip}
+          route={id}
+          width={width}
+          start={band.start}
+          end={band.end}
+          thickness={band.thickness}
+          opacity={opacity}
+          highlighted={highlighted}
+        />
+      )}
+    </g>
   )
 }
