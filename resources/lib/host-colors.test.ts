@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vite-plus/test"
 import { hostColor, reserveHostColor } from "./host-colors"
+import { VISION_OPTIONS } from "./theme"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -23,7 +24,9 @@ it("uses each color once before reusing colors for later hosts", () => {
   const saved = JSON.parse(raw)
   expect(saved).toEqual(hosts)
   const assigned = hosts.map((host) => hostColor(host, saved))
-  expect(new Set(assigned).size).toBe(12)
+  for (const vision of VISION_OPTIONS) {
+    expect(new Set(assigned.map((pair) => pair[vision])).size).toBe(12)
+  }
   expect(assigned).toContain(overflow)
 })
 

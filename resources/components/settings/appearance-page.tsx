@@ -355,7 +355,7 @@ export function AppearancePage() {
           </div>
           <p className="text-sm leading-normal text-muted-foreground">
             <span id={visionDescriptionId}>
-              Choose how statuses appear in charts, logs and maps.
+              Choose colors for host initials and for statuses in charts, logs and maps.
             </span>{" "}
             <span id={patternsHintId}>
               Set patterns separately for each palette.
