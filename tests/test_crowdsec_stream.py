@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 import httpx2
 import pytest
 
+from geometrikks.config.settings import get_installed_version
 from tests.test_crowdsec_service import DECISION_JSON, make_service
 
 pytestmark = pytest.mark.anyio
@@ -42,6 +43,7 @@ async def test_stream_parses_new_and_deleted():
     assert [d.value for d in delta.deleted] == ["5.6.7.8"]
     assert respond.calls[0]["params"] == STARTUP
     assert respond.calls[0]["headers"]["X-Api-Key"] == "bouncer-key"
+    assert respond.calls[0]["headers"]["User-Agent"].split("/") == ["geometrikks", get_installed_version()]
     await service.aclose()
 
 

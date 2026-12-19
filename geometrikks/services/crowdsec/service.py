@@ -13,7 +13,7 @@ from typing import Any, Literal
 import httpx2
 import msgspec
 
-from geometrikks.config.settings import CrowdSecSettings
+from geometrikks.config.settings import CrowdSecSettings, get_installed_version
 from geometrikks.server.logging import get_logger
 from geometrikks.services.crowdsec.exceptions import (
     CrowdSecAuthError,
@@ -111,6 +111,8 @@ class CrowdSecService:
         self._bouncer_headers = {"X-Api-Key": settings.bouncer_api_key.get_secret_value()}
         self._client = httpx2.AsyncClient(
             base_url=settings.lapi_url,
+            # CrowdSec rejects machine logins unless the User-Agent has exactly one slash.
+            headers={"User-Agent": f"geometrikks/{get_installed_version()}"},
             timeout=settings.request_timeout,
             verify=settings.verify_tls,
             transport=transport,
