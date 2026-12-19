@@ -7,7 +7,7 @@ from typing import Any
 import httpx2
 import pytest
 
-from geometrikks.config.settings import CrowdSecSettings
+from geometrikks.config.settings import CrowdSecSettings, get_installed_version
 from geometrikks.services.crowdsec import (
     AlertContext,
     CrowdSecAuthError,
@@ -180,10 +180,12 @@ class LapiWriteFake:
         self.alert_payloads: list = []
         self.delete_params: list = []
         self.auth_headers: list[str | None] = []
+        self.user_agents: list[str] = []
         self._login_status = login_status
         self._expire_first_token = expire_first_token
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        self.user_agents.append(request.headers["User-Agent"])
         if request.url.path == "/v1/watchers/login":
             self.login_calls += 1
             if self._login_status != 200:
@@ -212,6 +214,7 @@ async def test_ban_logs_in_and_posts_alert():
     await service.ban("1.2.3.4", duration="24h", reason="test ban")
 
     assert lapi.login_calls == 1
+    assert lapi.user_agents == [f"geometrikks/{get_installed_version()}"] * 2
     assert lapi.auth_headers == ["Bearer jwt-1"]
     (alerts,) = lapi.alert_payloads
     (alert,) = alerts

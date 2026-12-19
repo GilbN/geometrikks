@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- [CrowdSec](https://geometrikks.dev/docs/features/crowdsec) now shows GeoMetrikks and its version in LAPI logs and `cscli bouncers list`.
 - The stacked area view of Requests in [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) now uses more transparent fills.
 - [Geo Logs](https://geometrikks.dev/docs/features/app-tour#geo-logs) charts now use the same colors for events, unique IPs and countries as Overview's All metrics view.
 - The [desktop map](https://geometrikks.dev/docs/features/map#map-controls) remembers when you hide its controls, lets you close the live rail directly and fits traffic around open panels.
