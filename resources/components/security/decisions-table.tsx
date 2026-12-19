@@ -642,6 +642,7 @@ export function DecisionsTable({ active }: { active: boolean }) {
             setPageSize(size)
             setPage(1)
           }}
+          className="px-3"
         />
       </CardContent>
       <DecisionAlertSheet

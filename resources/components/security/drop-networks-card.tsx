@@ -246,6 +246,8 @@ function DropNetworksCardBody() {
           total={total}
           pageSize={TABLE_PAGE_SIZE}
           onPageChange={setPage}
+          disabled={isPlaceholderData}
+          label="DROP networks pages"
         />
         <DropCredit
           updatedAt={freshness.updatedAt}

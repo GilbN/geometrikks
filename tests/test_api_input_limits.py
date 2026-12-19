@@ -106,12 +106,12 @@ async def test_unknown_sort_field_is_a_400(path: str, field: str):
 def captured_filters(monkeypatch: pytest.MonkeyPatch) -> list[FilterTypes]:
     captured: list[FilterTypes] = []
 
-    async def get_many_and_count(_service: object, *filters: FilterTypes, **_kwargs: object) -> tuple[list, int]:
+    async def capture_page(_service: object, *filters: FilterTypes, **_kwargs: object) -> tuple[list, int]:
         captured.extend(filters)
         return [], 0
 
-    monkeypatch.setattr(AccessLogService, "get_many_and_count", get_many_and_count)
-    monkeypatch.setattr(GeoEventService, "get_many_and_count", get_many_and_count)
+    monkeypatch.setattr(AccessLogService, "get_page", capture_page)
+    monkeypatch.setattr(GeoEventService, "get_many_and_count", capture_page)
     return captured
 
 

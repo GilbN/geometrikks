@@ -319,7 +319,7 @@ class AccessLogController(Controller):
     ) -> OffsetPagination[AccessLog]:
         """List access logs newest-first, with optional search/filter/sort."""
         all_filters = access_log_sort_filters([*filters, *time_window.filters, *in_filters])
-        results, total = await access_log_service.get_many_and_count(*all_filters)
+        results, total = await access_log_service.get_page(*all_filters)
         headers = {}
         if time_window.start is not None:
             headers["X-Range-Start"] = time_window.start.isoformat().replace("+00:00", "Z")

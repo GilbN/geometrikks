@@ -151,7 +151,11 @@ export function TopAsnsTable() {
                 )}
               </TableBody>
             </Table>
-            <TablePaginationFooter {...pagination} onPageChange={pagination.setPage} />
+            <TablePaginationFooter
+              {...pagination}
+              label="Top ASNs pages"
+              onPageChange={pagination.setPage}
+            />
             {report.dialog}
           </>
         )}

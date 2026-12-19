@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from geometrikks.domain.logs import sorting
 from geometrikks.domain.logs.controllers.access_logs import AccessLogController
 from geometrikks.server.dependencies import create_settings_provider
 from geometrikks.server.exceptions import EXCEPTION_HANDLERS
@@ -125,9 +126,11 @@ async def test_window_bounds_can_be_reused_across_pages_and_polls(
 async def test_list_pages_tied_rows_once_by_id(
     access_logs_client: AsyncTestClient[Litestar],
     pg_session_maker,
+    monkeypatch: pytest.MonkeyPatch,
     order_by: str,
     sort_order: str,
 ) -> None:
+    monkeypatch.setattr(sorting, "MIN_SKIPPED_ROWS_SAVED", 1)
     ts = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=5)
     async with pg_session_maker() as session:
         ids = await _allocate_ids(session, 7)
@@ -150,7 +153,7 @@ async def test_list_pages_tied_rows_once_by_id(
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()
-        assert body["total"] == 7
+        assert (body["total"], body["limit"], body["offset"]) == (7, 3, 3 * (page - 1))
         paged_ids.extend(item["id"] for item in body["items"])
 
     assert len(paged_ids) == len(set(paged_ids)) == 7
