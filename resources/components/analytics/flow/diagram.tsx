@@ -43,7 +43,7 @@ export function Glyph({
   const Icon = icons[axis]
   if (axis === "status" || (compact && axis === "asn")) return null
   if (value !== null && axis === "host")
-    return <HostIcon host={String(value)} size={compact ? 20 : 24} />
+    return <HostIcon host={String(value)} size={compact ? 20 : 24} className="leading-[normal]" />
   if (value !== null && axis === "country") return <CountryFlag code={String(value)} />
   return (
     <span className="grid size-6 shrink-0 place-items-center rounded-md bg-muted">
@@ -133,6 +133,7 @@ export function Diagram({
   const prefix = useId()
   const [active, setActive] = useState<string | null>(null)
   const compact = axes.length === 2
+  const outerPadding = compact ? 6 : 8
   const { colorVision, resolvedTheme, paletteTheme } = useTheme()
   const themed = colorVision !== "standard" || resolvedTheme === "light" || !!paletteTheme
   const columns = axes.map((axis) => column(axis, rows, themed))
@@ -207,8 +208,8 @@ export function Diagram({
                   style={{
                     top: node.center,
                     height: org && !compact ? 54 : 44,
-                    paddingLeft: index ? 10 : 0,
-                    paddingRight: index === axes.length - 1 ? 0 : 10,
+                    paddingLeft: index ? 10 : outerPadding,
+                    paddingRight: index === axes.length - 1 ? outerPadding : 10,
                   }}
                   onPointerEnter={() => setActive(id)}
                   onPointerLeave={() => setActive(null)}
