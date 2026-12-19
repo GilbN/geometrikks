@@ -43,6 +43,7 @@ from geometrikks.domain.logs.schemas import (
     ParseErrorCount,
     TimelineBucket,
 )
+from geometrikks.domain.logs.sorting import page_from_far_end
 from geometrikks.domain.logs.timeline import TimelineGranularity, count_by_bucket
 from geometrikks.domain.muted_ips.filters import (
     MutedIpsIncludeFilter,
@@ -54,6 +55,7 @@ from geometrikks.lib.scan_planning import (
     plan_for_wide_scan,
     reset_bucketed_scan_overrides,
 )
+from geometrikks.lib.snapshots import begin_snapshot
 from geometrikks.server.logging import get_logger
 
 logger = get_logger(__name__)
@@ -66,19 +68,36 @@ class AccessLogService(SQLAlchemyAsyncRepositoryService[AccessLog]):
         model_type = AccessLog
 
     repository_type = Repo
-    # Two queries (page + count(*)) instead of one with count(*) OVER ().
-    # The window function forces every row in the filter window through the
-    # sort before LIMIT applies: on the compressed hypertable that
-    # decompresses all matching chunks (~15s over 365d / 17M rows), while the
-    # split queries run in milliseconds. Timescale answers the bare count(*)
-    # from compressed-batch metadata without decompressing. Must live on the
-    # service, not the Repo: the service ClassVar is passed to the repository
-    # constructor and overrides any repository-level attribute.
-    count_with_window_function = False
 
     async def get_line(self, log_id: int, timestamp: datetime) -> AccessLog | None:
         """One line by its primary key. The timestamp keeps the read to one chunk."""
         return await self.get_one_or_none(AccessLog.id == log_id, AccessLog.timestamp == timestamp)
+
+    async def get_page(self, *filters: FilterTypes) -> tuple[Sequence[AccessLog], int]:
+        """One page of lines and the total, read from the far end of the list when that skips far fewer rows.
+
+        Raises:
+            RuntimeError: The session already ran a statement, so the two queries can't share a snapshot.
+        """
+        # Two queries (page + count(*)) instead of one with count(*) OVER ().
+        # The window function forces every row in the filter window through the
+        # sort before LIMIT applies: on the compressed hypertable that
+        # decompresses all matching chunks (~15s over 365d / 17M rows), while the
+        # split queries run in milliseconds. Timescale answers the bare count(*)
+        # from compressed-batch metadata without decompressing.
+        #
+        # An offset from the far end depends on the total, so a line arriving
+        # between the two queries would shift the page.
+        await begin_snapshot(self.repository.session)
+        total = await self.count(*filters)
+        page = next((candidate for candidate in filters if isinstance(candidate, LimitOffset)), None)
+        if page is not None and page.offset >= total:
+            return [], total
+        far_end_filters = page_from_far_end(list(filters), total)
+        if far_end_filters is None:
+            return await self.get_many(*filters), total
+        rows = await self.get_many(*far_end_filters)
+        return rows[::-1], total
 
     async def get_facets(self) -> AccessLogFacets:
         """Distinct country/city/host/server/log-format/ASN values, for filter dropdowns.

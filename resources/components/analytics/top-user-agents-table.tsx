@@ -71,7 +71,11 @@ export function TopUserAgentsTable() {
                 )}
               </TableBody>
             </Table>
-            <TablePaginationFooter {...pagination} onPageChange={pagination.setPage} />
+            <TablePaginationFooter
+              {...pagination}
+              label="Top user agents pages"
+              onPageChange={pagination.setPage}
+            />
           </>
         )}
       </CardContent>

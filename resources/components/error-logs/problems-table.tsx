@@ -416,7 +416,7 @@ export function ProblemsTable({
   })
 
   const summary = data
-    ? `${formatNumber(total)} ${total === 1 ? "problem" : "problems"} · ${formatNumber(data.totalLines)} ${data.totalLines === 1 ? "line" : "lines"}${pageCount > 1 ? ` · page ${page} of ${pageCount}` : ""}`
+    ? `${formatNumber(total)} ${total === 1 ? "problem" : "problems"} · ${formatNumber(data.totalLines)} ${data.totalLines === 1 ? "line" : "lines"}`
     : undefined
 
   return (

@@ -19,6 +19,7 @@ import { TableSortDrawer } from "@/components/data/table-sort-drawer"
 import { formatRowTime } from "@/lib/row-time"
 import { VirtualTable, VirtualTableBody } from "@/components/data/virtual-table"
 import { useTimeRange } from "@/lib/time-range-context"
+import { pageToClamp } from "@/lib/use-muted-page"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { PaginationFooter } from "@/components/ui/pagination-footer"
@@ -563,6 +564,13 @@ export function DebugLogsTable() {
   const rows = data?.items ?? []
   const total = data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
+
+  // A shorter time range can end before the open page.
+  useEffect(() => {
+    const target = pageToClamp({ loaded: !!data, placeholder: isPlaceholderData, page, pageCount })
+    if (target !== null) setPage(target)
+  }, [data, isPlaceholderData, page, pageCount])
+
   const state = dataState(isLoading, isError, rows.length)
 
   function setSort(field: AccessLogDebugSortField, order: SortOrder) {

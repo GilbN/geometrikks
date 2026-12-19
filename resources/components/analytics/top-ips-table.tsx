@@ -138,7 +138,11 @@ export function TopIpsTable() {
                 </IpMarksProvider>
               </IpFilterTargetsProvider>
             </Table>
-            <TablePaginationFooter {...pagination} onPageChange={pagination.setPage} />
+            <TablePaginationFooter
+              {...pagination}
+              label="Top IPs pages"
+              onPageChange={pagination.setPage}
+            />
           </>
         )}
       </CardContent>

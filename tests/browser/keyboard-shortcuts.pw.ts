@@ -189,14 +189,14 @@ test("the arrow keys turn the page while a row has focus", async ({ page }) => {
   await page.goto("/access-logs")
   await tableReady(page)
   await page.keyboard.press("ArrowRight")
-  await expect(page.getByText(/page 1 of 3/)).toBeVisible()
+  await expect(page.locator("[data-pagination]")).toHaveAttribute("data-page", "1")
 
   await page.keyboard.press("j")
   await page.keyboard.press("ArrowRight")
-  await expect(page.getByText(/page 2 of 3/)).toBeVisible()
+  await expect(page.locator("[data-pagination]")).toHaveAttribute("data-page", "2")
   await expect(page.locator('tr[aria-label^="Request 51,"]')).toBeFocused()
   await page.keyboard.press("ArrowLeft")
-  await expect(page.getByText(/page 1 of 3/)).toBeVisible()
+  await expect(page.locator("[data-pagination]")).toHaveAttribute("data-page", "1")
 })
 
 test("a slow page still lands focus on its first row", async ({ page }) => {
@@ -206,7 +206,7 @@ test("a slow page still lands focus on its first row", async ({ page }) => {
   for (let step = 0; step < 30; step++) await page.keyboard.press("j")
   await expect.poll(() => focusedIndex(page)).toBe("29")
   await page.keyboard.press("ArrowRight")
-  await expect(page.getByText(/page 2 of 3/)).toBeVisible()
+  await expect(page.locator("[data-pagination]")).toHaveAttribute("data-page", "2")
   await expect(page.locator('tr[aria-label^="Request 51,"]')).toBeFocused({ timeout: 6000 })
 })
 

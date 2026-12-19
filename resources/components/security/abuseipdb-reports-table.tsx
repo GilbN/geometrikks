@@ -234,6 +234,7 @@ export function AbuseIpdbReportsTable() {
             setPageSize(size)
             setPage(1)
           }}
+          className="px-3"
         />
       </CardContent>
     </Card>

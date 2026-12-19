@@ -136,7 +136,11 @@ export function TopUrlsTable() {
                 )}
               </TableBody>
             </Table>
-            <TablePaginationFooter {...pagination} onPageChange={pagination.setPage} />
+            <TablePaginationFooter
+              {...pagination}
+              label="Top URLs pages"
+              onPageChange={pagination.setPage}
+            />
           </>
         )}
       </CardContent>

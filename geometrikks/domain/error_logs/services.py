@@ -17,7 +17,6 @@ from sqlalchemy import (
     select,
     true,
 )
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
 from geometrikks.domain.error_logs.matching import (
@@ -58,6 +57,7 @@ from geometrikks.domain.logs.timeline import (
 from geometrikks.domain.muted_ips.filters import MutedNetworksFilter
 from geometrikks.domain.muted_ips.service import load_muted_networks
 from geometrikks.lib.error_problems import NEW_PROBLEM_WINDOW
+from geometrikks.lib.snapshots import begin_snapshot
 from geometrikks.lib.time import ensure_utc
 from geometrikks.server.logging import get_logger
 
@@ -262,12 +262,7 @@ class ErrorLogService(SQLAlchemyAsyncRepositoryService[ErrorLog, ErrorLogReposit
             RuntimeError: The session already began a transaction, so the level cannot change.
         """
         # One response's counts, series and tops are separate statements, and they must count the same lines.
-        session = self.repository.session
-        current = session if isinstance(session, AsyncSession) else session()
-        if current.in_transaction():
-            # SQLAlchemy would only warn and run the rest at READ COMMITTED.
-            raise RuntimeError("begin_snapshot() must run before the session's first statement")
-        await self.repository.session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        await begin_snapshot(self.repository.session)
 
     async def get_line(self, log_id: int, timestamp: datetime) -> ErrorLog | None:
         """One line by its primary key. The timestamp keeps the read to one chunk."""

@@ -49,7 +49,11 @@ export function GeoTopIpsTable() {
         empty="No geo events match these filters."
         footer={
           pagination.total > pagination.pageSize ? (
-            <TablePaginationFooter {...pagination} onPageChange={pagination.setPage} />
+            <TablePaginationFooter
+              {...pagination}
+              label="Top IPs pages"
+              onPageChange={pagination.setPage}
+            />
           ) : undefined
         }
       >

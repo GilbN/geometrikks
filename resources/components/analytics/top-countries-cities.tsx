@@ -104,6 +104,7 @@ export function TopCountriesCities() {
                 </Table>
                 <TablePaginationFooter
                   {...countryPagination}
+                  label="Top countries pages"
                   onPageChange={countryPagination.setPage}
                 />
               </>
@@ -138,7 +139,11 @@ export function TopCountriesCities() {
                     ))}
                   </TableBody>
                 </Table>
-                <TablePaginationFooter {...cityPagination} onPageChange={cityPagination.setPage} />
+                <TablePaginationFooter
+                  {...cityPagination}
+                  label="Top cities pages"
+                  onPageChange={cityPagination.setPage}
+                />
               </>
             )}
           </TabsContent>

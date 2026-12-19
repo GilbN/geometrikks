@@ -33,6 +33,12 @@ import { TablePaginationFooter, usePagedRows } from "@/components/analytics/tabl
 
 type View = "countries" | "cities" | "asns"
 
+const PAGER_LABELS: Record<View, string> = {
+  countries: "Top countries pages",
+  cities: "Top cities pages",
+  asns: "Top ASNs pages",
+}
+
 export function GeoTopCountriesCities() {
   const [view, setView] = useState<View>("countries")
   const countries = useGeoLogTopCountries({ limit: 25 })
@@ -84,7 +90,11 @@ export function GeoTopCountriesCities() {
           }
           footer={
             pagination.total > pagination.pageSize ? (
-              <TablePaginationFooter {...pagination} onPageChange={pagination.setPage} />
+              <TablePaginationFooter
+                {...pagination}
+                label={PAGER_LABELS[view]}
+                onPageChange={pagination.setPage}
+              />
             ) : undefined
           }
         >

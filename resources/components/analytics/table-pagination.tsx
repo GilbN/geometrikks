@@ -21,12 +21,16 @@ export function TablePaginationFooter({
   total,
   pageSize,
   onPageChange,
+  disabled,
+  label,
 }: {
   page: number
   pageCount: number
   total: number
   pageSize: number
   onPageChange: (page: number) => void
+  disabled?: boolean
+  label: string
 }) {
   if (total <= pageSize) return null
   return (
@@ -35,6 +39,8 @@ export function TablePaginationFooter({
       pageCount={pageCount}
       total={total}
       onPageChange={onPageChange}
+      disabled={disabled}
+      label={label}
       className="px-0 pt-3 pb-0"
     />
   )
