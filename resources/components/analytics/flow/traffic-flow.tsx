@@ -26,6 +26,7 @@ import { usePreviewRequests, useTrafficFlow } from "@/lib/queries"
 import { formatTableTime, useTimeFormat } from "@/lib/table-view"
 import { Picker, Presets, labels, type Controls } from "./controls"
 import { Diagram, Glyph, label } from "./diagram"
+import { FlowSkeleton } from "./flow-skeleton"
 import { flowDimensions } from "@/lib/analytics-search"
 import { logSearch, share, summarize, type Pins } from "./model"
 
@@ -93,6 +94,8 @@ function Latest({
 
 export function TrafficFlow(props: Controls) {
   const { data, isError, refetch, dataUpdatedAt } = useTrafficFlow()
+  const [ref, narrow] = useNarrowLayout<HTMLDivElement>(660)
+  const compact = usePhoneLayout() || narrow
   if (isError && !data)
     return (
       <div className="space-y-3">
@@ -102,11 +105,16 @@ export function TrafficFlow(props: Controls) {
         </Button>
       </div>
     )
-  if (!data) return <Skeleton className="h-96" aria-label="Loading traffic flow" />
   return (
     <>
       {isError && <ErrorBanner title="Traffic flow could not refresh. Showing the last result." />}
-      <Flow {...props} data={data} updatedAt={dataUpdatedAt} />
+      <Card ref={ref} className="gap-3 px-6 py-4 tabular-nums phone:gap-2.5 phone:px-2.5">
+        {data ? (
+          <Flow {...props} compact={compact} data={data} updatedAt={dataUpdatedAt} />
+        ) : (
+          <FlowSkeleton state={props.state} compact={compact} />
+        )}
+      </Card>
     </>
   )
 }
@@ -114,17 +122,15 @@ export function TrafficFlow(props: Controls) {
 function Flow({
   state,
   change,
+  compact,
   data,
   updatedAt,
-}: Controls & { data: TrafficFlowResponse; updatedAt: number }) {
+}: Controls & { compact: boolean; data: TrafficFlowResponse; updatedAt: number }) {
   const panelId = useId()
   const [waves, setWaves] = useCardCharts("traffic-flow-waves")
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const [timeFormat] = useTimeFormat()
   const { range, customRange } = useTimeRange()
-  const [ref, narrow] = useNarrowLayout<HTMLDivElement>(660)
-  const phone = usePhoneLayout()
-  const compact = phone || narrow
   const { filters } = useAnalyticsFilters()
   const { openOnRoute } = useRecordLink()
   const { axes, pins, side, hideOther } = state
@@ -172,7 +178,7 @@ function Flow({
     : "grid-cols-[minmax(0,2fr)_1fr_2fr_0.8fr_0.8fr_20px]"
   const hosts = new Set(rows.map((row) => row.host))
   return (
-    <Card ref={ref} className="gap-3 px-6 py-4 tabular-nums phone:gap-2.5 phone:px-2.5">
+    <>
       <div className="grid grid-cols-[1fr_auto] items-center gap-x-2 border-b pb-3 max-[365px]:grid-cols-1 max-[365px]:pb-1">
         <CardTitle>Traffic flow</CardTitle>
         <div className="flex items-center gap-5 text-[13px] text-muted-foreground max-[365px]:row-start-3 max-[365px]:justify-between phone:text-xs min-[365px]:max-sm:-my-2.5 sm:row-span-2">
@@ -460,6 +466,6 @@ function Flow({
         Traffic flow counts retained requests. Other includes missing values and values outside the
         top five. For status, Other means codes outside 200 to 599.
       </p>
-    </Card>
+    </>
   )
 }

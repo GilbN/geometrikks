@@ -1674,8 +1674,7 @@ class LiveStatsRepository:
         statement = text(f"""
             WITH counts AS MATERIALIZED (
                 SELECT country_code AS country, autonomous_system_number AS asn, host, server,
-                       CASE WHEN status_code BETWEEN 200 AND 599
-                            THEN (status_code / 100)::text || 'xx' ELSE 'other' END AS status,
+                       CASE WHEN status_code BETWEEN 200 AND 599 THEN status_code / 100 END AS status_class,
                        MAX(autonomous_system_organization) AS organization, COUNT(*) AS hits
                 FROM access_logs
                 WHERE timestamp >= :start AND timestamp < :end {conditions}
@@ -1697,13 +1696,14 @@ class LiveStatsRepository:
                            SELECT server FROM counts WHERE server IS NOT NULL
                            GROUP BY server ORDER BY SUM(hits) DESC, server LIMIT 5
                        ) THEN server END AS server,
-                       status, organization, hits
+                       status_class, organization, hits
                 FROM counts
             )
-            SELECT country, asn, host, server, status, SUM(hits)::bigint AS hits,
+            SELECT country, asn, host, server, COALESCE(status_class::text || 'xx', 'other') AS status,
+                   SUM(hits)::bigint AS hits,
                    CASE WHEN asn IS NOT NULL THEN MAX(organization) END AS organization
             FROM grouped
-            GROUP BY country, asn, host, server, status
+            GROUP BY country, asn, host, server, status_class
             ORDER BY hits DESC, country, asn, host, server, status
         """)
         rows = await self.session.execute(statement, {"start": start, "end": end, **params})

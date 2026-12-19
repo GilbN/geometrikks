@@ -1401,18 +1401,18 @@ async def test_flow_ranks_values_across_combinations_and_keeps_missing_rows(pg_s
     async with pg_session_maker() as session:
         for name in "abcdef":
             await _insert_log(session, ts=start, url="/", user_agent="seed", host=name, ip="192.0.2.1")
-        for status in (101, 599, 600):
+        for status, org in ((101, None), (200, "B"), (299, "A"), (500, None), (599, "C"), (600, None)):
             await _insert_log(
                 session, ts=start, url="/", user_agent="seed", host="z", ip="192.0.2.2",
-                status=status, country="NO", asn=64496, asn_org="Test",
+                status=status, country="NO", asn=64496, asn_org=org,
             )
         await _insert_log(session, ts=start, url="/", user_agent="seed", ip="192.0.2.3")
         await _insert_log(session, ts=NOW, url="/", user_agent="seed", ip="192.0.2.4")
         repo = LiveStatsRepository(session)
         rows = await repo.get_traffic_flow(start, NOW, filters=AnalyticsFilters(hosts_exclude=["a"]))
-        assert sum(row["hits"] for row in rows) == 9
+        assert sum(row["hits"] for row in rows) == 12
         assert {row["host"] for row in rows} == {"b", "c", "d", "e", "z", None}
         assert [(row["status"], row["hits"]) for row in rows if row["host"] is None] == [("2xx", 2)]
-        assert {(row["status"], row["hits"]) for row in rows if row["asn"] == 64496} == {
-            ("other", 2), ("5xx", 1),
-        }
+        assert [(row["status"], row["hits"], row["organization"]) for row in rows if row["asn"] == 64496] == [
+            ("2xx", 2, "B"), ("5xx", 2, "C"), ("other", 2, None),
+        ]
