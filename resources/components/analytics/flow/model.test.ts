@@ -58,10 +58,8 @@ describe("Traffic flow", () => {
       city: ["Oslo"],
     })
     const search = logSearch(data, filters, {
-      host: null,
-      asn: null,
-      status: "other",
-      server: "edge",
+      ...initialFlow,
+      pins: { host: null, asn: null, status: "other", server: "edge" },
     })
     expect(search).toMatchObject({
       host: ["three.example"],
@@ -72,5 +70,44 @@ describe("Traffic flow", () => {
       statusx: ["2xx", "3xx", "4xx", "5xx"],
       logWindow: { from: "2026-12-01T01:00:00.000Z", to: "2026-12-01T01:59:59.999999Z" },
     })
+  })
+  it("drops Other selections from a top-five link but keeps a server named other", () => {
+    const { flow } = analyticsSearchSchema.parse({
+      flow: {
+        ...initialFlow,
+        hideOther: true,
+        pins: { host: null, asn: null, status: "other", server: "other", country: "NO" },
+      },
+    })
+    expect(flow?.pins).toEqual({ server: "other", country: "NO" })
+  })
+  it("limits the full layout and response mix without filtering unused dimensions", () => {
+    const cells = [
+      { ...base, host: null, status: "5xx", hits: 10 },
+      { ...base, status: "other", hits: 4 },
+      { ...base, asn: null, status: "2xx", hits: 3 },
+    ] satisfies TrafficFlowResponse["cells"]
+    const state = { ...initialFlow, axes: layouts[2].axes, hideOther: true } as const
+    const flow = summarize(cells, state)
+    expect(flow.total).toBe(3)
+    expect(flow.target).toBe("2xx")
+    expect(flow.top.mix.map(({ status }) => status)).toEqual(["2xx", "3xx", "4xx", "5xx"])
+    expect(summarize(cells, { ...state, axes: layouts[1].axes }).total).toBe(0)
+  })
+  it("opens the top values in Access Logs and narrows a pinned column", () => {
+    const state = {
+      ...initialFlow,
+      hideOther: true,
+      pins: { country: "NO" },
+    } as const
+    const search = logSearch(data, decodeAnalyticsSearch({ asnx: [64497] }), state)
+    expect(search).toMatchObject({
+      country: ["NO"],
+      host: ["one.example", "two.example"],
+      status: ["2xx", "5xx"],
+      asnx: [64497],
+    })
+    expect(search.asn).toBeUndefined()
+    expect(search.server).toBeUndefined()
   })
 })
