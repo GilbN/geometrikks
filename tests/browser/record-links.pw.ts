@@ -419,6 +419,13 @@ test("a Geo Logs record keeps its location, IP and range in the link", async ({ 
   // The link keeps a window the table fetched, not one resolved again on click.
   const range = url.searchParams.get("at")
   expect(tableWindows).toContain(range)
+  const preview = sheet(page).getByRole("link", {
+    name: /Show approximate location on map, Moscow/,
+  })
+  const destination = new URL((await preview.getAttribute("href"))!, page.url())
+  expect(destination.searchParams.get("focus")).toBe("41")
+  const [from, to] = range!.split("/")
+  expect(JSON.parse(destination.searchParams.get("logWindow")!)).toEqual({ from, to })
 
   await page.reload()
   await expect(sheet(page)).toContainText("528 events")

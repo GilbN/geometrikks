@@ -13,6 +13,7 @@ import { DecisionBadge } from "@/components/crowdsec/decision-badge"
 import { DropBadge } from "@/components/drop/drop-badge"
 import { AbuseIpdbBlacklistBadge } from "@/components/abuseipdb/abuseipdb-blacklist-badge"
 import { CopyIpButton, IpActionsMenu, IpContext } from "@/components/ip-actions/ip-actions-menu"
+import type { CustomTimeRange } from "@/lib/api"
 import type { IpRowValues } from "@/lib/ip-filter-targets"
 import { useIpInspectorActions } from "@/lib/ip-inspector"
 import { flyToSearch } from "@/lib/map-filters"
@@ -24,11 +25,13 @@ import { useAbuseIpdbBlacklisted, useBannedIps, useDropNetwork } from "@/lib/que
 export function DetailIpBlock({
   values,
   place,
+  recordWindow,
   locating,
   children,
 }: {
   values: IpRowValues
   place?: GeoLogEntry
+  recordWindow?: CustomTimeRange
   locating?: boolean
   children?: React.ReactNode
 }) {
@@ -39,7 +42,11 @@ export function DetailIpBlock({
   const decision = bannedIps?.get(values.ip) ?? null
   return (
     <div className="-mx-4 -mt-4 mb-2 flex flex-col gap-2.5 phone-side:flex-row phone-side:items-center border-b border-border/50 px-4 py-3">
-      {locating ? <LocationPlaceholder /> : place && <LocationPreview place={place} fullCountry />}
+      {locating ? (
+        <LocationPlaceholder />
+      ) : (
+        place && <LocationPreview place={place} fullCountry recordWindow={recordWindow} />
+      )}
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -88,6 +95,7 @@ export function DetailIpBlock({
 export function DetailIpActions({
   values,
   locationId,
+  recordWindow,
   showOnMap = true,
   muteToggle = false,
   onNavigate,
@@ -96,6 +104,7 @@ export function DetailIpActions({
   values: IpRowValues
   /** Where the inspector starts and where Show on map lands. */
   locationId?: number
+  recordWindow?: CustomTimeRange
   showOnMap?: boolean
   /** Offers Mute IP in the menu. */
   muteToggle?: boolean
@@ -129,6 +138,7 @@ export function DetailIpActions({
               search: (prev: Record<string, unknown>) => ({
                 ...prev,
                 ...NO_RECORD,
+                ...(recordWindow && { logWindow: recordWindow }),
                 ...flyToSearch(values.ip, locationId),
               }),
             })

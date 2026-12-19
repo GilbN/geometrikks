@@ -19,6 +19,8 @@ import { clientPlace, rangeLinesText, requestText } from "@/components/error-log
 import { FOCUS_RING, MATCH_CARD, SECTION_TITLE } from "@/components/error-logs/record-styles"
 import { SignatureText } from "@/components/error-logs/signature-text"
 import { CopyIpButton, IpActionsMenu, type IpAction } from "@/components/ip-actions/ip-actions-menu"
+import { LocationPlaceholder, LocationPreview } from "@/components/ip-actions/location-preview"
+import { useRecordLocation } from "@/components/ip-actions/use-record-location"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -51,7 +53,7 @@ async function copyLineText(item: CopyItem, source: HTMLElement) {
 }
 
 /** The footer's ⋮: the copies, then, with a client, Show on map and the IP's own actions. */
-function LineMenu({ line }: { line: ErrorLogLine }) {
+function LineMenu({ line, locationId }: { line: ErrorLogLine; locationId?: number }) {
   const items = lineMenuItems(line)
   const copies = items.filter((item): item is CopyItem => "text" in item)
   if (line.clientIp && items.some((item) => item.kind === "ipActions")) {
@@ -69,6 +71,7 @@ function LineMenu({ line }: { line: ErrorLogLine }) {
         leading={leading}
         label={MENU_LABEL}
         ip={line.clientIp}
+        locationId={locationId}
         host={line.host}
         server={line.server}
         countryCode={line.countryCode}
@@ -196,7 +199,8 @@ export function LineDock({
   const line = record?.line ?? null
   const match = record?.accessMatch ?? null
   const title = line ? `Error line #${line.id}` : "Error line"
-  const place = line ? clientPlace(line) : null
+  const { place, locating } = useRecordLocation(open, line)
+  const client = line ? clientPlace(line) : null
   const showInAccessLogs = match
     ? () => recordLink.openOnRoute("/access-logs", accessRecordSearch(match))
     : null
@@ -209,7 +213,7 @@ export function LineDock({
             variant="outline"
             size="lg"
             className="min-w-0 flex-1"
-            onClick={() => inspect(line.clientIp!)}
+            onClick={() => inspect(line.clientIp!, place?.locationId)}
           >
             <ScanSearch data-icon="inline-start" />
             <span className="truncate">Inspect IP</span>
@@ -224,7 +228,7 @@ export function LineDock({
             </span>
           </Button>
         )}
-        <LineMenu line={line} />
+        <LineMenu line={line} locationId={place?.locationId} />
       </div>
       <ClientIpHint clientIp={line.clientIp} />
     </div>
@@ -245,19 +249,26 @@ export function LineDock({
       {!record && <RecordPending status={status} noun="error line" />}
       {record && line && (
         <div className="space-y-5">
-          <div className="-mx-4 -mt-4 border-b border-border/50 px-4 py-3">
-            <p className="text-base break-words">{line.message}</p>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              <LevelBadge level={line.level} />
-              <span className="min-w-0 break-words">
-                {line.logFormat} error log
-                {line.server && (
-                  <>
-                    {" on "}
-                    <span className="font-mono">{line.server}</span>
-                  </>
-                )}
-              </span>
+          <div className="-mx-4 -mt-4 flex flex-col gap-2.5 border-b border-border/50 px-4 py-3 phone-side:flex-row phone-side:items-center">
+            {locating ? (
+              <LocationPlaceholder />
+            ) : (
+              place && <LocationPreview place={place} fullCountry />
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="text-base break-words">{line.message}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <LevelBadge level={line.level} />
+                <span className="min-w-0 break-words">
+                  {line.logFormat} error log
+                  {line.server && (
+                    <>
+                      {" on "}
+                      <span className="font-mono">{line.server}</span>
+                    </>
+                  )}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -302,7 +313,7 @@ export function LineDock({
                       <span className="min-w-0 break-words">{line.clientIp}</span>
                       <CopyIpButton ip={line.clientIp} className="ml-0 shrink-0" />
                     </span>
-                    {place && <Note>{place}</Note>}
+                    {client && <Note>{client}</Note>}
                   </>
                 )
               }
