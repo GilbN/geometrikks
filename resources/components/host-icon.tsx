@@ -43,10 +43,12 @@ export function IconTile({ host, choice, size = 24, className }: Props & { choic
           onError={() => setBroken(choice)}
         />
       ) : (
-        (key
-          .match(/[\p{L}\p{N}]/u)?.[0]
-          .toUpperCase()
-          .slice(0, 2) ?? "?")
+        <span className="[text-box:trim-both_cap_alphabetic]">
+          {key
+            .match(/[\p{L}\p{N}]/u)?.[0]
+            .toUpperCase()
+            .slice(0, 2) ?? "?"}
+        </span>
       )}
     </span>
   )
