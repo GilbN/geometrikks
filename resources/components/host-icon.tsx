@@ -2,6 +2,7 @@ import { useLayoutEffect, useState } from "react"
 import { hostColor, reserveHostColor } from "@/lib/host-colors"
 import { hostKey, logoUrl } from "@/lib/host-icons"
 import { useHostIcons } from "@/components/host-icon-provider"
+import { useTheme } from "@/components/theme-provider"
 import { cn } from "@/lib/utils"
 
 type Props = { host: string; size?: number; className?: string }
@@ -37,6 +38,7 @@ export function IconTile({
   size = 24,
   className,
 }: TileProps) {
+  const { colorVision } = useTheme()
   const [broken, setBroken] = useState<string>()
   const key = hostKey(host)
   const image = choice && choice !== broken ? logoUrl(choice) : undefined
@@ -49,7 +51,9 @@ export function IconTile({
       aria-hidden="true"
       className={cn(
         "inline-flex shrink-0 items-center justify-center align-middle font-sans font-semibold leading-none ring-1 ring-inset",
-        image ? "bg-muted ring-border" : cn(hostColor(key, colorHosts, preview), "ring-current/20"),
+        image
+          ? "bg-muted ring-border"
+          : cn(hostColor(key, colorHosts, preview)[colorVision], "ring-current/20"),
         className,
       )}
       style={{ height: size, width: size, borderRadius: size * 0.26, fontSize: size * 0.52 }}
