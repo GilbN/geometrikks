@@ -21,6 +21,7 @@ import {
   Server,
   Waypoints,
 } from "lucide-react"
+import { hostChipValue, hostOptionIcon } from "@/components/host-filter"
 import { CountryFlag } from "@/components/country-flag"
 import { ExcludeMyIpButton } from "@/components/data/exclude-my-ip"
 import { FilterBar } from "@/components/data/filter-bar"
@@ -336,6 +337,7 @@ export function ErrorLogsFilterBar({
             />
             <FilterListRow
               label="Host"
+              iconFor={hostOptionIcon}
               onOpen={retryFacets}
               search
               options={facets?.hosts ?? []}
@@ -488,6 +490,7 @@ export function ErrorLogsFilterBar({
             />
             <FilterListRow
               label="Host"
+              iconFor={hostOptionIcon}
               exclude
               onOpen={retryFacets}
               search
@@ -659,6 +662,9 @@ export function ErrorLogsFilterBar({
     }),
     listField({
       id: "host",
+      iconFor: hostOptionIcon,
+      chipValue: hostChipValue,
+      truncateOptions: true,
       label: "Host",
       icon: Globe,
       include: filters.hosts,

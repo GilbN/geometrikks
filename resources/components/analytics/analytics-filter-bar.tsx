@@ -5,6 +5,7 @@
  * unfiltered). Host/country/city/ASN options are lazy-loaded facets.
  * Renders as a FilterBar on desktop and inside a FiltersDrawer on phones.
  */
+import { hostChipValue, hostOptionIcon } from "@/components/host-filter"
 import { CountryFlag } from "@/components/country-flag"
 import { useState } from "react"
 import { Flag, Globe, Hash, MapPin, Network } from "lucide-react"
@@ -169,6 +170,7 @@ export function AnalyticsFilterBar() {
           <FilterSection label="Show only">
             <FilterListRow
               label="Host"
+              iconFor={hostOptionIcon}
               search
               options={hostOptions}
               selected={filters.hosts}
@@ -220,6 +222,7 @@ export function AnalyticsFilterBar() {
             />
             <FilterListRow
               label="Host"
+              iconFor={hostOptionIcon}
               exclude
               search
               options={hostOptions}
@@ -327,6 +330,9 @@ export function AnalyticsFilterBar() {
     }),
     listField({
       id: "host",
+      iconFor: hostOptionIcon,
+      chipValue: hostChipValue,
+      truncateOptions: true,
       label: "Host",
       icon: Globe,
       include: filters.hosts,
