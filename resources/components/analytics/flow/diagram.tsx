@@ -5,7 +5,7 @@ import { CountryFlag } from "@/components/country-flag"
 import { HostIcon } from "@/components/host-icon"
 import { formatNumber } from "@/lib/api"
 import { isValidIp } from "@/lib/crowdsec"
-import { statusColor } from "@/lib/color-vision"
+import { statusColor, visionPalette } from "@/lib/color-vision"
 import { countryDisplayName } from "@/lib/country-flags"
 import type { TrafficFlowCell } from "@/generated/api/types.gen"
 import type { Dimension } from "@/lib/analytics-search"
@@ -84,6 +84,7 @@ function column(
   selected: ReadonlySet<TrafficFlowCell>,
   pins: Pins,
   themed: boolean,
+  darkOther: string | undefined,
 ) {
   const palette = themed
     ? chartColors
@@ -97,13 +98,12 @@ function column(
     axis,
     cells,
     ...counts,
+    earlyBlend: key === null && !!darkOther,
     color:
       axis === "status"
         ? statusColor(cells[0].status)
         : key === null
-          ? themed
-            ? "var(--muted-foreground)"
-            : "#839cb8"
+          ? (darkOther ?? "var(--muted-foreground)")
           : palette[index],
     name: label(axis, key),
     id: JSON.stringify([axis, key]),
@@ -186,9 +186,17 @@ export function Diagram({
   const outerPadding = compact ? 5 : 4
   const { colorVision, resolvedTheme, paletteTheme } = useTheme()
   const themed = colorVision !== "standard" || resolvedTheme === "light" || !!paletteTheme
+  // Sky blue can match 2xx in the colorblind palette or 3xx in a custom palette.
+  const { customTheme } = visionPalette(colorVision, paletteTheme, resolvedTheme)
+  const darkOther =
+    resolvedTheme === "light"
+      ? undefined
+      : colorVision === "colorblind" || customTheme
+        ? "var(--status-neutral)"
+        : "#79c6ff"
   const { tracks, links, grid } = useMemo(() => {
     const selected = new Set(rows)
-    const columns = axes.map((axis) => column(axis, cells, selected, pins, themed))
+    const columns = axes.map((axis) => column(axis, cells, selected, pins, themed, darkOther))
     const count = Math.max(...columns.map((nodes) => nodes.length))
     const min = compact ? 48 : axes.includes("asn") ? 56 : 49
     const grid = diagramGrid(compact, count)
@@ -208,7 +216,7 @@ export function Diagram({
     const tracks = columns.map((nodes) => arrange(nodes, scale, height, min))
     const links = tracks.slice(1).map((right, index) => bands(tracks[index], right, scale))
     return { tracks, links, grid }
-  }, [axes, cells, compact, pins, rows, themed, total])
+  }, [axes, cells, compact, darkOther, pins, rows, themed, total])
   const { height } = grid
   const detail = Object.values(pins).some((key) => key !== undefined)
   const chart = useMotion({
@@ -383,7 +391,7 @@ function Band({
   }
   return (
     <g>
-      <Gradient id={gradient} from={from.color} to={to.color} />
+      <Gradient id={gradient} from={from.color} to={to.color} earlyBlend={from.earlyBlend} />
       <path
         fill={`url(#${gradient})`}
         role={hits ? "button" : undefined}
@@ -422,16 +430,22 @@ const Gradient = memo(function Gradient({
   id,
   from,
   to,
+  earlyBlend,
 }: {
   id: string
   from: string
   to: string
+  earlyBlend: boolean
 }) {
   return (
     <defs>
       <linearGradient id={id}>
         <stop stopColor={from} stopOpacity=".96" />
-        <stop offset=".46" stopColor={from} stopOpacity=".8" />
+        <stop
+          offset={earlyBlend ? ".18" : ".46"}
+          stopColor={from}
+          stopOpacity={earlyBlend ? ".94" : ".8"}
+        />
         <stop offset=".96" stopColor={to} stopOpacity=".96" />
         <stop offset="1" stopColor={to} />
       </linearGradient>
