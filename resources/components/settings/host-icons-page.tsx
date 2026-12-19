@@ -4,9 +4,11 @@ import { useNarrowLayout } from "@/components/data/narrow-layout"
 import { ErrorBanner } from "@/components/error-banner"
 import { HostIcon } from "@/components/host-icon"
 import { Button } from "@/components/ui/button"
+import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { iconName, matchesUpload } from "@/lib/host-icon-catalog"
-import { hostList, hostSummary } from "@/lib/host-icons"
+import { hostKey, hostList, hostSummary } from "@/lib/host-icons"
 import { useHostIcons } from "@/components/host-icon-provider"
 import type { HostIconChange, SetHostIconPayload } from "@/generated/api/types.gen"
 import { useOverlayEntry } from "@/lib/overlay-history"
@@ -73,13 +75,17 @@ function HostIconEditor() {
   // Keep the row on its page when a pick would move it ahead of unassigned hosts.
   const [initial] = useState(saved)
   const [query, setQuery] = useState("")
+  const [exactMatch, setExactMatch] = useState(false)
   const [limit, setLimit] = useState(50)
   const hosts = hostList(initial, [...(facets.data?.hosts ?? []), ...saved.keys()])
   // A facets refresh can reorder or drop hosts while the file chooser is open.
   const [host, setSelected] = useState<string | undefined>(hosts[0])
   if (!host && hosts.length) setSelected(hosts[0])
   if (host && !hosts.includes(host)) hosts.push(host)
-  const matches = hosts.filter((name) => name.includes(query.trim().toLowerCase()))
+  const search = hostKey(query)
+  const matches = search
+    ? hosts.filter((name) => (exactMatch ? name === search : name.includes(search)))
+    : hosts
   const visible = matches.slice(0, limit)
   if (host && matches.includes(host) && !visible.includes(host)) visible.unshift(host)
   const [detail, setDetail] = useState(false)
@@ -201,14 +207,28 @@ function HostIconEditor() {
                   </>
                 )}
               </div>
-              <SearchBox
-                label="Search hosts"
-                value={query}
-                onChange={(value) => {
-                  setQuery(value)
-                  setLimit(50)
-                }}
-              />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <div className="min-w-0 flex-1 basis-44">
+                  <SearchBox
+                    label="Search hosts"
+                    value={query}
+                    onChange={(value) => {
+                      setQuery(value)
+                      setLimit(50)
+                    }}
+                  />
+                </div>
+                <Label className="min-h-10 cursor-pointer text-[13px]">
+                  Exact match
+                  <Switch
+                    checked={exactMatch}
+                    onCheckedChange={(checked) => {
+                      setExactMatch(checked)
+                      setLimit(50)
+                    }}
+                  />
+                </Label>
+              </div>
               {facets.isError && (
                 <>
                   <ErrorBanner title="Could not load hosts from Access Logs." />
@@ -217,7 +237,7 @@ function HostIconEditor() {
               )}
               {!facets.isError && !matches.length && (
                 <p className="text-sm text-muted-foreground">
-                  {query
+                  {search
                     ? "No hosts match."
                     : facets.isPending
                       ? "Loading hosts…"
