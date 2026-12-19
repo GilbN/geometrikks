@@ -11657,6 +11657,105 @@ export const TopUserAgentsResponseSchema = {
   type: "object",
 } as const;
 
+export const TrafficFlowCellSchema = {
+  description:
+    "Request count for one combination. Null keys group missing and lower-ranked values.",
+  properties: {
+    asn: {
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    country: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    hits: {
+      type: "integer",
+    },
+    host: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    organization: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    server: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    status: {
+      enum: ["2xx", "3xx", "4xx", "5xx", "other"],
+      type: "string",
+    },
+  },
+  required: [
+    "asn",
+    "country",
+    "hits",
+    "host",
+    "organization",
+    "server",
+    "status",
+  ],
+  title: "TrafficFlowCell",
+  type: "object",
+} as const;
+
+export const TrafficFlowResponseSchema = {
+  description:
+    "Nonempty groups of retained requests between the inclusive start and exclusive end.",
+  properties: {
+    cells: {
+      items: {
+        $ref: "#/components/schemas/TrafficFlowCell",
+      },
+      type: "array",
+    },
+    endDate: {
+      description: "The request's `endDate`, echoed as ISO 8601.",
+      type: "string",
+    },
+    startDate: {
+      description: "The request's `startDate`, echoed as ISO 8601.",
+      type: "string",
+    },
+  },
+  required: ["cells", "endDate", "startDate"],
+  title: "TrafficFlowResponse",
+  type: "object",
+} as const;
+
 export const TrafficOriginsResponseSchema = {
   description:
     "Map preview and country totals from the same set of geo events.",

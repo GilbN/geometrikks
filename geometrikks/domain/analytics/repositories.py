@@ -1664,6 +1664,51 @@ class LiveStatsRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
+    async def get_traffic_flow(
+        self, start: datetime, end: datetime, *, filters: AnalyticsFilters,
+    ) -> list[dict]:
+        """Rank each dimension before folding the joint counts into at most 6**4 * 5 cells."""
+        await plan_for_wide_scan(self.session)
+        conditions, params = filters.sql_conditions()
+        # Ranking the combinations themselves would hide a busy host spread across many networks.
+        statement = text(f"""
+            WITH counts AS MATERIALIZED (
+                SELECT country_code AS country, autonomous_system_number AS asn, host, server,
+                       CASE WHEN status_code BETWEEN 200 AND 599
+                            THEN (status_code / 100)::text || 'xx' ELSE 'other' END AS status,
+                       MAX(autonomous_system_organization) AS organization, COUNT(*) AS hits
+                FROM access_logs
+                WHERE timestamp >= :start AND timestamp < :end {conditions}
+                GROUP BY 1, 2, 3, 4, 5
+            ), grouped AS (
+                SELECT CASE WHEN country IN (
+                           SELECT country FROM counts WHERE country IS NOT NULL
+                           GROUP BY country ORDER BY SUM(hits) DESC, country LIMIT 5
+                       ) THEN country END AS country,
+                       CASE WHEN asn IN (
+                           SELECT asn FROM counts WHERE asn IS NOT NULL
+                           GROUP BY asn ORDER BY SUM(hits) DESC, asn LIMIT 5
+                       ) THEN asn END AS asn,
+                       CASE WHEN host IN (
+                           SELECT host FROM counts WHERE host IS NOT NULL
+                           GROUP BY host ORDER BY SUM(hits) DESC, host LIMIT 5
+                       ) THEN host END AS host,
+                       CASE WHEN server IN (
+                           SELECT server FROM counts WHERE server IS NOT NULL
+                           GROUP BY server ORDER BY SUM(hits) DESC, server LIMIT 5
+                       ) THEN server END AS server,
+                       status, organization, hits
+                FROM counts
+            )
+            SELECT country, asn, host, server, status, SUM(hits)::bigint AS hits,
+                   CASE WHEN asn IS NOT NULL THEN MAX(organization) END AS organization
+            FROM grouped
+            GROUP BY country, asn, host, server, status
+            ORDER BY hits DESC, country, asn, host, server, status
+        """)
+        rows = await self.session.execute(statement, {"start": start, "end": end, **params})
+        return [dict(row) for row in rows.mappings()]
+
     async def get_summary(
         self,
         start: datetime,

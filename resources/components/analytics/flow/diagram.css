@@ -1,0 +1,69 @@
+@layer components {
+  .traffic-flow-bands {
+    width: 100%;
+    /* Keep SVG coordinates in step with labels as the outer grid grows or shrinks. */
+    height: var(--flow-height);
+    overflow: visible;
+
+    /* Rasterize shallow curves at twice the resolution before compositing. */
+    @media (resolution < 2dppx) {
+      width: 200%;
+      height: calc(2 * var(--flow-height));
+      transform-origin: top left;
+      transform: scale(0.5);
+      will-change: transform;
+    }
+  }
+
+  /* Browsers can outline the path's bounding box even after a tap. */
+  .flow-band {
+    outline: none;
+  }
+
+  .flow-chart:has(.flow-band[role="button"]:focus-visible) .flow-node[data-band-end="true"] {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+
+  .flow-selection {
+    overflow-clip-margin: 4px;
+  }
+
+  .flow-node {
+    background: var(--card);
+    &[data-dim="true"] {
+      opacity: 0.69;
+    }
+    &:disabled {
+      opacity: 0.32;
+    }
+    &[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--flow-tone) 13%, var(--card));
+      color: color-mix(in srgb, var(--flow-tone) 50%, var(--foreground));
+      & .flow-count {
+        color: var(--foreground);
+      }
+    }
+    &:focus-visible,
+    &:enabled[data-active="true"] {
+      background: color-mix(in srgb, var(--flow-tone) 18%, var(--card));
+      opacity: 1;
+    }
+  }
+
+  .flow-count {
+    color: color-mix(in srgb, var(--muted-foreground) 64%, var(--foreground));
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .flow-selection {
+      transition: height 360ms ease-in-out;
+    }
+    .flow-node {
+      transition:
+        opacity 160ms,
+        background-color 160ms,
+        color 160ms;
+    }
+  }
+}

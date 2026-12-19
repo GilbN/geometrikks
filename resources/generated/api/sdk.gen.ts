@@ -96,6 +96,9 @@ import type {
   ApiV1AnalyticsTopUserAgentsGetTopUserAgentsData,
   ApiV1AnalyticsTopUserAgentsGetTopUserAgentsErrors,
   ApiV1AnalyticsTopUserAgentsGetTopUserAgentsResponses,
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowData,
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors,
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses,
   ApiV1AuthApiKeysCreateApiKeyData,
   ApiV1AuthApiKeysCreateApiKeyErrors,
   ApiV1AuthApiKeysCreateApiKeyResponses,
@@ -1313,6 +1316,37 @@ export const apiV1AnalyticsTopUserAgentsGetTopUserAgents = <
       { scheme: "bearer", type: "http" },
     ],
     url: "/api/v1/analytics/top-user-agents",
+    ...options,
+  });
+
+/**
+ * Trace requests across traffic dimensions
+ *
+ * Groups retained access logs by country, ASN, HTTP host, server and response class. Each dimension except status keeps the five busiest known values across the filtered window. A null key combines the rest with missing values. Status other covers codes outside 200 to 599. Reads raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.
+ */
+export const apiV1AnalyticsTrafficFlowGetTrafficFlow = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<ApiV1AnalyticsTrafficFlowGetTrafficFlowData, ThrowOnError>,
+): RequestResult<
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses,
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses,
+    ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/analytics/traffic-flow",
     ...options,
   });
 

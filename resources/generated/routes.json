@@ -259,6 +259,7 @@
         "logFormatNotIn": "string[] | undefined",
         "methodIn": "string[] | undefined",
         "methodNotIn": "string[] | undefined",
+        "otherStatusOnly": "boolean | undefined",
         "searchIgnoreCase": "boolean | undefined",
         "searchString": "string | undefined",
         "serverIn": "string[] | undefined",
@@ -1057,6 +1058,29 @@
       },
       "uri": "/api/v1/analytics/top-user-agents"
     },
+    "get_traffic_flow": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "asnIn": "number[] | undefined",
+        "asnNotIn": "number[] | undefined",
+        "city": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
+        "countryCode": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
+        "endDate": "DateTime | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "hostIn": "string[] | undefined",
+        "hostNotIn": "string[] | undefined",
+        "ipAddress": "string[] | undefined",
+        "ipAddressNotIn": "string[] | undefined",
+        "startDate": "DateTime | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/analytics/traffic-flow"
+    },
     "get_traffic_origins": {
       "method": "get",
       "methods": [
@@ -1130,6 +1154,7 @@
         "methodIn": "string[] | undefined",
         "methodNotIn": "string[] | undefined",
         "orderBy": "string | undefined",
+        "otherStatusOnly": "boolean | undefined",
         "pageSize": "number | undefined",
         "searchIgnoreCase": "boolean | undefined",
         "searchString": "string | undefined",

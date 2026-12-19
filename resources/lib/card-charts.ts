@@ -3,10 +3,11 @@ import { useSyncExternalStore } from "react"
 /** The pages whose stat cards draw charts, and the log pages' timelines. Each keeps its own choice. */
 export type CardChartsPage = "overview" | "geo-logs" | "access-logs" | "error-logs"
 
-type ChartPreference = CardChartsPage | "request-errors"
+type ChartPreference = CardChartsPage | "request-errors" | "traffic-flow-waves"
 export const CARD_CHARTS_STORAGE_KEYS: Record<ChartPreference, string> = {
   overview: "geometrikks-overview-charts",
   "request-errors": "geometrikks-overview-request-errors",
+  "traffic-flow-waves": "geometrikks-traffic-flow-waves",
   "geo-logs": "geometrikks-geo-logs-charts",
   "access-logs": "geometrikks-access-logs-timeline",
   "error-logs": "geometrikks-error-logs-timeline",

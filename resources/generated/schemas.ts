@@ -93,6 +93,9 @@ import type {
   ApiV1AnalyticsTopUserAgentsGetTopUserAgentsData,
   ApiV1AnalyticsTopUserAgentsGetTopUserAgentsErrors,
   ApiV1AnalyticsTopUserAgentsGetTopUserAgentsResponses,
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowData,
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors,
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses,
   ApiV1AuthApiKeysCreateApiKeyData,
   ApiV1AuthApiKeysCreateApiKeyErrors,
   ApiV1AuthApiKeysCreateApiKeyResponses,
@@ -405,6 +408,7 @@ export type OperationName =
   | "get_top_ips"
   | "get_top_urls"
   | "get_top_user_agents"
+  | "get_traffic_flow"
   | "get_traffic_origins"
   | "health"
   | "health_ready"
@@ -526,6 +530,7 @@ export interface OperationDataTypes {
   "get_top_ips": ApiV1AnalyticsTopIpsGetTopIpsData
   "get_top_urls": ApiV1AnalyticsTopUrlsGetTopUrlsData
   "get_top_user_agents": ApiV1AnalyticsTopUserAgentsGetTopUserAgentsData
+  "get_traffic_flow": ApiV1AnalyticsTrafficFlowGetTrafficFlowData
   "get_traffic_origins": ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsData
   "health": HealthHealthData
   "health_ready": HealthReadyHealthReadyData
@@ -648,6 +653,7 @@ export interface OperationResponseTypes {
   "get_top_ips": ApiV1AnalyticsTopIpsGetTopIpsResponses
   "get_top_urls": ApiV1AnalyticsTopUrlsGetTopUrlsResponses
   "get_top_user_agents": ApiV1AnalyticsTopUserAgentsGetTopUserAgentsResponses
+  "get_traffic_flow": ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses
   "get_traffic_origins": ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses
   "health": HealthHealthResponses
   "health_ready": HealthReadyHealthReadyResponses
@@ -770,6 +776,7 @@ export interface OperationErrorTypes {
   "get_top_ips": ApiV1AnalyticsTopIpsGetTopIpsErrors
   "get_top_urls": ApiV1AnalyticsTopUrlsGetTopUrlsErrors
   "get_top_user_agents": ApiV1AnalyticsTopUserAgentsGetTopUserAgentsErrors
+  "get_traffic_flow": ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors
   "get_traffic_origins": ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors
   "health": never
   "health_ready": HealthReadyHealthReadyErrors

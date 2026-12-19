@@ -8,6 +8,11 @@
  * feeds them to AnalyticsFiltersContext. The date range stays global via
  * TimeRangeProvider and is deliberately not in the URL, as on geo-logs.
  */
+import { useRef } from "react"
+import { TrafficFlow } from "@/components/analytics/flow/traffic-flow"
+import { initialFlow } from "@/components/analytics/flow/model"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ChartNoAxesCombined, Waypoints } from "lucide-react"
 import { RequestPreview } from "@/components/dashboard/request-preview"
 import { createFileRoute } from "@tanstack/react-router"
 import { PageHeader } from "@/components/page-header"
@@ -53,6 +58,7 @@ const SECTIONS: readonly JumpSection[] = [
 
 function AnalyticsPage() {
   const search = Route.useSearch()
+  const lastFlow = useRef(initialFlow)
   const navigate = Route.useNavigate()
   // No pagination on this page, so nothing to reset on a filter change.
   const { filters, setFilters } = useUrlFilters({
@@ -71,42 +77,86 @@ function AnalyticsPage() {
       muted={muted}
       toggleMuted={toggleMuted}
     >
-      <div className="p-4 space-y-4">
+      <Tabs
+        className="block space-y-4 p-4"
+        value={search.flow ? "flow" : "charts"}
+        onValueChange={(value) => {
+          if (search.flow) lastFlow.current = search.flow
+          const flow = value === "flow" ? lastFlow.current : undefined
+          void navigate({
+            search: (prev) => ({
+              ...prev,
+              point: undefined,
+              preview: undefined,
+              flow,
+            }),
+            replace: true,
+          })
+        }}
+      >
         <PageHeader subtitle="Inspect request volume, delivery health, and the clients driving traffic." />
-        <JumpBar sections={SECTIONS} />
-        <AnalyticsFilterBar />
-        <AnalyticsMutedNote scope={muted} />
-        <TrafficSection />
-        <RequestPreview />
-        <SectionHeader>Top Lists</SectionHeader>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <JumpTarget id="top-ips">
-            <TopIpsTable />
-          </JumpTarget>
-          <JumpTarget id="locations">
-            <TopCountriesCities />
-          </JumpTarget>
+        {!search.flow && <JumpBar sections={SECTIONS} />}
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+          <TabsList aria-label="Analytics views">
+            <TabsTrigger value="charts">
+              <ChartNoAxesCombined className="size-4 max-[375px]:hidden" /> Charts
+            </TabsTrigger>
+            <TabsTrigger value="flow">
+              <Waypoints className="size-4 max-[375px]:hidden" /> Traffic flow
+            </TabsTrigger>
+          </TabsList>
+          <div className="min-w-0 flex-1 phone:flex-none">
+            <AnalyticsFilterBar />
+          </div>
         </div>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <JumpTarget id="urls">
-            <TopUrlsTable />
-          </JumpTarget>
-          <JumpTarget id="user-agents">
-            <TopUserAgentsTable />
-          </JumpTarget>
-        </div>
-        <SectionHeader>Traffic Origin</SectionHeader>
-        {/* A grid gap, because space-y margins don't apply to JumpTarget's
+        <TabsContent value="flow">
+          {search.flow && (
+            <TrafficFlow
+              state={search.flow}
+              change={(flow) =>
+                void navigate({
+                  search: (prev) => ({ ...prev, flow }),
+                  replace: true,
+                  resetScroll: false,
+                })
+              }
+            />
+          )}
+        </TabsContent>
+        <TabsContent value="charts" className="space-y-4 text-base">
+          <AnalyticsMutedNote scope={muted} />
+          <TrafficSection />
+          <RequestPreview />
+          <SectionHeader>Top Lists</SectionHeader>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <JumpTarget id="top-ips">
+              <TopIpsTable />
+            </JumpTarget>
+            <JumpTarget id="locations">
+              <TopCountriesCities />
+            </JumpTarget>
+          </div>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <JumpTarget id="urls">
+              <TopUrlsTable />
+            </JumpTarget>
+            <JumpTarget id="user-agents">
+              <TopUserAgentsTable />
+            </JumpTarget>
+          </div>
+          <SectionHeader>Traffic Origin</SectionHeader>
+          {/* A grid gap, because space-y margins don't apply to JumpTarget's
             display: contents wrapper. */}
-        <div className="grid gap-4">
-          <JumpTarget id="origin">
-            <TrafficOriginCard />
-          </JumpTarget>
-          <JumpTarget id="asns">
-            <TopAsnsTable />
-          </JumpTarget>
-        </div>
-      </div>
+          <div className="grid gap-4">
+            <JumpTarget id="origin">
+              <TrafficOriginCard />
+            </JumpTarget>
+            <JumpTarget id="asns">
+              <TopAsnsTable />
+            </JumpTarget>
+          </div>
+        </TabsContent>
+      </Tabs>
     </AnalyticsFiltersProvider>
   )
 }

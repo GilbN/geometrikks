@@ -1,15 +1,35 @@
 /** URL codec for the analytics page filters, plus the route's search schema.
  *  It imports no router code, because vitest runs without a DOM. */
 import { z } from "zod"
+import { HTTP_CLASSES } from "./color-vision"
 import { trafficSearch } from "./request-investigation"
 import type { AnalyticsFilterState } from "@/lib/analytics-filters-context"
 import { arrayParam } from "@/lib/url-filters"
+
+export const flowDimensions = ["country", "asn", "server", "host", "status"] as const
+export const flowClasses = [...HTTP_CLASSES, "other"] as const
+const dimension = z.enum(flowDimensions)
+export type Dimension = z.infer<typeof dimension>
+
+const flow = z.object({
+  axes: z.tuple([dimension, dimension, dimension]).refine((axes) => new Set(axes).size === 3),
+  side: z.union([z.literal(0), z.literal(1)]),
+  pins: z.object({
+    country: z.string().nullable().optional(),
+    asn: z.number().int().nullable().optional(),
+    server: z.string().nullable().optional(),
+    host: z.string().nullable().optional(),
+    status: z.enum(flowClasses).optional(),
+  }),
+})
+export type FlowState = z.infer<typeof flow>
 
 // Absent keys mean "default"; navigate() writes undefined for defaults so
 // clean states produce clean URLs. Param names match the geo-logs and
 // access-logs pages.
 export const analyticsSearchSchema = z.object({
   ...trafficSearch,
+  flow: flow.optional().catch(undefined),
   country: z.array(z.string()).optional().catch(undefined),
   city: z.array(z.string()).optional().catch(undefined),
   ip: z.array(z.string()).optional().catch(undefined),

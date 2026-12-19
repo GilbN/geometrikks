@@ -35,6 +35,7 @@ import {
   fetchTopIpStats,
   fetchTopUrls,
   fetchTopAsns,
+  fetchTrafficFlow,
   fetchTopUserAgents,
   fetchCumulativeTimeSeries,
   fetchAccessLogs,
@@ -308,6 +309,8 @@ export const queryKeys = {
       [...queryKeys.analytics.all, "top-urls", params, refreshKey] as const,
     topUserAgents: (params: Record<string, unknown>, refreshKey?: number) =>
       [...queryKeys.analytics.all, "top-user-agents", params, refreshKey] as const,
+    trafficFlow: (params: Record<string, unknown>, refreshKey?: number) =>
+      [...queryKeys.analytics.all, "traffic-flow", params, refreshKey] as const,
     topAsns: (params: Record<string, unknown>, refreshKey?: number) =>
       [...queryKeys.analytics.all, "top-asns", params, refreshKey] as const,
     topIps: (params: Record<string, unknown>, refreshKey?: number) =>
@@ -1549,10 +1552,18 @@ export function useOverviewData(metrics: boolean, charts: boolean) {
   return next
 }
 
-export function usePreviewRequests(params: AccessLogsParams | undefined, open: boolean) {
+export function usePreviewRequests(
+  params: AccessLogsParams | undefined,
+  open: boolean,
+  options?: { refreshKey?: number; keepPrevious?: boolean },
+) {
   const muted = useMutedScope()
   return useQuery({
-    queryKey: queryKeys.accessLogs.list({ ...params, preview: true, ...mutedKeyFields(muted) }),
+    queryKey: queryKeys.accessLogs.list(
+      { ...params, preview: true, ...mutedKeyFields(muted) },
+      options?.refreshKey,
+    ),
+    placeholderData: options?.keepPrevious ? keepIfSameMuted(mutedKeyFields(muted)) : undefined,
     enabled: open && !!params,
     queryFn: () => fetchAccessLogs({ ...params!, excludeMutedIps: muted.flag || undefined }),
     retry: false,
@@ -2051,6 +2062,25 @@ export function useTopUserAgents(options: UseTopListOptions = {}) {
     },
     enabled,
     staleTime: 60 * 1000,
+    refetchInterval,
+  })
+}
+
+export function useTrafficFlow() {
+  const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
+  const { filters, muted } = useAnalyticsFilters()
+  return useQuery({
+    queryKey: queryKeys.analytics.trafficFlow(
+      { range, customRange, filters, ...mutedKeyFields(muted) },
+      lastRefresh,
+    ),
+    queryFn: () =>
+      fetchTrafficFlow({
+        ...parseTimeRange(range, Date.now(), customRange),
+        ...filters,
+        excludeMutedIps: muted.flag || undefined,
+      }),
+    staleTime: 60_000,
     refetchInterval,
   })
 }
