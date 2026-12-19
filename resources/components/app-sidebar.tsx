@@ -374,7 +374,9 @@ export function AppSidebar() {
   }, [currentPath, setOpenMobile])
 
   return (
-    <Sidebar collapsible="icon" className="border-r-0">
+    // Browsers stretch the page on a sideways drag but leave fixed elements in
+    // place, so the sidebar sits above the header and the sticky table heads.
+    <Sidebar collapsible="icon" className="z-30 border-r-0">
       <SidebarHeader>
         <GeoLogo collapsed={collapsed} />
       </SidebarHeader>

@@ -262,9 +262,6 @@
   }
   html {
     @apply font-sans;
-    /* A sideways drag makes the browser stretch the page, which slides it under
-       the fixed sidebar. `contain`, or either value on <body>, still stretches. */
-    overscroll-behavior-x: none;
   }
 
   /* Tailwind v4 dropped the pointer cursor on buttons, and Base UI renders
