@@ -1692,6 +1692,15 @@ export type DefaultServerLocationView = {
 };
 
 /**
+ * DeleteIconUploadPayload
+ *
+ * The assignment revisions shown when confirming deletion.
+ */
+export type DeleteIconUploadPayload = {
+  expectedRevisions: Array<string>;
+};
+
+/**
  * DisabledConnection
  *
  * Authentication is disabled, so this response does not validate a supplied key.
@@ -3037,6 +3046,29 @@ export type HeartbeatPayload = {
 };
 
 /**
+ * HostIconChange
+ *
+ * The saved assignment and the previous choice to send back for Undo.
+ */
+export type HostIconChange = {
+  current: HostIconView;
+  previous: string | null;
+};
+
+/**
+ * HostIconView
+ *
+ * The host and its revision. A null slug with no upload means a generated initial.
+ */
+export type HostIconView = {
+  host: string;
+  revision: string;
+  slug: string | null;
+  uploadId: string | null;
+  uploaded: boolean;
+};
+
+/**
  * HostMatch
  *
  * A Host header value that matches the search.
@@ -3088,6 +3120,16 @@ export type HypertableStatsView = {
    * The table's size on disk, indexes included, in bytes.
    */
   totalBytes: number | null;
+};
+
+/**
+ * IconUploadView
+ *
+ * A saved PNG identified by its ID. Several uploads may share a filename.
+ */
+export type IconUploadView = {
+  filename: string;
+  id: string;
 };
 
 /**
@@ -5054,6 +5096,18 @@ export type SetAcknowledgement = {
    * True to acknowledge, false to undo.
    */
   acknowledged: boolean;
+};
+
+/**
+ * SetHostIconPayload
+ *
+ * Send a catalogue slug, a PNG data URL with a filename, upload:<uuid> or null to reset. Use null as the revision for a new host.
+ */
+export type SetHostIconPayload = {
+  choice: string | null;
+  expectedRevision: string | null;
+  filename?: string | null;
+  host: string;
 };
 
 /**
@@ -11712,6 +11766,247 @@ export type ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponses = {
 
 export type ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponse =
   ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponses[keyof ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponses];
+
+export type ApiV1HostIconsListHostIconsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/host-icons";
+};
+
+export type ApiV1HostIconsListHostIconsResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: Array<HostIconView>;
+};
+
+export type ApiV1HostIconsListHostIconsResponse =
+  ApiV1HostIconsListHostIconsResponses[keyof ApiV1HostIconsListHostIconsResponses];
+
+export type ApiV1HostIconsSetHostIconData = {
+  body: SetHostIconPayload;
+  path?: never;
+  query?: never;
+  url: "/api/v1/host-icons";
+};
+
+export type ApiV1HostIconsSetHostIconErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+  /**
+   * No upload has this ID.
+   */
+  404: ErrorEnvelope;
+  /**
+   * The host icon changed. Reload the list.
+   */
+  409: ErrorEnvelope;
+  /**
+   * Send application/json.
+   */
+  415: ErrorEnvelope;
+};
+
+export type ApiV1HostIconsSetHostIconError =
+  ApiV1HostIconsSetHostIconErrors[keyof ApiV1HostIconsSetHostIconErrors];
+
+export type ApiV1HostIconsSetHostIconResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: HostIconChange;
+};
+
+export type ApiV1HostIconsSetHostIconResponse =
+  ApiV1HostIconsSetHostIconResponses[keyof ApiV1HostIconsSetHostIconResponses];
+
+export type ApiV1HostIconsUploadsListUploadsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/host-icons/uploads";
+};
+
+export type ApiV1HostIconsUploadsListUploadsResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: Array<IconUploadView>;
+};
+
+export type ApiV1HostIconsUploadsListUploadsResponse =
+  ApiV1HostIconsUploadsListUploadsResponses[keyof ApiV1HostIconsUploadsListUploadsResponses];
+
+export type ApiV1HostIconsUploadsUploadIdReadUploadData = {
+  body?: never;
+  path: {
+    /**
+     * The ID returned by the uploaded icons list.
+     */
+    upload_id: string;
+  };
+  query?: never;
+  url: "/api/v1/host-icons/uploads/{upload_id}";
+};
+
+export type ApiV1HostIconsUploadsUploadIdReadUploadErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+  /**
+   * No upload has this ID.
+   */
+  404: ErrorEnvelope;
+};
+
+export type ApiV1HostIconsUploadsUploadIdReadUploadError =
+  ApiV1HostIconsUploadsUploadIdReadUploadErrors[keyof ApiV1HostIconsUploadsUploadIdReadUploadErrors];
+
+export type ApiV1HostIconsUploadsUploadIdReadUploadResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: Blob | File;
+};
+
+export type ApiV1HostIconsUploadsUploadIdReadUploadResponse =
+  ApiV1HostIconsUploadsUploadIdReadUploadResponses[keyof ApiV1HostIconsUploadsUploadIdReadUploadResponses];
+
+export type ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadData = {
+  body: DeleteIconUploadPayload;
+  path: {
+    /**
+     * The upload ID to remove from this instance.
+     */
+    upload_id: string;
+  };
+  query?: never;
+  url: "/api/v1/host-icons/uploads/{upload_id}/delete";
+};
+
+export type ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+  /**
+   * No upload has this ID.
+   */
+  404: ErrorEnvelope;
+  /**
+   * The assignments changed.
+   */
+  409: ErrorEnvelope;
+  /**
+   * Send application/json.
+   */
+  415: ErrorEnvelope;
+};
+
+export type ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadError =
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors[keyof ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors];
+
+export type ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: Array<HostIconView>;
+};
+
+export type ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponse =
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses[keyof ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses];
+
+export type ApiV1HostIconsRevisionReadHostIconData = {
+  body?: never;
+  path: {
+    /**
+     * The uploaded image revision from the host icon list.
+     */
+    revision: string;
+  };
+  query?: never;
+  url: "/api/v1/host-icons/{revision}";
+};
+
+export type ApiV1HostIconsRevisionReadHostIconErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+  /**
+   * No image has this revision.
+   */
+  404: ErrorEnvelope;
+};
+
+export type ApiV1HostIconsRevisionReadHostIconError =
+  ApiV1HostIconsRevisionReadHostIconErrors[keyof ApiV1HostIconsRevisionReadHostIconErrors];
+
+export type ApiV1HostIconsRevisionReadHostIconResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: Blob | File;
+};
+
+export type ApiV1HostIconsRevisionReadHostIconResponse =
+  ApiV1HostIconsRevisionReadHostIconResponses[keyof ApiV1HostIconsRevisionReadHostIconResponses];
 
 export type ApiV1InstancesListInstancesData = {
   body?: never;

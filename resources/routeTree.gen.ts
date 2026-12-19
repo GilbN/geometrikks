@@ -32,6 +32,7 @@ import { Route as SettingsLogsRouteImport } from './routes/settings/logs'
 import { Route as SettingsMutedIpsRouteImport } from './routes/settings/muted-ips'
 import { Route as SettingsSchedulerRouteImport } from './routes/settings/scheduler'
 import { Route as SettingsStatusRouteImport } from './routes/settings/status'
+import { Route as SettingsAppearanceHostIconsRouteImport } from './routes/settings/appearance_.host-icons'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -148,6 +149,12 @@ const SettingsStatusRoute = SettingsStatusRouteImport.update({
   path: '/status',
   getParentRoute: () => SettingsRoute,
 } as any)
+const SettingsAppearanceHostIconsRoute =
+  SettingsAppearanceHostIconsRouteImport.update({
+    id: '/appearance_/host-icons',
+    path: '/appearance/host-icons',
+    getParentRoute: () => SettingsRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -173,6 +180,7 @@ export interface FileRoutesByFullPath {
   '/settings/scheduler': typeof SettingsSchedulerRoute
   '/settings/status': typeof SettingsStatusRoute
   '/settings/': typeof SettingsIndexRoute
+  '/settings/appearance/host-icons': typeof SettingsAppearanceHostIconsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -197,6 +205,7 @@ export interface FileRoutesByTo {
   '/settings/scheduler': typeof SettingsSchedulerRoute
   '/settings/status': typeof SettingsStatusRoute
   '/settings': typeof SettingsIndexRoute
+  '/settings/appearance/host-icons': typeof SettingsAppearanceHostIconsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -223,6 +232,7 @@ export interface FileRoutesById {
   '/settings/scheduler': typeof SettingsSchedulerRoute
   '/settings/status': typeof SettingsStatusRoute
   '/settings/': typeof SettingsIndexRoute
+  '/settings/appearance_/host-icons': typeof SettingsAppearanceHostIconsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -250,6 +260,7 @@ export interface FileRouteTypes {
     | '/settings/scheduler'
     | '/settings/status'
     | '/settings/'
+    | '/settings/appearance/host-icons'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -274,6 +285,7 @@ export interface FileRouteTypes {
     | '/settings/scheduler'
     | '/settings/status'
     | '/settings'
+    | '/settings/appearance/host-icons'
   id:
     | '__root__'
     | '/'
@@ -299,6 +311,7 @@ export interface FileRouteTypes {
     | '/settings/scheduler'
     | '/settings/status'
     | '/settings/'
+    | '/settings/appearance_/host-icons'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -479,6 +492,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsStatusRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/settings/appearance_/host-icons': {
+      id: '/settings/appearance_/host-icons'
+      path: '/appearance/host-icons'
+      fullPath: '/settings/appearance/host-icons'
+      preLoaderRoute: typeof SettingsAppearanceHostIconsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
   }
 }
 
@@ -494,6 +514,7 @@ interface SettingsRouteChildren {
   SettingsSchedulerRoute: typeof SettingsSchedulerRoute
   SettingsStatusRoute: typeof SettingsStatusRoute
   SettingsIndexRoute: typeof SettingsIndexRoute
+  SettingsAppearanceHostIconsRoute: typeof SettingsAppearanceHostIconsRoute
 }
 
 const SettingsRouteChildren: SettingsRouteChildren = {
@@ -508,6 +529,7 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsSchedulerRoute: SettingsSchedulerRoute,
   SettingsStatusRoute: SettingsStatusRoute,
   SettingsIndexRoute: SettingsIndexRoute,
+  SettingsAppearanceHostIconsRoute: SettingsAppearanceHostIconsRoute,
 }
 
 const SettingsRouteWithChildren = SettingsRoute._addFileChildren(

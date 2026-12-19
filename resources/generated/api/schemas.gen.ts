@@ -3192,6 +3192,22 @@ export const DefaultServerLocationViewSchema = {
   type: "object",
 } as const;
 
+export const DeleteIconUploadPayloadSchema = {
+  description: "The assignment revisions shown when confirming deletion.",
+  properties: {
+    expectedRevisions: {
+      items: {
+        format: "uuid",
+        type: "string",
+      },
+      type: "array",
+    },
+  },
+  required: ["expectedRevisions"],
+  title: "DeleteIconUploadPayload",
+  type: "object",
+} as const;
+
 export const DisabledConnectionSchema = {
   description:
     "Authentication is disabled, so this response does not validate a supplied key.",
@@ -5959,6 +5975,70 @@ export const HeartbeatPayloadSchema = {
   type: "object",
 } as const;
 
+export const HostIconChangeSchema = {
+  description:
+    "The saved assignment and the previous choice to send back for Undo.",
+  properties: {
+    current: {
+      $ref: "#/components/schemas/HostIconView",
+    },
+    previous: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+  },
+  required: ["current", "previous"],
+  title: "HostIconChange",
+  type: "object",
+} as const;
+
+export const HostIconViewSchema = {
+  description:
+    "The host and its revision. A null slug with no upload means a generated initial.",
+  properties: {
+    host: {
+      type: "string",
+    },
+    revision: {
+      format: "uuid",
+      type: "string",
+    },
+    slug: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    uploadId: {
+      oneOf: [
+        {
+          format: "uuid",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    uploaded: {
+      type: "boolean",
+    },
+  },
+  required: ["host", "revision", "slug", "uploadId", "uploaded"],
+  title: "HostIconView",
+  type: "object",
+} as const;
+
 export const HostMatchSchema = {
   description: "A Host header value that matches the search.",
   properties: {
@@ -6055,6 +6135,23 @@ export const HypertableStatsViewSchema = {
     "totalBytes",
   ],
   title: "HypertableStatsView",
+  type: "object",
+} as const;
+
+export const IconUploadViewSchema = {
+  description:
+    "A saved PNG identified by its ID. Several uploads may share a filename.",
+  properties: {
+    filename: {
+      type: "string",
+    },
+    id: {
+      format: "uuid",
+      type: "string",
+    },
+  },
+  required: ["filename", "id"],
+  title: "IconUploadView",
   type: "object",
 } as const;
 
@@ -10038,6 +10135,50 @@ export const SetAcknowledgementSchema = {
   },
   required: ["ackRevision", "acknowledged"],
   title: "SetAcknowledgement",
+  type: "object",
+} as const;
+
+export const SetHostIconPayloadSchema = {
+  description:
+    "Send a catalogue slug, a PNG data URL with a filename, upload:<uuid> or null to reset. Use null as the revision for a new host.",
+  properties: {
+    choice: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    expectedRevision: {
+      oneOf: [
+        {
+          format: "uuid",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    filename: {
+      oneOf: [
+        {
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    host: {
+      type: "string",
+    },
+  },
+  required: ["choice", "expectedRevision", "host"],
+  title: "SetHostIconPayload",
   type: "object",
 } as const;
 

@@ -5,6 +5,7 @@
  * lives in the URL via AccessLogFiltersContext, so every control is a
  * controlled input over the route's search params.
  */
+import { hostChipValue, hostOptionIcon } from "@/components/host-filter"
 import { CountryFlag } from "@/components/country-flag"
 import { useEffect, useRef, useState } from "react"
 import {
@@ -229,6 +230,7 @@ export function AccessLogsFilterBar({
           <FilterSection label="Show only">
             <FilterListRow
               label="Host"
+              iconFor={hostOptionIcon}
               search
               options={facets?.hosts ?? []}
               selected={filters.hosts}
@@ -307,6 +309,7 @@ export function AccessLogsFilterBar({
             />
             <FilterListRow
               label="Host"
+              iconFor={hostOptionIcon}
               exclude
               search
               options={facets?.hosts ?? []}
@@ -451,6 +454,9 @@ export function AccessLogsFilterBar({
 
     listField({
       id: "host",
+      iconFor: hostOptionIcon,
+      chipValue: hostChipValue,
+      truncateOptions: true,
       label: "Host",
       icon: Globe,
       include: filters.hosts,

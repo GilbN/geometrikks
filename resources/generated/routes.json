@@ -1319,6 +1319,13 @@
       },
       "uri": "/api/v1/geo-locations"
     },
+    "list_host_icons": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "uri": "/api/v1/host-icons"
+    },
     "list_instances": {
       "method": "get",
       "methods": [
@@ -1469,6 +1476,13 @@
       },
       "uri": "/api/v1/abuseipdb/reports"
     },
+    "list_uploads": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "uri": "/api/v1/host-icons/uploads"
+    },
     "live_feed": {
       "channel_key": "ws__live",
       "method": "ws",
@@ -1532,12 +1546,51 @@
       ],
       "uri": "/api/v1/auth/options"
     },
+    "read_host_icon": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "parameterTypes": {
+        "revision": "UUID"
+      },
+      "parameters": [
+        "revision"
+      ],
+      "uri": "/api/v1/host-icons/{revision}"
+    },
     "read_settings": {
       "method": "get",
       "methods": [
         "GET"
       ],
       "uri": "/api/v1/settings"
+    },
+    "read_upload": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "parameterTypes": {
+        "upload_id": "UUID"
+      },
+      "parameters": [
+        "upload_id"
+      ],
+      "uri": "/api/v1/host-icons/uploads/{upload_id}"
+    },
+    "remove_upload": {
+      "method": "post",
+      "methods": [
+        "POST"
+      ],
+      "parameterTypes": {
+        "upload_id": "UUID"
+      },
+      "parameters": [
+        "upload_id"
+      ],
+      "uri": "/api/v1/host-icons/uploads/{upload_id}/delete"
     },
     "revoke_api_key": {
       "method": "delete",
@@ -1589,6 +1642,13 @@
         "GET"
       ],
       "uri": "/api/v1/geo-locations/server-locations"
+    },
+    "set_host_icon": {
+      "method": "put",
+      "methods": [
+        "PUT"
+      ],
+      "uri": "/api/v1/host-icons"
     },
     "set_problem_acknowledgement": {
       "method": "put",

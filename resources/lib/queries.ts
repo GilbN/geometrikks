@@ -68,6 +68,10 @@ import {
   createApiKey,
   revokeApiKey,
   type CreateApiKeyPayload,
+  fetchHostIcons,
+  fetchIconUploads,
+  deleteIconUpload,
+  setHostIcon,
   fetchMutedIps,
   addMutedIp,
   removeMutedIp,
@@ -201,7 +205,7 @@ import {
   noteListLoaded,
   type MutedScope,
 } from "./muted-ips"
-import type { CreateMutedIpPayload } from "@/generated/api/types.gen"
+import type { CreateMutedIpPayload, HostIconView, IconUploadView } from "@/generated/api/types.gen"
 
 // ============================================================================
 // Query Keys
@@ -237,6 +241,8 @@ export const queryKeys = {
       ["records", "geo-log", key.locationId, key.ip, key.from, key.to, filters] as const,
   },
   settings: ["settings"] as const,
+  hostIcons: ["host-icons"] as const,
+  iconUploads: ["host-icon-uploads"] as const,
   mutedIps: ["muted-ips"] as const,
   auth: {
     me: ["auth", "me"] as const,
@@ -729,6 +735,71 @@ export async function settleMutedIpWrite(queryClient: QueryClient): Promise<void
   // fetchQuery, not refetchQueries: that skips a disabled query, and a row menu's passive observer may be the only reader.
   await queryClient.fetchQuery({ ...mutedIpsQueryOptions, staleTime: 0 }).catch(() => {
     // The store stays unconfirmed until a later GET succeeds.
+  })
+}
+
+export function useHostIconsQuery() {
+  return useQuery({
+    queryKey: queryKeys.hostIcons,
+    queryFn: ({ signal }) => fetchHostIcons(signal),
+    retry: false,
+    refetchInterval: 30_000,
+    staleTime: 0,
+  })
+}
+
+export function useIconUploads() {
+  return useQuery({
+    queryKey: queryKeys.iconUploads,
+    queryFn: ({ signal }) => fetchIconUploads(signal),
+    retry: false,
+    refetchInterval: 30_000,
+  })
+}
+
+export function useDeleteIconUpload() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: deleteIconUpload,
+    networkMode: "always",
+    onSuccess: async (resets, { uploadId }) => {
+      await Promise.all(
+        [queryKeys.hostIcons, queryKeys.iconUploads].map((queryKey) =>
+          client.cancelQueries({ queryKey }),
+        ),
+      )
+      client.setQueryData<IconUploadView[]>(queryKeys.iconUploads, (prior) =>
+        prior?.filter((row) => row.id !== uploadId),
+      )
+      const changed = new Map(resets.map((row) => [row.host, row]))
+      client.setQueryData<HostIconView[]>(queryKeys.hostIcons, (prior) =>
+        prior?.map((row) => changed.get(row.host) ?? row),
+      )
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.hostIcons })
+      void client.invalidateQueries({ queryKey: queryKeys.iconUploads })
+    },
+  })
+}
+
+export function useSetHostIcon() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: setHostIcon,
+    networkMode: "always",
+    gcTime: 0,
+    onSuccess: async ({ current }) => {
+      await client.cancelQueries({ queryKey: queryKeys.hostIcons })
+      client.setQueryData<HostIconView[]>(
+        queryKeys.hostIcons,
+        (prior) => prior && [...prior.filter((row) => row.host !== current.host), current],
+      )
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.hostIcons })
+      void client.invalidateQueries({ queryKey: queryKeys.iconUploads })
+    },
   })
 }
 

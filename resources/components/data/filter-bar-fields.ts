@@ -23,8 +23,8 @@ interface FilterBarFieldBase<T extends FilterValue> {
   /** Sets both lists in one write. */
   onChange: (include: T[], exclude: T[]) => void
   labelFor: (value: T) => string
-  /** How a value shows on a chip; defaults to labelFor. */
-  chipValue?: (value: T) => React.ReactNode
+  /** Defaults to labelFor. The count includes values hidden behind this chip's "+N". */
+  chipValue?: (value: T, count: number) => React.ReactNode
   /** Values on the chip in the monospace face, such as addresses and hosts. */
   mono?: boolean
   /** How many values a chip names before "+N". */
@@ -34,6 +34,8 @@ interface FilterBarFieldBase<T extends FilterValue> {
 export interface ListFilterBarField<T extends FilterValue> extends FilterBarFieldBase<T> {
   picker: "list"
   options: T[]
+  /** Truncate long labels in the desktop picker. Phone lists always truncate them. */
+  truncateOptions?: boolean
   iconFor?: (value: T) => React.ReactNode
   loading?: boolean
   emptyText?: string

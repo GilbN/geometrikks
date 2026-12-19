@@ -57,6 +57,10 @@ import {
   apiV1AuthApiKeysListApiKeys,
   apiV1AuthApiKeysCreateApiKey,
   apiV1AuthApiKeysKeyIdRevokeApiKey,
+  apiV1HostIconsListHostIcons,
+  apiV1HostIconsUploadsListUploads,
+  apiV1HostIconsUploadsUploadIdDeleteRemoveUpload,
+  apiV1HostIconsSetHostIcon,
   apiV1MutedIpsListMutedIps,
   apiV1MutedIpsCreateMutedIp,
   apiV1MutedIpsEntryIdDeleteMutedIp,
@@ -68,6 +72,7 @@ import type { LineSort } from "@/lib/error-logs-search"
 import type {
   AsnFacet,
   FilterValueMatches,
+  SetHostIconPayload,
   CreateMutedIpPayload,
   MutedIpView,
   GeoJsonFeatureCollection as GeoJSONFeatureCollection,
@@ -244,6 +249,37 @@ export async function createApiKey(payload: CreateApiKeyPayload): Promise<Create
 
 export async function revokeApiKey(keyId: string): Promise<void> {
   await apiV1AuthApiKeysKeyIdRevokeApiKey({ path: { key_id: keyId }, throwOnError: true })
+}
+
+export async function fetchHostIcons(signal?: AbortSignal) {
+  const { data } = await apiV1HostIconsListHostIcons({ signal, throwOnError: true })
+  return data
+}
+
+export async function fetchIconUploads(signal?: AbortSignal) {
+  const { data } = await apiV1HostIconsUploadsListUploads({ signal, throwOnError: true })
+  return data
+}
+
+export async function deleteIconUpload({
+  uploadId,
+  expectedRevisions,
+}: {
+  uploadId: string
+  expectedRevisions: string[]
+}) {
+  const { data } = await apiV1HostIconsUploadsUploadIdDeleteRemoveUpload({
+    path: { upload_id: uploadId },
+    body: { expectedRevisions },
+    signal: AbortSignal.timeout(15_000),
+    throwOnError: true,
+  })
+  return data
+}
+
+export async function setHostIcon(payload: SetHostIconPayload) {
+  const { data } = await apiV1HostIconsSetHostIcon({ body: payload, throwOnError: true })
+  return data
 }
 
 export async function fetchMutedIps(signal?: AbortSignal): Promise<MutedIpView[]> {

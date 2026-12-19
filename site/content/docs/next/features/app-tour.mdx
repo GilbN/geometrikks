@@ -201,7 +201,7 @@ The app's own log in three tabs: System log, Login log, and Downloads for the ra
 
 ### Appearance
 
-Under **Color vision**, compare the same requests on both charts and maps. **Standard** (the default) uses green, blue, amber and red. **Colorblind friendly** keeps the same blue, violet, gold and vermilion across all themes.
+Under **Color vision**, compare the same requests on both charts and maps. **Standard** (the default) uses green, blue, amber and red. **Colorblind friendly** keeps the same blue, violet, gold and vermilion across all themes. It also gives host initials a wider range of light and dark backgrounds. Logos keep their original colors.
 
 Turn on **Use theme colors** to match Standard to your active theme. For example, redirects appear indigo in Dusk and sky blue in Storm. Aurora keeps the default colors. The switch is off by default. This browser remembers both choices across theme changes.
 
@@ -212,6 +212,20 @@ In charts, match the shapes in the key to the response classes. Circles mean 2xx
 You can choose light and dark themes separately. The eight themes are Aurora, Moss, Forge, Night, Glacier, Dusk, Lyng and Storm, each with a light and a dark palette. Appearance also holds the switch for single-key [keyboard shortcuts](./keyboard-shortcuts.mdx).
 
 <Screenshot scene="settings" />
+
+#### Host icons
+
+In **Settings > Appearance > Host icons**, choose **Manage icons** and select a host from Access Logs. Search the built-in [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) collection or choose **Upload** for a PNG, JPEG or WebP up to 2 MiB and 4096 pixels on each side. Light and dark variants are separate choices.
+
+History, Live tail, request details and the Top URLs table in Analytics show your choice next to the host. You also see the icon in the **Host** filters in Access Logs, Error Logs and Analytics. On desktop, a filter chip shows the icon when it names one host.
+
+**Search logos** finds uploaded icons by their original filenames as well as built-in logos. To reuse an upload, select another host and choose the image under **Uploaded icons**. Everyone on this instance can see the filename and image.
+
+Select **Generated initial** to clear a host’s assignment or **Undo** to restore the last choice. Both keep the image in **Uploaded icons**. To delete it for everyone, choose the trash button beside the filename and review the affected hosts. **Delete icon** returns those hosts to initials. You can’t undo a deletion.
+
+Host names ignore case and include the port if present. Your browser remembers a different color for each of the first 12 hosts that show initials. Later hosts reuse those colors.
+
+Your browser resizes uploads to fit 96 pixels. GeoMetrikks stores the choices and resized images in PostgreSQL, so your database backups include them. The built-in icons ship with GeoMetrikks. No host names or uploads go to an icon service.
 
 ### Changelog
 

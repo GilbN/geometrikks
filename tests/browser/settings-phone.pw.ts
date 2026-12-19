@@ -83,3 +83,105 @@ test.describe("large phone held sideways", () => {
     await expect.poll(() => mainScrollTop(page)).toBe(0)
   })
 })
+
+test("choosing a host logo returns to the list and Undo restores an upload", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await login(page)
+  await page.route("**/api/v1/access-logs/facets*", (route) =>
+    route.fulfill({
+      json: {
+        hosts: ["Media.example", "media.example", "drive.example"],
+        cities: [],
+        countries: [],
+        asns: [],
+        servers: [],
+        logFormats: [],
+      },
+    }),
+  )
+  await page.goto("/settings/appearance")
+  const icons = page.getByRole("region", { name: "Host icons" })
+  await icons.getByRole("link", { name: /Manage icons/ }).click()
+  const host = page.getByRole("button", { name: /^media\.example\s/ })
+  await host.click()
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "Upload image" }).click(),
+  ])
+  await chooser.setFiles("resources/static/pwa-192x192.png")
+  await expect(host).toContainText("pwa-192x192.png")
+  await host.click()
+  await page.getByRole("searchbox", { name: "Search logos" }).fill("jellyfin")
+  const logo = page.getByRole("button", { name: "Use Jellyfin for media.example", exact: true })
+  await expect
+    .poll(() => logo.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0)
+  await logo.click()
+  await expect(host).toBeFocused()
+  await expect(host).toContainText("Jellyfin")
+  await page.getByRole("button", { name: "Undo" }).click()
+  await expect(host).toContainText("pwa-192x192.png")
+  await page.reload()
+  await expect(host).toContainText("pwa-192x192.png")
+  await expect
+    .poll(() =>
+      host
+        .locator('img[src*="/api/v1/host-icons/"]')
+        .evaluate((img: HTMLImageElement) => img.naturalWidth),
+    )
+    .toBeGreaterThan(0)
+  await host.click()
+  await page.getByRole("button", { name: "Generated initial" }).click()
+  await expect(host).toContainText("Generated initial")
+  const drive = page.getByRole("button", { name: /^drive\.example\s/ })
+  await drive.click()
+  await page.getByRole("searchbox", { name: "Search logos" }).fill("PWA-192x192.PNG")
+  await page.getByRole("button", { name: "Use pwa-192x192.png for drive.example" }).click()
+  await expect(drive).toContainText("pwa-192x192.png")
+  await drive.click()
+  const remove = page.getByRole("button", { name: "Delete pwa-192x192.png" })
+  await remove.click()
+  const dialog = page.getByRole("alertdialog")
+  await expect(dialog).toContainText("drive.example")
+  await dialog.getByRole("button", { name: "Cancel" }).click()
+  await expect(remove).toBeFocused()
+  await remove.click()
+  await dialog.getByRole("button", { name: "Delete icon" }).click()
+  await expect(dialog).not.toBeVisible()
+  await expect(remove).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Generated initial" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  )
+  await page.getByRole("button", { name: "Back to hosts" }).click()
+  await expect(drive).toContainText("Generated initial")
+})
+
+test("clearing a host search keeps the picker on a host beyond the first page", async ({
+  page,
+}) => {
+  await login(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.route("**/api/v1/access-logs/facets*", (route) =>
+    route.fulfill({
+      json: {
+        hosts: Array.from({ length: 55 }, (_, i) => `host-${i}.example`),
+        cities: [],
+        countries: [],
+        asns: [],
+        servers: [],
+        logFormats: [],
+      },
+    }),
+  )
+  await page.goto("/settings/appearance/host-icons")
+  const search = page.getByRole("searchbox", { name: "Search hosts" })
+  await search.fill("host-54")
+  await page.getByRole("button", { name: /^host-54\.example/ }).click()
+  await search.fill("")
+  await expect(page.getByRole("heading", { name: "Icon for host-54.example" })).toBeVisible()
+  await expect(page.getByRole("button", { name: /^host-54\.example/ })).toHaveAttribute(
+    "aria-current",
+    "true",
+  )
+})

@@ -4,6 +4,7 @@ import type { ErrorComponentProps } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { fetchHealth } from "@/lib/api"
 import { GEOLITE2_DOCS_URL } from "@/lib/docs-links"
+import { HostIconProvider } from "@/components/host-icon-provider"
 import { ThemeProvider } from "@/components/theme-provider"
 import { isPhoneSideViewport, usePhoneLayout, usePhoneMapSide } from "@/hooks/use-phone-map"
 import { mapTopInset, rangeChipBottom, safeAreaInsets } from "@/components/map/phone-map-actions"
@@ -81,6 +82,7 @@ const routeLabels: Record<string, string> = {
   "/settings/scheduler": "Scheduler",
   "/settings/logs": "Logs",
   "/settings/appearance": "Appearance",
+  "/settings/appearance/host-icons": "Host icons",
   "/settings/changelog": "Changelog",
   "/settings/about": "About",
   "/login": "Login",
@@ -93,6 +95,7 @@ const PAGE_SUBTITLE_ID = "page-subtitle"
 function AppBreadcrumb() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const currentLabel = routeLabels[pathname] || "Page"
+  const hostIcons = pathname === "/settings/appearance/host-icons"
   const isSettingsChild = pathname.startsWith("/settings/")
   const subtitle = usePageSubtitle()
 
@@ -110,16 +113,26 @@ function AppBreadcrumb() {
             </BreadcrumbItem>
             <BreadcrumbItem className="hidden phone-side:block">Settings</BreadcrumbItem>
             <BreadcrumbSeparator className="hidden md:block phone:hidden phone-side:block" />
+            {hostIcons && (
+              <>
+                <BreadcrumbItem className="hidden md:block phone:hidden">
+                  <BreadcrumbLink asChild>
+                    <Link to="/settings/appearance">Appearance</Link>
+                  </BreadcrumbLink>
+                </BreadcrumbItem>
+                <BreadcrumbSeparator className="hidden md:block phone:hidden" />
+              </>
+            )}
             {/* Portrait phones have no settings nav on the page; this goes back to the list. */}
             <BreadcrumbItem className="md:hidden phone-side:hidden">
               <BreadcrumbLink asChild>
                 <Link
-                  to="/settings"
+                  to={hostIcons ? "/settings/appearance" : "/settings"}
                   activeOptions={{ exact: true }}
                   className="-ml-1 flex min-h-10 items-center gap-0.5 pr-1"
                 >
                   <ChevronLeft aria-hidden className="size-4" />
-                  Settings
+                  {hostIcons ? "Appearance" : "Settings"}
                 </Link>
               </BreadcrumbLink>
             </BreadcrumbItem>
@@ -365,7 +378,9 @@ function RootLayout() {
                         ref={setMain}
                         className="relative min-h-0 flex-1 overflow-auto phone:pb-[var(--tab-bar-clear)] phone:scroll-pb-[var(--tab-bar-clear)] phone-side:pl-[max(0px,calc(env(safe-area-inset-left,0px)-1rem))] phone-side:pr-[max(0px,calc(env(safe-area-inset-right,0px)-1rem))] phone-side:has-[.fullscreen-map]:px-0 phone:has-[.fullscreen-map]:pb-0"
                       >
-                        <Outlet />
+                        <HostIconProvider>
+                          <Outlet />
+                        </HostIconProvider>
                       </main>
                     </PageInset>
                     {phone && <TabBar compact={phoneSide} />}

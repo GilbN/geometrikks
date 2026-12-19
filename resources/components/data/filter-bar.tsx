@@ -340,7 +340,9 @@ function ChipFace({
   const shown = values.slice(0, max)
   const more = values.length - shown.length
   const labelFor = field.labelFor as (value: string | number) => string
-  const chipValue = field.chipValue as ((value: string | number) => React.ReactNode) | undefined
+  const chipValue = field.chipValue as
+    | ((value: string | number, count: number) => React.ReactNode)
+    | undefined
   const spoken = `${field.label} ${not ? "is not" : "is"} ${values.map(labelFor).join(", ")}`
   return (
     <span
@@ -385,7 +387,7 @@ function ChipFace({
                       <span className="shrink-0 font-normal text-muted-foreground">, </span>
                     )}
                     <span className="min-w-0 truncate [&>img]:mr-1.5 [&>img]:align-[-1px]">
-                      {chipValue ? chipValue(value) : labelFor(value)}
+                      {chipValue ? chipValue(value, values.length) : labelFor(value)}
                     </span>
                   </Fragment>
                 ))}
@@ -573,6 +575,7 @@ function ListChip(
           label={field.label}
           selected={selected}
           labelFor={field.labelFor as (value: string | number) => string}
+          truncateOptions={field.truncateOptions}
           iconFor={field.iconFor as ((value: string | number) => React.ReactNode) | undefined}
           loading={field.loading}
           emptyText={field.emptyText}
