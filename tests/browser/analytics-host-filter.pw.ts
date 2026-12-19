@@ -456,25 +456,25 @@ test.describe("Traffic flow on a phone", () => {
     await page.getByRole("tab", { name: "Traffic flow" }).tap()
     const waves = page.getByRole("switch", { name: "Waves" })
     const diagram = page.getByRole("group", { name: "Request flow" })
-    const moving = () =>
-      diagram.evaluate((element) =>
-        element
-          .getAnimations({ subtree: true })
-          .some((animation) => animation.effect?.getTiming().iterations === Infinity),
-      )
-    await expect.poll(moving).toBe(true)
+    const layer = diagram.locator("canvas")
+    const expectWave = async () => {
+      const pixels = () => layer.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+      const first = await pixels()
+      await expect.poll(pixels, { timeout: 6500 }).not.toBe(first)
+    }
+    await expectWave()
     await waves.tap()
-    await expect.poll(moving).toBe(false)
+    await expect(layer).toHaveCount(0)
     await page.reload()
     await expect(waves).not.toBeChecked()
     await waves.tap()
-    await expect.poll(moving).toBe(true)
+    await expectWave()
     await page.emulateMedia({ reducedMotion: "reduce" })
     await expect(waves).toBeDisabled()
-    await expect.poll(moving).toBe(false)
+    await expect(layer).toHaveCount(0)
     await page.emulateMedia({ reducedMotion: "no-preference" })
     await expect(waves).toBeChecked()
-    await expect.poll(moving).toBe(true)
+    await expectWave()
   })
 
   test("a band keeps the host, hidden status and exact interval in Access Logs", async ({

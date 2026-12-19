@@ -298,6 +298,7 @@ function Flow({
           <>
             <Diagram
               waves={waves && !reducedMotion}
+              reduced={reducedMotion}
               axes={compact ? axes.slice(side, side + 2) : axes}
               side={compact ? side : 0}
               cells={data.cells}

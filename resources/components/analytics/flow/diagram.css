@@ -7,7 +7,7 @@
     stroke-width: 0.75px;
 
     /* Rasterize shallow curves at twice the resolution before compositing.
-       The non-scaling stroke also needs to double to keep thin bands visible. */
+       Double the non-scaling stroke to preserve the focus outline and highlights. */
     @media (resolution < 2dppx) {
       width: 200%;
       height: calc(2 * var(--flow-height));
@@ -48,73 +48,15 @@
     color: color-mix(in srgb, var(--muted-foreground) 64%, var(--foreground));
   }
 
-  /* One crossing takes 2.4s. The extra travel hides the reset outside the clip. */
-  @keyframes flow-wave {
-    0% {
-      transform: translateX(-38px);
-      opacity: 0;
-    }
-    12%,
-    87% {
-      opacity: 1;
-    }
-    100% {
-      transform: translateX(146px);
-      opacity: 0;
-    }
-  }
-
   @media (prefers-reduced-motion: no-preference) {
     .flow-selection {
       transition: height 360ms ease-in-out;
     }
-    .flow-light {
-      transition: opacity 150ms ease-out;
-    }
-    .flow-crest {
-      animation: flow-wave 4416ms linear infinite;
-    }
-
-    /* If the browser snaps to the new path, its labels must snap too. */
-    @supports (d: path("M0 0L1 1")) {
-      .flow-chart,
-      .flow-node,
-      .flow-contour,
-      .flow-projection {
-        transition-duration: 820ms, 160ms, 160ms, 160ms;
-        transition-timing-function: cubic-bezier(0.65, 0, 0.35, 1), ease-out, ease-out, ease-out;
-      }
-      .flow-node {
-        transition-property: top, opacity, background-color, color;
-      }
-      .flow-chart {
-        transition-property: height;
-      }
-      .flow-contour {
-        transition-property: d;
-      }
-      .flow-edge,
-      .flow-band {
-        transition-property: d, opacity;
-      }
-      .flow-band[aria-hidden="true"] {
-        transition-duration: 820ms;
-        transition-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
-      }
-      .flow-projection {
-        transition-property: transform;
-      }
-      @starting-style {
-        .flow-node {
-          top: var(--flow-from, revert-layer) !important;
-        }
-        .flow-contour {
-          d: var(--flow-from, revert-layer);
-        }
-        .flow-projection {
-          transform: var(--flow-from, revert-layer) !important;
-        }
-      }
+    .flow-node {
+      transition:
+        opacity 160ms,
+        background-color 160ms,
+        color 160ms;
     }
   }
 }
