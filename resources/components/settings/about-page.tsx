@@ -36,7 +36,6 @@ import { MonoChip, StatusLed } from "@/components/settings/status-led"
 import { BrandMark } from "@/components/brand/brand-mark"
 import { Wordmark } from "@/components/brand/wordmark"
 import { AsnListDialog } from "@/components/settings/asn-list-dialog"
-import { HostIconCredit } from "@/components/settings/host-icon-credit"
 import {
   aboutDetailsText,
   abuseipdbBlacklistStatus,
@@ -550,25 +549,6 @@ function PhoneAbuseIpdbBlacklistValues({ blacklist }: { blacklist: AbuseIpdbBlac
   )
 }
 
-function HostIconAttribution() {
-  return (
-    <p className="flex flex-wrap items-center justify-center gap-x-2 text-xs text-muted-foreground md:justify-start @2xl/links:ml-auto">
-      <HostIconCredit />
-      <span aria-hidden className="@max-[18rem]/links:hidden">
-        ·
-      </span>
-      <a
-        href="/static/host-icons/LICENSE.txt"
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex min-h-8 items-center underline underline-offset-2 hover:text-foreground pointer-coarse:min-h-10"
-      >
-        Apache 2.0
-      </a>
-    </p>
-  )
-}
-
 function MaxMindAttribution() {
   return (
     <p className="mt-4 text-xs text-muted-foreground">
@@ -864,7 +844,6 @@ function PhoneAbout({ about }: { about: AboutResponse }) {
           </SummarySection>
         )}
       </div>
-      <HostIconAttribution />
     </div>
   )
 }
@@ -1078,7 +1057,7 @@ export function AboutPage() {
       )}
 
       <Card className="md:col-span-2">
-        <CardContent className="@container/links flex flex-wrap gap-2 py-4">
+        <CardContent className="flex flex-wrap gap-2 py-4">
           <Button variant="outline" size="sm" asChild>
             <a href={data.links.repository} target="_blank" rel="noopener noreferrer">
               <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
@@ -1091,7 +1070,6 @@ export function AboutPage() {
               Issue tracker
             </a>
           </Button>
-          <HostIconAttribution />
         </CardContent>
       </Card>
     </div>

@@ -12,7 +12,7 @@ export function HostIconEntry() {
   return (
     <Link
       to="/settings/appearance/host-icons"
-      className="mb-6 flex min-w-0 items-center gap-2 rounded-xl bg-glass-card p-4 text-sm ring-1 ring-border backdrop-blur-[2px] hover:ring-primary/60 focus-visible:outline-2 focus-visible:outline-ring"
+      className="flex min-w-0 items-center gap-2 rounded-xl bg-glass-card p-4 text-sm ring-1 ring-border backdrop-blur-[2px] hover:ring-primary/60 focus-visible:outline-2 focus-visible:outline-ring"
     >
       <div className="min-w-0 flex-1">
         <div className="font-semibold">Host icons</div>

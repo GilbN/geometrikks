@@ -10,7 +10,6 @@ import { isLogoId, logoUrl } from "@/lib/host-icons"
 import { readUpload } from "@/lib/host-icon-upload"
 import { PANEL_TITLE } from "@/lib/typography"
 import { cn } from "@/lib/utils"
-import { HostIconCredit } from "./host-icon-credit"
 
 export function SearchBox({
   label,
@@ -220,7 +219,15 @@ export function HostIconPicker({
       )}
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <div className="flex-1 basis-24">
-          <HostIconCredit />
+          <a
+            href="https://dashboardicons.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-8 flex-wrap items-center content-center gap-x-1 underline underline-offset-2 hover:text-foreground pointer-coarse:min-h-10"
+          >
+            <span>Dashboard Icons</span>
+            <span>by Homarr Labs</span>
+          </a>
         </div>
         {results.length > 20 && (
           <div className="ml-auto flex items-center gap-1">
