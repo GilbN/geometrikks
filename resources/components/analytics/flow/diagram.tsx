@@ -33,6 +33,10 @@ export function label(axis: Dimension, key: Key, short = false) {
   return String(key) || "(empty)"
 }
 
+export function hasGlyph(axis: Dimension, compact: boolean) {
+  return axis !== "status" && !(compact && axis === "asn")
+}
+
 export function Glyph({
   axis,
   value,
@@ -45,7 +49,7 @@ export function Glyph({
   large?: boolean
 }) {
   const Icon = icons[axis]
-  if (axis === "status" || (compact && axis === "asn")) return null
+  if (!hasGlyph(axis, compact)) return null
   if (value !== null && axis === "host")
     return (
       <HostIcon
@@ -145,6 +149,15 @@ function bands(left: Track, right: Track, scale: number) {
   })
 }
 
+export function diagramGrid(compact: boolean, count: number) {
+  return {
+    height: count >= 5 ? (compact ? 344 : 391) : count >= 3 ? 288 : 198,
+    gridTemplateColumns: compact
+      ? "min(34%,135px) 1fr min(34%,135px)"
+      : "min(21%,171px) 1fr min(25%,204px) 1fr min(21%,171px)",
+  }
+}
+
 export function Diagram({
   waves,
   reduced,
@@ -173,12 +186,13 @@ export function Diagram({
   const outerPadding = compact ? 5 : 4
   const { colorVision, resolvedTheme, paletteTheme } = useTheme()
   const themed = colorVision !== "standard" || resolvedTheme === "light" || !!paletteTheme
-  const { tracks, links, height } = useMemo(() => {
+  const { tracks, links, grid } = useMemo(() => {
     const selected = new Set(rows)
     const columns = axes.map((axis) => column(axis, cells, selected, pins, themed))
     const count = Math.max(...columns.map((nodes) => nodes.length))
     const min = compact ? 48 : axes.includes("asn") ? 56 : 49
-    const height = count >= 5 ? (compact ? 344 : 391) : count >= 3 ? 288 : 198
+    const grid = diagramGrid(compact, count)
+    const { height } = grid
     // All columns need the same scale. Leave enough room for the smallest labels to be tapped.
     let space = Math.min(height * 0.62, 236)
     while (
@@ -193,8 +207,9 @@ export function Diagram({
     const scale = space / total
     const tracks = columns.map((nodes) => arrange(nodes, scale, height, min))
     const links = tracks.slice(1).map((right, index) => bands(tracks[index], right, scale))
-    return { tracks, links, height }
+    return { tracks, links, grid }
   }, [axes, cells, compact, pins, rows, themed, total])
+  const { height } = grid
   const detail = Object.values(pins).some((key) => key !== undefined)
   const chart = useMotion({
     tracks,
@@ -213,12 +228,7 @@ export function Diagram({
       aria-label="Request flow"
       role="group"
       className="flow-chart grid items-stretch"
-      style={{
-        height,
-        gridTemplateColumns: compact
-          ? "min(34%,135px) 1fr min(34%,135px)"
-          : "min(21%,171px) 1fr min(25%,204px) 1fr min(21%,171px)",
-      }}
+      style={grid}
     >
       {tracks.map((track, index) => (
         <Fragment key={axes[index]}>
