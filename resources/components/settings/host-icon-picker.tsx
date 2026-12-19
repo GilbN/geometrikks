@@ -1,0 +1,281 @@
+import { useRef, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { Check, ChevronLeft, Search, Upload } from "lucide-react"
+import { ErrorBanner } from "@/components/error-banner"
+import { IconTile } from "@/components/host-icon"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { fetchCatalog, findLogos, iconName } from "@/lib/host-icon-catalog"
+import { isLogoId, logoUrl } from "@/lib/host-icons"
+import { readUpload } from "@/lib/host-icon-upload"
+import { PANEL_TITLE } from "@/lib/typography"
+import { cn } from "@/lib/utils"
+
+export function SearchBox({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="relative">
+      <Search
+        aria-hidden
+        className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+      />
+      <Input
+        type="search"
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        className="h-10 pl-9"
+        aria-label={label}
+        placeholder={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && value) {
+            event.stopPropagation()
+            onChange("")
+          }
+        }}
+      />
+    </div>
+  )
+}
+
+const option =
+  "flex items-center rounded-lg border border-border bg-muted/40 hover:border-primary/70 aria-pressed:border-primary aria-pressed:bg-primary/10 focus-visible:outline-2 focus-visible:outline-ring"
+export function HostIconPicker({
+  host,
+  choice,
+  onPick,
+  back,
+}: {
+  host: string
+  choice?: string
+  onPick: (value?: string) => void
+  back?: () => void
+}) {
+  const catalog = useQuery({
+    queryKey: ["host-icon-catalog"],
+    queryFn: fetchCatalog,
+    retry: false,
+    staleTime: Infinity,
+  })
+  const [search, setSearch] = useState("")
+  const [page, setPage] = useState(0)
+  const [failed, setFailed] = useState(false)
+  const [error, setError] = useState("")
+  const input = useRef<HTMLInputElement>(null)
+  const pending = useRef(0)
+  const results = findLogos(catalog.data ?? [], search)
+  const upload = choice && !isLogoId(choice)
+  function pick(value?: string) {
+    pending.current++
+    setError("")
+    onPick(value)
+  }
+  async function uploadFile(file: File) {
+    const attempt = ++pending.current
+    try {
+      const icon = await readUpload(file)
+      if (input.current && attempt === pending.current) pick(icon)
+    } catch (reason) {
+      if (input.current && attempt === pending.current)
+        setError(reason instanceof Error ? reason.message : "Could not read this image.")
+    }
+  }
+  return (
+    <section
+      className="min-w-0 space-y-3 rounded-xl border bg-card p-4 phone:p-2"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") back?.()
+      }}
+    >
+      <div className="flex items-center gap-2 text-sm">
+        {back ? (
+          <Button
+            variant="ghost"
+            className="px-1 text-primary"
+            onClick={back}
+            aria-label="Back to hosts"
+          >
+            <ChevronLeft />
+            Hosts
+          </Button>
+        ) : null}
+        <h2 className="min-w-0 font-semibold wrap-anywhere">
+          {!back && <span className="font-normal text-muted-foreground">Icon for </span>}
+          {host}
+        </h2>
+      </div>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className={cn(
+            option,
+            "min-w-0 flex-1 gap-2 px-2 py-2.5 text-left text-[13px] font-medium",
+          )}
+          aria-pressed={!choice}
+          onClick={() => pick()}
+        >
+          <IconTile host={host} size={30} />
+          Generated initial
+          {!choice && <Check className="ml-auto size-4 shrink-0 text-primary" />}
+        </button>
+        <input
+          type="file"
+          ref={input}
+          hidden
+          accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ""
+            if (file) void uploadFile(file)
+          }}
+        />
+        <button
+          type="button"
+          aria-label={upload ? "Replace custom upload" : "Upload image"}
+          aria-pressed={!!upload}
+          className={cn(option, "gap-1.5 px-2 text-xs")}
+          onClick={() => input.current?.click()}
+        >
+          {upload ? (
+            <>
+              <IconTile host={host} choice={choice} />
+              <Check className="size-4 text-primary" />
+              <Upload className="size-4" />
+            </>
+          ) : (
+            <>
+              <Upload className="size-4" />
+              Upload
+            </>
+          )}
+        </button>
+      </div>
+      {error && <ErrorBanner title={error} />}
+      {failed && <ErrorBanner title="Some logos could not load. Reload to try again." />}
+      <div className="flex items-center gap-2 pt-1">
+        <h3 className={PANEL_TITLE}>App logos</h3>
+        <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs">{results.length}</span>
+        {choice && (
+          <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
+            {iconName(choice)}
+          </span>
+        )}
+      </div>
+      <SearchBox
+        label="Search logos"
+        value={search}
+        onChange={(value) => {
+          setPage(0)
+          setSearch(value)
+        }}
+      />
+      {catalog.isError ? (
+        <>
+          <ErrorBanner title="Could not load app logos." />
+          <Button onClick={() => void catalog.refetch()}>Retry</Button>
+        </>
+      ) : catalog.isPending ? (
+        <p>Loading logos…</p>
+      ) : !results.length ? (
+        <p>No logos match.</p>
+      ) : (
+        <div
+          role="group"
+          aria-label="App logos"
+          className="grid grid-cols-5 gap-1.5 phone:grid-cols-4 phone:gap-1 max-[22rem]:grid-cols-3"
+        >
+          {results.slice(page * 20, page * 20 + 20).map(({ id, name }) => (
+            <LogoOption
+              key={id}
+              host={host}
+              id={id}
+              name={name}
+              selected={choice === id}
+              onPick={pick}
+              onFailure={() => setFailed(true)}
+            />
+          ))}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
+        <a
+          className="underline"
+          href="/static/host-icons/NOTICE.txt"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Dashboard Icons
+        </a>
+        {results.length > 20 && (
+          <div className="flex items-center gap-1">
+            <Button size="sm" variant="ghost" disabled={!page} onClick={() => setPage(page - 1)}>
+              Previous
+            </Button>
+            {page + 1} / {Math.ceil(results.length / 20)}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={(page + 1) * 20 >= results.length}
+              onClick={() => setPage(page + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function LogoOption({
+  host,
+  id,
+  name,
+  selected,
+  onPick,
+  onFailure,
+}: {
+  host: string
+  id: string
+  name: string
+  selected: boolean
+  onPick: (id: string) => void
+  onFailure: () => void
+}) {
+  const [loaded, setLoaded] = useState(false)
+  return (
+    <button
+      type="button"
+      title={name}
+      aria-pressed={selected}
+      aria-label={`Use ${name} for ${host}`}
+      disabled={!loaded}
+      onClick={() => onPick(id)}
+      className={cn(
+        option,
+        "relative min-h-20 min-w-0 flex-col justify-center gap-1 px-1 py-2 text-xs phone:min-h-16 phone:text-[10px]",
+      )}
+    >
+      <img
+        src={logoUrl(id)}
+        onLoad={() => setLoaded(true)}
+        onError={onFailure}
+        alt=""
+        className="size-8 object-contain drop-shadow-[0_0_1px_#0007] dark:drop-shadow-[0_0_1px_#fff8] phone:size-6"
+      />
+      <span className="max-w-full leading-tight wrap-anywhere">{name}</span>
+      {selected && (
+        <Check className="absolute right-1 top-1 size-3.5 rounded-full bg-primary p-0.5 text-primary-foreground" />
+      )}
+    </button>
+  )
+}
