@@ -100,7 +100,8 @@ test("choosing a host logo returns to the list and Undo restores an upload", asy
     }),
   )
   await page.goto("/settings/appearance")
-  await page.getByRole("link", { name: /Host icons/ }).click()
+  const icons = page.getByRole("region", { name: "Host icons" })
+  await icons.getByRole("link", { name: /Manage icons/ }).click()
   const host = page.getByRole("button", { name: /^media\.example\s/ })
   await host.click()
   const [chooser] = await Promise.all([
