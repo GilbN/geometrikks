@@ -10,7 +10,7 @@ import { Card, CardTitle } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Skeleton } from "@/components/ui/skeleton"
-import type { TrafficFlowCell, TrafficFlowResponse } from "@/generated/api/types.gen"
+import type { TrafficFlowResponse } from "@/generated/api/types.gen"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { useRecordLink } from "@/hooks/use-record-link"
@@ -109,28 +109,6 @@ export function TrafficFlow(props: Controls) {
       <Flow {...props} data={data} updatedAt={dataUpdatedAt} />
     </>
   )
-}
-
-function mixBackground(mix: Pick<TrafficFlowCell, "status" | "hits">[], total: number) {
-  const parts = mix.filter((part) => part.hits > 0)
-  if (!parts.length) return "transparent"
-  if (parts.length === 1) return statusColor(parts[0].status)
-
-  const stops: string[] = []
-  let count = 0
-  for (let i = 1; i < parts.length; i++) {
-    const left = parts[i - 1]
-    const right = parts[i]
-    count += left.hits
-    // Center the blend on the true split and leave a solid core for rare statuses.
-    const split = (100 * count) / total
-    const fade = Math.min(6, (40 * Math.min(left.hits, right.hits)) / total)
-    stops.push(
-      `${statusColor(left.status)} ${split - fade}%`,
-      `${statusColor(right.status)} ${split + fade}%`,
-    )
-  }
-  return `linear-gradient(to right, ${stops.join(", ")})`
 }
 
 function Flow({
@@ -422,12 +400,21 @@ function Flow({
                     <span>{count(hits)}</span>
                     {!compact && (
                       <span
-                        className="mx-8 h-2 rounded-full"
-                        style={{ background: mixBackground(mix, hits) }}
+                        className="mx-8 flex h-2 overflow-hidden rounded-full"
                         title={mix
                           .map((part) => part.status + " " + formatNumber(part.hits))
                           .join(", ")}
-                      />
+                      >
+                        {mix.map((part) => (
+                          <span
+                            key={part.status}
+                            style={{
+                              width: (100 * part.hits) / hits + "%",
+                              background: statusColor(part.status),
+                            }}
+                          />
+                        ))}
+                      </span>
                     )}
                     <span
                       style={{
