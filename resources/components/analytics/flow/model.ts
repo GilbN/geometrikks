@@ -82,12 +82,23 @@ export function columnGroups(
   })
 }
 
-export function summarize(cells: TrafficFlowCell[], { axes, pins }: FlowState) {
+function visibleCells(interval: TrafficFlowCell[], { axes, hideOther }: FlowState) {
+  if (!hideOther) return interval
+  // Both phone tabs share all three columns. The response table always includes status.
+  return interval.filter(
+    (cell) => cell.status !== "other" && axes.every((axis) => cell[axis] !== null),
+  )
+}
+
+export function summarize(interval: TrafficFlowCell[], state: FlowState) {
+  const { axes, pins, hideOther } = state
+  const classes = hideOther ? HTTP_CLASSES : flowClasses
+  const cells = visibleCells(interval, state)
   const layout = layouts.find((option) => option.axes.every((axis, index) => axes[index] === axis))
   const group = layout?.group ?? axes.find((axis) => axis !== "status")!
   const all = cells.filter((cell) => matchesExcept(cell, pins, "status"))
   const rows = pins.status ? all.filter((cell) => cell.status === pins.status) : all
-  const totals = flowClasses.map((status) => ({
+  const totals = classes.map((status) => ({
     status,
     hits: sum(all.filter((cell) => cell.status === status)),
   }))
@@ -98,13 +109,14 @@ export function summarize(cells: TrafficFlowCell[], { axes, pins }: FlowState) {
   const breakdown = groups(all, group).map((row) => ({
     ...row,
     matching: sum(row.cells.filter((cell) => cell.status === target)),
-    mix: flowClasses.map((status) => ({
+    mix: classes.map((status) => ({
       status,
       hits: sum(row.cells.filter((cell) => cell.status === status)),
     })),
   }))
   const top = [...breakdown].sort((a, b) => b.matching - a.matching)[0]
   return {
+    cells,
     layout,
     group,
     rows,
@@ -122,46 +134,65 @@ function narrow<T extends string | number>(
   include: T[] | undefined,
   exclude: T[] | undefined,
   values: (T | null)[],
+  topOnly: boolean,
 ) {
-  if (pin === undefined) return [include, exclude]
-  if (pin !== null) return [[pin], exclude]
+  if (pin === undefined && !topOnly) return [include, exclude]
+  if (pin !== null && pin !== undefined) return [[pin], exclude]
   // Other is the complement of the whole window's named values, even after selecting a band.
   const names = new Set(values.filter((value): value is T => value !== null))
-  if (include?.length) return [include.filter((value) => !names.has(value)), exclude]
+  if (pin === null && include?.length)
+    return [include.filter((value) => !names.has(value)), exclude]
   // A change in rank alone must not remount the request preview.
   const sorted = Array.from(names).sort((a, b) => String(a).localeCompare(String(b)))
+  if (topOnly) return [arrayParam(sorted) ?? include, exclude]
   return [undefined, arrayParam(Array.from(new Set([...(exclude ?? []), ...sorted])))]
 }
 
-export function logSearch(data: TrafficFlowResponse, filters: AnalyticsFilterState, pins: Pins) {
+export function logSearch(
+  data: TrafficFlowResponse,
+  filters: AnalyticsFilterState,
+  state: FlowState,
+) {
+  const { axes, pins, hideOther } = state
+  const cells = visibleCells(data.cells, state)
   const search: AccessLogsSearch = encodeAnalyticsFilters(filters)
-  const { cells } = data
+  const topOnly = (axis: Dimension) => !!hideOther && axes.includes(axis)
   ;[search.host, search.hostx] = narrow(
     pins.host,
     search.host,
     search.hostx,
     cells.map((cell) => cell.host),
+    topOnly("host"),
   )
   ;[search.country, search.countryx] = narrow(
     pins.country,
     search.country,
     search.countryx,
     cells.map((cell) => cell.country),
+    topOnly("country"),
   )
   ;[search.asn, search.asnx] = narrow(
     pins.asn,
     search.asn,
     search.asnx,
     cells.map((cell) => cell.asn),
+    topOnly("asn"),
   )
   ;[search.server, search.serverx] = narrow(
     pins.server,
     undefined,
     undefined,
     cells.map((cell) => cell.server),
+    topOnly("server"),
   )
   if (pins.status === "other") search.statusx = [...HTTP_CLASSES]
   else if (pins.status) search.status = [pins.status]
+  // Access Logs expands each class to 100 query parameters.
+  else if (hideOther && data.cells.some((cell) => cell.status === "other")) {
+    search.status = arrayParam(
+      HTTP_CLASSES.filter((status) => cells.some((cell) => cell.status === status)),
+    )
+  }
   return {
     ...search,
     logWindow: inclusiveWindow({

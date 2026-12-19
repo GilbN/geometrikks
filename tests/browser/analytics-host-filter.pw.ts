@@ -450,6 +450,43 @@ test.describe("Traffic flow on a phone", () => {
     )
   })
 
+  test("Show Other restores a flow with no complete top-five paths", async ({ page }) => {
+    await page.route("**/api/v1/analytics/traffic-flow*", (route) =>
+      route.fulfill({
+        json: {
+          startDate: "2026-12-12T13:34:00Z",
+          endDate: "2026-12-19T13:34:00Z",
+          cells: [
+            {
+              country: "NO",
+              host: null,
+              asn: null,
+              organization: null,
+              server: "edge",
+              status: "2xx",
+              hits: 17,
+            },
+          ],
+        },
+      }),
+    )
+    await openAnalytics(page)
+    await page.getByRole("tab", { name: "Traffic flow" }).tap()
+    const other = page.getByRole("switch", { name: "Show Other" })
+    const band = page.getByRole("button", { name: "Norway to Other, 17 requests" })
+    await band.tap()
+    await other.tap()
+    await expect(page.getByText(/No requests match with Other hidden/)).toBeVisible()
+    await expect(page.getByText("0 requests shown", { exact: true })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Access Logs", exact: true })).toBeDisabled()
+    await page.reload()
+    await expect(other).not.toBeChecked()
+    await other.tap()
+    await expect(band).toBeVisible()
+    await expect(page.getByRole("button", { name: /Country Norway Remove/ })).toBeVisible()
+    await expect(page.getByRole("button", { name: /Host Other Remove/ })).toHaveCount(0)
+  })
+
   test("waves remember the switch and respect changes to reduced motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" })
     await openAnalytics(page)

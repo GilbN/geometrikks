@@ -127,12 +127,12 @@ function Flow({
   const compact = phone || narrow
   const { filters } = useAnalyticsFilters()
   const { openOnRoute } = useRecordLink()
-  const { axes, pins, side } = state
-  const { layout, group, rows, total, baseline, target, breakdown, top, outOf } = summarize(
+  const { axes, pins, side, hideOther } = state
+  const { cells, layout, group, rows, total, baseline, target, breakdown, top, outOf } = summarize(
     data.cells,
     state,
   )
-  const search = logSearch(data, filters, pins)
+  const search = logSearch(data, filters, state)
   const active = flowDimensions.filter((axis) => pins[axis] !== undefined)
   const done = axes.every((axis) => pins[axis] !== undefined)
   const showDiagram = total > 0
@@ -173,34 +173,45 @@ function Flow({
   const hosts = new Set(rows.map((row) => row.host))
   return (
     <Card ref={ref} className="gap-3 px-6 py-4 tabular-nums phone:gap-2.5 phone:px-2.5">
-      <div className="grid grid-cols-[1fr_auto] items-center gap-x-2 border-b pb-3">
+      <div className="grid grid-cols-[1fr_auto] items-center gap-x-2 border-b pb-3 max-[365px]:grid-cols-1 max-[365px]:pb-1">
         <CardTitle>Traffic flow</CardTitle>
-        {showDiagram && (
-          <label className="row-span-2 flex min-h-10 cursor-pointer items-center gap-2 text-[13px] text-muted-foreground has-disabled:cursor-default phone:text-xs max-[365px]:row-span-1 max-[365px]:-my-2.5">
-            Waves
+        <div className="flex items-center gap-5 text-[13px] text-muted-foreground max-[365px]:row-start-3 max-[365px]:justify-between phone:text-xs min-[365px]:max-sm:-my-2.5 sm:row-span-2">
+          <label className="flex min-h-10 cursor-pointer items-center gap-2">
+            Show Other
             <Switch
-              checked={waves && !reducedMotion}
-              onCheckedChange={setWaves}
-              disabled={reducedMotion}
-              aria-describedby={reducedMotion ? panelId + "-motion" : undefined}
+              checked={!hideOther}
+              onCheckedChange={(show) => change({ ...state, hideOther: show ? undefined : true })}
             />
           </label>
-        )}
+          {showDiagram && (
+            <label className="flex min-h-10 cursor-pointer items-center gap-2 has-disabled:cursor-default">
+              Waves
+              <Switch
+                checked={waves && !reducedMotion}
+                onCheckedChange={setWaves}
+                disabled={reducedMotion}
+                aria-describedby={reducedMotion ? panelId + "-motion" : undefined}
+              />
+            </label>
+          )}
+        </div>
         <div
           role="status"
-          className="col-start-1 mt-1 text-[13px] max-[365px]:col-span-2 text-muted-foreground phone:text-xs"
+          className="col-start-1 mt-1 text-[13px] text-muted-foreground phone:text-xs max-sm:col-span-full"
         >
           <strong className="font-semibold text-foreground">
             {formatNumber(total)} {total === 1 ? "request" : "requests"}
           </strong>
-          {active.length > 0
+          {active.length > 0 && baseline > 0
             ? " · " + share(total, baseline) + " of " + formatNumber(baseline)
-            : hosts.has(null) || !total
-              ? " in retained logs"
-              : " across " + hosts.size + (hosts.size === 1 ? " host" : " hosts")}
+            : hideOther
+              ? " shown"
+              : hosts.has(null) || !total
+                ? " in retained logs"
+                : " across " + hosts.size + (hosts.size === 1 ? " host" : " hosts")}
         </div>
         {showDiagram && reducedMotion && (
-          <p id={panelId + "-motion"} className="col-span-2 mt-1 text-xs text-muted-foreground">
+          <p id={panelId + "-motion"} className="col-span-full mt-1 text-xs text-muted-foreground">
             Your reduced motion setting turns off waves.
           </p>
         )}
@@ -289,10 +300,13 @@ function Flow({
       >
         {!total ? (
           <p className="py-16 text-center text-muted-foreground">
-            {baseline > 0 &&
+            {data.cells.length > 0 &&
             active.some((axis) => !data.cells.some((row) => row[axis] === pins[axis]))
               ? "A selected group is no longer listed. Clear the selection to see the current groups."
-              : "No retained requests match this selection."}
+              : hideOther &&
+                  data.cells.some((row) => active.every((axis) => row[axis] === pins[axis]))
+                ? "No requests match with Other hidden. Turn on Show Other or change the selection."
+                : "No retained requests match this selection."}
           </p>
         ) : (
           <>
@@ -301,7 +315,7 @@ function Flow({
               reduced={reducedMotion}
               axes={compact ? axes.slice(side, side + 2) : axes}
               side={compact ? side : 0}
-              cells={data.cells}
+              cells={cells}
               rows={rows}
               total={total}
               pins={pins}
@@ -342,7 +356,14 @@ function Flow({
             </div>
             {done ? (
               <Latest
-                key={JSON.stringify({ ...search, logWindow: undefined, range, customRange })}
+                key={JSON.stringify({
+                  ...search,
+                  status: pins.status,
+                  hideOther,
+                  logWindow: undefined,
+                  range,
+                  customRange,
+                })}
                 search={search}
                 updatedAt={updatedAt}
               />

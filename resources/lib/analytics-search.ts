@@ -14,6 +14,7 @@ export type Dimension = z.infer<typeof dimension>
 const flow = z.object({
   axes: z.tuple([dimension, dimension, dimension]).refine((axes) => new Set(axes).size === 3),
   side: z.union([z.literal(0), z.literal(1)]),
+  hideOther: z.literal(true).optional().catch(undefined),
   pins: z.object({
     country: z.string().nullable().optional(),
     asn: z.number().int().nullable().optional(),
@@ -24,12 +25,21 @@ const flow = z.object({
 })
 export type FlowState = z.infer<typeof flow>
 
+function normalizeFlow(state: FlowState) {
+  if (!state.hideOther) return state
+  const pins = { ...state.pins }
+  for (const axis of flowDimensions) {
+    if (pins[axis] === null || (axis === "status" && pins.status === "other")) delete pins[axis]
+  }
+  return { ...state, pins }
+}
+
 // Absent keys mean "default"; navigate() writes undefined for defaults so
 // clean states produce clean URLs. Param names match the geo-logs and
 // access-logs pages.
 export const analyticsSearchSchema = z.object({
   ...trafficSearch,
-  flow: flow.optional().catch(undefined),
+  flow: flow.transform(normalizeFlow).optional().catch(undefined),
   country: z.array(z.string()).optional().catch(undefined),
   city: z.array(z.string()).optional().catch(undefined),
   ip: z.array(z.string()).optional().catch(undefined),
