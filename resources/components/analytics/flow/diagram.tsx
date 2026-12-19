@@ -391,14 +391,6 @@ function Band({
       >
         {hits > 0 && <title>{description}</title>}
       </path>
-      <path
-        aria-hidden="true"
-        pointerEvents="none"
-        fill="none"
-        stroke="white"
-        vectorEffect="non-scaling-stroke"
-        className="flow-edge"
-      />
     </g>
   )
 }

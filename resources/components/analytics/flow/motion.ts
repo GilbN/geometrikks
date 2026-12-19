@@ -15,22 +15,15 @@ function mix(a: number, b: number, t: number) {
   return t === 1 ? b : a + (b - a) * t
 }
 
-function outline(band: Position, inset = 0) {
-  const a = band.start + inset
-  const b = band.end + inset
-  return `M-1 ${a} C47 ${a} 53 ${b} 101 ${b}`
-}
-
-function paint(path: SVGPathElement, edge: SVGPathElement, position: Position) {
-  const { start, end, thickness: w } = position
+function paint(path: SVGPathElement, position: Position) {
+  const { start, end, thickness } = position
   // A filled hairline avoids stroking both sides of a subpixel path.
-  const inset = w > 0 && w < 1 ? (1 - w) * 0.375 : -0.375 * Math.min(1, Math.max(0, w - 4))
-  const d = `${outline(position, -inset)} v${w + 2 * inset} C53 ${end + w + inset} 47 ${start + w + inset} -1 ${start + w + inset} Z`
+  const pad = thickness > 0 && thickness < 1 ? (1 - thickness) * 0.375 : 0
+  const startY = start - pad
+  const endY = end - pad
+  const width = thickness + 2 * pad
+  const d = `M-1 ${startY} C47 ${startY} 53 ${endY} 101 ${endY} v${width} C53 ${endY + width} 47 ${startY + width} -1 ${startY + width} Z`
   path.setAttribute("d", d)
-  if (w > 6) {
-    const inset = Math.min(0.08 * w, 0.02 * w + 0.4)
-    edge.setAttribute("d", outline(position, inset) + outline(position, w - inset))
-  } else if (edge.hasAttribute("d")) edge.removeAttribute("d")
   return new Path2D(d)
 }
 
@@ -95,13 +88,7 @@ function prepare(last: Scene | null, options: Motion, now: number): Scene {
   }
 }
 
-function ribbon(
-  state: Scene,
-  band: Band,
-  path: SVGPathElement,
-  edge: SVGPathElement,
-  incoming: boolean,
-) {
+function ribbon(state: Scene, band: Band, path: SVGPathElement, incoming: boolean) {
   const { id, from, to, thickness } = band
   const origin = state.from.bands.get(id) ?? {
     start: state.from.nodes.get(from.id) ?? band.start,
@@ -126,7 +113,7 @@ function ribbon(
               end: mix(origin.end, band.end, t),
               thickness: mix(origin.thickness, thickness, t),
             }
-      const clip = !moving && current ? current.clip : paint(path, edge, position)
+      const clip = !moving && current ? current.clip : paint(path, position)
       const visibility =
         !moving && current ? current.visibility : mix(origin.visibility, band.hits ? 1 : 0, t)
       const shade = mix(tone?.opacity ?? opacity, opacity, f)
@@ -134,11 +121,6 @@ function ribbon(
       const alpha = shade * visibility
       if (!current || current.visibility * current.opacity !== alpha)
         path.setAttribute("opacity", String(alpha))
-      if (position.thickness > 6)
-        edge.setAttribute(
-          "opacity",
-          String(alpha * 0.12 * Math.min(1, (position.thickness - 6) / 3)),
-        )
       current = { ...position, clip, visibility, opacity: shade, light }
     }
     if (state.moving || state.fading) state.current.bands.set(id, current)
@@ -156,19 +138,15 @@ export function useMotion(options: Motion) {
     const now = performance.now()
     const state = prepare(scene.current, options, now)
     scene.current = state
-    // Keep the DOM order in sync with tracks and links. Each route has one band and one edge.
+    // Match nodes and paths in render order, even when a filter hides a route.
     const buttons = root.querySelectorAll<HTMLElement>(".flow-node")
     const paths = root.querySelectorAll<SVGPathElement>(".flow-band")
-    const edges = root.querySelectorAll<SVGPathElement>(".flow-edge")
     const canvases = root.querySelectorAll("canvas")
     const nodes = tracks.flat()
     let index = 0
     const pairs = links.map((pair, i) => ({
       layer: canvases[i] && waveLayer(canvases[i], width, height),
-      routes: pair.map((band) => {
-        const n = index++
-        return ribbon(state, band, paths[n], edges[n], side + i === 0)
-      }),
+      routes: pair.map((band) => ribbon(state, band, paths[index++], side + i === 0)),
     }))
     const hasWaves = pairs.some((pair) => pair.layer)
     let frame = 0

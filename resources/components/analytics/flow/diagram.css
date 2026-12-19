@@ -7,7 +7,7 @@
     stroke-width: 0.75px;
 
     /* Rasterize shallow curves at twice the resolution before compositing.
-       Double the non-scaling stroke to preserve the focus outline and highlights. */
+       Double the non-scaling stroke to preserve the keyboard focus outline. */
     @media (resolution < 2dppx) {
       width: 200%;
       height: calc(2 * var(--flow-height));
