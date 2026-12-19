@@ -81,6 +81,7 @@ const routeLabels: Record<string, string> = {
   "/settings/scheduler": "Scheduler",
   "/settings/logs": "Logs",
   "/settings/appearance": "Appearance",
+  "/settings/appearance/host-icons": "Host icons",
   "/settings/changelog": "Changelog",
   "/settings/about": "About",
   "/login": "Login",
@@ -93,6 +94,7 @@ const PAGE_SUBTITLE_ID = "page-subtitle"
 function AppBreadcrumb() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const currentLabel = routeLabels[pathname] || "Page"
+  const hostIcons = pathname === "/settings/appearance/host-icons"
   const isSettingsChild = pathname.startsWith("/settings/")
   const subtitle = usePageSubtitle()
 
@@ -110,16 +112,26 @@ function AppBreadcrumb() {
             </BreadcrumbItem>
             <BreadcrumbItem className="hidden phone-side:block">Settings</BreadcrumbItem>
             <BreadcrumbSeparator className="hidden md:block phone:hidden phone-side:block" />
+            {hostIcons && (
+              <>
+                <BreadcrumbItem className="hidden md:block phone:hidden">
+                  <BreadcrumbLink asChild>
+                    <Link to="/settings/appearance">Appearance</Link>
+                  </BreadcrumbLink>
+                </BreadcrumbItem>
+                <BreadcrumbSeparator className="hidden md:block phone:hidden" />
+              </>
+            )}
             {/* Portrait phones have no settings nav on the page; this goes back to the list. */}
             <BreadcrumbItem className="md:hidden phone-side:hidden">
               <BreadcrumbLink asChild>
                 <Link
-                  to="/settings"
+                  to={hostIcons ? "/settings/appearance" : "/settings"}
                   activeOptions={{ exact: true }}
                   className="-ml-1 flex min-h-10 items-center gap-0.5 pr-1"
                 >
                   <ChevronLeft aria-hidden className="size-4" />
-                  Settings
+                  {hostIcons ? "Appearance" : "Settings"}
                 </Link>
               </BreadcrumbLink>
             </BreadcrumbItem>

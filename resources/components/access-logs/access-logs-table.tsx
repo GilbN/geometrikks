@@ -8,6 +8,7 @@
  */
 import { memo, useCallback, useEffect, useMemo } from "react"
 import { useQueryClient } from "@tanstack/react-query"
+import { HostIcon } from "@/components/host-icon"
 import { CountryFlag, CountryLabel } from "@/components/country-flag"
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useNarrowLayout } from "@/components/data/narrow-layout"
@@ -93,8 +94,9 @@ function renderCell(
       )
     case "host":
       return (
-        <span className="block truncate font-mono" title={r.host ?? undefined}>
-          {r.host ?? "-"}
+        <span className="flex min-w-0 items-center gap-1.5 font-mono" title={r.host ?? undefined}>
+          {r.host && <HostIcon host={r.host} size={16} />}
+          <span className="truncate">{r.host?.trim() || "-"}</span>
         </span>
       )
     case "ipAddress":
@@ -176,11 +178,12 @@ function renderCombinedCell(
       const target = `${has("host") ? (r.host ?? "") : ""}${has("url") ? (r.url ?? "") : ""}`
       const title = [has("method") ? r.method : null, target].filter(Boolean).join(" ")
       return (
-        <span className="flex min-w-0 items-baseline gap-2 font-mono" title={title || undefined}>
+        <span className="flex min-w-0 items-center gap-1.5 font-mono" title={title || undefined}>
+          {has("host") && r.host && <HostIcon host={r.host} size={16} />}
           {has("method") && (
             <span
               className={cn(
-                "min-w-[46px] shrink-0 text-[11px] font-semibold",
+                "min-w-[36px] max-w-[22%] shrink-0 truncate text-[11px] font-semibold",
                 r.method && r.method !== "GET"
                   ? "text-amber-600 dark:text-amber-400"
                   : "text-muted-foreground",
@@ -191,8 +194,8 @@ function renderCombinedCell(
           )}
           {has("host") && (
             // The path truncates first; the cap leaves it room beside a very long host.
-            <span className="max-w-[60%] shrink-0 truncate text-muted-foreground">
-              {r.host ?? "-"}
+            <span className="max-w-[45%] shrink-0 truncate text-muted-foreground">
+              {r.host?.trim() || "-"}
             </span>
           )}
           {has("url") && <span className="min-w-0 truncate">{r.url ?? "-"}</span>}
@@ -309,9 +312,23 @@ function AccessLogNarrowCell({ row, timeFormat }: { row: AccessLog; timeFormat: 
         >
           {row.statusCode}
         </Badge>
-        <span className="shrink-0 font-mono text-xs text-muted-foreground">
+        <span
+          className="max-w-[16%] shrink-0 truncate font-mono text-xs text-muted-foreground"
+          title={row.method ?? undefined}
+        >
           {row.method ?? "-"}
         </span>
+        {row.host?.trim() && (
+          <>
+            <HostIcon host={row.host} size={16} />
+            <span
+              className="max-w-[36%] shrink-0 truncate font-mono text-xs text-muted-foreground"
+              title={row.host}
+            >
+              {row.host}
+            </span>
+          </>
+        )}
         <span className="min-w-0 flex-1 truncate font-mono" title={row.url ?? undefined}>
           {row.url ?? "-"}
         </span>
