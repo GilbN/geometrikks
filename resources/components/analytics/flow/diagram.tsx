@@ -168,6 +168,7 @@ export function Diagram({
 }) {
   const [measure, width] = useBandWidth(waves)
   const [active, setActive] = useState<string | null>(null)
+  const [focusedEnds, setFocusedEnds] = useState<string[]>([])
   const compact = axes.length === 2
   const outerPadding = compact ? 5 : 4
   const { colorVision, resolvedTheme, paletteTheme } = useTheme()
@@ -257,6 +258,7 @@ export function Diagram({
                   disabled={!count}
                   data-dim={!hits}
                   data-active={active === id}
+                  data-band-end={focusedEnds.includes(id)}
                   className="flow-node absolute flex w-full -translate-y-1/2 items-center rounded-md text-left focus-visible:ring-2 focus-visible:ring-ring"
                   style={
                     {
@@ -325,7 +327,13 @@ export function Diagram({
                 preserveAspectRatio="none"
               >
                 {links[index].map((band) => (
-                  <Band key={band.id} band={band} pick={pick} setActive={setActive} />
+                  <Band
+                    key={band.id}
+                    band={band}
+                    pick={pick}
+                    setActive={setActive}
+                    setFocusedEnds={setFocusedEnds}
+                  />
                 ))}
               </svg>
               {waves && (
@@ -346,10 +354,12 @@ function Band({
   band,
   pick,
   setActive,
+  setFocusedEnds,
 }: {
   band: ReturnType<typeof bands>[number]
   pick: (patch: Pins) => void
   setActive: (id: string | null) => void
+  setFocusedEnds: (ids: string[]) => void
 }) {
   const gradient = useId()
   const { id, from, to, hits } = band
@@ -366,22 +376,25 @@ function Band({
       <Gradient id={gradient} from={from.color} to={to.color} />
       <path
         fill={`url(#${gradient})`}
-        vectorEffect="non-scaling-stroke"
         role={hits ? "button" : undefined}
         tabIndex={hits ? 0 : undefined}
         aria-hidden={!hits}
         pointerEvents={hits ? undefined : "none"}
         aria-label={hits ? description : undefined}
-        className="flow-band cursor-pointer focus-visible:stroke-foreground"
+        className="flow-band cursor-pointer"
         onClick={select}
         onPointerMove={(event) => {
           if (event.pointerType === "mouse") setActive(id)
         }}
         onPointerLeave={() => setActive(null)}
         onFocus={(event) => {
+          setFocusedEnds([from.id, to.id])
           if (event.currentTarget.matches(":focus-visible")) setActive(id)
         }}
-        onBlur={() => setActive(null)}
+        onBlur={() => {
+          setFocusedEnds([])
+          setActive(null)
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault()

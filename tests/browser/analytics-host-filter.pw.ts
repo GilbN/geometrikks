@@ -477,6 +477,26 @@ test.describe("Traffic flow on a phone", () => {
     await expectWave()
   })
 
+  test("keyboard focus marks both labels and leaves the ribbon clear", async ({ page }) => {
+    await openAnalytics(page)
+    await page.getByRole("tab", { name: "Traffic flow" }).tap()
+    const diagram = page.getByRole("group", { name: "Request flow" })
+    const band = diagram.getByRole("button", { name: /Norway to cloud\.example\.com/ })
+    const host = diagram.getByRole("button", { name: /^Host cloud\.example\.com/ })
+    const country = diagram.getByRole("button", { name: /^Country Norway/ })
+    await band.tap()
+    await expect(band).toHaveCSS("outline-style", "none")
+    await expect(host).toHaveCSS("outline-style", "none")
+    await country.press("Tab")
+    await expect(band).toBeFocused()
+    await expect(band).toHaveCSS("outline-style", "none")
+    await expect(band).toHaveCSS("stroke", "none")
+    await expect(country).toHaveCSS("outline-style", "solid")
+    await expect(host).toHaveCSS("outline-style", "solid")
+    await page.keyboard.press("Tab")
+    await expect(country).toHaveCSS("outline-style", "none")
+  })
+
   test("a band keeps the host, hidden status and exact interval in Access Logs", async ({
     page,
   }) => {

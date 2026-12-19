@@ -4,18 +4,25 @@
     /* Keep SVG coordinates in step with labels as the outer grid grows or shrinks. */
     height: var(--flow-height);
     overflow: visible;
-    stroke-width: 0.75px;
 
-    /* Rasterize shallow curves at twice the resolution before compositing.
-       Double the non-scaling stroke to preserve the keyboard focus outline. */
+    /* Rasterize shallow curves at twice the resolution before compositing. */
     @media (resolution < 2dppx) {
       width: 200%;
       height: calc(2 * var(--flow-height));
-      stroke-width: 1.5px;
       transform-origin: top left;
       transform: scale(0.5);
       will-change: transform;
     }
+  }
+
+  /* Browsers can outline the path's bounding box even after a tap. */
+  .flow-band {
+    outline: none;
+  }
+
+  .flow-chart:has(.flow-band[role="button"]:focus-visible) .flow-node[data-band-end="true"] {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
   }
 
   .flow-selection {
