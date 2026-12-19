@@ -1,10 +1,11 @@
-import { useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Check, ChevronLeft, Search, Upload } from "lucide-react"
 import { ErrorBanner } from "@/components/error-banner"
 import { IconTile } from "@/components/host-icon"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { fetchCatalog, findLogos, iconName, matchesUpload } from "@/lib/host-icon-catalog"
 import { isLogoId, logoUrl } from "@/lib/host-icons"
 import { readUpload } from "@/lib/host-icon-upload"
@@ -48,6 +49,43 @@ export function SearchBox({
   )
 }
 
+const DEFAULT_PAGE_SIZE = 20
+
+function useLogoPageSize(grid: HTMLDivElement | null) {
+  const phone = usePhoneLayout()
+  const [size, setSize] = useState(DEFAULT_PAGE_SIZE)
+  useLayoutEffect(() => {
+    const main = grid?.closest("main")
+    const card = grid?.closest("section")
+    if (!phone || !grid || !main || !card) return
+
+    const measure = () => {
+      const first = grid.firstElementChild
+      if (!first) return
+      const style = getComputedStyle(grid)
+      const columns = style.gridTemplateColumns.split(" ").length
+      const gap = parseFloat(style.rowGap)
+      const tile = parseFloat(getComputedStyle(first).minHeight)
+      // Count only the space outside the grid so one extra row cannot shrink the next measurement.
+      const available =
+        main.getBoundingClientRect().bottom - parseFloat(getComputedStyle(main).paddingBottom)
+      const otherContent = card.getBoundingClientRect().bottom + main.scrollTop - grid.offsetHeight
+      const rows = Math.floor((available - otherContent + gap) / (tile + gap))
+      setSize(
+        tile > 0 && Number.isFinite(rows)
+          ? Math.max(DEFAULT_PAGE_SIZE, rows * columns)
+          : DEFAULT_PAGE_SIZE,
+      )
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(main)
+    observer.observe(card)
+    return () => observer.disconnect()
+  }, [phone, grid])
+  return phone ? size : DEFAULT_PAGE_SIZE
+}
+
 const option =
   "flex items-center rounded-lg border border-border bg-muted/40 hover:border-primary/70 aria-pressed:border-primary aria-pressed:bg-primary/10 focus-visible:outline-2 focus-visible:outline-ring"
 export function HostIconPicker({
@@ -74,7 +112,11 @@ export function HostIconPicker({
     staleTime: Infinity,
   })
   const [search, setSearch] = useState("")
-  const [page, setPage] = useState(0)
+  const [grid, setGrid] = useState<HTMLDivElement | null>(null)
+  const pageSize = useLogoPageSize(grid)
+  const [offset, setOffset] = useState(0)
+  const page = Math.floor(offset / pageSize)
+  const start = page * pageSize
   const [failed, setFailed] = useState(false)
   const [error, setError] = useState("")
   const input = useRef<HTMLInputElement>(null)
@@ -174,7 +216,7 @@ export function HostIconPicker({
         label="Search logos"
         value={search}
         onChange={(value) => {
-          setPage(0)
+          setOffset(0)
           setSearch(value)
         }}
       />
@@ -212,11 +254,12 @@ export function HostIconPicker({
         uploads.length === 0 && library.query.isSuccess && <p>No logos match.</p>
       ) : (
         <div
+          ref={setGrid}
           role="group"
           aria-label="App logos"
           className="grid grid-cols-5 gap-1.5 phone:grid-cols-4 phone:gap-1 max-[22rem]:grid-cols-3"
         >
-          {results.slice(page * 20, page * 20 + 20).map(({ id, name }) => (
+          {results.slice(start, start + pageSize).map(({ id, name }) => (
             <LogoOption
               key={id}
               host={host}
@@ -241,17 +284,22 @@ export function HostIconPicker({
             <span>by Homarr Labs</span>
           </a>
         </div>
-        {results.length > 20 && (
+        {results.length > pageSize && (
           <div className="ml-auto flex items-center gap-1">
-            <Button size="sm" variant="ghost" disabled={!page} onClick={() => setPage(page - 1)}>
-              Previous
-            </Button>
-            {page + 1} / {Math.ceil(results.length / 20)}
             <Button
               size="sm"
               variant="ghost"
-              disabled={(page + 1) * 20 >= results.length}
-              onClick={() => setPage(page + 1)}
+              disabled={!page}
+              onClick={() => setOffset(start - pageSize)}
+            >
+              Previous
+            </Button>
+            {page + 1} / {Math.ceil(results.length / pageSize)}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={start + pageSize >= results.length}
+              onClick={() => setOffset(start + pageSize)}
             >
               Next
             </Button>
