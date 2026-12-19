@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Check, ChevronLeft, Search, Upload } from "lucide-react"
 import { ErrorBanner } from "@/components/error-banner"
-import { IconTile } from "@/components/host-icon"
+import { HostIcon } from "@/components/host-icon"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
@@ -180,7 +180,7 @@ export function HostIconPicker({
           aria-pressed={!choice}
           onClick={() => pick()}
         >
-          <IconTile host={host} size={30} />
+          <HostIcon host={host} size={30} preview />
           Generated initial
           {!choice && <Check className="ml-auto size-4 shrink-0 text-primary" />}
         </button>

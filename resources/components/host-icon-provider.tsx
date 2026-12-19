@@ -1,9 +1,11 @@
 import { createContext, useContext, useMemo, useEffect, useRef, type ReactNode } from "react"
 import { useRouterState } from "@tanstack/react-router"
+import { useHostColors } from "@/lib/host-colors"
 import { useHostIconsQuery } from "@/lib/queries"
 
 function useAssignments() {
   const { data, isError, refetch } = useHostIconsQuery()
+  const colorHosts = useHostColors()
   const path = useRouterState({ select: (state) => state.location.pathname })
   const previous = useRef(path)
   useEffect(() => {
@@ -20,8 +22,8 @@ function useAssignments() {
       if (slug) choices.set(host, slug)
       if (uploadId) choices.set(host, `upload:${uploadId}`)
     }
-    return { choices, revisions, loaded: !!data, isError, refetch }
-  }, [data, isError, refetch])
+    return { choices, colorHosts, revisions, loaded: !!data, isError, refetch }
+  }, [colorHosts, data, isError, refetch])
 }
 
 const HostIcons = createContext<ReturnType<typeof useAssignments> | null>(null)
