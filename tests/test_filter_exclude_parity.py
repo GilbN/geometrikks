@@ -31,7 +31,7 @@ EXPECTED_PATHS = {
     "/api/v1/access-log-debug", "/api/v1/access-logs", "/api/v1/access-logs/timeline",
     "/api/v1/analytics/time-series", "/api/v1/analytics/top-asns", "/api/v1/analytics/top-cities",
     "/api/v1/analytics/top-countries", "/api/v1/analytics/top-ips", "/api/v1/analytics/top-urls",
-    "/api/v1/analytics/top-user-agents",
+    "/api/v1/analytics/top-user-agents", "/api/v1/analytics/traffic-flow",
     "/api/v1/error-logs", "/api/v1/error-logs/overview",
     "/api/v1/error-logs/problems", "/api/v1/error-logs/problems/options",
     "/api/v1/error-logs/problems/{key}", "/api/v1/error-logs/timeline",

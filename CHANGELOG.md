@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Trace requests across countries, networks, servers, hosts and status classes in [Traffic flow](https://geometrikks.dev/docs/features/app-tour#traffic-flow) or the Analytics API.
 - Choose a logo or upload an image for each host in Access Logs under [Appearance](https://geometrikks.dev/docs/features/app-tour#host-icons).
 - Include or exclude whole HTTP status classes (2xx, 3xx, 4xx or 5xx) in the [Access Logs](https://geometrikks.dev/docs/features/app-tour#access-logs) Status filter.
 - Select an hour or day in [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) to preview requests and open the filtered list in Access Logs.

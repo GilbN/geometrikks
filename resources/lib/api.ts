@@ -31,6 +31,7 @@ import {
   apiV1AnalyticsTopIpsGetTopIps,
   apiV1AnalyticsTopUrlsGetTopUrls,
   apiV1AnalyticsTopAsnsGetTopAsns,
+  apiV1AnalyticsTrafficFlowGetTrafficFlow,
   apiV1AnalyticsTopUserAgentsGetTopUserAgents,
   apiV1AnalyticsIpProfileGetIpProfile,
   apiV1ReportsAbuseGetAbuseReport,
@@ -964,6 +965,18 @@ function analyticsFilterQuery(params: AnalyticsFilterParams) {
   }
 }
 
+export async function fetchTrafficFlow(params: TimeSeriesParams & AnalyticsFilterParams) {
+  const { data } = await apiV1AnalyticsTrafficFlowGetTrafficFlow({
+    query: {
+      startDate: params.startDate,
+      endDate: params.endDate,
+      ...analyticsFilterQuery(params),
+    },
+    throwOnError: true,
+  })
+  return data
+}
+
 export async function fetchTimeSeries(params: TimeSeriesParams & AnalyticsFilterParams) {
   const { data } = await apiV1AnalyticsTimeSeriesGetTimeSeries({
     query: {
@@ -1868,6 +1881,18 @@ export async function fetchAccessLogLine(id: number, at: string): Promise<Access
 
 /** The list's filters as query params, shared with the timeline so both count the same lines. */
 function accessLogFilterQuery(params: AccessLogFilterParams) {
+  // Excluding all four classes would put 400 statusNotIn parameters in the request URL.
+  let excluded = params.statusNotIn
+  let otherStatusOnly: true | undefined
+  if (excluded && excluded.length >= 400) {
+    const standard = new Set(
+      excluded.filter((code) => Number.isInteger(code) && code >= 200 && code < 600),
+    )
+    if (standard.size === 400) {
+      otherStatusOnly = true
+      excluded = excluded.filter((code) => !standard.has(code))
+    }
+  }
   return {
     fromTimestamp: params.fromTimestamp,
     toTimestamp: params.toTimestamp,
@@ -1889,7 +1914,8 @@ function accessLogFilterQuery(params: AccessLogFilterParams) {
     countryCodeIn: params.countryCodeIn?.length ? params.countryCodeIn : undefined,
     countryCodeNotIn: params.countryCodeNotIn?.length ? params.countryCodeNotIn : undefined,
     statusIn: params.statusIn?.length ? params.statusIn : undefined,
-    statusNotIn: params.statusNotIn?.length ? params.statusNotIn : undefined,
+    statusNotIn: excluded?.length ? excluded : undefined,
+    otherStatusOnly,
     excludeMutedIps: params.excludeMutedIps || undefined,
   }
 }

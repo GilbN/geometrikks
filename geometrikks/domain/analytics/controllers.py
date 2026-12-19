@@ -50,6 +50,8 @@ from geometrikks.domain.analytics.dtos import (
     TopUrlsResponse,
     TopUserAgentDTO,
     TopUserAgentsResponse,
+    TrafficFlowCell,
+    TrafficFlowResponse,
 )
 from geometrikks.domain.analytics.ip_profile import (
     IpProfile,
@@ -965,6 +967,53 @@ class AnalyticsController(Controller):
             end_date=end_date.isoformat(),
             items=[TopIpDTO(**vars(r)) for r in top_ips.rows],
             distinct_ips=top_ips.distinct_ips,
+        )
+
+    @get(
+        "/traffic-flow",
+        summary="Trace requests across traffic dimensions",
+        description=(
+            "Groups retained access logs by country, ASN, HTTP host, server and response class. "
+            "Each dimension except status keeps the five busiest known values across the filtered window. "
+            "A null key combines the rest with missing values. Status other covers codes outside 200 to 599. "
+            f"Reads raw rows, {RAW_RETENTION_NOTE}."
+        ),
+    )
+    async def get_traffic_flow(
+        self,
+        live_stats_repo: NamedDependency[LiveStatsRepository],
+        time_range: NamedDependency[SkipValidation[TimeRange]],
+        muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
+        country_code: CountryCodeFilter = None,
+        city: CityFilter = None,
+        ip_address: IpAddressFilter = None,
+        ip_address_not_in: IpAddressExcludeFilter = None,
+        asn_in: AsnIn = None,
+        asn_not_in: AsnNotIn = None,
+        host_in: HostIn = None,
+        host_not_in: HostNotIn = None,
+        country_code_not_in: CountryCodeNotIn = None,
+        city_not_in: CityNotIn = None,
+    ) -> TrafficFlowResponse:
+        start_date, end_date = time_range.start, time_range.end
+        filters = _build_filters(
+            country_code,
+            city,
+            ip_address,
+            ip_address_not_in,
+            asn_in=asn_in,
+            asn_not_in=asn_not_in,
+            host_in=host_in,
+            host_not_in=host_not_in,
+            muted_networks=muted_networks,
+            country_code_not_in=country_code_not_in,
+            city_not_in=city_not_in,
+        )
+        rows = await live_stats_repo.get_traffic_flow(start_date, end_date, filters=filters)
+        return TrafficFlowResponse(
+            start_date=start_date.isoformat(),
+            end_date=end_date.isoformat(),
+            cells=[TrafficFlowCell(**row) for row in rows],
         )
 
     @get(

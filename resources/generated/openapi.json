@@ -11824,6 +11824,111 @@
         "title": "TopUserAgentsResponse",
         "type": "object"
       },
+      "TrafficFlowCell": {
+        "description": "Request count for one combination. Null keys group missing and lower-ranked values.",
+        "properties": {
+          "asn": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "country": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hits": {
+            "type": "integer"
+          },
+          "host": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "organization": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "server": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "2xx",
+              "3xx",
+              "4xx",
+              "5xx",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "asn",
+          "country",
+          "hits",
+          "host",
+          "organization",
+          "server",
+          "status"
+        ],
+        "title": "TrafficFlowCell",
+        "type": "object"
+      },
+      "TrafficFlowResponse": {
+        "description": "Nonempty groups of retained requests between the inclusive start and exclusive end.",
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/TrafficFlowCell"
+            },
+            "type": "array"
+          },
+          "endDate": {
+            "description": "The request's `endDate`, echoed as ISO 8601.",
+            "type": "string"
+          },
+          "startDate": {
+            "description": "The request's `startDate`, echoed as ISO 8601.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cells",
+          "endDate",
+          "startDate"
+        ],
+        "title": "TrafficFlowResponse",
+        "type": "object"
+      },
       "TrafficOriginsResponse": {
         "description": "Map preview and country totals from the same set of geo events.",
         "properties": {
@@ -13557,6 +13662,20 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
+            "description": "Keep only status codes outside 200 to 599, including 0 and 101.",
+            "in": "query",
+            "name": "otherStatusOnly",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Keep only status codes outside 200 to 599, including 0 and 101.",
+              "type": "boolean"
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
             "description": "Leave out these HTTP status codes, such as `101`. Repeat the parameter to pass more than one.",
             "in": "query",
             "name": "statusNotIn",
@@ -14331,6 +14450,20 @@
                   "type": "null"
                 }
               ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only status codes outside 200 to 599, including 0 and 101.",
+            "in": "query",
+            "name": "otherStatusOnly",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Keep only status codes outside 200 to 599, including 0 and 101.",
+              "type": "boolean"
             }
           },
           {
@@ -18973,6 +19106,398 @@
           }
         },
         "summary": "List the most common user agents",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/analytics/traffic-flow": {
+      "get": {
+        "deprecated": false,
+        "description": "Groups retained access logs by country, ASN, HTTP host, server and response class. Each dimension except status keeps the five busiest known values across the filtered window. A null key combines the rest with missing values. Status other covers codes outside 200 to 599. Reads raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.",
+        "operationId": "ApiV1AnalyticsTrafficFlowGetTrafficFlow",
+        "parameters": [
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.",
+            "examples": {
+              "start_date-example-1": {
+                "value": "2026-11-01T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "startDate",
+            "required": false,
+            "schema": {
+              "description": "Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.",
+              "examples": [
+                "2026-11-01T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.",
+            "examples": {
+              "end_date-example-1": {
+                "value": "2026-11-02T00:00:00Z"
+              }
+            },
+            "in": "query",
+            "name": "endDate",
+            "required": false,
+            "schema": {
+              "description": "End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.",
+              "examples": [
+                "2026-11-02T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
+            "in": "query",
+            "name": "window",
+            "required": false,
+            "schema": {
+              "description": "A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
+            "in": "query",
+            "name": "excludeMutedIps",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
+              "type": "boolean"
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "countryCode",
+            "required": false,
+            "schema": {
+              "description": "Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.",
+            "in": "query",
+            "name": "city",
+            "required": false,
+            "schema": {
+              "description": "Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400.",
+            "in": "query",
+            "name": "ipAddress",
+            "required": false,
+            "schema": {
+              "description": "Keep only these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400.",
+            "in": "query",
+            "name": "ipAddressNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+            "in": "query",
+            "name": "asnIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+            "in": "query",
+            "name": "asnNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only requests to these hosts, matched exactly against the logged Host value, such as `example.com`. Repeat the parameter to pass more than one. Lines without a host are left out.",
+            "in": "query",
+            "name": "hostIn",
+            "required": false,
+            "schema": {
+              "description": "Keep only requests to these hosts, matched exactly against the logged Host value, such as `example.com`. Repeat the parameter to pass more than one. Lines without a host are left out.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.",
+            "in": "query",
+            "name": "hostNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+            "in": "query",
+            "name": "countryCodeNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+            "in": "query",
+            "name": "cityNotIn",
+            "required": false,
+            "schema": {
+              "description": "Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.",
+              "oneOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrafficFlowResponse"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {}
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Validation Exception",
+                  "examples": [
+                    {
+                      "code": "validation_failed",
+                      "detail": "Bad Request",
+                      "extra": {},
+                      "status_code": 400
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "description": "A stable machine-readable error code.",
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "extra": {
+                      "additionalProperties": {},
+                      "type": [
+                        "null",
+                        "object",
+                        "array"
+                      ]
+                    },
+                    "status_code": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "detail",
+                    "status_code",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad request syntax or unsupported method"
+          }
+        },
+        "summary": "Trace requests across traffic dimensions",
         "tags": [
           "Analytics"
         ]

@@ -8,6 +8,8 @@ from typing import Annotated, cast
 from advanced_alchemy.extensions.litestar.providers import create_service_dependencies
 from advanced_alchemy.filters import (
     CollectionFilter,
+    ComparisonFilter,
+    FilterGroup,
     FilterTypes,
     NotInCollectionFilter,
     SearchFilter,
@@ -21,6 +23,7 @@ from litestar.openapi.datastructures import ResponseSpec
 from litestar.openapi.spec import Example
 from litestar.params import PathParameter, QueryParameter, SkipValidation
 from litestar.status_codes import HTTP_404_NOT_FOUND
+from sqlalchemy import or_
 
 from geometrikks.config.settings import Settings
 from geometrikks.domain.exceptions import DomainValidationError
@@ -150,6 +153,13 @@ def provide_access_log_in_filters(
     asn_in: AsnIn = None,
     asn_not_in: AsnNotIn = None,
     method_not_in: MethodNotIn = None,
+    other_status_only: Annotated[
+        bool,
+        QueryParameter(
+            name="otherStatusOnly",
+            description="Keep only status codes outside 200 to 599, including 0 and 101.",
+        ),
+    ] = False,
     status_not_in: Annotated[
         list[int] | None,
         QueryParameter(
@@ -216,6 +226,14 @@ def provide_access_log_in_filters(
         result.append(exclude_nullable_filter("autonomous_system_number", asn_not_in))
     if method_not_in:
         result.append(exclude_nullable_filter("method", method_not_in))
+    if other_status_only:
+        result.append(FilterGroup(
+            logical_operator=or_,
+            filters=[
+                ComparisonFilter(field_name="status_code", operator="lt", value=200),
+                ComparisonFilter(field_name="status_code", operator="ge", value=600),
+            ],
+        ))
     if status_not_in:
         result.append(NotInCollectionFilter(field_name="status_code", values=status_not_in))
     if log_format_not_in:

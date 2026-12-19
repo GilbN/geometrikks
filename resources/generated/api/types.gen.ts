@@ -5886,6 +5886,38 @@ export type TopUserAgentsResponse = {
 };
 
 /**
+ * TrafficFlowCell
+ *
+ * Request count for one combination. Null keys group missing and lower-ranked values.
+ */
+export type TrafficFlowCell = {
+  asn: number | null;
+  country: string | null;
+  hits: number;
+  host: string | null;
+  organization: string | null;
+  server: string | null;
+  status: "2xx" | "3xx" | "4xx" | "5xx" | "other";
+};
+
+/**
+ * TrafficFlowResponse
+ *
+ * Nonempty groups of retained requests between the inclusive start and exclusive end.
+ */
+export type TrafficFlowResponse = {
+  cells: Array<TrafficFlowCell>;
+  /**
+   * The request's `endDate`, echoed as ISO 8601.
+   */
+  endDate: string;
+  /**
+   * The request's `startDate`, echoed as ISO 8601.
+   */
+  startDate: string;
+};
+
+/**
  * TrafficOriginsResponse
  *
  * Map preview and country totals from the same set of geo events.
@@ -6512,6 +6544,10 @@ export type ApiV1AccessLogsListAccessLogsData = {
      */
     methodNotIn?: Array<string> | null;
     /**
+     * Keep only status codes outside 200 to 599, including 0 and 101.
+     */
+    otherStatusOnly?: boolean;
+    /**
      * Leave out these HTTP status codes, such as `101`. Repeat the parameter to pass more than one.
      */
     statusNotIn?: Array<number> | null;
@@ -6728,6 +6764,10 @@ export type ApiV1AccessLogsTimelineGetAccessLogTimelineData = {
      * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
      */
     methodNotIn?: Array<string> | null;
+    /**
+     * Keep only status codes outside 200 to 599, including 0 and 101.
+     */
+    otherStatusOnly?: boolean;
     /**
      * Leave out these HTTP status codes, such as `101`. Repeat the parameter to pass more than one.
      */
@@ -8043,6 +8083,103 @@ export type ApiV1AnalyticsTopUserAgentsGetTopUserAgentsResponses = {
 
 export type ApiV1AnalyticsTopUserAgentsGetTopUserAgentsResponse =
   ApiV1AnalyticsTopUserAgentsGetTopUserAgentsResponses[keyof ApiV1AnalyticsTopUserAgentsGetTopUserAgentsResponses];
+
+export type ApiV1AnalyticsTrafficFlowGetTrafficFlowData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.
+     */
+    startDate?: string | null;
+    /**
+     * End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.
+     */
+    endDate?: string | null;
+    /**
+     * A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.
+     */
+    window?: string | null;
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
+    /**
+     * Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.
+     */
+    countryCode?: Array<string> | null;
+    /**
+     * Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.
+     */
+    city?: Array<string> | null;
+    /**
+     * Keep only these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400.
+     */
+    ipAddress?: Array<string> | null;
+    /**
+     * Leave out these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400.
+     */
+    ipAddressNotIn?: Array<string> | null;
+    /**
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     */
+    asnIn?: Array<number> | null;
+    /**
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     */
+    asnNotIn?: Array<number> | null;
+    /**
+     * Keep only requests to these hosts, matched exactly against the logged Host value, such as `example.com`. Repeat the parameter to pass more than one. Lines without a host are left out.
+     */
+    hostIn?: Array<string> | null;
+    /**
+     * Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.
+     */
+    hostNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+  };
+  url: "/api/v1/analytics/traffic-flow";
+};
+
+export type ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1AnalyticsTrafficFlowGetTrafficFlowError =
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors[keyof ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors];
+
+export type ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: TrafficFlowResponse;
+};
+
+export type ApiV1AnalyticsTrafficFlowGetTrafficFlowResponse =
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses[keyof ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses];
 
 export type ApiV1AuthApiKeysListApiKeysData = {
   body?: never;

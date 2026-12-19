@@ -116,6 +116,15 @@ async def test_timeline_total_matches_the_list(client, lines, params) -> None:
     assert {key: sum(bucket[key] for bucket in buckets) for key in by_class} == by_class
 
 
+async def test_other_status_only_matches_the_flow_drill_down(client, lines) -> None:
+    params = {**RANGE, "otherStatusOnly": "true"}
+    listed = await get(client, "/", params)
+    assert [row["statusCode"] for row in listed["items"]] == [101]
+    timeline = await get(client, "/timeline", params)
+    assert sum(bucket["totalRequests"] for bucket in timeline["buckets"]) == 1
+    assert (await get(client, "/", {**params, "statusNotIn": 101}))["total"] == 0
+
+
 async def test_timeline_drops_excluded_statuses_and_countries(client, lines) -> None:
     unfiltered = await get(client, "/timeline", RANGE)
     unfiltered_total = sum(bucket["totalRequests"] for bucket in unfiltered["buckets"])

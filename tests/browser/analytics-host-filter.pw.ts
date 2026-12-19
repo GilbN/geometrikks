@@ -417,3 +417,66 @@ test.describe("phone", () => {
     })
   }
 })
+
+test.describe("Traffic flow on a phone", () => {
+  test.use({ hasTouch: true, viewport: { width: 375, height: 812 } })
+
+  test("a band keeps the host, hidden status and exact interval in Access Logs", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      localStorage.mutedIpsVersion = "empty"
+      localStorage.setItem(
+        "geometrikks-time-range",
+        JSON.stringify({ range: "7d", pollInterval: 0 }),
+      )
+    })
+    const base = {
+      country: "NO",
+      host: "cloud.example.com",
+      asn: 64496,
+      organization: "Example",
+      server: "edge-1",
+    }
+    await page.route("**/api/v1/analytics/traffic-flow*", (route) =>
+      route.fulfill({
+        json: {
+          startDate: "2026-12-12T13:34:00Z",
+          endDate: "2026-12-19T13:34:00Z",
+          cells: [
+            { ...base, status: "2xx", hits: 17 },
+            { ...base, status: "5xx", hits: 3 },
+          ],
+        },
+      }),
+    )
+    const requests = await openAnalytics(page, analyticsQuery({ hostx: ["git.example.com"] }))
+    await page.getByRole("tab", { name: "Traffic flow" }).tap()
+    await page.getByRole("button", { name: "Trace 5xx" }).tap()
+    await page.getByRole("button", { name: "Countries", exact: true }).tap()
+    await page.getByRole("button", { name: /^Servers Country/ }).tap()
+    await page.getByRole("button", { name: "edge-1 to cloud.example.com, 3 requests" }).tap()
+    expect(
+      requests.find((url) => url.pathname.endsWith("/traffic-flow"))?.searchParams.get("hostNotIn"),
+    ).toBe("git.example.com")
+    const logs = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === "/api/v1/access-logs/",
+    )
+    await page.getByRole("button", { name: "Access Logs", exact: true }).tap()
+    const query = new URL((await logs).url()).searchParams
+    expect(query.get("hostIn")).toBe("cloud.example.com")
+    expect(query.get("hostNotIn")).toBe("git.example.com")
+    expect(query.get("serverIn")).toBe("edge-1")
+    expect(query.getAll("statusIn")).toEqual(
+      Array.from({ length: 100 }, (_, index) => String(500 + index)),
+    )
+    expect(query.get("fromTimestamp")).toBe("2026-12-12T13:34:00.000Z")
+    expect(query.get("toTimestamp")).toBe("2026-12-19T13:33:59.999999Z")
+    await page.goBack()
+    await expect(page.getByRole("tab", { name: "Server → Host" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    )
+    await expect(page.getByText("3 requests", { exact: true })).toBeVisible()
+  })
+})

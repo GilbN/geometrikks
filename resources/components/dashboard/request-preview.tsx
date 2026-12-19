@@ -205,6 +205,7 @@ function Requests({
               {data.items.map((row) => (
                 <li key={row.id}>
                   <RequestRow
+                    restoreFocus={previewFocus.restore}
                     row={row}
                     time={formatTableTime(row.timestamp, timeFormat)}
                     onOpen={() => open(row)}
@@ -219,12 +220,22 @@ function Requests({
   )
 }
 
-function RequestRow({ row, time, onOpen }: { row: AccessLog; time: string; onOpen: () => void }) {
+export function RequestRow({
+  restoreFocus,
+  row,
+  time,
+  onOpen,
+}: {
+  restoreFocus?: typeof previewFocus.restore
+  row: AccessLog
+  time: string
+  onOpen: () => void
+}) {
   return (
     <button
       className="group/request flex w-full flex-col gap-2 rounded-md py-3.5 text-left wrap-anywhere outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
-      ref={previewFocus.restore}
-      data-return-action={row.id}
+      ref={restoreFocus}
+      data-return-action={restoreFocus ? row.id : undefined}
       onClick={onOpen}
     >
       <span className="flex w-full items-center gap-2">

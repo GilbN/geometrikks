@@ -90,6 +90,7 @@ export type RouteName =
   | "get_top_ips"
   | "get_top_urls"
   | "get_top_user_agents"
+  | "get_traffic_flow"
   | "get_traffic_origins"
   | "health"
   | "health_ready"
@@ -242,6 +243,7 @@ export interface RoutePathParams {
   "get_top_ips": Record<string, never>;
   "get_top_urls": Record<string, never>;
   "get_top_user_agents": Record<string, never>;
+  "get_traffic_flow": Record<string, never>;
   "get_traffic_origins": Record<string, never>;
   "health": Record<string, never>;
   "health_ready": Record<string, never>;
@@ -375,6 +377,7 @@ export interface RouteQueryParams {
     logFormatNotIn?: string[];
     methodIn?: string[];
     methodNotIn?: string[];
+    otherStatusOnly?: boolean;
     searchIgnoreCase?: boolean;
     searchString?: string;
     serverIn?: string[];
@@ -840,6 +843,22 @@ export interface RouteQueryParams {
     startDate?: DateTime;
     window?: string;
   };
+  "get_traffic_flow": {
+    asnIn?: number[];
+    asnNotIn?: number[];
+    city?: string[];
+    cityNotIn?: string[];
+    countryCode?: string[];
+    countryCodeNotIn?: string[];
+    endDate?: DateTime;
+    excludeMutedIps?: boolean;
+    hostIn?: string[];
+    hostNotIn?: string[];
+    ipAddress?: string[];
+    ipAddressNotIn?: string[];
+    startDate?: DateTime;
+    window?: string;
+  };
   "get_traffic_origins": {
     excludeMutedIps?: boolean;
     fromTimestamp: DateTime;
@@ -882,6 +901,7 @@ export interface RouteQueryParams {
     methodIn?: string[];
     methodNotIn?: string[];
     orderBy?: string;
+    otherStatusOnly?: boolean;
     pageSize?: number;
     searchIgnoreCase?: boolean;
     searchString?: string;
@@ -1293,7 +1313,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["asnIn", "asnNotIn", "cityIn", "cityNotIn", "countryCodeIn", "countryCodeNotIn", "excludeMutedIps", "fromTimestamp", "granularity", "hostIn", "hostNotIn", "ipAddressIn", "ipAddressNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "searchIgnoreCase", "searchString", "serverIn", "serverNotIn", "statusIn", "statusNotIn", "toTimestamp", "tz", "window"] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "cityNotIn", "countryCodeIn", "countryCodeNotIn", "excludeMutedIps", "fromTimestamp", "granularity", "hostIn", "hostNotIn", "ipAddressIn", "ipAddressNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "otherStatusOnly", "searchIgnoreCase", "searchString", "serverIn", "serverNotIn", "statusIn", "statusNotIn", "toTimestamp", "tz", "window"] as const,
   },
   "get_alert": {
     path: "/api/v1/crowdsec/alerts/{alert_id}",
@@ -1610,6 +1630,13 @@ export const routeDefinitions = {
     pathParams: [] as const,
     queryParams: ["asnIn", "asnNotIn", "city", "cityNotIn", "countryCode", "countryCodeNotIn", "endDate", "excludeMutedIps", "hostIn", "hostNotIn", "ipAddress", "ipAddressNotIn", "limit", "startDate", "window"] as const,
   },
+  "get_traffic_flow": {
+    path: "/api/v1/analytics/traffic-flow",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: ["asnIn", "asnNotIn", "city", "cityNotIn", "countryCode", "countryCodeNotIn", "endDate", "excludeMutedIps", "hostIn", "hostNotIn", "ipAddress", "ipAddressNotIn", "startDate", "window"] as const,
+  },
   "get_traffic_origins": {
     path: "/api/v1/geo-locations/traffic-origins",
     methods: ["GET"] as const,
@@ -1643,7 +1670,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["asnIn", "asnNotIn", "cityIn", "cityNotIn", "countryCodeIn", "countryCodeNotIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "ipAddressIn", "ipAddressNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "orderBy", "pageSize", "searchIgnoreCase", "searchString", "serverIn", "serverNotIn", "sortOrder", "statusIn", "statusNotIn", "toTimestamp", "window"] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "cityNotIn", "countryCodeIn", "countryCodeNotIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "ipAddressIn", "ipAddressNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "orderBy", "otherStatusOnly", "pageSize", "searchIgnoreCase", "searchString", "serverIn", "serverNotIn", "sortOrder", "statusIn", "statusNotIn", "toTimestamp", "window"] as const,
   },
   "list_alert_scenarios": {
     path: "/api/v1/crowdsec/alerts/scenarios",

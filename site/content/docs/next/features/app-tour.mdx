@@ -161,6 +161,16 @@ Request latency and the other response-time figures leave out status 101 and sta
 
 <Screenshot scene="analytics" />
 
+### Traffic flow
+
+Choose **Traffic flow** in Analytics to follow requests across three columns. A wider band means more requests. Pick **Countries**, **Networks** or **Servers** for a starting layout. Change a column by selecting its heading. Choosing a dimension already on screen swaps the two columns. On a phone, open the layout menu to edit the columns and switch between the two pairs above the diagram.
+
+Select a label or a band to narrow the flow. Your selections stay active when you change columns. Remove a chip to undo one selection or choose **Clear** to keep just the page filters. **Access Logs** opens the matching requests for the exact interval shown. Select a value in all three columns to see the latest matches.
+
+Choose **Trace 5xx** to see which requests returned server errors. If there were none, the shortcut follows the most common response class. The table compares that class with all requests in each group. Select a row to follow the group and class together.
+
+Traffic flow and the `GET /api/v1/analytics/traffic-flow` endpoint count retained access logs. Older chart totals can include requests that have expired from the logs. Each dimension shows the five busiest values in the filtered interval. **Other** includes missing values and everything outside those five, so its membership can change on refresh. For status, **Other** means codes outside 200 through 599, including 0 and 101.
+
 ## Security
 
 CrowdSec decisions and alerts sit next to your own traffic, so you see who is banned and whether they are still sending requests. Stat cards sit at the top, and below them the page shows one table at a time in the Decisions, Alerts, DROP and Reports tabs. Alerts needs CrowdSec machine credentials, and DROP appears once the DROP lists have downloaded. Reports lists what GeoMetrikks has sent to AbuseIPDB and appears with AbuseIPDB reporting on. The open tab is in the URL, so a reload or a shared link keeps it.

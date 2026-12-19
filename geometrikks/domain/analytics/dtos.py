@@ -596,3 +596,23 @@ class IpProfileResponse(msgspec.Struct, rename="camel"):
     total_error_lines: Annotated[
         int, msgspec.Meta(description="Error log lines from this IP in the range, across every problem.")
     ]
+
+
+class TrafficFlowCell(msgspec.Struct, rename="camel", kw_only=True):
+    """Request count for one combination. Null keys group missing and lower-ranked values."""
+
+    country: str | None
+    host: str | None
+    server: str | None
+    asn: int | None
+    organization: str | None
+    status: Literal["2xx", "3xx", "4xx", "5xx", "other"]
+    hits: int
+
+
+class TrafficFlowResponse(msgspec.Struct, rename="camel", kw_only=True):
+    """Nonempty groups of retained requests between the inclusive start and exclusive end."""
+
+    start_date: EchoedStart
+    end_date: EchoedEnd
+    cells: list[TrafficFlowCell]
