@@ -6,6 +6,7 @@
  * controlled input over the route's search params.
  */
 import { hostChipValue, hostOptionIcon } from "@/components/host-filter"
+import { AccessLogQuickFilters } from "./access-log-quick-filters"
 import { CountryFlag } from "@/components/country-flag"
 import { useEffect, useRef, useState } from "react"
 import {
@@ -210,6 +211,7 @@ export function AccessLogsFilterBar({
       <div className="flex items-center gap-2" onClick={() => setFacetsEnabled(true)}>
         <ExcludeMyIpButton exclusion={myIp} />
         <FiltersDrawer compact activeCount={activeCount} clearCount={clearCount} onClear={clear}>
+          <AccessLogQuickFilters />
           <Input
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
@@ -586,19 +588,21 @@ export function AccessLogsFilterBar({
       leading={leading}
       trailing={trailing}
       search={
-        <div className="relative">
+        <div className="relative max-w-[214px] min-w-0 flex-[1_1_7rem]">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             aria-label="Search"
             placeholder="URL, referrer or user agent"
-            className="h-8 w-[214px] pl-8 md:text-[13px]"
+            title="Search URL, referrer or user agent"
+            className="h-8 w-full truncate pl-8 md:text-[13px]"
             data-page-filter=""
           />
         </div>
       }
       fields={fields}
+      shortcuts={<AccessLogQuickFilters />}
       activeCount={urlCount}
       onClear={clear}
       myIp={myIp}

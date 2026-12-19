@@ -31,6 +31,7 @@ from geometrikks.domain.logs.filter_value_search import (
     load_filter_value_totals,
     match_filter_values,
 )
+from geometrikks.domain.logs.listed import ListedFilter
 from geometrikks.domain.logs.models import AccessLog, AccessLogDebug
 from geometrikks.domain.logs.raw_line_fields import raw_line_fields
 from geometrikks.domain.logs.schemas import (
@@ -88,16 +89,25 @@ class AccessLogService(SQLAlchemyAsyncRepositoryService[AccessLog]):
         #
         # An offset from the far end depends on the total, so a line arriving
         # between the two queries would shift the page.
-        await begin_snapshot(self.repository.session)
+        session = self.repository.session
+        await begin_snapshot(session)
+        listed = any(isinstance(criterion, ListedFilter) for criterion in filters)
+        if listed:
+            await plan_for_wide_scan(session)
         total = await self.count(*filters)
         page = next((candidate for candidate in filters if isinstance(candidate, LimitOffset)), None)
         if page is not None and page.offset >= total:
             return [], total
         far_end_filters = page_from_far_end(list(filters), total)
-        if far_end_filters is None:
-            return await self.get_many(*filters), total
-        rows = await self.get_many(*far_end_filters)
-        return rows[::-1], total
+        if listed:
+            # LIMIT can favor a nested loop that checks every listed client against
+            # every request when the selected hosts have few or no matches.
+            await session.execute(text("SET LOCAL enable_nestloop = off"))
+        rows = await self.get_many(*(far_end_filters or filters))
+        if listed:
+            # On failure the request rolls back. A reset in an aborted transaction would hide the query error.
+            await session.execute(text("SET LOCAL enable_nestloop = DEFAULT"))
+        return (rows[::-1] if far_end_filters is not None else rows), total
 
     async def get_facets(self) -> AccessLogFacets:
         """Distinct country/city/host/server/log-format/ASN values, for filter dropdowns.

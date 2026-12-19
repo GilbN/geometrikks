@@ -13777,6 +13777,20 @@
               "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
               "type": "boolean"
             }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only requests from IPs on an enabled Spamhaus DROP network list or the current local AbuseIPDB blacklist. If neither list is available, no requests match. On the list endpoint, omitting the time range scans all retained logs.",
+            "in": "query",
+            "name": "listed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Keep only requests from IPs on an enabled Spamhaus DROP network list or the current local AbuseIPDB blacklist. If neither list is available, no requests match. On the list endpoint, omitting the time range scans all retained logs.",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -14569,6 +14583,20 @@
             "schema": {
               "default": false,
               "description": "Leave out the muted IPs. An IP include filter on the same request wins.",
+              "type": "boolean"
+            }
+          },
+          {
+            "allowEmptyValue": false,
+            "allowReserved": false,
+            "deprecated": false,
+            "description": "Keep only requests from IPs on an enabled Spamhaus DROP network list or the current local AbuseIPDB blacklist. If neither list is available, no requests match. On the list endpoint, omitting the time range scans all retained logs.",
+            "in": "query",
+            "name": "listed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Keep only requests from IPs on an enabled Spamhaus DROP network list or the current local AbuseIPDB blacklist. If neither list is available, no requests match. On the list endpoint, omitting the time range scans all retained logs.",
               "type": "boolean"
             }
           },

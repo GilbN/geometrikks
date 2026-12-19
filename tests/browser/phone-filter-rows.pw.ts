@@ -38,6 +38,23 @@ async function openFilters(page: Page, search = "") {
 test.describe("touch screen", () => {
   test.use({ hasTouch: true, isMobile: true })
 
+  test("the drawer combines Listed with a linked status without dropping the host", async ({
+    page,
+  }) => {
+    const drawer = await openFilters(page, "?statusClass=5&host=%5B%22git.example.com%22%5D")
+    const group = drawer.getByRole("radiogroup", { name: "HTTP status" })
+    await expect(group.getByRole("radio", { name: "5xx" })).toBeChecked()
+    await drawer.getByRole("button", { name: "Listed", exact: true }).tap()
+    await group.getByRole("radio", { name: "4xx" }).tap()
+    await expect(page).toHaveURL(/statusClass=4/)
+    const search = new URL(page.url()).searchParams
+    expect(search.get("listed")).toBe("true")
+    expect(search.get("host")).toBe('["git.example.com"]')
+    await drawer.getByRole("button", { name: "Clear filters" }).tap()
+    await expect(group.getByRole("radio", { name: "All" })).toBeChecked()
+    await expect(page).not.toHaveURL(/listed=/)
+  })
+
   test("device emulation gets the search page, since its multi-select is still an inline list box", async ({
     page,
   }) => {
