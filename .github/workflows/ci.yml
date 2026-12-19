@@ -110,6 +110,8 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Run frontend tests
         run: bun run test
+      - name: Test Dashboard Icons refresh
+        run: node --test scripts/refresh_host_icons.test.mjs
       - name: Test PR smoke summary helper
         run: node --test .github/scripts/pr-smoke-summary.test.cjs
       - name: Test smoke shard planner

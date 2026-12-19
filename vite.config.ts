@@ -13,6 +13,8 @@ export default defineConfig({
     semi: false,
     ignorePatterns: [
       "resources/generated/**",
+      "resources/static/host-icons/**",
+      "scripts/host-icon-sources.json",
       "resources/routeTree.gen.ts",
       "site/**",
       ".vscode/**",

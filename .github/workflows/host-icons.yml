@@ -1,0 +1,67 @@
+name: Refresh host icons
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: refresh-host-icons
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: develop
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install the pinned image tools
+        working-directory: site
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Refresh and validate Dashboard Icons
+        run: |
+          set -eo pipefail
+          git clone --depth=1 https://github.com/homarr-labs/dashboard-icons.git "$RUNNER_TEMP/icons"
+          node --test scripts/refresh_host_icons.test.mjs
+          node scripts/refresh_host_icons.mjs "$RUNNER_TEMP/icons" | tee "$RUNNER_TEMP/report"
+          {
+            echo '### Dashboard Icons'
+            echo '```'
+            cat "$RUNNER_TEMP/report"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo 'Updates the local Dashboard Icons catalogue used in Appearance.'
+            echo
+            echo '## Verification'
+            echo
+            echo 'The [refresh run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) ran the importer tests and decoded every WebP. Reopen this PR to start CI.'
+            echo
+            echo '```'
+            tail -c 40000 "$RUNNER_TEMP/report"
+            echo '```'
+          } > "$RUNNER_TEMP/body.md"
+      - name: Open, update or close the PR
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          base: develop
+          branch: chore/refresh-host-icons
+          delete-branch: true
+          add-paths: |
+            resources/static/host-icons
+            resources/lib/host-icon-revision.json
+            scripts/host-icon-sources.json
+          commit-message: "chore(appearance): refresh Dashboard Icons"
+          title: "chore(appearance): refresh Dashboard Icons"
+          body-path: ${{ runner.temp }}/body.md
