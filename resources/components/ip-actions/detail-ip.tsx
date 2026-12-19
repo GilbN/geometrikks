@@ -5,6 +5,9 @@
  */
 import { useNavigate } from "@tanstack/react-router"
 import { LocateFixed, ScanSearch } from "lucide-react"
+import type { GeoLogEntry } from "@/generated/api/types.gen"
+import { usePhoneMapSide } from "@/hooks/use-phone-map"
+import { LocationPlaceholder, LocationPreview } from "./location-preview"
 import { Button } from "@/components/ui/button"
 import { DecisionBadge } from "@/components/crowdsec/decision-badge"
 import { DropBadge } from "@/components/drop/drop-badge"
@@ -20,45 +23,59 @@ import { useAbuseIpdbBlacklisted, useBannedIps, useDropNetwork } from "@/lib/que
  *  body's edges so its rule meets the sheet's sides. */
 export function DetailIpBlock({
   values,
+  place,
+  locating,
   children,
 }: {
   values: IpRowValues
+  place?: GeoLogEntry
+  locating?: boolean
   children?: React.ReactNode
 }) {
+  const side = usePhoneMapSide()
   const { data: bannedIps } = useBannedIps()
   const dropNetwork = useDropNetwork(values.ip)
   const blacklisted = useAbuseIpdbBlacklisted(values.ip)
   const decision = bannedIps?.get(values.ip) ?? null
   return (
-    <div className="-mx-4 -mt-4 mb-2 border-b border-border/50 px-4 py-3">
-      <div className="flex items-start gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="min-w-0 break-all font-mono text-xl">{values.ip}</span>
-          {(decision !== null || dropNetwork || blacklisted) && (
-            <span className="flex flex-wrap items-center gap-2">
-              {decision !== null && (
-                <DecisionBadge type={decision} hover="tooltip" className="cursor-help" />
-              )}
-              {dropNetwork && (
-                <DropBadge
-                  variant="long"
-                  sblId={dropNetwork.sblId}
-                  linked
-                  hover="tooltip"
-                  className="cursor-help"
-                />
-              )}
-              {blacklisted && <AbuseIpdbBlacklistBadge hover="tooltip" className="cursor-help" />}
-            </span>
-          )}
+    <div className="-mx-4 -mt-4 mb-2 flex flex-col gap-2.5 phone-side:flex-row phone-side:items-center border-b border-border/50 px-4 py-3">
+      {locating ? <LocationPlaceholder /> : place && <LocationPreview place={place} fullCountry />}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-0 break-all font-mono text-xl">{values.ip}</span>
+            {(decision !== null || dropNetwork || blacklisted) && (
+              <span className="flex flex-wrap items-center gap-2">
+                {decision !== null && (
+                  <DecisionBadge type={decision} hover="tooltip" className="cursor-help" />
+                )}
+                {dropNetwork && (
+                  <DropBadge
+                    variant="long"
+                    sblId={dropNetwork.sblId}
+                    linked
+                    hover="tooltip"
+                    className="cursor-help"
+                  />
+                )}
+                {blacklisted && <AbuseIpdbBlacklistBadge hover="tooltip" className="cursor-help" />}
+              </span>
+            )}
+          </div>
+          <span className="ml-auto flex shrink-0 items-center">
+            {children}
+            <CopyIpButton ip={values.ip} />
+          </span>
         </div>
-        <span className="ml-auto flex shrink-0 items-center">
-          {children}
-          <CopyIpButton ip={values.ip} />
-        </span>
-      </div>
-      <div className="mt-1 flex flex-col gap-0.5 text-sm text-muted-foreground">
-        <IpContext values={values} decision={decision} wrap />
+        <div className="mt-1 flex flex-col gap-0.5 text-sm text-muted-foreground">
+          <IpContext
+            values={
+              (place || locating) && !side ? { ...values, countryCode: null, city: null } : values
+            }
+            decision={decision}
+            wrap
+          />
+        </div>
       </div>
     </div>
   )

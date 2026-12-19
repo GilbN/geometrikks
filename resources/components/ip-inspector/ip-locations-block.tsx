@@ -5,18 +5,26 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { CountryFlag } from "@/components/country-flag"
 import { formatNumber } from "@/lib/api"
 import { flyToSearch } from "@/lib/map-filters"
-import { useInspectOnNavigate, useIpInspectorOrigin } from "@/lib/ip-inspector"
-import { useIpLocations } from "@/lib/queries"
+import { useInspectOnNavigate } from "@/lib/ip-inspector"
+import type { GeoLogEntry } from "@/generated/api/types.gen"
+import { placeName } from "@/lib/ip-locations"
+import { useTimeRange } from "@/lib/time-range-context"
 import { SECTION_LABEL } from "@/lib/typography"
 
-/** Every location this IP resolved to, minus the one the sheet was opened
- *  from. "Fly to" lands on the map with that location's popup open. */
-export function IpLocationsBlock({ ip }: { ip: string }) {
-  const originLocationId = useIpInspectorOrigin()
+export function IpLocationsBlock({
+  ip,
+  rows,
+  isLoading,
+  isError,
+}: {
+  ip: string
+  rows: GeoLogEntry[]
+  isLoading: boolean
+  isError: boolean
+}) {
+  const { logWindow } = useTimeRange()
   const navigate = useNavigate()
   const inspect = useInspectOnNavigate(ip)
-  const { data, isLoading, isError } = useIpLocations(ip)
-  const rows = (data?.items ?? []).filter((r) => r.locationId !== originLocationId)
   if (!isLoading && !isError && rows.length === 0) return null
   return (
     <section className="space-y-1">
@@ -33,7 +41,7 @@ export function IpLocationsBlock({ ip }: { ip: string }) {
                   name={r.countryName}
                   className="mr-1.5 inline-block align-[-1px]"
                 />
-                {r.city ?? r.countryName}, {r.countryCode}
+                {placeName(r)}
               </span>
               <span className="flex shrink-0 items-center gap-1 tabular-nums text-muted-foreground">
                 {formatNumber(r.eventCount)}
@@ -46,7 +54,7 @@ export function IpLocationsBlock({ ip }: { ip: string }) {
                   onClick={() =>
                     void navigate({
                       to: "/map",
-                      search: { inspect, ...flyToSearch(ip, r.locationId) },
+                      search: { inspect, logWindow, ...flyToSearch(ip, r.locationId) },
                     })
                   }
                 >

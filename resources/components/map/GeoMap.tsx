@@ -2,7 +2,7 @@
  * Main map component with heatmap and cluster visualization layers.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate, useRouter, useRouterState, useSearch } from "@tanstack/react-router"
 import { toast } from "sonner"
@@ -130,6 +130,17 @@ import { useOverlayEntry } from "@/lib/overlay-history"
 import { MAPLIBRE_WORKER_URL } from "@/lib/maplibre-worker"
 
 export type LayerType = "heatmap" | "markers" | "banned"
+
+type LocationPopup = PopupInfo & { fromPreview?: boolean }
+type PreviewVisit = {
+  index: number
+  popup: LocationPopup | null
+  banned: BannedPopupInfo | null
+  live: LiveRequest | null
+  panelOpen: boolean
+  showMarkers: boolean
+  pending?: { id: number; center: Coordinate }
+}
 export type MapProjection = "mercator" | "globe"
 
 /** Each location weighted by its traffic, for framing the map on it. */
@@ -245,6 +256,11 @@ function MapImages({ live, mapPalette }: { live: boolean; mapPalette: VisionPale
   return null
 }
 
+function PanelHistory({ depth, close }: { depth: number; close: () => void }) {
+  useOverlayEntry(`map-detail-${depth}`, true, close)
+  return null
+}
+
 function GeoMapInner({
   liveMode,
   onLiveModeChange,
@@ -320,8 +336,13 @@ function GeoMapInner({
     error: statusErrorDetail,
     refetch: refetchStatus,
   } = useCrowdsecStatus()
+  const index = useRouterState({ select: (state) => state.location.state.__TSR_index })
+  const [visits, setVisits] = useState<PreviewVisit[]>([])
+  const visit = visits.at(-1)
   const activeLayer: LayerType =
-    layerPreference === "banned" && crowdsecStatus?.enabled === false ? "markers" : layerPreference
+    visit?.showMarkers || (layerPreference === "banned" && crowdsecStatus?.enabled === false)
+      ? "markers"
+      : layerPreference
   useCrowdsecLiveUpdates(activeLayer === "banned")
   const {
     data: geojson,
@@ -384,7 +405,7 @@ function GeoMapInner({
   const [liveOverlays, setLiveOverlays] = useState<LiveOverlayPreferences>(loadLiveOverlays)
   const [controlsExpanded, setControlsExpanded] = useState(loadMapControlsPreference)
   const railVisible = liveMode && !isMobile && liveOverlays.rail
-  const [popup, setPopup] = useState<PopupInfo | null>(null)
+  const [popup, setPopup] = useState<LocationPopup | null>(null)
 
   // Flies to a Top IPs row or the inspector's ?focus target at the zoom
   // where it leaves its cluster, then checks the landing against the
@@ -580,6 +601,9 @@ function GeoMapInner({
   }, [cancelFocus])
   const changeLayer = useCallback(
     (layer: LayerType) => {
+      setVisits((current) =>
+        current.map((entry) => ({ ...entry, showMarkers: false, pending: undefined })),
+      )
       setLayerPreference(layer)
       closeBannedPopup()
     },
@@ -598,32 +622,110 @@ function GeoMapInner({
       void bannedQuery.refetch()
     },
   }
+  // A preview can start on this very map. Back must uncover the selection
+  // under the inspector even when the map never unmounts.
+  if (visit && index < visit.index) {
+    setVisits(visits.slice(0, -1))
+    setPopup(visit.popup)
+    setBannedPopup(visit.banned)
+    setLivePopup(liveMode ? visit.live : null)
+  }
+  const startPreview = useEffectEvent((id: number, center: Coordinate) => {
+    const panelOpen =
+      isMobile &&
+      !!(
+        livePopup ||
+        (activeLayer === "banned" && bannedPopup && bannedPopupIps.length) ||
+        (activeLayer === "markers" && popup && !popup.fromPreview)
+      )
+    setVisits([
+      ...visits,
+      {
+        index,
+        popup,
+        banned: bannedPopup,
+        live: livePopup,
+        panelOpen,
+        showMarkers: true,
+        pending: { id, center },
+      },
+    ])
+    closeBannedPopup()
+    setPopup(null)
+    setLivePopup(null)
+  })
+  const overlay = useRouterState({ select: (state) => state.location.state.overlay })
+  const pending = visit?.pending
   useEffect(() => {
-    if (focusId === undefined || !isMapCurrent()) return
-    // The inspector's fly-to lands on a traffic marker, which only exists
-    // on the markers layer.
-    if (activeLayer === "banned") {
-      setLayerPreference("markers")
+    if (!isMapCurrent() || router.latestLocation.search.focus !== focusId) return
+    const state = router.latestLocation.state
+    // Consume the preview before a filter replace can drop its coordinates
+    // or a phone drawer can copy the focus onto another history entry.
+    if (focusId !== undefined && state.locationPreview) {
+      if (!state.overlay && visit?.index !== index) {
+        startPreview(focusId, state.locationPreview)
+        void navigate({ search: (prev) => ({ ...prev, focus: undefined }), replace: true })
+      }
       return
     }
-    if (!mapLoaded || isLoadingGeoJSON || !geojson) return
-    const feature = geojson.features.find((f) => f.properties?.id === focusId)
-    if (feature) {
+    const target = focusId ?? pending?.id
+    if (target === undefined || (focusId === undefined && overlay)) return
+    const preview = focusId === undefined ? pending?.center : undefined
+    if (activeLayer === "banned") {
+      changeLayer("markers")
+      return
+    }
+    if (!mapLoaded || isLoadingGeoJSON || (!geojson && !(preview && isError))) return
+    const feature = geojson?.features.find((f) => f.properties?.id === target)
+    setLivePopup(null)
+    if (feature && geojson) {
       const [lng, lat] = (feature.geometry as Point).coordinates
-      setLivePopup(null)
       setPopup({
         longitude: lng,
         latitude: lat,
         properties: feature.properties as PopupInfo["properties"],
+        fromPreview: !!preview,
       })
-      focusOn([lng, lat], markerTarget(geojson.features as unknown as Feature<Point>[], focusId))
+      focusOn([lng, lat], markerTarget(geojson.features as unknown as Feature<Point>[], target))
     } else {
-      toast.info("Location not on the map", {
-        description: "It has no geo events in the selected time range.",
-      })
+      setPopup(null)
+      // The map can still have a cached response from before the first hit.
+      if (preview) {
+        focusOn(preview)
+        toast.info("Showing the approximate location without a traffic marker.")
+      } else {
+        toast.info("Location not on the map", {
+          description: "It has no geo events in the selected time range.",
+        })
+      }
     }
-    void navigate({ search: (prev) => ({ ...prev, focus: undefined }), replace: true })
-  }, [focusId, activeLayer, geojson, isLoadingGeoJSON, mapLoaded, navigate, focusOn, isMapCurrent])
+    if (pending) {
+      setVisits((current) =>
+        current.map((entry) =>
+          entry.pending === pending ? { ...entry, pending: undefined } : entry,
+        ),
+      )
+    }
+    if (focusId !== undefined) {
+      void navigate({ search: (prev) => ({ ...prev, focus: undefined }), replace: true })
+    }
+  }, [
+    focusId,
+    index,
+    visit?.index,
+    overlay,
+    pending,
+    isError,
+    changeLayer,
+    router,
+    activeLayer,
+    geojson,
+    isLoadingGeoJSON,
+    mapLoaded,
+    navigate,
+    focusOn,
+    isMapCurrent,
+  ])
   const fitData = activeLayer === "banned" ? bannedLocations : geojson
   const mercatorZoomRef = useRef(INITIAL_VIEW_STATE.zoom)
 
@@ -1034,11 +1136,28 @@ function GeoMapInner({
 
   useCoverBar(phoneDetailOpen && phoneSide)
   useCoverToasts(phoneDetailOpen && !phoneSide)
-  useOverlayEntry("map-detail", phoneDetailOpen, () => {
+  // A preview has its own entry. Keep the original panel registered while
+  // it is covered, and let later marker taps push their own entries.
+  const closePanel = (depth: number) => {
+    // A history jump can skip both the inspector and its original panel.
+    if (depth < visits.length) {
+      setVisits((current) =>
+        current.map((entry, level) =>
+          level === depth
+            ? { ...entry, panelOpen: false, popup: null, banned: null, live: null }
+            : entry,
+        ),
+      )
+      return
+    }
     closeBannedPopup()
     setLivePopup(null)
     closeLocation()
-  })
+  }
+  const panelEntries = [
+    ...visits.map((entry) => entry.panelOpen),
+    phoneDetailOpen && !(locationOpen && popup.fromPreview),
+  ]
 
   const hasBannedLocations = bannedLocations != null
   const interactiveLayerIds = useMemo(
@@ -1060,6 +1179,9 @@ function GeoMapInner({
 
   return (
     <MapProvider>
+      {panelEntries.map((open, depth) =>
+        open ? <PanelHistory key={depth} depth={depth} close={() => closePanel(depth)} /> : null,
+      )}
       <div
         ref={mapResizeRef}
         data-geo-map=""

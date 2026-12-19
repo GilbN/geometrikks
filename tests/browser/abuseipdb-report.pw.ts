@@ -1016,6 +1016,23 @@ test.describe("desktop", () => {
     expect(recorded.checks).toBe(2)
   })
 
+  test("stepping back to a failed check in the dock waits for Retry", async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 })
+    const { recorded } = await setup(page, { checkFailures: 1, extraRowIps: ["8.8.8.8"] })
+    await page.goto("/access-logs")
+    await inspectFromMenu(page)
+    const dock = page.locator('[data-slot="inspector-dock"]')
+    const retry = dock.getByRole("button", { name: "Retry AbuseIPDB check" })
+    await expect(retry).toBeVisible()
+    await dock.getByRole("button", { name: "Next IP in the table" }).click()
+    await expect(dock.getByText("AbuseIPDB 12% · 3 reports")).toBeVisible()
+    await dock.getByRole("button", { name: "Previous IP in the table" }).click()
+    await expect(retry).toBeEnabled()
+    await retry.click()
+    await expect(dock.getByText(SCORE_LABEL)).toBeVisible()
+    expect(recorded.checkedIps).toEqual([IP, "8.8.8.8", IP])
+  })
+
   test("each IP gets its own score", async ({ page }) => {
     const { recorded } = await setup(page, { extraRowIps: ["8.8.8.8"] })
     await page.goto("/access-logs")

@@ -18,6 +18,8 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { formatBytes, formatDuration, type AccessLog } from "@/lib/api"
 import type { IpRowValues } from "@/lib/ip-filter-targets"
+import { requestLocation } from "@/lib/ip-locations"
+import { useIpLocations } from "@/lib/queries"
 import { statusBadgeClass } from "@/lib/status-badge"
 import { formatDurationOrNa } from "@/lib/timing"
 import { cn } from "@/lib/utils"
@@ -48,6 +50,11 @@ export function AccessLogDetailSheet({
 }) {
   const entry = useRecordWhileClosing(liveEntry, open)
   const status = useRecordWhileClosing(liveStatus, open)
+  const locations = useIpLocations(open && entry?.countryCode ? entry.ipAddress : undefined)
+  const place = useRecordWhileClosing(
+    requestLocation(entry, locations.isError ? undefined : locations.data),
+    open,
+  )
   const id = entry?.id
   const row = () =>
     id == null ? null : document.querySelector<HTMLElement>(`[data-access-record="${id}"]`)
@@ -69,10 +76,16 @@ export function AccessLogDetailSheet({
           ? `${new Date(entry.timestamp).toLocaleString()} · ${entry.method ?? "Unknown method"}`
           : undefined
       }
-      footer={entry && <DetailIpActions values={ipValues(entry)} muteToggle />}
+      footer={
+        entry && (
+          <DetailIpActions values={ipValues(entry)} locationId={place?.locationId} muteToggle />
+        )
+      }
     >
       {!entry && <RecordPending status={status} noun="request" />}
-      {entry && <DetailIpBlock values={ipValues(entry)} />}
+      {entry && (
+        <DetailIpBlock locating={locations.isLoading} place={place} values={ipValues(entry)} />
+      )}
       {entry && <ProxyErrorCard entry={entry} />}
       {entry && (
         <dl>

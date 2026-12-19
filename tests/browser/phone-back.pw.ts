@@ -19,12 +19,12 @@ async function login(page: Page) {
   ).toBe(true)
 }
 
-async function routeMap(page: Page) {
-  await page.addInitScript(() => {
-    localStorage.setItem("geometrikks-map-layer", "markers")
+async function routeMap(page: Page, layer = "markers") {
+  await page.addInitScript((savedLayer) => {
+    localStorage.setItem("geometrikks-map-layer", savedLayer)
     localStorage.setItem("geometrikks-map-live", "false")
     localStorage.setItem("geometrikks-server-markers-enabled", "false")
-  })
+  }, layer)
   await page.route("**/api/v1/geo-locations/geojson?*", (route) =>
     route.fulfill({
       json: {
@@ -78,7 +78,54 @@ const tabBar = (page: Page) => page.locator("[data-tab-bar]")
 const moreCell = (page: Page) => tabBar(page).locator("button")
 const moreMenu = (page: Page) => page.getByRole("dialog", { name: "More" })
 
-test("Back closes the inspector, then the map panel, without leaving the map", async ({ page }) => {
+async function routeInspectorLocation(page: Page) {
+  await page.route("**/api/v1/geo-events/logs?*", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            locationId: 131,
+            city: "Oslo",
+            countryCode: "NO",
+            countryName: "Norway",
+            latitude: 59.91,
+            longitude: 10.75,
+            ipAddress: IP,
+            eventCount: 40,
+          },
+        ],
+        total: 1,
+      },
+    }),
+  )
+}
+
+test("one Back from a location preview restores the inspector and its log window", async ({
+  page,
+}) => {
+  await login(page)
+  await routeMap(page, "heatmap")
+  const logWindow = { from: "2026-08-16T12:00:00Z", to: "2026-08-16T12:59:59.999999Z" }
+  await routeInspectorLocation(page)
+  await page.goto(
+    "/access-logs?" + new URLSearchParams({ inspect: IP, logWindow: JSON.stringify(logWindow) }),
+  )
+  const preview = page.getByRole("link", { name: /Show approximate location on map, Oslo/ })
+  const request = page.waitForRequest("**/api/v1/geo-locations/geojson?*")
+  await preview.tap()
+  expect(new URL((await request).url()).searchParams.get("fromTimestamp")).toBe(logWindow.from)
+  await expect(page.getByRole("dialog", { name: "Oslo" })).toBeVisible()
+  await expect(page).not.toHaveURL(/focus=|inspect=/)
+  expect(await page.evaluate(() => localStorage.getItem("geometrikks-map-layer"))).toBe("heatmap")
+  await page.goBack()
+  await expect(preview).toBeVisible()
+  expect(JSON.parse(new URL(page.url()).searchParams.get("logWindow")!)).toEqual(logWindow)
+})
+
+test("Back from the preview restores the inspector, then the original map panel", async ({
+  page,
+}) => {
+  await routeInspectorLocation(page)
   await login(page)
   await routeMap(page)
   await page.goto("/map?focus=131")
@@ -88,6 +135,15 @@ test("Back closes the inspector, then the map panel, without leaving the map", a
   await expect(page).toHaveURL(/\/map$/)
   await panel.getByRole("button", { name: `Inspect ${IP}` }).click()
   const inspector = page.getByRole("dialog", { name: new RegExp(IP.replaceAll(".", "\\.")) })
+  await expect(inspector).toBeVisible()
+  await inspector.getByRole("link", { name: /Show approximate location/ }).tap()
+  await expect(panel).toBeVisible()
+  await expect(page).toHaveURL(/\/map$/)
+  await panel.getByRole("button", { name: `Inspect ${IP}` }).tap()
+  await expect(inspector).toBeVisible()
+  await page.goBack()
+  await expect(panel).toBeVisible()
+  await page.goBack()
   await expect(inspector).toBeVisible()
 
   await page.goBack()

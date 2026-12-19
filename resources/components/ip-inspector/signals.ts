@@ -28,6 +28,7 @@ export type SignalKey =
 export interface Signal {
   key: SignalKey
   label: string
+  afterCount?: number
   tone: SignalTone
 }
 
@@ -147,6 +148,7 @@ export function computeSignals({
         : `Still seen after ban alert · ${when} later (${count} request${count === 1 ? "" : "s"})`
     out.push({
       key: "after-ban",
+      afterCount: count || undefined,
       label,
       tone: "red",
     })
