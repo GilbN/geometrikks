@@ -199,9 +199,10 @@ function Flow({
         )}
         <Button
           ref={logsButton}
+          variant="outline"
           disabled={!total}
           onClick={view}
-          className="dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/85 phone:text-xs"
+          className="text-[13px]"
         >
           Access Logs <ArrowUpRight />
         </Button>
