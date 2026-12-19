@@ -88,6 +88,10 @@ function HostIconEditor() {
   const single = phone || narrow
   const picker = single && detail && !!host
   const [undo, setUndo] = useState<HostIconChange>()
+  const canUndo =
+    undo &&
+    (!undo.previous?.startsWith("upload:") || library.names.has(undo.previous)) &&
+    revisions.get(undo.current.host) === undo.current.revision
   const [error, setError] = useState("")
   const panel = useRef<HTMLDivElement>(null)
   const returnFocus = useRef(false)
@@ -128,33 +132,42 @@ function HostIconEditor() {
   return (
     <div ref={ref} aria-busy={write.isPending || library.deletion.isPending}>
       {!picker && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-1 text-sm text-muted-foreground">
-          <p>Hosts use their first letter until you choose a logo.</p>
-          {undo &&
-            (!undo.previous?.startsWith("upload:") || library.names.has(undo.previous)) &&
-            revisions.get(undo.current.host) === undo.current.revision && (
-              <div role="status" className="flex min-w-0 items-center gap-2 text-xs">
-                <span className="truncate">
-                  {undo.current.host} · {iconName(saved.get(undo.current.host), library.names)}
-                </span>
-                <Button
-                  size="sm"
-                  variant="link"
-                  onClick={() =>
-                    commit(
-                      {
-                        host: undo.current.host,
-                        expectedRevision: undo.current.revision,
-                        choice: undo.previous,
-                      },
-                      true,
-                    )
-                  }
-                >
-                  Undo
-                </Button>
-              </div>
-            )}
+        <div
+          className={cn(
+            "mb-4 flex flex-wrap items-center justify-between gap-1 text-sm text-muted-foreground",
+            single && canUndo && "sticky top-0 z-10 rounded-lg border bg-card px-3 shadow-sm",
+          )}
+        >
+          {(!single || !canUndo) && <p>Hosts use their first letter until you choose a logo.</p>}
+          {canUndo && (
+            <div
+              role="status"
+              className={cn(
+                "flex min-w-0 items-center gap-2 text-xs",
+                single && "w-full justify-between",
+              )}
+            >
+              <span className="truncate">
+                {undo.current.host} · {iconName(saved.get(undo.current.host), library.names)}
+              </span>
+              <Button
+                size="sm"
+                variant="link"
+                onClick={() =>
+                  commit(
+                    {
+                      host: undo.current.host,
+                      expectedRevision: undo.current.revision,
+                      choice: undo.previous,
+                    },
+                    true,
+                  )
+                }
+              >
+                Undo
+              </Button>
+            </div>
+          )}
         </div>
       )}
       {error && <ErrorBanner title={error} className="mb-3" />}
@@ -170,6 +183,7 @@ function HostIconEditor() {
         className={cn(
           "grid items-start gap-4",
           single ? "grid-cols-1" : "grid-cols-[34%_minmax(0,1fr)]",
+          single && !picker && canUndo && "[&_button]:scroll-mt-12 [&_input]:scroll-mt-12",
         )}
         ref={panel}
       >
@@ -210,7 +224,9 @@ function HostIconEditor() {
                       : "No hosts in Access Logs yet."}
                 </p>
               )}
-              <div className="-mx-2 max-h-[24rem] space-y-1 overflow-y-auto p-0.5">
+              <div
+                className={cn("-mx-2 space-y-1 p-0.5", !single && "max-h-[24rem] overflow-y-auto")}
+              >
                 {visible.map((name) => (
                   <button
                     type="button"
