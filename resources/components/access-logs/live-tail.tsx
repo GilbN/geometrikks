@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { Pause, Play } from "lucide-react"
+import { HostIcon } from "@/components/host-icon"
 import { CountryFlag } from "@/components/country-flag"
 import { DataTableFrame } from "@/components/data/data-table-frame"
 import { Badge } from "@/components/ui/badge"
@@ -207,8 +208,12 @@ export function LiveTail({ enabled }: { enabled: boolean }) {
                   >
                     {row.referrer ?? "-"}
                   </span>
-                  <span className="w-40 shrink-0 truncate" title={row.host ?? undefined}>
-                    {row.host ?? "-"}
+                  <span
+                    className="flex w-40 shrink-0 items-center gap-1.5"
+                    title={row.host ?? undefined}
+                  >
+                    {row.host && <HostIcon host={row.host} size={16} />}
+                    <span className="truncate">{row.host?.trim() || "-"}</span>
                   </span>
                   <span
                     className="w-40 shrink-0 truncate text-muted-foreground"

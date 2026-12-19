@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.19
 
 # ------------------------------------------------------------------------------
 # Stage 1: Build frontend assets
@@ -16,7 +16,7 @@ COPY package.json bun.lock ./
 RUN --mount=type=cache,target=/root/.bun \
     bun install --frozen-lockfile
 
-COPY resources/ ./resources/
+COPY --exclude=static/host-icons resources/ ./resources/
 COPY vite.config.ts tsconfig.json components.json ./
 COPY index.html ./
 
@@ -66,6 +66,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+
+COPY --chown=geometrikks:geometrikks resources/static/host-icons/ /app/public/host-icons/
 
 # The venv carries the application as an installed wheel (see the builder
 # stage), so no source tree is copied. Migrations, alembic.ini and the

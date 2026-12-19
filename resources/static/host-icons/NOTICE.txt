@@ -1,0 +1,6 @@
+Dashboard Icons by Homarr Labs and contributors
+https://github.com/homarr-labs/dashboard-icons/tree/a3b1928ca23eb004d33577c7473474aeb0d58bef
+
+GeoMetrikks converted the icons to WebP at up to 96 pixels and built a search index.
+See LICENSE.txt for the Apache 2.0 license. Product names and trademarks belong to
+their owners. The icons identify products and imply no endorsement.
