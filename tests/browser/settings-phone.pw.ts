@@ -165,7 +165,11 @@ test("clearing a host search keeps the picker on a host beyond the first page", 
   await page.route("**/api/v1/access-logs/facets*", (route) =>
     route.fulfill({
       json: {
-        hosts: Array.from({ length: 55 }, (_, i) => `host-${i}.example`),
+        hosts: [
+          "api.host-54.example",
+          "host-54.example:443",
+          ...Array.from({ length: 55 }, (_, i) => `host-${i}.example`),
+        ],
         cities: [],
         countries: [],
         asns: [],
@@ -176,12 +180,16 @@ test("clearing a host search keeps the picker on a host beyond the first page", 
   )
   await page.goto("/settings/appearance/host-icons")
   const search = page.getByRole("searchbox", { name: "Search hosts" })
-  await search.fill("host-54")
-  await page.getByRole("button", { name: /^host-54\.example/ }).click()
+  await search.fill(" HOST-54.example ")
+  const subdomain = page.getByRole("button", { name: /^api\.host-54\.example/ })
+  await expect(subdomain).toBeVisible()
+  await page.getByRole("switch", { name: "Exact match" }).click()
+  await expect(subdomain).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /^host-54\.example:443/ })).toHaveCount(0)
+  const host = page.getByRole("button", { name: /^host-54\.example\s/ })
+  await host.click()
   await search.fill("")
+  await expect(subdomain).toBeVisible()
   await expect(page.getByRole("heading", { name: "Icon for host-54.example" })).toBeVisible()
-  await expect(page.getByRole("button", { name: /^host-54\.example/ })).toHaveAttribute(
-    "aria-current",
-    "true",
-  )
+  await expect(host).toHaveAttribute("aria-current", "true")
 })
