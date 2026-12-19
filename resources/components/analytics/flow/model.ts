@@ -58,14 +58,34 @@ export function groups(rows: TrafficFlowCell[], dimension: Dimension) {
   )
 }
 
+function matchesExcept(cell: TrafficFlowCell, pins: Pins, except: Dimension) {
+  return flowDimensions.every(
+    (axis) => axis === except || pins[axis] === undefined || cell[axis] === pins[axis],
+  )
+}
+
+// Rank the entire interval so a selection never changes a group's color or order.
+export function columnGroups(
+  cells: TrafficFlowCell[],
+  selected: ReadonlySet<TrafficFlowCell>,
+  axis: Dimension,
+  pins: Pins,
+) {
+  return groups(cells, axis).map(({ key, cells }) => {
+    const matching = cells.filter((cell) => selected.has(cell))
+    const hits = sum(matching)
+    const count =
+      pins[axis] !== undefined && pins[axis] !== key
+        ? sum(cells.filter((cell) => matchesExcept(cell, pins, axis)))
+        : hits
+    return { key, cells, matching, hits, count }
+  })
+}
+
 export function summarize(cells: TrafficFlowCell[], { axes, pins }: FlowState) {
   const layout = layouts.find((option) => option.axes.every((axis, index) => axes[index] === axis))
   const group = layout?.group ?? axes.find((axis) => axis !== "status")!
-  const all = cells.filter((cell) =>
-    flowDimensions.every(
-      (axis) => axis === "status" || pins[axis] === undefined || cell[axis] === pins[axis],
-    ),
-  )
+  const all = cells.filter((cell) => matchesExcept(cell, pins, "status"))
   const rows = pins.status ? all.filter((cell) => cell.status === pins.status) : all
   const totals = flowClasses.map((status) => ({
     status,

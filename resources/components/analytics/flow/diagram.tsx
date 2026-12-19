@@ -10,7 +10,7 @@ import { countryDisplayName } from "@/lib/country-flags"
 import type { TrafficFlowCell } from "@/generated/api/types.gen"
 import type { Dimension } from "@/lib/analytics-search"
 import { icons, labels } from "./controls"
-import { groups, share, sum, type Key, type Pins } from "./model"
+import { columnGroups, share, sum, type Key, type Pins } from "./model"
 import { useBandWidth, Wave, WaveShapes } from "./waves"
 import "./diagram.css"
 
@@ -36,16 +36,25 @@ export function Glyph({
   axis,
   value,
   compact = false,
+  large = false,
 }: {
   axis: Dimension
   value: Key
   compact?: boolean
+  large?: boolean
 }) {
   const Icon = icons[axis]
   if (axis === "status" || (compact && axis === "asn")) return null
   if (value !== null && axis === "host")
-    return <HostIcon host={String(value)} size={compact ? 20 : 24} className="leading-[normal]" />
-  if (value !== null && axis === "country") return <CountryFlag code={String(value)} />
+    return (
+      <HostIcon
+        host={String(value)}
+        size={compact ? 20 : large ? 29 : 24}
+        className="leading-[normal]"
+      />
+    )
+  if (value !== null && axis === "country")
+    return <CountryFlag code={String(value)} className={large ? "h-[15px] w-5" : undefined} />
   return (
     <span className="grid size-6 shrink-0 place-items-center rounded-md bg-muted">
       <Icon size={15} aria-hidden />
@@ -64,7 +73,13 @@ const chartColors = [
   "var(--chart-5)",
 ]
 
-function column(axis: Dimension, rows: TrafficFlowCell[], themed: boolean) {
+function column(
+  axis: Dimension,
+  cells: TrafficFlowCell[],
+  selected: ReadonlySet<TrafficFlowCell>,
+  pins: Pins,
+  themed: boolean,
+) {
   const palette = themed
     ? chartColors
     : axis === "host"
@@ -72,16 +87,18 @@ function column(axis: Dimension, rows: TrafficFlowCell[], themed: boolean) {
       : axis === "server"
         ? serverColors
         : sourceColors
-  return groups(rows, axis).map(({ key, hits, cells }, index) => ({
+  return columnGroups(cells, selected, axis, pins).map(({ key, cells, ...counts }, index) => ({
     key,
     axis,
-    hits,
     cells,
+    ...counts,
     color:
       axis === "status"
         ? statusColor(cells[0].status)
         : key === null
-          ? "var(--muted-foreground)"
+          ? themed
+            ? "var(--muted-foreground)"
+            : "#839cb8"
           : palette[index],
     name: label(axis, key),
     id: JSON.stringify([axis, key]),
@@ -89,14 +106,14 @@ function column(axis: Dimension, rows: TrafficFlowCell[], themed: boolean) {
 }
 type Column = ReturnType<typeof column>
 function arrange(nodes: Column, scale: number, height: number, min: number) {
-  const room = nodes.map((node) => Math.max(min, node.hits * scale + 10))
-  const extra = (height - room.reduce((a, b) => a + b, 0)) / nodes.length
-  let offset = 0
+  const room = nodes.map((node) => Math.max(min, node.hits * scale + 11))
+  const extra = (height - 4 - room.reduce((a, b) => a + b, 0)) / nodes.length
+  let offset = 2
   return nodes.map((node, index) => {
     const center = offset + (room[index] + extra) / 2
     offset += room[index] + extra
     const size = node.hits * scale
-    return { ...node, center, size, y: center - size / 2 }
+    return { ...node, center, y: center - size / 2 }
   })
 }
 
@@ -106,12 +123,28 @@ function bands(left: Track, right: Track, scale: number) {
   return left.flatMap((from) => {
     let start = from.y
     return right.flatMap((to, index) => {
-      const hits = sum(from.cells.filter((cell) => cell[to.axis] === to.key))
-      if (!hits) return []
+      // Retain routes from the interval so they can shrink to zero and grow back.
+      if (!from.cells.some((cell) => cell[to.axis] === to.key)) return []
+      const hits = sum(from.matching.filter((cell) => cell[to.axis] === to.key))
       const end = offsets[index]
       const width = hits * scale
-      const path = `M0 ${start} C47 ${start} 53 ${end} 100 ${end} v${width} C53 ${end + width} 47 ${start + width} 0 ${start + width} Z`
-      const band = { id: from.id + to.id, from, to, hits, path, start, end, thickness: width }
+      // The wrapper clips the vertical strokes so only the lines between ribbons show.
+      const curve = (inset: number) =>
+        `M-1 ${start + inset} C47 ${start + inset} 53 ${end + inset} 101 ${end + inset}`
+      const path = `${curve(0)} v${width} C53 ${end + width} 47 ${start + width} -1 ${start + width} Z`
+      const inset = Math.min(0.08 * width, 0.02 * width + 0.4)
+      const edges = curve(inset) + curve(width - inset)
+      const band = {
+        id: from.id + to.id,
+        from,
+        to,
+        hits,
+        path,
+        edges,
+        start,
+        end,
+        thickness: width,
+      }
       start += width
       offsets[index] += width
       return [band]
@@ -122,6 +155,8 @@ function bands(left: Track, right: Track, scale: number) {
 export function Diagram({
   waves,
   axes,
+  side,
+  cells,
   rows,
   total,
   pick,
@@ -129,6 +164,8 @@ export function Diagram({
 }: {
   waves: boolean
   axes: Dimension[]
+  side: number
+  cells: TrafficFlowCell[]
   rows: TrafficFlowCell[]
   total: number
   pick: (patch: Pins) => void
@@ -147,33 +184,32 @@ export function Diagram({
         effect.startTime = 0
     }
     for (const element of root.querySelectorAll<HTMLElement | SVGElement>(
-      ".flow-node, .flow-rail, .flow-contour, .flow-projection",
+      ".flow-node, .flow-contour, .flow-projection",
     )) {
       const path = element.getAttribute("d")
       const { style } = element
-      style.setProperty(
-        "--flow-from",
-        path ? `path("${path}")` : style.top || style.height || style.transform,
-      )
+      style.setProperty("--flow-from", path ? `path("${path}")` : style.top || style.transform)
     }
   }, [rows, width])
   const [active, setActive] = useState<string | null>(null)
   const compact = axes.length === 2
-  const outerPadding = compact ? 6 : 8
+  const outerPadding = compact ? 5 : 4
   const { colorVision, resolvedTheme, paletteTheme } = useTheme()
   const themed = colorVision !== "standard" || resolvedTheme === "light" || !!paletteTheme
-  const columns = axes.map((axis) => column(axis, rows, themed))
+  const selected = new Set(rows)
+  const detail = Object.values(pins).some((key) => key !== undefined)
+  const columns = axes.map((axis) => column(axis, cells, selected, pins, themed))
   const count = Math.max(...columns.map((nodes) => nodes.length))
-  const min = !compact && axes.includes("asn") ? 56 : 46
-  const height = Math.max(count * min + 12, count >= 5 ? 314 : count >= 3 ? 266 : 198)
+  const min = compact ? 48 : axes.includes("asn") ? 56 : 49
+  const height = count >= 5 ? (compact ? 344 : 391) : count >= 3 ? 288 : 198
   // All columns need the same scale. Leave enough room for the smallest labels to be tapped.
-  let space = Math.min(height * 0.76, 204)
+  let space = Math.min(height * 0.62, 236)
   while (
     space > 1 &&
     columns.some(
       (nodes) =>
-        nodes.reduce((used, node) => used + Math.max(min, (node.hits * space) / total + 10), 0) >
-        height,
+        nodes.reduce((used, node) => used + Math.max(min, (node.hits * space) / total + 11), 0) >
+        height - 4,
     )
   )
     space--
@@ -181,8 +217,8 @@ export function Diagram({
   const tracks = columns.map((nodes) => arrange(nodes, scale, height, min))
   const links = tracks.slice(1).map((right, index) => bands(tracks[index], right, scale))
   const highlight =
-    tracks.some((track) => track.some((node) => node.id === active)) ||
-    links.some((pair) => pair.some((band) => band.id === active))
+    tracks.some((track) => track.some((node) => node.hits && node.id === active)) ||
+    links.some((pair) => pair.some((band) => band.hits && band.id === active))
   return (
     <div
       ref={chart}
@@ -193,14 +229,14 @@ export function Diagram({
         height,
         gridTemplateColumns: compact
           ? "min(34%,135px) 1fr min(34%,135px)"
-          : "min(21%,180px) 1fr min(24%,210px) 1fr min(21%,180px)",
+          : "min(21%,171px) 1fr min(25%,204px) 1fr min(21%,171px)",
       }}
     >
       {tracks.map((track, index) => (
         <Fragment key={axes[index]}>
           <div className="relative min-w-0">
             {track.map((node) => {
-              const { axis, key, name, hits, color, id } = node
+              const { axis, key, name, hits, count, color, id } = node
               const org =
                 axis === "asn" && node.cells.find((cell) => cell.organization)?.organization
               const shortHost =
@@ -222,42 +258,47 @@ export function Diagram({
                 name +
                 (org ? ", " + org : "") +
                 ", " +
-                formatNumber(hits) +
-                " requests, " +
-                share(hits, total)
+                formatNumber(count) +
+                " requests" +
+                (hits ? ", " + share(hits, total) : count ? " if selected" : "")
               return (
                 <button
                   key={id}
                   aria-label={info}
                   title={info}
                   aria-pressed={pins[axis] === key}
-                  className="flow-node absolute flex w-full -translate-y-1/2 items-center gap-1.5 rounded-md bg-card text-left text-[13px] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-primary/10 phone:text-xs"
-                  style={{
-                    top: node.center,
-                    height: org && !compact ? 54 : 44,
-                    paddingLeft: index ? 10 : outerPadding,
-                    paddingRight: index === axes.length - 1 ? outerPadding : 10,
+                  disabled={!count}
+                  data-dim={!hits}
+                  data-active={active === id}
+                  className="flow-node absolute flex w-full -translate-y-1/2 items-center rounded-md text-left focus-visible:ring-2 focus-visible:ring-ring"
+                  style={
+                    {
+                      "--flow-tone": color,
+                      top: node.center,
+                      height: org && !compact ? 54 : 44,
+                      paddingLeft: index ? (compact ? 10 : 15) : outerPadding,
+                      paddingRight: index === axes.length - 1 ? outerPadding : compact ? 10 : 14,
+                      gap: compact ? 6 : 8,
+                      fontSize: compact ? 12 : 14,
+                    } as CSSProperties
+                  }
+                  onPointerEnter={(event) => {
+                    if (event.pointerType === "mouse") setActive(id)
                   }}
-                  onPointerEnter={() => setActive(id)}
                   onPointerLeave={() => setActive(null)}
-                  onFocus={() => setActive(id)}
+                  onFocus={(event) => {
+                    if (event.currentTarget.matches(":focus-visible")) setActive(id)
+                  }}
                   onBlur={() => setActive(null)}
-                  onClick={() => pick({ [axis]: pins[axis] === key ? undefined : key })}
+                  onClick={() => {
+                    setActive(null)
+                    pick({ [axis]: pins[axis] === key ? undefined : key })
+                  }}
                 >
-                  {["left", "right"].map(
-                    (edge) =>
-                      (edge === "left" ? index > 0 : index < axes.length - 1) && (
-                        <span
-                          key={edge}
-                          className="flow-rail absolute w-[5px] rounded-sm"
-                          style={{ [edge]: 0, height: Math.max(3, node.size), background: color }}
-                        />
-                      ),
-                  )}
-                  <Glyph axis={axis} value={key} compact={compact} />
-                  <span className="min-w-0">
+                  <Glyph axis={axis} value={key} compact={compact} large={!compact} />
+                  <span className="@container min-w-0 flex-1 leading-[1.32]">
                     <span
-                      className="block truncate font-semibold"
+                      className="block truncate font-medium tracking-[-0.02em]"
                       style={
                         axis === "status" && key !== "other"
                           ? { color: `var(--status-${key}-text)` }
@@ -271,9 +312,15 @@ export function Diagram({
                         {org}
                       </span>
                     )}
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {compact && hits >= 100000 ? formatLogCount(hits) : formatNumber(hits)}{" "}
-                      {!compact && axis !== "status" && <small>{share(hits, total)}</small>}
+                    <span className="flex w-fit max-w-full min-w-[min(100%,94px)] items-baseline justify-between gap-1 text-muted-foreground">
+                      <span className="flow-count truncate" style={{ fontSize: compact ? 12 : 13 }}>
+                        {compact && count >= 100000 ? formatLogCount(count) : formatNumber(count)}
+                      </span>
+                      {!compact && hits > 0 && (
+                        <span className="hidden shrink-0 text-xs @min-[118px]:block">
+                          {share(hits, total)}
+                        </span>
+                      )}
                     </span>
                   </span>
                 </button>
@@ -293,6 +340,8 @@ export function Diagram({
                   <Band
                     key={band.id}
                     band={band}
+                    incoming={side + index === 0}
+                    detail={detail}
                     pick={pick}
                     active={active}
                     setActive={setActive}
@@ -312,6 +361,8 @@ export function Diagram({
 
 function Band({
   band,
+  incoming,
+  detail,
   pick,
   active,
   setActive,
@@ -320,6 +371,8 @@ function Band({
   width,
 }: {
   band: ReturnType<typeof bands>[number]
+  incoming: boolean
+  detail: boolean
   pick: (patch: Pins) => void
   active: string | null
   setActive: (id: string | null) => void
@@ -331,15 +384,22 @@ function Band({
   const clip = gradient + "-clip"
   const { id, from, to, hits, path } = band
   const description = from.name + " to " + to.name + ", " + formatNumber(hits) + " requests"
-  const select = () => pick({ [from.axis]: from.key, [to.axis]: to.key })
+  const select = () => {
+    if (!hits) return
+    setActive(null)
+    pick({ [from.axis]: from.key, [to.axis]: to.key })
+  }
   const highlighted = active === id || active === from.id || active === to.id
   // Group opacity forces a separate blending layer per animated band.
-  const opacity = !highlight ? 0.68 : highlighted ? 1 : 0.14
+  const base = (detail ? 0.9 : 0.79) - (band.thickness > 42 ? 0.035 : 0)
+  const opacity = !hits ? 0 : !highlight ? base : highlighted ? 1 : 0.12
   return (
     <g>
       <defs>
         <linearGradient id={gradient}>
-          <stop stopColor={from.color} />
+          <stop stopColor={from.color} stopOpacity=".96" />
+          <stop offset=".46" stopColor={from.color} stopOpacity=".8" />
+          <stop offset=".96" stopColor={to.color} stopOpacity=".96" />
           <stop offset="1" stopColor={to.color} />
         </linearGradient>
         {/* A band can grow past the wave cutoff mid-transition. Its clip must move from the same starting path. */}
@@ -350,17 +410,25 @@ function Band({
       <path
         d={path}
         fill={`url(#${gradient})`}
-        stroke={`url(#${gradient})`}
+        stroke={
+          band.thickness < 1 ? `url(#${gradient})` : band.thickness < 4 ? "none" : "var(--card)"
+        }
         vectorEffect="non-scaling-stroke"
-        role="button"
-        tabIndex={0}
-        aria-label={description}
+        role={hits ? "button" : undefined}
+        tabIndex={hits ? 0 : undefined}
+        aria-hidden={!hits}
+        pointerEvents={hits ? undefined : "none"}
+        aria-label={hits ? description : undefined}
         opacity={opacity}
-        className="flow-contour cursor-pointer focus-visible:stroke-foreground"
+        className="flow-contour flow-band cursor-pointer focus-visible:stroke-foreground"
         onClick={select}
-        onPointerEnter={() => setActive(id)}
+        onPointerEnter={(event) => {
+          if (event.pointerType === "mouse") setActive(id)
+        }}
         onPointerLeave={() => setActive(null)}
-        onFocus={() => setActive(id)}
+        onFocus={(event) => {
+          if (event.currentTarget.matches(":focus-visible")) setActive(id)
+        }}
         onBlur={() => setActive(null)}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
@@ -369,19 +437,31 @@ function Band({
           }
         }}
       >
-        <title>{description}</title>
+        {hits > 0 && <title>{description}</title>}
       </path>
+      <path
+        d={band.edges}
+        aria-hidden="true"
+        pointerEvents="none"
+        fill="none"
+        stroke="white"
+        vectorEffect="non-scaling-stroke"
+        className="flow-contour flow-edge"
+        opacity={band.thickness > 6 ? opacity * 0.12 : 0}
+      />
       {width > 0 && (
         <Wave
           shape={shape}
           clip={clip}
-          route={id}
+          middle={incoming ? to.id : from.id}
+          outer={incoming ? from.id : to.id}
+          incoming={incoming}
           width={width}
           start={band.start}
           end={band.end}
           thickness={band.thickness}
           opacity={opacity}
-          highlighted={highlighted}
+          highlighted={Boolean(hits) && highlighted}
         />
       )}
     </g>

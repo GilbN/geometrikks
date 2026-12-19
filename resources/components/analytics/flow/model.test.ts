@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 import { analyticsSearchSchema, decodeAnalyticsSearch } from "@/lib/analytics-search"
-import { changeAxis, initialFlow, layouts, logSearch, summarize } from "./model"
+import { changeAxis, columnGroups, initialFlow, layouts, logSearch, summarize } from "./model"
 import type { TrafficFlowResponse } from "@/generated/api/types.gen"
 
 const base = {
@@ -39,6 +39,16 @@ describe("Traffic flow", () => {
     expect(flow.baseline).toBe(23)
     expect(flow.top).toMatchObject({ key: "edge", matching: 3, hits: 20 })
     expect(flow.group).toBe("server")
+  })
+  it("counts replacement hosts without widening the bands or losing a hidden server selection", () => {
+    const pins = { host: null, server: "edge" }
+    const { rows } = summarize(data.cells, { ...initialFlow, pins })
+    const hosts = columnGroups(data.cells, new Set(rows), "host", pins)
+    expect(hosts.map(({ key, hits, count }) => [key, hits, count])).toEqual([
+      ["one.example", 0, 20],
+      ["two.example", 0, 0],
+      [null, 1, 1],
+    ])
   })
   it("uses all named values for Other and keeps unrelated filters and the inclusive log window", () => {
     const filters = decodeAnalyticsSearch({

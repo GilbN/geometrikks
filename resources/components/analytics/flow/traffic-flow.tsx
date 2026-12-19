@@ -21,6 +21,7 @@ import { useCardCharts } from "@/lib/card-charts"
 import { statusColor } from "@/lib/color-vision"
 import { accessRecordSearch } from "@/lib/error-log-links"
 import { useTimeRange } from "@/lib/time-range-context"
+import { observeSettledResize } from "@/lib/layout-transition"
 import { usePreviewRequests, useTrafficFlow } from "@/lib/queries"
 import { formatTableTime, useTimeFormat } from "@/lib/table-view"
 import { Picker, Presets, labels, type Controls } from "./controls"
@@ -134,7 +135,20 @@ function Flow({
   const search = logSearch(data, filters, pins)
   const active = flowDimensions.filter((axis) => pins[axis] !== undefined)
   const done = axes.every((axis) => pins[axis] !== undefined)
-  const showDiagram = total > 0 && !done
+  const showDiagram = total > 0
+  const selection = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const box = selection.current
+    const chips = box?.firstElementChild
+    if (!box || !(chips instanceof HTMLElement)) return
+    // A longer chip can wrap onto another line and move the chart on a phone.
+    box.style.height = chips.offsetHeight + "px"
+    return observeSettledResize(chips, {
+      onResize: ({ height }) => {
+        box.style.height = height + "px"
+      },
+    })
+  }, [])
   const logsButton = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
   const pick = (patch: Pins) => {
@@ -207,32 +221,35 @@ function Flow({
           Access Logs <ArrowUpRight />
         </Button>
       </div>
-      {active.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          {active.map((axis) => (
-            <button
-              key={axis}
-              className="flex min-h-8 max-w-full items-center gap-2 rounded-md border border-primary/30 bg-primary/10 px-2 py-1 text-xs text-primary wrap-anywhere"
-              onClick={() => pick({ [axis]: undefined })}
-            >
-              <span className="shrink-0 text-muted-foreground">{labels[axis]}</span>
-              {label(axis, pins[axis]!, axis === "status")}
-              <X className="size-3 shrink-0" />
-              <span className="sr-only">Remove</span>
-            </button>
-          ))}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => pick(Object.fromEntries(active.map((axis) => [axis, undefined])))}
-          >
-            Clear
-          </Button>
+      <div ref={selection} className="flow-selection -mt-3 overflow-clip phone:-mt-2.5">
+        <div>
+          {active.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 pt-3 phone:pt-2.5">
+              {active.map((axis) => (
+                <button
+                  key={axis}
+                  className="flex min-h-8 max-w-full items-center gap-2 rounded-md border border-primary/30 bg-primary/10 px-2 py-1 text-xs text-primary wrap-anywhere"
+                  onClick={() => pick({ [axis]: undefined })}
+                >
+                  <span className="shrink-0 text-muted-foreground">{labels[axis]}</span>
+                  {label(axis, pins[axis]!, axis === "status")}
+                  <X className="size-3 shrink-0" />
+                  <span className="sr-only">Remove</span>
+                </button>
+              ))}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => pick(Object.fromEntries(active.map((axis) => [axis, undefined])))}
+              >
+                Clear
+              </Button>
+            </div>
+          )}
         </div>
-      )}
+      </div>
       {compact ? (
-        !done &&
-        total > 0 && (
+        showDiagram && (
           <Tabs
             value={String(side)}
             onValueChange={(value) => change({ ...state, side: value === "0" ? 0 : 1 })}
@@ -260,10 +277,10 @@ function Flow({
       )}
       <div
         id={panelId}
-        role={compact && (done || !total) ? undefined : "tabpanel"}
+        role={compact && !showDiagram ? undefined : "tabpanel"}
         aria-label={
           compact
-            ? done || !total
+            ? !showDiagram
               ? undefined
               : labels[axes[side]] + " to " + labels[axes[side + 1]]
             : (layout?.name ?? "Custom layout")
@@ -279,16 +296,16 @@ function Flow({
           </p>
         ) : (
           <>
-            {showDiagram && (
-              <Diagram
-                waves={waves && !reducedMotion}
-                axes={compact ? axes.slice(side, side + 2) : axes}
-                rows={rows}
-                total={total}
-                pins={pins}
-                pick={pick}
-              />
-            )}
+            <Diagram
+              waves={waves && !reducedMotion}
+              axes={compact ? axes.slice(side, side + 2) : axes}
+              side={compact ? side : 0}
+              cells={data.cells}
+              rows={rows}
+              total={total}
+              pins={pins}
+              pick={pick}
+            />
             <div className="flex items-center gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-[13px] phone:px-2 phone:text-xs">
               {!compact && <CornerDownRight size={16} className="shrink-0 text-primary" />}
               <p className="flex-1 wrap-anywhere">

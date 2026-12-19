@@ -13,18 +13,48 @@ export function useBandWidth(enabled: boolean) {
 }
 
 // Nested open curves give the crest a soft edge. A ring can cross a steep band twice.
-const layers = 28
+const tail = [
+  [0, -59],
+  [0.055, -44],
+  [0.2, -33],
+  [0.4, -23],
+  [0.69, -12],
+  [0.81, -6.4],
+  [0.92, -3.4],
+  [1, 0],
+]
+const head = [
+  [0, 21],
+  [0.035, 15],
+  [0.16, 10.2],
+  [0.48, 5.9],
+  [0.84, 2.7],
+  [1, 0],
+]
+
+function sample(stops: number[][], level: number) {
+  const index = stops.findIndex(([value]) => value >= level)
+  const [lo, start] = stops[index - 1]
+  const [hi, end] = stops[index]
+  return start + ((end - start) * (level - lo)) / (hi - lo)
+}
+
+function tint(level: number) {
+  return level > 0.93 ? "#def7ff" : level > 0.78 ? "#c7eeff" : level > 0.47 ? "#b1deff" : "#a4d2ff"
+}
+
+const layers = 32
+const bow = 13.4
 const crest = Array.from({ length: layers }, (_, i) => {
   const level = (i + 0.5) / layers
-  const spread = Math.pow(-Math.log(level), 0.6)
-  const back = -22 * spread
-  const front = 7 * spread
+  const back = sample(tail, level)
+  const front = sample(head, level)
   return (
     <path
       key={i}
-      d={`M${back - 13} -100 Q${back + 13} 0 ${back - 13} 100 H${front - 13} Q${front + 13} 0 ${front - 13} -100Z`}
+      d={`M${back - bow} -100 Q${back + bow} 0 ${back - bow} 100 H${front - bow} Q${front + bow} 0 ${front - bow} -100Z`}
       fillOpacity={1 / (layers - i)}
-      fill={level > 0.9 ? "#ddf7ff" : level > 0.6 ? "#bde7ff" : "#a4d2ff"}
+      fill={tint(level)}
     />
   )
 })
@@ -34,28 +64,32 @@ export function WaveShapes({ id }: { id: string }) {
     <defs>
       <g id={id}>{crest}</g>
       <linearGradient id={id + "-fade"}>
-        <stop stopColor="#a4d2ff" stopOpacity="0" />
-        <stop offset="0.44" stopColor="#a4d2ff" stopOpacity="0.4" />
-        <stop offset="0.69" stopColor="#bde7ff" stopOpacity="0.9" />
-        <stop offset="0.74" stopColor="#ddf7ff" />
-        <stop offset="0.81" stopColor="#bde7ff" stopOpacity="0.48" />
-        <stop offset="1" stopColor="#a4d2ff" stopOpacity="0" />
+        {[...tail, ...head.slice(0, -1).reverse()].map(([level, position]) => (
+          <stop
+            key={position}
+            offset={(position + 59) / 80}
+            stopColor={tint(level)}
+            stopOpacity={level}
+          />
+        ))}
       </linearGradient>
       <rect id={id + "-thin"} x="-59" y="-100" width="80" height="200" fill={`url(#${id}-fade)`} />
     </defs>
   )
 }
 
-function phase(key: string) {
+function hash(key: string) {
   let value = 0
-  for (const char of key) value = (Math.imul(value, 31) + char.charCodeAt(0)) >>> 0
-  return value % 4416
+  for (const char of key) value = (Math.imul(value, 37) + char.charCodeAt(0)) >>> 0
+  return value
 }
 
 type WaveProps = {
   shape: string
   clip: string
-  route: string
+  middle: string
+  outer: string
+  incoming: boolean
   start: number
   end: number
   thickness: number
@@ -67,7 +101,9 @@ type WaveProps = {
 export function Wave({
   shape,
   clip,
-  route,
+  middle,
+  outer,
+  incoming,
   start,
   end,
   thickness,
@@ -75,13 +111,17 @@ export function Wave({
   opacity,
   highlighted,
 }: WaveProps) {
+  // Waves leaving the middle column follow the incoming waves by about one crossing.
+  const stagger = hash(outer) % 3
+  const phase =
+    (hash(middle) % 4416) + 2400 * (incoming ? stagger * 0.067 : -0.96 - stagger * 0.052)
   // The viewBox spans 100 units horizontally. Compute tilt in pixels before mapping it back.
   const dy = end - start
   const height = Math.hypot(0.56 * thickness, 0.55 * dy, 9)
   const tilt = (0.42 * dy) / (width ** 2 + dy ** 2 + thickness ** 2)
   const shear = -tilt * height
   const rise = ((1 - tilt * dy) * height) / 100
-  const thin = width * 0.13 * (thickness / (2 * height)) ** 2 < 1.45
+  const thin = width * (bow / 100) * (thickness / (2 * height)) ** 2 < 1.45
   const strength = Math.max(0, Math.min(1, (thickness - 1.25) / 7.75))
   // Clip the blending layer itself. Clipping its child makes the browser repaint the full wave.
   return (
@@ -89,8 +129,9 @@ export function Wave({
       aria-hidden="true"
       pointerEvents="none"
       clipPath={`url(#${clip})`}
+      className="flow-light"
       style={{ mixBlendMode: "overlay" }}
-      opacity={highlighted ? 0.62 : opacity * 0.46 * strength}
+      opacity={highlighted ? 0.62 : opacity * 0.43 * strength}
     >
       <g
         className="flow-projection"
@@ -100,7 +141,7 @@ export function Wave({
           <use
             href={"#" + shape + (thin ? "-thin" : "")}
             className="flow-crest"
-            style={{ animationDelay: `-${phase(route)}ms` }}
+            style={{ animationDelay: `${-(phase + 4416)}ms` }}
           />
         )}
       </g>
