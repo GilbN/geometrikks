@@ -6567,6 +6567,10 @@ export type ApiV1AccessLogsListAccessLogsData = {
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
     excludeMutedIps?: boolean;
+    /**
+     * Keep only requests from IPs on an enabled Spamhaus DROP network list or the current local AbuseIPDB blacklist. If neither list is available, no requests match. On the list endpoint, omitting the time range scans all retained logs.
+     */
+    listed?: boolean;
   };
   url: "/api/v1/access-logs";
 };
@@ -6788,6 +6792,10 @@ export type ApiV1AccessLogsTimelineGetAccessLogTimelineData = {
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
     excludeMutedIps?: boolean;
+    /**
+     * Keep only requests from IPs on an enabled Spamhaus DROP network list or the current local AbuseIPDB blacklist. If neither list is available, no requests match. On the list endpoint, omitting the time range scans all retained logs.
+     */
+    listed?: boolean;
     /**
      * An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.
      */

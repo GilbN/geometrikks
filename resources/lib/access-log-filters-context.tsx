@@ -12,6 +12,7 @@ import { DEFAULT_MUTED_SCOPE, type MutedScope } from "./muted-ips"
 export interface AccessLogFilterState {
   /** Free-text search across url / referrer / user-agent. */
   search: string
+  listed: boolean
   ips: string[]
   ipsExclude: string[]
   /** Exact HTTP Host values, chosen from the facets list. */
@@ -38,6 +39,7 @@ export interface AccessLogFilterState {
 
 export const EMPTY_ACCESS_LOG_FILTERS: AccessLogFilterState = {
   search: "",
+  listed: false,
   ips: [],
   ipsExclude: [],
   hosts: [],
@@ -61,6 +63,7 @@ export const EMPTY_ACCESS_LOG_FILTERS: AccessLogFilterState = {
 /** How many filter groups are set; drives the mobile drawer's badge. */
 export function countActiveAccessLogFilters(filters: AccessLogFilterState): number {
   return (
+    Number(filters.listed) +
     (filters.search ? 1 : 0) +
     (filters.ips.length ? 1 : 0) +
     (filters.ipsExclude.length ? 1 : 0) +

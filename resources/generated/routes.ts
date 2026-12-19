@@ -373,6 +373,7 @@ export interface RouteQueryParams {
     hostNotIn?: string[];
     ipAddressIn?: string[];
     ipAddressNotIn?: string[];
+    listed?: boolean;
     logFormatIn?: string[];
     logFormatNotIn?: string[];
     methodIn?: string[];
@@ -896,6 +897,7 @@ export interface RouteQueryParams {
     hostNotIn?: string[];
     ipAddressIn?: string[];
     ipAddressNotIn?: string[];
+    listed?: boolean;
     logFormatIn?: string[];
     logFormatNotIn?: string[];
     methodIn?: string[];
@@ -1313,7 +1315,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["asnIn", "asnNotIn", "cityIn", "cityNotIn", "countryCodeIn", "countryCodeNotIn", "excludeMutedIps", "fromTimestamp", "granularity", "hostIn", "hostNotIn", "ipAddressIn", "ipAddressNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "otherStatusOnly", "searchIgnoreCase", "searchString", "serverIn", "serverNotIn", "statusIn", "statusNotIn", "toTimestamp", "tz", "window"] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "cityNotIn", "countryCodeIn", "countryCodeNotIn", "excludeMutedIps", "fromTimestamp", "granularity", "hostIn", "hostNotIn", "ipAddressIn", "ipAddressNotIn", "listed", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "otherStatusOnly", "searchIgnoreCase", "searchString", "serverIn", "serverNotIn", "statusIn", "statusNotIn", "toTimestamp", "tz", "window"] as const,
   },
   "get_alert": {
     path: "/api/v1/crowdsec/alerts/{alert_id}",
@@ -1670,7 +1672,7 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
-    queryParams: ["asnIn", "asnNotIn", "cityIn", "cityNotIn", "countryCodeIn", "countryCodeNotIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "ipAddressIn", "ipAddressNotIn", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "orderBy", "otherStatusOnly", "pageSize", "searchIgnoreCase", "searchString", "serverIn", "serverNotIn", "sortOrder", "statusIn", "statusNotIn", "toTimestamp", "window"] as const,
+    queryParams: ["asnIn", "asnNotIn", "cityIn", "cityNotIn", "countryCodeIn", "countryCodeNotIn", "currentPage", "excludeMutedIps", "fromTimestamp", "hostIn", "hostNotIn", "ipAddressIn", "ipAddressNotIn", "listed", "logFormatIn", "logFormatNotIn", "methodIn", "methodNotIn", "orderBy", "otherStatusOnly", "pageSize", "searchIgnoreCase", "searchString", "serverIn", "serverNotIn", "sortOrder", "statusIn", "statusNotIn", "toTimestamp", "window"] as const,
   },
   "list_alert_scenarios": {
     path: "/api/v1/crowdsec/alerts/scenarios",

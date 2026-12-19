@@ -14,6 +14,7 @@ export const ACCESS_LOGS_PAGE_SIZES = [10, 20, 50, 100, 200, 500, 1000] as const
 // clean states produce clean URLs.
 export const accessLogsSearchSchema = z.object({
   logWindow,
+  listed: z.boolean().optional().catch(undefined),
   statusClass: statusClass.optional().catch(undefined),
   q: z.string().optional().catch(undefined),
   ip: z.array(z.string()).optional().catch(undefined),
@@ -64,6 +65,7 @@ export type AccessLogsSearch = z.infer<typeof accessLogsSearchSchema>
 export function decodeAccessLogsSearch(search: AccessLogsSearch): AccessLogFilterState {
   const group = HTTP_CLASSES.find((value) => Number(value[0]) === search.statusClass)
   return {
+    listed: search.listed ?? false,
     search: search.q ?? "",
     ips: search.ip ?? [],
     ipsExclude: search.ipx ?? [],
@@ -91,6 +93,7 @@ export function encodeAccessLogFilters(filters: AccessLogFilterState): Partial<A
   const group =
     filters.statusCodes.length === 1 && typeof first === "string" ? Number(first[0]) : undefined
   return {
+    listed: filters.listed || undefined,
     q: filters.search || undefined,
     ip: arrayParam(filters.ips),
     ipx: arrayParam(filters.ipsExclude),
@@ -132,6 +135,7 @@ function expandStatuses(values: StatusValue[]) {
 
 export function accessLogParams(filters: AccessLogFilterState) {
   return {
+    listed: filters.listed || undefined,
     searchString: filters.search || undefined,
     ipAddressIn: arrayParam(filters.ips),
     ipAddressNotIn: arrayParam(filters.ipsExclude),

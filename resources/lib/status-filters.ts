@@ -7,6 +7,13 @@ export type StatusValue = z.infer<typeof statusValue>
 
 type StatusLists = { statusCodes: StatusValue[]; statusCodesExclude: StatusValue[] }
 
+export function quickStatus({ statusCodes, statusCodesExclude }: StatusLists) {
+  if (statusCodesExclude.length > 0) return ""
+  if (statusCodes.length === 0) return "All"
+  const [first] = statusCodes
+  return statusCodes.length === 1 && (first === "4xx" || first === "5xx") ? first : ""
+}
+
 function covers(group: StatusValue, code: StatusValue) {
   return typeof code === "number" && group === statusClass(code)
 }

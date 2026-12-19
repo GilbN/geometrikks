@@ -2231,6 +2231,7 @@ export interface UseAccessLogsOptions {
   cityNotIn?: string[]
   countryCodeIn?: string[]
   countryCodeNotIn?: string[]
+  listed?: boolean
   statusIn?: number[]
   statusNotIn?: number[]
   sortField?: AccessLogSortField
@@ -2265,6 +2266,7 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
     cityNotIn,
     countryCodeIn,
     countryCodeNotIn,
+    listed,
     statusIn,
     statusNotIn,
     sortField,
@@ -2297,6 +2299,7 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
         cityNotIn,
         countryCodeIn,
         countryCodeNotIn,
+        listed,
         statusIn,
         statusNotIn,
         sortField,
@@ -2329,6 +2332,7 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
         cityNotIn,
         countryCodeIn,
         countryCodeNotIn,
+        listed,
         statusIn,
         statusNotIn,
         sortField,

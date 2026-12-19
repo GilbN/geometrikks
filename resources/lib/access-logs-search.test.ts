@@ -9,6 +9,7 @@ import {
   decodeAccessLogsSearch,
   encodeAccessLogFilters,
 } from "./access-logs-search"
+import { quickStatus } from "./status-filters"
 import { applyFilterUpdate } from "./url-filters"
 
 function decodeUrl(query: string) {
@@ -144,4 +145,27 @@ it("keeps compact class links and expands mixed selections only for the API", ()
   expect(params.statusIn).toHaveLength(103)
   expect(params.statusNotIn).toHaveLength(101)
   expect(params.statusNotIn).toEqual(expect.arrayContaining([300, 399, 503]))
+})
+
+it("keeps Listed and the linked window when a shortcut replaces custom statuses", () => {
+  const logWindow = { from: "2026-01-01T00:00:00Z", to: "2026-01-02T00:00:00Z" }
+  const search = { statusClass: 5, statusx: [503], listed: true, logWindow, page: 3, pageSize: 10 }
+  expect(quickStatus(decodeAccessLogsSearch(search))).toBe("")
+  const next = applyFilterUpdate(
+    accessLogsSearchSchema.parse(search),
+    (filters) => ({ ...filters, statusCodes: ["4xx" as const], statusCodesExclude: [] }),
+    {
+      decode: decodeAccessLogsSearch,
+      encode: encodeAccessLogFilters,
+      resetOnChange: ACCESS_LOGS_RESET_ON_CHANGE,
+    },
+  )
+  expect(next).toMatchObject({
+    statusClass: 4,
+    statusx: undefined,
+    listed: true,
+    logWindow,
+    page: undefined,
+    pageSize: 10,
+  })
 })

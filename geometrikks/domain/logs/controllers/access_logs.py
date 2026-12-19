@@ -28,6 +28,7 @@ from sqlalchemy import or_
 from geometrikks.config.settings import Settings
 from geometrikks.domain.exceptions import DomainValidationError
 from geometrikks.domain.logs.dtos import AccessLogDTO
+from geometrikks.domain.logs.listed import ListedFilter
 from geometrikks.domain.logs.models import AccessLog
 from geometrikks.domain.logs.schemas import (
     AccessLogFacets,
@@ -245,11 +246,34 @@ def provide_access_log_in_filters(
     return result
 
 
+def provide_listed_filter(
+    settings: NamedDependency[SkipValidation[Settings]],
+    time_window: NamedDependency[SkipValidation[LogTimeWindow]],
+    listed: Annotated[
+        bool,
+        QueryParameter(
+            description=(
+                "Keep only requests from IPs on an enabled Spamhaus DROP network list or the current local "
+                "AbuseIPDB blacklist. If neither list is available, no requests match. "
+                "On the list endpoint, omitting the time range scans all retained logs."
+            ),
+            required=False,
+        ),
+    ] = False,
+) -> ListedFilter | None:
+    if not listed:
+        return None
+    return ListedFilter(time_window, drop=settings.drop.enabled, blacklist=settings.abuseipdb.blacklist_enabled)
+
+
 async def provide_in_filters(
     base_in_filters: NamedDependency[SkipValidation[list[FilterTypes]]],
     muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
+    listed_filter: NamedDependency[SkipValidation[ListedFilter | None]] = None,
 ) -> list[FilterTypes]:
     """Adds the muted list to the IN filters, unless the request names an IP to include."""
+    if listed_filter is not None:
+        base_in_filters = [*base_in_filters, cast(FilterTypes, listed_filter)]
     if muted_networks is None or any(
         isinstance(item, IpMatchFilter) and not item.exclude for item in base_in_filters
     ):
@@ -297,6 +321,7 @@ class AccessLogController(Controller):
         ),
         "time_window": Provide(provide_log_time_window, sync_to_thread=False),
         "base_in_filters": Provide(provide_access_log_in_filters, sync_to_thread=False),
+        "listed_filter": Provide(provide_listed_filter, sync_to_thread=False),
         "in_filters": Provide(provide_in_filters),
         "muted_networks": Provide(provide_muted_networks),
     }

@@ -26,6 +26,7 @@ from geometrikks.domain.security.schemas import (
     MatchedClient,
     ThreatGroups,
 )
+from geometrikks.lib.ip_filters import client_ip_sql
 from geometrikks.lib.scan_planning import plan_for_wide_scan
 from geometrikks.lib.time import ensure_utc
 from geometrikks.server.logging import get_logger
@@ -179,20 +180,6 @@ class SecurityEnrichmentRepository:
         ]
 
 
-def _client_ip_sql(column: str) -> str:
-    """SQL for ``column`` with an IPv4-mapped address (::ffff:192.0.2.10) in its IPv4 form.
-
-    PostgreSQL never matches a mapped address against an IPv4 network, and
-    ingest stores client addresses as logged. Matching the unwrapped form
-    against ``drop_networks.cidr`` keeps the join on its GiST index, and
-    counting it makes the two forms of one client a single IP.
-    """
-    return (
-        f"CASE WHEN {column} <<= '::ffff:0:0/96'::inet "
-        f"THEN '0.0.0.0'::inet + ({column} - '::ffff:0:0'::inet) ELSE {column} END"
-    )
-
-
 def _narrowest_network_sql(client_ip: str) -> str:
     """LATERAL subquery giving the narrowest DROP network that holds ``client_ip``.
 
@@ -218,7 +205,7 @@ DROP_ORIGINS_STMT = text(
         MAX(al.timestamp) AS last_seen
     FROM drop_networks dn
     JOIN (
-        SELECT {_client_ip_sql("ip_address")} AS client_ip, timestamp,
+        SELECT {client_ip_sql("ip_address")} AS client_ip, timestamp,
             autonomous_system_number, autonomous_system_organization
         FROM access_logs
         WHERE timestamp >= :start AND timestamp < :end
@@ -252,13 +239,13 @@ class DropTrafficRepository:
         else:
             params = stitch_params(start_ts, end_ts, granularity)
             cagg_leg = f"""
-                SELECT {_client_ip_sql("ip_address")} AS client_ip, hits, bucket AS seen_at
+                SELECT {client_ip_sql("ip_address")} AS client_ip, hits, bucket AS seen_at
                 FROM log_ip_{granularity.value}_stats
                 WHERE bucket >= :a_start AND bucket < :a_end {muted_sql}
                 UNION ALL
             """
         raw_leg = f"""
-                SELECT {_client_ip_sql("ip_address")} AS client_ip, CAST(1 AS BIGINT) AS hits, timestamp AS seen_at
+                SELECT {client_ip_sql("ip_address")} AS client_ip, CAST(1 AS BIGINT) AS hits, timestamp AS seen_at
                 FROM access_logs
                 WHERE timestamp >= :{{leg_start}} AND timestamp < :{{leg_end}} {muted_sql}
         """

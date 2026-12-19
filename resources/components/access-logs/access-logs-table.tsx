@@ -627,7 +627,11 @@ export function AccessLogsTable({
           }
           state={state}
           error="Failed to load access logs."
-          empty="No access logs match these filters."
+          empty={
+            filters.listed
+              ? "No requests match these filters. Listed needs a loaded Spamhaus DROP network list or a current local AbuseIPDB blacklist."
+              : "No access logs match these filters."
+          }
           beforeBody={
             isError && !data ? undefined : (
               <LogTimeline

@@ -1831,6 +1831,7 @@ export interface AccessLogsParams extends AccessLogFilterParams {
 }
 
 export interface AccessLogFilterParams {
+  listed?: boolean
   fromTimestamp: string
   toTimestamp: string
   /** Free-text search across url / referrer / user-agent. */
@@ -1894,6 +1895,7 @@ function accessLogFilterQuery(params: AccessLogFilterParams) {
     }
   }
   return {
+    listed: params.listed || undefined,
     fromTimestamp: params.fromTimestamp,
     toTimestamp: params.toTimestamp,
     searchString: params.searchString || undefined,

@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from geometrikks.domain.drop.models import DropAsn, DropListState, DropNetwork
@@ -19,6 +19,7 @@ from geometrikks.server.logging import get_logger
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from sqlalchemy import ColumnElement
     from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = get_logger(__name__)
@@ -86,6 +87,15 @@ def _unwrap_mapped(address: IPv4Address | IPv6Address) -> IPv4Address | IPv6Addr
     if isinstance(address, IPv6Address) and address.ipv4_mapped is not None:
         return address.ipv4_mapped
     return address
+
+
+def drop_network_match_sql(ip: ColumnElement) -> ColumnElement[bool]:
+    # Disabling a feed leaves its rows behind. An ASN feed alone cannot make networks available.
+    loaded = select(DropListState.feed).where(
+        DropListState.feed.in_(NETWORK_FEEDS), DropListState.fetched_at.is_not(None)
+    ).exists()
+    network = select(DropNetwork.cidr).where(DropNetwork.cidr.bool_op(">>=")(ip)).exists()
+    return and_(loaded, network)
 
 
 class DropSnapshot:
