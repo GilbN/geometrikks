@@ -3192,6 +3192,22 @@ export const DefaultServerLocationViewSchema = {
   type: "object",
 } as const;
 
+export const DeleteIconUploadPayloadSchema = {
+  description: "The assignment revisions shown when confirming deletion.",
+  properties: {
+    expectedRevisions: {
+      items: {
+        format: "uuid",
+        type: "string",
+      },
+      type: "array",
+    },
+  },
+  required: ["expectedRevisions"],
+  title: "DeleteIconUploadPayload",
+  type: "object",
+} as const;
+
 export const DisabledConnectionSchema = {
   description:
     "Authentication is disabled, so this response does not validate a supplied key.",
@@ -6003,11 +6019,22 @@ export const HostIconViewSchema = {
         },
       ],
     },
+    uploadId: {
+      oneOf: [
+        {
+          format: "uuid",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     uploaded: {
       type: "boolean",
     },
   },
-  required: ["host", "revision", "slug", "uploaded"],
+  required: ["host", "revision", "slug", "uploadId", "uploaded"],
   title: "HostIconView",
   type: "object",
 } as const;
@@ -6108,6 +6135,23 @@ export const HypertableStatsViewSchema = {
     "totalBytes",
   ],
   title: "HypertableStatsView",
+  type: "object",
+} as const;
+
+export const IconUploadViewSchema = {
+  description:
+    "A saved PNG identified by its ID. Several uploads may share a filename.",
+  properties: {
+    filename: {
+      type: "string",
+    },
+    id: {
+      format: "uuid",
+      type: "string",
+    },
+  },
+  required: ["filename", "id"],
+  title: "IconUploadView",
   type: "object",
 } as const;
 
@@ -10096,7 +10140,7 @@ export const SetAcknowledgementSchema = {
 
 export const SetHostIconPayloadSchema = {
   description:
-    "Send a catalogue slug, a PNG data URL or null to reset. Use null as the revision for a new host.",
+    "Send a catalogue slug, a PNG data URL with a filename, upload:<uuid> or null to reset. Use null as the revision for a new host.",
   properties: {
     choice: {
       oneOf: [
@@ -10112,6 +10156,16 @@ export const SetHostIconPayloadSchema = {
       oneOf: [
         {
           format: "uuid",
+          type: "string",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    filename: {
+      oneOf: [
+        {
           type: "string",
         },
         {

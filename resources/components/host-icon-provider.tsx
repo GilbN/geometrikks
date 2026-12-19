@@ -15,10 +15,10 @@ function useAssignments() {
   return useMemo(() => {
     const choices = new Map<string, string>()
     const revisions = new Map<string, string>()
-    for (const { host, slug, revision, uploaded } of data ?? []) {
+    for (const { host, slug, revision, uploadId } of data ?? []) {
       revisions.set(host, revision)
       if (slug) choices.set(host, slug)
-      if (uploaded) choices.set(host, `upload:${revision}`)
+      if (uploadId) choices.set(host, `upload:${uploadId}`)
     }
     return { choices, revisions, loaded: !!data, isError, refetch }
   }, [data, isError, refetch])

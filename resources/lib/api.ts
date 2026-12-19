@@ -58,6 +58,8 @@ import {
   apiV1AuthApiKeysCreateApiKey,
   apiV1AuthApiKeysKeyIdRevokeApiKey,
   apiV1HostIconsListHostIcons,
+  apiV1HostIconsUploadsListUploads,
+  apiV1HostIconsUploadsUploadIdDeleteRemoveUpload,
   apiV1HostIconsSetHostIcon,
   apiV1MutedIpsListMutedIps,
   apiV1MutedIpsCreateMutedIp,
@@ -251,6 +253,27 @@ export async function revokeApiKey(keyId: string): Promise<void> {
 
 export async function fetchHostIcons(signal?: AbortSignal) {
   const { data } = await apiV1HostIconsListHostIcons({ signal, throwOnError: true })
+  return data
+}
+
+export async function fetchIconUploads(signal?: AbortSignal) {
+  const { data } = await apiV1HostIconsUploadsListUploads({ signal, throwOnError: true })
+  return data
+}
+
+export async function deleteIconUpload({
+  uploadId,
+  expectedRevisions,
+}: {
+  uploadId: string
+  expectedRevisions: string[]
+}) {
+  const { data } = await apiV1HostIconsUploadsUploadIdDeleteRemoveUpload({
+    path: { upload_id: uploadId },
+    body: { expectedRevisions },
+    signal: AbortSignal.timeout(15_000),
+    throwOnError: true,
+  })
   return data
 }
 

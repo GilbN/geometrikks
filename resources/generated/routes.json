@@ -1476,6 +1476,13 @@
       },
       "uri": "/api/v1/abuseipdb/reports"
     },
+    "list_uploads": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "uri": "/api/v1/host-icons/uploads"
+    },
     "live_feed": {
       "channel_key": "ws__live",
       "method": "ws",
@@ -1558,6 +1565,32 @@
         "GET"
       ],
       "uri": "/api/v1/settings"
+    },
+    "read_upload": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "parameterTypes": {
+        "upload_id": "UUID"
+      },
+      "parameters": [
+        "upload_id"
+      ],
+      "uri": "/api/v1/host-icons/uploads/{upload_id}"
+    },
+    "remove_upload": {
+      "method": "post",
+      "methods": [
+        "POST"
+      ],
+      "parameterTypes": {
+        "upload_id": "UUID"
+      },
+      "parameters": [
+        "upload_id"
+      ],
+      "uri": "/api/v1/host-icons/uploads/{upload_id}/delete"
     },
     "revoke_api_key": {
       "method": "delete",

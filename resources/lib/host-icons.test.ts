@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test"
-import { buildCatalog, findLogos } from "./host-icon-catalog"
+import { buildCatalog, findLogos, matchesUpload } from "./host-icon-catalog"
 import { hostKey, logoUrl } from "./host-icons"
 
 describe("host icons", () => {
@@ -16,6 +16,11 @@ describe("host icons", () => {
     ]) {
       expect(logoUrl(value)).toBeUndefined()
     }
+  })
+  it("matches uploaded filenames with or without the extension and normalizes Unicode", () => {
+    expect(matchesUpload("Blå-Server.webp", "BLA\u030A server")).toBe(true)
+    expect(matchesUpload("Blå-Server.webp", "blå-server.WEBP")).toBe(true)
+    expect(matchesUpload("Blå-Server.webp", "green")).toBe(false)
   })
   it("searches variant names and aliases without listing absent artwork", () => {
     const results = buildCatalog([

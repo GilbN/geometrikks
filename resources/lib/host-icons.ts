@@ -6,7 +6,8 @@ export const isUpload = (value: string) =>
   value.length <= 87406 && /^data:image\/png;base64,iVBORw0KGgo[a-zA-Z0-9+/]+={0,2}$/.test(value)
 export const logoUrl = (id: string) => {
   if (isLogoId(id)) return `/static/host-icons/${id}.webp?v=${revision}`
-  if (/^upload:[a-f0-9-]{36}$/.test(id)) return `/api/v1/host-icons/${id.slice(7)}`
+  if (/^upload:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))
+    return `/api/v1/host-icons/uploads/${id.slice(7)}`
   return undefined
 }
 

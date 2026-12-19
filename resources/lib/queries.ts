@@ -69,6 +69,8 @@ import {
   revokeApiKey,
   type CreateApiKeyPayload,
   fetchHostIcons,
+  fetchIconUploads,
+  deleteIconUpload,
   setHostIcon,
   fetchMutedIps,
   addMutedIp,
@@ -203,7 +205,7 @@ import {
   noteListLoaded,
   type MutedScope,
 } from "./muted-ips"
-import type { CreateMutedIpPayload, HostIconView } from "@/generated/api/types.gen"
+import type { CreateMutedIpPayload, HostIconView, IconUploadView } from "@/generated/api/types.gen"
 
 // ============================================================================
 // Query Keys
@@ -240,6 +242,7 @@ export const queryKeys = {
   },
   settings: ["settings"] as const,
   hostIcons: ["host-icons"] as const,
+  iconUploads: ["host-icon-uploads"] as const,
   mutedIps: ["muted-ips"] as const,
   auth: {
     me: ["auth", "me"] as const,
@@ -745,10 +748,46 @@ export function useHostIconsQuery() {
   })
 }
 
+export function useIconUploads() {
+  return useQuery({
+    queryKey: queryKeys.iconUploads,
+    queryFn: ({ signal }) => fetchIconUploads(signal),
+    retry: false,
+    refetchInterval: 30_000,
+  })
+}
+
+export function useDeleteIconUpload() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: deleteIconUpload,
+    networkMode: "always",
+    onSuccess: async (resets, { uploadId }) => {
+      await Promise.all(
+        [queryKeys.hostIcons, queryKeys.iconUploads].map((queryKey) =>
+          client.cancelQueries({ queryKey }),
+        ),
+      )
+      client.setQueryData<IconUploadView[]>(queryKeys.iconUploads, (prior) =>
+        prior?.filter((row) => row.id !== uploadId),
+      )
+      const changed = new Map(resets.map((row) => [row.host, row]))
+      client.setQueryData<HostIconView[]>(queryKeys.hostIcons, (prior) =>
+        prior?.map((row) => changed.get(row.host) ?? row),
+      )
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.hostIcons })
+      void client.invalidateQueries({ queryKey: queryKeys.iconUploads })
+    },
+  })
+}
+
 export function useSetHostIcon() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: setHostIcon,
+    networkMode: "always",
     gcTime: 0,
     onSuccess: async ({ current }) => {
       await client.cancelQueries({ queryKey: queryKeys.hostIcons })
@@ -759,6 +798,7 @@ export function useSetHostIcon() {
     },
     onSettled: () => {
       void client.invalidateQueries({ queryKey: queryKeys.hostIcons })
+      void client.invalidateQueries({ queryKey: queryKeys.iconUploads })
     },
   })
 }

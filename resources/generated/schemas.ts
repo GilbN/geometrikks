@@ -254,6 +254,14 @@ import type {
   ApiV1HostIconsSetHostIconData,
   ApiV1HostIconsSetHostIconErrors,
   ApiV1HostIconsSetHostIconResponses,
+  ApiV1HostIconsUploadsListUploadsData,
+  ApiV1HostIconsUploadsListUploadsResponses,
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadData,
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors,
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses,
+  ApiV1HostIconsUploadsUploadIdReadUploadData,
+  ApiV1HostIconsUploadsUploadIdReadUploadErrors,
+  ApiV1HostIconsUploadsUploadIdReadUploadResponses,
   ApiV1InstancesInstanceNameDeleteInstanceData,
   ApiV1InstancesInstanceNameDeleteInstanceErrors,
   ApiV1InstancesInstanceNameDeleteInstanceResponses,
@@ -423,6 +431,7 @@ export type OperationName =
   | "list_report_history"
   | "list_reported_ips"
   | "list_reports"
+  | "list_uploads"
   | "login"
   | "logout"
   | "lookup_decisions"
@@ -431,6 +440,8 @@ export type OperationName =
   | "options"
   | "read_host_icon"
   | "read_settings"
+  | "read_upload"
+  | "remove_upload"
   | "revoke_api_key"
   | "rotate"
   | "run_scheduler_job"
@@ -541,6 +552,7 @@ export interface OperationDataTypes {
   "list_report_history": ApiV1AbuseipdbReportsHistoryListReportHistoryData
   "list_reported_ips": ApiV1AbuseipdbReportedIpsListReportedIpsData
   "list_reports": ApiV1AbuseipdbReportsListReportsData
+  "list_uploads": ApiV1HostIconsUploadsListUploadsData
   "login": ApiV1AuthLoginLoginData
   "logout": ApiV1AuthLogoutLogoutData
   "lookup_decisions": ApiV1CrowdsecDecisionsLookupLookupDecisionsData
@@ -549,6 +561,8 @@ export interface OperationDataTypes {
   "options": ApiV1AuthOptionsOptionsData
   "read_host_icon": ApiV1HostIconsRevisionReadHostIconData
   "read_settings": ApiV1SettingsReadSettingsData
+  "read_upload": ApiV1HostIconsUploadsUploadIdReadUploadData
+  "remove_upload": ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadData
   "revoke_api_key": ApiV1AuthApiKeysKeyIdRevokeApiKeyData
   "rotate": ApiV1LogsRotateRotateData
   "run_scheduler_job": ApiV1SystemSchedulerJobsJobIdRunRunSchedulerJobData
@@ -660,6 +674,7 @@ export interface OperationResponseTypes {
   "list_report_history": ApiV1AbuseipdbReportsHistoryListReportHistoryResponses
   "list_reported_ips": ApiV1AbuseipdbReportedIpsListReportedIpsResponses
   "list_reports": ApiV1AbuseipdbReportsListReportsResponses
+  "list_uploads": ApiV1HostIconsUploadsListUploadsResponses
   "login": ApiV1AuthLoginLoginResponses
   "logout": ApiV1AuthLogoutLogoutResponses
   "lookup_decisions": ApiV1CrowdsecDecisionsLookupLookupDecisionsResponses
@@ -668,6 +683,8 @@ export interface OperationResponseTypes {
   "options": ApiV1AuthOptionsOptionsResponses
   "read_host_icon": ApiV1HostIconsRevisionReadHostIconResponses
   "read_settings": ApiV1SettingsReadSettingsResponses
+  "read_upload": ApiV1HostIconsUploadsUploadIdReadUploadResponses
+  "remove_upload": ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses
   "revoke_api_key": ApiV1AuthApiKeysKeyIdRevokeApiKeyResponses
   "rotate": ApiV1LogsRotateRotateResponses
   "run_scheduler_job": ApiV1SystemSchedulerJobsJobIdRunRunSchedulerJobResponses
@@ -779,6 +796,7 @@ export interface OperationErrorTypes {
   "list_report_history": ApiV1AbuseipdbReportsHistoryListReportHistoryErrors
   "list_reported_ips": never
   "list_reports": ApiV1AbuseipdbReportsListReportsErrors
+  "list_uploads": never
   "login": ApiV1AuthLoginLoginErrors
   "logout": ApiV1AuthLogoutLogoutErrors
   "lookup_decisions": ApiV1CrowdsecDecisionsLookupLookupDecisionsErrors
@@ -787,6 +805,8 @@ export interface OperationErrorTypes {
   "options": never
   "read_host_icon": ApiV1HostIconsRevisionReadHostIconErrors
   "read_settings": never
+  "read_upload": ApiV1HostIconsUploadsUploadIdReadUploadErrors
+  "remove_upload": ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors
   "revoke_api_key": ApiV1AuthApiKeysKeyIdRevokeApiKeyErrors
   "rotate": never
   "run_scheduler_job": ApiV1SystemSchedulerJobsJobIdRunRunSchedulerJobErrors

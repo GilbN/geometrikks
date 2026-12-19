@@ -26,9 +26,9 @@ const labels = new Map([
   ["adguard-home", "AdGuard Home"],
   ["paperless-ngx", "Paperless-ngx"],
 ])
-export function iconName(id?: string) {
+export function iconName(id?: string, names?: ReadonlyMap<string, string>) {
   if (!id) return "Generated initial"
-  if (!isLogoId(id)) return "Custom upload"
+  if (!isLogoId(id)) return names?.get(id) ?? "Custom upload"
   return (
     labels.get(id) ??
     id
@@ -37,7 +37,14 @@ export function iconName(id?: string) {
       .join(" ")
   )
 }
-const normalize = (term: string) => term.toLowerCase().replace(/[\s_-]/g, "")
+const normalize = (term: string) =>
+  term
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[\s_-]/g, "")
+export const matchesUpload = (filename: string, search: string) =>
+  normalize(filename).includes(normalize(search))
+
 export function buildCatalog(rows: [string, string[]][]) {
   const entries = new Map(rows)
   return [...new Set([...featured, ...entries.keys()])]

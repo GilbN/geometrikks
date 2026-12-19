@@ -116,6 +116,7 @@ export type RouteName =
   | "list_report_history"
   | "list_reported_ips"
   | "list_reports"
+  | "list_uploads"
   | "live_feed"
   | "login"
   | "logout"
@@ -126,6 +127,8 @@ export type RouteName =
   | "options"
   | "read_host_icon"
   | "read_settings"
+  | "read_upload"
+  | "remove_upload"
   | "revoke_api_key"
   | "rotate"
   | "run_scheduler_job"
@@ -265,6 +268,7 @@ export interface RoutePathParams {
   "list_report_history": Record<string, never>;
   "list_reported_ips": Record<string, never>;
   "list_reports": Record<string, never>;
+  "list_uploads": Record<string, never>;
   "live_feed": Record<string, never>;
   "login": Record<string, never>;
   "logout": Record<string, never>;
@@ -277,6 +281,12 @@ export interface RoutePathParams {
     revision: UUID;
   };
   "read_settings": Record<string, never>;
+  "read_upload": {
+    upload_id: UUID;
+  };
+  "remove_upload": {
+    upload_id: UUID;
+  };
   "revoke_api_key": {
     key_id: UUID;
   };
@@ -1077,6 +1087,7 @@ export interface RouteQueryParams {
   "list_reports": {
     ipAddress: string;
   };
+  "list_uploads": Record<string, never>;
   "live_feed": Record<string, never>;
   "login": Record<string, never>;
   "logout": Record<string, never>;
@@ -1089,6 +1100,8 @@ export interface RouteQueryParams {
   "options": Record<string, never>;
   "read_host_icon": Record<string, never>;
   "read_settings": Record<string, never>;
+  "read_upload": Record<string, never>;
+  "remove_upload": Record<string, never>;
   "revoke_api_key": Record<string, never>;
   "rotate": Record<string, never>;
   "run_scheduler_job": Record<string, never>;
@@ -1779,6 +1792,13 @@ export const routeDefinitions = {
     pathParams: [] as const,
     queryParams: ["ipAddress"] as const,
   },
+  "list_uploads": {
+    path: "/api/v1/host-icons/uploads",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: [] as const,
+    queryParams: [] as const,
+  },
   "live_feed": {
     path: "/ws/live",
     methods: ["WS"] as const,
@@ -1851,6 +1871,20 @@ export const routeDefinitions = {
     methods: ["GET"] as const,
     method: "get",
     pathParams: [] as const,
+    queryParams: [] as const,
+  },
+  "read_upload": {
+    path: "/api/v1/host-icons/uploads/{upload_id}",
+    methods: ["GET"] as const,
+    method: "get",
+    pathParams: ["upload_id"] as const,
+    queryParams: [] as const,
+  },
+  "remove_upload": {
+    path: "/api/v1/host-icons/uploads/{upload_id}/delete",
+    methods: ["POST"] as const,
+    method: "post",
+    pathParams: ["upload_id"] as const,
     queryParams: [] as const,
   },
   "revoke_api_key": {

@@ -215,13 +215,17 @@ You can choose light and dark themes separately. The eight themes are Aurora, Mo
 
 #### Host icons
 
-Open **Settings > Appearance > Host icons** and select a host from Access Logs. Search the built-in [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) collection or choose **Upload** for a PNG, JPEG or WebP up to 2 MiB and 4096 pixels on each side. Light and dark variants are separate choices.
+In **Settings > Appearance > Host icons**, choose **Manage icons** and select a host from Access Logs. Search the built-in [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) collection or choose **Upload** for a PNG, JPEG or WebP up to 2 MiB and 4096 pixels on each side. Light and dark variants are separate choices.
 
 History, Live tail, request details and the Top URLs table in Analytics show your choice next to the host. You also see the icon in the **Host** filters in Access Logs, Error Logs and Analytics. On desktop, a filter chip shows the icon when it names one host.
 
-Select **Generated initial** to remove the icon or **Undo** to restore the last choice. Host names ignore case and include the port if present.
+**Search logos** finds uploaded icons by their original filenames as well as built-in logos. To reuse an upload, select another host and choose the image under **Uploaded icons**. Everyone on this instance can see the filename and image.
 
-Everyone using this instance sees the same icons. Your browser resizes uploads to fit 96 pixels. GeoMetrikks stores the choices and resized images in PostgreSQL, so your database backups include them. The built-in icons ship with GeoMetrikks. No host names or uploads go to an icon service.
+Select **Generated initial** to clear a host’s assignment or **Undo** to restore the last choice. Both keep the image in **Uploaded icons**. To delete it for everyone, choose the trash button beside the filename and review the affected hosts. **Delete icon** returns those hosts to initials. You can’t undo a deletion.
+
+Host names ignore case and include the port if present.
+
+Your browser resizes uploads to fit 96 pixels. GeoMetrikks stores the choices and resized images in PostgreSQL, so your database backups include them. The built-in icons ship with GeoMetrikks. No host names or uploads go to an icon service.
 
 ### Changelog
 

@@ -257,6 +257,14 @@ import type {
   ApiV1HostIconsSetHostIconData,
   ApiV1HostIconsSetHostIconErrors,
   ApiV1HostIconsSetHostIconResponses,
+  ApiV1HostIconsUploadsListUploadsData,
+  ApiV1HostIconsUploadsListUploadsResponses,
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadData,
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors,
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses,
+  ApiV1HostIconsUploadsUploadIdReadUploadData,
+  ApiV1HostIconsUploadsUploadIdReadUploadErrors,
+  ApiV1HostIconsUploadsUploadIdReadUploadResponses,
   ApiV1InstancesInstanceNameDeleteInstanceData,
   ApiV1InstancesInstanceNameDeleteInstanceErrors,
   ApiV1InstancesInstanceNameDeleteInstanceResponses,
@@ -3012,7 +3020,7 @@ export const apiV1GeoLocationsLocationIdTopIpsGetLocationTopIps = <
 /**
  * List host icons
  *
- * Returns current revisions, including resets. Read uploaded images separately by revision.
+ * Returns current revisions, including resets. Use uploadId to read a saved PNG.
  */
 export const apiV1HostIconsListHostIcons = <
   ThrowOnError extends boolean = false,
@@ -3039,7 +3047,7 @@ export const apiV1HostIconsListHostIcons = <
 /**
  * Set a host icon
  *
- * Send the HTTP host including its port, expectedRevision and choice. Use the last listed revision or null for a new host. Choose a bundled icon slug, a base64 PNG data URL up to 96 × 96 pixels and 64 KiB decoded, or null to restore the initial. To undo, send previous with the new revision.
+ * Send the HTTP host including its port, expectedRevision and choice. Use the last listed revision or null for a new host. Choose a bundled icon slug, a base64 PNG data URL up to 96 × 96 pixels and 64 KiB decoded with its filename, upload:<uuid> to reuse a saved icon, or null for initials. To undo, send previous with the new revision. The filename must be a basename of up to 255 characters.
  */
 export const apiV1HostIconsSetHostIcon = <ThrowOnError extends boolean = false>(
   options: Options<ApiV1HostIconsSetHostIconData, ThrowOnError>,
@@ -3062,6 +3070,106 @@ export const apiV1HostIconsSetHostIcon = <ThrowOnError extends boolean = false>(
       { scheme: "bearer", type: "http" },
     ],
     url: "/api/v1/host-icons",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * List uploaded icons
+ *
+ * Lists saved filenames and upload IDs, including uploads that no host currently uses.
+ */
+export const apiV1HostIconsUploadsListUploads = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<ApiV1HostIconsUploadsListUploadsData, ThrowOnError>,
+): RequestResult<
+  ApiV1HostIconsUploadsListUploadsResponses,
+  unknown,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1HostIconsUploadsListUploadsResponses,
+    unknown,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/host-icons/uploads",
+    ...options,
+  });
+
+/**
+ * Read a saved icon
+ *
+ * Returns the resized PNG by upload ID, even if its original host now uses a different icon.
+ */
+export const apiV1HostIconsUploadsUploadIdReadUpload = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<ApiV1HostIconsUploadsUploadIdReadUploadData, ThrowOnError>,
+): RequestResult<
+  ApiV1HostIconsUploadsUploadIdReadUploadResponses,
+  ApiV1HostIconsUploadsUploadIdReadUploadErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1HostIconsUploadsUploadIdReadUploadResponses,
+    ApiV1HostIconsUploadsUploadIdReadUploadErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/host-icons/uploads/{upload_id}",
+    ...options,
+  });
+
+/**
+ * Delete an uploaded icon
+ *
+ * Permanently deletes the upload and restores initials for its hosts. Send expectedRevisions with all current assignment revisions for this upload, or an empty list for an unused upload. Returns the reset assignments. If the set changed, nothing is deleted.
+ */
+export const apiV1HostIconsUploadsUploadIdDeleteRemoveUpload = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<
+    ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses,
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses,
+    ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/host-icons/uploads/{upload_id}/delete",
     ...options,
     headers: {
       "Content-Type": "application/json",

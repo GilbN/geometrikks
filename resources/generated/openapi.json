@@ -3226,6 +3226,23 @@
         "title": "DefaultServerLocationView",
         "type": "object"
       },
+      "DeleteIconUploadPayload": {
+        "description": "The assignment revisions shown when confirming deletion.",
+        "properties": {
+          "expectedRevisions": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "expectedRevisions"
+        ],
+        "title": "DeleteIconUploadPayload",
+        "type": "object"
+      },
       "DisabledConnection": {
         "description": "Authentication is disabled, so this response does not validate a supplied key.",
         "properties": {
@@ -6048,6 +6065,17 @@
               }
             ]
           },
+          "uploadId": {
+            "oneOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "uploaded": {
             "type": "boolean"
           }
@@ -6056,6 +6084,7 @@
           "host",
           "revision",
           "slug",
+          "uploadId",
           "uploaded"
         ],
         "title": "HostIconView",
@@ -6157,6 +6186,24 @@
           "totalBytes"
         ],
         "title": "HypertableStatsView",
+        "type": "object"
+      },
+      "IconUploadView": {
+        "description": "A saved PNG identified by its ID. Several uploads may share a filename.",
+        "properties": {
+          "filename": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "id"
+        ],
+        "title": "IconUploadView",
         "type": "object"
       },
       "IngestionHealth": {
@@ -10217,7 +10264,7 @@
         "type": "object"
       },
       "SetHostIconPayload": {
-        "description": "Send a catalogue slug, a PNG data URL or null to reset. Use null as the revision for a new host.",
+        "description": "Send a catalogue slug, a PNG data URL with a filename, upload:<uuid> or null to reset. Use null as the revision for a new host.",
         "properties": {
           "choice": {
             "oneOf": [
@@ -10233,6 +10280,16 @@
             "oneOf": [
               {
                 "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "filename": {
+            "oneOf": [
+              {
                 "type": "string"
               },
               {
@@ -31538,7 +31595,7 @@
     "/api/v1/host-icons": {
       "get": {
         "deprecated": false,
-        "description": "Returns current revisions, including resets. Read uploaded images separately by revision.",
+        "description": "Returns current revisions, including resets. Use uploadId to read a saved PNG.",
         "operationId": "ApiV1HostIconsListHostIcons",
         "responses": {
           "200": {
@@ -31563,7 +31620,7 @@
       },
       "put": {
         "deprecated": false,
-        "description": "Send the HTTP host including its port, expectedRevision and choice. Use the last listed revision or null for a new host. Choose a bundled icon slug, a base64 PNG data URL up to 96 × 96 pixels and 64 KiB decoded, or null to restore the initial. To undo, send previous with the new revision.",
+        "description": "Send the HTTP host including its port, expectedRevision and choice. Use the last listed revision or null for a new host. Choose a bundled icon slug, a base64 PNG data URL up to 96 × 96 pixels and 64 KiB decoded with its filename, upload:<uuid> to reuse a saved icon, or null for initials. To undo, send previous with the new revision. The filename must be a basename of up to 255 characters.",
         "operationId": "ApiV1HostIconsSetHostIcon",
         "requestBody": {
           "content": {
@@ -31631,6 +31688,16 @@
             },
             "description": "Bad request syntax or unsupported method"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No upload has this ID."
+          },
           "409": {
             "content": {
               "application/json": {
@@ -31653,6 +31720,251 @@
           }
         },
         "summary": "Set a host icon",
+        "tags": [
+          "Host icons"
+        ]
+      }
+    },
+    "/api/v1/host-icons/uploads": {
+      "get": {
+        "deprecated": false,
+        "description": "Lists saved filenames and upload IDs, including uploads that no host currently uses.",
+        "operationId": "ApiV1HostIconsUploadsListUploads",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IconUploadView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {}
+          }
+        },
+        "summary": "List uploaded icons",
+        "tags": [
+          "Host icons"
+        ]
+      }
+    },
+    "/api/v1/host-icons/uploads/{upload_id}": {
+      "get": {
+        "deprecated": false,
+        "description": "Returns the resized PNG by upload ID, even if its original host now uses a different icon.",
+        "operationId": "ApiV1HostIconsUploadsUploadIdReadUpload",
+        "parameters": [
+          {
+            "deprecated": false,
+            "description": "The ID returned by the uploaded icons list.",
+            "in": "path",
+            "name": "upload_id",
+            "required": true,
+            "schema": {
+              "description": "The ID returned by the uploaded icons list.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {}
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Validation Exception",
+                  "examples": [
+                    {
+                      "code": "validation_failed",
+                      "detail": "Bad Request",
+                      "extra": {},
+                      "status_code": 400
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "description": "A stable machine-readable error code.",
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "extra": {
+                      "additionalProperties": {},
+                      "type": [
+                        "null",
+                        "object",
+                        "array"
+                      ]
+                    },
+                    "status_code": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "detail",
+                    "status_code",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad request syntax or unsupported method"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No upload has this ID."
+          }
+        },
+        "summary": "Read a saved icon",
+        "tags": [
+          "Host icons"
+        ]
+      }
+    },
+    "/api/v1/host-icons/uploads/{upload_id}/delete": {
+      "post": {
+        "deprecated": false,
+        "description": "Permanently deletes the upload and restores initials for its hosts. Send expectedRevisions with all current assignment revisions for this upload, or an empty list for an unused upload. Returns the reset assignments. If the set changed, nothing is deleted.",
+        "operationId": "ApiV1HostIconsUploadsUploadIdDeleteRemoveUpload",
+        "parameters": [
+          {
+            "deprecated": false,
+            "description": "The upload ID to remove from this instance.",
+            "in": "path",
+            "name": "upload_id",
+            "required": true,
+            "schema": {
+              "description": "The upload ID to remove from this instance.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteIconUploadPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HostIconView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Request fulfilled, document follows",
+            "headers": {}
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Validation Exception",
+                  "examples": [
+                    {
+                      "code": "validation_failed",
+                      "detail": "Bad Request",
+                      "extra": {},
+                      "status_code": 400
+                    }
+                  ],
+                  "properties": {
+                    "code": {
+                      "description": "A stable machine-readable error code.",
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "extra": {
+                      "additionalProperties": {},
+                      "type": [
+                        "null",
+                        "object",
+                        "array"
+                      ]
+                    },
+                    "status_code": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "detail",
+                    "status_code",
+                    "code"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad request syntax or unsupported method"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No upload has this ID."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The assignments changed."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Send application/json."
+          }
+        },
+        "summary": "Delete an uploaded icon",
         "tags": [
           "Host icons"
         ]
@@ -31733,6 +32045,16 @@
               }
             },
             "description": "Bad request syntax or unsupported method"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No image has this revision."
           }
         },
         "summary": "Read an uploaded host icon",

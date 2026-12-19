@@ -5,11 +5,12 @@ import { ErrorBanner } from "@/components/error-banner"
 import { IconTile } from "@/components/host-icon"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { fetchCatalog, findLogos, iconName } from "@/lib/host-icon-catalog"
+import { fetchCatalog, findLogos, iconName, matchesUpload } from "@/lib/host-icon-catalog"
 import { isLogoId, logoUrl } from "@/lib/host-icons"
 import { readUpload } from "@/lib/host-icon-upload"
 import { PANEL_TITLE } from "@/lib/typography"
 import { cn } from "@/lib/utils"
+import { UploadedIcons, UploadError, type UploadLibrary } from "./uploaded-icons"
 
 export function SearchBox({
   label,
@@ -55,11 +56,15 @@ export function HostIconPicker({
   onPick,
   revision,
   back,
+  library,
+  busy,
 }: {
+  library: UploadLibrary
+  busy: boolean
   host: string
   choice?: string
   revision?: string
-  onPick: (value: string | undefined, expectedRevision?: string) => void
+  onPick: (value: string | undefined, expectedRevision?: string, filename?: string) => void
   back?: () => void
 }) {
   const catalog = useQuery({
@@ -75,6 +80,9 @@ export function HostIconPicker({
   const input = useRef<HTMLInputElement>(null)
   const pending = useRef(0)
   const uploadRevision = useRef<string | undefined>(undefined)
+  const uploads = library.uploads.filter((upload) => matchesUpload(upload.filename, search))
+  const selectedIndex = uploads.findIndex((entry) => "upload:" + entry.id === choice)
+  if (selectedIndex > 0) uploads.unshift(...uploads.splice(selectedIndex, 1))
   const results = findLogos(catalog.data ?? [], search)
   const upload = choice && !isLogoId(choice)
   function pick(value?: string) {
@@ -89,7 +97,7 @@ export function HostIconPicker({
       const icon = await readUpload(file)
       if (input.current && attempt === pending.current) {
         setError("")
-        onPick(icon, expected)
+        onPick(icon, expected, file.name)
       }
     } catch (reason) {
       if (input.current && attempt === pending.current)
@@ -147,40 +155,21 @@ export function HostIconPicker({
         />
         <button
           type="button"
-          aria-label={upload ? "Replace custom upload" : "Upload image"}
-          aria-pressed={!!upload}
+          aria-label="Upload image"
           className={cn(option, "gap-1.5 px-2 text-xs")}
           onClick={() => {
             // Polling can change the host revision while the file chooser is open.
+            if (busy) return
             uploadRevision.current = revision
             input.current?.click()
           }}
         >
-          {upload ? (
-            <>
-              <IconTile host={host} choice={choice} />
-              <Check className="size-4 text-primary" />
-              <Upload className="size-4" />
-            </>
-          ) : (
-            <>
-              <Upload className="size-4" />
-              Upload
-            </>
-          )}
+          <Upload className="size-4" />
+          Upload
         </button>
       </div>
       {error && <ErrorBanner title={error} />}
       {failed && <ErrorBanner title="Some logos could not load. Reload to try again." />}
-      <div className="flex items-center gap-2 pt-1">
-        <h3 className={PANEL_TITLE}>App logos</h3>
-        <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs">{results.length}</span>
-        {choice && (
-          <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
-            {iconName(choice)}
-          </span>
-        )}
-      </div>
       <SearchBox
         label="Search logos"
         value={search}
@@ -189,6 +178,29 @@ export function HostIconPicker({
           setSearch(value)
         }}
       />
+      <UploadError library={library} />
+      <UploadedIcons
+        uploads={uploads}
+        host={host}
+        choice={choice}
+        onPick={pick}
+        onDelete={(upload, trigger) => {
+          pending.current++
+          library.confirm(upload, trigger)
+        }}
+        busy={busy}
+      />
+      {results.length > 0 && (
+        <div className="flex items-center gap-2 pt-1">
+          <h3 className={PANEL_TITLE}>App logos</h3>
+          <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs">{results.length}</span>
+          {choice && !upload && (
+            <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
+              {iconName(choice)}
+            </span>
+          )}
+        </div>
+      )}
       {catalog.isError ? (
         <>
           <ErrorBanner title="Could not load app logos." />
@@ -197,7 +209,7 @@ export function HostIconPicker({
       ) : catalog.isPending ? (
         <p>Loading logos…</p>
       ) : !results.length ? (
-        <p>No logos match.</p>
+        uploads.length === 0 && library.query.isSuccess && <p>No logos match.</p>
       ) : (
         <div
           role="group"

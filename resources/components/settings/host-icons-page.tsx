@@ -5,7 +5,7 @@ import { ErrorBanner } from "@/components/error-banner"
 import { HostIcon } from "@/components/host-icon"
 import { Button } from "@/components/ui/button"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
-import { iconName } from "@/lib/host-icon-catalog"
+import { iconName, matchesUpload } from "@/lib/host-icon-catalog"
 import { hostList, hostSummary } from "@/lib/host-icons"
 import { useHostIcons } from "@/components/host-icon-provider"
 import type { HostIconChange, SetHostIconPayload } from "@/generated/api/types.gen"
@@ -14,6 +14,7 @@ import { useAccessLogFacets, useSetHostIcon } from "@/lib/queries"
 import { PANEL_TITLE } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 import { HostIconPicker, SearchBox } from "./host-icon-picker"
+import { useUploadLibrary, UploadedIcons, DeleteUploadDialog, UploadError } from "./uploaded-icons"
 
 function Preview({ host }: { host: string }) {
   return (
@@ -65,6 +66,10 @@ function HostIconEditor() {
   const facets = useAccessLogFacets()
   const { choices: saved, revisions } = useHostIcons()
   const write = useSetHostIcon()
+  const library = useUploadLibrary()
+  const busy = write.isPending || library.deletion.isPending || !!library.removal
+  const [uploadSearch, setUploadSearch] = useState("")
+  const filtered = library.uploads.filter((upload) => matchesUpload(upload.filename, uploadSearch))
   // Keep the row on its page when a pick would move it ahead of unassigned hosts.
   const [initial] = useState(saved)
   const [query, setQuery] = useState("")
@@ -98,7 +103,7 @@ function HostIconEditor() {
   }, [detail])
   useOverlayEntry("host-icon-picker", picker, goBack)
   function commit(payload: SetHostIconPayload, restore = false) {
-    if (write.isPending) return
+    if (busy) return
     setError("")
     write.mutate(payload, {
       onSuccess(change) {
@@ -106,50 +111,61 @@ function HostIconEditor() {
         if (picker) goBack()
       },
       onError(reason) {
-        const conflict =
-          reason &&
-          typeof reason === "object" &&
-          "status_code" in reason &&
-          reason.status_code === 409
+        const status =
+          reason && typeof reason === "object" && "status_code" in reason && reason.status_code
         setError(
-          conflict
-            ? "Someone changed this icon. Check the latest choice and try again."
-            : "Could not save the icon. Check your connection and try again.",
+          status === 404
+            ? "This upload no longer exists."
+            : status === 400
+              ? "Check the image and its filename."
+              : status === 409
+                ? "Someone changed this icon. Check the latest choice and try again."
+                : "Could not save the icon. Check your connection and try again.",
         )
       },
     })
   }
   return (
-    <div ref={ref} aria-busy={write.isPending}>
+    <div ref={ref} aria-busy={write.isPending || library.deletion.isPending}>
       {!picker && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-1 text-sm text-muted-foreground">
           <p>Hosts use their first letter until you choose a logo.</p>
-          {undo && revisions.get(undo.current.host) === undo.current.revision && (
-            <div role="status" className="flex min-w-0 items-center gap-2 text-xs">
-              <span className="truncate">
-                {undo.current.host} · {iconName(saved.get(undo.current.host))}
-              </span>
-              <Button
-                size="sm"
-                variant="link"
-                onClick={() =>
-                  commit(
-                    {
-                      host: undo.current.host,
-                      expectedRevision: undo.current.revision,
-                      choice: undo.previous,
-                    },
-                    true,
-                  )
-                }
-              >
-                Undo
-              </Button>
-            </div>
-          )}
+          {undo &&
+            (!undo.previous?.startsWith("upload:") || library.names.has(undo.previous)) &&
+            revisions.get(undo.current.host) === undo.current.revision && (
+              <div role="status" className="flex min-w-0 items-center gap-2 text-xs">
+                <span className="truncate">
+                  {undo.current.host} · {iconName(saved.get(undo.current.host), library.names)}
+                </span>
+                <Button
+                  size="sm"
+                  variant="link"
+                  onClick={() =>
+                    commit(
+                      {
+                        host: undo.current.host,
+                        expectedRevision: undo.current.revision,
+                        choice: undo.previous,
+                      },
+                      true,
+                    )
+                  }
+                >
+                  Undo
+                </Button>
+              </div>
+            )}
         </div>
       )}
       {error && <ErrorBanner title={error} className="mb-3" />}
+      {!library.removal && library.deletion.isError && (
+        <div className="mb-3 flex gap-2 items-center">
+          <ErrorBanner title="Could not delete the icon. Check the list and try again." />
+          <Button variant="ghost" onClick={() => library.deletion.reset()}>
+            Dismiss
+          </Button>
+        </div>
+      )}
       <div
         className={cn(
           "grid items-start gap-4",
@@ -205,7 +221,7 @@ function HostIconEditor() {
                       !single && name === host && "border-primary/70 bg-primary/10",
                     )}
                     onClick={() => {
-                      if (write.isPending) return
+                      if (busy) return
                       setSelected(name)
                       setError("")
                       if (single) {
@@ -220,7 +236,7 @@ function HostIconEditor() {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold">{name}</span>
                       <span className="block truncate text-xs text-muted-foreground">
-                        {iconName(saved.get(name))}
+                        {iconName(saved.get(name), library.names)}
                       </span>
                     </span>
                     <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
@@ -236,19 +252,37 @@ function HostIconEditor() {
             {!single && host && <Preview host={host} />}
           </div>
         )}
+        {!host && !facets.isPending && (
+          <div className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
+            <UploadError library={library} />
+            {library.uploads.length > 0 && (
+              <SearchBox label="Search logos" value={uploadSearch} onChange={setUploadSearch} />
+            )}
+            <UploadedIcons uploads={filtered} onDelete={library.confirm} busy={busy} />
+            {library.query.isSuccess && !filtered.length && (
+              <p className="text-sm text-muted-foreground">
+                {library.uploads.length ? "No uploads match." : "No uploaded icons yet."}
+              </p>
+            )}
+          </div>
+        )}
         {host && (!single || picker) && (
           <HostIconPicker
+            library={library}
+            busy={busy}
             key={host}
             host={host}
             choice={saved.get(host)}
             back={single ? goBack : undefined}
             revision={revisions.get(host)}
-            onPick={(value, expectedRevision) => {
+            onPick={(value, expectedRevision, filename) => {
+              if (busy) return
               const previous = saved.get(host)
               if (previous !== value)
                 commit({
                   host,
                   choice: value ?? null,
+                  filename,
                   expectedRevision: expectedRevision ?? null,
                 })
               else if (picker) goBack()
@@ -256,6 +290,15 @@ function HostIconEditor() {
           />
         )}
       </div>
+      <DeleteUploadDialog
+        library={library}
+        focusSearch={() => {
+          const target =
+            panel.current?.querySelector<HTMLInputElement>('input[aria-label="Search logos"]') ??
+            panel.current?.querySelector<HTMLInputElement>('input[type="search"]')
+          target?.focus()
+        }}
+      />
     </div>
   )
 }
