@@ -10,6 +10,7 @@ import { isLogoId, logoUrl } from "@/lib/host-icons"
 import { readUpload } from "@/lib/host-icon-upload"
 import { PANEL_TITLE } from "@/lib/typography"
 import { cn } from "@/lib/utils"
+import { HostIconCredit } from "./host-icon-credit"
 
 export function SearchBox({
   label,
@@ -217,17 +218,12 @@ export function HostIconPicker({
           ))}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
-        <a
-          className="underline"
-          href="/static/host-icons/NOTICE.txt"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Dashboard Icons
-        </a>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex-1 basis-24">
+          <HostIconCredit />
+        </div>
         {results.length > 20 && (
-          <div className="flex items-center gap-1">
+          <div className="ml-auto flex items-center gap-1">
             <Button size="sm" variant="ghost" disabled={!page} onClick={() => setPage(page - 1)}>
               Previous
             </Button>
