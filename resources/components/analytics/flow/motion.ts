@@ -73,6 +73,11 @@ function prepare(last: Scene | null, options: Motion, now: number): Scene {
   const changed = previous?.key !== key
   const fading = changed || previous?.hover !== hover || previous?.detail !== detail
   const empty = (): Frame => ({ nodes: new Map(), bands: new Map() })
+  const from = changed ? (previous?.current ?? empty()) : previous.from
+  const entering = !last && !reduced
+  if (entering) {
+    for (const node of tracks.flat()) from.nodes.set(node.id, node.center)
+  }
   return {
     layout,
     key,
@@ -80,8 +85,8 @@ function prepare(last: Scene | null, options: Motion, now: number): Scene {
     detail,
     moving: changed || previous.moving,
     fading: fading || previous.fading,
-    start: !previous ? -Infinity : changed ? now : previous.start,
-    from: changed ? (previous?.current ?? empty()) : previous.from,
+    start: !previous && !entering ? -Infinity : changed ? now : previous.start,
+    from,
     current: changed ? empty() : previous.current,
     fade: !previous ? -Infinity : fading ? now : previous.fade,
     tones: fading ? new Map(previous?.current.bands) : previous.tones,
@@ -137,7 +142,6 @@ export function useMotion(options: Motion) {
     const { tracks, links, side, width, height } = options
     const now = performance.now()
     const state = prepare(scene.current, options, now)
-    scene.current = state
     // Match nodes and paths in render order, even when a filter hides a route.
     const buttons = root.querySelectorAll<HTMLElement>(".flow-node")
     const paths = root.querySelectorAll<SVGPathElement>(".flow-band")
@@ -153,6 +157,8 @@ export function useMotion(options: Motion) {
     function draw(stamp: number) {
       const time = Math.max(now, stamp)
       const t = progress((time - state.start) / duration)
+      // A cached chart can switch to its measured narrow layout before the first frame.
+      if (scene.current || t > 0) scene.current = state
       const f = progress((time - state.fade) / hoverDuration)
       if (state.moving)
         nodes.forEach((node, i) => {
