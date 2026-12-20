@@ -275,6 +275,8 @@ function RowStepButtons({ onStep }: { onStep: (step: 1 | -1) => void }) {
       attributes: true,
       attributeFilter: ["disabled", "data-page", "data-pending"],
     })
+    const footer = frame.querySelector(":scope > footer")
+    if (footer) observer.observe(footer, { childList: true })
     return () => observer.disconnect()
   }, [frame])
   if (!inspectedRowInTable()) return null

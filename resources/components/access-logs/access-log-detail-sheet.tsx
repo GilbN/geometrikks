@@ -3,6 +3,8 @@
  * Every field on the DTO is listed; missing values read "Not recorded" so
  * the list is the same shape for every request.
  */
+import { recordFields } from "./copy-fields"
+import { recordCopies } from "@/components/data/record-copy-menu"
 import { useEffect } from "react"
 import { ProxyErrorCard } from "@/components/access-logs/proxy-error-card"
 import { HostIcon } from "@/components/host-icon"
@@ -73,7 +75,12 @@ export function AccessLogDetailSheet({
       }
       footer={
         entry && (
-          <DetailIpActions values={ipValues(entry)} locationId={place?.locationId} muteToggle />
+          <DetailIpActions
+            leading={recordCopies(recordFields, entry)}
+            values={ipValues(entry)}
+            locationId={place?.locationId}
+            muteToggle
+          />
         )
       }
     >

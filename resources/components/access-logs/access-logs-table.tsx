@@ -20,7 +20,15 @@ import { VirtualTable, VirtualTableBody } from "@/components/data/virtual-table"
 import { useTimeRange } from "@/lib/time-range-context"
 import { Badge } from "@/components/ui/badge"
 import { DataTableFrame } from "@/components/data/data-table-frame"
-import { rowActivation } from "@/components/data/row-activation"
+import {
+  selectableRow,
+  SelectionCell,
+  selectionColumn,
+  useRowSelection,
+  useSelectionControls,
+  type SelectionControls,
+} from "@/components/data/row-selection-controls"
+import { tableFields } from "./copy-fields"
 import { dataState } from "@/components/data/types"
 import { AccessLogDetailSheet } from "@/components/access-logs/access-log-detail-sheet"
 import { recordStatus } from "@/components/data/detail-sheet"
@@ -356,6 +364,7 @@ const AccessLogTableBody = memo(function AccessLogTableBody({
   timeFormat,
   openedKey,
   onSelect,
+  controls,
 }: {
   rows: AccessLog[]
   shownColumns: AccessLogColumn[]
@@ -364,6 +373,7 @@ const AccessLogTableBody = memo(function AccessLogTableBody({
   narrow: boolean
   timeFormat: TimeFormat
   openedKey: string | number | null
+  controls?: SelectionControls
   onSelect: (row: AccessLog) => void
 }) {
   const showFlag = shownColumns.some((column) => column.key === "country")
@@ -372,7 +382,8 @@ const AccessLogTableBody = memo(function AccessLogTableBody({
       <VirtualTableBody
         rows={rows}
         columnCount={
-          narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length
+          (narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length) +
+          (controls ? 1 : 0)
         }
         getRowKey={getRowKey}
         shortcutValues={shortcutValues}
@@ -384,8 +395,15 @@ const AccessLogTableBody = memo(function AccessLogTableBody({
             key={row.id}
             data-access-record={row.id}
             aria-label={`Request ${row.id}, ${row.method ?? ""} ${row.url ?? ""}, HTTP ${row.statusCode}`}
-            {...rowActivation<HTMLTableRowElement>(() => onSelect(row))}
+            {...selectableRow(controls, getRowKey(row), () => onSelect(row))}
           >
+            {controls && (
+              <SelectionCell
+                controls={controls}
+                rowKey={getRowKey(row)}
+                label={`Select request ${row.id}`}
+              />
+            )}
             {narrow ? (
               <AccessLogNarrowCell row={row} timeFormat={timeFormat} />
             ) : layout === "combined" ? (
@@ -446,7 +464,7 @@ export function AccessLogsTable({
     () => accessLogFilterTargets(filters, setFilters),
     [filters, setFilters],
   )
-  const { range, customRange } = useTimeRange()
+  const { range, customRange, refetchInterval } = useTimeRange()
   useCrowdsecLiveUpdates()
   const queryClient = useQueryClient()
   const recordLink = useRecordLink()
@@ -474,7 +492,20 @@ export function AccessLogsTable({
   const [timeFormat] = useTimeFormat()
   const combinedColumns = useMemo(() => combinedAccessLogColumns(shownColumns), [shownColumns])
 
-  const { data, isLoading, isError, isPlaceholderData, dataUpdatedAt } = useAccessLogs({
+  const resetKey = JSON.stringify([
+    page,
+    pageSize,
+    sortField,
+    sortOrder,
+    filters,
+    range,
+    customRange,
+    muted.flag,
+    muted.version,
+  ])
+  const selection = useRowSelection(resetKey, narrow)
+  const { data, isSuccess, isLoading, isError, isPlaceholderData, dataUpdatedAt } = useAccessLogs({
+    paused: selection.paused,
     currentPage: page,
     pageSize,
     ...accessLogParams(filters),
@@ -497,6 +528,18 @@ export function AccessLogsTable({
   }, [data, isPlaceholderData, page, pageCount, onPageChange])
 
   const state = dataState(isLoading, isError, rows.length)
+  const displayColumns = layout === "combined" ? combinedColumns : shownColumns
+  const picking = useSelectionControls(selection, {
+    rows,
+    getRowKey,
+    state,
+    isSuccess,
+    isPlaceholderData,
+    autoRefresh: !!refetchInterval,
+    fields: tableFields(
+      layout === "combined" ? combinedColumns.flatMap((c) => c.fields) : shownColumns,
+    ),
+  })
 
   // A zoom shows the new range from its first page, and closes a record only when it falls outside.
   const navigate = useNavigate()
@@ -608,6 +651,7 @@ export function AccessLogsTable({
         className={cn(fill && "flex min-h-0 flex-col")}
       >
         <DataTableFrame
+          ref={picking.frame}
           fill={fill}
           title="Request history"
           description="Requests captured in the selected time range. Select a row for the complete record."
@@ -622,7 +666,10 @@ export function AccessLogsTable({
                 onSortChange={onSortChange}
               />
             ) : (
-              viewMenu
+              <>
+                {picking.button}
+                {viewMenu}
+              </>
             )
           }
           state={state}
@@ -642,39 +689,36 @@ export function AccessLogsTable({
             )
           }
           footer={
-            <PaginationFooter
-              page={page}
-              pageCount={pageCount}
-              total={total}
-              onPageChange={onPageChange}
-              disabled={isPlaceholderData}
-              pageSize={pageSize}
-              pageSizes={ACCESS_LOGS_PAGE_SIZES}
-              onPageSizeChange={onPageSizeChange}
-            />
+            <>
+              {picking.status}
+              <PaginationFooter
+                replacement={picking.bar}
+                page={page}
+                pageCount={pageCount}
+                total={total}
+                onPageChange={onPageChange}
+                disabled={isPlaceholderData}
+                pageSize={pageSize}
+                pageSizes={ACCESS_LOGS_PAGE_SIZES}
+                onPageSizeChange={onPageSizeChange}
+              />
+            </>
           }
         >
           <VirtualTable
             narrow={narrow}
             fill={fill}
             density={density}
-            columns={layout === "combined" ? combinedColumns : shownColumns}
+            columns={picking.controls ? [selectionColumn, ...displayColumns] : displayColumns}
             rowCount={rows.length}
-            resetKey={JSON.stringify([
-              page,
-              pageSize,
-              sortField,
-              sortOrder,
-              filters,
-              range,
-              customRange,
-              muted.flag,
-              muted.version,
-            ])}
+            resetKey={resetKey}
           >
             {!narrow && (
               <TableHeader>
-                <TableRow>{layout === "combined" ? combinedHeader : separateHeader}</TableRow>
+                <TableRow>
+                  {picking.header}
+                  {layout === "combined" ? combinedHeader : separateHeader}
+                </TableRow>
               </TableHeader>
             )}
             <AccessLogTableBody
@@ -686,6 +730,7 @@ export function AccessLogsTable({
               narrow={narrow}
               timeFormat={timeFormat}
               openedKey={recordKey?.id ?? null}
+              controls={picking.controls}
               onSelect={openRecord}
             />
           </VirtualTable>

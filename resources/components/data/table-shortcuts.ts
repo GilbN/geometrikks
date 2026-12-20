@@ -136,8 +136,10 @@ export function stepPage(step: 1 | -1): boolean {
   const button = footer?.querySelector<HTMLButtonElement>(
     `[data-page-step="${step === 1 ? "next" : "previous"}"]`,
   )
-  if (!frame || !footer || !button || button.disabled) return false
+  if (!row || !frame || !footer || !button || button.disabled) return false
   const target = String(Number(footer.dataset.page) + step)
+  // A focused checkbox would restore focus to the header when its row unmounts.
+  row.focus({ preventScroll: true })
   button.click()
   const startedAt = Date.now()
   const settle = () => {

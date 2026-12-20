@@ -3,8 +3,9 @@
  * problem's lines in the range, the request and context fields the proxy wrote,
  * the client, the matched Access Logs request behind it, and the raw line as read.
  */
-import { ArrowUpRight, Copy, EllipsisVertical, FileText, ScanSearch } from "lucide-react"
-import { toast } from "sonner"
+import { recordFields } from "./copy-fields"
+import { recordCopies, RecordCopyMenu } from "@/components/data/record-copy-menu"
+import { ArrowUpRight, Copy, FileText, ScanSearch } from "lucide-react"
 import { CountryFlag } from "@/components/country-flag"
 import {
   DetailField,
@@ -23,15 +24,9 @@ import { LocationPlaceholder, LocationPreview } from "@/components/ip-actions/lo
 import { useRecordLocation } from "@/components/ip-actions/use-record-location"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { useRecordLink } from "@/hooks/use-record-link"
 import type { AccessMatchRow, ErrorLogLine, ErrorLogRecord, TimeRangeValue } from "@/lib/api"
-import { copyText } from "@/lib/clipboard"
+import { copyWithToast } from "@/lib/copy-with-toast"
 import { accessRecordSearch } from "@/lib/error-log-links"
 import { useIpInspectorActions } from "@/lib/ip-inspector"
 import { formatRowTime } from "@/lib/row-time"
@@ -43,26 +38,24 @@ const MENU_LABEL = "More actions"
 
 type CopyItem = Extract<LineMenuItem, { text: string }>
 
-async function copyLineText(item: CopyItem, source: HTMLElement) {
-  // The fallback textarea has to live inside the menu or sheet, or its
-  // focus trap steals the selection before the copy runs.
-  const container = source.closest<HTMLElement>("[role=menu], [role=dialog]")
-  if (await copyText(item.text, { container }))
-    toast.success(item.kind === "copyRawLine" ? "Copied the raw line" : "Copied the message")
-  else toast.error("The browser blocked the copy.")
-}
-
-/** The footer's ⋮: the copies, then, with a client, Show on map and the IP's own actions. */
 function LineMenu({ line, locationId }: { line: ErrorLogLine; locationId?: number }) {
   const items = lineMenuItems(line)
-  const copies = items.filter((item): item is CopyItem => "text" in item)
-  if (line.clientIp && items.some((item) => item.kind === "ipActions")) {
-    const leading: IpAction[] = copies.map((item) => ({
-      key: item.kind,
+  const copies = items.filter((action): action is CopyItem => "text" in action)
+  const leading: IpAction[] = [
+    ...recordCopies(recordFields, line),
+    ...copies.map((action) => ({
+      key: action.kind,
       icon: <Copy />,
-      label: item.label,
-      run: (source) => void copyLineText(item, source),
-    }))
+      label: action.label,
+      run: (source: HTMLElement) =>
+        void copyWithToast(
+          action.text,
+          action.kind === "copyRawLine" ? "Copied the raw line" : "Copied the message",
+          source,
+        ),
+    })),
+  ]
+  if (line.clientIp && items.some((action) => action.kind === "ipActions")) {
     return (
       <IpActionsMenu
         footer
@@ -82,26 +75,7 @@ function LineMenu({ line, locationId }: { line: ErrorLogLine; locationId?: numbe
       />
     )
   }
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="icon-lg" title={MENU_LABEL} aria-label={MENU_LABEL}>
-          <EllipsisVertical />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" side="top" collisionPadding={8} className="w-auto">
-        {copies.map((item) => (
-          <DropdownMenuItem
-            key={item.kind}
-            onSelect={(event) => void copyLineText(item, event.currentTarget as HTMLElement)}
-          >
-            <Copy />
-            {item.label}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
+  return <RecordCopyMenu actions={leading} />
 }
 
 function Note({ children, className }: { children: React.ReactNode; className?: string }) {

@@ -2,6 +2,8 @@
  * Complete record for one grouped geo-events row (a location plus an IP),
  * opened by selecting the row.
  */
+import { recordFields } from "./copy-fields"
+import { recordCopies } from "@/components/data/record-copy-menu"
 import { CountryLabel } from "@/components/country-flag"
 import { DetailIpActions, DetailIpBlock } from "@/components/ip-actions/detail-ip"
 import {
@@ -58,6 +60,7 @@ export function GeoLogDetailSheet({
       footer={
         entry && (
           <DetailIpActions
+            leading={recordCopies(recordFields, entry)}
             values={ipValues(entry)}
             muteToggle
             locationId={entry.locationId}

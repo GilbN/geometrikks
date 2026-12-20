@@ -8,7 +8,15 @@ import { useNavigate, useSearch } from "@tanstack/react-router"
 import { ArrowDown } from "lucide-react"
 import { DataTableFrame } from "@/components/data/data-table-frame"
 import { useFilterBarToolsSlot } from "@/components/data/filter-bar-slot"
-import { rowActivation } from "@/components/data/row-activation"
+import {
+  selectableRow,
+  SelectionCell,
+  selectionColumn,
+  useRowSelection,
+  useSelectionControls,
+  type SelectionControls,
+} from "@/components/data/row-selection-controls"
+import { problemTableFields } from "./copy-fields"
 import { SortableHead } from "@/components/data/sortable-head"
 import { TableViewMenu } from "@/components/data/table-view-menu"
 import { dataState } from "@/components/data/types"
@@ -232,6 +240,7 @@ const ProblemsTableBody = memo(function ProblemsTableBody({
   timeFormat,
   openedKey,
   onSelect,
+  controls,
 }: {
   rows: ProblemSummary[]
   columns: readonly ProblemColumn[]
@@ -239,12 +248,13 @@ const ProblemsTableBody = memo(function ProblemsTableBody({
   rangeStartMs: number
   timeFormat: TimeFormat
   openedKey: string | null
+  controls?: SelectionControls
   onSelect: (problem: ProblemSummary) => void
 }) {
   return (
     <VirtualTableBody
       rows={rows}
-      columnCount={narrow ? 1 : columns.length}
+      columnCount={(narrow ? 1 : columns.length) + (controls ? 1 : 0)}
       getRowKey={getRowKey}
       shortcutValues={noShortcutValues}
       openedKey={openedKey}
@@ -254,8 +264,15 @@ const ProblemsTableBody = memo(function ProblemsTableBody({
         <TableRow
           key={problem.key}
           aria-label={problemRowLabel(problem)}
-          {...rowActivation<HTMLTableRowElement>(() => onSelect(problem))}
+          {...selectableRow(controls, getRowKey(problem), () => onSelect(problem))}
         >
+          {controls && (
+            <SelectionCell
+              controls={controls}
+              rowKey={getRowKey(problem)}
+              label={`Select ${problemRowLabel(problem)}`}
+            />
+          )}
           {narrow ? (
             <ProblemNarrowCell problem={problem} />
           ) : (
@@ -333,7 +350,7 @@ export function ProblemsTable({
 }: ProblemsTableProps) {
   const { filters, muted } = useErrorLogFilters()
   const filterFields = useMemo(() => errorLogFilterFields(filters), [filters])
-  const { range, customRange } = useTimeRange()
+  const { range, customRange, refetchInterval } = useTimeRange()
   const recordLink = useRecordLink()
   const tab = useSearch({ strict: false, select: (search) => search.tab })
   const openedKey = problemRecordKey({ tab, record: recordLink.search.record })
@@ -357,19 +374,42 @@ export function ProblemsTable({
   const { density, setDensity, resetView, hasViewOverrides } = useTableView(PROBLEMS_TABLE_ID)
   const [timeFormat] = useTimeFormat()
 
-  const { data, isLoading, isError, isPlaceholderData, dataUpdatedAt } = useErrorProblems({
-    filters: filterFields,
-    currentPage: page,
+  const resetKey = JSON.stringify([
+    page,
     pageSize,
-    orderBy: sort,
-    muted,
-  })
+    sort,
+    filters,
+    range,
+    customRange,
+    muted.flag,
+    muted.version,
+  ])
+  const selection = useRowSelection(resetKey, narrow)
+  const { data, isSuccess, isLoading, isError, isPlaceholderData, dataUpdatedAt } =
+    useErrorProblems({
+      paused: selection.paused,
+      filters: filterFields,
+      currentPage: page,
+      pageSize,
+      orderBy: sort,
+      muted,
+    })
   const { patternStyle } = useTheme()
   const [timelineShown] = useTimelineShown("error-logs")
   const timeline = useErrorLogTimeline(isPlaceholderData ? undefined : data?.sent, dataUpdatedAt, {
     enabled: timelineShown,
   })
   const rows = data?.items ?? []
+  const state = dataState(isLoading, isError, rows.length)
+  const picking = useSelectionControls(selection, {
+    rows,
+    getRowKey,
+    state,
+    isSuccess,
+    isPlaceholderData,
+    autoRefresh: !!refetchInterval,
+    fields: problemTableFields(columns),
+  })
   const total = data?.totalProblems ?? 0
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
   const rangeStartMs = data
@@ -427,6 +467,7 @@ export function ProblemsTable({
         className={cn(fill && "flex min-h-0 flex-col")}
       >
         <DataTableFrame
+          ref={picking.frame}
           fill={fill}
           title="Problems"
           description="Error lines grouped by what went wrong, in the selected time range. Select a problem for its details."
@@ -436,21 +477,24 @@ export function ProblemsTable({
             narrow ? (
               <PhoneSortMenu sort={sort} onSortChange={onSortChange} />
             ) : (
-              <TableViewMenu
-                density={density}
-                onDensityChange={setDensity}
-                fields={PROBLEM_VIEW_FIELDS}
-                visible={visible}
-                onToggleField={toggleColumn}
-                canReset={hasOverrides || hasViewOverrides}
-                onReset={() => {
-                  resetColumns()
-                  resetView()
-                }}
-              />
+              <>
+                {picking.button}
+                <TableViewMenu
+                  density={density}
+                  onDensityChange={setDensity}
+                  fields={PROBLEM_VIEW_FIELDS}
+                  visible={visible}
+                  onToggleField={toggleColumn}
+                  canReset={hasOverrides || hasViewOverrides}
+                  onReset={() => {
+                    resetColumns()
+                    resetView()
+                  }}
+                />
+              </>
             )
           }
-          state={dataState(isLoading, isError, rows.length)}
+          state={state}
           error="Failed to load problems."
           empty="No error lines match these filters in this range."
           beforeBody={
@@ -463,41 +507,43 @@ export function ProblemsTable({
             )
           }
           footer={
-            <PaginationFooter
-              page={page}
-              pageCount={pageCount}
-              total={total}
-              summary={summary}
-              onPageChange={onPageChange}
-              disabled={isPlaceholderData}
-              pageSize={pageSize}
-              pageSizes={PROBLEM_PAGE_SIZES}
-              onPageSizeChange={onPageSizeChange}
-            />
+            <>
+              {picking.status}
+              <PaginationFooter
+                replacement={picking.bar}
+                page={page}
+                pageCount={pageCount}
+                total={total}
+                summary={summary}
+                onPageChange={onPageChange}
+                disabled={isPlaceholderData}
+                pageSize={pageSize}
+                pageSizes={PROBLEM_PAGE_SIZES}
+                onPageSizeChange={onPageSizeChange}
+              />
+            </>
           }
         >
           <VirtualTable
             narrow={narrow}
             fill={fill}
             density={density}
-            columns={columns}
+            columns={picking.controls ? [selectionColumn, ...columns] : columns}
             rowCount={rows.length}
             onScrollElement={roomRef}
-            style={{ minWidth: narrow ? undefined : `${tableMinRem(columns)}rem` }}
-            resetKey={JSON.stringify([
-              page,
-              pageSize,
-              sort,
-              filters,
-              range,
-              customRange,
-              muted.flag,
-              muted.version,
-            ])}
+            style={{
+              minWidth: narrow
+                ? undefined
+                : `${tableMinRem(columns) + (picking.controls ? 2.25 : 0)}rem`,
+            }}
+            resetKey={resetKey}
           >
             {!narrow && (
               <TableHeader>
-                <TableRow>{header}</TableRow>
+                <TableRow>
+                  {picking.header}
+                  {header}
+                </TableRow>
               </TableHeader>
             )}
             <ProblemsTableBody
@@ -508,6 +554,7 @@ export function ProblemsTable({
               rangeStartMs={rangeStartMs}
               timeFormat={timeFormat}
               openedKey={openedKey}
+              controls={picking.controls}
               onSelect={openRecord}
             />
           </VirtualTable>

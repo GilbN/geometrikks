@@ -12,7 +12,12 @@ import { Button } from "@/components/ui/button"
 import { DecisionBadge } from "@/components/crowdsec/decision-badge"
 import { DropBadge } from "@/components/drop/drop-badge"
 import { AbuseIpdbBlacklistBadge } from "@/components/abuseipdb/abuseipdb-blacklist-badge"
-import { CopyIpButton, IpActionsMenu, IpContext } from "@/components/ip-actions/ip-actions-menu"
+import {
+  CopyIpButton,
+  IpActionsMenu,
+  IpContext,
+  type IpAction,
+} from "@/components/ip-actions/ip-actions-menu"
 import type { CustomTimeRange } from "@/lib/api"
 import type { IpRowValues } from "@/lib/ip-filter-targets"
 import { useIpInspectorActions } from "@/lib/ip-inspector"
@@ -93,6 +98,7 @@ export function DetailIpBlock({
  *  filter. A sheet whose record lives in the URL passes neither when those
  *  navigations drop the record themselves. */
 export function DetailIpActions({
+  leading,
   values,
   locationId,
   recordWindow,
@@ -102,6 +108,7 @@ export function DetailIpActions({
   onFilter = onNavigate,
 }: {
   values: IpRowValues
+  leading?: readonly IpAction[]
   /** Where the inspector starts and where Show on map lands. */
   locationId?: number
   recordWindow?: CustomTimeRange
@@ -150,6 +157,7 @@ export function DetailIpActions({
         </Button>
       )}
       <IpActionsMenu
+        leading={leading}
         {...values}
         locationId={locationId}
         footer
