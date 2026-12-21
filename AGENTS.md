@@ -478,7 +478,9 @@ are stubs that point to the site. Run site commands inside `site/`.
 - With the Litestar Claude plugin installed (`.claude/settings.json` enables
   it), load the `litestar` skill before backend work and run the
   `litestar-reviewer` subagent on a diff that touches `geometrikks/` or
-  `migrations/`.
+  `migrations/`. Tell it which base to diff against, `origin/develop` or the
+  parent branch in a stack. It defaults to `main`, which pulls in every
+  unreleased commit on develop.
 
 ## Release
 
