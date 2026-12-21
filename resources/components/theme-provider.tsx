@@ -50,6 +50,8 @@ type ThemeProviderState = {
   setThemeColors: (enabled: boolean) => void
   pageTitleFont: DisplayFont
   setPageTitleFont: (font: DisplayFont) => void
+  sidebarFont: DisplayFont
+  setSidebarFont: (font: DisplayFont) => void
   hostInitialFont: DisplayFont
   setHostInitialFont: (font: DisplayFont) => void
   paletteTheme: ColorTheme | undefined
@@ -129,6 +131,7 @@ export function ThemeProvider({
     "runr",
   )
   const [pageTitleFont, setPageTitleFont] = useDisplayFont("geometrikks-page-title-font", "inter")
+  const [sidebarFont, setSidebarFont] = useDisplayFont("geometrikks-sidebar-font", "inter")
   const [theme, setThemeState] = useState<Theme>(() =>
     parseTheme(readStorage(storageKey), defaultTheme),
   )
@@ -203,6 +206,8 @@ export function ThemeProvider({
       setHostInitialFont,
       pageTitleFont,
       setPageTitleFont,
+      sidebarFont,
+      setSidebarFont,
       paletteTheme,
       setThemeColors: (enabled) => {
         unsavedThemeColors = writeStorage(THEME_STORAGE_KEYS.themeColors, enabled ? "on" : "off")
@@ -238,6 +243,8 @@ export function ThemeProvider({
     setHostInitialFont,
     pageTitleFont,
     setPageTitleFont,
+    sidebarFont,
+    setSidebarFont,
     paletteTheme,
     resolvedTheme,
     colorTheme,

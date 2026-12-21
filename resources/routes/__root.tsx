@@ -27,6 +27,7 @@ import { AppSidebar } from "@/components/app-sidebar"
 import { TimeRangeProvider } from "@/lib/time-range-context"
 import { LiveFeedProvider } from "@/lib/live-feed-context"
 import { TimeRangeToolbar } from "@/components/time-range-toolbar"
+import { RunrLabel } from "@/components/brand/runr-label"
 import { BrandScreen } from "@/components/brand/brand-screen"
 import { ErrorBanner } from "@/components/error-banner"
 import { Button } from "@/components/ui/button"
@@ -88,31 +89,6 @@ const routeLabels: Record<string, string> = {
   "/login": "Login",
 }
 
-// Runr has no pair kerning. Diagonal strokes leave gaps where upright strokes crowd together.
-const runrPairSpacing: Record<string, string> = {
-  LY: "-0.035em",
-  AT: "0.015em",
-  TA: "0.015em",
-  MU: "0.115em",
-  NM: "0.115em",
-  SS: "0.115em",
-  UL: "0.115em",
-  UR: "0.115em",
-}
-
-function runrTitle(label: string) {
-  return Array.from(label, (letter, index) => {
-    const letterSpacing = runrPairSpacing[label.slice(index, index + 2).toUpperCase()]
-    return letterSpacing ? (
-      <span key={index} style={{ letterSpacing }}>
-        {letter}
-      </span>
-    ) : (
-      letter
-    )
-  })
-}
-
 /** The page name as the document's h1, with the page's subtitle as a hint
  *  on hover, focus or tap. Settings pages put "Settings" before it. */
 const PAGE_SUBTITLE_ID = "page-subtitle"
@@ -121,7 +97,7 @@ function AppBreadcrumb() {
   const { pageTitleFont } = useTheme()
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const currentLabel = routeLabels[pathname] || "Page"
-  const title = pageTitleFont === "runr" ? runrTitle(currentLabel) : currentLabel
+  const title = pageTitleFont === "runr" ? <RunrLabel label={currentLabel} /> : currentLabel
   const hostIcons = pathname === "/settings/appearance/host-icons"
   const isSettingsChild = pathname.startsWith("/settings/")
   const subtitle = usePageSubtitle()
@@ -172,7 +148,7 @@ function AppBreadcrumb() {
         className={cn(
           "line-clamp-2 min-w-0 text-foreground",
           pageTitleFont === "runr"
-            ? "font-runr text-2xl leading-[1.1] font-normal tracking-[0.075em] uppercase @max-xl:text-xl phone:text-xl phone:max-[22rem]:text-lg"
+            ? "font-runr text-2xl leading-[1.1] font-normal tracking-wider uppercase @max-xl:text-xl phone:text-xl phone:max-[22rem]:text-lg"
             : "text-xl leading-tight font-semibold tracking-tight @max-xl:text-base phone:text-base phone:max-[22rem]:text-sm",
         )}
       >

@@ -2,6 +2,7 @@ import { useId } from "react"
 import { Check, Moon, Sun } from "lucide-react"
 import { RadioGroup as RadioGroupPrimitive } from "radix-ui"
 
+import { IconTile } from "@/components/host-icon"
 import { useTheme } from "@/components/theme-provider"
 import { RadioGroup } from "@/components/ui/radio-group"
 import { Switch } from "@/components/ui/switch"
@@ -26,6 +27,8 @@ import { DETAIL_TEXT, PANEL_TITLE } from "@/lib/typography"
 import { FontControl } from "./font-control"
 import { ColorVisionPreview } from "./color-vision-preview"
 import { cn } from "@/lib/utils"
+
+const SAMPLE_HOSTS = ["a", "å", "7"]
 
 const SCHEME_LABELS: Record<Theme, string> = {
   system: "System",
@@ -253,6 +256,8 @@ export function AppearancePage() {
     setTheme,
     pageTitleFont,
     setPageTitleFont,
+    sidebarFont,
+    setSidebarFont,
     hostInitialFont,
     setHostInitialFont,
     lightTheme,
@@ -414,17 +419,34 @@ export function AppearancePage() {
       </section>
 
       <section aria-labelledby={typographyHeadingId} className="space-y-3">
-        <h2 id={typographyHeadingId} className={PANEL_TITLE}>
-          Typography
-        </h2>
+        <div className="flex items-center justify-between pr-4">
+          <h2 id={typographyHeadingId} className={PANEL_TITLE}>
+            Typography
+          </h2>
+          <span aria-hidden="true" className={cn(DETAIL_TEXT, "font-medium text-muted-foreground")}>
+            Use Runr
+          </span>
+        </div>
         <div className="divide-y divide-border rounded-xl bg-glass-card ring-1 ring-border backdrop-blur-[2px]">
           <FontControl
-            label="Use Runr for page titles"
+            label="Page titles"
+            sample="Analytics"
             value={pageTitleFont}
             onChange={setPageTitleFont}
           />
+          {!phone && (
+            <FontControl
+              label="Sidebar labels"
+              sample="Overview"
+              value={sidebarFont}
+              onChange={setSidebarFont}
+            />
+          )}
           <FontControl
-            label="Use Runr for host initials"
+            label="Host initials"
+            sample={SAMPLE_HOSTS.map((host) => (
+              <IconTile key={host} host={host} colorHosts={SAMPLE_HOSTS} size={28} />
+            ))}
             value={hostInitialFont}
             onChange={setHostInitialFont}
           />

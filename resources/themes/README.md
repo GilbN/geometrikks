@@ -14,6 +14,7 @@ preferences in this browser.
 | Standard patterns | `solid` (default), `patterned` | `geometrikks-patterns-standard` |
 | Colorblind friendly patterns | `solid`, `patterned` (default) | `geometrikks-patterns-colorblind` |
 | Page title font | `inter` (default), `runr` | `geometrikks-page-title-font` |
+| Sidebar label font | `inter` (default), `runr` | `geometrikks-sidebar-font` |
 | Host initial font | `inter`, `runr` (default) | `geometrikks-host-initial-font` |
 
 Mode defaults to `dark` and both themes to `aurora`. `system` follows
