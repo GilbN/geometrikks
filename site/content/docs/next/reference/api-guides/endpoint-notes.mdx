@@ -12,7 +12,13 @@ For each `/api/v1/analytics` request, choose one way to specify the range.
 - For a range that ends now, supply `window`. Use a positive whole number of minutes, hours or days, such as `15m`, `24h` or `7d`. The maximum is 365 days.
 - For a fixed range, supply both `startDate` and `endDate` with time zones. The start must precede the end. Explicit ranges have no duration cap.
 
-If you omit the range, mix both formats or supply invalid bounds, analytics returns HTTP 400 with `code: invalid_range`.
+If the server cannot parse a timestamp, it returns HTTP 400 with `code: validation_failed`.
+
+Analytics returns HTTP 400 with `code: invalid_range` in these cases.
+
+- You omit the range, supply only one date or combine a date with `window`.
+- The window format is invalid or the window exceeds 365 days.
+- A timestamp lacks a time zone, or the start equals or follows the end.
 
 Only analytics, [`/api/v1/access-logs`](./polling.mdx) and `/api/v1/integration/summary` accept `window`. The following endpoints use their own defaults and date parameters.
 
@@ -86,7 +92,7 @@ Check `available` before you display a count. Each section includes `available`,
 
 **Ingestion.** The `ingestion` section describes only the head process that answered the request. Its `lastRecordAt` shows when that process last parsed a record. For an agent, use `instances.items[].lastParsedAt`. None of these timestamps confirms a database write.
 
-**CrowdSec.** The `crowdsec` count includes active decisions from all scopes and origins, including subscribed blocklists. The Security page filters and groups decisions, so its count can differ.
+**CrowdSec.** The `crowdsec` count includes active decisions from all origins, including subscribed blocklists. The poller tracks four scopes, `Ip`, `Range`, `Country` and `AS`. The Security page filters and groups decisions, so its count can differ.
 
 ### Deadlines
 
@@ -95,7 +101,7 @@ If you use an API key, GeoMetrikks checks it first. If the key store is down, th
 The server reads the sections in sequence. Values can change between reads.
 
 - Each database section has a three-second deadline.
-- GeoMetrikks uses the CrowdSec poller's decision list when available. Otherwise, it makes one Local API (LAPI) request with a two-second deadline.
+- GeoMetrikks uses the CrowdSec poller's decision list when available. Otherwise, it requests decisions from the Local API (LAPI) without a scope filter. The request has a two-second deadline.
 
 If a section loses its database connection or exceeds its deadline, the response marks it unavailable. The remaining sections can still return data. Other database errors fail the entire request with HTTP 500.
 

@@ -3,7 +3,7 @@ title: Map
 description: Explore traffic on the map, follow live requests and set the location of each server.
 ---
 
-The map shows requests that GeoLite2 can locate in the selected time range. If GeoLite2 has no location for a request, you can still find it in Access Logs.
+The map shows requests that GeoLite2 can locate in the selected time range. If the GeoLite2 City record lacks coordinates or country information, the request can still appear in Access Logs. If GeoLite2 has no City record for the address, GeoMetrikks skips the access log entry.
 
 You need your own key for the CARTO basemap. See [GeoLite2 and the CARTO key](../get-started/geolite2.mdx#carto-basemap-key).
 

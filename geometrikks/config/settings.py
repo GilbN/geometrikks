@@ -1764,10 +1764,10 @@ class AppSettings(BaseSettings):
         default=True,
         description=(
             "Settings > Status warns if CDN or private peer addresses account for most of the recent "
-            "traffic in a tailed file. This means the proxy logs its upstream's address instead of "
-            "the visitor's. Every 5 minutes, the head checks the database for CDN addresses in logs "
-            "that agents tail. If you expect this traffic, for example with Tailscale-only access or "
-            "a CDN, set this to false."
+            "traffic in a tailed file. Every 5 minutes, the head checks the database for CDN addresses "
+            "in logs that agents tail. If you use a CDN, configure your proxy to log the visitor's "
+            "address. Set this to false only if you deliberately log CDN or private peer addresses. "
+            "For example, private addresses are normal with Tailscale-only access."
         ),
     )
     update_check: bool = Field(

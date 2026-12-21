@@ -1421,7 +1421,7 @@ export type CrowdSecStatusResponse = {
 /**
  * CrowdSecSummary
  *
- * Count of active CrowdSec decisions across all scopes and origins.
+ * Count of active CrowdSec decisions from all origins. The poller tracks Ip, Range, Country and AS scopes.
  */
 export type CrowdSecSummary = {
   activeDecisions: number;

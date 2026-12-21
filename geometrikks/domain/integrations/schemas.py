@@ -64,7 +64,7 @@ class InstancesSummary(msgspec.Struct, rename="camel", kw_only=True):
 
 
 class CrowdSecSummary(msgspec.Struct, rename="camel", kw_only=True):
-    """Count of active CrowdSec decisions across all scopes and origins."""
+    """Count of active CrowdSec decisions from all origins. The poller tracks Ip, Range, Country and AS scopes."""
 
     active_decisions: int
     write_enabled: bool

@@ -93,7 +93,7 @@ API clients can request the same counts and IPs from `GET /api/v1/analytics/flag
 
 **All metrics**
 
-Open **All metrics** for traffic totals, HTTP status codes, timing, bandwidth and network statistics. Expand **Requests** to compare geo event and request trends. Access Logs can include a request even when the IP lookup returns no location.
+Open **All metrics** for traffic totals, HTTP status codes, timing, bandwidth and network statistics. Expand **Requests** to compare geo event and request trends. If the GeoLite2 City record lacks coordinates, the request can appear in Access Logs without a geo event.
 
 Use **Card charts** to show or hide trends in both views. In **Buckets**, select **Auto**, **Hourly** or **Daily** for all pages with charts. Auto uses hours for ranges up to seven days, including the extra hour when daylight saving time ends. Longer ranges use days. On a phone, tap **Charts** to open these controls in the time range drawer.
 
@@ -166,7 +166,7 @@ At the bottom of **Filter**, you can use two switches.
 - **Hide my IP** looks up your current address each time and displays it. If the app is behind an untrusted proxy, the switch shows `Needs APP_TRUSTED_PROXIES`.
 - **Hide muted IPs** shows the entry count. It turns off while an IP `is` filter is active.
 
-On a phone, the drawer contains **Show only**, **Exclude**, the **Exclude your IP** button and the table header.
+On a phone, the **Exclude your IP** button sits beside **Filters**. Open **Filters** to see the **Show only** and **Exclude** sections in the drawer.
 
 **Open and share records**
 
