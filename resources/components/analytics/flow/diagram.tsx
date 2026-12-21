@@ -4,13 +4,12 @@ import { useTheme } from "@/components/theme-provider"
 import { CountryFlag } from "@/components/country-flag"
 import { HostIcon } from "@/components/host-icon"
 import { formatNumber } from "@/lib/api"
-import { isValidIp } from "@/lib/crowdsec"
 import { statusColor, visionPalette } from "@/lib/color-vision"
 import { countryDisplayName } from "@/lib/country-flags"
 import type { TrafficFlowCell } from "@/generated/api/types.gen"
 import type { Dimension } from "@/lib/analytics-search"
 import { icons, labels } from "./controls"
-import { columnGroups, share, sum, type Key, type Pins } from "./model"
+import { hostLabels, columnGroups, share, sum, type Key, type Pins } from "./model"
 import { useBandWidth } from "./waves"
 import { useMotion } from "./motion"
 import "./diagram.css"
@@ -149,17 +148,56 @@ function bands(left: Track, right: Track, scale: number) {
   })
 }
 
-export function diagramGrid(compact: boolean, count: number) {
+function HostNumber({ number }: { number: number }) {
+  return (
+    <span className="grid size-5 shrink-0 place-items-center rounded-md bg-muted text-xs font-medium">
+      {number}
+    </span>
+  )
+}
+
+function HostLabel({ name }: { name: string }) {
+  if (name.length <= 5) return name
+  return (
+    <span className="flex">
+      <span className="truncate">{name.slice(0, -3)}</span>
+      <span className="shrink-0">{name.slice(-3)}</span>
+    </span>
+  )
+}
+
+// Only test gaps. Direct taps belong to the painted path, even where bands cross.
+// Transform the animated paths into screen pixels before widening the search.
+function nearestBand(svg: SVGSVGElement, links: ReturnType<typeof bands>, x: number, y: number) {
+  const transform = svg.getScreenCTM()
+  const context = document.createElement("canvas").getContext("2d")
+  if (!transform || !context) return
+  const paths = svg.querySelectorAll(".flow-band")
+  const targets = links.flatMap((band, index) => {
+    if (!band.hits || band.thickness >= 24) return []
+    const path = new Path2D()
+    path.addPath(new Path2D(paths[index].getAttribute("d") ?? ""), transform)
+    return [{ band, path }]
+  })
+  for (let radius = 1; radius <= 12; radius++) {
+    context.lineWidth = radius * 2
+    const match = targets.find(({ path }) => context.isPointInStroke(path, x, y))
+    if (match) return match.band
+  }
+}
+
+export const threeColumns = "min(21%,171px) 1fr min(25%,204px) 1fr min(21%,171px)"
+
+export function diagramGrid(narrow: boolean, count: number) {
   return {
-    height: count >= 5 ? (compact ? 344 : 391) : count >= 3 ? 288 : 198,
-    gridTemplateColumns: compact
-      ? "min(34%,135px) 1fr min(34%,135px)"
-      : "min(21%,171px) 1fr min(25%,204px) 1fr min(21%,171px)",
+    height: count >= 5 ? (narrow ? 344 : 391) : count >= 3 ? 288 : 198,
+    gridTemplateColumns: narrow ? "min(34%,135px) 1fr min(34%,135px)" : threeColumns,
   }
 }
 
 export function Diagram({
   waves,
+  compact,
   reduced,
   axes,
   side,
@@ -170,6 +208,7 @@ export function Diagram({
   pins,
 }: {
   waves: boolean
+  compact: boolean
   reduced: boolean
   axes: Dimension[]
   side: number
@@ -182,7 +221,6 @@ export function Diagram({
   const [measure, width] = useBandWidth(waves)
   const [active, setActive] = useState<string | null>(null)
   const [focusedEnds, setFocusedEnds] = useState<string[]>([])
-  const compact = axes.length === 2
   const outerPadding = compact ? 5 : 4
   const { colorVision, resolvedTheme, paletteTheme } = useTheme()
   const themed = colorVision !== "standard" || resolvedTheme === "light" || !!paletteTheme
@@ -194,12 +232,12 @@ export function Diagram({
       : colorVision === "colorblind" || customTheme
         ? "var(--status-neutral)"
         : "#79c6ff"
-  const { tracks, links, grid } = useMemo(() => {
+  const { tracks, links, grid, hosts } = useMemo(() => {
     const selected = new Set(rows)
     const columns = axes.map((axis) => column(axis, cells, selected, pins, themed, darkOther))
     const count = Math.max(...columns.map((nodes) => nodes.length))
     const min = compact ? 48 : axes.includes("asn") ? 56 : 49
-    const grid = diagramGrid(compact, count)
+    const grid = diagramGrid(axes.length === 2, count)
     const { height } = grid
     // All columns need the same scale. Leave enough room for the smallest labels to be tapped.
     let space = Math.min(height * 0.62, 236)
@@ -215,8 +253,21 @@ export function Diagram({
     const scale = space / total
     const tracks = columns.map((nodes) => arrange(nodes, scale, height, min))
     const links = tracks.slice(1).map((right, index) => bands(tracks[index], right, scale))
-    return { tracks, links, grid }
+    const hosts =
+      compact && axes.includes("host")
+        ? hostLabels(
+            tracks[axes.indexOf("host")].flatMap(({ key }) =>
+              typeof key === "string" ? [key] : [],
+            ),
+          )
+        : undefined
+    return { tracks, links, grid, hosts }
   }, [axes, cells, compact, darkOther, pins, rows, themed, total])
+  const selectBand = ({ from, to, hits }: ReturnType<typeof bands>[number]) => {
+    if (!hits) return
+    setActive(null)
+    pick({ [from.axis]: from.key, [to.axis]: to.key })
+  }
   const { height } = grid
   const detail = Object.values(pins).some((key) => key !== undefined)
   const chart = useMotion({
@@ -230,7 +281,7 @@ export function Diagram({
     active,
     reduced,
   })
-  return (
+  const diagram = (
     <div
       ref={chart}
       aria-label="Request flow"
@@ -245,19 +296,14 @@ export function Diagram({
               const { axis, key, name, hits, count, color, id } = node
               const org =
                 axis === "asn" && node.cells.find((cell) => cell.organization)?.organization
-              const shortHost =
-                compact &&
-                axis === "host" &&
-                typeof key === "string" &&
-                !key.includes(":") &&
-                !isValidIp(key)
-                  ? key.split(".")[0]
-                  : undefined
+              const number =
+                hosts && axis === "host" && typeof key === "string" ? hosts.key.indexOf(key) + 1 : 0
               const display =
-                shortHost &&
-                !track.some((peer) => peer !== node && peer.name.split(".")[0] === shortHost)
-                  ? shortHost
-                  : label(axis, key, compact)
+                hosts && axis === "host" && typeof key === "string" && key ? (
+                  <HostLabel name={hosts.labels.get(key) ?? key} />
+                ) : (
+                  label(axis, key, compact)
+                )
               const info =
                 labels[axis] +
                 " " +
@@ -301,7 +347,11 @@ export function Diagram({
                     pick({ [axis]: pins[axis] === key ? undefined : key })
                   }}
                 >
-                  <Glyph axis={axis} value={key} compact={compact} large={!compact} />
+                  {number ? (
+                    <HostNumber number={number} />
+                  ) : (
+                    <Glyph axis={axis} value={key} compact={compact} large={!compact} />
+                  )}
                   <span className="@container min-w-0 flex-1 leading-[1.32]">
                     <span
                       className="block truncate font-medium tracking-[-0.02em]"
@@ -343,12 +393,27 @@ export function Diagram({
                 style={{ "--flow-height": height + "px" } as CSSProperties}
                 viewBox={`0 0 100 ${height}`}
                 preserveAspectRatio="none"
+                onClick={(event) => {
+                  if (
+                    !compact ||
+                    event.target !== event.currentTarget ||
+                    !window.matchMedia("(pointer: coarse)").matches
+                  )
+                    return
+                  const hit = nearestBand(
+                    event.currentTarget,
+                    links[index],
+                    event.clientX,
+                    event.clientY,
+                  )
+                  if (hit) selectBand(hit)
+                }}
               >
                 {links[index].map((band) => (
                   <Band
                     key={band.id}
                     band={band}
-                    pick={pick}
+                    select={() => selectBand(band)}
                     setActive={setActive}
                     setFocusedEnds={setFocusedEnds}
                   />
@@ -366,16 +431,30 @@ export function Diagram({
       ))}
     </div>
   )
+  if (!hosts?.key.length) return diagram
+  return (
+    <>
+      {diagram}
+      <ol aria-label="Host names" className="space-y-1.5 text-xs">
+        {hosts.key.map((host, index) => (
+          <li key={host} className="flex items-start gap-2 wrap-anywhere">
+            <HostNumber number={index + 1} />
+            <span className="py-0.5">{host}</span>
+          </li>
+        ))}
+      </ol>
+    </>
+  )
 }
 
 function Band({
   band,
-  pick,
+  select,
   setActive,
   setFocusedEnds,
 }: {
   band: ReturnType<typeof bands>[number]
-  pick: (patch: Pins) => void
+  select: () => void
   setActive: (id: string | null) => void
   setFocusedEnds: (ids: string[]) => void
 }) {
@@ -384,11 +463,6 @@ function Band({
   const description = hits
     ? from.name + " to " + to.name + ", " + formatNumber(hits) + " requests"
     : undefined
-  const select = () => {
-    if (!hits) return
-    setActive(null)
-    pick({ [from.axis]: from.key, [to.axis]: to.key })
-  }
   return (
     <g>
       <Gradient id={gradient} from={from.color} to={to.color} earlyBlend={from.earlyBlend} />

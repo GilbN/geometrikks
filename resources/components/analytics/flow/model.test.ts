@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vite-plus/test"
 import { analyticsSearchSchema, decodeAnalyticsSearch } from "@/lib/analytics-search"
-import { changeAxis, columnGroups, initialFlow, layouts, logSearch, summarize } from "./model"
+import {
+  hostLabels,
+  changeAxis,
+  columnGroups,
+  initialFlow,
+  layouts,
+  logSearch,
+  summarize,
+} from "./model"
 import type { TrafficFlowResponse } from "@/generated/api/types.gen"
 
 const base = {
@@ -22,6 +30,44 @@ const data: TrafficFlowResponse = {
 }
 
 describe("Traffic flow", () => {
+  it("keeps distinct service names and enough of the domain to tell shared names apart", () => {
+    const hosts = [
+      "auth1",
+      "auth2",
+      "acct1",
+      "acct2",
+      "home",
+      "homeassistant",
+      "jellyfin",
+      "jellyseerr",
+    ]
+    expect([...hostLabels(hosts.map((name) => name + ".example.com")).labels.values()]).toEqual(
+      hosts,
+    )
+    expect([
+      ...hostLabels([
+        "cloud.example.com",
+        "cloud.example.net",
+        "api.dev.example.com",
+        "api.prod.example.com",
+      ]).labels.values(),
+    ]).toEqual(["cloud.example.com", "cloud.example.net", "api.dev", "api.prod"])
+  })
+
+  it("keeps IPs intact and lists hosts with matching prefixes and endings", () => {
+    const hosts = [
+      "production-east-node1-prod",
+      "production-west-node1-prod",
+      "production-east-node2-prod",
+      "production-west-node2-prod",
+      "api",
+    ]
+    const { labels, key } = hostLabels(hosts)
+    expect([...labels.values()]).toEqual(hosts)
+    expect(key).toEqual(hosts.slice(0, 4))
+    const ips = ["192.0.2.10", "198.51.100.10"]
+    expect([...hostLabels(ips).labels.values()]).toEqual(ips)
+  })
   it("swaps occupied columns and rejects duplicates in a link", () => {
     expect(changeAxis(initialFlow.axes, 0, "status")).toEqual(["status", "host", "country"])
     expect(
