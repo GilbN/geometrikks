@@ -1,4 +1,4 @@
-import { usePublishPageSubtitle } from "@/lib/page-heading"
+import { type PageHeading, usePublishPageHeading } from "@/lib/page-heading"
 import { cn } from "@/lib/utils"
 
 /**
@@ -11,18 +11,18 @@ import { cn } from "@/lib/utils"
  */
 export function PageHeader({
   subtitle,
+  tabGuide,
   meta,
   actions,
   subtitleOnPhone = false,
   className,
-}: {
-  subtitle?: string
+}: PageHeading & {
   meta?: React.ReactNode
   actions?: React.ReactNode
   subtitleOnPhone?: boolean
   className?: string
 }) {
-  usePublishPageSubtitle(subtitle)
+  usePublishPageHeading({ subtitle, tabGuide })
   const phoneSubtitle = subtitleOnPhone && subtitle
   if (!actions && !meta && !phoneSubtitle) return null
   return (

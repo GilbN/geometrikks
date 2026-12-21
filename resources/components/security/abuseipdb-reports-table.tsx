@@ -7,7 +7,7 @@ import { Search, X } from "lucide-react"
 import { BadgeHint } from "@/components/badge-hint"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { FilterCombobox } from "@/components/ui/filter-combobox"
 import { FilterListRow, FilterSection } from "@/components/ui/filter-rows"
 import { FiltersDrawer } from "@/components/ui/filters-drawer"
@@ -167,6 +167,10 @@ export function AbuseIpdbReportsTable() {
             </FilterSection>
           </FiltersDrawer>
         )}
+        <CardDescription className="basis-full">
+          This list shows only reports sent from this GeoMetrikks instance. Reports submitted
+          elsewhere on your AbuseIPDB account don&apos;t appear here.
+        </CardDescription>
       </CardHeader>
       <CardContent className="px-0 pb-0">
         <div className="overflow-x-auto">

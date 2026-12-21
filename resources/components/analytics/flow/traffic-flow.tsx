@@ -229,6 +229,11 @@ function Flow({
                 ? " in Access Logs"
                 : " across " + hosts.size + (hosts.size === 1 ? " host" : " hosts")}
         </div>
+        {showDiagram && (
+          <p className="col-span-full mt-1 text-[13px] text-muted-foreground phone:text-xs">
+            Wider bands mean more requests. Select a label or band to narrow the flow.
+          </p>
+        )}
         {showDiagram && reducedMotion && (
           <p id={panelId + "-motion"} className="col-span-full mt-1 text-xs text-muted-foreground">
             Your reduced motion setting turns off waves.

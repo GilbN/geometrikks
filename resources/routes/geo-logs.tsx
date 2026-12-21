@@ -8,6 +8,7 @@
  * GeoLogFiltersContext live in lib/geo-logs-search.ts. The date range stays
  * global via TimeRangeProvider and is deliberately not in the URL.
  */
+import { GEO_LOGS_DOCS_URL } from "@/lib/docs-links"
 import { lazy, Suspense, useCallback } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { PageHeader } from "@/components/page-header"
@@ -41,7 +42,12 @@ const GeoLogsMap = lazy(() => import("@/components/geo-logs/geo-logs-map"))
 export const Route = createFileRoute("/geo-logs")({
   validateSearch: (search: Record<string, unknown>): GeoLogsSearch =>
     geoLogsSearchSchema.parse(search),
-  staticData: { timeRange: true, chartBuckets: true, cardCharts: "geo-logs" },
+  staticData: {
+    docsUrl: GEO_LOGS_DOCS_URL,
+    timeRange: true,
+    chartBuckets: true,
+    cardCharts: "geo-logs",
+  },
   component: GeoLogsPage,
 })
 
@@ -103,6 +109,9 @@ function GeoLogsPage() {
             </>
           }
         />
+        <p className="text-sm text-muted-foreground">
+          Geo Logs includes only requests GeoLite2 could locate. Totals can differ from Access Logs.
+        </p>
         <GeoLogsMutedNote scope={muted} />
         <GeoLogsStats />
         <div className="grid gap-4 lg:grid-cols-2">

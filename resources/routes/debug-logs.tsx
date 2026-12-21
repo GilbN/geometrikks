@@ -3,6 +3,7 @@
  * stat cards and a filterable, paginated table. Rows open a detail dialog
  * showing the full raw line and any linked access-log context.
  */
+import { DEBUG_LOGS_DOCS_URL } from "@/lib/docs-links"
 import { createFileRoute } from "@tanstack/react-router"
 import { z } from "zod"
 import { DebugLogsStats } from "@/components/debug-logs/debug-logs-stats"
@@ -19,7 +20,7 @@ const debugLogsSearchSchema = z.object({
 
 export const Route = createFileRoute("/debug-logs")({
   validateSearch: (search) => debugLogsSearchSchema.parse(search),
-  staticData: { timeRange: true },
+  staticData: { docsUrl: DEBUG_LOGS_DOCS_URL, timeRange: true },
   component: DebugLogsPage,
 })
 
@@ -28,6 +29,11 @@ function DebugLogsPage() {
     // Held to the window while the table fills it, so the pager stays on screen.
     <div className="flex min-h-full flex-col gap-4 p-4 has-[[data-table-fill]]:h-full has-[[data-table-fill]]:min-h-[30rem]">
       <PageHeader subtitle="Inspect captured source lines, parse failures, and their linked request context." />
+      <p className="shrink-0 text-sm text-muted-foreground">
+        By default, Debug Logs stores only parse failures and malformed lines. Set{" "}
+        <code className="text-xs wrap-anywhere">LOGPARSER_STORE_DEBUG_LINES=true</code> to store
+        every raw line.
+      </p>
       <DebugLogsStats />
       <DebugLogsTable />
     </div>

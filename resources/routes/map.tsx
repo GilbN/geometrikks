@@ -11,13 +11,14 @@ import { lazy, Suspense, useState } from "react"
 import { MapLiveSlotContext } from "@/components/map/map-live-slot"
 import { MapSkeleton } from "@/components/map/MapSkeleton"
 import { MapTopRow } from "@/components/map/MapTopRow"
+import { MAP_DOCS_URL } from "@/lib/docs-links"
 import { mapSearchSchema } from "@/lib/map-filters"
 
 const GeoMap = lazy(() => import("@/components/map/GeoMap"))
 
 export const Route = createFileRoute("/map")({
   validateSearch: (search: Record<string, unknown>) => mapSearchSchema.parse(search),
-  staticData: { timeRange: true },
+  staticData: { docsUrl: MAP_DOCS_URL, timeRange: true },
   component: MapPage,
 })
 

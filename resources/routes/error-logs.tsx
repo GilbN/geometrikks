@@ -2,6 +2,7 @@
  * Error Logs links keep the tab, filters and docked record.
  * A linked interval overrides the global range on both tabs.
  */
+import { ERROR_LOGS_DOCS_URL } from "@/lib/docs-links"
 import { LogWindowChip } from "@/components/log-window-chip"
 import { useCallback, useLayoutEffect, useRef } from "react"
 import { createFileRoute } from "@tanstack/react-router"
@@ -43,7 +44,7 @@ const SUBTITLE = "Review proxy errors grouped into problems, and the lines behin
 export const Route = createFileRoute("/error-logs")({
   validateSearch: (search: Record<string, unknown>): ErrorLogsSearch =>
     errorLogsSearchSchema.parse(search),
-  staticData: { timeRange: true, chartBuckets: true },
+  staticData: { docsUrl: ERROR_LOGS_DOCS_URL, timeRange: true, chartBuckets: true },
   component: ErrorLogsPage,
 })
 
@@ -156,6 +157,9 @@ function ErrorLogsPage() {
   )
   const body = (
     <>
+      <p className="shrink-0 text-sm text-muted-foreground">
+        The Problems tab groups repeated proxy errors. The Lines tab shows each entry on its own.
+      </p>
       <LogWindowChip
         window={search.logWindow}
         clear={() => patchSearch({ logWindow: undefined, page: undefined })}

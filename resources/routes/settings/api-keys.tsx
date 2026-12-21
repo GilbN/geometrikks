@@ -4,8 +4,10 @@ import { useNarrowLayout } from "@/components/data/narrow-layout"
 import { ApiKeysOverview, CreateApiKey } from "@/components/settings/api-keys-overview"
 import { SettingsPage } from "@/components/settings/settings-page"
 import { useApiKeys } from "@/lib/queries"
+import { API_KEYS_DOCS_URL } from "@/lib/docs-links"
 
 export const Route = createFileRoute("/settings/api-keys")({
+  staticData: { docsUrl: API_KEYS_DOCS_URL },
   component: ApiKeysRoute,
 })
 

@@ -8,6 +8,7 @@
  * feeds them to AnalyticsFiltersContext. The date range stays global via
  * TimeRangeProvider and is deliberately not in the URL, as on geo-logs.
  */
+import { ANALYTICS_DOCS_URL, TRAFFIC_FLOW_DOCS_URL } from "@/lib/docs-links"
 import { useRef } from "react"
 import { TrafficFlow } from "@/components/analytics/flow/traffic-flow"
 import { initialFlow } from "@/components/analytics/flow/model"
@@ -40,7 +41,7 @@ import { useMutedPage } from "@/lib/use-muted-page"
 export const Route = createFileRoute("/analytics")({
   validateSearch: (search: Record<string, unknown>): AnalyticsSearch =>
     analyticsSearchSchema.parse(search),
-  staticData: { timeRange: true, chartBuckets: true },
+  staticData: { docsUrl: ANALYTICS_DOCS_URL, timeRange: true, chartBuckets: true },
   component: AnalyticsPage,
 })
 
@@ -55,6 +56,8 @@ const SECTIONS: readonly JumpSection[] = [
   { id: "origin", label: "Origin" },
   { id: "asns", label: "ASNs" },
 ]
+
+const TRAFFIC_FLOW_GUIDE = { label: "Traffic flow", url: TRAFFIC_FLOW_DOCS_URL }
 
 function AnalyticsPage() {
   const search = Route.useSearch()
@@ -94,7 +97,10 @@ function AnalyticsPage() {
           })
         }}
       >
-        <PageHeader subtitle="Inspect request volume, delivery health, and the clients driving traffic." />
+        <PageHeader
+          tabGuide={search.flow ? TRAFFIC_FLOW_GUIDE : undefined}
+          subtitle="Inspect request volume, delivery health, and the clients driving traffic."
+        />
         {!search.flow && <JumpBar sections={SECTIONS} />}
         <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           <TabsList aria-label="Analytics views">

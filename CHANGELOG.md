@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Open the [guide for the current page](https://geometrikks.dev/docs/features/app-tour/) from the book icon in the top bar or map controls.
 - Choose Inter or Runr for page titles in [Appearance](https://geometrikks.dev/docs/features/app-tour#appearance).
 - Expand or collapse all component rows on the desktop [Status page](https://geometrikks.dev/docs/features/app-tour#status).
 - [Copy selected rows](https://geometrikks.dev/docs/features/app-tour#copy-rows) or a single record as JSON or Markdown in Access Logs, Error Logs, Geo Logs and Debug Logs.

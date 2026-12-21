@@ -5,6 +5,7 @@
  * Links keep the filters, sort and page. A linked interval overrides
  * the global range. The tab and visible columns stay local.
  */
+import { ACCESS_LOGS_DOCS_URL, LIVE_TAIL_DOCS_URL } from "@/lib/docs-links"
 import { LogWindowChip } from "@/components/log-window-chip"
 import { defaultPageSize, useTableView } from "@/lib/table-view"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
@@ -39,11 +40,13 @@ const DEFAULT_ORDER: SortOrder = "desc"
 export const Route = createFileRoute("/access-logs")({
   validateSearch: (search: Record<string, unknown>): AccessLogsSearch =>
     accessLogsSearchSchema.parse(search),
-  staticData: { timeRange: true, chartBuckets: true },
+  staticData: { docsUrl: ACCESS_LOGS_DOCS_URL, timeRange: true, chartBuckets: true },
   component: AccessLogsPage,
 })
 
 type Mode = "history" | "live"
+
+const LIVE_TAIL_GUIDE = { label: "Live tail", url: LIVE_TAIL_DOCS_URL }
 
 function AccessLogsPage() {
   const search = Route.useSearch({
@@ -180,7 +183,10 @@ function AccessLogsPage() {
     >
       {phone || mode === "live" ? (
         <div className="p-4 space-y-4">
-          <PageHeader subtitle="Explore request history or follow new traffic as it arrives." />
+          <PageHeader
+            tabGuide={mode === "live" ? LIVE_TAIL_GUIDE : undefined}
+            subtitle="Explore request history or follow new traffic as it arrives."
+          />
           <div className="space-y-4 phone:flex phone:flex-wrap phone:items-center phone:justify-between phone:gap-2 phone:space-y-0">
             {tabs}
             {mode === "history" && <AccessLogsFilterBar />}

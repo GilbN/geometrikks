@@ -26,9 +26,15 @@ export function HostIconEntry() {
   if (initial >= 3) hosts.unshift(...hosts.splice(initial, 1))
   return (
     <section aria-labelledby={headingId} className="space-y-3">
-      <h2 id={headingId} className={PANEL_TITLE}>
-        Host icons
-      </h2>
+      <div className="space-y-1">
+        <h2 id={headingId} className={PANEL_TITLE}>
+          Host icons
+        </h2>
+        <p className="text-sm leading-normal text-muted-foreground">
+          Theme and font preferences apply to this browser only. Everyone using this instance sees
+          the same host icons.
+        </p>
+      </div>
       <Link
         to="/settings/appearance/host-icons"
         className="flex min-w-0 items-center gap-2 rounded-xl bg-glass-card p-4 text-sm ring-1 ring-border backdrop-blur-[2px] hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
