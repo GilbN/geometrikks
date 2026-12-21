@@ -46,11 +46,14 @@ function SettingsLayout() {
   const fades = useChipRowFades(chipRowRef)
 
   return (
-    <div className="relative min-h-full min-w-0">
+    <div className="relative min-h-full min-w-0 overflow-y-clip">
       <MapBackdrop mode="viewport" />
       {/* Glass cards, scoped to Settings: the backdrop shows through them
           softly instead of only between them. */}
-      <div className="relative min-w-0 p-4 md:grid md:grid-cols-[11rem_minmax(0,1fr)] md:gap-8 md:p-6 phone-side:block phone-side:p-4 phone-side:pt-0 [&_[data-slot=card]]:bg-glass-card [&_[data-slot=card]]:backdrop-blur-[2px]">
+      <div
+        data-settings-layout=""
+        className="relative min-w-0 p-4 md:grid md:grid-cols-[11rem_minmax(0,1fr)] md:gap-8 md:p-6 phone-side:block phone-side:p-4 phone-side:pt-0 [&_[data-slot=card]]:bg-glass-card [&_[data-slot=card]]:backdrop-blur-[2px]"
+      >
         {/* Portrait phones reach the sections from the /settings list and come
           back with the top bar's Settings link; a phone held sideways shows
           this nav as a row of chips. phone-side: classes win over md: ones

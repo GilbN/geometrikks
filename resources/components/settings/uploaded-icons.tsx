@@ -17,10 +17,14 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
 } from "@/components/ui/alert-dialog"
+import { cn } from "@/lib/utils"
 import { PANEL_TITLE } from "@/lib/typography"
+import { PaginationFooter } from "@/components/ui/pagination-footer"
+import type { useIconGrid } from "./use-icon-grid"
 
 export function UploadedIcons({
   uploads,
+  grid,
   host,
   choice,
   onPick,
@@ -28,13 +32,13 @@ export function UploadedIcons({
   busy,
 }: {
   uploads: IconUploadView[]
+  grid: ReturnType<typeof useIconGrid>
   host?: string
   choice?: string
   onPick?: (id: string) => void
   onDelete: (upload: IconUploadView, trigger: HTMLButtonElement) => void
   busy: boolean
 }) {
-  const [limit, setLimit] = useState(6)
   const { choices } = useHostIcons()
   const counts = new Map<string, number>()
   for (const value of choices.values()) counts.set(value, (counts.get(value) ?? 0) + 1)
@@ -42,38 +46,65 @@ export function UploadedIcons({
   for (const { filename } of uploads) filenames.set(filename, (filenames.get(filename) ?? 0) + 1)
   if (!uploads.length) return null
   return (
-    <section className="min-w-0 space-y-2" aria-label="Uploaded icons">
-      <div className="flex items-center gap-2">
-        <h3 className={PANEL_TITLE}>Uploaded icons</h3>
-        <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs">{uploads.length}</span>
-      </div>
-      <div className="max-h-48 overflow-y-auto rounded-lg border divide-y">
-        {uploads.slice(0, limit).map((upload) => {
+    <div className="min-w-0 space-y-2">
+      {!host && (
+        <h3 className={PANEL_TITLE}>
+          Custom uploads{" "}
+          <span className="text-xs font-normal text-muted-foreground">{uploads.length}</span>
+        </h3>
+      )}
+      <div
+        ref={grid.ref}
+        role="group"
+        aria-label="Custom uploads"
+        className="grid grid-cols-[repeat(auto-fill,minmax(max(var(--tile-width),18%),1fr))] gap-1.5 [--tile-width:5rem] phone:gap-1 phone:[--tile-width:6rem] pointer-coarse:[--tile-width:6rem]"
+      >
+        {uploads.slice(grid.start, grid.end).map((upload) => {
           const id = "upload:" + upload.id
           const count = counts.get(id) ?? 0
           const usage = count === 0 ? "Unused" : count === 1 ? "1 host" : count + " hosts"
           const suffix = filenames.get(upload.filename)! > 1 ? " · " + upload.id.slice(0, 8) : ""
+          const extension = upload.filename.lastIndexOf(".")
           const label = (
             <>
-              <IconTile host={upload.filename} choice={id} size={30} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13px] font-medium wrap-anywhere">
-                  {upload.filename}
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {usage}
-                  {suffix}
-                </span>
+              <IconTile
+                host={upload.filename}
+                choice={id}
+                size={28}
+                className="pointer-coarse:@max-[7rem]:mr-4"
+              />
+              <span className="line-clamp-2 pointer-coarse:line-clamp-none max-w-full text-xs @max-[6.75rem]:text-[11px] font-medium leading-tight wrap-anywhere text-balance">
+                {extension > 0 ? (
+                  <>
+                    {upload.filename.slice(0, extension)}
+                    <wbr />
+                    {upload.filename.slice(extension)}
+                  </>
+                ) : (
+                  upload.filename
+                )}
               </span>
-              {choice === id && <Check className="size-4 shrink-0 text-primary" />}
+              <span className="max-w-full text-[11px] leading-tight text-muted-foreground wrap-anywhere">
+                {usage}
+                {suffix}
+              </span>
+              {choice === id && (
+                <Check className="absolute top-1.5 left-1.5 size-3.5 rounded-full bg-primary p-0.5 text-primary-foreground" />
+              )}
             </>
           )
+          const tile =
+            "flex w-full flex-col items-center gap-0.5 rounded-lg border bg-muted/40 px-1 pt-2 pb-1 text-center"
           return (
-            <div className="flex min-w-0 items-center gap-1 pr-1" key={upload.id}>
+            <div className="@container relative grid min-h-[5.625rem] min-w-0" key={upload.id}>
               {host && onPick ? (
                 <button
                   type="button"
-                  className="flex min-w-0 flex-1 items-center gap-2 p-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:bg-primary/10"
+                  className={cn(
+                    tile,
+                    "hover:border-primary/70 focus-visible:outline-2 focus-visible:outline-ring aria-pressed:border-primary aria-pressed:bg-primary/10",
+                  )}
+                  title={upload.filename + suffix}
                   aria-label={`Use ${upload.filename} for ${host}${suffix}`}
                   aria-description={usage}
                   aria-pressed={choice === id}
@@ -82,13 +113,15 @@ export function UploadedIcons({
                   {label}
                 </button>
               ) : (
-                <div className="flex flex-1 min-w-0 items-center gap-2 p-2">{label}</div>
+                <div className={tile} title={upload.filename + suffix}>
+                  {label}
+                </div>
               )}
               <Button
                 type="button"
                 variant="ghost"
-                size="icon"
-                className="size-10 shrink-0 text-muted-foreground hover:text-destructive"
+                size="icon-sm"
+                className="absolute top-0 right-0 size-7 text-muted-foreground hover:text-destructive"
                 aria-label={`Delete ${upload.filename}${suffix}`}
                 aria-description={usage}
                 disabled={busy}
@@ -99,13 +132,16 @@ export function UploadedIcons({
             </div>
           )
         })}
-        {uploads.length > limit && (
-          <Button variant="ghost" onClick={() => setLimit(limit + 12)}>
-            Show more uploads
-          </Button>
-        )}
       </div>
-    </section>
+      {grid.footer.pageCount > 1 && (
+        <PaginationFooter
+          {...grid.footer}
+          summary={`${uploads.length} uploads`}
+          label="Custom upload pages"
+          className="gap-y-0 p-0 [&>nav]:grow [&>nav]:basis-60"
+        />
+      )}
+    </div>
   )
 }
 

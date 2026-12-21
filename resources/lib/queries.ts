@@ -794,6 +794,8 @@ export function useSetHostIcon() {
     networkMode: "always",
     gcTime: 0,
     onSuccess: async ({ current }) => {
+      // Invalidating alone can reuse an initial uploads request that predates this save.
+      if (current.uploadId) await client.cancelQueries({ queryKey: queryKeys.iconUploads })
       await client.cancelQueries({ queryKey: queryKeys.hostIcons })
       client.setQueryData<HostIconView[]>(
         queryKeys.hostIcons,

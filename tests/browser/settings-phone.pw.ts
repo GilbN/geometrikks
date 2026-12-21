@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 test.use({ serviceWorkers: "block" })
@@ -111,6 +112,11 @@ test("choosing a host logo returns to the list and Undo restores an upload", asy
   await chooser.setFiles("resources/static/pwa-192x192.png")
   await expect(host).toContainText("pwa-192x192.png")
   await host.click()
+  await expect(page.getByRole("tab", { name: /Custom uploads/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  )
+  await page.getByRole("tab", { name: /App logos/ }).click()
   await page.getByRole("searchbox", { name: "Search logos" }).fill("jellyfin")
   const logo = page.getByRole("button", { name: "Use Jellyfin for media.example", exact: true })
   await expect
@@ -136,6 +142,7 @@ test("choosing a host logo returns to the list and Undo restores an upload", asy
   const drive = page.getByRole("button", { name: /^drive\.example\s/ })
   await drive.click()
   await page.getByRole("searchbox", { name: "Search logos" }).fill("PWA-192x192.PNG")
+  await page.getByRole("tab", { name: /Custom uploads/ }).click()
   await page.getByRole("button", { name: "Use pwa-192x192.png for drive.example" }).click()
   await expect(drive).toContainText("pwa-192x192.png")
   await drive.click()
@@ -155,6 +162,69 @@ test("choosing a host logo returns to the list and Undo restores an upload", asy
   )
   await page.getByRole("button", { name: "Back to hosts" }).click()
   await expect(drive).toContainText("Generated initial")
+})
+
+test("host icons save SVG files and direct links as PNGs", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await login(page)
+  const hostName = `svg-${Date.now()}.example`
+  const filename = hostName + ".svg"
+  await page.route("**/api/v1/access-logs/facets*", (route) =>
+    route.fulfill({ json: { hosts: [hostName] } }),
+  )
+  const link = "https://cdn.example/logo?token=private"
+  await page.route(link, (route) =>
+    route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      contentType: "text/plain",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10"><rect width="20" height="10"/></svg>',
+    }),
+  )
+  await page.goto("/settings/appearance/host-icons")
+  const host = page.getByRole("button", { name: new RegExp(`^${hostName}\\s`) })
+  await host.click()
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "Upload image" }).click(),
+  ])
+  await chooser.setFiles({
+    name: filename,
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>',
+    ),
+  })
+  await expect(host).toContainText(filename)
+  await host.click()
+  await page.getByRole("button", { name: "From URL" }).click()
+  const url = page.getByRole("textbox", { name: "Image URL" })
+  await url.fill("data:text/plain,invalid")
+  await url.press("Enter")
+  await expect(page.getByRole("alert")).toContainText("HTTP or HTTPS")
+  await url.fill(link)
+  const saved = page.waitForRequest(
+    (request) => request.method() === "PUT" && request.url().endsWith("/api/v1/host-icons"),
+  )
+  await page.getByRole("button", { name: "Import", exact: true }).click()
+  const payload = (await saved).postDataJSON()
+  expect(payload.choice).toMatch(/^data:image\/png;base64,/)
+  expect(payload.filename).toBeUndefined()
+  await expect(host).toContainText(hostName + ".png")
+  await expect
+    .poll(() =>
+      host
+        .locator("img")
+        .evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]),
+    )
+    .toEqual([96, 48])
+  await page.getByRole("button", { name: "Undo" }).click()
+  await expect(host).toContainText(filename)
+  await host.click()
+  for (const name of [hostName + ".png", filename]) {
+    await page.getByRole("button", { name: "Delete " + name, exact: true }).click()
+    await page.getByRole("button", { name: "Delete icon", exact: true }).click()
+    await expect(page.getByRole("alertdialog")).not.toBeVisible()
+  }
 })
 
 test("clearing a host search keeps the picker on a host beyond the first page", async ({
@@ -192,4 +262,67 @@ test("clearing a host search keeps the picker on a host beyond the first page", 
   await expect(subdomain).toBeVisible()
   await expect(page.getByRole("heading", { name: "Icon for host-54.example" })).toBeVisible()
   await expect(host).toHaveAttribute("aria-current", "true")
+})
+
+test("a saved upload opens Custom uploads even when the logo search excludes it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await login(page)
+  const host = `tabs-${Date.now()}.example`
+  const filename = host + ".png"
+  await page.route("**/api/v1/access-logs/facets*", (route) =>
+    route.fulfill({ json: { hosts: [host] } }),
+  )
+  await page.goto("/settings/appearance/host-icons")
+  await page.getByRole("button", { name: new RegExp(`^${host}\\s`) }).click()
+  const search = page.getByRole("searchbox", { name: "Search logos" })
+  await search.fill("jellyfin")
+  await expect(page.getByRole("tab", { name: /App logos/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  )
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "Upload image" }).click(),
+  ])
+  await chooser.setFiles({
+    name: filename,
+    mimeType: "image/png",
+    buffer: readFileSync("resources/static/pwa-192x192.png"),
+  })
+  await expect(page.getByRole("tab", { name: /Custom uploads/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  )
+  await expect(search).toHaveValue("")
+  const tile = page.getByRole("button", { name: `Use ${filename} for ${host}` })
+  await expect(tile).toHaveAttribute("aria-pressed", "true")
+  await page.getByRole("button", { name: "Delete " + filename }).click()
+  await page.getByRole("button", { name: "Delete icon", exact: true }).click()
+  await expect(tile).toHaveCount(0)
+})
+
+test("host icon pages keep the first visible logo when the window gets shorter", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1912, height: 1034 })
+  await login(page)
+  await page.route("**/api/v1/access-logs/facets*", (route) =>
+    route.fulfill({ json: { hosts: ["media.example"] } }),
+  )
+  await page.route("**/api/v1/host-icons", (route) => route.fulfill({ json: [] }))
+  await page.goto("/settings/appearance/host-icons")
+  const logos = page.getByRole("group", { name: "App logos" }).getByRole("button")
+  const pages = page.getByRole("navigation", { name: "App logo pages" })
+  await expect.poll(() => logos.count()).toBeGreaterThan(20)
+  await pages.getByRole("button", { name: "Page 3", exact: true }).click()
+  const first = await logos.first().getAttribute("aria-label")
+  await page.setViewportSize({ width: 1912, height: 768 })
+  await expect(logos).toHaveCount(20)
+  await expect(page.getByRole("button", { name: first!, exact: true })).toBeVisible()
+  await pages.getByRole("button", { name: "Page 1", exact: true }).click()
+  await expect(
+    page.getByRole("button", { name: "Use Jellyfin for media.example", exact: true }),
+  ).toBeVisible()
 })

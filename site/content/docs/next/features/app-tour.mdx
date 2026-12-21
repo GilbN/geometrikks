@@ -233,19 +233,23 @@ You can choose light and dark themes separately. The eight themes are Aurora, Mo
 
 #### Host icons
 
-In **Settings > Appearance > Host icons**, choose **Manage icons** and select a host from Access Logs. Search the built-in [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) collection or choose **Upload** for a PNG, JPEG or WebP up to 2 MiB and 4096 pixels on each side. Light and dark variants are separate choices.
+In **Settings > Appearance > Host icons**, choose **Manage icons** and select a host from Access Logs. Open **App logos** to browse the built-in [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) collection. Light and dark variants are separate choices.
+
+To use your own PNG, JPEG, WebP or SVG, choose **Upload** for a file or **From URL** for a direct image link. Images can be up to 2 MiB and 4096 pixels on each side. Use a self-contained SVG. Linked fonts and images may be missing. If the SVG embeds HTML, export it as a PNG first.
+
+When you choose **Import**, your browser downloads the image once. The image site can see your IP address and the address of your GeoMetrikks instance. If the site blocks the download or requires a login, save the file and choose **Upload** instead.
 
 History, Live tail, request details and the Top URLs table in Analytics show your choice next to the host. You also see the icon in the **Host** filters in Access Logs, Error Logs and Analytics. On desktop, a filter chip shows the icon when it names one host.
 
-**Search logos** finds uploaded icons by their original filenames as well as built-in logos. To reuse an upload, select another host and choose the image under **Uploaded icons**. Everyone on this instance can see the filename and image.
+**Search logos** filters both tabs. Each tab shows how many icons match. Files keep their original names. GeoMetrikks names imported images after the host you selected, such as `media.example.png`. It saves the image without the URL. To reuse an upload, select another host and choose the image under **Custom uploads**. Everyone on this instance can see the filename and image.
 
-Select **Generated initial** to clear a host’s assignment or **Undo** to restore the last choice. Both keep the image in **Uploaded icons**. To delete it for everyone, choose the trash button beside the filename and review the affected hosts. **Delete icon** returns those hosts to initials. You can’t undo a deletion.
+Select **Generated initial** to clear a host’s assignment or **Undo** to restore the last choice. Both keep the image in **Custom uploads**. To delete it for everyone, choose the trash button on the icon and review the affected hosts. **Delete icon** returns those hosts to initials. You can’t undo a deletion.
 
 Turn on **Exact match** in **Search hosts** to find `example.org` without its subdomains. Host names ignore case and include the port if present.
 
 Your browser remembers a different color for each of the first 12 hosts that show initials. Later hosts reuse those colors.
 
-Your browser resizes uploads to fit 96 pixels. GeoMetrikks stores the choices and resized images in PostgreSQL, so your database backups include them. The built-in icons ship with GeoMetrikks. No host names or uploads go to an icon service.
+Your browser converts uploads to PNGs that fit within 96 pixels. GeoMetrikks stores the choices and resized images in PostgreSQL, so your database backups include them. The built-in icons ship with GeoMetrikks.
 
 ### Changelog
 
