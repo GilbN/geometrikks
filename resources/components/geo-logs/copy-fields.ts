@@ -1,5 +1,5 @@
 import type { GeoLogEntry } from "@/generated/api/types.gen"
-import { scalar, type CopyField, codeCell } from "@/lib/copy-rows"
+import { scalar, type CopyField } from "@/lib/copy-rows"
 import { GEO_LOG_COLUMNS, type GeoLogColumn, type GeoLogCombinedColumn } from "./columns"
 
 const fields: Record<GeoLogColumn["key"], (label: string) => CopyField<GeoLogEntry>> = {
@@ -16,7 +16,7 @@ const fields: Record<GeoLogColumn["key"], (label: string) => CopyField<GeoLogEnt
   servers: (label) => ({
     label,
     json: (row) => ({ servers: row.servers ?? null }),
-    cell: (row) => row.servers?.map(codeCell).join(", ") ?? "",
+    cell: (row, text) => row.servers?.map((server) => text(server)).join(", ") ?? "",
   }),
   asn: (label) => scalar("asn", label),
   asOrganization: (label) => scalar("asOrganization", label),

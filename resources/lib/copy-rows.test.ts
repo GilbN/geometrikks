@@ -1,6 +1,20 @@
 import { expect, it } from "vite-plus/test"
 import { codeCell, formatRows, scalar } from "./copy-rows"
 
+it("copies raw rows without headers or extra columns from tabs in the log", () => {
+  type Row = { path: string; bytes: number | null; flagged: boolean }
+  const fields = [
+    scalar<Row>("path", "Path"),
+    scalar<Row>("bytes", "Bytes"),
+    scalar<Row>("flagged", "Flagged"),
+  ]
+  const rows = [
+    { path: "/a|b?c=`x`&d=1", bytes: 0, flagged: false },
+    { path: "/b\tc\nd\u2028e", bytes: null, flagged: true },
+  ]
+  expect(formatRows(fields, rows, "raw")).toBe("/a|b?c=`x`&d=1\t0\tfalse\n/b c d e\t\ttrue")
+})
+
 it("keeps visitor text inside a single Markdown cell", () => {
   expect(codeCell("a|b\r\n@name")).toBe("`a\\|b  @name`")
   expect(codeCell("`a``b`")).toBe("``` `a``b` ```")

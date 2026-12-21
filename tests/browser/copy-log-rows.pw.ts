@@ -69,6 +69,13 @@ test("History copies visible fields in row order and keeps selections through a 
   await expect.poll(clipboard).toContain("`/path/2`")
   expect((await clipboard()).split("\n")).toHaveLength(5)
   expect(await clipboard()).not.toContain("hidden-user")
+  await button("Copy raw").click()
+  await expect.poll(clipboard).toContain("\t/path/1\t")
+  const lines = (await clipboard()).split(/\r?\n/)
+  expect(lines.map((line) => line.split("\t").find((value) => value.startsWith("/path/")))).toEqual(
+    ["/path/1", "/path/2", "/path/3"],
+  )
+  expect(await clipboard()).not.toContain("hidden-user")
   await button("Clear").click()
   await expect(header).toBeFocused()
   await expect(pager).toBeVisible()

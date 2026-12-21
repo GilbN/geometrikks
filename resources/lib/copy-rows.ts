@@ -1,9 +1,11 @@
-export type CopyFormat = "JSON" | "Markdown"
+export type CopyFormat = "JSON" | "Markdown" | "raw"
+
+type CellText = (value: unknown, trusted?: boolean) => string
 
 export interface CopyField<Row> {
   label: string
   json: (row: Row) => Record<string, unknown>
-  cell: (row: Row) => string
+  cell: (row: Row, text: CellText) => string
 }
 
 function clean(text: string) {
@@ -28,10 +30,14 @@ export function codeCell(value: string | null | undefined): string {
   return fence + pad + text + pad + fence
 }
 
-function plain(value: unknown) {
+function rawText(value: unknown) {
   if (typeof value === "number" || typeof value === "boolean") return String(value)
-  if (typeof value !== "string") return ""
-  return clean(value).replace(/[\\`*_{}[\]()<>#|~!@&]/g, "\\$&")
+  return typeof value === "string" ? clean(value) : ""
+}
+
+function markdownText(value: unknown, trusted = false) {
+  if (typeof value === "string" && !trusted) return codeCell(value)
+  return rawText(value).replace(/[\\`*_{}[\]()<>#|~!@&]/g, "\\$&")
 }
 
 export function scalar<Row>(
@@ -42,10 +48,7 @@ export function scalar<Row>(
   return {
     label,
     json: (row) => ({ [key]: row[key] ?? null }),
-    cell: (row) => {
-      const value = row[key]
-      return typeof value === "string" && !trusted ? codeCell(value) : plain(value)
-    },
+    cell: (row, text) => text(row[key], trusted),
   }
 }
 
@@ -55,7 +58,7 @@ export function country<Row extends { countryCode: string | null; countryName: s
   return {
     label,
     json: (row) => ({ countryCode: row.countryCode ?? null, countryName: row.countryName ?? null }),
-    cell: (row) => plain(row.countryName || row.countryCode),
+    cell: (row, text) => text(row.countryName || row.countryCode, true),
   }
 }
 
@@ -80,16 +83,22 @@ export function formatRows<Row>(
       null,
       2,
     )
+  if (format === "raw")
+    return rows.map((row) => fields.map((field) => field.cell(row, rawText)).join("\t")).join("\n")
   return table(
     fields.map((field) => field.label),
-    rows.map((row) => fields.map((field) => field.cell(row))),
+    rows.map((row) => fields.map((field) => field.cell(row, markdownText))),
   )
 }
 
-export function formatRecord<Row>(fields: readonly CopyField<Row>[], row: Row, format: CopyFormat) {
+export function formatRecord<Row>(
+  fields: readonly CopyField<Row>[],
+  row: Row,
+  format: Exclude<CopyFormat, "raw">,
+) {
   if (format === "JSON") return JSON.stringify(project(fields, row), null, 2)
   return table(
     ["Field", "Value"],
-    fields.map((field) => [field.label, field.cell(row)]),
+    fields.map((field) => [field.label, field.cell(row, markdownText)]),
   )
 }

@@ -76,6 +76,7 @@ it("limits Problem rows to the displayed hosts and first upstream", () => {
     { hosts: ["a.test"], hostCount: 3, upstream: "a", upstreamCount: 2 },
   ])
   expect(formatRows(fields, [row], "Markdown")).toContain("| `a.test` +2 | `a` +1 |")
+  expect(formatRows(fields, [row], "raw")).toBe("a.test +2\ta +1")
   const detail = {
     hosts: row.topHosts,
     topPaths: [{ value: "/login", lines: 12 }],

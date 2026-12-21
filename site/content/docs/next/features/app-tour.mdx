@@ -97,7 +97,13 @@ The IP actions menu on each row can also filter by or exclude the row's IP, host
 
 ### Copy rows
 
-In History, either Error Logs tab, Geo Logs or Debug Logs, choose **Select** beside **View**. Click rows to tick them, Shift-click to select a range, or tick the header box for the whole page. Choose **Copy JSON** for an array of records or **Copy Markdown** for a table. Both copy the visible fields in table order, with UTC timestamps and numbers such as bytes and seconds. A combined column like Request gives you its visible fields separately.
+In History, either Error Logs tab, Geo Logs or Debug Logs, choose **Select** beside **View**. Click rows to tick them, Shift-click to select a range, or tick the header box for the whole page.
+
+- **Copy JSON** gives you an array of records.
+- **Copy Markdown** makes a table with column headings.
+- **Copy raw** gives you one line per row, with tabs between fields and no header. Tabs and line breaks inside a field become spaces.
+
+All three copy the visible fields in table order, with UTC timestamps and numbers such as bytes and seconds. A combined column like Request gives you its visible fields separately. To copy the original log text, open a line in Error Logs or Debug Logs.
 
 While rows are ticked, the copy buttons replace the pager and automatic refresh pauses for the table and its timeline. **Clear** brings back the pager. Changing filters, sort order or time range clears the selection too. **Done** lets you open records again.
 

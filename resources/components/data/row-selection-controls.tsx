@@ -196,9 +196,9 @@ export function useSelectionControls<Row>(
   function copy(format: CopyFormat, source: HTMLElement) {
     void copyWithToast(
       formatRows(fields, selected, format),
-      `Copied ${count} ${count === 1 ? "row" : "rows"} as ${format}`,
+      `Copied ${count} ${count === 1 ? "row" : "rows"} as ${format === "raw" ? "plain text" : format}`,
       source,
-      // The default bottom-right toast covers both copy buttons.
+      // The default bottom-right toast covers the copy buttons.
       { position: "top-center" },
     )
   }
@@ -255,7 +255,7 @@ export function useSelectionControls<Row>(
         </Button>
         {autoRefresh && <span className="text-muted-foreground">Table refresh paused</span>}
         <div className="ml-auto flex gap-2">
-          {(["JSON", "Markdown"] as const).map((format) => (
+          {(["JSON", "Markdown", "raw"] as const).map((format) => (
             <Button
               key={format}
               variant="outline"

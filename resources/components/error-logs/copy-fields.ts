@@ -68,8 +68,8 @@ const problemFields: Record<ProblemColumn["key"], (label: string) => CopyField<P
           hosts: row.topHosts.map((host) => host.value),
           hostCount: row.hostCount,
         }),
-        cell: (row) =>
-          row.topHosts.map((host) => codeCell(host.value)).join(", ") +
+        cell: (row, text) =>
+          row.topHosts.map((host) => text(host.value)).join(", ") +
           more(row.hostCount - row.topHosts.length),
       },
     ],
@@ -80,9 +80,9 @@ const problemFields: Record<ProblemColumn["key"], (label: string) => CopyField<P
           upstream: row.topUpstreams[0]?.value ?? null,
           upstreamCount: row.upstreamCount,
         }),
-        cell: (row) => {
+        cell: (row, text) => {
           const top = firstWithMore(row.topUpstreams, row.upstreamCount)
-          return codeCell(top.first) + more(top.more)
+          return text(top.first) + more(top.more)
         },
       },
     ],
