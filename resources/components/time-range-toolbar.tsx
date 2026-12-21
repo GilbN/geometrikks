@@ -29,13 +29,13 @@ export function TimeRangeToolbar() {
   if (!routeHeader.timeRange) return null
   return (
     <>
-      <div className="hidden items-center gap-2 md:flex phone:hidden">
+      <div className="hidden min-w-0 items-center gap-2 md:flex phone:hidden">
         <RangeButton />
         <RefreshSplitButton />
       </div>
       {/* Phones: a refresh button and a range pill that opens one drawer
           for the range, auto refresh and chart buckets. */}
-      <div className="md:hidden phone:flex flex items-center gap-1.5">
+      <div className="md:hidden phone:flex flex items-center gap-1.5 max-[23rem]:gap-0.5">
         <PhoneTimeRangeControls />
       </div>
     </>
@@ -91,10 +91,10 @@ function RangeButton() {
       trigger={
         <Button
           variant="outline"
-          className="h-9 max-w-full gap-2 px-3 text-[13px] @max-5xl:max-w-64 @max-2xl:max-w-52 @max-xl:max-w-40 @max-xl:gap-1 @max-xl:px-2"
+          className="h-9 min-w-0 max-w-full shrink gap-2 px-3 text-[13px] @max-5xl:max-w-64 @max-2xl:max-w-52 @max-xl:max-w-32 @max-xl:gap-1 @max-xl:px-2"
           aria-label={`Time range: ${[name, span].filter(Boolean).join(", ")}`}
         >
-          <CalendarDays aria-hidden className="size-4 text-muted-foreground" />
+          <CalendarDays aria-hidden className="size-4 text-muted-foreground @max-xl:hidden" />
           {name && <span className="font-semibold">{name}</span>}
           {/* A narrow bar drops the dates to keep the page name whole. A custom range is all dates. */}
           <span
@@ -117,7 +117,7 @@ function RefreshSplitButton() {
   const { refresh, pollInterval, setPollInterval } = useTimeRange()
   const isFetching = useIsFetching()
   const interval = POLL_INTERVAL_OPTIONS.find((option) => option.value === pollInterval)
-  const autoLabel = pollInterval > 0 ? `Auto ${interval?.label ?? ""}`.trim() : "Auto off"
+  const autoInterval = pollInterval > 0 ? (interval?.label ?? "") : "off"
   return (
     <ButtonGroup>
       <Tooltip>
@@ -139,10 +139,13 @@ function RefreshSplitButton() {
         <DropdownMenuTrigger asChild>
           <Button
             variant="outline"
-            className="h-9 gap-1.5 px-3 text-[13px]"
-            aria-label={`${autoLabel}, auto refresh`}
+            className="h-9 gap-1.5 px-3 text-[13px] @max-xl:px-1.5"
+            aria-label={`Auto ${autoInterval}, auto refresh`}
           >
-            {autoLabel}
+            <span>
+              <span className="@max-xl:sr-only">Auto </span>
+              {autoInterval}
+            </span>
             <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
           </Button>
         </DropdownMenuTrigger>
@@ -224,19 +227,21 @@ export function PhoneTimeRangeControls({ chip = false }: { chip?: boolean }) {
             // show against the light theme's filled pill.
             className={cn(
               "shrink-0 gap-1 rounded-full px-3 text-xs font-semibold not-dark:hover:bg-[color-mix(in_oklab,var(--primary)_85%,var(--primary-state-mix))] not-dark:active:bg-[color-mix(in_oklab,var(--primary)_70%,var(--primary-state-mix))] focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-              chip ? cn(CHIP_RANGE, "min-w-0 shrink") : "max-[23rem]:min-h-10 max-[23rem]:px-2",
+              chip
+                ? cn(CHIP_RANGE, "min-w-0 shrink")
+                : "max-[27rem]:min-h-10 max-[27rem]:px-2 max-[23rem]:px-1.5",
             )}
           >
             <span
               className={cn(
                 "max-w-28 truncate tabular-nums",
                 !chip &&
-                  "max-[23rem]:line-clamp-2 max-[23rem]:max-w-16 max-[23rem]:whitespace-normal max-[23rem]:text-balance",
+                  "max-[27rem]:line-clamp-2 max-[27rem]:max-w-16 max-[27rem]:whitespace-normal max-[27rem]:text-balance",
               )}
             >
               {rangeLabel}
             </span>
-            <ChevronDown aria-hidden className="size-3.5" />
+            <ChevronDown aria-hidden className={cn("size-3.5", !chip && "max-[23rem]:hidden")} />
           </Button>
         }
       />

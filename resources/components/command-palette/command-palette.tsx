@@ -11,7 +11,9 @@ import { defaultFilter, useCommandState } from "cmdk"
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpRight,
   Ban,
+  BookOpen,
   CalendarDays,
   CircleX,
   CornerDownLeft,
@@ -72,7 +74,7 @@ import { isValidIp } from "@/lib/crowdsec"
 import { requestAccessLogsTab } from "@/lib/live-tail-request"
 import { requestTableSearch } from "@/lib/table-search-request"
 import { rememberInspectedIp, useRecentIps } from "@/lib/recent-ips"
-import { useRouteHeader } from "@/lib/route-header"
+import { usePageGuide, useRouteHeader } from "@/lib/route-header"
 import { afterOverlayEntry, useOverlayEntry } from "@/lib/overlay-history"
 import {
   install,
@@ -212,6 +214,9 @@ function useVisibleViewport(active: boolean): { top: number; height: number } | 
 
 const PALETTE_OVERLAY = "command-palette"
 
+// The first word wins prefix matches. Keep "o" for Overview and "d" for Debug Logs.
+const DOCS_ACTION = "help open documentation docs guide"
+
 export function CommandPalette() {
   const isOpen = useCommandPaletteOpen()
   const navigate = useNavigate()
@@ -221,6 +226,7 @@ export function CommandPalette() {
   const { status: security, isError: securityError } = useSecurityNavStatus()
   const errorLogs = useErrorLogsStatus()
   const routeHeader = useRouteHeader()
+  const guide = usePageGuide()
   const phone = usePhoneLayout()
   const installNotice = useInstallNotice()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -441,7 +447,7 @@ export function CommandPalette() {
   const actions = (
     <CommandGroup heading={ipQuery ? "More actions" : "Actions"} className={GROUP}>
       {installAction}
-      {/* A phone puts the range last, where its two lines sit apart from the one-line rows. */}
+      {/* On phones, keep the two-line actions together at the end. */}
       {!phone && timeRangeAction}
       {crowdsec?.writeEnabled && (
         <CommandItem
@@ -463,6 +469,27 @@ export function CommandPalette() {
         <span className="min-w-0 flex-1 truncate">Start the live tail</span>
         {!phone && <Keys id="live-tail" />}
       </CommandItem>
+      {guide && (
+        <CommandItem
+          value={DOCS_ACTION}
+          onSelect={() => {
+            if (!commandPaletteOpen()) return
+            // Browsers can block the new tab if we wait for the dialog to close.
+            window.open(guide.url, "_blank", "noopener,noreferrer")
+            closeCommandPalette()
+          }}
+          className={ITEM}
+        >
+          <ItemIcon icon={BookOpen} />
+          <RowText detail={guide.label}>
+            <span className="min-w-0 truncate">Open documentation</span>
+          </RowText>
+          <CommandShortcut>
+            <ArrowUpRight aria-hidden className="size-4" />
+            <span className="sr-only">Opens in a new tab</span>
+          </CommandShortcut>
+        </CommandItem>
+      )}
       {phone && timeRangeAction}
     </CommandGroup>
   )
@@ -479,6 +506,7 @@ export function CommandPalette() {
       ...(routeHeader.timeRange ? ["change the time range"] : []),
       ...(crowdsec?.writeEnabled ? ["ban an ip or range"] : []),
       "start the live tail",
+      ...(guide ? [DOCS_ACTION] : []),
       ...(installEntryShown(installNotice) ? ["install geometrikks as an app"] : []),
     ]),
   }
@@ -756,7 +784,7 @@ export function CommandPaletteField() {
         type="button"
         onClick={(event) => openCommandPalette(event.currentTarget)}
         aria-keyshortcuts={ariaKeyShortcut("k")}
-        className="hidden h-9 w-80 items-center gap-2 rounded-md border border-input bg-input/30 px-3 text-left text-[13px] text-muted-foreground transition-colors hover:bg-input/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring @4xl:flex"
+        className="hidden h-9 w-52 @5xl:w-80 items-center gap-2 rounded-md border border-input bg-input/30 px-3 text-left text-[13px] text-muted-foreground transition-colors hover:bg-input/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring @4xl:flex"
       >
         <Search aria-hidden className="size-4 shrink-0" />
         <span className="min-w-0 flex-1 truncate">Search IPs, hosts, pages…</span>

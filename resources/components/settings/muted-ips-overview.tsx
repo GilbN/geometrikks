@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/table"
 import { MonoChip } from "@/components/settings/status-led"
 import { timeAgo } from "@/components/settings/api-keys-logic"
-import { MUTED_IPS_DOCS_URL } from "@/lib/docs-links"
+import { MUTED_IPS_FILTERS_DOCS_URL } from "@/lib/docs-links"
 
 const NOTE_MAX_LENGTH = 100
 
@@ -138,8 +138,8 @@ export function MutedIpsEmptyState() {
     <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
       <EyeOff aria-hidden className="size-5 text-muted-foreground" />
       <p className="max-w-md text-sm text-muted-foreground">
-        No muted IPs yet. Add one above, or use Mute IP from a row&apos;s IP menu on Access Logs,
-        Geo Logs or Analytics.
+        No muted IPs yet. Add one above, or choose Mute IP from an IP menu in Access Logs, Geo Logs
+        or Analytics. In Error Logs, open a line with a client IP and choose More actions.
       </p>
     </div>
   )
@@ -254,9 +254,19 @@ export function MutedIpsOverview({ narrow }: { narrow: boolean }) {
     <div className="space-y-4">
       <Card>
         <CardContent className="space-y-3">
+          <div className="space-y-1 text-sm leading-normal text-muted-foreground">
+            <p>
+              Muting is a display filter. It hides matching traffic without blocking requests or
+              deleting logs. GeoMetrikks continues logging as usual.
+            </p>
+            <p>
+              The list is shared across all users, but each browser controls whether the filter is
+              active.
+            </p>
+          </div>
           <AddMutedIpForm />
           <a
-            href={MUTED_IPS_DOCS_URL}
+            href={MUTED_IPS_FILTERS_DOCS_URL}
             target="_blank"
             rel="noreferrer"
             className="tap-area inline-block text-xs text-primary underline underline-offset-2"

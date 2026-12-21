@@ -14,7 +14,14 @@ import { LapiPill, SecuritySummary } from "@/components/security/security-summar
 import { ErrorBanner } from "@/components/error-banner"
 import { PageHeader } from "@/components/page-header"
 import { NO_RECORD, recordSearchShape, type RecordSearch } from "@/lib/record-search"
-import { CROWDSEC_DOCS_URL } from "@/lib/docs-links"
+import {
+  SECURITY_DOCS_URL,
+  CROWDSEC_DOCS_URL,
+  DECISIONS_DOCS_URL,
+  ALERTS_DOCS_URL,
+  DROP_DOCS_URL,
+  REPORTS_DOCS_URL,
+} from "@/lib/docs-links"
 import { dropNetworksLoaded } from "@/lib/drop-lists"
 import {
   useAbout,
@@ -47,15 +54,16 @@ export const Route = createFileRoute("/security")({
     ...(typeof search.day === "string" ? { day: search.day } : {}),
     ...securityRecordSchema.parse(search),
   }),
+  staticData: { docsUrl: SECURITY_DOCS_URL },
   component: SecurityPage,
 })
 
-const TAB_LABELS: Record<SecurityTab, string> = {
-  decisions: "Decisions",
-  alerts: "Alerts",
-  drop: "DROP",
-  reports: "Reports",
-}
+const TAB_GUIDES = {
+  decisions: { label: "Decisions", url: DECISIONS_DOCS_URL },
+  alerts: { label: "Alerts", url: ALERTS_DOCS_URL },
+  drop: { label: "DROP", url: DROP_DOCS_URL },
+  reports: { label: "Reports", url: REPORTS_DOCS_URL },
+} satisfies Record<SecurityTab, { label: string; url: string }>
 
 function SecurityPage() {
   const { data: status, isLoading, isError } = useCrowdsecStatus()
@@ -87,8 +95,10 @@ function SecurityPage() {
 
   // With CrowdSec on, the summary says what the page holds, and the phone
   // shows the LAPI pill on the decisions instead.
+  const tabGuide = settled && activeTab ? TAB_GUIDES[activeTab] : undefined
   const header = crowdsec ? (
     <PageHeader
+      tabGuide={tabGuide}
       className="items-center phone:sr-only"
       actions={
         <LapiPill status={status} detail className="h-[30px] gap-2 px-3 text-[13px] phone:hidden" />
@@ -96,10 +106,11 @@ function SecurityPage() {
     />
   ) : (
     <PageHeader
+      tabGuide={tabGuide}
       subtitle={
-        tabs.length > 0
-          ? "IPs GeoMetrikks has reported to AbuseIPDB."
-          : "CrowdSec decisions and alerts, cross-referenced with your traffic."
+        activeTab === null
+          ? "CrowdSec decisions and alerts, cross-referenced with your traffic."
+          : undefined
       }
     />
   )
@@ -185,7 +196,7 @@ function SecurityPage() {
           <TabsList>
             {tabs.map((tab) => (
               <TabsTrigger key={tab} value={tab}>
-                {TAB_LABELS[tab]}
+                {TAB_GUIDES[tab].label}
               </TabsTrigger>
             ))}
           </TabsList>

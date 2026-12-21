@@ -37,6 +37,30 @@ test("Ctrl+K opens the palette, finds a page and goes there", async ({ page }) =
   await expect(palette(page)).toBeHidden()
 })
 
+test("Ctrl+K opens the active tab's guide ahead of a matching host", async ({ page }) => {
+  await mockNameSearch(page)
+  await page
+    .context()
+    .route("https://geometrikks.dev/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<title>Documentation</title>" }),
+    )
+  await page.goto("/access-logs")
+  await page.getByRole("tab", { name: "Live tail" }).click()
+  await page.keyboard.press("Control+k")
+  await palette(page).getByRole("combobox").fill("docs")
+  await expect(palette(page).getByRole("option", { name: /^docs\.example\.com/ })).toBeVisible()
+  const first = palette(page).getByRole("option").first()
+  await expect(first).toHaveAccessibleName(/Open documentation.*Live tail/)
+  await expect(first).toHaveAttribute("aria-selected", "true")
+  const opened = page.context().waitForEvent("page")
+  await page.keyboard.press("Enter")
+  const guide = await opened
+  await expect(guide).toHaveURL("https://geometrikks.dev/docs/features/app-tour/#live-tail")
+  await guide.close()
+  await expect(palette(page)).toBeHidden()
+  await expect(page.getByRole("tab", { name: "Live tail", selected: true })).toBeVisible()
+})
+
 test("Ctrl+K closes it again, and works while a field has focus", async ({ page }) => {
   await page.goto("/access-logs")
   await page.getByPlaceholder("URL, referrer or user agent").click()
@@ -289,7 +313,10 @@ async function mockNameSearch(page: Page, { delay = 0 } = {}) {
       { city: "Accra", countryCode: "GH", countryName: "Ghana", hits: 12 },
       { city: "Stuttgart", countryCode: "DE", countryName: "Germany", hits: 9 },
     ],
-    hosts: [{ host: "git.example.com", hits: 300 }],
+    hosts: [
+      { host: "git.example.com", hits: 300 },
+      { host: "docs.example.com", hits: 120 },
+    ],
     servers: [{ server: "north-edge", hits: 900 }],
     asns: [{ asn: 2119, organization: "Telenor Norge AS", hits: 23986 }],
   }

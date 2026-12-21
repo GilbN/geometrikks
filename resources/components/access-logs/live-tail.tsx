@@ -85,7 +85,13 @@ export function LiveTail({ enabled }: { enabled: boolean }) {
   return (
     <DataTableFrame
       title="Live tail"
-      description={`Requests as they arrive, newest first, up to ${MAX_ROWS}. ${canHover ? "Point at the list or press" : "Press"} Pause to hold it.`}
+      description={`Newest first, up to ${MAX_ROWS}. ${canHover ? "Point at the list or press" : "Press"} Pause to hold it.`}
+      beforeBody={
+        <p className="px-4 py-2 text-sm text-muted-foreground">
+          Live tail shows incoming requests as they arrive. History filters and the time range
+          don&apos;t apply.
+        </p>
+      }
       count={rows.length}
       state={rows.length === 0 ? "empty" : "ready"}
       empty={
@@ -105,7 +111,6 @@ export function LiveTail({ enabled }: { enabled: boolean }) {
               />
               Waiting for requests
             </span>
-            <span className="text-xs">New requests appear here as your proxy logs them.</span>
           </div>
         )
       }

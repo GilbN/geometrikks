@@ -17,7 +17,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -153,6 +153,10 @@ function DropNetworksCardBody() {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+        <CardDescription className="basis-full">
+          GeoMetrikks matches your traffic against Spamhaus DROP without blocking anything. Banning
+          a listed network is a separate step through CrowdSec.
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

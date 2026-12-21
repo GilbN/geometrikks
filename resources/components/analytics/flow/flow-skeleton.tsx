@@ -30,6 +30,7 @@ export function FlowSkeleton({
           <div className="h-4 w-24 rounded bg-muted" />
           <div className="h-4 w-20 rounded bg-muted" />
         </div>
+        <Skeleton className="mt-1 h-5 w-full max-w-lg phone:h-8" />
         <div
           aria-hidden
           className="mt-1 hidden h-4 w-3/4 max-w-64 rounded bg-muted motion-reduce:block"

@@ -305,6 +305,10 @@ export function SchedulerOverview() {
             <CardDescription>
               {data.jobs.length} background jobs, scheduler{" "}
               {data.schedulerRunning ? "running" : "stopped"}. Last-run info resets on app restart.
+              <span className="block">
+                Running a job manually resets its schedule. An hourly job will run again an hour
+                later.
+              </span>
             </CardDescription>
           </div>
         </div>

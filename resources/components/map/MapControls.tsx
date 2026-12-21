@@ -13,6 +13,7 @@ import { LiveKey, VolumeKey } from "./map-key"
 import { useCallback, useEffect, useState } from "react"
 import { useMap } from "react-map-gl/maplibre"
 import { MapActionPill, usePillSize } from "./MapActionPill"
+import { MAP_DOCS_URL } from "@/lib/docs-links"
 import { MAP_PANEL_WIDTH } from "@/lib/map-initial-view"
 import { MapOverlay } from "./MapOverlay"
 import { SideDrawerClose, useSideDrawer } from "./SideDrawer"
@@ -52,6 +53,7 @@ import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Activity,
+  BookOpen,
   ChevronDown,
   Flame,
   Focus,
@@ -479,6 +481,17 @@ export function MapControls({
         <Collapsible className="space-y-1">
           <div className="flex items-center justify-between">
             <h3 className={SECTION_LABEL}>Visualization</h3>
+            <Button
+              asChild
+              variant="ghost"
+              size="xs"
+              className="ml-auto gap-1 text-muted-foreground"
+            >
+              <a href={MAP_DOCS_URL} target="_blank" rel="noreferrer" title="Map documentation">
+                <BookOpen aria-hidden className="size-4" />
+                <span className="sr-only phone:not-sr-only">Docs</span>
+              </a>
+            </Button>
             <CollapsibleTrigger asChild>
               <Button variant="ghost" size="xs" className="group text-muted-foreground">
                 Legend
