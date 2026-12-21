@@ -3,10 +3,11 @@
  * it says, when it started, its lines per bucket, who hit it, the status
  * their requests got in Access Logs, and the latest line as read.
  */
+import { problemRecordFields } from "./copy-fields"
+import { recordCopies } from "@/components/data/record-copy-menu"
 import { useCallback, useState } from "react"
 import { Bar, BarChart, ReferenceLine, XAxis } from "recharts"
 import { EllipsisVertical, FileText, List } from "lucide-react"
-import { toast } from "sonner"
 import { CountryFlag } from "@/components/country-flag"
 import {
   DetailField,
@@ -43,7 +44,7 @@ import {
   type ProblemTop,
   type TimeRangeValue,
 } from "@/lib/api"
-import { copyText } from "@/lib/clipboard"
+import { copyWithToast } from "@/lib/copy-with-toast"
 import { accessLogsForStatusSearch } from "@/lib/error-log-links"
 import { useErrorLogFilters } from "@/lib/error-log-filters-context"
 import type { ErrorLogsSearch } from "@/lib/error-logs-search"
@@ -197,14 +198,11 @@ function ProblemMenu({
       onShowLines(item.kind === "filterHost" ? { host: [item.value] } : { upstream: [item.value] })
       return
     }
-    // The fallback textarea has to live inside the menu or sheet, or its
-    // focus trap steals the selection before the copy runs.
-    const container = source.closest<HTMLElement>("[role=menu], [role=dialog]")
-    if (await copyText(item.text, { container }))
-      toast.success(
-        item.kind === "copySignature" ? "Copied the signature" : "Copied the latest line",
-      )
-    else toast.error("The browser blocked the copy.")
+    await copyWithToast(
+      item.text,
+      item.kind === "copySignature" ? "Copied the signature" : "Copied the latest line",
+      source,
+    )
   }
   return (
     <DropdownMenu>
@@ -214,6 +212,15 @@ function ProblemMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" collisionPadding={8} className="w-auto">
+        {recordCopies(problemRecordFields, problem).map((action) => (
+          <DropdownMenuItem
+            key={action.key}
+            disabled={stale}
+            onSelect={(event) => action.run(event.currentTarget as HTMLElement)}
+          >
+            {action.label}
+          </DropdownMenuItem>
+        ))}
         {copies.map((item) => (
           <DropdownMenuItem
             key={item.kind}

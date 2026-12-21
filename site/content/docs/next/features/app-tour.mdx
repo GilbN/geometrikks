@@ -73,7 +73,7 @@ Every stored request, newest first, in two tabs: History and Live tail.
 
 <Screenshot scene="access-logs" />
 
-History is the searchable table. On desktop, one filter bar replaces the filter panel and table card header, so the table fills the remaining height of the window and keeps the pager and row count on screen. From left to right, the bar holds the History and Live tail tabs, the search field (which matches the URL, referrer and user agent), filter chips, the `+ Filter` button and quick filters. The button shortens to `+` when a chip appears. Chips wrap to a second line when the bar fills up, so all stay visible. On the right sit Clear (shown when two or more filters are set, counting search), the [Muted IPs](./muted-ips.mdx) button when your list has entries, the [Timeline](#timeline) switch, and the View menu (or the sort button on a narrow window).
+History is the searchable table. On desktop, one filter bar replaces the filter panel and table card header, so the table fills the remaining height of the window and keeps the pager and row count on screen. From left to right, the bar holds the History and Live tail tabs, the search field (which matches the URL, referrer and user agent), filter chips, the `+ Filter` button and quick filters. The button shortens to `+` when a chip appears. Chips wrap to a second line when the bar fills up, so all stay visible. On the right sit Clear (shown when two or more filters are set, counting search), the [Muted IPs](./muted-ips.mdx) button when your list has entries, the [Timeline](#timeline) switch, [Select](#copy-rows) and the View menu (or the sort button on a narrow window).
 
 Choose **5xx** for server errors or **4xx** for client errors. On phones, open **Filters** to reach these shortcuts. **All** clears the Status filter, including exclusions. Each shortcut keeps the host, time range and other filters. For individual codes, multiple classes or exclusions, use **Status**. A custom selection leaves all three shortcuts unselected.
 
@@ -94,6 +94,22 @@ On desktop Access Logs and Debug Logs, the View menu sits at the right end of th
 <Screenshot scene="filter-drawer" />
 
 The IP actions menu on each row can also filter by or exclude the row's IP, host, server, country or ASN.
+
+### Copy rows
+
+In History, either Error Logs tab, Geo Logs or Debug Logs, choose **Select** beside **View**. Click rows to tick them, Shift-click to select a range, or tick the header box for the whole page.
+
+- **Copy JSON** gives you an array of records.
+- **Copy Markdown** makes a table with column headings.
+- **Copy raw** gives you one line per row, with tabs between fields and no header. Tabs and line breaks inside a field become spaces.
+
+All three copy the visible fields in table order, with UTC timestamps and numbers such as bytes and seconds. A combined column like Request gives you its visible fields separately. To copy the original log text, open a line in Error Logs or Debug Logs.
+
+While rows are ticked, the copy buttons replace the pager and automatic refresh pauses for the table and its timeline. **Clear** brings back the pager. Changing filters, sort order or time range clears the selection too. **Done** lets you open records again.
+
+For one record, open its details and choose **Copy as JSON** or **Copy as Markdown** from the ⋮ menu. This works even when the table is too narrow for checkboxes, such as on a phone held upright. You get one JSON object or a Field and Value table, including fields hidden in View. Linked records stay separate.
+
+Check the text before sharing it. It can include visitor IPs, hostnames and tokens in URLs. Debug Logs shows Raw line by default, so hiding the IP column can still leave the address in the copied line. Paste JSON inside a code block on GitHub so URLs stay plain text.
 
 ### Timeline
 
@@ -125,7 +141,7 @@ The page appears in the sidebar after Access Logs, and under More on phones, onc
 
 ## Geo Logs
 
-Traffic grouped by location and IP: where requests come from, how that changes over time, and which clients come back. The page has a map preview, cards for total events, unique IPs, countries and cities, an event chart, Top IPs, and Top locations with Countries, Cities and ASNs tabs. The ASNs tab has an abuse report button on each row; see [Abuse reports](./abuse-reports.mdx). The table below sits under the map and charts, keeps its header and View menu, and lists one row per location and IP.
+Traffic grouped by location and IP: where requests come from, how that changes over time, and which clients come back. The page has a map preview, cards for total events, unique IPs, countries and cities, an event chart, Top IPs, and Top locations with Countries, Cities and ASNs tabs. The ASNs tab has an abuse report button on each row; see [Abuse reports](./abuse-reports.mdx). The table below sits under the map and charts, keeps its header and View menu, and lists one row per location and IP. You can [copy rows](#copy-rows) from this table.
 
 On desktop, Geo Logs uses the same filter bar as [Access Logs](#access-logs), with no search field, so pressing `/` opens the Filter menu. The menu lists IP address, Country, City, Server and ASN, each with `is / is not`, plus the Hide my IP and Hide muted IPs switches. Value search finds countries, cities, servers and networks by name, ranked by access-log request counts. The [Muted IPs](./muted-ips.mdx) button, the Buckets menu and the Charts switch sit at the right end of the bar.
 
@@ -133,7 +149,7 @@ On desktop, Geo Logs uses the same filter bar as [Access Logs](#access-logs), wi
 
 ## Debug Logs
 
-Debug Logs holds the lines the parser could not read and the requests it flags as malformed: a line that doesn't match the log format, a TLS handshake or SSH probe sent to an HTTP port, or a request with no valid HTTP method. Click a row for the raw line and, when there is one, the access-log row it belongs to. This is where to look when a log file produces no events.
+Debug Logs holds the lines the parser could not read and the requests it flags as malformed: a line that doesn't match the log format, a TLS handshake or SSH probe sent to an HTTP port, or a request with no valid HTTP method. Click a row for the raw line and, when there is one, the access-log row it belongs to. This is where to look when a log file produces no events. Check the raw line before you [copy rows](#copy-rows) to share.
 
 On desktop, one filter bar replaces the filter panel and table header, as on [Access Logs](#access-logs). The rows fill the height left under the stat cards, so the pager and row count stay on screen, and the View menu sits at the right end of the bar. The bar starts with the "Raw line or parse error" search field, which `/` focuses. The Filter menu lists IP address, Lines, Country and City, and its value search finds countries and cities by name. Country and City have `is / is not`, while IP address and Lines do not. IP address holds one address or CIDR range at a time, and entering a new one replaces it. Lines picks Malformed or Well-formed one at a time, and clearing it shows all lines. Debug Logs has no Hide my IP or Muted IPs controls.
 

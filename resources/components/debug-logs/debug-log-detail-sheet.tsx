@@ -3,6 +3,8 @@
  * fields when it is JSON. The parse result follows, then the access-log
  * context when the line parsed into one.
  */
+import { recordFields } from "./copy-fields"
+import { recordCopies, RecordCopyMenu } from "@/components/data/record-copy-menu"
 import { statusBadgeClass } from "@/lib/status-badge"
 import { useEffect, useRef, useState } from "react"
 import { AlertTriangle, Check, Copy } from "lucide-react"
@@ -162,7 +164,20 @@ export function DebugLogDetailSheet({
       dock={{ label: title }}
       title={title}
       description={entry ? `Captured ${new Date(entry.createdAt).toLocaleString()}` : undefined}
-      footer={ip && <DetailIpActions values={ip} onFilter={() => onOpenChange(false)} />}
+      footer={
+        entry &&
+        (ip ? (
+          <DetailIpActions
+            leading={recordCopies(recordFields, entry)}
+            values={ip}
+            onFilter={() => onOpenChange(false)}
+          />
+        ) : (
+          <div className="flex justify-end">
+            <RecordCopyMenu actions={recordCopies(recordFields, entry)} />
+          </div>
+        ))
+      }
     >
       {!entry && <RecordPending status={status} noun="debug line" />}
       {entry && (

@@ -288,6 +288,8 @@ function RecordStepButtons({ stepper }: { stepper: RecordStepper }) {
       attributes: true,
       attributeFilter: ["disabled", "data-page", "data-pending"],
     })
+    const footer = frame.querySelector(":scope > footer")
+    if (footer) observer.observe(footer, { childList: true })
     return () => observer.disconnect()
   }, [frame])
   if (!stepper.available()) return null

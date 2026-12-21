@@ -33,6 +33,8 @@ interface PaginationFooterProps {
   onPageSizeChange?: (size: number) => void
   /** Replaces the row count, as on a table whose rows are groups. */
   summary?: React.ReactNode
+  /** Replaces the controls while keeping the space the pager needs at this width. */
+  replacement?: React.ReactNode
   /** Names the page buttons for screen readers, on a page with several tables. */
   label?: string
   className?: string
@@ -48,6 +50,7 @@ export function PaginationFooter({
   pageSizes,
   onPageSizeChange,
   summary,
+  replacement,
   label = "Table pages",
   className,
 }: PaginationFooterProps) {
@@ -55,16 +58,18 @@ export function PaginationFooter({
   // On a narrow footer the buttons give up width before the row overflows.
   const itemClass = narrow ? "flex min-w-fit flex-[0_1_2.5rem]" : undefined
   const stepClass = cn("pointer-coarse:h-10", narrow && "min-w-8 flex-1 px-0")
-  return (
+  const pager = (
     <div
       ref={footerRef}
-      data-pagination=""
+      data-pagination={replacement ? undefined : ""}
+      inert={!!replacement}
       data-page={page}
       data-pending={disabled ? "" : undefined}
       className={cn(
         "flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2 text-xs text-muted-foreground",
         narrow && "px-0",
         className,
+        replacement && "invisible col-start-1 row-start-1",
       )}
     >
       <span className="whitespace-nowrap">
@@ -156,6 +161,14 @@ export function PaginationFooter({
           </PaginationItem>
         </PaginationContent>
       </Pagination>
+    </div>
+  )
+  if (!replacement) return pager
+  // A second line of controls can appear or disappear as the card resizes.
+  return (
+    <div className="grid">
+      {pager}
+      <div className="col-start-1 row-start-1 self-center">{replacement}</div>
     </div>
   )
 }

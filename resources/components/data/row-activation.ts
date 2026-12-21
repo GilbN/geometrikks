@@ -8,26 +8,44 @@ import type { KeyboardEvent, MouseEvent } from "react"
  * The row ignores clicks from a menu, drawer or dialog that a row control
  * opened. React bubbles them here through its tree, from outside the row's DOM.
  */
-export function rowActivation<T extends HTMLElement>(open: () => void) {
+export function rowActivation<T extends HTMLElement>(
+  open: () => void,
+  toggle?: (shift: boolean) => void,
+) {
   return {
     tabIndex: 0,
     role: "button" as const,
     className:
       "cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
+    onMouseDown: toggle
+      ? (event: MouseEvent<T>) => {
+          if (!event.shiftKey) return
+          const target = event.target as Element
+          if (!event.currentTarget.contains(target)) return
+          const control = target.closest(
+            'button,a,input,[role="checkbox"],[role="button"],[data-badge-hint]',
+          )
+          if (!control || control === event.currentTarget) event.preventDefault()
+        }
+      : undefined,
     onClick: (event: MouseEvent<T>) => {
       if (!event.currentTarget.contains(event.target as Node)) return
       if ((event.target as Element).closest("[data-badge-hint]")) return
+      if (toggle && event.shiftKey) return toggle(true)
       // A drag that selected text in the row is a copy, not a click.
       const selection = window.getSelection()
       if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode))
         return
-      open()
+      if (toggle) toggle(false)
+      else open()
     },
     onKeyDown: (event: KeyboardEvent<T>) => {
       if (event.target !== event.currentTarget) return
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault()
-        open()
+        if (toggle) {
+          if (!event.repeat) toggle(event.shiftKey)
+        } else open()
       }
     },
   }

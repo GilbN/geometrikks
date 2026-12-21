@@ -2212,7 +2212,20 @@ export function useTopCityStats(options: UseTopListOptions = {}) {
 // Access logs
 // ============================================================================
 
+// An error hides the selection controls. Let the next poll restore the table.
+function listPolling(paused: boolean | undefined, interval: number | false) {
+  if (!paused) return { refetchInterval: interval }
+  type ListQuery = { state: { status: string } }
+  const failed = (query: ListQuery) => query.state.status === "error"
+  return {
+    refetchInterval: (query: ListQuery) => (failed(query) ? interval : false),
+    refetchOnWindowFocus: (query: ListQuery) => failed(query) && shouldRefetchOnFocus(),
+    refetchOnReconnect: failed,
+  }
+}
+
 export interface UseAccessLogsOptions {
+  paused?: boolean
   currentPage?: number
   pageSize?: number
   enabled?: boolean
@@ -2346,7 +2359,7 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
     // Built inline per render so TanStack v5 doesn't reuse an earlier placeholder callback.
     placeholderData: keepIfSameMuted(mutedKeyFields(muted)),
     staleTime: 15 * 1000,
-    refetchInterval,
+    ...listPolling(options.paused, refetchInterval),
   })
 }
 
@@ -2390,6 +2403,7 @@ export function useAccessLogFacets({ enabled = true }: { enabled?: boolean } = {
 // ============================================================================
 
 export interface UseAccessLogDebugOptions {
+  paused?: boolean
   currentPage?: number
   pageSize?: number
   enabled?: boolean
@@ -2466,7 +2480,7 @@ export function useAccessLogDebug(options: UseAccessLogDebugOptions = {}) {
     enabled,
     placeholderData: (prev) => prev,
     staleTime: 15 * 1000,
-    refetchInterval,
+    ...listPolling(options.paused, refetchInterval),
   })
 }
 
@@ -2491,6 +2505,7 @@ export function useAccessLogDebugStats() {
 // ============================================================================
 
 export interface UseGeoLogsOptions {
+  paused?: boolean
   currentPage?: number
   pageSize?: number
   sortField?: GeoLogSortField
@@ -2546,7 +2561,7 @@ export function useGeoLogs(options: UseGeoLogsOptions = {}) {
     // Built inline per render so TanStack v5 doesn't reuse an earlier placeholder callback.
     placeholderData: keepIfSameMuted(mutedKeyFields(muted)),
     staleTime: 15 * 1000,
-    refetchInterval,
+    ...listPolling(options.paused, refetchInterval),
   })
 }
 
@@ -3181,6 +3196,7 @@ export function useProblemAcknowledgement() {
 
 /** One page of problems with lines in the global range, under the page's filters. */
 export function useErrorProblems(options: {
+  paused?: boolean
   attentionOnly?: boolean
   filters: ErrorLogFilterFields
   currentPage: number
@@ -3221,7 +3237,7 @@ export function useErrorProblems(options: {
     enabled,
     placeholderData: keepIfSameMuted(mutedKeyFields(muted)),
     staleTime: 15 * 1000,
-    refetchInterval,
+    ...listPolling(options.paused, refetchInterval),
   })
 }
 
@@ -3320,6 +3336,7 @@ function useErrorProblem(key: string | null, filters: ErrorLogFilterFields, mute
 
 /** One page of error lines in the global range, under the page's filters. */
 export function useErrorLogLines(options: {
+  paused?: boolean
   filters: ErrorLogFilterFields
   currentPage: number
   pageSize: number
@@ -3358,7 +3375,7 @@ export function useErrorLogLines(options: {
     },
     placeholderData: keepIfSameMuted(mutedKeyFields(muted)),
     staleTime: 15 * 1000,
-    refetchInterval,
+    ...listPolling(options.paused, refetchInterval),
   })
 }
 

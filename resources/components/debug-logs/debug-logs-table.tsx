@@ -40,7 +40,15 @@ import {
   type DebugLogCombinedColumn,
 } from "@/components/debug-logs/columns"
 import { DataTableFrame } from "@/components/data/data-table-frame"
-import { rowActivation } from "@/components/data/row-activation"
+import {
+  selectableRow,
+  SelectionCell,
+  selectionColumn,
+  useRowSelection,
+  useSelectionControls,
+  type SelectionControls,
+} from "@/components/data/row-selection-controls"
+import { tableFields } from "./copy-fields"
 import { dataState } from "@/components/data/types"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
@@ -362,6 +370,7 @@ const DebugLogTableBody = memo(function DebugLogTableBody({
   timeFormat,
   openedKey,
   onSelect,
+  controls,
 }: {
   rows: AccessLogDebugEntry[]
   shownColumns: DebugLogColumn[]
@@ -370,6 +379,7 @@ const DebugLogTableBody = memo(function DebugLogTableBody({
   narrow: boolean
   timeFormat: TimeFormat
   openedKey: string | number | null
+  controls?: SelectionControls
   onSelect: (row: AccessLogDebugEntry) => void
 }) {
   return (
@@ -377,7 +387,8 @@ const DebugLogTableBody = memo(function DebugLogTableBody({
       <VirtualTableBody
         rows={rows}
         columnCount={
-          narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length
+          (narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length) +
+          (controls ? 1 : 0)
         }
         getRowKey={getRowKey}
         shortcutValues={shortcutValues}
@@ -388,8 +399,15 @@ const DebugLogTableBody = memo(function DebugLogTableBody({
           <TableRow
             key={row.id}
             aria-label={`Debug line ${row.id}, ${row.isMalformed ? "malformed" : "parsed"}`}
-            {...rowActivation<HTMLTableRowElement>(() => onSelect(row))}
+            {...selectableRow(controls, getRowKey(row), () => onSelect(row))}
           >
+            {controls && (
+              <SelectionCell
+                controls={controls}
+                rowKey={getRowKey(row)}
+                label={`Select debug line ${row.id}`}
+              />
+            )}
             {narrow ? (
               <DebugLogNarrowCell row={row} timeFormat={timeFormat} />
             ) : layout === "combined" ? (
@@ -423,7 +441,7 @@ const DebugLogTableBody = memo(function DebugLogTableBody({
 })
 
 export function DebugLogsTable() {
-  const { range, customRange } = useTimeRange()
+  const { range, customRange, refetchInterval } = useTimeRange()
   const isMobile = useIsMobile()
   const phone = usePhoneLayout()
   const [page, setPage] = useState(1)
@@ -546,7 +564,24 @@ export function DebugLogsTable() {
     pageSize,
   ])
 
-  const { data, isLoading, isError, isPlaceholderData } = useAccessLogDebug({
+  const resetKey = JSON.stringify([
+    page,
+    pageSize,
+    sortField,
+    sortOrder,
+    search,
+    ip,
+    geo.countries,
+    geo.countriesExclude,
+    geo.cities,
+    geo.citiesExclude,
+    malformedFilter,
+    range,
+    customRange,
+  ])
+  const selection = useRowSelection(resetKey, narrow)
+  const { data, isSuccess, isLoading, isError, isPlaceholderData } = useAccessLogDebug({
+    paused: selection.paused,
     currentPage: page,
     pageSize,
     searchString: search || undefined,
@@ -572,6 +607,18 @@ export function DebugLogsTable() {
   }, [data, isPlaceholderData, page, pageCount])
 
   const state = dataState(isLoading, isError, rows.length)
+  const displayColumns = layout === "combined" ? combinedColumns : shownColumns
+  const picking = useSelectionControls(selection, {
+    rows,
+    getRowKey,
+    state,
+    isSuccess,
+    isPlaceholderData,
+    autoRefresh: !!refetchInterval,
+    fields: tableFields(
+      layout === "combined" ? combinedColumns.flatMap((c) => c.fields) : shownColumns,
+    ),
+  })
 
   function setSort(field: AccessLogDebugSortField, order: SortOrder) {
     setSortField(field)
@@ -880,6 +927,7 @@ export function DebugLogsTable() {
             className={cn(fill && "flex min-h-0 flex-col")}
           >
             <DataTableFrame
+              ref={picking.frame}
               fill={fill}
               title="Captured source lines"
               description="Raw parser input and linked request context. Select a row for the complete record."
@@ -894,50 +942,46 @@ export function DebugLogsTable() {
                     onSortChange={setSort}
                   />
                 ) : (
-                  viewMenu
+                  <>
+                    {picking.button}
+                    {viewMenu}
+                  </>
                 )
               }
               state={state}
               error="Failed to load debug logs."
               empty="No debug lines match these filters."
               footer={
-                <PaginationFooter
-                  page={page}
-                  pageCount={pageCount}
-                  total={total}
-                  onPageChange={setPage}
-                  disabled={isPlaceholderData}
-                  pageSize={pageSize}
-                  pageSizes={PAGE_SIZES}
-                  onPageSizeChange={setPageSize}
-                />
+                <>
+                  {picking.status}
+                  <PaginationFooter
+                    replacement={picking.bar}
+                    page={page}
+                    pageCount={pageCount}
+                    total={total}
+                    onPageChange={setPage}
+                    disabled={isPlaceholderData}
+                    pageSize={pageSize}
+                    pageSizes={PAGE_SIZES}
+                    onPageSizeChange={setPageSize}
+                  />
+                </>
               }
             >
               <VirtualTable
                 narrow={narrow}
                 fill={fill}
                 density={density}
-                columns={layout === "combined" ? combinedColumns : shownColumns}
+                columns={picking.controls ? [selectionColumn, ...displayColumns] : displayColumns}
                 rowCount={rows.length}
-                resetKey={JSON.stringify([
-                  page,
-                  pageSize,
-                  sortField,
-                  sortOrder,
-                  search,
-                  ip,
-                  geo.countries,
-                  geo.countriesExclude,
-                  geo.cities,
-                  geo.citiesExclude,
-                  malformedFilter,
-                  range,
-                  customRange,
-                ])}
+                resetKey={resetKey}
               >
                 {!narrow && (
                   <TableHeader>
-                    <TableRow>{layout === "combined" ? combinedHeader : separateHeader}</TableRow>
+                    <TableRow>
+                      {picking.header}
+                      {layout === "combined" ? combinedHeader : separateHeader}
+                    </TableRow>
                   </TableHeader>
                 )}
                 <DebugLogTableBody
@@ -949,6 +993,7 @@ export function DebugLogsTable() {
                   narrow={narrow}
                   timeFormat={timeFormat}
                   openedKey={recordKey?.id ?? null}
+                  controls={picking.controls}
                   onSelect={openRecord}
                 />
               </VirtualTable>
