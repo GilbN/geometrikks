@@ -3,6 +3,7 @@
 export const THEMES = ["system", "light", "dark"] as const
 
 export type Theme = (typeof THEMES)[number]
+export type DisplayFont = "runr" | "inter"
 
 export const DEFAULT_MODE = "dark" satisfies Theme
 

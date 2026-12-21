@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { iconName, matchesUpload } from "@/lib/host-icon-catalog"
-import { hostKey, hostList, hostSummary } from "@/lib/host-icons"
+import { hostKey, hostList, hostSummary, sameIcon } from "@/lib/host-icons"
 import { useHostIcons } from "@/components/host-icon-provider"
 import type { HostIconChange, SetHostIconPayload } from "@/generated/api/types.gen"
 import { useOverlayEntry } from "@/lib/overlay-history"
@@ -144,47 +144,6 @@ function HostIconEditor() {
   }
   return (
     <div ref={ref} aria-busy={write.isPending || library.deletion.isPending}>
-      {!picker && (
-        <div
-          className={cn(
-            "flex items-center justify-between gap-1 text-sm text-muted-foreground",
-            // Keep Undo from pushing the selected row onto the next page.
-            single ? "mb-4 flex-wrap" : "mb-1 min-h-8 pointer-coarse:min-h-10 [&>p]:shrink-0",
-            single && canUndo && "sticky top-0 z-10 rounded-lg border bg-card px-3 shadow-sm",
-          )}
-        >
-          {(!single || !canUndo) && <p>Hosts use their first letter until you choose a logo.</p>}
-          {canUndo && (
-            <div
-              role="status"
-              className={cn(
-                "flex min-w-0 items-center gap-2 text-xs",
-                single && "w-full justify-between",
-              )}
-            >
-              <span className="truncate">
-                {undo.current.host} · {iconName(saved.get(undo.current.host), library.names)}
-              </span>
-              <Button
-                size="sm"
-                variant="link"
-                onClick={() =>
-                  commit(
-                    {
-                      host: undo.current.host,
-                      expectedRevision: undo.current.revision,
-                      choice: undo.previous,
-                    },
-                    { restore: true },
-                  )
-                }
-              >
-                Undo
-              </Button>
-            </div>
-          )}
-        </div>
-      )}
       {error && <ErrorBanner title={error} className="mb-3" />}
       {!library.removal && library.deletion.isError && (
         <div className="mb-3 flex gap-2 items-center">
@@ -204,6 +163,37 @@ function HostIconEditor() {
       >
         {!picker && (
           <div data-icon-column="" className="min-w-0">
+            {canUndo && (
+              <div
+                role="status"
+                className={cn(
+                  "flex min-w-0 items-center gap-2 text-xs text-muted-foreground",
+                  single
+                    ? "sticky top-0 z-10 mb-3 justify-between rounded-lg border bg-card px-3 shadow-sm"
+                    : "-mt-1 mb-2 justify-end",
+                )}
+              >
+                <span className="truncate">
+                  {undo.current.host} · {iconName(saved.get(undo.current.host), library.names)}
+                </span>
+                <Button
+                  size="sm"
+                  variant="link"
+                  onClick={() =>
+                    commit(
+                      {
+                        host: undo.current.host,
+                        expectedRevision: undo.current.revision,
+                        choice: undo.previous,
+                      },
+                      { restore: true },
+                    )
+                  }
+                >
+                  Undo
+                </Button>
+              </div>
+            )}
             <section className="space-y-3 rounded-xl border bg-card p-4 phone:p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className={PANEL_TITLE}>Hosts</h2>
@@ -263,8 +253,10 @@ function HostIconEditor() {
                     key={name}
                     aria-current={name === host}
                     className={cn(
-                      "flex min-h-16 w-full items-center gap-3 rounded-lg border border-transparent border-t-border/50 px-2 text-left text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring",
-                      !single && name === host && "border-primary/70 bg-primary/10",
+                      "relative flex min-h-16 w-full items-center gap-3 rounded-lg border border-transparent px-2 text-left text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring",
+                      !single && name === host
+                        ? "border-primary/70 bg-primary/10"
+                        : "before:absolute before:inset-x-0 before:-top-px before:border-t before:border-border/50",
                     )}
                     onClick={() => {
                       if (busy) return
@@ -336,7 +328,7 @@ function HostIconEditor() {
             onPick={(value, expectedRevision, upload) => {
               if (busy) return
               const previous = saved.get(host)
-              if (previous !== value)
+              if (!sameIcon(previous, value))
                 commit(
                   {
                     host,

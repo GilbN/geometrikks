@@ -1,16 +1,17 @@
 import { useLayoutEffect, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Check, ChevronLeft, Link2, Search, Upload } from "lucide-react"
+import { Check, ChevronLeft, ImageOff, Link2, Search, Upload } from "lucide-react"
 import { ErrorBanner } from "@/components/error-banner"
-import { HostIcon } from "@/components/host-icon"
+import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PaginationFooter } from "@/components/ui/pagination-footer"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { fetchCatalog, findLogos, iconName, matchesUpload } from "@/lib/host-icon-catalog"
-import { isLogoId, logoUrl } from "@/lib/host-icons"
+import { isLogoId, logoUrl, sameIcon } from "@/lib/host-icons"
 import { readUpload } from "@/lib/host-icon-upload"
 import { cn } from "@/lib/utils"
+import { InitialPicker } from "./initial-picker"
 import { useIconGrid } from "./use-icon-grid"
 import { UploadedIcons, UploadError, type UploadLibrary } from "./uploaded-icons"
 
@@ -83,7 +84,7 @@ export function HostIconPicker({
   // Pin the opening choice so picking a tile on a later page doesn't move it out of focus.
   const [pinned, setPinned] = useState(choice?.startsWith("upload:") ? choice : undefined)
   const [search, setSearch] = useState("")
-  const [failed, setFailed] = useState(false)
+  const { resolvedTheme } = useTheme()
   const [error, setError] = useState("")
   const input = useRef<HTMLInputElement>(null)
   const pending = useRef<AbortController | null>(null)
@@ -197,21 +198,18 @@ export function HostIconPicker({
         </span>
       </div>
       <div className="flex gap-2 max-[22rem]:gap-1">
-        <button
-          type="button"
-          className={cn(
-            option,
-            "min-w-0 flex-1 gap-2 px-2 py-2.5 text-left text-[13px] font-medium",
-          )}
-          aria-label="Generated initial"
-          aria-pressed={!choice}
-          onClick={() => pick()}
-        >
-          <HostIcon host={host} size={30} preview />
-          <span className="max-[27rem]:hidden">Generated initial</span>
-          <span className="min-[27rem]:hidden">Initial</span>
-          {!choice && <Check className="ml-auto size-4 shrink-0 text-primary" />}
-        </button>
+        <InitialPicker
+          className={option}
+          host={host}
+          choice={choice}
+          revision={revision}
+          busy={busy}
+          onOpen={() => {
+            cancelUpload()
+            setLink(null)
+          }}
+          onPick={onPick}
+        />
         <input
           type="file"
           ref={input}
@@ -350,7 +348,6 @@ export function HostIconPicker({
           )}
         </TabsContent>
         <TabsContent value="apps" className="space-y-3 phone:space-y-1">
-          {failed && <ErrorBanner title="Some logos could not load. Reload to try again." />}
           {catalog.isError ? (
             <>
               <ErrorBanner title="Could not load app logos." />
@@ -373,9 +370,9 @@ export function HostIconPicker({
                   host={host}
                   id={id}
                   name={name}
-                  selected={choice === id}
+                  src={logoUrl(id, resolvedTheme)}
+                  selected={sameIcon(choice, id)}
                   onPick={pick}
-                  onFailure={() => setFailed(true)}
                 />
               ))}
             </div>
@@ -412,25 +409,29 @@ function DashboardIconsCredit() {
 function LogoOption({
   host,
   id,
+  src,
   name,
   selected,
   onPick,
-  onFailure,
 }: {
   host: string
   id: string
+  src: string | undefined
   name: string
   selected: boolean
   onPick: (id: string) => void
-  onFailure: () => void
 }) {
-  const [loaded, setLoaded] = useState(false)
+  // A banner can push the failed row off the page, hide itself and repeat.
+  const [result, setResult] = useState<{ src: string | undefined; loaded: boolean }>()
+  const loaded = result?.src === src ? result?.loaded : undefined
+  const failure = loaded === false ? "Logo unavailable. Reload to try again." : undefined
   return (
     <button
       type="button"
-      title={name}
+      title={failure ?? name}
       aria-pressed={selected}
       aria-label={`Use ${name} for ${host}`}
+      aria-description={failure}
       disabled={!loaded}
       onClick={() => onPick(id)}
       className={cn(
@@ -439,12 +440,15 @@ function LogoOption({
       )}
     >
       <img
-        src={logoUrl(id)}
-        onLoad={() => setLoaded(true)}
-        onError={onFailure}
+        key={src}
+        src={src}
+        onLoad={() => setResult({ src, loaded: true })}
+        onError={() => setResult({ src, loaded: false })}
+        hidden={!!failure}
         alt=""
-        className="size-8 object-contain drop-shadow-[0_0_1px_#0007] dark:drop-shadow-[0_0_1px_#fff8] phone:size-6"
+        className="size-8 object-contain phone:size-6"
       />
+      {failure && <ImageOff aria-hidden className="size-8 text-muted-foreground phone:size-6" />}
       <span className="max-w-full leading-tight wrap-anywhere pointer-fine:line-clamp-2">
         {name}
       </span>

@@ -23,6 +23,7 @@ import {
   type Theme,
 } from "@/lib/theme"
 import { DETAIL_TEXT, PANEL_TITLE } from "@/lib/typography"
+import { FontControl } from "./font-control"
 import { ColorVisionPreview } from "./color-vision-preview"
 import { cn } from "@/lib/utils"
 
@@ -250,6 +251,10 @@ export function AppearancePage() {
   const {
     theme,
     setTheme,
+    pageTitleFont,
+    setPageTitleFont,
+    hostInitialFont,
+    setHostInitialFont,
     lightTheme,
     darkTheme,
     paletteTheme,
@@ -270,6 +275,7 @@ export function AppearancePage() {
   const themeColorsHintId = useId()
   const schemeHeadingId = useId()
   const themesHeadingId = useId()
+  const typographyHeadingId = useId()
   const phone = usePhoneLayout()
 
   return (
@@ -405,6 +411,24 @@ export function AppearancePage() {
             </RadioGroupPrimitive.Item>
           ))}
         </RadioGroup>
+      </section>
+
+      <section aria-labelledby={typographyHeadingId} className="space-y-3">
+        <h2 id={typographyHeadingId} className={PANEL_TITLE}>
+          Typography
+        </h2>
+        <div className="divide-y divide-border rounded-xl bg-glass-card ring-1 ring-border backdrop-blur-[2px]">
+          <FontControl
+            label="Use Runr for page titles"
+            value={pageTitleFont}
+            onChange={setPageTitleFont}
+          />
+          <FontControl
+            label="Use Runr for host initials"
+            value={hostInitialFont}
+            onChange={setHostInitialFont}
+          />
+        </div>
       </section>
 
       {!phone && <ShortcutsSection />}

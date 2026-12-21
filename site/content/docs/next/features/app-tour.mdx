@@ -247,9 +247,15 @@ You can choose light and dark themes separately. The eight themes are Aurora, Mo
 
 <Screenshot scene="settings" />
 
+#### Typography
+
+**Use Runr for page titles** is off by default. **Use Runr for host initials** is on by default. Turn either switch off to use Inter. Characters outside the Runr alphabet always use Inter. These choices apply only to this browser.
+
 #### Host icons
 
-In **Settings > Appearance > Host icons**, choose **Manage icons** and select a host from Access Logs. Open **App logos** to browse the built-in [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) collection. Light and dark variants are separate choices.
+In **Settings > Appearance > Host icons**, choose **Manage icons** and select a host from Access Logs. Open **App logos** to browse the built-in [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) collection.
+
+When a logo has matching light and dark versions, GeoMetrikks switches between them as each viewer's theme changes. If the app also has a separate full-color logo, choose the one labeled **Adaptive** to follow the theme. Uploaded images stay the same.
 
 To use your own PNG, JPEG, WebP or SVG, choose **Upload** for a file or **From URL** for a direct image link. Images can be up to 2 MiB and 4096 pixels on each side. Use a self-contained SVG. Linked fonts and images may be missing. If the SVG embeds HTML, export it as a PNG first.
 
@@ -259,7 +265,9 @@ History, Live tail, request details and the Top URLs table in Analytics show you
 
 **Search logos** filters both tabs. Each tab shows how many icons match. Files keep their original names. GeoMetrikks names imported images after the host you selected, such as `media.example.png`. It saves the image without the URL. To reuse an upload, select another host and choose the image under **Custom uploads**. Everyone on this instance can see the filename and image.
 
-Select **Generated initial** to clear a host’s assignment or **Undo** to restore the last choice. Both keep the image in **Custom uploads**. To delete it for everyone, choose the trash button on the icon and review the affected hosts. **Delete icon** returns those hosts to initials. You can’t undo a deletion.
+Select **Initial** to choose a letter (A-Z, Æ, Ø or Å) or digit (0-9). Select **Generated initial** to use the first letter or digit in the host name. Everyone sees the same initial.
+
+Choose **Undo** to restore the last choice. Changing a host’s icon keeps its previous upload in **Custom uploads**. To delete the image for everyone, choose the trash button on the icon and review the affected hosts. **Delete icon** returns those hosts to generated initials. You can’t undo a deletion.
 
 Turn on **Exact match** in **Search hosts** to find `example.org` without its subdomains. Host names ignore case and include the port if present.
 

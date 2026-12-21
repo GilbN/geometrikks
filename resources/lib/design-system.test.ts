@@ -144,9 +144,16 @@ describe("page chrome", () => {
     expect(read("routes/settings.tsx")).not.toContain("<PageHeader")
   })
 
-  it("keeps the runr font brand-only", () => {
+  it("limits Runr to the wordmark, page titles and host initials", () => {
     const users = linesMatching(/font-runr/).map(({ path }) => path)
-    expect(new Set(users)).toEqual(new Set(["components/brand/wordmark.tsx", "main.css"]))
+    expect(new Set(users)).toEqual(
+      new Set([
+        "components/brand/wordmark.tsx",
+        "components/host-icon.tsx",
+        "routes/__root.tsx",
+        "main.css",
+      ]),
+    )
   })
 })
 

@@ -35,6 +35,27 @@ test("the bar names the page once, with its subtitle as a hint", async ({ page }
   await expect(page.getByRole("tooltip")).toContainText("Trace where traffic originates")
 })
 
+test("the page title font persists independently of host initials", async ({ page }) => {
+  await page.goto("/settings/appearance")
+  const title = page.getByRole("heading", { level: 1 })
+  const typography = page.getByRole("region", { name: "Typography" })
+  const titles = typography.getByRole("switch", { name: "Use Runr for page titles" })
+  const initials = typography.getByRole("switch", { name: "Use Runr for host initials" })
+  await expect(titles).not.toBeChecked()
+  await expect(initials).toBeChecked()
+  await expect(title).toHaveCSS("font-family", /Inter/)
+  await initials.click()
+  await titles.click()
+  await expect(title).toHaveCSS("font-family", /runr/)
+  await expect(title).toHaveCSS("text-transform", "uppercase")
+  await page.reload()
+  await expect(title).toHaveCSS("font-family", /runr/)
+  await expect(titles).toBeChecked()
+  await expect(initials).not.toBeChecked()
+  await titles.click()
+  await expect(title).toHaveCSS("font-family", /Inter/)
+})
+
 test("the range button says what it is, and auto refresh is a menu", async ({ page }) => {
   await page.goto("/")
   const range = header(page).getByRole("button", { name: /^Time range: Last 7 days, / })
