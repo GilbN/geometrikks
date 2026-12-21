@@ -213,7 +213,7 @@ export function TrafficPanel({
         <SnapshotTime label={sameSnapshot ? "As of" : "Totals from"} at={totals.refresh} />
       )}
       {cur ? (
-        <div className="flex flex-wrap items-end gap-x-6 gap-y-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-end gap-x-6 gap-y-2 text-xs text-muted-foreground has-[[data-coverage-note]]:pb-4">
           <div>
             <strong className="mb-1 block text-[clamp(1.7rem,4cqi,2.5rem)] leading-tight font-semibold tracking-tight text-foreground">
               {trafficNumber(cur[metric], metric)}
@@ -257,7 +257,9 @@ export function TrafficPanel({
         !failed && <Skeleton className="h-16" />
       )}
       {!cur && failed && access.current && errorCount && (
-        <div className="text-xs text-muted-foreground">{errorCount}</div>
+        <div className="text-xs text-muted-foreground has-[[data-coverage-note]]:pb-4">
+          {errorCount}
+        </div>
       )}
       {trendError}
       {!access.data && comparisonError}

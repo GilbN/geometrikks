@@ -93,7 +93,16 @@ export function ErrorCount({
         {formatNumber(count.data.total)}
       </strong>
       <span className="hover:underline">Error log lines</span>
-      {note && <span className="block max-w-40 text-[11px]">{note}</span>}
+      {/* Absolute, so the row's items-end keeps this number level with the
+          others. TrafficPanel pads the row for it through data-coverage-note. */}
+      {note && (
+        <span
+          data-coverage-note
+          className="absolute top-full left-0 text-[11px] whitespace-nowrap phone:right-0 phone:left-auto"
+        >
+          {note}
+        </span>
+      )}
     </button>
   )
 }
