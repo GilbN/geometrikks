@@ -122,8 +122,9 @@ class HostIconController(Controller):
         summary="Set a host icon",
         description=(
             "Send the HTTP host including its port, expectedRevision and choice. Use the last listed revision "
-            "or null for a new host. Choose a bundled icon slug, a base64 PNG data URL up to 96 × 96 pixels "
-            "and 64 KiB decoded with its filename, upload:<uuid> to reuse a saved icon, or null for initials. "
+            "or null for a new host. Choose a bundled icon slug, initial:X (A-Z, Æ, Ø, Å or 0-9), "
+            "a base64 PNG data URL up to 96 × 96 pixels and 64 KiB decoded with its filename, "
+            "upload:<uuid> to reuse a saved icon, or null to restore the generated initial. "
             "To undo, send previous with the new revision. The filename must be a basename of up to 255 characters."
         ),
         responses={

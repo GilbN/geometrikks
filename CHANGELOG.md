@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Choose Inter or Runr for page titles in [Appearance](https://geometrikks.dev/docs/features/app-tour#appearance).
 - Expand or collapse all component rows on the desktop [Status page](https://geometrikks.dev/docs/features/app-tour#status).
 - [Copy selected rows](https://geometrikks.dev/docs/features/app-tour#copy-rows) or a single record as JSON or Markdown in Access Logs, Error Logs, Geo Logs and Debug Logs.
 - Trace requests across countries, networks, servers, hosts and status classes in [Traffic flow](https://geometrikks.dev/docs/features/app-tour#traffic-flow) or the Analytics API.

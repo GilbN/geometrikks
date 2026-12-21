@@ -3,7 +3,13 @@ import { Link } from "@tanstack/react-router"
 import { ChevronRight } from "lucide-react"
 import { HostIcon } from "@/components/host-icon"
 import { useHostIcons } from "@/components/host-icon-provider"
-import { hostList, hostSummary } from "@/lib/host-icons"
+import {
+  customInitial,
+  generatedInitial,
+  hostList,
+  hostSummary,
+  INITIAL_CHARACTERS,
+} from "@/lib/host-icons"
 import { useAccessLogFacets } from "@/lib/queries"
 import { PANEL_TITLE } from "@/lib/typography"
 
@@ -12,6 +18,12 @@ export function HostIconEntry() {
   const facets = useAccessLogFacets()
   const { choices: saved, loaded, isError } = useHostIcons()
   const hosts = hostList(saved, facets.data?.hosts)
+  // Narrow phones hide the fourth tile. Keep a font preview in the first three.
+  const initial = hosts.findIndex((host) => {
+    const choice = saved.get(host)
+    return choice ? customInitial(choice) : INITIAL_CHARACTERS.includes(generatedInitial(host))
+  })
+  if (initial >= 3) hosts.unshift(...hosts.splice(initial, 1))
   return (
     <section aria-labelledby={headingId} className="space-y-3">
       <h2 id={headingId} className={PANEL_TITLE}>
@@ -19,7 +31,7 @@ export function HostIconEntry() {
       </h2>
       <Link
         to="/settings/appearance/host-icons"
-        className="flex min-w-0 items-center gap-2 rounded-xl bg-glass-card p-4 text-sm ring-1 ring-border backdrop-blur-[2px] hover:ring-primary/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="flex min-w-0 items-center gap-2 rounded-xl bg-glass-card p-4 text-sm ring-1 ring-border backdrop-blur-[2px] hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <div className="min-w-0 flex-1">
           <div className="font-medium">Manage icons</div>

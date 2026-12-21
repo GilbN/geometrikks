@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query"
 import { fetchHealth } from "@/lib/api"
 import { GEOLITE2_DOCS_URL } from "@/lib/docs-links"
 import { HostIconProvider } from "@/components/host-icon-provider"
-import { ThemeProvider } from "@/components/theme-provider"
+import { ThemeProvider, useTheme } from "@/components/theme-provider"
 import { isPhoneSideViewport, usePhoneLayout, usePhoneMapSide } from "@/hooks/use-phone-map"
 import { mapTopInset, rangeChipBottom, safeAreaInsets } from "@/components/map/phone-map-actions"
 import { phoneToastPlacement, toastTopEdge } from "@/lib/phone-toasts"
@@ -27,6 +27,7 @@ import { AppSidebar } from "@/components/app-sidebar"
 import { TimeRangeProvider } from "@/lib/time-range-context"
 import { LiveFeedProvider } from "@/lib/live-feed-context"
 import { TimeRangeToolbar } from "@/components/time-range-toolbar"
+import { RunrLabel } from "@/components/brand/runr-label"
 import { BrandScreen } from "@/components/brand/brand-screen"
 import { ErrorBanner } from "@/components/error-banner"
 import { Button } from "@/components/ui/button"
@@ -93,8 +94,10 @@ const routeLabels: Record<string, string> = {
 const PAGE_SUBTITLE_ID = "page-subtitle"
 
 function AppBreadcrumb() {
+  const { pageTitleFont } = useTheme()
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const currentLabel = routeLabels[pathname] || "Page"
+  const title = pageTitleFont === "runr" ? <RunrLabel label={currentLabel} /> : currentLabel
   const hostIcons = pathname === "/settings/appearance/host-icons"
   const isSettingsChild = pathname.startsWith("/settings/")
   const subtitle = usePageSubtitle()
@@ -142,16 +145,21 @@ function AppBreadcrumb() {
       )}
       <h1
         aria-describedby={subtitle ? PAGE_SUBTITLE_ID : undefined}
-        className="line-clamp-2 min-w-0 text-xl leading-tight font-semibold tracking-tight text-foreground @max-xl:text-base phone:text-base phone:max-[22rem]:text-sm"
+        className={cn(
+          "line-clamp-2 min-w-0 text-foreground",
+          pageTitleFont === "runr"
+            ? "font-runr text-2xl leading-[1.1] font-normal tracking-wider uppercase @max-xl:text-xl phone:text-xl phone:max-[22rem]:text-lg"
+            : "text-xl leading-tight font-semibold tracking-tight @max-xl:text-base phone:text-base phone:max-[22rem]:text-sm",
+        )}
       >
         {subtitle ? (
           <BadgeHint hint={subtitle} hover="tooltip" side="bottom">
             <span className="cursor-default rounded-sm focus-visible:outline-offset-[-2px]">
-              {currentLabel}
+              {title}
             </span>
           </BadgeHint>
         ) : (
-          currentLabel
+          title
         )}
       </h1>
       {subtitle && (

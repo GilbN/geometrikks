@@ -1,4 +1,4 @@
-import { isLogoId } from "./host-icons"
+import { customInitial, isLogoId, logoPair } from "./host-icons"
 const featured = [
   "immich",
   "jellyfin",
@@ -28,10 +28,13 @@ const labels = new Map([
 ])
 export function iconName(id?: string, names?: ReadonlyMap<string, string>) {
   if (!id) return "Generated initial"
+  const initial = customInitial(id)
+  if (initial) return "Custom initial · " + initial
   if (!isLogoId(id)) return names?.get(id) ?? "Custom upload"
+  const label = logoPair(id)?.label ?? id
   return (
-    labels.get(id) ??
-    id
+    labels.get(label) ??
+    label
       .split("-")
       .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
       .join(" ")
@@ -47,13 +50,25 @@ export const matchesUpload = (filename: string, search: string) =>
 
 export function buildCatalog(rows: [string, string[]][]) {
   const entries = new Map(rows)
-  return [...new Set([...featured, ...entries.keys()])]
-    .filter((id) => isLogoId(id) && entries.has(id))
-    .map((id) => ({
-      id,
-      name: iconName(id),
-      terms: [id, ...(entries.get(id) ?? [])].map(normalize),
-    }))
+  const groups = new Map<string, string[]>()
+  for (const slug of new Set([...featured, ...entries.keys()])) {
+    if (!isLogoId(slug) || !entries.has(slug)) continue
+    const choice = logoPair(slug)?.id ?? slug
+    const group = groups.get(choice)
+    if (group) group.push(slug)
+    else groups.set(choice, [slug])
+  }
+  return [...groups].map(([choice, slugs]) => {
+    const id = entries.has(choice) ? choice : slugs[0]
+    const name = iconName(id)
+    const ids = slugs.map(normalize)
+    const terms = [
+      normalize(name),
+      ...ids,
+      ...slugs.flatMap((slug) => entries.get(slug)!.map(normalize)),
+    ]
+    return { id, name, ids, terms }
+  })
 }
 export async function fetchCatalog() {
   const response = await fetch("/static/host-icons/index.json", { cache: "no-cache" })
@@ -64,5 +79,5 @@ export function findLogos(catalog: ReturnType<typeof buildCatalog>, search: stri
   const query = normalize(search)
   if (!query) return catalog
   const hits = catalog.filter((logo) => logo.terms.some((term) => term.includes(query)))
-  return hits.sort((a, b) => Number(b.terms[0] === query) - Number(a.terms[0] === query))
+  return hits.sort((a, b) => Number(b.ids.includes(query)) - Number(a.ids.includes(query)))
 }

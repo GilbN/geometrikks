@@ -61,6 +61,7 @@ jobs:
           add-paths: |
             resources/static/host-icons
             resources/lib/host-icon-revision.json
+            resources/lib/host-icon-pairs.json
             scripts/host-icon-sources.json
           commit-message: "chore(appearance): refresh Dashboard Icons"
           title: "chore(appearance): refresh Dashboard Icons"

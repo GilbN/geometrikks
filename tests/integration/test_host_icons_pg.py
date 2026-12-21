@@ -64,11 +64,40 @@ async def test_upload_replace_undo_and_reset(migrated_database_url):
         assert (await client.post(f"{path}/delete", json={"expectedRevisions": []})).json() == []
 
 
+async def test_custom_initial_round_trip_and_undo(migrated_database_url):
+    async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as client:
+        host = "media.example"
+
+        async def assign(choice, revision=None, **extra):
+            return await client.put(URL, json={"host": host, "choice": choice, "expectedRevision": revision, **extra})
+
+        assert (await assign("initial:M", filename="m.png")).status_code == 400
+        revision = None
+        for character in "MÆØÅ":
+            choice = f"initial:{character}"
+            letter = (await assign(choice, revision)).json()["current"]
+            assert letter["slug"] == choice
+            revision = letter["revision"]
+        assert letter["uploadId"] is None and not letter["uploaded"]
+        assert (await client.get(URL)).json() == [letter]
+        assert (await assign("initial:0")).status_code == 409
+        digit = (await assign("initial:0", letter["revision"])).json()
+        assert digit["previous"] == "initial:Å"
+        reset = (await assign(None, digit["current"]["revision"])).json()
+        assert reset["current"]["slug"] is None and reset["previous"] == "initial:0"
+        restored = (await assign(reset["previous"], reset["current"]["revision"])).json()
+        assert restored["current"]["slug"] == "initial:0"
+        assert (await client.get(f"{URL}/uploads")).json() == []
+
+
 async def test_malformed_writes_leave_no_assignment(migrated_database_url):
     async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as client:
         assert (await client.put(URL, content="{}",
                                  headers={"content-type": "text/plain"})).status_code == 415
-        for choice in (None, "../logo", "https://example.com", "data:image/png;base64,AAAA", png(97)):
+        for choice in (
+            None, "../logo", "https://example.com", "data:image/png;base64,AAAA", png(97),
+            "initial:", "initial:a", "initial:AB", "initial:!", "initial:æ", "initial:Ä", "initial:1\n",
+        ):
             response = await client.put(URL, json={"host": "other.example", "choice": choice, "expectedRevision": None})
             assert response.status_code == 400
         assert all(row["host"] != "other.example" for row in (await client.get(URL)).json())

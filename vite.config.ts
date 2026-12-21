@@ -14,6 +14,7 @@ export default defineConfig({
     ignorePatterns: [
       "resources/generated/**",
       "resources/static/host-icons/**",
+      "resources/lib/host-icon-pairs.json",
       "scripts/host-icon-sources.json",
       "resources/routeTree.gen.ts",
       "site/**",

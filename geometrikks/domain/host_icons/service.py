@@ -33,13 +33,15 @@ PNG_PREFIX = "data:image/png;base64,"
 
 
 def _decode(choice: str) -> tuple[str | None, bytes | None]:
+    if re.fullmatch(r"initial:[A-ZÆØÅ0-9]", choice):
+        return choice, None
     if re.fullmatch("[a-z0-9][a-z0-9-]{0,99}", choice):
         # Retired icons remain on disk for saved choices and Undo.
         if any((Path(root) / "host-icons" / f"{choice}.webp").is_file() for root in ("resources/static", "public")):
             return choice, None
         raise DomainValidationError("Unknown icon.")
     if not choice.startswith(PNG_PREFIX):
-        raise DomainValidationError("Choose a bundled icon or upload a PNG.")
+        raise DomainValidationError("Choose an initial, a bundled icon or a PNG upload.")
     try:
         raw = base64.b64decode(choice[len(PNG_PREFIX):], validate=True)
         if len(raw) > 65536:
@@ -101,7 +103,7 @@ async def save_host_icon(repo: HostIconRepository, data: SetHostIconPayload) -> 
         current = HostIcon(host=host)
     previous = f"upload:{current.upload_id}" if current.upload_id else current.slug
     if choice is None and previous is None:
-        raise DomainValidationError("This host already uses an initial.")
+        raise DomainValidationError("This host already uses its generated initial.")
     if image is not None and filename is not None:
         upload_id = uuid4()
         repo.session.add(HostIconUpload(id=upload_id, filename=filename, image=image))

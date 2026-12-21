@@ -6,7 +6,7 @@ import msgspec
 
 
 class HostIconView(msgspec.Struct, kw_only=True, rename="camel"):
-    """The host and its revision. A null slug with no upload means a generated initial."""
+    """The slug is a bundled logo ID or initial:X for a letter or digit. If both slug and uploadId are null, the host uses its generated initial."""
 
     host: str
     revision: UUID
@@ -29,7 +29,7 @@ class DeleteIconUploadPayload(msgspec.Struct, kw_only=True, rename="camel", forb
 
 
 class SetHostIconPayload(msgspec.Struct, kw_only=True, rename="camel", forbid_unknown_fields=True):
-    """Send a catalogue slug, a PNG data URL with a filename, upload:<uuid> or null to reset. Use null as the revision for a new host."""
+    """Send a logo slug, initial:X (A-Z, Æ, Ø, Å or 0-9), a PNG data URL, upload:<uuid> or null to reset. New hosts take a null revision."""
 
     host: str
     expected_revision: UUID | None

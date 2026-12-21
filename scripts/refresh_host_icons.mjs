@@ -16,6 +16,7 @@ import { join, resolve } from "node:path"
 import { gzipSync } from "node:zlib"
 
 const fingerprints = resolve("scripts/host-icon-sources.json")
+const pairsPath = resolve("resources/lib/host-icon-pairs.json")
 const output = resolve("resources/static/host-icons")
 const compare = (left, right) => (left < right ? -1 : left > right ? 1 : 0)
 const removals = new Set()
@@ -84,6 +85,64 @@ export function keepNames(aliases, previous, hashes, oldHashes, overrides = rena
   }
 }
 
+// Dashboard Icons uses "-light" for both light artwork and light backgrounds.
+export function artworkInfo(id, bytes, rgba, { width, height }) {
+  let sum = 0
+  let weight = 0
+  for (let i = 0; i < rgba.length; i += 4) {
+    const alpha = rgba[i + 3]
+    sum += alpha * (0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2])
+    weight += alpha
+  }
+  return { id, hash: hash(bytes), aspect: width / height, tone: weight ? sum / weight : 0 }
+}
+
+export function themePairs(artwork) {
+  const pairs = Object.create(null)
+  const claimed = new Set()
+  const stems = new Set()
+  for (const id of artwork.keys()) {
+    const match = /^(.+)-(dark|light)$/.exec(id)
+    if (match) stems.add(match[1])
+  }
+  for (const stem of [...stems].sort(compare)) {
+    const light = artwork.get(stem + "-light")
+    const dark = artwork.get(stem + "-dark")
+    const base = artwork.get(stem)
+    if (light && dark && light.hash === dark.hash) continue
+    // One suffix can point to a wordmark while the base and the other suffix match.
+    for (const [first, second] of [
+      [light, dark],
+      [light, base],
+      [base, dark],
+    ]) {
+      if (!first || !second) continue
+      const ratio = first.aspect / second.aspect
+      if (ratio > 4 / 3 || ratio < 3 / 4) continue
+      // Below 5% we can't reliably tell which background suits each design.
+      if (Math.abs(first.tone - second.tone) < 255 * 0.05) continue
+      const regular = base && base.hash !== first.hash && base.hash !== second.hash
+      const key = regular || !base ? stem + "-dark" : stem
+      const order = first.tone > second.tone ? [second.id, first.id] : [first.id, second.id]
+      const members = [key, ...order]
+      if (members.some((id) => claimed.has(id))) continue
+      for (const id of members) claimed.add(id)
+      if (regular) order.push(stem + "-adaptive")
+      else if (!base) order.push(stem)
+      pairs[key] = order
+      break
+    }
+  }
+  return pairs
+}
+
+export function serializePairs(artwork) {
+  const rows = Object.entries(themePairs(artwork)).map(([id, pair]) =>
+    JSON.stringify([id, ...pair]),
+  )
+  return "[\n" + rows.join(",\n") + "\n]\n"
+}
+
 async function refresh(source) {
   const sharp = createRequire(new URL("../site/package.json", import.meta.url))("sharp")
   const git = (...args) => execFileSync("git", ["-C", source, ...args], { encoding: "utf8" }).trim()
@@ -144,6 +203,7 @@ async function refresh(source) {
   }
   let compressed = 0
   const changed = []
+  const artwork = new Map()
   for (const [name, bytes] of files) {
     if (name.endsWith(".webp")) {
       const icon = sharp(bytes, { limitInputPixels: 96 * 96 })
@@ -155,7 +215,8 @@ async function refresh(source) {
           info.xmp?.toString() === xmp,
         name,
       )
-      await icon.raw().toBuffer()
+      const id = name.slice(0, -5)
+      artwork.set(id, artworkInfo(id, bytes, await icon.ensureAlpha().raw().toBuffer(), info))
     }
     compressed += gzipSync(bytes).length
     if (!prior(name)?.equals(bytes)) changed.push(name)
@@ -169,7 +230,9 @@ async function refresh(source) {
     compressed,
     "gzip bytes",
   )
-  if (!changed.length && !deleted.length) return console.log("No changes.")
+  const pairs = serializePairs(artwork)
+  const pairsChanged = !existsSync(pairsPath) || read(pairsPath).toString() !== pairs
+  if (!changed.length && !deleted.length && !pairsChanged) return console.log("No changes.")
   const notice =
     "Dashboard Icons by Homarr Labs and contributors\nhttps://github.com/homarr-labs/dashboard-icons/tree/" +
     revision +
@@ -179,6 +242,7 @@ async function refresh(source) {
   for (const name of deleted) unlinkSync(join(output, name))
   writeFileSync(join(output, "NOTICE.txt"), notice)
   writeFileSync(fingerprints, sourceJSON)
+  writeFileSync(pairsPath, pairs)
   writeFileSync("resources/lib/host-icon-revision.json", JSON.stringify(revision) + "\n")
   const retired = [...previous.keys()].filter((id) => !aliases.has(id))
   console.log(

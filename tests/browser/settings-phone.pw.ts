@@ -137,6 +137,8 @@ test("choosing a host logo returns to the list and Undo restores an upload", asy
     )
     .toBeGreaterThan(0)
   await host.click()
+  const initial = page.getByRole("button", { name: "Choose initial" })
+  await initial.click()
   await page.getByRole("button", { name: "Generated initial" }).click()
   await expect(host).toContainText("Generated initial")
   const drive = page.getByRole("button", { name: /^drive\.example\s/ })
@@ -156,12 +158,67 @@ test("choosing a host logo returns to the list and Undo restores an upload", asy
   await dialog.getByRole("button", { name: "Delete icon" }).click()
   await expect(dialog).not.toBeVisible()
   await expect(remove).toHaveCount(0)
+  await initial.click()
   await expect(page.getByRole("button", { name: "Generated initial" })).toHaveAttribute(
     "aria-pressed",
     "true",
   )
+  await page.keyboard.press("Escape")
+  await expect(initial).toBeFocused()
   await page.getByRole("button", { name: "Back to hosts" }).click()
   await expect(drive).toContainText("Generated initial")
+})
+
+test("a custom host initial survives reload and Undo restores it after a reset", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await login(page)
+  const name = `initial-${Date.now()}.example`
+  await page.route("**/api/v1/access-logs/facets*", (route) =>
+    route.fulfill({ json: { hosts: [name] } }),
+  )
+  await page.goto("/settings/appearance")
+  const icons = page.getByRole("region", { name: "Host icons" })
+  const manage = icons.getByRole("link", { name: /Manage icons/ })
+  const host = page.getByRole("button", { name: new RegExp(`^${name}\\s`) })
+  const trigger = page.getByRole("button", { name: "Choose initial" })
+  const dialog = page.getByRole("dialog", { name: "Choose initial" })
+  const letter = dialog.getByRole("button", { name: "Å", exact: true })
+  const runr = page.getByRole("switch", { name: "Use Runr for host initials" })
+  const generated = host.getByText("I", { exact: true })
+  const custom = host.getByText("Å", { exact: true })
+  const glyph = letter.getByText("Å", { exact: true })
+  await expect(runr).toBeChecked()
+  await manage.click()
+  await expect(generated).toHaveCSS("font-family", /runr/)
+  await host.click()
+  await trigger.click()
+  await expect(glyph).toHaveCSS("font-family", /runr/)
+  await letter.click()
+  await expect(host).toContainText("Custom initial · Å")
+  await expect(custom).toHaveCSS("font-family", /runr/)
+  await page.goto("/settings/appearance")
+  await runr.click()
+  await page.reload()
+  await expect(runr).not.toBeChecked()
+  await manage.click()
+  await expect(custom).toHaveCSS("font-family", /Inter/)
+  await host.click()
+  await expect(trigger).toContainText("Å")
+  await trigger.click()
+  await expect(letter).toHaveAttribute("aria-pressed", "true")
+  await expect(glyph).toHaveCSS("font-family", /Inter/)
+  await dialog.getByRole("button", { name: "Generated initial" }).click()
+  await expect(host).toContainText("Generated initial")
+  await expect(generated).toHaveCSS("font-family", /Inter/)
+  await page.getByRole("button", { name: "Undo" }).click()
+  await expect(custom).toHaveCSS("font-family", /Inter/)
+  await expect(host).toContainText("Custom initial · Å")
+  await host.click()
+  await trigger.click()
+  await dialog.getByRole("button", { name: "Generated initial" }).click()
+  await expect(host).toContainText("Generated initial")
 })
 
 test("host icons save SVG files and direct links as PNGs", async ({ page }) => {
@@ -301,6 +358,70 @@ test("a saved upload opens Custom uploads even when the logo search excludes it"
   await page.getByRole("button", { name: "Delete " + filename }).click()
   await page.getByRole("button", { name: "Delete icon", exact: true }).click()
   await expect(tile).toHaveCount(0)
+})
+
+test("a saved host logo follows the system theme without changing its assignment", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await login(page)
+  await page.addInitScript(() => localStorage.setItem("geometrikks-theme", "system"))
+  await page.emulateMedia({ colorScheme: "light" })
+  const host = "media.example"
+  const writes: string[] = []
+  await page.route("**/api/v1/access-logs/facets*", (route) =>
+    route.fulfill({ json: { hosts: [host] } }),
+  )
+  await page.route("**/api/v1/host-icons", (route) => {
+    if (route.request().method() !== "GET") {
+      writes.push(route.request().method())
+      return route.abort()
+    }
+    return route.fulfill({
+      json: [
+        {
+          host,
+          slug: "docker-light",
+          revision: "00000000-0000-4000-8000-000000000001",
+          uploadId: null,
+          uploaded: false,
+        },
+      ],
+    })
+  })
+  await page.goto("/settings/appearance/host-icons")
+  const tile = page.getByRole("button", { name: "Use Docker for media.example", exact: true })
+  const row = page.getByRole("button", { name: /^media\.example\s/ })
+  await expect(tile).toHaveAttribute("aria-pressed", "true")
+  await expect(row.locator("img")).toHaveAttribute("src", /\/docker\.webp\?/)
+  await page.emulateMedia({ colorScheme: "dark" })
+  await expect(row.locator("img")).toHaveAttribute("src", /\/docker-light\.webp\?/)
+  await expect(tile.locator("img")).toHaveAttribute("src", /\/docker-light\.webp\?/)
+  await tile.click()
+  await page.getByRole("searchbox", { name: "Search logos" }).fill("docker light")
+  await expect(tile).toHaveAttribute("aria-pressed", "true")
+  expect(writes).toEqual([])
+})
+
+test("a missing logo in the last row leaves the rest of the grid usable", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await login(page)
+  await page.route("**/api/v1/access-logs/facets*", (route) =>
+    route.fulfill({ json: { hosts: ["media.example"] } }),
+  )
+  await page.route("**/api/v1/host-icons", (route) => route.fulfill({ json: [] }))
+  await page.goto("/settings/appearance/host-icons")
+  const logos = page.getByRole("group", { name: "App logos" }).getByRole("button")
+  await expect.poll(() => logos.count()).toBeGreaterThan(20)
+  await expect(logos.last()).toBeEnabled()
+  const count = await logos.count()
+  const src = await logos.last().locator("img").getAttribute("src")
+  await page.route(new URL(src!, page.url()).href, (route) => route.abort())
+  await page.reload()
+  await expect(logos.last()).toHaveAccessibleDescription(/Logo unavailable/)
+  await expect(logos.last()).toBeDisabled()
+  await expect(logos).toHaveCount(count)
+  await expect(logos.first()).toBeEnabled()
 })
 
 test("host icon pages keep the first visible logo when the window gets shorter", async ({

@@ -1,7 +1,16 @@
-import { createContext, useContext, useLayoutEffect, useEffect, useMemo, useState } from "react"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useEffect,
+  useMemo,
+  useState,
+} from "react"
 import {
   type ColorTheme,
   type ColorVision,
+  type DisplayFont,
   parseColorVision,
   PATTERN_KEYS,
   parsePatternStyle,
@@ -20,6 +29,7 @@ import { visionPalette } from "@/lib/color-vision"
 // Routing between signed-out and signed-in views can remount the provider.
 let unsavedVision: ColorVision | undefined
 let unsavedThemeColors: boolean | undefined
+const unsavedFonts = new Map<string, DisplayFont>()
 const unsavedPatterns: Partial<Record<ColorVision, PatternStyle>> = {}
 
 type ThemeProviderProps = {
@@ -38,6 +48,12 @@ type ThemeProviderState = {
   setShowPatterns: (enabled: boolean) => void
   themeColors: boolean
   setThemeColors: (enabled: boolean) => void
+  pageTitleFont: DisplayFont
+  setPageTitleFont: (font: DisplayFont) => void
+  sidebarFont: DisplayFont
+  setSidebarFont: (font: DisplayFont) => void
+  hostInitialFont: DisplayFont
+  setHostInitialFont: (font: DisplayFont) => void
   paletteTheme: ColorTheme | undefined
   /** What the page is showing right now; "system" resolved against the OS. */
   resolvedTheme: ResolvedTheme
@@ -75,6 +91,22 @@ function writeStorage(key: string, value: string) {
   }
 }
 
+function useDisplayFont(key: string, fallback: DisplayFont) {
+  const [font, setFont] = useState<DisplayFont>(() => {
+    const stored = unsavedFonts.get(key) ?? readStorage(key)
+    return stored === "inter" || stored === "runr" ? stored : fallback
+  })
+  const saveFont = useCallback(
+    (next: DisplayFont) => {
+      if (writeStorage(key, next)) unsavedFonts.delete(key)
+      else unsavedFonts.set(key, next)
+      setFont(next)
+    },
+    [key],
+  )
+  return [font, saveFont] as const
+}
+
 function readPatternStyle(vision: ColorVision) {
   return unsavedPatterns[vision] ?? parsePatternStyle(vision, readStorage(PATTERN_KEYS[vision]))
 }
@@ -94,6 +126,12 @@ export function ThemeProvider({
   const [themeColors, setThemeColorsState] = useState(
     () => unsavedThemeColors ?? readStorage(THEME_STORAGE_KEYS.themeColors) === "on",
   )
+  const [hostInitialFont, setHostInitialFont] = useDisplayFont(
+    "geometrikks-host-initial-font",
+    "runr",
+  )
+  const [pageTitleFont, setPageTitleFont] = useDisplayFont("geometrikks-page-title-font", "inter")
+  const [sidebarFont, setSidebarFont] = useDisplayFont("geometrikks-sidebar-font", "inter")
   const [theme, setThemeState] = useState<Theme>(() =>
     parseTheme(readStorage(storageKey), defaultTheme),
   )
@@ -164,6 +202,12 @@ export function ThemeProvider({
         setPatternStyles((current) => ({ ...current, [colorVision]: style }))
       },
       themeColors,
+      hostInitialFont,
+      setHostInitialFont,
+      pageTitleFont,
+      setPageTitleFont,
+      sidebarFont,
+      setSidebarFont,
       paletteTheme,
       setThemeColors: (enabled) => {
         unsavedThemeColors = writeStorage(THEME_STORAGE_KEYS.themeColors, enabled ? "on" : "off")
@@ -195,6 +239,12 @@ export function ThemeProvider({
     colorVision,
     patternStyles,
     themeColors,
+    hostInitialFont,
+    setHostInitialFont,
+    pageTitleFont,
+    setPageTitleFont,
+    sidebarFont,
+    setSidebarFont,
     paletteTheme,
     resolvedTheme,
     colorTheme,

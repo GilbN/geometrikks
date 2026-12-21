@@ -20,6 +20,8 @@ import { AlertCircle } from "lucide-react"
 import { NAV_ITEMS, SETTINGS_ITEM, type NavId, type NavItem as NavItemData } from "@/lib/phone-nav"
 import { cn } from "@/lib/utils"
 import { BrandMark } from "@/components/brand/brand-mark"
+import { RunrLabel } from "@/components/brand/runr-label"
+import { useTheme } from "@/components/theme-provider"
 import { Wordmark } from "@/components/brand/wordmark"
 import { useServiceStatus } from "@/hooks/use-service-status"
 import { useErrorLogsStatus } from "@/hooks/use-error-logs-status"
@@ -73,6 +75,8 @@ function NavItem({
   count?: NavCount
 }) {
   const Icon = item.icon
+  const { sidebarFont } = useTheme()
+  const runr = sidebarFont === "runr"
 
   return (
     <SidebarMenuItem>
@@ -123,15 +127,19 @@ function NavItem({
             )}
           </div>
           <span
+            aria-hidden={runr || undefined}
             className={cn(
               "transition-colors duration-200",
               isActive
                 ? "text-sidebar-foreground font-medium"
                 : "text-[color:var(--nav-inactive-text)] group-hover/nav-item:text-sidebar-foreground",
+              runr && "truncate font-runr text-lg leading-5 font-normal tracking-wider uppercase",
+              runr && count && "mr-10",
             )}
           >
-            {item.title}
+            {runr ? <RunrLabel label={item.title} /> : item.title}
           </span>
+          {runr && <span className="sr-only">{item.title}</span>}
           {count && <span className="sr-only">, {navCountText(count)}</span>}
         </Link>
       </SidebarMenuButton>

@@ -305,8 +305,9 @@ There are no pre-commit hooks. Run the checks above before you push.
   strings, so write numeric ids as numbers.
 - `resources/lib/design-system.test.ts` reads the source tree. It enforces
   the card label component, `ErrorBanner` for errors, `PageHeader` on every
-  route, no data imports in `components/data/`, and the runr font only in
-  `brand/wordmark.tsx`. Read it before you add a card, page or brand asset.
+  route, no data imports in `components/data/`, and Runr only in the
+  wordmark, page titles, sidebar labels, host initials and font previews.
+  Read it before you add a card, page or brand asset.
 - The phone layout is `PHONE_QUERY` in `resources/hooks/use-phone-map.ts`,
   which means narrower than 48rem or a phone held sideways
   (`PHONE_SIDE_QUERY`). `useIsMobile` is width-only, so a sideways phone
