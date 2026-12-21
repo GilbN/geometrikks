@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Hovering over a bar in the [IP inspector](https://geometrikks.dev/docs/features/ip-inspector) now shades the time bucket without a white outline.
 - Closing the [IP inspector](https://geometrikks.dev/docs/features/ip-inspector) no longer flashes an invalid IP address warning.
 - The header and table headings no longer cover the sidebar when you drag or swipe the page sideways.
 - Tapping a log timeline on a phone no longer presses "Show these" when the button appears under your finger.

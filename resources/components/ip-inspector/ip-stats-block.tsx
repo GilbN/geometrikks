@@ -140,6 +140,7 @@ export function IpStatsBlock({
             </defs>
             <XAxis dataKey="timestamp" hide />
             <ChartTooltip
+              cursor={{ stroke: "none" }}
               active={bucket ? false : undefined}
               content={
                 <TimeSeriesTooltip
