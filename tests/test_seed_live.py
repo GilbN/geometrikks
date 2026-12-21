@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import dataclasses
-import os
 import random
 import signal
 import threading
@@ -120,22 +119,30 @@ def test_cli_truncates_the_files_and_exits_0_on_signal(
     (log_dir / "edge.log").write_text("stale line from an earlier run\n")
     monkeypatch.setattr(live, "MaxMindGeoSource", lambda *_args: _ClosableFakeSource())
     handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
-    timer = threading.Timer(0.5, os.kill, (os.getpid(), signum))
-    timer.start()
-    try:
-        code = live.main(
-            ["--log-dir", str(log_dir), "--city-db", str(city_db), "--asn-db", str(asn_db),
-             "--rows", "4000", "--rate", "200"]
-        )
-    finally:
-        timer.cancel()
+    emit = LiveFeeder.emit
+    emitted = 0
+
+    def emit_until_signal(feeder: LiveFeeder, now: datetime) -> tuple[str, str]:
+        nonlocal emitted
+        assert emitted < 6, "The feeder kept writing after the signal"
+        line = emit(feeder, now)
+        emitted += 1
+        if emitted == 6:
+            signal.raise_signal(signum)
+        return line
+
+    monkeypatch.setattr(LiveFeeder, "emit", emit_until_signal)
+    code = live.main(
+        ["--log-dir", str(log_dir), "--city-db", str(city_db), "--asn-db", str(asn_db),
+         "--rows", "4000", "--rate", "200"]
+    )
     assert code == 0
     written = 0
     for _, log_format, path in live_log_targets(["edge", "homelab"], log_dir):
         lines = path.read_text().splitlines()
         assert all(FORMATS[log_format].parse(line) is not None for line in lines)
         written += len(lines)
-    assert written > 5
+    assert written == 6
     assert {sig: signal.getsignal(sig) for sig in handlers} == handlers
 
 

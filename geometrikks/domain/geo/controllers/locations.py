@@ -410,6 +410,8 @@ class GeoLocationController(Controller):
 
     @get(
         "/top-countries",
+        # Analytics also defines get_top_countries. Keep the existing client key unique.
+        name="get_top_countries_api_v1_geo_locations_top_countries",
         return_dto=None,
         summary="List the countries with the most events, unfiltered",
         description=(
