@@ -89,6 +89,27 @@ test("each row is a disclosure that opens from a click and from the keyboard", a
   await expect(database).toHaveAttribute("aria-expanded", "false")
 })
 
+test("Expand all follows individual row changes and keeps keyboard focus", async ({ page }) => {
+  // Server locations can add a row after the board first appears.
+  await page.route("**/api/v1/geo-locations/server-locations", (route) =>
+    route.fulfill({ json: { default: null, locations: [] } }),
+  )
+  await open(page, { status: reachable })
+  const expand = page.getByRole("button", { name: "Expand all" })
+  const collapse = page.getByRole("button", { name: "Collapse all" })
+  const rows = page.locator('[data-row] [data-slot="collapsible-trigger"]')
+  const count = await rows.count()
+  await expand.press("Enter")
+  await expect(collapse).toBeFocused()
+  await expect(rows.and(page.locator('[aria-expanded="true"]'))).toHaveCount(count)
+  const database = toggle(page, "database")
+  await database.click()
+  await expect(expand).toBeVisible()
+  await database.click()
+  await collapse.click()
+  await expect(rows.and(page.locator('[aria-expanded="false"]'))).toHaveCount(count)
+})
+
 test("a problem row opens by itself, moves to the top and makes the verdict Degraded", async ({
   page,
 }) => {

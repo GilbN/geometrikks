@@ -10,9 +10,11 @@ import {
   ChevronRight,
   CircleCheck,
   CircleX,
+  FoldVertical,
   LoaderCircle,
   RotateCw,
   TriangleAlert,
+  UnfoldVertical,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -20,6 +22,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { StatusLed, type LedTone } from "@/components/settings/status-led"
 import {
   boardObserve,
+  boardSetAll,
   boardToggle,
   initialBoard,
   isProblemTone,
@@ -163,6 +166,7 @@ export function StatusBoard({
     ...rows.filter((row) => !board.order.includes(row.id)),
   ]
   const VerdictIcon = VERDICT_ICONS[verdict.icon]
+  const allOpen = rows.every((row) => board.open.includes(row.id))
 
   return (
     <Card
@@ -208,20 +212,32 @@ export function StatusBoard({
         </div>
         <span className="flex-1" />
         {meta && <span className="text-xs text-muted-foreground tabular-nums">{meta}</span>}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="h-7 px-2 text-xs aria-disabled:opacity-50"
-          // aria-disabled, not disabled: a disabled button drops keyboard focus.
-          aria-disabled={checking}
-          onClick={() => {
-            if (!checking) void checkNow()
-          }}
-        >
-          <RotateCw className={cn(checking && "animate-spin motion-reduce:animate-none")} />
-          Check now
-        </Button>
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 min-w-27 px-2 text-xs"
+            onClick={() => setBoard((state) => boardSetAll(state, signals, !allOpen))}
+          >
+            {allOpen ? <FoldVertical /> : <UnfoldVertical />}
+            {allOpen ? "Collapse all" : "Expand all"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 px-2 text-xs aria-disabled:opacity-50"
+            // aria-disabled, not disabled: a disabled button drops keyboard focus.
+            aria-disabled={checking}
+            onClick={() => {
+              if (!checking) void checkNow()
+            }}
+          >
+            <RotateCw className={cn(checking && "animate-spin motion-reduce:animate-none")} />
+            Check now
+          </Button>
+        </div>
       </div>
       <ul aria-label="Components">
         {ordered.map((row) => (
