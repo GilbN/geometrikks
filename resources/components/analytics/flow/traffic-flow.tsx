@@ -25,7 +25,7 @@ import { observeSettledResize } from "@/lib/layout-transition"
 import { usePreviewRequests, useTrafficFlow } from "@/lib/queries"
 import { formatTableTime, useTimeFormat } from "@/lib/table-view"
 import { Picker, Presets, labels, type Controls } from "./controls"
-import { Diagram, Glyph, label } from "./diagram"
+import { Diagram, Glyph, label, threeColumns } from "./diagram"
 import { FlowSkeleton } from "./flow-skeleton"
 import { flowDimensions } from "@/lib/analytics-search"
 import { logSearch, share, summarize, type Pins } from "./model"
@@ -110,9 +110,15 @@ export function TrafficFlow(props: Controls) {
       {isError && <ErrorBanner title="Traffic flow could not refresh. Showing the last result." />}
       <Card ref={ref} className="gap-3 px-6 py-4 tabular-nums phone:gap-2.5 phone:px-2.5">
         {data ? (
-          <Flow {...props} compact={compact} data={data} updatedAt={dataUpdatedAt} />
+          <Flow
+            {...props}
+            compact={compact}
+            narrow={narrow}
+            data={data}
+            updatedAt={dataUpdatedAt}
+          />
         ) : (
-          <FlowSkeleton state={props.state} compact={compact} />
+          <FlowSkeleton state={props.state} compact={compact} narrow={narrow} />
         )}
       </Card>
     </>
@@ -123,9 +129,10 @@ function Flow({
   state,
   change,
   compact,
+  narrow,
   data,
   updatedAt,
-}: Controls & { compact: boolean; data: TrafficFlowResponse; updatedAt: number }) {
+}: Controls & { compact: boolean; narrow: boolean; data: TrafficFlowResponse; updatedAt: number }) {
   const panelId = useId()
   const [waves, setWaves] = useCardCharts("traffic-flow-waves")
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
@@ -142,6 +149,12 @@ function Flow({
   const active = flowDimensions.filter((axis) => pins[axis] !== undefined)
   const done = axes.every((axis) => pins[axis] !== undefined)
   const showDiagram = total > 0
+  const panelLabel =
+    narrow && showDiagram
+      ? labels[axes[side]] + " to " + labels[axes[side + 1]]
+      : !compact
+        ? (layout?.name ?? "Custom layout")
+        : undefined
   const selection = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const box = selection.current
@@ -213,7 +226,7 @@ function Flow({
             : hideOther
               ? " shown"
               : hosts.has(null) || !total
-                ? " in retained logs"
+                ? " in Access Logs"
                 : " across " + hosts.size + (hosts.size === 1 ? " host" : " hosts")}
         </div>
         {showDiagram && reducedMotion && (
@@ -245,7 +258,7 @@ function Flow({
               {active.map((axis) => (
                 <button
                   key={axis}
-                  className="flex min-h-8 max-w-full items-center gap-2 rounded-md border border-primary/30 bg-primary/10 px-2 py-1 text-xs text-primary wrap-anywhere"
+                  className="flex min-h-8 max-w-full items-center gap-2 rounded-md border border-primary/30 bg-primary/10 px-2 py-1 text-xs text-primary wrap-anywhere pointer-coarse:min-h-10"
                   onClick={() => pick({ [axis]: undefined })}
                 >
                   <span className="shrink-0 text-muted-foreground">{labels[axis]}</span>
@@ -265,7 +278,7 @@ function Flow({
           )}
         </div>
       </div>
-      {compact ? (
+      {narrow ? (
         showDiagram && (
           <Tabs
             value={String(side)}
@@ -285,6 +298,19 @@ function Flow({
             </TabsList>
           </Tabs>
         )
+      ) : compact ? (
+        showDiagram && (
+          <div
+            className="grid border-b pb-2 text-xs font-medium text-muted-foreground"
+            style={{ gridTemplateColumns: threeColumns }}
+          >
+            {axes.map((axis, index) => (
+              <span key={axis} className="px-2" style={{ gridColumn: 2 * index + 1 }}>
+                {labels[axis]}
+              </span>
+            ))}
+          </div>
+        )
       ) : (
         <div className="flex justify-between">
           {axes.map((_, index) => (
@@ -294,14 +320,8 @@ function Flow({
       )}
       <div
         id={panelId}
-        role={compact && !showDiagram ? undefined : "tabpanel"}
-        aria-label={
-          compact
-            ? !showDiagram
-              ? undefined
-              : labels[axes[side]] + " to " + labels[axes[side + 1]]
-            : (layout?.name ?? "Custom layout")
-        }
+        role={panelLabel ? "tabpanel" : undefined}
+        aria-label={panelLabel}
         className="flex flex-col gap-3 phone:gap-2.5"
       >
         {!total ? (
@@ -312,15 +332,16 @@ function Flow({
               : hideOther &&
                   data.cells.some((row) => active.every((axis) => row[axis] === pins[axis]))
                 ? "No requests match with Other hidden. Turn on Show Other or change the selection."
-                : "No retained requests match this selection."}
+                : "No requests in Access Logs match this selection."}
           </p>
         ) : (
           <>
             <Diagram
               waves={waves && !reducedMotion}
               reduced={reducedMotion}
-              axes={compact ? axes.slice(side, side + 2) : axes}
-              side={compact ? side : 0}
+              compact={compact}
+              axes={narrow ? axes.slice(side, side + 2) : axes}
+              side={narrow ? side : 0}
               cells={cells}
               rows={rows}
               total={total}
@@ -463,8 +484,9 @@ function Flow({
         )}
       </div>
       <p className="text-xs text-muted-foreground">
-        Traffic flow counts retained requests. Other includes missing values and values outside the
-        top five. For status, Other means codes outside 200 to 599.
+        Traffic flow uses requests still available in Access Logs. For countries, networks, hosts
+        and servers, Other includes missing values and anything outside the top five by request
+        count. For HTTP status, Other includes codes below 200 or above 599.
       </p>
     </>
   )

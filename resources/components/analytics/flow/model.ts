@@ -1,3 +1,4 @@
+import { isValidIp } from "@/lib/crowdsec"
 import { arrayParam } from "@/lib/url-filters"
 import type { TrafficFlowCell, TrafficFlowResponse } from "@/generated/api/types.gen"
 import type { AnalyticsFilterState } from "@/lib/analytics-filters-context"
@@ -27,6 +28,45 @@ export function changeAxis(axes: FlowState["axes"], index: number, dimension: Di
   if (swap >= 0) next[swap] = axes[index]
   next[index] = dimension
   return next
+}
+
+export function hostLabels(hosts: string[]) {
+  const labels = new Map<string, string>()
+  for (const host of hosts) {
+    let name = host
+    if (!host.includes(":") && !isValidIp(host)) {
+      const parts = host.split(".")
+      for (let count = 1; count < parts.length; count++) {
+        const prefix = parts.slice(0, count).join(".")
+        if (
+          prefix &&
+          !hosts.some((peer) => peer !== host && (peer === prefix || peer.startsWith(prefix + ".")))
+        ) {
+          name = prefix
+          break
+        }
+      }
+    }
+    labels.set(host, name)
+  }
+  // On a narrow phone only the first letter and the last three may fit.
+  // The numbered key shows the full names when those characters match.
+  const key = hosts.filter((host) => {
+    const name = labels.get(host)!
+    return (
+      name === "Other" ||
+      hosts.some((peer) => {
+        const other = labels.get(peer)!
+        return (
+          host !== peer &&
+          Math.max(name.length, other.length) > 5 &&
+          name[0] === other[0] &&
+          name.slice(-3) === other.slice(-3)
+        )
+      })
+    )
+  })
+  return { labels, key }
 }
 
 export function share(hits: number, total: number) {

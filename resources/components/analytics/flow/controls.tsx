@@ -1,6 +1,27 @@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { useState, useRef } from "react"
-import { Activity, Check, ChevronDown, Earth, Globe, Network, Server, X } from "lucide-react"
+import { useState } from "react"
+import {
+  Activity,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Earth,
+  Globe,
+  Network,
+  Server,
+  X,
+} from "lucide-react"
+import { SideDrawerClose } from "@/components/map/SideDrawer"
+import {
+  Drawer,
+  DrawerTrigger,
+  DrawerContent,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerDescription,
+} from "@/components/ui/drawer"
+import { FilterPageBack, useFilterPageState } from "@/components/ui/filters-drawer"
+import { usePhoneDrawer } from "@/hooks/use-phone-drawer"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverTrigger, PopoverContent, PopoverClose } from "@/components/ui/popover"
 import { flowDimensions, type FlowState } from "@/lib/analytics-search"
@@ -40,9 +61,14 @@ export function Picker({
   index,
   layout,
 }: Controls & { index?: number; layout?: Layout }) {
-  const close = useRef<HTMLButtonElement>(null)
-  const [column, setColumn] = useState(index)
   const [open, setOpen] = useState(false)
+  const editor = useFilterPageState()
+  const changeOpen = (next: boolean) => {
+    setOpen(next)
+    if (next) editor.reset()
+  }
+  const drawer = usePhoneDrawer("flow-layout", open, () => changeOpen(false))
+  const column = editor.page ? Number(editor.page.id) : index
   const { axes } = state
   const axis =
     index === undefined
@@ -55,104 +81,158 @@ export function Picker({
   const Icon = icons[axis]
   const choose = (next: FlowState) => {
     change(next)
-    setOpen(false)
+    changeOpen(false)
   }
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(value) => {
-        setOpen(value)
-        if (value) setColumn(index)
-      }}
+
+  const trigger = (
+    <Button
+      variant="outline"
+      className="min-w-28 justify-between text-[13px] data-[state=open]:border-primary"
     >
-      <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          className="min-w-28 justify-between text-[13px] data-[state=open]:border-primary"
+      <Icon aria-hidden />
+      {index === undefined ? (layout?.name ?? "Custom") : labels[axis]}
+      <ChevronDown aria-hidden />
+    </Button>
+  )
+  const options =
+    column !== undefined &&
+    flowDimensions.map((key) => {
+      const Mark = icons[key]
+      return (
+        <button
+          key={key}
+          className={choice}
+          aria-pressed={key === axes[column]}
+          onClick={() =>
+            choose({
+              ...state,
+              side: index === undefined && column !== 1 ? (column === 0 ? 0 : 1) : state.side,
+              axes: changeAxis(axes, column, key),
+            })
+          }
         >
-          <Icon aria-hidden />
-          {index === undefined ? (layout?.name ?? "Custom") : labels[axis]}
-          <ChevronDown aria-hidden />
-        </Button>
-      </PopoverTrigger>
+          <Mark size={16} />
+          <span className="flex-1 font-medium">
+            {labels[key]}
+            <span className="block text-xs font-normal text-muted-foreground">
+              {descriptions[key]}
+            </span>
+          </span>
+          {key === axes[column] ? (
+            <Check size={16} />
+          ) : (
+            axes.includes(key) && <span className="text-xs text-muted-foreground">Swap</span>
+          )}
+        </button>
+      )
+    })
+  const menu = (
+    <>
+      {layouts.map((option) => {
+        const Mark = icons[option.group === "host" ? "country" : option.group]
+        return (
+          <button
+            key={option.name}
+            className={choice}
+            aria-pressed={layout === option}
+            onClick={() => choose(preset(state, option))}
+          >
+            <Mark size={16} />
+            <span className="flex-1 font-medium">
+              {option.name}
+              <span className="block text-xs font-normal text-muted-foreground">
+                {option.axes.map((key) => labels[key]).join(" → ")}
+              </span>
+            </span>
+            {layout === option && <Check size={16} />}
+          </button>
+        )
+      })}
+
+      <div className="border-t p-1 text-xs text-muted-foreground">Edit columns</div>
+      <div className={drawer.phone ? "divide-y" : "grid grid-cols-3 gap-1"}>
+        {axes.map((key, position) => {
+          const Mark = icons[key]
+          return (
+            <Button
+              key={key}
+              variant={drawer.phone ? "ghost" : "outline"}
+              size="sm"
+              className={drawer.phone ? "h-12 w-full justify-start gap-3 px-3" : undefined}
+              onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true })
+                editor.pages.open(String(position), "Column " + (position + 1))
+              }}
+            >
+              {drawer.phone && (
+                <>
+                  <Mark />
+                  <span className="mr-auto font-normal text-muted-foreground">
+                    Column {position + 1}
+                  </span>
+                </>
+              )}
+              {labels[key]}
+              {drawer.phone ? <ChevronRight className="text-muted-foreground" /> : <ChevronDown />}
+            </Button>
+          )
+        })}
+      </div>
+    </>
+  )
+  if (drawer.phone)
+    return (
+      <Drawer
+        key={drawer.key}
+        direction={drawer.direction}
+        open={drawer.open}
+        onOpenChange={changeOpen}
+        onClosed={drawer.onClosed}
+      >
+        <DrawerTrigger asChild>{trigger}</DrawerTrigger>
+        <DrawerContent className={drawer.contentClassName}>
+          <DrawerHeader className="flex-row items-center justify-between phone-side:py-2">
+            {editor.page && <FilterPageBack state={editor} label="Layouts" />}
+            <DrawerTitle>{editor.page?.title ?? "Choose a layout"}</DrawerTitle>
+            <DrawerDescription className="sr-only">
+              {editor.page
+                ? "Choose how to group requests in this column."
+                : "Choose a preset or edit individual columns."}
+            </DrawerDescription>
+            {drawer.side && <SideDrawerClose />}
+          </DrawerHeader>
+          <div
+            hidden={!!editor.page}
+            className="overflow-y-auto overscroll-contain px-3 pb-5 phone-side:pb-2"
+          >
+            {menu}
+          </div>
+          {editor.page && (
+            <div className="overflow-y-auto overscroll-contain px-3 pb-5 phone-side:pb-2">
+              {options}
+            </div>
+          )}
+        </DrawerContent>
+      </Drawer>
+    )
+  const title = column === undefined ? "Choose a layout" : "Group by"
+  return (
+    <Popover open={drawer.open} onOpenChange={changeOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
+        aria-label={title}
         collisionPadding={10}
         className="max-h-[var(--radix-popover-content-available-height)] w-[min(20rem,calc(100vw-24px))] gap-1 overflow-y-auto p-1.5"
       >
         <div className="flex items-center justify-between pl-3 text-xs text-muted-foreground">
-          {column === undefined ? "Choose a layout" : "Group by"}
+          {title}
           <PopoverClose asChild>
-            <Button ref={close} size="icon-sm" variant="ghost" aria-label="Close">
+            <Button ref={editor.backButton} size="icon-sm" variant="ghost" aria-label="Close">
               <X />
             </Button>
           </PopoverClose>
         </div>
-        {column === undefined ? (
-          <>
-            {layouts.map((option) => {
-              const Mark = icons[option.group === "host" ? "country" : option.group]
-              return (
-                <button
-                  key={option.name}
-                  className={choice}
-                  aria-pressed={layout === option}
-                  onClick={() => choose(preset(state, option))}
-                >
-                  <Mark size={16} />
-                  <span className="flex-1 font-medium">
-                    {option.name}
-                    <span className="block text-xs font-normal text-muted-foreground">
-                      {option.axes.map((key) => labels[key]).join(" → ")}
-                    </span>
-                  </span>
-                  {layout === option && <Check size={16} />}
-                </button>
-              )
-            })}
-            <div className="border-t p-1 text-xs text-muted-foreground">Edit columns</div>
-            <div className="grid grid-cols-3 gap-1">
-              {axes.map((key, position) => (
-                <Button
-                  key={key}
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    close.current?.focus()
-                    setColumn(position)
-                  }}
-                >
-                  {labels[key]}
-                  <ChevronDown />
-                </Button>
-              ))}
-            </div>
-          </>
-        ) : (
-          flowDimensions.map((key) => {
-            const Mark = icons[key]
-            return (
-              <button
-                key={key}
-                className={choice}
-                aria-pressed={key === axes[column]}
-                onClick={() => choose({ ...state, axes: changeAxis(axes, column, key) })}
-              >
-                <Mark size={16} />
-                <span className="flex-1 font-medium">
-                  {labels[key]}
-                  <span className="block text-xs font-normal text-muted-foreground">
-                    {descriptions[key]}
-                  </span>
-                </span>
-                {key === axes[column] ? (
-                  <Check size={16} />
-                ) : (
-                  axes.includes(key) && <span className="text-xs text-muted-foreground">Swap</span>
-                )}
-              </button>
-            )
-          })
-        )}
+        {column === undefined ? menu : options}
       </PopoverContent>
     </Popover>
   )

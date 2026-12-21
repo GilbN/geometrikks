@@ -450,6 +450,39 @@ test.describe("Traffic flow on a phone", () => {
     )
   })
 
+  test("the layout drawer shows the edited column and Back keeps the flow", async ({ page }) => {
+    await openAnalytics(page)
+    await page.getByRole("tab", { name: "Traffic flow" }).tap()
+    const drawer = page.getByRole("dialog")
+    await page.getByRole("button", { name: "Countries", exact: true }).tap()
+    await expect(drawer).toHaveAttribute("data-vaul-drawer-direction", "bottom")
+    const third = drawer.getByRole("button", { name: "Column 3 Status" })
+    await third.tap()
+    await drawer.getByRole("button", { name: "Layouts" }).tap()
+    await expect(third).toBeFocused()
+    await third.tap()
+    await drawer.getByRole("button", { name: /^Server The machine/ }).tap()
+    await expect(drawer).toHaveCount(0)
+    const pair = page.getByRole("tab", { name: "Host → Server" })
+    await expect(pair).toHaveAttribute("aria-selected", "true")
+
+    const custom = page.getByRole("button", { name: "Custom", exact: true })
+    await custom.tap()
+    await expect(drawer).toHaveAttribute("data-state", "open")
+    await page.setViewportSize({ width: 844, height: 390 })
+    await expect(drawer).toHaveCount(0)
+    await expect(pair).toHaveCount(0)
+    const diagram = page.getByRole("group", { name: "Request flow" })
+    await expect(diagram.getByRole("button", { name: /^Country Norway/ })).toBeVisible()
+    await expect(diagram.getByRole("button", { name: /^Server edge-1/ })).toBeVisible()
+    await custom.tap()
+    await expect(drawer).toHaveAttribute("data-vaul-drawer-direction", "right")
+    await drawer.getByRole("button", { name: "Column 2 Host" }).tap()
+    await page.goBack()
+    await expect(drawer).toHaveCount(0)
+    await expect(custom).toBeVisible()
+  })
+
   test("Show Other restores a flow with no complete top-five paths", async ({ page }) => {
     await page.route("**/api/v1/analytics/traffic-flow*", (route) =>
       route.fulfill({

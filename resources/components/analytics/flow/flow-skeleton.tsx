@@ -7,10 +7,18 @@ import { diagramGrid, hasGlyph } from "./diagram"
 
 const widths = ["78%", "60%", "88%", "68%", "52%"]
 
-export function FlowSkeleton({ state, compact }: { state: FlowState; compact: boolean }) {
+export function FlowSkeleton({
+  state,
+  compact,
+  narrow,
+}: {
+  state: FlowState
+  compact: boolean
+  narrow: boolean
+}) {
   const gradient = useId()
   const { axes, side, pins } = state
-  const visible = compact ? axes.slice(side, side + 2) : axes
+  const visible = narrow ? axes.slice(side, side + 2) : axes
   return (
     <>
       <div className="border-b pb-3 max-[365px]:pb-1">
@@ -35,10 +43,10 @@ export function FlowSkeleton({ state, compact }: { state: FlowState; compact: bo
           <div className="w-2/5 max-w-31 rounded-lg bg-muted" />
         </div>
         {Object.values(pins).some((value) => value !== undefined) && (
-          <div className="h-8 w-40 rounded-md bg-muted" />
+          <div className="h-8 w-40 rounded-md bg-muted pointer-coarse:h-10" />
         )}
         <div
-          className={`flex h-9 items-center justify-between px-3 text-[13px] text-muted-foreground phone:text-xs ${compact ? "pointer-coarse:h-12" : "pointer-coarse:h-10"}`}
+          className={`flex items-center justify-between px-3 text-[13px] text-muted-foreground phone:text-xs ${compact && !narrow ? "h-[25px]" : narrow ? "h-9 pointer-coarse:h-12" : "h-9 pointer-coarse:h-10"}`}
         >
           {visible.map((axis) => {
             const Icon = icons[axis]
@@ -52,7 +60,7 @@ export function FlowSkeleton({ state, compact }: { state: FlowState; compact: bo
         </div>
         <Skeleton
           className="grid grid-rows-1 bg-transparent text-muted-foreground motion-reduce:animate-none"
-          style={diagramGrid(compact, widths.length)}
+          style={diagramGrid(narrow, widths.length)}
         >
           {visible.map((axis, index) => (
             <Fragment key={axis}>
