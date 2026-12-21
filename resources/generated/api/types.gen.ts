@@ -1421,7 +1421,7 @@ export type CrowdSecStatusResponse = {
 /**
  * CrowdSecSummary
  *
- * Current decisions across all scopes and origins, counted by one bounded LAPI request.
+ * Count of active CrowdSec decisions across all scopes and origins.
  */
 export type CrowdSecSummary = {
   activeDecisions: number;

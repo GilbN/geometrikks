@@ -1,83 +1,113 @@
 ---
 title: GeoMetrikks for Chrome
-description: Look up and ban IPs and see the current site's traffic from Chrome's toolbar, right-click menu and address bar, with an API key from your own server.
+description: Look up IPs, manage CrowdSec bans and check traffic for the current site from your browser.
 ---
 
-GeoMetrikks for Chrome is a browser extension that talks to your own GeoMetrikks server. It does three things without opening the app:
+GeoMetrikks for Chrome connects to your own GeoMetrikks server. You can use the extension without opening the app.
 
-- **Look up an IP.** Type it in the popup's search field, select it on any page and pick GeoMetrikks > Look up from the right-click menu, or type `gmk` and the IP in the address bar. The lookup shows the IP's location and network, its requests to your sites in the last 24 hours or 7 days, the paths it asked for, and any CrowdSec decision, [Spamhaus DROP](./drop-lists.mdx) listing or [AbuseIPDB](./abuseipdb.mdx) score.
-- **Ban or unban it.** Ban from the lookup or straight from the right-click menu, for 1 hour, 4 hours, 24 hours, 7 days or for good. Unban from the lookup.
-- **See the site you're on.** Click the toolbar icon on one of your own sites and the popup shows that host's requests, unique IPs, error rate, bytes, a chart, and its top countries, paths and IPs, for the last 24 hours or 7 days.
+- To look up an IP, enter it in the toolbar popup. You can also use the right-click menu or type `gmk` followed by a space and the IP in the address bar.
+- The extension sends bans immediately. There is no Undo. To ban an IP, use the popup or the right-click menu. Choose 1 hour, 4 hours, 24 hours, 7 days or Forever. To unban the IP, use the popup.
+- To see traffic for one of your sites, visit the site. Click the toolbar icon.
 
-The extension sends nothing to anyone but your server. The [privacy policy](/chrome-extension/privacy/) lists what goes where.
+An IP lookup shows the location, network, requests to your sites and requested paths for the last 24 hours or 7 days. It also shows any CrowdSec decision, [Spamhaus DROP](./drop-lists.mdx) listing or [AbuseIPDB](./abuseipdb.mdx) score.
+
+The extension sends data only to your server. The [privacy policy](/chrome-extension/privacy/) lists the data it sends.
 
 ## Install
 
-Install GeoMetrikks for Chrome from the [Chrome Web Store](https://chromewebstore.google.com/detail/dbgmoojbpbmpodfmhjimkfhibjkjniel). It needs Chrome 145 or later.
+For Chrome, use version 145 or later. Install GeoMetrikks for Chrome from the [Chrome Web Store](https://chromewebstore.google.com/detail/dbgmoojbpbmpodfmhjimkfhibjkjniel).
 
-Edge users install it from the Chrome Web Store too. Edge asks once to allow extensions from other stores. There is no Edge Add-ons listing yet.
+For Edge, use the same store. When Edge asks for permission to install extensions from other stores, allow it. Edge asks only once. The extension has no Edge Add-ons listing yet.
 
-Each [GitHub release](https://github.com/GilbN/geometrikks/releases) also carries the extension as `geometrikks-chrome-<version>.zip`. To run that build, unzip it, turn on Developer mode in `chrome://extensions` and click Load unpacked. An unpacked extension doesn't update itself.
+If you prefer an unpacked extension, install it manually. Unpacked extensions do not update automatically.
+
+1. Download `geometrikks-chrome-<version>.zip` from a [GitHub release](https://github.com/GilbN/geometrikks/releases).
+2. Extract the ZIP file.
+3. Open `chrome://extensions`.
+4. Turn on Developer mode.
+5. Click Load unpacked.
+6. Select the folder you extracted.
 
 ## Connect it to your server
 
-The options page opens when you install the extension. You can open it later from the extension's menu in the toolbar.
+Use an HTTPS address with a certificate Chrome trusts. If a proxy handles login, first read [Behind an authenticating proxy](#behind-an-authenticating-proxy). If you set `APP_AUTH_DISABLED=true`, follow [Servers with authentication off](#servers-with-authentication-off).
 
-1. In GeoMetrikks, open Settings > API keys and create a key. The options page links there once you've typed the address. [API keys](./authentication/api-keys.mdx) covers expiry and revoking.
-2. On the options page, enter the address you open GeoMetrikks on, such as `https://geo.example.net`, and paste the key.
-3. Click Connect. Chrome asks to let the extension reach that one address. Allow it.
+The extension connects to one server at a time. When you switch servers, the extension removes access to the old server and clears its saved data. Disconnect also removes the saved key.
 
-The Connected card then shows the key's name, scope and expiry, the server's version, and which of CrowdSec bans, ASN data and Spamhaus DROP the server has.
+1. Open Options from the extension's toolbar menu. This page opens automatically after installation.
+2. Enter the address you use to open GeoMetrikks, such as `https://geo.example.net`.
+3. Click Open API keys in GeoMetrikks. This opens Settings > API keys.
+4. Create a Read key for lookups or a Read/write key to manage bans. See [API keys](./authentication/api-keys.mdx) for expiry and revocation.
+5. Paste the key in Options.
+6. Click Connect.
+7. When Chrome asks for permission to access that server, allow it.
 
-The extension holds one server at a time. Connecting a different one removes the old server's access and clears what the extension kept for it. Disconnect does the same and forgets the key.
+Check the Connected card for the key's name, scope and expiry. The card shows the server version and whether the server provides CrowdSec bans, ASN data and Spamhaus DROP.
 
 ### Read or Read/write
 
-The key's scope decides what the extension offers.
+- With a Read key, the popup shows a Read only chip. Ban and Unban are unavailable.
+- With a Read/write key, Ban and Unban require CrowdSec machine credentials on the server. See [Ban and unban](./crowdsec.mdx#ban-and-unban). Without these credentials, the popup stays read-only.
 
-- **Read** gives a read-only popup. The header shows a Read only chip and there is no Ban or Unban. With a Read key, or a server without CrowdSec bans, only Look up is added to the right-click menu.
-- **Read/write** adds Ban and Unban, as long as the server has CrowdSec machine credentials. [Ban and unban](./crowdsec.mdx#ban-and-unban) explains those. Without them the popup stays read-only whatever the key.
+In both read-only cases, the right-click menu offers only Look up.
 
-The extension checks the key each time the popup opens and before each ban from the right-click menu, so a key revoked or expired in GeoMetrikks stops working at once. The popup then says "This key no longer works" and links to Options.
+The extension checks the key each time you open the popup and before each ban from the right-click menu. If the key expires or you revoke it, it stops working immediately. The popup says "This key no longer works" and links to Options.
 
 ### HTTPS only
 
-The address must start with `https://`. Connect refuses an `http://` address with "GeoMetrikks for Chrome needs an https:// address", and that includes `http://localhost` and LAN addresses. The key, the site you're on and the IPs you look up all travel to your server, and the Chrome Web Store requires that data to travel encrypted.
+The Chrome Web Store requires encryption for the key, the current site's host name and the IPs you look up. Use an address that starts with `https://`.
 
-A server on your own network works if it has a certificate Chrome trusts, for example `https://geometrikks.lan` behind a reverse proxy with a certificate from your own CA installed on the computer. [Reverse proxy](../operate/reverse-proxy.mdx) has the proxy settings GeoMetrikks needs.
+For any `http://` address, Connect says "GeoMetrikks for Chrome needs an https:// address". This includes `http://localhost` and LAN addresses.
+
+For example, you can use `https://geometrikks.lan` behind a [reverse proxy](../operate/reverse-proxy.mdx). If your own certificate authority issued the certificate, install its CA certificate on the computer so Chrome trusts it.
 
 ## The address bar
 
-Type `gmk`, a space and an IP. The first suggestion opens the IP in the [IP inspector](./ip-inspector.mdx) on your server. If you looked the IP up recently, a second row shows what that lookup found. Enter opens the inspector in the current tab, and Alt+Enter in a new one. Anything that isn't an IP opens the server's home page.
+1. Type `gmk`, a space and an IP in the address bar.
+2. Highlight the first suggestion for the [IP inspector](./ip-inspector.mdx) on your server. If you recently looked up that IP, the second row shows the previous result.
+3. Press Enter for the current tab or Alt+Enter for a new tab.
+
+If you enter anything other than an IP, the server's home page opens.
 
 ## The right-click menu
 
-Select an IP on any page, right-click and open GeoMetrikks. Look up opens the popup with the lookup. Ban has a submenu with the five ban lengths and bans at once, then opens the popup with the result.
+**Check the IP before you ban it.** Neither the right-click menu nor the popup offers Undo. The popup closes when it loses focus, so it cannot keep a ban pending.
 
-Chrome can't show the menu only for IP addresses without reading the page, so the items show for any selected text. Selected text that isn't one IPv4 or IPv6 address sends nothing. The popup opens with "Not an IP address" instead.
+1. Select one IPv4 or IPv6 address on any page.
+2. Right-click the selection.
+3. Open GeoMetrikks.
+4. Select Look up to see the result in the popup. To ban the IP instead, choose one of the five durations under Ban. The popup shows the result after the ban.
 
-A ban from the right-click menu has no Undo, and neither does Ban in the popup. The popup closes as soon as it loses focus, which would lose a ban that was waiting on an Undo.
+Chrome cannot restrict the menu to IPs without reading the page. The menu appears for any selected text. If the selection is not a single IP, the popup says "Not an IP address". The extension sends nothing.
 
 ## Site stats
 
-The popup shows site stats when you click the toolbar icon on an `http` or `https` page and "Show stats for the site I'm on" is on in Options. It's on by default. With it off, the extension never sends the site you're on to your server, and the popup shows your last five lookups instead.
+Site stats require GeoMetrikks 0.26.0 or later. On older servers, the popup shows the required version. You can still look up and ban IPs.
 
-The popup asks your server for requests whose logged Host matches the tab's host name, and also `host:port` when the address has a port. When your server has no requests from that host in the last 7 days, the popup says "No requests logged for" the host and lists your recent lookups.
+On a page that uses `http` or `https`, click the toolbar icon. The popup shows requests, unique IPs, error rate, bytes, a chart and the top countries, paths and IPs. Choose the last 24 hours or 7 days.
 
-Two things limit what it can show.
+By default, Options has "Show stats for the site I'm on" turned on. If you turn it off, the extension never sends the current site's host name to your server. The popup shows your last five lookups instead.
 
-- **nginx's `combined` format logs no Host.** Requests from those lines have no host, so a server that reads only `combined` logs has no site stats. [nginx](../sources/nginx.mdx) has a log format that includes the host.
-- **Host figures need the raw rows.** GeoMetrikks keeps raw access log rows for `ANALYTICS_RAW_RETENTION_DAYS` days, 180 by default. The popup reaches back at most 7 days, so this matters only if you set the retention below 7.
+The extension looks for requests whose logged Host matches the tab's host name. If the address includes a port, it also checks `host:port`. If no requests match in the last 7 days, the popup says "No requests logged for" followed by the host. It lists your recent lookups.
 
-Site stats need GeoMetrikks 0.26.0 or later. On an older server the popup says which version it needs, and lookups and bans still work.
+If traffic is missing, check your log format and retention.
 
-"Analytics for this host" at the bottom of the popup opens Analytics filtered to the same host, using whatever time range you last picked in the app.
+- The nginx `combined` format omits Host. If you use only `combined` logs, site stats are unavailable. Use an [nginx log format that includes the host](../sources/nginx.mdx).
+- Site stats require raw access logs. GeoMetrikks keeps them for `ANALYTICS_RAW_RETENTION_DAYS` days, 180 by default. A value below 7 limits the history the popup can show.
+
+To open Analytics for the same host, click "Analytics for this host" at the bottom of the popup. Analytics uses the time range you last selected in the app.
 
 ## Behind an authenticating proxy
 
-An authenticating proxy, such as Authelia or Authentik forward auth, sends a login page to every request without its session cookie. The extension's own requests never carry your browser's cookies, so the proxy blocks them, and Connect reports that the server didn't answer with GeoMetrikks JSON.
+A proxy such as Authelia or Authentik with forward auth returns a login page for requests without a session cookie. The extension's API requests never include your browser cookies. If the proxy returns its login page, Connect reports that the server did not return GeoMetrikks JSON.
 
-Let only the extension's API calls past the proxy's login. These are the paths it calls:
+<Callout type="warn">
+Only bypass the proxy login if GeoMetrikks' own login is on. With `APP_AUTH_DISABLED=true`, anyone who can reach the address can read logs and make changes through the API. If you expose ban and unban, they can also use those actions.
+</Callout>
+
+Do not bypass login for all of `/api/`. That would expose the login and OIDC routes to anyone who can reach the proxy. Those routes do not accept API keys.
+
+Allow the extension to bypass the proxy login only for these paths.
 
 - `/api/v1/auth/connection`
 - `/api/v1/analytics/*`
@@ -86,9 +116,9 @@ Let only the extension's API calls past the proxy's login. These are the paths i
 - `/api/v1/drop/lists`
 - `/api/v1/abuseipdb/*`
 
-GeoMetrikks still checks every request to these paths. It answers one that carries a valid API key or a valid GeoMetrikks session cookie, and gives anything else a 401. Don't bypass all of `/api/`. The login and OIDC routes live under it too, they don't take API keys, and a bypass would let anyone reach them without passing the proxy first.
+GeoMetrikks checks each request for a valid API key or a valid GeoMetrikks session cookie. If neither is valid, GeoMetrikks returns 401.
 
-With Traefik, a second router for those requests, without the forward auth middleware, does it. In the file provider:
+For Traefik, add a second router without the forward auth middleware in the file provider. This example uses `HeaderRegexp` for Traefik v3. For Traefik v2, use `HeadersRegexp`. If Docker labels define the `geometrikks` service, refer to it as `geometrikks@docker` in the file provider.
 
 ```yaml
 http:
@@ -103,9 +133,9 @@ http:
       tls: {}
 ```
 
-`HeaderRegexp` is the Traefik v3 name. On Traefik v2 the matcher is `HeadersRegexp`. If the `geometrikks` service is defined by Docker labels, the file provider refers to it as `geometrikks@docker`.
+Authelia access rules cannot match a header. A bypass lets every request to the specified paths reach GeoMetrikks, even without a key. GeoMetrikks still returns 401 unless the request includes a valid key or session cookie.
 
-Authelia's access rules can't match a header, so a bypass there lets every request to those paths through to GeoMetrikks, with or without a key. GeoMetrikks then wants a valid API key or a valid session cookie, and answers a request with neither with a 401. Put the rule above the one that protects the domain, since Authelia applies the first rule that matches:
+Authelia uses the first matching rule. Put this rule above the rule that protects the domain.
 
 ```yaml
 access_control:
@@ -117,28 +147,39 @@ access_control:
         - "^/api/v1/(auth/connection|geo-events/logs|drop/lists)([?]|$)"
 ```
 
-Pages the extension opens on your server, such as Open in inspector, Analytics for this host, Open GeoMetrikks and the `gmk` keyword, are normal browser visits. They carry your cookies and pass through the proxy's login like any other tab.
-
-Only add a bypass while GeoMetrikks' own login is on. With `APP_AUTH_DISABLED=true` GeoMetrikks checks nothing, so a bypass opens every API action, ban and unban included, to anyone who can reach the address.
+Open in inspector, Analytics for this host, Open GeoMetrikks and the `gmk` keyword open pages in your browser. These visits include your cookies and go through the proxy login like any other browser tab.
 
 ## Servers with authentication off
 
-A server with `APP_AUTH_DISABLED=true` can't make API keys. Leave the key field empty and click Connect. The Connected card then says "Authentication is off on this server, so no key is needed", and the extension sends no `Authorization` header to that server. If you type a key, Connect stops with "Authentication is off on this server. Clear the key field to connect without one.", because such a server never checks it.
+With `APP_AUTH_DISABLED=true`, GeoMetrikks cannot create API keys. An authenticating proxy usually protects these servers and blocks the extension. Keep the proxy in place. See [Turning the login off](./authentication/index.mdx#turning-the-login-off).
 
-If you connected to that server with a key before, an empty key field reuses the saved key, and Connect says "Authentication is off on this server. Disconnect, then connect again with the key field empty." Click Disconnect first, then connect with the field empty.
+If the extension can reach the server, connect without a key.
 
-A keyless connection can ban and unban whenever the server has CrowdSec machine credentials, because the server lets anyone who reaches it do the same in the web app. If the server turns its login back on later, the popup says "This server now needs an API key". Create one and connect again.
+1. If you previously connected with a key, click Disconnect first. Otherwise, an empty key field reuses the saved key.
+2. Enter the server's HTTPS address in Options.
+3. Leave the key field empty.
+4. Click Connect.
+5. Allow access to the server when Chrome asks.
 
-Such a server usually sits behind an authenticating proxy, which blocks the extension. [Turning the login off](./authentication/index.mdx#turning-the-login-off) explains why the proxy has to stay.
+The Connected card says "Authentication is off on this server, so no key is needed". The extension sends no `Authorization` header.
+
+| Message from Connect | What to do |
+| --- | --- |
+| Authentication is off on this server. Clear the key field to connect without one. | Clear the key field. Click Connect. The server cannot check a key. |
+| Authentication is off on this server. Disconnect, then connect again with the key field empty. | Click Disconnect to remove the saved key. Connect again without a key. |
+
+If the server has CrowdSec machine credentials, anyone who can reach it can ban and unban IPs. This applies to both the extension and the web app.
+
+If you turn login back on, the popup says "This server now needs an API key". Create a key. Connect again with the new key.
 
 ## When something goes wrong
 
-The dot beside the server name in the popup is green while the server answers and red when it doesn't.
+The dot beside the server name in the popup is green when the server responds and red when it does not.
 
 | The popup says | What happened | What to do |
 | --- | --- | --- |
-| This key no longer works | The key was revoked or expired. | Create a new key and paste it in Options. |
-| Can't reach your server's host name | The server didn't answer within 10 seconds, redirected, or answered with something that isn't GeoMetrikks JSON, such as a proxy's login page. | Check the address, then the proxy. Try again. |
-| GeoMetrikks for Chrome lost access to your server's host name | The site access for your server was removed in `chrome://extensions`. | Click Grant access and allow it in Options. |
-| GeoMetrikks can't check keys right now | The server couldn't reach its database, or the database didn't answer in time, so it couldn't check the key. | Try again in a moment. |
-| This server now needs an API key | A keyless connection, and the server's login is on again. | Create a key and connect again. |
+| This key no longer works | The key expired or someone revoked it. | Create a new key. Paste it in Options. |
+| Can't reach your server's host name | The server took more than 10 seconds, redirected the request or did not return GeoMetrikks JSON. A proxy login page can cause this error. | Check the address. Check the proxy. Try again. |
+| GeoMetrikks for Chrome lost access to your server's host name | Someone removed access to your server in `chrome://extensions`. | Click Grant access. Allow access in Options. |
+| GeoMetrikks can't check keys right now | The database was unreachable or took too long to respond. | Try again in a moment. |
+| This server now needs an API key | You connected without a key and the server now requires login. | Create a key. Connect again. |

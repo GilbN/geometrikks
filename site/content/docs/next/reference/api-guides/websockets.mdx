@@ -1,97 +1,144 @@
 ---
 title: WebSocket messages
-description: The three WebSocket feeds, how to authenticate them, and every frame they send.
+description: Connect to the WebSocket feeds and read live requests, CrowdSec decisions and application logs.
 ---
 
-GeoMetrikks has three WebSocket feeds, all outside `/api/v1`:
+All three feeds use paths outside `/api/v1`.
 
-| Path | Sends | Carries events from |
+| Path | Sends | Source |
 | --- | --- | --- |
-| `/ws/live` | Each request as ingestion commits it | The head and every agent |
-| `/ws/crowdsec` | CrowdSec decision changes and LAPI reachability | Only the process serving the socket |
-| `/ws/logs` | The app's own log records | Only the process serving the socket |
+| `/ws/live` | Requests after the database commits them | The head and every agent |
+| `/ws/crowdsec` | Changes to CrowdSec decisions and Local API (LAPI) availability | The process that serves the connection |
+| `/ws/logs` | Application log records | The process that serves the connection |
 
-`/ws/live` reads a Postgres LISTEN/NOTIFY channel. Every head and agent writing to the database publishes its requests there, so one socket sees traffic from all of them. The other two feeds read a broker inside the process serving the socket. `/ws/logs` shows the head's log lines and never an agent's. Agents serve no WebSocket feeds at all, only `/health` and `/health/ready`.
+The head and all agents publish requests to the same PostgreSQL LISTEN/NOTIFY channel. One connection to `/ws/live` receives events from all of them.
+
+The other feeds use a local message broker. For example, `/ws/logs` shows the head's logs and excludes the agents' logs. Agents serve only `/health` and `/health/ready`. Connect to the head for WebSocket feeds.
 
 ## Connecting
 
-The feeds check the handshake like any API request. A browser that is logged in sends its `session` cookie. A script sends an API key as `Authorization: Bearer gmk_...`, and a Read key is enough, because a WebSocket handshake counts as a read. The browser WebSocket API cannot set that header, so use a client that can. Without a valid cookie or key the server rejects the handshake before it accepts the socket. Most clients report an HTTP 403 handshake failure, and a browser reports close code 1006. Neither says why. To see the error, such as an invalid or expired key, send the same key to any `/api/v1` endpoint, which answers 401 with the reason. A server started with `APP_AUTH_DISABLED=true` asks for neither. See [API keys](../../features/authentication/api-keys.mdx).
+The server checks credentials during the handshake.
 
-The feeds only send. Every message is one JSON text frame, and the server reads and ignores anything the client sends.
+- In a browser, log in to GeoMetrikks first. The browser sends the `session` cookie. Its WebSocket API cannot set the Authorization header.
+- For a script, choose a client that can set `Authorization: Bearer gmk_...`. A [Read key](../../features/authentication/api-keys.mdx) is sufficient because the handshake counts as a read.
+- If the server runs with `APP_AUTH_DISABLED=true`, you need no credentials.
 
-When the service behind a feed is not running, the server accepts the socket and closes it at once with code 1013, try again later:
+If authentication fails, the server rejects the handshake. Most clients report HTTP 403. A browser reports close code 1006. Neither error explains the cause.
 
-- `/ws/live` closes when the database was down at startup and has not come back yet. A database that drops while the app runs leaves the feed open, with no events until ingestion writes again.
-- `/ws/crowdsec` closes when the CrowdSec integration is off, the database was down at startup, or the scheduler is disabled, since the scheduler drives the decision poll.
+To check an API key, send it to `GET /api/v1/auth/connection`. For an invalid or expired key, the HTTP 401 response gives the reason.
 
-Treat 1013 as a signal to fall back to fetching the REST endpoints on a timer. Reconnecting in a tight loop gets the same close again.
+The server sends each message as one JSON text frame. It reads and ignores client messages.
+
+If a service is unavailable, the server accepts the connection and immediately closes it with code 1013.
+
+- `/ws/live` closes if the database was down at startup and has not recovered. If the database goes down later, the feed stays open. Events resume when GeoMetrikks writes new records.
+- `/ws/crowdsec` closes if CrowdSec is off, the database was down at startup or the scheduler is off. The scheduler runs the decision poll.
+
+If you receive 1013, poll the REST endpoints at intervals. Reconnecting immediately can repeat the same failure.
 
 ## Idle frames
 
-A feed with nothing to send sends an empty frame of its own type every 30 seconds:
+After 30 seconds without data, each feed sends an empty frame. It repeats the frame every 30 seconds while idle.
 
 - `/ws/live`: `{"type": "batch", "events": [], "dropped": 0}`
 - `/ws/crowdsec`: `{"type": "crowdsec_decisions", "added": [], "deleted": []}`
 - `/ws/logs`: `{"type": "log_batch", "records": [], "dropped": 0}`
 
-These keep the socket open behind a reverse proxy that cuts idle connections, such as nginx with its default `proxy_read_timeout` of 60 seconds. A proxy that cuts sooner than 30 seconds drops the feeds; [Reverse proxy](../../operate/reverse-proxy.mdx#websockets) has the settings. Handle an empty frame as a no-op.
+Ignore empty frames. They keep the connection open through proxies such as nginx, where `proxy_read_timeout` defaults to 60 seconds. If your proxy closes idle connections in less than 30 seconds, [adjust the timeout](../../operate/reverse-proxy.mdx#websockets).
 
 ## /ws/live
 
-The server collects events for 0.15 seconds and sends them as one frame, about six frames a second at most:
+The server collects events for 0.15 seconds per frame, or about six frames per second.
 
 ```json
 {"type": "batch", "events": [], "dropped": 0}
 ```
 
-A frame holds at most 100 events. Events past that in the same 0.15 seconds are left out and counted in `dropped`, so a client under heavy traffic gets the rate instead of every line. The server also keeps at most 1000 events waiting per socket and drops the oldest when a slow client falls behind; those are not counted.
+Two limits affect which events you receive.
 
-Each event describes one request:
+- A frame contains up to 100 events. The `dropped` count tells you how many additional events the server omitted during that interval.
+- Each connection can queue up to 1000 events. If the client falls behind, the server discards the oldest events. These losses do not appear in `dropped`.
+
+Each event represents one request.
 
 ```json
 {"type": "request", "geo": {}, "log": {}}
 ```
 
-Either `geo` or `log` can be null, never both, so check each before reading its fields. Requests from private or reserved addresses, or from addresses missing from the GeoIP database, send no event.
+Check `geo` and `log` before reading their fields. Either can be null, but at least one contains data. Private and reserved IP addresses produce no event. The same applies when the City database has no record for the address.
 
-`geo` is null when the GeoIP database has the IP but no coordinates or no country for it. It holds `timestamp`, `ip_address`, `latitude`, `longitude`, `city`, `country_code` and `server`.
+### Location fields
 
-`log` is null when the source stores no access logs: with `LOGPARSER_SEND_LOGS=false`, or when the server falls back to map events only because the log lines do not fully match the configured or detected format. It holds `timestamp`, `ip_address`, `remote_user`, `method`, `url`, `http_version`, `status_code`, `bytes_sent`, `referrer`, `user_agent`, `request_time`, `upstream_response_time`, `host`, `country_code`, `country_name`, `city`, `autonomous_system_number`, `autonomous_system_organization` and `server`.
+If GeoLite2 has a record but lacks coordinates or a country, `geo` is null.
 
-These keys are snake_case, unlike the camelCase REST responses. Timestamps are ISO 8601. `server` is the server name of the instance that read the line.
+Otherwise, `geo` contains `timestamp`, `ip_address`, `latitude`, `longitude`, `city`, `country_code` and `server`.
 
-The feed is a preview and trims long fields: `url` to 2000 characters, `referrer` to 1000, `user_agent` to 500 and `autonomous_system_organization` to 100. An event still larger than 7500 bytes after that never reaches the feed. The access-log row in the database keeps the full values either way, so fetch `/api/v1/access-logs` when you need them. A source that stores no access logs has no such row.
+### Access log fields
+
+If the source stores no access logs, `log` is null. This happens when `LOGPARSER_SEND_LOGS=false`. It can also happen when lines only partially match the configured or detected format and GeoMetrikks records only map events.
+
+When present, `log` contains these fields.
+
+- Request details include `timestamp`, `ip_address`, `remote_user`, `method`, `url`, `http_version`, `host`, `referrer` and `user_agent`.
+- Response details include `status_code`, `bytes_sent`, `request_time` and `upstream_response_time`.
+- Location and network details include `country_code`, `country_name`, `city`, `autonomous_system_number` and `autonomous_system_organization`.
+- `server` identifies the instance that read the line.
+
+Both objects use snake_case keys and ISO 8601 timestamps. REST responses normally use camelCase.
+
+### Preview limits
+
+The feed shortens long values before it sends a request.
+
+| Field | Maximum characters |
+| --- | --- |
+| `url` | 2000 |
+| `referrer` | 1000 |
+| `user_agent` | 500 |
+| `autonomous_system_organization` | 100 |
+
+If the event still exceeds 7500 bytes, the server omits it. These limits do not change the stored access log row. To retrieve the stored values, request `/api/v1/access-logs`. Sources that store no access logs have no row to retrieve.
 
 ## /ws/crowdsec
 
-The feed sends two kinds of frame. On connect, and whenever the LAPI goes from reachable to unreachable or back, it sends a status frame:
+When you connect, the server sends the current LAPI status. If the first poll has not run yet, the server sends the status after that poll. You also receive a frame each time the LAPI becomes reachable or unreachable.
 
 ```json
 {"type": "crowdsec_status", "lapi_reachable": true}
 ```
 
-The connect frame is skipped when the server has not polled the LAPI yet; the first poll then sends one.
-
-The server polls the LAPI decision stream every 15 seconds, set by `CROWDSEC_STREAM_POLL_INTERVAL` (see [Advanced tuning](../configuration.mdx#advanced-tuning)). Each poll that changed something sends a decisions frame:
+The server polls the LAPI decision stream every 15 seconds by default. To change the interval, set [`CROWDSEC_STREAM_POLL_INTERVAL`](../configuration.mdx#advanced-tuning). When decisions change, the server sends a frame like this one.
 
 ```json
 {"type": "crowdsec_decisions", "added": [], "deleted": []}
 ```
 
-Each `added` entry holds `ip`, `type`, `origin`, `scenario` and `duration`. Each `deleted` entry holds `ip`, `type` and `origin`. `type` is the decision type: `ban`, `captcha` or a name a bouncer defines. Only IP-scoped decisions appear; range, country and AS decisions do not. Addresses are in canonical form, the same as `/api/v1/crowdsec/banned-ips`, so two spellings of one IPv6 address are one entry.
+- Each `added` entry contains `ip`, `type`, `origin`, `scenario` and `duration`.
+- Each `deleted` entry contains `ip`, `type` and `origin`.
+- The decision `type` can be `ban`, `captcha` or a name that a bouncer defines.
 
-The feed carries changes only. The poll right after startup returns the LAPI's full state and is never sent, so load `/api/v1/crowdsec/banned-ips` first and apply the frames on top. A `deleted` entry does not say whether the IP still holds another decision; refetch `banned-ips` after a delta to settle that. A client that falls 100 frames behind loses frames, and the same refetch brings it back in step.
+The feed includes only decisions for individual IP addresses. It excludes decisions for ranges, countries and AS numbers. The feed uses the same address format as `/api/v1/crowdsec/banned-ips`. Different spellings of one IPv6 address refer to the same entry.
+
+### Keep the decision list current
+
+The first poll after startup loads all decisions. The feed sends only subsequent changes.
+
+1. Load `/api/v1/crowdsec/banned-ips` for the initial list.
+2. Apply the changes from each frame.
+3. After a change, fetch `banned-ips` again to check which decisions still apply. A deleted decision can leave another decision on the same IP address.
+
+A client that falls 100 frames behind loses updates. Fetch the list again to recover.
 
 ## /ws/logs
 
-The server collects log records for 0.25 seconds and sends them as one frame:
+The server groups records into frames every 0.25 seconds.
 
 ```json
 {"type": "log_batch", "records": [], "dropped": 0}
 ```
 
-A frame holds at most 200 records, and records past that are counted in `dropped`. The server keeps at most 1000 records waiting per socket and drops the oldest when a client falls behind.
+Each frame contains up to 200 records. The `dropped` field counts records over that limit. The server queues up to 1000 records per connection. If the client falls behind, the server discards the oldest records.
 
-Add `?level=` to get only records at or above a level: `DEBUG`, `INFO`, `SUCCESS`, `WARNING`, `ERROR` or `CRITICAL`, in any case. Without it, or with a name it does not know, the feed sends every level.
+To set a minimum level, add `?level=` with `DEBUG`, `INFO`, `SUCCESS`, `WARNING`, `ERROR` or `CRITICAL`. Letter case does not matter. If you omit the level or use an unknown name, you receive all levels.
 
-Each record is the JSON log event the app writes to its log file: `event`, `level`, `logger`, a UTC `timestamp`, the event's own fields, and `exception` when one was logged.
+Each record matches the JSON event in the application log. It includes `event`, `level`, `logger`, a UTC `timestamp` and the event's own fields. If the app logged an exception, the record also includes `exception`.

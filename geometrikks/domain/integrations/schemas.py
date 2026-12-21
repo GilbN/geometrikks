@@ -64,7 +64,7 @@ class InstancesSummary(msgspec.Struct, rename="camel", kw_only=True):
 
 
 class CrowdSecSummary(msgspec.Struct, rename="camel", kw_only=True):
-    """Current decisions across all scopes and origins, counted by one bounded LAPI request."""
+    """Count of active CrowdSec decisions across all scopes and origins."""
 
     active_decisions: int
     write_enabled: bool

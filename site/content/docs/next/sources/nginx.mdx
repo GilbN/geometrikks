@@ -1,15 +1,15 @@
 ---
 title: nginx
-description: Record the hostname and response times for each nginx request, then explore the traffic in GeoMetrikks.
+description: Record the host and response times for each nginx request in GeoMetrikks.
 ---
 
-For live traffic, define a JSON log format in `nginx.conf` and [mount the log directory](#point-geometrikks-at-the-file) in GeoMetrikks. The format below includes the host and timing fields that nginx's built-in `combined` format leaves out.
+For live traffic, define a JSON log format in `nginx.conf`. Then [mount the log directory](#point-geometrikks-at-the-file) in GeoMetrikks. The JSON format below includes the host and timing fields that nginx's built-in `combined` format omits.
 
-Already have a `combined` log? You can [import older requests](#backfilling-archives-in-nginxs-own-format) without changing the file. For a one-off report, see [GoAccess vs GeoMetrikks](/guides/goaccess-vs-geometrikks/).
+If you already have a `combined` log, you can [import older requests](#backfilling-archives-in-nginxs-own-format) without changing the file. For a one-off report, see [GoAccess vs GeoMetrikks](/guides/goaccess-vs-geometrikks/).
 
 ## Add the log format
 
-Put this `log_format` in the `http` block of your `nginx.conf`. It needs nginx 1.11.8 or later, the first release with `escape=json`.
+Use nginx 1.11.8 or later for `escape=json`. Add this `log_format` to the `http` block in `nginx.conf`.
 
 ```nginx
 log_format geometrikks_json escape=json
@@ -32,26 +32,35 @@ log_format geometrikks_json escape=json
   '}';
 ```
 
-Then use it on the access log GeoMetrikks should tail. This path is the one SWAG and other linuxserver nginx images use. On a plain nginx install, pick your own, for example `/var/log/nginx/access.log`.
+Apply `geometrikks_json` to the access log that GeoMetrikks will read. The example uses the path for SWAG and other linuxserver nginx images. For a plain nginx installation, use your access log path, such as `/var/log/nginx/access.log`.
 
 ```nginx
 access_log /config/log/nginx/access.log geometrikks_json;
 ```
 
-Reload nginx. New requests now go into that file as one JSON object per line.
+Reload nginx. Check that nginx writes one JSON object per line for new requests.
 
 ## Rules for the format
 
-- Keep every value quoted, numbers included, such as `"connection":"$connection"`. nginx has no typed output, and an unquoted empty variable or bare number breaks the line.
-- Keep `escape=json`. Without it, a quote inside a user agent produces invalid JSON, and GeoMetrikks skips the line and counts it as unparseable.
-- `client_ip` and `timestamp` are the only required keys. The timestamp needs a UTC offset, which `$time_iso8601` always writes. A line without either key, or with a timestamp that has no offset, is skipped.
-- Drop any other key and the feature it feeds goes empty. `host` feeds the host filter, `request_time` and `upstream_time` feed the response-time analytics, and `connection` pairs nginx error log lines with Access Logs requests from the same connection instead of falling back to probable matching. Existing configs without `connection` keep working.
-- Add your own keys if another tool reads the same file. GeoMetrikks ignores keys it doesn't know.
-- `escape=json` leaves bytes above `0x7f` as they are, so a probe can write bytes that aren't valid UTF-8. GeoMetrikks replaces them with U+FFFD and still reads the line.
+1. Quote every value, including numbers. For example, use `"connection":"$connection"`. nginx variables have no fixed type. An unquoted empty variable or bare number can break the line.
+2. Keep `escape=json`. Otherwise, a quote in a user agent produces invalid JSON. GeoMetrikks skips the line and counts it as unparseable.
+3. Include `client_ip` and `timestamp` in every line. Use `$time_iso8601` to include the UTC offset. GeoMetrikks skips lines that lack either key or the offset.
+
+The other keys are optional. If you omit a key, the corresponding feature loses that information.
+
+| Key | What it supplies |
+| --- | --- |
+| `host` | Values for the host filter. |
+| `request_time` and `upstream_time` | Response times for Analytics. |
+| `connection` | A connection ID to match nginx error log lines to requests in Access Logs. Existing configurations without it still work. GeoMetrikks uses probable matches instead. |
+
+If another tool reads the same file, you can add its keys. GeoMetrikks ignores unknown keys.
+
+The `escape=json` option leaves bytes above `0x7f` unchanged. If a probe sends invalid UTF-8 bytes, GeoMetrikks replaces them with U+FFFD and reads the line.
 
 ## Point GeoMetrikks at the file
 
-Set the folder that holds the log as `ACCESS_LOG_DIR` in `.env`. The compose file mounts it read-only at `/var/log/access`, so `LOGPARSER_LOG_PATHS` names the file under that path:
+In `.env`, set `ACCESS_LOG_DIR` to the log directory on the host. Compose mounts this directory at `/var/log/access` with read-only access. Set `LOGPARSER_LOG_PATHS` to the file path inside the container.
 
 ```dotenv
 ACCESS_LOG_DIR=/opt/swag/log/nginx
@@ -59,37 +68,41 @@ LOGPARSER_LOG_PATHS=/var/log/access/access.log
 LOGPARSER_LOG_FORMATS=geometrikks-json
 ```
 
-Run `docker compose up -d` to recreate the container with the new mount. `LOGPARSER_LOG_FORMATS` defaults to `auto`, which detects the format from the file's lines. Setting it to `geometrikks-json` pins the parser to this format.
+The default `LOGPARSER_LOG_FORMATS` value is `auto`. GeoMetrikks detects the format from the lines in the file. The example selects the `geometrikks-json` parser explicitly.
 
-`$remote_addr` is the visitor's address only when nginx sees the visitor directly. Behind a CDN, a tunnel or another proxy it is that hop's address, and the map shows the hop. [Real client IP behind a proxy](./proxy-setup.mdx#nginx) has the `realip` lines that make nginx log the visitor.
+Run `docker compose up -d` to recreate the container with the new mount.
+
+When visitors connect directly to nginx, `$remote_addr` contains the visitor's address. Behind a CDN, tunnel or another proxy, nginx normally logs the proxy's address. The map then shows the proxy's location. To log the visitor's address, [configure nginx `realip`](./proxy-setup.mdx#nginx).
 
 ## Several log files
 
-`LOGPARSER_LOG_PATHS` takes one path or a JSON list, so nginx can log to more than one file and GeoMetrikks tails each of them:
+GeoMetrikks can read several files at once. For example, nginx can write to these two logs.
 
 ```nginx
 access_log /config/log/nginx/somepage/access.log geometrikks_json;
 access_log /config/log/nginx/access.log geometrikks_json;
 ```
 
+Set `LOGPARSER_LOG_PATHS` to a single path or a JSON list of paths inside the container.
+
 ```dotenv
 LOGPARSER_LOG_PATHS=["/var/log/access/access.log", "/var/log/access/somepage/access.log"]
 ```
 
-`LOGPARSER_LOG_FORMATS` and `LOGPARSER_SERVER_NAME` work the same way. A single value applies to every file. A JSON list sets one value per file, matched to `LOGPARSER_LOG_PATHS` by position, so the second format and the second server name belong to the second path. A list of any other length fails startup.
+For `LOGPARSER_LOG_FORMATS` and `LOGPARSER_SERVER_NAME`, a single value applies to every file. If the values differ, use a JSON list in the same order as `LOGPARSER_LOG_PATHS`. The second format and server name apply to the second path. If the list length differs from the number of paths, startup fails.
 
-Both files above use `geometrikks_json`, so a single `geometrikks-json` covers them. A list is only needed where the values differ, here to give each file its own server name:
+Both files use `geometrikks_json`, so one `geometrikks-json` setting covers both. The following example assigns a different server name to each file.
 
 ```dotenv
 LOGPARSER_LOG_FORMATS=geometrikks-json
 LOGPARSER_SERVER_NAME=["edge-01", "somepage"]
 ```
 
-A format entry that doesn't match its file costs you that file. Pin `nginx` on a file of JSON lines and none of its lines parse, so nothing from it reaches the map or Access Logs.
+Check that each format matches its file. If you specify `nginx` for a JSON log, the parser cannot read any lines. No requests from that file appear on the map or in Access Logs.
 
 ## The positional nginx format
 
-GeoMetrikks also reads this positional format, named `nginx`. It works for live tailing and for `import-logs`. Use `geometrikks-json` on a new setup.
+For new installations, use `geometrikks-json`. GeoMetrikks also reads the positional `nginx` format for live traffic and for `import-logs`.
 
 ```nginx
 log_format custom '$remote_addr - $remote_user [$time_local] '
@@ -98,25 +111,29 @@ log_format custom '$remote_addr - $remote_user [$time_local] '
         '"$request_time" "$upstream_response_time"';
 ```
 
-The parser matches this format on position and quoting, not on field names. A rearranged format can put values in the wrong columns instead of failing. Four rules keep it working:
+The parser identifies fields by position and quotation marks. If you change the order, the parser can put values in the wrong columns without reporting an error.
 
-- Use `$time_local`. A file that uses `$time_iso8601` matches nothing and produces no rows.
-- Keep `$host` unquoted, between `"$http_referer"` and `"$http_user_agent"`. Quote it and the line still parses, but the quoted fields after it shift one slot. The host name lands in the user agent column and `host` comes out empty. The request time lands in the upstream time slot, and the request has no response time.
-- Keep `$request_time` and `$upstream_response_time` quoted. Unquoted, the parser drops both and the request has no response time.
-- Append extra fields only after both timing fields. The parser fills the two timing slots by quoting alone, so on a format without them an extra quoted field lands in `$request_time`. A value that isn't a number, such as `"$http_x_forwarded_for"`, is thrown away. A numeric one is recorded and charted as a response time.
+- Use `$time_local`. With `$time_iso8601`, the parser cannot read any lines.
+- Keep `$host` unquoted between `"$http_referer"` and `"$http_user_agent"`. If you quote it, the parser shifts the remaining quoted fields by one position. The host appears in the user agent column and `host` stays empty. The request time appears as the upstream time and the request has no response time.
+- Quote both `$request_time` and `$upstream_response_time`. Without quotes, the parser drops both values and the request has no response time.
+- Add extra fields only after both timing fields. If you omit the timing fields, the parser reads the next quoted field as `$request_time`. It discards nonnumeric values such as `"$http_x_forwarded_for"`. It records numeric values as response times and includes them in charts.
 
 `LOGPARSER_LOG_FORMATS=nginx` pins the parser to this format.
 
 ## Backfilling archives in nginx's own format
 
-Lines in nginx's built-in `combined` format parse as `nginx` too, so you can import archives you already have with [`import-logs`](../operate/cli/import-logs.mdx). Three fields are missing from those lines, and nothing can recover them later:
+Use [`import-logs`](../operate/cli/import-logs.mdx) to import archives in nginx's built-in `combined` format. GeoMetrikks reads these lines as `nginx`. The format omits three fields that you cannot recover later.
 
-| Missing field | What it costs you |
+| Missing field | Effect |
 | --- | --- |
-| `$host` | The host filter on Access Logs and Analytics has nothing to list for those rows. |
-| `$request_time` | Response-time cards show n/a for those rows. Some older imports carry a placeholder `0.0` instead; [Upgrading](../get-started/upgrading.mdx#one-off-backfills) has the command that clears it. |
-| `$upstream_response_time` | Upstream timing stays empty in the request's detail view. |
+| `$host` | The host filter in Access Logs and Analytics has no host to list for these rows. |
+| `$request_time` | Response-time cards show n/a. Some older imports contain a placeholder `0.0`. See [Upgrading](../get-started/upgrading.mdx#one-off-backfills) for the command to clear it. |
+| `$upstream_response_time` | The request details show no upstream time. |
 
-The map, geo analytics, status codes, URLs, referrers, user agents and bytes are unaffected.
+You can still use the map and geo analytics. GeoMetrikks also records status codes, URLs, referrers, user agents and bytes.
 
-With `LOGPARSER_LOG_FORMATS=auto`, a file that matches no format in full but whose lines start with an IP address and a bracketed timestamp gets the relaxed match. GeoMetrikks then records those requests as map events only, with no Access Logs rows, and logs a warning that it is streaming without access log objects. The same holds for an import. A pinned format whose lines fail the startup check degrades the same way, but it yields map events only for lines that format can still read for an IP address and a timestamp. A JSON file pinned to `nginx` records nothing. The fix is a format GeoMetrikks parses in full, such as `geometrikks-json`.
+With `LOGPARSER_LOG_FORMATS=auto`, GeoMetrikks checks whether a parser can read the full format. If none can, it looks for lines that start with an IP address and a timestamp in brackets. Matching lines produce map events only. GeoMetrikks warns that it is streaming without access log objects. You get no Access Logs rows. This also applies to imports.
+
+If you specify a format that fails the startup check, the same limit applies. Only lines that the selected parser can read for an IP address and timestamp produce map events. A JSON file with `nginx` selected produces none.
+
+To record full requests, use a format that GeoMetrikks can parse in full, such as `geometrikks-json`.
