@@ -30,7 +30,7 @@ import { AbuseIpdbReportDialog } from "@/components/abuseipdb/abuseipdb-report-d
 import { LocationPlaceholder, LocationPreview } from "@/components/ip-actions/location-preview"
 import { canPreview, placeName } from "@/lib/ip-locations"
 import { CountryFlag } from "@/components/country-flag"
-import { DetailSheet } from "@/components/data/detail-sheet"
+import { DetailSheet, useRecordWhileClosing } from "@/components/data/detail-sheet"
 import { ExternalLink } from "@/components/crowdsec/external-link"
 import { IpBanAction } from "@/components/crowdsec/ip-ban-controls"
 import { TimeRangePicker } from "@/components/time-range-picker"
@@ -93,7 +93,8 @@ export function IpInspectorSheet() {
   const { range, customRange, setRange, zoomRange, logWindow } = useTimeRange()
   const side = usePhoneMapSide()
   const open = ip !== undefined
-  const valid = open && isValidIp(ip)
+  const shownIp = useRecordWhileClosing(ip, open)
+  const valid = shownIp !== undefined && isValidIp(shownIp)
   useCoverBar(open && side)
 
   const lastPageFocus = useLastPageFocus()
@@ -176,8 +177,8 @@ export function IpInspectorSheet() {
   const title = (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="inline-flex min-w-0 items-center gap-2">
-        <span className="font-mono tracking-normal wrap-anywhere">{ip ?? ""}</span>
-        {valid && <HeaderBanAction ip={ip} />}
+        <span className="font-mono tracking-normal wrap-anywhere">{shownIp}</span>
+        {valid && <HeaderBanAction ip={shownIp} />}
       </span>
       {valid && <SheetRangeControls beforeZoom={beforeZoom} onRestore={restore} />}
     </span>
@@ -194,16 +195,16 @@ export function IpInspectorSheet() {
     <BackToRecord label={fromRecord.label} onBack={backToRecord} />
   ) : undefined
   const description = valid ? undefined : "Not a valid IP address"
-  const footer = valid ? <IpInspectorFooter ip={ip} /> : undefined
+  const footer = valid ? <IpInspectorFooter ip={shownIp} /> : undefined
   const body = valid ? (
-    <IpInspectorBody ip={ip} onZoom={zoomTo} />
+    <IpInspectorBody ip={shownIp} onZoom={zoomTo} />
   ) : (
     <p className="text-sm text-muted-foreground">Not a valid IP address.</p>
   )
 
   return (
     <>
-      {valid && isPublicIp(ip) && <InspectorScore key={ip} ip={ip} />}
+      {open && valid && isPublicIp(ip) && <InspectorScore key={ip} ip={ip} />}
       <DetailSheet
         historyEntry={false}
         open={open && !docked}
