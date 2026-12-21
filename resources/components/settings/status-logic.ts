@@ -937,6 +937,25 @@ export function boardToggle(state: BoardState, id: string, isProblem = false): B
   }
 }
 
+export function boardSetAll(
+  state: BoardState,
+  signals: readonly BoardSignal[],
+  expand: boolean,
+): BoardState {
+  // A problem can be visible before a held update has recorded it in seen.
+  const seen = new Set(state.seen)
+  for (const { id, tone } of signals) {
+    if (isProblemTone(tone)) seen.add(id)
+  }
+  return {
+    ...state,
+    open: expand ? signals.map((signal) => signal.id) : [],
+    seen: [...seen],
+    autoOpened: [],
+    defaultOpened: [],
+  }
+}
+
 export type VerdictIcon = "healthy" | "warning" | "down" | "loading"
 
 export interface BoardVerdict extends CardState {
