@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Closing the [IP inspector](https://geometrikks.dev/docs/features/ip-inspector) no longer flashes an invalid IP address warning.
 - The header and table headings no longer cover the sidebar when you drag or swipe the page sideways.
 - Tapping a log timeline on a phone no longer presses "Show these" when the button appears under your finger.
 - On phones, active filters now fit beside the tabs on [Access Logs](https://geometrikks.dev/docs/features/app-tour#access-logs), [Error Logs](https://geometrikks.dev/docs/sources/error-logs) and [Security alerts](https://geometrikks.dev/docs/features/crowdsec#alert-history).
