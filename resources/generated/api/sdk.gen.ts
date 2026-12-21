@@ -3307,7 +3307,7 @@ export const apiV1InstancesInstanceNameDeleteInstance = <
 /**
  * Get a compact dashboard overview
  *
- * Traffic, instances, local ingestion and active CrowdSec decisions in one response. window defaults to 24h and supports up to 365 days. Traffic uses analytics/summary semantics, including whole aggregate buckets above 24 hours. latestEventAt is retained log time, not commit time. Agent freshness comes from heartbeats; local ingestion describes only this process. Each section has available, reason and data; unavailable data is null, not zero. Sections are observed sequentially. Database sections have a three-second deadline each and the CrowdSec count makes one LAPI request with a two-second deadline.
+ * Get traffic totals, instance health, local ingestion status and active CrowdSec decision counts. The default window is 24h. The maximum is 365 days. Traffic totals match analytics/summary and use whole aggregate buckets for ranges over 24 hours. latestEventAt is the latest retained log timestamp. Agent activity comes from heartbeats. Local ingestion covers only this process. Each section includes available, reason and data. If a section is unavailable, data is null. The server reads the sections in sequence. Each database section has a three-second deadline. The CrowdSec count uses the poller's decision list when available. Otherwise, the server queries the LAPI with a two-second deadline.
  */
 export const apiV1IntegrationSummarySummary = <
   ThrowOnError extends boolean = false,

@@ -1,9 +1,9 @@
 ---
 title: Proxy error logs
-description: Read nginx, Caddy and Traefik error logs to group recurring failures into problems and match them to Access Logs requests.
+description: Group recurring nginx, Caddy and Traefik errors into problems and find matching requests in Access Logs.
 ---
 
-Access logs show that a request returned 502. The proxy's error log says why. GeoMetrikks reads error logs from mounted files or [Grafana Loki](./loki.mdx#error-logs), groups repeated messages into problems, and links matching lines to Access Logs rows and the IP inspector.
+Access Logs shows when a request returned 502. The proxy's error log can tell you why. GeoMetrikks reads errors from mounted files or [Grafana Loki](./loki.mdx#error-logs). It groups repeated messages into problems and links matching lines to Access Logs rows and the IP inspector.
 
 | Proxy | Format | `TZ` needed | Access Logs & IP inspector | Loki |
 | --- | --- | --- | --- | --- |
@@ -15,36 +15,42 @@ Access logs show that a request returned 502. The proxy's error log says why. Ge
 
 ## Set up your proxy
 
-Mount the **directory** holding the error log read-only into the GeoMetrikks container, not the single file. Mounting one file pins Docker to its inode, so tailing stops after logrotate renames it. If your error log sits in the same folder as `ACCESS_LOG_DIR` (`/var/log/access`), no extra mount is needed. To skip file mounts entirely, see [Grafana Loki](./loki.mdx#error-logs).
+If the error log is in `ACCESS_LOG_DIR`, the container can already read it under `/var/log/access`. Otherwise, mount the directory that contains the error log in the GeoMetrikks container with read-only access. If you mount a single file, Docker keeps its inode after logrotate renames it. GeoMetrikks then stops reading new errors.
+
+To read errors without file mounts, see [Grafana Loki](./loki.mdx#error-logs).
 
 ### nginx
 
-GeoMetrikks stores every level written by nginx's `error_log` directive. `warn` is the recommended default:
+GeoMetrikks stores every level that nginx writes with `error_log`. Start with `warn`.
 
 | Level | What it captures |
 | --- | --- |
-| `warn` | Recommended. Covers `emerg`, `alert` (including CrowdSec Lua bouncer blocks), `crit` (TLS handshake failures), `error` (upstream and file errors), and `warn` (rate limits, buffered bodies). |
-| `error` | Skips warnings for lower volume. |
-| `notice`, `info`, `debug` | Routine chatter (early client closes, worker notices). Adds noise without pointing to failures. |
+| `warn` | Includes `emerg`, `alert`, `crit`, `error` and `warn`. Examples include CrowdSec Lua bouncer blocks, TLS handshake failures, upstream and file errors, rate limits and buffered bodies. |
+| `error` | Excludes warnings to reduce log volume. |
+| `notice`, `info`, `debug` | Include routine events such as early client disconnects and worker notices. These can make failures harder to find. |
 
 #### Plain nginx
 
-Set `error_log` in `nginx.conf` and reload nginx:
+Set `error_log` in `nginx.conf`.
 
 ```nginx
 error_log /var/log/nginx/error.log warn;
 ```
 
-With `ACCESS_LOG_DIR=/var/log/nginx` mounted at `/var/log/access`, add the error path and nginx's [time zone](#time-zones) to `.env`, then run `docker compose up -d`:
+Reload nginx.
+
+This example assumes that Compose mounts `ACCESS_LOG_DIR=/var/log/nginx` at `/var/log/access`. Add the error log path and nginx's [time zone](#time-zones) to `.env`.
 
 ```dotenv
 LOGPARSER_ERROR_LOG_PATHS=/var/log/access/error.log
 TZ=Europe/Oslo
 ```
 
+Run `docker compose up -d` to apply the settings.
+
 #### SWAG
 
-SWAG and other linuxserver nginx images write `error.log` next to `access.log` under `/config/log/nginx`. Point `LOGPARSER_ERROR_LOG_PATHS` at it and match SWAG's `TZ`:
+SWAG and other linuxserver nginx images write `error.log` next to `access.log` in `/config/log/nginx`. In `.env`, set `LOGPARSER_ERROR_LOG_PATHS` to the error file inside the GeoMetrikks container. Set `TZ` to the same value as in SWAG.
 
 ```dotenv
 ACCESS_LOG_DIR=/opt/swag/log/nginx
@@ -54,19 +60,21 @@ TZ=Europe/Oslo
 
 #### Nginx Proxy Manager
 
-Instead of tailing every per-host `proxy-host-*_error.log` file, add one combined log in `/data/nginx/custom/server_proxy.conf` (the same file used for the [NPM access log](./nginx-proxy-manager.mdx)):
+Use a single combined error log for proxy hosts. If you also read `proxy-host-*_error.log` files, GeoMetrikks stores each line twice.
+
+Add this directive to `/data/nginx/custom/server_proxy.conf`. This file also configures the [NPM access log](./nginx-proxy-manager.mdx).
 
 ```nginx
 error_log /data/logs/geometrikks_error.log warn;
 ```
 
-Test and reload nginx inside the NPM container:
+Run this command to check the configuration. If the check succeeds, the command reloads nginx inside the NPM container.
 
 ```bash
 docker exec <npm-container> sh -c 'nginx -t && nginx -s reload'
 ```
 
-Point `.env` at the combined file and match NPM's `TZ`:
+In `.env`, specify the combined file. Set `TZ` to the same value as in NPM.
 
 ```dotenv
 ACCESS_LOG_DIR=/path/to/npm/data/logs
@@ -74,13 +82,15 @@ LOGPARSER_ERROR_LOG_PATHS=/var/log/access/geometrikks_error.log
 TZ=Europe/Oslo
 ```
 
-Tail only `geometrikks_error.log` (tailing per-host files alongside it stores every line twice). NPM's built-in logrotate covers `/data/logs/*_error.log`. To include redirection or 404 hosts, add the same `error_log` line to `server_redirect.conf` or `server_dead.conf`.
+Read only `geometrikks_error.log`. NPM's logrotate rule covers `/data/logs/*_error.log`. To include redirection hosts, add the same `error_log` directive to `server_redirect.conf`. For 404 hosts, add it to `server_dead.conf`.
 
 ### Caddy
 
-GeoMetrikks reads Caddy v2 JSON logs (`caddy-json`), covering HTTP handler errors, reverse proxy aborts, TLS handshake failures and ACME renewals.
+GeoMetrikks reads Caddy v2 JSON logs in `caddy-json` format. These include HTTP handler errors, reverse proxy aborts, TLS handshake failures and ACME renewals.
 
-Add a global `log` block in your `Caddyfile` to write warnings and errors as JSON to a separate file:
+Redirecting Caddy's global `log` to a file stops these messages from reaching stderr and `docker logs`. If you need both, use a named logger or send stderr to Loki.
+
+Add this global `log` block to your `Caddyfile`. It writes warnings and errors as JSON to a separate file.
 
 ```text
 {
@@ -93,7 +103,7 @@ Add a global `log` block in your `Caddyfile` to write warnings and errors as JSO
 }
 ```
 
-Point `.env` at the file:
+Set the file paths and error log format in `.env`.
 
 ```dotenv
 ACCESS_LOG_DIR=/path/to/caddy/logs
@@ -102,16 +112,19 @@ LOGPARSER_ERROR_LOG_PATHS=/var/log/access/error.log
 LOGPARSER_ERROR_LOG_FORMATS=caddy-json
 ```
 
-- **Keep `access.log` and `error.log` separate.** `exclude http.log.access` keeps access lines out of `error.log` (any that slip through are skipped).
-- **Timestamps.** Leave `time_format` at its default or an ISO 8601 / RFC 3339 format with an offset. `wall`, `wall_milli`, `wall_nano` and `common_log` are skipped.
-- **Custom error pages (`handle_errors`).** Handled errors log at `DEBUG` instead of `ERROR`, so they won't appear at `level WARN` or `ERROR`.
-- **Container logs.** Redirecting Caddy's global `log` to a file stops it from printing those lines to stderr (`docker logs`). Use a named logger or ship stderr to Loki if you want both.
+Keep `access.log` and `error.log` separate. The `exclude http.log.access` line keeps access entries out of `error.log`. GeoMetrikks skips any access entries it finds there.
+
+Keep the default `time_format` or use ISO 8601 or RFC 3339 with an offset. GeoMetrikks skips lines with `wall`, `wall_milli`, `wall_nano` or `common_log` timestamps.
+
+If you use custom error pages with `handle_errors`, Caddy logs handled errors at `DEBUG`. They do not appear at `level WARN` or `ERROR`.
 
 ### Traefik
 
-GeoMetrikks reads Traefik JSON operational logs (`traefik-json`, v3 zerolog and v2 logrus): ACME certificate errors, provider and router config errors, backend TLS errors, and middleware or plugin errors.
+GeoMetrikks reads Traefik's JSON operational log in `traefik-json` format for v3 zerolog and v2 logrus. It includes ACME certificate errors, provider and router configuration errors, backend TLS errors, and middleware or plugin errors.
 
-Enable JSON logging in Traefik's static config:
+If you set `log.filePath`, Traefik stops writing operational logs to stdout. These entries disappear from `docker logs traefik`. GeoMetrikks skips any JSON access log lines in the same file.
+
+Enable JSON logging in Traefik's static configuration.
 
 ```yaml
 log:
@@ -120,7 +133,7 @@ log:
   level: WARN
 ```
 
-Point `.env` at the file:
+Set the file paths and operational log format in `.env`.
 
 ```dotenv
 ACCESS_LOG_DIR=/path/to/traefik/logs
@@ -129,17 +142,20 @@ LOGPARSER_ERROR_LOG_PATHS=/var/log/access/traefik.log
 LOGPARSER_ERROR_LOG_FORMATS=traefik-json
 ```
 
-- **Operational log only.** Traefik does not log client IPs, HTTP methods or URLs in this log, so Access Logs error cards and IP inspector **Proxy errors** stay empty. `targetURL` or `serviceName` maps to **Upstream**, and `routerName` (or middleware, provider or entrypoint) maps to **Context**.
-- **502, 504 and 499 backend failures log at `DEBUG`.** Ordinary backend connection failures (`connection refused`, `EOF`, `i/o timeout`) only appear at `log.level: DEBUG`, which also brings heavy internal noise.
-- **Container logs.** Setting `log.filePath` stops Traefik from writing operational logs to stdout (`docker logs traefik`). Any access-log JSON lines mixed into the same file are skipped automatically.
+Traefik omits client IP addresses, HTTP methods and URLs from this log. Access Logs shows no error cards and the IP inspector's **Proxy errors** section stays empty.
+
+- **Upstream** shows `targetURL` or `serviceName`.
+- **Context** shows `routerName`, middleware, provider or entry point.
+
+Ordinary backend connection failures can cause 502, 504 and 499 responses. Traefik records `connection refused`, `EOF` and `i/o timeout` only at `log.level: DEBUG`. This level also records many internal events.
 
 ## Time zones
 
-Applies to `nginx` only. Caddy and Traefik timestamps already carry UTC or explicit offsets, so `TZ`, `LOGPARSER_ERROR_LOG_TIMEZONES` and `LOKI_ERROR_LOG_TIMEZONES` are ignored for them and trigger no warning.
+Only `nginx` needs a time zone. Caddy and Traefik include UTC or an explicit offset in each timestamp. GeoMetrikks ignores `TZ`, `LOGPARSER_ERROR_LOG_TIMEZONES` and `LOKI_ERROR_LOG_TIMEZONES` for these formats without a warning.
 
-nginx writes local timestamps with no offset (`2026/12/04 14:22:10`). Set `TZ` in `.env` to your nginx proxy's IANA time zone (such as `Europe/Oslo`, `America/New_York`, or `TZ=UTC` if nginx runs in UTC). When `TZ` is unset or not an IANA name, nginx error logs fall back to UTC and Settings > Status (or Settings > Agents) shows a warning.
+nginx writes local timestamps without an offset, such as `2026/12/04 14:22:10`. Set `TZ` in `.env` to the nginx proxy's IANA time zone, such as `Europe/Oslo` or `America/New_York`. If nginx uses UTC, set `TZ=UTC`. If `TZ` is missing or invalid, GeoMetrikks uses UTC. Settings > Status or Settings > Agents shows a warning.
 
-When proxies run in different zones, set `LOGPARSER_ERROR_LOG_TIMEZONES` (or `LOKI_ERROR_LOG_TIMEZONES` for Loki) as one zone or a JSON list matching your sources by position:
+For file sources, set `LOGPARSER_ERROR_LOG_TIMEZONES` to override the default. For Loki, use `LOKI_ERROR_LOG_TIMEZONES`. Specify one zone for all sources or a JSON list in source order.
 
 ```dotenv
 LOGPARSER_ERROR_LOG_PATHS=["/var/log/access/eu-error.log", "/var/log/access/us-error.log"]
@@ -148,9 +164,16 @@ LOGPARSER_ERROR_LOG_TIMEZONES=["Europe/Oslo", "America/New_York"]
 
 ## Multiple sources and agents
 
-`LOGPARSER_ERROR_LOG_PATHS`, `LOGPARSER_ERROR_LOG_FORMATS`, `LOGPARSER_ERROR_LOG_TIMEZONES` and `LOGPARSER_ERROR_LOG_SERVER_NAMES` accept a single value or matching-length JSON lists (see [Log parser settings](../reference/configuration.mdx#log-parser)). File paths and [Loki error queries](./loki.mdx#error-logs) can run side by side.
+You can read files and [Loki error queries](./loki.mdx#error-logs) together. The following [log parser settings](../reference/configuration.mdx#log-parser) accept one value or JSON lists of equal length.
 
-By default, file error logs record the first `LOGPARSER_SERVER_NAME`, and Loki error logs inherit a single `LOKI_SERVER_NAMES` entry when `LOKI_QUERIES` is set (else the first `LOGPARSER_SERVER_NAME`). When reading several proxies, match each error source's server name to its access log's server name or Access Logs matching won't link them:
+- `LOGPARSER_ERROR_LOG_PATHS`
+- `LOGPARSER_ERROR_LOG_FORMATS`
+- `LOGPARSER_ERROR_LOG_TIMEZONES`
+- `LOGPARSER_ERROR_LOG_SERVER_NAMES`
+
+File error logs use the first `LOGPARSER_SERVER_NAME` by default. If you set `LOKI_QUERIES` and supply one `LOKI_SERVER_NAMES` value, Loki error logs inherit that name. Otherwise, they use the first `LOGPARSER_SERVER_NAME`.
+
+For each proxy, use the same server name for error logs and access logs. GeoMetrikks cannot match requests across different server names.
 
 ```dotenv
 LOGPARSER_ERROR_LOG_PATHS=["/var/log/access/edge-01-error.log", "/var/log/access/edge-02-error.log"]
@@ -158,52 +181,83 @@ LOGPARSER_ERROR_LOG_FORMATS=["nginx", "caddy-json"]
 LOGPARSER_ERROR_LOG_SERVER_NAMES=["edge-01", "edge-02"]
 ```
 
-**Error-only agents.** Error log ingestion runs whenever `LOGPARSER_ERROR_LOG_PATHS` or `LOKI_ERROR_LOG_QUERIES` is set, independent of `LOGPARSER_ENABLED`. An `APP_MODE=agent` instance with `LOGPARSER_ENABLED=false` reads only its configured error logs and adds no map location. See [Multiple sources](./multiple-sources.mdx).
+GeoMetrikks reads error logs whenever you set `LOGPARSER_ERROR_LOG_PATHS` or `LOKI_ERROR_LOG_QUERIES`, regardless of `LOGPARSER_ENABLED`. An `APP_MODE=agent` instance with `LOGPARSER_ENABLED=false` reads only its configured error logs. It adds no map location. See [Multiple sources](./multiple-sources.mdx).
 
 ## Acknowledge a problem
 
-Choose **Acknowledge** on Overview or open a problem in **Error Logs > Problems**. This hides the banner and its Traffic marker on every device after the next refresh. It covers every host that shares the signature. Overview shows the next problem that needs attention. The original lines, counts and first-seen time stay in Error Logs.
+Select **Acknowledge** on Overview or in the problem details under **Error Logs > Problems**. This applies to every host with the same signature. On the next refresh, the banner and Traffic marker disappear on all devices. Overview shows the next problem that needs attention. Error Logs keeps the original lines, counts and first-seen time.
 
 The Error Logs navigation badge counts unacknowledged new and returned problems from the last 24 hours. It always excludes muted clients. The Overview banner follows your selected time range and mute switch.
 
-Choose **Undo** in the confirmation or open the acknowledged problem in Error Logs and choose **Undo** there. The banner can reappear while the problem is still within its 24-hour alert window and matches the selected range.
+To reverse the acknowledgement, select **Undo** in the confirmation or in the problem details. The banner can reappear if the problem matches the selected range and its 24-hour alert window is still open.
 
-A new line after 24 quiet hours brings the alert back as **Returned** for another 24 hours. The clock starts when you acknowledge and resets with each later matching line, including lines hidden by filters. Overview needs a visible line from the recurrence. Upgrade agents with the head so every writer tracks returns.
+The quiet period starts when you acknowledge the problem. Each matching line resets the clock, even if filters hide the line. After 24 quiet hours, a new line triggers a **Returned** alert for another 24 hours. Overview shows this alert only if a line from the recurrence is visible. Upgrade agents with the head so all instances track recurrences.
 
 ## Where error logs appear
 
-Both tabs let you [copy rows](../features/app-tour.mdx#copy-rows) as JSON, Markdown or tab-separated text. A Problems row includes the hosts and first upstream shown in the table. Open the problem and copy from its menu for the lists with line counts.
+Press `G` then `E` to open **Error Logs**. The page appears in navigation when the head or an agent that checks in has error sources. It also appears once GeoMetrikks stores an error line.
 
-Open **Chart options** on the [timeline](../features/app-tour.mdx#timeline) to choose **Stacked bars**, **Stacked area**, **Area** or **Lines**. Problems and Lines share this setting. The **Buckets** menu sets the timeline to **Auto**, **Hourly** or **Daily**, just as in Analytics. On a phone, tap the time range to find **Chart buckets**. The charts in problem rows and the problem detail panel always use Auto. Turn on **Show patterns** in [Appearance](../features/app-tour.mdx#appearance) to distinguish levels by pattern. Hover, tap or use the arrow keys to read the counts by level. On a phone, drag across the timeline to see the totals before you choose **Show these**.
+- **Problems** groups repeated errors and shows counts, a timeline, sparklines, hosts and upstreams. New problems have a `new` badge for 24 hours.
+- **Lines** shows each raw line with its location, matching request and context fields.
 
-- **Error Logs page (`G` then `E`).** Appears in navigation when error sources are configured on the head or a checking-in agent, or once an error line is stored. **Problems** groups recurring errors with counts, timeline, sparklines, hosts and upstreams (new problems carry a `new` badge for 24 hours). **Lines** lists every raw line with geo, matched request and context fields.
-- **Access Logs.** Docked 4xx and 5xx rows show a **Proxy error** (exact) or **Probable proxy error** card for matching nginx and Caddy lines.
-- **IP inspector.** Adds a **Proxy errors** section with up to 5 top problems for that IP, even when it has no Access Logs rows.
-- **Settings > Status and Settings > Agents.** Settings > Status lists the head's file and Loki error sources under Ingestion (and agents' error sources too on a UI-only head with `LOGPARSER_ENABLED=false`), while Settings > Agents breaks them down per instance. Each row shows state, lines read, skipped lines, and ignored or dropped totals. A rising Skipped count with an empty Error Logs page usually means a format mismatch or an access log stream. Error sources never change `/health` status.
+On either tab, you can [copy rows](../features/app-tour.mdx#copy-rows) as JSON, Markdown or tab-separated text. A Problems row includes the hosts and the first upstream shown in the table. For lists with line counts, open the problem. Copy the lists from its menu.
 
-Stored lines age out after `ANALYTICS_RAW_RETENTION_DAYS` (180 days by default), while each problem remembers its first-seen time so recurring issues don't re-badge as `new`. `LOGPARSER_IGNORE_IPS`, Muted IPs and Hide my IP apply the same way they do on Access Logs.
+To change the [timeline](../features/app-tour.mdx#timeline) on both tabs, use these controls.
+
+1. Open **Chart options**. Choose **Stacked bars**, **Stacked area**, **Area** or **Lines**.
+2. In **Buckets**, select **Auto**, **Hourly** or **Daily**, as in Analytics. On a phone, tap the time range to find **Chart buckets**. Charts in problem rows and in the detail panel always use Auto.
+3. To distinguish levels by pattern, enable **Show patterns** in [Appearance](../features/app-tour.mdx#appearance).
+
+Hover, tap or use the arrow keys to read counts by level. On a phone, drag across the timeline to see totals before you select **Show these**.
+
+Other pages show related details.
+
+- **Access Logs** shows a **Proxy error** or **Probable proxy error** card for matching nginx and Caddy lines. Open a 4xx or 5xx row in the dock to see the card.
+- **IP inspector** shows up to 5 top problems under **Proxy errors**, even for an IP with no Access Logs rows.
+- **Settings > Status** lists the head's file and Loki error sources under Ingestion. A head that serves only the UI with `LOGPARSER_ENABLED=false` also lists agents' error sources.
+- **Settings > Agents** lists sources by instance.
+
+Each source row shows state, lines read, skipped lines and ignored or dropped totals. If Skipped increases while Error Logs stays empty, check the format and whether the source contains access logs. Error sources never change `/health` status.
+
+GeoMetrikks removes lines after `ANALYTICS_RAW_RETENTION_DAYS`, which defaults to 180 days. It keeps the first-seen time for each problem so recurring problems do not appear as `new`. The same `LOGPARSER_IGNORE_IPS`, Muted IPs and Hide my IP rules apply as in Access Logs.
 
 ## How grouping and matching work
 
 ### Problems grouping
 
-GeoMetrikks normalizes variable tokens in each message (IPs to `<ip>`, URLs to `<url>`, timestamps to `<time>`, quoted strings to `"<s>"`, UUIDs to `<uuid>`, Caddy `{id=...}`, hex runs, Go durations, numbers to `<n>`, and Lua line numbers) while keeping HTTP status codes, errno text and nginx's `while ...` phase. Common nginx messages (`open()`, `limiting requests`, upstream buffering and CrowdSec Lua notices) keep their key fields. Problems are keyed by format, level and normalized signature, and upstreams roll up by origin (or Traefik service name).
+GeoMetrikks groups lines by format, level and message signature. It replaces values that vary between messages so that similar messages share a signature.
+
+- IP addresses become `<ip>`, URLs become `<url>` and timestamps become `<time>`.
+- Quoted strings become `"<s>"`, UUIDs become `<uuid>` and numbers become `<n>`.
+- GeoMetrikks also normalizes Caddy `{id=...}` values, hexadecimal sequences, Go durations and Lua line numbers.
+
+The signature retains HTTP status codes, errno text and the nginx `while ...` phase. Common nginx messages retain key fields, including those for `open()`, `limiting requests`, upstream buffering and CrowdSec Lua notices. GeoMetrikks groups upstreams by origin or Traefik service name.
 
 <Screenshot scene="error-problem" />
 
 ### Access Logs matching
 
-An error line and an access row pair when `server`, `client_ip` (including IPv4-mapped `::ffff:` forms), `method`, `url` and `host` (when present on both) match, and the error timestamp falls within `[access time - request time - 1 s, access time + 1 s]` (capped at 300 s lookback).
+GeoMetrikks compares `server`, `client_ip`, `method` and `url` on both rows. The `host` must also match if both rows contain it. An IPv4 address matches its IPv4-mapped `::ffff:` form.
 
-- **Exact match (nginx).** When your access log uses [`geometrikks-json`](./nginx.mdx#add-the-log-format) with `"connection":"$connection"`, matching connection numbers produce an exact **Proxy error** link, and conflicting connection numbers reject false pairs (for example an HTTP 301 on one connection and an HTTPS 502 on another).
-- **Probable match.** Caddy lines and nginx configs without `"connection"` match on the shared request fields and closest timestamp (**Probable proxy error**).
+The error timestamp must fall within `[access time - request time - 1 s, access time + 1 s]`. GeoMetrikks limits the request time to 300 seconds. A missing or negative request time counts as zero.
+
+- For nginx, include `"connection":"$connection"` in the [`geometrikks-json` format](./nginx.mdx#add-the-log-format). Matching connection numbers produce an exact **Proxy error** link. Different numbers rule out false matches, such as an HTTP 301 and an HTTPS 502 on separate connections.
+- For Caddy or nginx without `"connection"`, GeoMetrikks uses the shared request fields and the closest timestamp. The link reads **Probable proxy error**.
 
 <Screenshot scene="proxy-error" />
 
 <Screenshot scene="error-line" />
 
-Common reasons a line has no match: the line has no request fields (startup, TLS/ACME, Traefik), the client is private or unplaced by GeoIP (access ingestion drops those while error ingestion keeps them), nginx's `TZ` or server name doesn't match the access log, the request lasted over 5 minutes, or positional `nginx` access logs escaped special characters that error logs wrote raw (switching to [`geometrikks-json`](./nginx.mdx) fixes that).
+If a line has no match, check these conditions.
+
+- Startup, TLS, ACME and Traefik messages can lack request fields.
+- The client address is private or the GeoLite2 City lookup returned no record. GeoMetrikks keeps the error line but skips the access row.
+- The nginx `TZ` setting or server name differs from the access log's settings.
+- The error occurred more than 5 minutes before the end of a long request.
+- The positional `nginx` access format escaped special characters that the error log recorded directly. Switch to [`geometrikks-json`](./nginx.mdx) to prevent this mismatch.
 
 <Callout type="warn" title="Crafted requests can spoof client IPs in nginx error logs">
-nginx writes request URLs and Referers unescaped into the same line as `client:`, so a crafted request can make an nginx error line display another client IP. Automatic bans, block lists and Access Logs never read error-log IPs, but manual **Ban** and **Report to** actions in the error line dock act on the IP shown. Verify it against the matched access request first. Caddy and Traefik write JSON objects, so request strings cannot forge keys (though Caddy `tls.handshake` `remote_ip` reflects the connecting CDN or upstream peer).
+Verify the IP against the matching access request before you select **Ban** or **Report to** in the dock. These actions use the displayed address. nginx writes unescaped URLs and Referers on the same line as `client:`. A crafted request can make the error line show a different client IP.
+
+Automatic bans, block lists and Access Logs never use IPs from error logs. Caddy and Traefik use JSON, so request strings cannot forge keys. In Caddy `tls.handshake` entries, `remote_ip` identifies the connecting CDN or upstream peer.
 </Callout>

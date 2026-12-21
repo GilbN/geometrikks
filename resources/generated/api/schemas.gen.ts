@@ -2666,7 +2666,7 @@ export const CrowdSecStatusResponseSchema = {
 
 export const CrowdSecSummarySchema = {
   description:
-    "Current decisions across all scopes and origins, counted by one bounded LAPI request.",
+    "Count of active CrowdSec decisions from all origins. The poller tracks Ip, Range, Country and AS scopes.",
   properties: {
     activeDecisions: {
       type: "integer",

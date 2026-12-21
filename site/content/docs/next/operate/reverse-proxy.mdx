@@ -1,52 +1,61 @@
 ---
 title: Reverse proxy
-description: Serve GeoMetrikks over HTTPS behind nginx, SWAG or another proxy, and make the app record the real client address.
+description: Serve GeoMetrikks over HTTPS behind nginx, SWAG or another proxy and record the client's IP address.
 ---
 
-GeoMetrikks works behind a reverse proxy that terminates TLS. Give it its own subdomain, such as `geometrikks.example.com`. The frontend is built for the site root, so a subfolder such as `example.com/geometrikks/` breaks the app: its pages and assets load from `/`.
+Use a reverse proxy that terminates TLS. Give GeoMetrikks its own subdomain, such as `geometrikks.example.com`. The app loads pages and assets from `/`, so it cannot run in a subdirectory such as `example.com/geometrikks/`.
 
-This page is about the requests your browser sends to GeoMetrikks itself. To get the visitor's address into the access logs GeoMetrikks reads, see [Real client IP behind a proxy](../sources/proxy-setup.mdx).
+These settings affect requests from your browser to GeoMetrikks. For visitor addresses in the logs that GeoMetrikks reads, see [Real client IP behind a proxy](../sources/proxy-setup.mdx).
 
 ## Settings for HTTPS
+
+Enable HTTPS on the proxy before you set `APP_SESSION_SECURE=true`. This setting marks the session cookie Secure. Browsers then send it only over HTTPS, so login fails over plain HTTP.
+
+For OpenID Connect, set `OIDC_REDIRECT_URI` to the public HTTPS callback address. With an HTTPS callback, startup fails unless you also set `APP_SESSION_SECURE=true`. See [The callback URL](../features/authentication/oidc.mdx#the-callback-url).
+
+Set `APP_TRUSTED_PROXIES` to the smallest range that covers your proxy. For a shared Docker network, use `docker network inspect <name>` to find its subnet. This example assumes the subnet is `172.30.0.0/24`.
 
 ```dotenv
 APP_SESSION_SECURE=true
 APP_TRUSTED_PROXIES=172.30.0.0/24
 ```
 
-`APP_SESSION_SECURE=true` marks the session cookie Secure, so the browser only sends it over HTTPS. Over plain HTTP the login then stops working, so set it only once the proxy serves HTTPS. With OpenID Connect, `OIDC_REDIRECT_URI` is the app's public https address, and startup fails unless `APP_SESSION_SECURE=true` is set too. See [The callback URL](../features/authentication/oidc.mdx#the-callback-url).
-
-`APP_TRUSTED_PROXIES` lists the proxies the app takes `X-Forwarded-For` from. Use the narrowest range that covers your proxy. With Docker that is the subnet of the network the proxy and GeoMetrikks share; `docker network inspect <name>` shows it.
-
 ## The client address
 
-The app resolves the client address of every request it serves through `APP_TRUSTED_PROXIES`. It records that address in:
+GeoMetrikks uses `APP_TRUSTED_PROXIES` to identify the client for each request. It uses the address in the Exclude your IP filter on log pages and records it in these places.
 
-- the login log, on login, logout and failed login lines, and on the OpenID Connect login lines
-- an API key's last-used-from address
-- the `api_key_rejected`, `api_key_created` and `api_key_revoked` log lines
+- Login, logout, failed login and OpenID Connect login entries in the login log
+- The address that last used each API key
+- The `api_key_rejected`, `api_key_created` and `api_key_revoked` log entries
 
-The Exclude your IP filter on the log pages looks your address up the same way.
+Any client can send an `X-Forwarded-For` header. GeoMetrikks reads this header only for connections from `APP_TRUSTED_PROXIES`. It reads addresses from right to left and uses the first address outside the trusted list. Any client inside a trusted range can supply a false address.
 
-`X-Forwarded-For` is a plain header any client can send. The app reads it only when the connection comes from an address in `APP_TRUSTED_PROXIES`, and otherwise uses the connection's own address. It then walks the header from the right and stops at the first address outside the list, which is the client. Every address inside the range can put any address it likes in the header, so keep the range tight.
+For other connections, the app uses the address of the connecting machine. If you omit the proxy or leave `APP_TRUSTED_PROXIES` empty, the app records the proxy's address for every request. A fail2ban or CrowdSec filter can then ban your proxy. The Exclude your IP filter shows Needs APP_TRUSTED_PROXIES and cannot filter the rows.
 
-If `APP_TRUSTED_PROXIES` is empty behind a proxy, or doesn't include the proxy that connects to the app, all of these record the proxy's address. A fail2ban or CrowdSec filter on the login log then bans your proxy, and Exclude your IP shows Needs APP_TRUSTED_PROXIES instead of filtering. A list with only Cloudflare's ranges misses it too, because your reverse proxy opens the connection to GeoMetrikks, not Cloudflare. `172.64.0.0/13` in that list is a Cloudflare range, not a Docker network.
+Include each proxy that adds an address to `X-Forwarded-For`. Cloudflare's ranges alone omit the reverse proxy that connects to the app. For example, `172.64.0.0/13` belongs to Cloudflare. Check your Docker subnet separately.
 
-To check your setting, open `/api/v1/system/client-ip` in the browser you use for GeoMetrikks. You want `behindUntrustedProxy` to be `false` and `ip` to be your own public address. When `behindUntrustedProxy` is `true`, `ip` is the address your proxy connected from, which is the address or subnet missing from `APP_TRUSTED_PROXIES`.
+- With `real_ip` configured, nginx and SWAG replace the peer address with the visitor's address. The forwarded chain already ends with the visitor, so the Docker range alone is sufficient.
+- If Cloudflare connects directly to Traefik, include Cloudflare's ranges and Traefik's network. Otherwise GeoMetrikks records the Cloudflare node.
+- If you use a Cloudflare Tunnel, add the address that `cloudflared` connects from.
 
-The list has to cover every hop that adds to `X-Forwarded-For` before the request reaches the app:
+GeoMetrikks ignores `CF-Connecting-IP`. Behind Cloudflare, it gets the visitor's address only through `X-Forwarded-For`. See [GeoMetrikks behind Traefik](../sources/traefik.mdx#geometrikks-behind-traefik) and [Cloudflare Tunnel](../sources/proxy-setup.mdx#cloudflare-tunnel).
 
-- nginx and SWAG with `real_ip` set up rewrite the peer at the proxy, so the chain they pass on already ends in the visitor. The Docker range alone is enough.
-- When Cloudflare connects to Traefik directly, add Cloudflare's ranges next to Traefik's network, or the app stops at the Cloudflare node and records it.
-- Behind a Cloudflare Tunnel, add the address `cloudflared` connects from.
+To verify the settings, follow these steps.
 
-The app never reads `CF-Connecting-IP`. Behind Cloudflare the visitor reaches it only through `X-Forwarded-For`. [GeoMetrikks behind Traefik](../sources/traefik.mdx#geometrikks-behind-traefik) and [Cloudflare Tunnel](../sources/proxy-setup.mdx#cloudflare-tunnel) have the details.
+1. In the browser you use for GeoMetrikks, open `/api/v1/system/client-ip`.
+2. Check that `behindUntrustedProxy` is `false` and `ip` shows your public address.
+3. If `behindUntrustedProxy` is `true`, check the address in `ip`. This is the address that connected to the app. If it belongs to your proxy, add that address or its subnet to `APP_TRUSTED_PROXIES`.
 
-`APP_TRUSTED_PROXIES` has no effect on how the log parser reads your proxy's access log files.
+`APP_TRUSTED_PROXIES` does not change how the log parser reads your proxy's access logs.
 
 ### Pin the Docker subnet
 
-Docker picks a network's subnet when it creates the network. After `docker compose down` and `up`, the network can come back on another subnet, and the app goes back to recording the proxy's container address. Pin the subnet in the compose file:
+Docker selects a subnet when it creates a network. After `docker compose down` and `up`, the subnet can change. GeoMetrikks then records the proxy container's address again.
+
+1. List existing Docker networks with `docker network ls`.
+2. Check each subnet with `docker network inspect <name>`.
+3. Choose a range that no Docker network or device on your LAN uses. Docker often assigns ranges such as `172.18.0.0/16` automatically. If the new range overlaps another Docker network, `docker compose up` fails.
+4. Specify the subnet in your Compose file. If you create the network with `docker network create`, use `--subnet` in that command instead.
 
 ```yaml
 networks:
@@ -56,15 +65,15 @@ networks:
         - subnet: 172.30.0.0/24
 ```
 
-Pick a range that no other Docker network and nothing on your LAN uses. Docker hands out ranges such as `172.18.0.0/16` to new networks on its own, so one of those is often taken already, and a pinned range that overlaps another network makes `docker compose up` fail. `docker network ls` and `docker network inspect <name>` show the networks in use. For a network you create with `docker network create`, pin it there with `--subnet`.
-
 ## WebSockets
 
-The live feeds `/ws/live`, `/ws/crowdsec` and `/ws/logs` need the proxy to pass the `Upgrade` and `Connection` headers. Both samples below do. On an idle connection the app sends an empty frame every 30 seconds, which is under nginx's default `proxy_read_timeout` of 60 seconds, so the proxy doesn't close an idle feed and you don't need to raise the timeout.
+Configure the proxy to forward the `Upgrade` and `Connection` headers for `/ws/live`, `/ws/crowdsec` and `/ws/logs`. Both examples below forward these headers.
+
+GeoMetrikks sends an empty frame every 30 seconds on idle connections. The default nginx `proxy_read_timeout` of 60 seconds keeps the feeds open.
 
 ## SWAG
 
-For [linuxserver SWAG](https://github.com/linuxserver/docker-swag), save this as `/config/nginx/proxy-confs/geometrikks.subdomain.conf`:
+For [linuxserver SWAG](https://github.com/linuxserver/docker-swag), save the following configuration as `/config/nginx/proxy-confs/geometrikks.subdomain.conf`.
 
 ```nginx
 ## Version 2025/07/18
@@ -122,13 +131,13 @@ server {
 }
 ```
 
-SWAG finds the app by the name in `$upstream_app`, so SWAG and GeoMetrikks have to share a Docker network. When SWAG runs in its own compose stack, create a network both stacks join, and pin the subnet on it instead of on the default network:
+SWAG looks up the app by the name in `$upstream_app`. Both containers must share a Docker network. If SWAG runs in its own Compose stack, create a shared network with a fixed subnet.
 
 ```bash
 docker network create --subnet 172.30.0.0/24 proxy
 ```
 
-Add it to the `app` service next to the default network, which the app still needs to reach the database, and add it to the SWAG service the same way:
+Add the shared network to both the `app` and SWAG services. Keep `app` on its default network as well so it can reach the database.
 
 ```yaml
 services:
@@ -142,7 +151,9 @@ networks:
     external: true
 ```
 
-The app also has to answer to `geometrikks` on it. The shipped compose file sets `hostname: geometrikks` on the `app` service but no `container_name`, and the hostname alone doesn't make the name resolve for other containers. Without a fix, SWAG can't find the upstream and answers with a 502. Either add `container_name: geometrikks` to the `app` service:
+The supplied Compose file sets `hostname: geometrikks` on `app` but omits `container_name`. The hostname alone does not make `geometrikks` resolve from other containers. If SWAG cannot resolve the name, it returns HTTP 502.
+
+To make the name resolve, add `container_name: geometrikks` to the `app` service.
 
 ```yaml
 services:
@@ -150,15 +161,18 @@ services:
     container_name: geometrikks
 ```
 
-or set `$upstream_app` to `app`, the compose service name. The service name resolves on every network the service joins, but on a shared network another stack's `app` service answers to it too.
+Alternatively, set `$upstream_app` to the Compose service name `app`. The name resolves on every network the service joins. If another stack also has an `app` service on the shared network, both services answer to that name.
 
-SWAG reaches the app over the Docker network, so the app doesn't need a published port. Remove the `ports:` entry from the `app` service, or anyone who can reach the host on port 8000 gets around SWAG.
+SWAG connects over the Docker network. Anyone who can reach the published port 8000 can bypass SWAG.
 
-SWAG's stock `proxy.conf` already sends the WebSocket upgrade and `X-Forwarded-For` headers. Set `APP_TRUSTED_PROXIES` to the subnet of the network SWAG shares with the app, `172.30.0.0/24` in the example above.
+1. Remove `ports:` from the `app` service.
+2. Set `APP_TRUSTED_PROXIES` to the shared subnet, `172.30.0.0/24` in this example.
+
+SWAG's default `proxy.conf` already forwards the WebSocket upgrade and `X-Forwarded-For` headers.
 
 ## Plain nginx
 
-For an nginx install that terminates TLS in front of the app:
+Use this example when nginx terminates TLS on the same machine as GeoMetrikks. Set `proxy_pass` to the address where nginx can reach the app.
 
 ```nginx
 # The Connection header must be "upgrade" for WebSocket handshakes and
@@ -193,12 +207,14 @@ server {
 }
 ```
 
-Point `proxy_pass` at wherever the app runs. Which address to trust depends on where the app runs:
+Set `APP_TRUSTED_PROXIES` according to the address the app sees.
 
-- With the app outside Docker, or in a container on the host network, and nginx on the same machine, set `APP_TRUSTED_PROXIES=127.0.0.1`.
-- With the shipped compose file, nginx connects to `127.0.0.1:8000`, but the request reaches the container from the gateway of its Docker network, such as `172.18.0.1`. With only `127.0.0.1` in the list, the login log and API keys record that gateway address for every request. Trust the gateway instead. `docker network inspect geometrikks_default` shows it in the `Gateway` field; the network takes its name from the compose folder, `geometrikks` in the Quickstart. Pin the subnet as in [Pin the Docker subnet](#pin-the-docker-subnet), so the gateway keeps its address.
+- If GeoMetrikks runs outside Docker or uses the host network, set `APP_TRUSTED_PROXIES=127.0.0.1`.
+- With the supplied Compose file, nginx connects to `127.0.0.1:8000`. The container sees the Docker gateway address, such as `172.18.0.1`. Trust that gateway address. If you trust only `127.0.0.1`, the login log and API keys record the gateway for every request.
 
-The shipped compose file publishes port 8000 on every interface, so anyone on your LAN can reach the app without going through nginx. With nginx on the host, publish the port on loopback only:
+Docker names the default network after the Compose directory, `geometrikks` in the Quickstart. Run `docker network inspect geometrikks_default`. Look for `Gateway` in the output. [Pin the Docker subnet](#pin-the-docker-subnet) to keep the address stable.
+
+By default, Compose publishes port 8000 on every interface. Anyone on the LAN can bypass nginx. If nginx runs on the host, publish the port only on the loopback address.
 
 ```yaml
 services:
@@ -209,8 +225,16 @@ services:
 
 ## Before you expose it to the internet
 
-- The shipped compose file publishes port 8000 on every interface, which lets anyone who reaches the host skip the proxy and any auth portal in it. Publish it as `127.0.0.1:8000:8000` when the proxy runs on the host, or remove `ports:` when the proxy shares a Docker network with the app.
-- `/schema`, the interactive API docs, and `/health` need no login. To keep them private, block them at the proxy with an nginx `location` rule or your auth portal.
-- GeoMetrikks has no login rate limit of its own, so nothing in the app slows down password guessing. Run fail2ban or CrowdSec against the `login_failed` lines in the login log, or against your proxy's access log, to ban guessers at the edge. [The login log](../features/authentication/index.mdx#the-login-log) describes the file.
-- Set `APP_AUTH_DISABLED=true` only when an authenticating proxy such as Authelia or Authentik sits in front of the app. Anyone who reaches the app's port without going through that proxy can then use every API action. See [Turning the login off](../features/authentication/index.mdx#turning-the-login-off).
-- An API key works without the login form, so treat it like a password. Give each script its own key, use the Read scope unless the script has to change something, such as banning an IP, set an expiry, and revoke keys you no longer use. A rejected key shows up in the login log as `api_key_rejected`, not `login_failed`, so a filter for failed logins ignores it. See [API keys](../features/authentication/api-keys.mdx#log-lines).
+1. Restrict access to port 8000. For a proxy on the host, publish `127.0.0.1:8000:8000`. For a shared Docker network, remove `ports:` from `app`. Otherwise clients can bypass the proxy and its authentication portal.
+2. Decide who can access the interactive API docs at `/schema` and the health check at `/health`. Neither requires a login. To restrict access, use an nginx `location` rule or your authentication portal.
+3. Configure fail2ban or CrowdSec to limit password guessing. GeoMetrikks has no login rate limit. Use the `login_failed` entries in [the login log](../features/authentication/index.mdx#the-login-log) or your proxy's access log.
+4. If you disable login, anyone with direct access to the app can read logs and make changes through the API. Use `APP_AUTH_DISABLED=true` only behind an authenticating proxy such as Authelia or Authentik. See [Turning the login off](../features/authentication/index.mdx#turning-the-login-off).
+
+An API key bypasses the login form. Protect each key like a password.
+
+- Give each script a separate key.
+- Use the Read scope unless the script needs to change data, such as banning an IP.
+- Set an expiry date.
+- Revoke keys you no longer use.
+
+The login log records rejected keys as `api_key_rejected`. A filter for `login_failed` misses those entries. See [API keys](../features/authentication/api-keys.mdx#log-lines).

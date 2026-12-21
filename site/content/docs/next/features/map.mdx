@@ -1,101 +1,132 @@
 ---
 title: Map
-description: The map's views, live routes, filters and server location, on a desktop and on a phone.
+description: Explore traffic on the map, follow live requests and set the location of each server.
 ---
 
-The map plots every request GeoLite2 can place for the selected time range. A request with no location in the database stays off the map and still shows up in Access Logs. The basemap comes from CARTO and needs a key of your own; see [GeoLite2 and the CARTO key](../get-started/geolite2.mdx#carto-basemap-key).
+The map shows requests that GeoLite2 can locate in the selected time range. If the GeoLite2 City record lacks coordinates or country information, the request can still appear in Access Logs. If GeoLite2 has no City record for the address, GeoMetrikks skips the access log entry.
+
+You need your own key for the CARTO basemap. See [GeoLite2 and the CARTO key](../get-started/geolite2.mdx#carto-basemap-key).
 
 <Screenshot scene="map" />
 
 ## Map controls
 
-On a desktop the controls open in the top-right corner. Close the panel with **×** and use the sliders button to reopen it. The map remembers your choice in this browser. A dot on the sliders button means filters are active.
+On a desktop, the control panel opens in the top-right corner. Select **×** to close it. Select the sliders button to reopen it. A dot on this button means that filters are active. Your browser remembers whether you left the panel open.
 
 ### Visualization
 
-Three tabs pick the view:
+Select a tab to change the view.
 
-- **Heatmap** shows traffic density from blue through green and yellow to red.
-- **Markers** groups nearby locations as you zoom out. The numbers show event counts. Colors run from green for low counts through yellow to red for high counts. This is the default view.
-- **Banned** shows the IPs under a current CrowdSec decision that sent traffic in the selected range, with counts of banned IPs, events, countries and cities. The tab only appears when CrowdSec is set up. If CrowdSec stops answering, the map keeps the last result and says so instead of showing an empty map.
+- **Heatmap** shows traffic density. The colors change from blue through green and yellow to red as density increases.
+- **Markers** is the default view. As you zoom out, the map groups nearby locations. The numbers show event counts. Green indicates low counts, yellow indicates intermediate counts and red indicates high counts.
+- **Banned** appears only if you configure CrowdSec. It shows IPs that sent traffic during the selected range and now have an active decision. It counts banned IPs, events, countries and cities. If CrowdSec stops responding, the map displays a message and keeps the last result.
 
-Choose **Colorblind friendly** in [Appearance](./app-tour.mdx#appearance) for a blue scale on the heatmap and markers, including the markers in Geo Logs.
+To use a blue scale, select **Colorblind friendly** in [Appearance](./app-tour.mdx#appearance). This setting applies to the heatmap and markers, including the markers in Geo Logs.
 
-Open **Legend** beside **Visualization** to see what the current layer's colors and symbols mean. When live route effects are on, the legend also shows the response colors and CrowdSec rings.
+Open **Legend** beside **Visualization** to check the colors and symbols for the current layer. If you enable live route effects, the legend also explains the response colors and CrowdSec rings.
 
 <Screenshot scene="banned-map" />
 
-The **Globe** switch turns the flat Mercator map into a globe you can spin. It is off by default.
+The map uses a flat Mercator projection by default. Turn on **Globe** to rotate the map as a globe.
 
-The **Satellite** switch draws Esri World Imagery under CARTO's country borders and place names, on the flat map or the globe. The heatmap, markers and live routes stay on top. It needs an Esri key of its own; see [Esri satellite key](../get-started/geolite2.mdx#esri-satellite-key). Without one the switch is greyed out and says no key. If the imagery fails to load, the street map stays and the switch says failed.
+To use **Satellite**, configure an [Esri satellite key](../get-started/geolite2.mdx#esri-satellite-key). Without a key, the switch is disabled and reads "no key". If the imagery fails to load, the switch reads "failed" and the street map remains visible.
+
+Satellite shows Esri World Imagery beneath CARTO's country borders and place names. It works on the flat map and the globe. The heatmap, markers and live routes remain visible above the imagery.
 
 <Screenshot scene="satellite" />
 
 ### Live
 
-- **Live** streams requests onto the map as they are ingested. It is off by default. With demo traffic running, the switch reads Demo traffic.
-- **Route effects** animates each live request as a route flying to the server that logged it. Without a server location the row reads No server location and the switch is disabled.
-- **Server markers** puts a beacon on each server location. Click the beacon's head to fly to it.
-- **Live rail** appears in the desktop controls while Live is on. Close the rail with **×** to keep watching live routes without the feed. Turn **Live rail** back on to reopen it.
+Turn on **Live** to see requests as GeoMetrikks records them. Live is off by default. During a demo, the switch reads **Demo traffic**.
 
-A dotted line shows the path ahead of each request. A solid trail shows how far it has travelled. The outline of each dot and its trail use the [response class color](./app-tour.mdx#appearance). Tap a dot to read the request details. In the response mix, **Other** counts recorded codes outside these four classes and **No status** counts requests without a code. When arrivals overlap, the server marker shows the most severe response.
+- **Route effects** shows each request moving toward the server that logged it. Without a server location, the switch is disabled and the row reads **No server location**.
+- **Server markers** places a beacon at each server location. Select the head of a beacon to move the map to that server.
+- **Live rail** appears in the desktop controls when Live is on. Select **×** to hide the feed while you watch live routes. Turn on **Live rail** to reopen it.
 
-A dashed ring around a dot means CrowdSec has an active decision on that IP. Open the request to see whether it was a ban, a captcha or another decision. A numbered shield in the Banned view counts addresses with active decisions.
+A dotted line shows the path ahead of each request. A solid line shows the distance it has traveled. The dot's outline and trail use the [response class color](./app-tour.mdx#appearance). If several requests arrive together, the server marker shows the most severe response. Select a dot to see the request details.
 
-The live rail is a glass column over the map's left edge. From the top it shows the request rate and its trend, the response mix, the top origins, and a feed of every request in the window, newest first. The feed has two tabs: All, and Threats. A threat is a request the server turned away, with status 401, 403, 429 or 444, or any request from an IP CrowdSec has banned. A 404 doesn't count, and neither does a 5xx, which is the server's own failure. Click a feed row to open that request's details.
+A dashed ring around a dot indicates an active CrowdSec decision for that IP. Open the request to check whether the decision was a ban, a captcha or another action. In the Banned view, the number on a shield counts addresses with active decisions.
+
+The translucent live rail runs down the left side of the map. It shows the request rate and trend, response mix, top origins and request feed. In the response mix, **Other** counts codes outside the four response classes. **No status** counts requests without a code.
+
+Select a feed tab to choose which requests to see, newest first.
+
+- **All** shows every request in the time window.
+- **Threats** shows requests with status 401, 403, 429 or 444. It also shows every request from an IP with an active CrowdSec decision, including banned IPs. A 404 or 5xx response alone does not qualify.
+
+Select a request in the feed to see its details.
 
 ### Filters
 
-Country and City filter the map. The Server filter appears once two or more servers have recorded traffic, or while a server is already selected. Clear filters resets all three. The filters live in the page URL, so a filtered map is a link you can share.
+Use **Country** and **City** to limit the locations on the map. The **Server** filter appears when at least two servers have recorded traffic or when you already have a server selected.
+
+To share the filtered map, copy the page URL. To reset all three filters, select **Clear filters**.
 
 ### Summary and Top IPs
 
-Under the filters, the panel counts the events, countries, cities and locations on the map, or the banned totals in the Banned view. Top IPs lists the busiest addresses; click one to jump to its location, or use its inspect button to open the [IP inspector](./ip-inspector.mdx).
+Below the filters, the summary counts events, countries, cities and locations on the map. In the Banned view, it shows the totals for banned IPs.
 
-The map tools menu, behind the three dots, has Go to server location and Show frame rate. On desktop, **Fit to data bounds** in the panel header frames traffic in the space between the visible panels. Opening or closing a panel leaves your view in place. If the panels nearly meet, the map uses its full width for the fit.
+**Top IPs** lists the busiest addresses. Select an address to move to its location. Select its inspect button to open the [IP inspector](./ip-inspector.mdx).
 
-The map remembers the view, Globe, Satellite, Live, Route effects, Server markers and the live rail in your browser's storage. Another browser starts from the defaults.
+Open the three-dot map tools menu for **Go to server location** and **Show frame rate**.
+
+On a desktop, select **Fit to data bounds** in the panel header to show traffic between the visible panels. If the panels nearly touch, the map uses its full width. Opening or closing a panel leaves the view in place.
+
+Your browser saves the view and the settings for Globe, Satellite, Live, Route effects, Server markers and the live rail. Another browser starts with the defaults.
 
 ## Location details
 
-Click a location for its details: event count, unique IPs, its share of all events, the last hit, the top IPs with their network and ban state, and a link to OpenStreetMap. Each top IP has an inspect button and, with CrowdSec write access, ban controls. IPs on a [Spamhaus DROP list](./drop-lists.mdx) or [AbuseIPDB's blacklist](./abuseipdb.mdx#the-blacklist) carry a dashed outline, and clicking one explains why.
+Select a location to see its event count, unique IPs, share of all events and most recent request. The details also include an OpenStreetMap link and the top IPs with their networks and ban status.
 
-The details of a banned IP in the Banned view, and of a request in the live feed, are about one IP. They add a DROP badge for an address on a DROP list and an [AbuseIPDB blacklist](./abuseipdb.mdx#the-blacklist) mark for an address on AbuseIPDB's blacklist.
+Each top IP has an inspect button. If you have CrowdSec write access, you also get ban controls. A dashed outline marks an IP on a [Spamhaus DROP list](./drop-lists.mdx) or [AbuseIPDB's blacklist](./abuseipdb.mdx#the-blacklist). Select the IP to see which list includes it.
 
-On a desktop the details open as a popup anchored to the point. On a phone they open in a panel above the tab bar, with larger text and buttons. The map beside it stays live. A tap on another point swaps the panel's content, and the map pans so the point stays in view.
+In the Banned view, select a banned IP to see details for that address. In the live feed, select a request to see details for its IP. Both views show a DROP badge for a Spamhaus listing and a mark for an [AbuseIPDB blacklist](./abuseipdb.mdx#the-blacklist) match.
+
+On a desktop, a popup shows the details at the selected point. On a phone, a panel above the tab bar shows the details with larger text and buttons. The map stays live. Tap another point to update the panel. The map moves to keep that point in view.
 
 ## On a phone
 
-The map fills the screen. Its top row holds the refresh button and time range on the right and, while Live is on, the live vitals pill on the left. The pill shows whether traffic is flowing and whether anything is attacking right now. Tap it to open the live feed sheet, which carries the same summary and feed as the desktop rail.
+The map fills the screen. The refresh button and time range are at the top right. When Live is on, the live vitals indicator at the top left shows current traffic and threats. Tap it to see the same summary and feed as the desktop rail.
 
-A pill on the map's right edge holds four icon buttons: Layers and filters, All traffic, Server and Live. Press and hold one to see its name. Layers and filters opens a drawer with the same sections as the desktop panel, with Filters last. There, Country and City are rows that open a search page inside the drawer, and Server opens the phone's own picker. When the map is too short for the whole pill, All traffic and Server move into the map tools menu as Show all traffic and Go to server. Pinch to zoom; there are no zoom buttons.
+Press and hold any of the four buttons on the right edge to see its name.
 
-Held sideways, a phone counts as a phone when it is a touch screen at least 4:3 wide and under 30rem tall. The detail panel and the drawers then open on the right edge instead of from the bottom.
+- **Layers and filters** opens a drawer with the same sections as the desktop panel. **Filters** comes last. Tap **Country** or **City** to search inside the drawer. Tap **Server** to open the phone's picker.
+- **All traffic** fits the map to the traffic.
+- **Server** moves the map to the server.
+- **Live** controls the live stream.
+
+If the screen is too short for all four buttons, open the map tools menu. **All traffic** and **Server** move there as **Show all traffic** and **Go to server**. Pinch to zoom. The phone layout has no zoom buttons.
+
+A landscape touch screen uses the phone layout if its aspect ratio is at least 4:3 and its height is below 30rem. The detail panel and drawers then open from the right edge. In portrait they open from the bottom.
 
 <Screenshot scene="map" viewport="landscape" />
 
 ## Server location
 
-Live routes end at the location of the server that recorded the request. Each ingesting process works out its own location. At startup it looks up its public IP through `MAP_PUBLIC_IP_URL` and places that address with the local GeoLite2 City database. It re-detects the location every `MAP_SERVER_LOCATION_REFRESH_HOURS`, 24 by default.
+Live routes end at the location of the server that recorded the request. Each process that reads logs determines its own location. At startup, it gets its public IP from `MAP_PUBLIC_IP_URL`. It then looks up the address in the local GeoLite2 City database. It repeats the lookup every `MAP_SERVER_LOCATION_REFRESH_HOURS` hours, by default every 24 hours.
 
-Detection fails or lands in the wrong place behind CGNAT, a VPN egress, or for logs shipped from another machine. You have three ways to fix it:
+To check the result, open **Settings > Status**. Expand **Server locations** to see each location and whether GeoMetrikks detected it or used an override.
 
-- Set `MAP_SERVER_LATITUDE` and `MAP_SERVER_LONGITUDE` to pin this server. Set both or neither, because one without the other fails startup. With both set, the app skips the public-IP lookup.
-- Set `MAP_SERVER_LOCATIONS` on the full instance to pin servers by name. See [Server names and locations](../sources/multiple-sources.mdx#server-names-and-locations).
-- Set `MAP_AUTO_DETECT_SERVER_LOCATION=false` to turn the lookup off. Without a pinned location the map then has no server location, so Route effects and Server markers have nothing to show.
+Detection can fail or give the wrong location behind CGNAT or a VPN. This can also happen if you collect logs from another machine. If detection fails, the app logs a warning and starts. The map draws no routes for that server.
 
-When detection fails, the app logs a warning and starts anyway, and the map draws no routes for that server. The Server locations row on Settings > Status opens to list each server's location and whether it came from detection or an override.
+Choose the option that fits your setup.
 
-[Upgrading](../get-started/upgrading.mdx#renamed-settings) lists the old names of renamed settings.
+- To specify this server's location, set both `MAP_SERVER_LATITUDE` and `MAP_SERVER_LONGITUDE`. If you set only one, the app cannot start. If you set both, the app skips the public IP lookup.
+- To specify locations by server name, set `MAP_SERVER_LOCATIONS` on the full instance. See [Server names and locations](../sources/multiple-sources.mdx#server-names-and-locations).
+- To disable the lookup, set `MAP_AUTO_DETECT_SERVER_LOCATION=false`. If you do not specify a location, Route effects and Server markers have no location to show.
+
+For previous setting names, see [Upgrading](../get-started/upgrading.mdx#renamed-settings).
 
 ## Where the map opens
 
-Without `MAP_DEFAULT_VIEW`, the map opens on the server locations, or on the whole world when there are none. To open it somewhere else, set it to `latitude,longitude` or `latitude,longitude,zoom`. Zoom runs from 0 to 22 and defaults to 3.
+By default, the map opens on the server locations. If no server has a location, the map shows the whole world.
+
+To change the initial view, set `MAP_DEFAULT_VIEW` to `latitude,longitude` or `latitude,longitude,zoom`. Zoom ranges from 0 to 22 and defaults to 3. The app cannot start if you supply the wrong number of values, a nonnumeric value or a value outside its range.
+
+This example opens the map in northern Norway at zoom 15.
 
 ```dotenv
 MAP_DEFAULT_VIEW=71.129982,27.653369,15
 ```
 
-That opens on northern Norway at zoom 15. A value with the wrong number of parts, a part that isn't a number, or a latitude, longitude or zoom out of range fails startup.
-
-The other map settings are in the configuration reference under [Map](../reference/configuration.mdx#map).
+See [Map](../reference/configuration.mdx#map) for the other settings.

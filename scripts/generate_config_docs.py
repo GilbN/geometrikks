@@ -84,33 +84,35 @@ CONTAINER_VARIABLES: list[tuple[str, str, str]] = [
         "PUID",
         "`1000`",
         (
-            "User id the app runs as. At startup the entrypoint remaps the `geometrikks` user to "
-            "it, chowns `/app`, `/app/logs` and `/app/data/geoip` to `PUID:PGID`, then drops root. "
-            "Match your host user (`id -u`) so host tools can manage the files in `./logs`. "
-            "A non-root `user:` on the `app` service skips the remap and every chown. That user "
-            "must then own `./logs` and the geoip volume, or GeoLite2 downloads fail. It must also "
-            "be able to write to `/app`, which UID 1000 owns in the image. In `full` mode the app "
-            "rewrites `/app/.litestar.json` through a temporary file in `/app` at startup, so "
-            "without that access startup stops with a PermissionError."
+            "Set the app's user ID to your host user ID (`id -u`) so host tools can manage `./logs`. "
+            "At startup, the entrypoint assigns this ID to the `geometrikks` user. "
+            "It sets the owner of `/app`, `/app/logs` and `/app/data/geoip` to `PUID:PGID`, "
+            "then drops root privileges. "
+            "If the `app` service specifies a non-root `user:`, the entrypoint skips all ID and ownership changes. "
+            "That user must own `./logs` and the geoip volume or GeoLite2 downloads fail. "
+            "UID 1000 owns `/app` in the image. In `full` mode, the app rewrites `/app/.litestar.json` "
+            "at startup with a temporary file in `/app`. Without write access to `/app`, "
+            "startup fails with PermissionError."
         ),
     ),
     (
         "PGID",
         "`1000`",
         (
-            "Group id the app runs as. At startup the entrypoint remaps the `geometrikks` group to "
-            "it and chowns `/app`, `/app/logs` and `/app/data/geoip` to `PUID:PGID`. Match your "
-            "host group (`id -g`). A non-root `user:` on the `app` service skips this remap too. "
-            "See `PUID` for what that user then needs."
+            "Set the app's group ID to your host group ID (`id -g`). "
+            "At startup, the entrypoint assigns this ID to the `geometrikks` group. "
+            "It sets the owner of `/app`, `/app/logs` and `/app/data/geoip` to `PUID:PGID`. "
+            "If the `app` service specifies a non-root `user:`, the entrypoint skips these changes. "
+            "See `PUID` for the permissions that user needs."
         ),
     ),
     (
         "ACCESS_LOG_DIR",
         "`/var/log/nginx`",
         (
-            "Host folder the compose file mounts read-only at `/var/log/access`, where "
-            "`LOGPARSER_LOG_PATHS` points by default. Set it to the folder that holds your "
-            "proxy's access logs."
+            "Set this to the host folder that contains your proxy's access logs. "
+            "Compose mounts the folder read-only at `/var/log/access`. "
+            "The default `LOGPARSER_LOG_PATHS` points to a file in that folder."
         ),
     ),
     (
@@ -134,11 +136,11 @@ CONTAINER_VARIABLES: list[tuple[str, str, str]] = [
         "POSTGRES_PASSWORD",
         "`DB_PASSWORD`, else `geopass`",
         (
-            "Password of the database user. The compose file sets it to `${DB_PASSWORD:-geopass}` "
-            "and sets the app's `DB_PASSWORD` the same way, so both fall back to `geopass` when "
-            "`DB_PASSWORD` is unset. Postgres applies it only when it creates the "
-            "data volume. Changing `DB_PASSWORD` later locks the app out of the database until "
-            "you also change the password inside Postgres with `ALTER USER geouser PASSWORD '...'`."
+            "Compose uses `${DB_PASSWORD:-geopass}` for both the database user's password "
+            "and the app's `DB_PASSWORD`. "
+            "If you omit `DB_PASSWORD`, both default to `geopass`. Postgres sets the password only "
+            "when it creates the data volume. If you change only `DB_PASSWORD` later, the app loses database access. "
+            "To match the new password in Postgres, run `ALTER USER geouser PASSWORD '...'`."
         ),
     ),
     (
@@ -154,13 +156,12 @@ CONTAINER_VARIABLES: list[tuple[str, str, str]] = [
         "LITESTAR_WEB_CONCURRENCY",
         "`1`",
         (
-            "Worker count for `litestar run`. The image's command passes `--workers 1`, which wins "
-            "over this and the two variables below, so they change nothing in the container. "
-            "Outside the image, every worker runs the whole app. Each one tails every log, so "
-            "each line is stored once per worker, and runs every scheduled job. Each process "
-            "runs its own `/ws/crowdsec` and `/ws/logs` feeds and keeps its own session lock, "
-            "so logins and logouts on different workers can race. Two processes can also run "
-            "migrations at once. "
+            "Worker count for `litestar run`. The image passes `--workers 1`, which overrides "
+            "this variable, `WEB_CONCURRENCY` and `GRANIAN_WORKERS`. Outside the image, each worker "
+            "runs the entire app, tails every log and runs every scheduled job. "
+            "Each log line is stored once per worker. Each worker has its own `/ws/crowdsec` "
+            "and `/ws/logs` feeds and its own session lock. Logins and logouts on different "
+            "workers can race. Two workers can also run migrations at once. "
             "See [Deployment](deployment.md)."
         ),
     ),
@@ -190,18 +191,20 @@ CONTAINER_VARIABLES: list[tuple[str, str, str]] = [
 
 SECTION_NOTES: dict[str, list[str]] = {
     "OpenID Connect": [
-        "Login with OpenID Connect turns on when `OIDC_ISSUER`, `OIDC_CLIENT_ID`,",
-        "`OIDC_CLIENT_SECRET` and `OIDC_REDIRECT_URI` are all set. Setting only some of",
-        "them stops startup with an error that names the missing ones. Startup also fails when:",
+        "To enable OpenID Connect login, set `OIDC_ISSUER`, `OIDC_CLIENT_ID`,",
+        "`OIDC_CLIENT_SECRET` and `OIDC_REDIRECT_URI`. If you set only some of these",
+        "variables, startup fails. The error lists the missing variables.",
         "",
-        "- `OIDC_ISSUER` or `OIDC_REDIRECT_URI` uses plain http on a host other than localhost or a loopback IP address.",
+        "Any of these conditions also prevents startup with OpenID Connect.",
+        "",
+        "- `OIDC_ISSUER` or `OIDC_REDIRECT_URI` uses plain HTTP on a host other than localhost or a loopback IP address.",
         "- `OIDC_ISSUER` or `OIDC_REDIRECT_URI` carries credentials, a query string or a fragment.",
         "- The path of `OIDC_REDIRECT_URI` is not `/api/v1/auth/oidc/callback`.",
         "- Neither `OIDC_ALLOWED_USERS` nor `OIDC_ALLOWED_GROUPS` is set.",
         "- `OIDC_SCOPES` does not include `openid`.",
         "- `OIDC_CA_BUNDLE` names a file that is missing or unreadable.",
         "- `APP_AUTH_DISABLED=true` is set.",
-        "- `OIDC_REDIRECT_URI` is https and `APP_SESSION_SECURE` is not `true`.",
+        "- `OIDC_REDIRECT_URI` uses HTTPS and `APP_SESSION_SECURE` is not `true`.",
     ],
 }
 
@@ -310,33 +313,33 @@ def render_tier_table(title: str, intro: list[str], tier: Tier) -> str:
 def render_container_variables() -> str:
     container_rows = [row(name, default, description) for name, default, description in CONTAINER_VARIABLES]
     intro = (
-        "The image and the shipped `docker-compose.yml` read these. They are not app "
-        "settings, so Settings > Environment does not list them."
+        "The image and the supplied `docker-compose.yml` read these variables. "
+        "The app does not read them or list them under Settings > Environment."
     )
     return "\n".join(["## Container and compose variables", "", intro, "", *TABLE_HEADER, *container_rows, ""])
 
 
 def body() -> str:
     parts = [
-        "Settings that control how the server runs are environment variables or",
-        "`.env` entries. Lists you create in the app, such as API keys and",
-        "Muted IPs, live in the database instead. A setting never lives in both",
-        "places. The short list most users need is in `.env.example`. This page",
-        "lists every environment variable.",
+        "Use environment variables or a `.env` file to configure the server.",
+        "For the settings most installations need, see `.env.example`.",
+        "GeoMetrikks stores lists you create in the app, such as API keys and",
+        "Muted IPs, only in the database. No setting appears in both the database",
+        "and the environment.",
         "",
-        "The variables come in five groups:",
+        "This page lists all environment variables in five groups.",
         "",
-        "- Essentials: login, database, the logs to read and GeoIP.",
-        "- Container and compose variables: read by the image and the compose file, not by the app.",
-        "- Optional settings: one subsection per feature. Skip the ones you don't use.",
-        "- Advanced tuning: pool sizes, poll intervals, timeouts and log rotation.",
-        "  The defaults fit almost every install.",
-        "- Developer settings: for working on GeoMetrikks itself.",
+        "- Essentials cover login, the database, log files and GeoIP.",
+        "- Container and compose variables control how the image and the compose file start the services.",
+        "- Optional settings are grouped by feature. Skip features you don't use.",
+        "- Advanced tuning covers pool sizes, poll intervals, timeouts and log rotation.",
+        "  The defaults work for most installations.",
+        "- Developer settings apply when you work on GeoMetrikks itself.",
         "",
-        "`GEOMETRIKKS_ENV_FILE` overrides the path of the `.env` file itself",
-        "(default: `.env` in the working directory); setting it to an empty",
-        "value disables dotenv loading entirely, so configuration comes only",
-        "from real environment variables. It is read once at import time.",
+        "GeoMetrikks reads `GEOMETRIKKS_ENV_FILE` once when it imports the settings module.",
+        "By default, it loads `.env` from the working directory.",
+        "To load a different file, set `GEOMETRIKKS_ENV_FILE` to its path.",
+        "To use only environment variables, set `GEOMETRIKKS_ENV_FILE` to an empty string.",
         "",
         render_group(
             "Essentials",
@@ -352,16 +355,16 @@ def body() -> str:
         render_tier_table(
             "Advanced tuning",
             [
-                "Change these only to fix a problem you have measured, such as a",
-                "connection pool that runs dry or a log that rotates too often.",
+                "Change these settings only if you have measured a problem.",
+                "For example, the connection pool can run out of connections or a log can rotate too often.",
             ],
             "advanced",
         ),
         render_tier_table(
             "Developer settings",
             [
-                "For working on GeoMetrikks itself. Deployments leave these at their",
-                "defaults. The container image sets `APP_RUNTIME` and `APP_IMAGE_TAG` itself.",
+                "When you deploy GeoMetrikks, keep the defaults for these development settings.",
+                "The container image sets `APP_RUNTIME` and `APP_IMAGE_TAG`.",
             ],
             "developer",
         ),

@@ -1,13 +1,13 @@
 ---
 title: Deployment
-description: How the GeoMetrikks container runs, stops, migrates and reports health, and how to run it as a non-root user.
+description: Configure the container user, manage database migrations and check the health of a GeoMetrikks instance.
 ---
 
-This page covers what the published image does at runtime and which parts of it you can change. The [Quickstart](../get-started/quickstart.mdx) gets a stock install running.
+For a first installation with Docker Compose, follow the [Quickstart](../get-started/quickstart.mdx).
 
 ## How the container runs
 
-The image is `ghcr.io/gilbn/geometrikks`, built from the [`Dockerfile`](https://github.com/GilbN/geometrikks/blob/main/Dockerfile). In a running container, `tini` is PID 1. It starts the entrypoint, which hands its process over to the `litestar` command, which starts Granian:
+The [`Dockerfile`](https://github.com/GilbN/geometrikks/blob/main/Dockerfile) builds the `ghcr.io/gilbn/geometrikks` image. When the container starts, `tini` runs as PID 1. It starts the entrypoint, which starts `litestar` in the same process. The `litestar` supervisor starts Granian.
 
 ```text
 tini (PID 1)
@@ -17,28 +17,44 @@ tini (PID 1)
       -> Granian, in its own process group, with one worker process
 ```
 
-- `tini` passes signals on to the server and reaps orphaned processes.
-- The entrypoint runs as root only long enough to remap the user and fix ownership, then hands over to the app as that user. See [Container user and hardening](#container-user-and-hardening).
-- The `litestar` process stays up as a supervisor. It passes `SIGTERM` and `SIGINT` on to Granian's process group, so `docker stop` runs the app's shutdown steps. The image's command still carries `--no-subprocess`, but litestar-granian ignores that flag and always runs the supervisor.
-- `--workers-kill-timeout 15` gives the worker up to 15 seconds to finish shutting down. The supervisor waits 5 seconds more and then kills Granian's process group, 20 seconds after the signal.
+- `tini` passes signals to the server and reaps orphaned processes when they exit.
+- The entrypoint normally starts as root to set the user ID, group ID and file ownership. It then starts the app as the [container user](#container-user-and-hardening).
+- The `litestar` supervisor forwards `SIGTERM` and `SIGINT` to Granian's process group. This lets `docker stop` trigger the app's shutdown steps. The image passes `--no-subprocess`, but litestar-granian ignores the flag and always runs the supervisor.
+- `--workers-kill-timeout 15` gives the worker up to 15 seconds to shut down. The supervisor waits 5 more seconds before it kills Granian's process group.
 
-The app is installed as a wheel into `/app/.venv`; the image holds no source checkout. Next to it in `/app` sit `migrations/` and `alembic.ini`, which the migration step reads from the working directory, and a copy of `CHANGELOG.md`, which Settings > Changelog shows.
+The image installs the app from a wheel in `/app/.venv`. It contains no source checkout. Migrations use `migrations/` and `alembic.ini` in the working directory, `/app`. Settings > Changelog displays the copy of `CHANGELOG.md` in that directory.
 
-The image's healthcheck requests `/health` every 30 seconds, with a 10 second timeout, a 60 second start period and 3 retries. See [Health checks](#health-checks).
+The image checks `/health` every 2 seconds during startup and every 30 seconds after startup. The [health check](#health-checks) has a 10-second timeout, a 60-second start period and 3 retries.
 
 ## Settings files
 
-The app reads its settings from environment variables and from `.env` in its working directory. Set `GEOMETRIKKS_ENV_FILE` to load another file, or to an empty value to skip the file and use real environment variables only. Every 12 hours the app asks api.github.com whether a newer release exists, in a request that carries nothing about your instance; `APP_UPDATE_CHECK=false` turns that off. The [configuration reference](../reference/configuration.mdx) lists every setting with its default.
+The app reads environment variables and the `.env` file in its working directory. To load a different file, set `GEOMETRIKKS_ENV_FILE` to its path. To use only environment variables, set `GEOMETRIKKS_ENV_FILE` to an empty value.
+
+Every 12 hours, the app checks `api.github.com` for a newer release. The request contains no information about your instance. To disable the check, set `APP_UPDATE_CHECK=false`.
+
+The [configuration reference](../reference/configuration.mdx) lists each setting and its default.
 
 ## Container user and hardening
 
-The container starts as root. The entrypoint remaps its `geometrikks` user to `PUID` and `PGID`, both `1000` by default, makes that user the owner of `/app`, `./logs`, mounted at `/app/logs`, and the geoip volume at `/app/data/geoip`, and then starts the app as that user. The app never runs as root.
+By default, the container starts as root. The entrypoint assigns `PUID` and `PGID` to the `geometrikks` user and group. Both IDs default to `1000`. The entrypoint then starts the app as `geometrikks`. The app itself never runs as root.
 
-The entrypoint only changes the owner of files that `PUID`:`PGID` doesn't already own. A read-only mount at `/app/logs` or `/app/data/geoip` that it can't change gets a warning in the container log (`docker compose logs app`), and the app starts anyway.
+The entrypoint assigns `/app` to `PUID`:`PGID`. In the following directories, it changes ownership only for files and directories with different IDs.
 
-Set `PUID` and `PGID` in `.env` to the host user that should own `./logs`, usually your own, as `id -u` and `id -g` print them. That user also has to be able to read the access logs you mount. The log mounts are read-only, and GeoMetrikks never writes to them. If it can't read a file, Settings > Status shows that source as not readable, and nothing from it is recorded. Fix it on the host with `chmod`, `chown` or an ACL entry on the files and their parent folder.
+- `./logs` on the host, mounted at `/app/logs`
+- The GeoIP volume at `/app/data/geoip`
 
-To harden the PUID and PGID path, drop every capability except the three the entrypoint needs to remap the user and change ownership:
+If a read-only mount prevents a change at `/app/logs` or `/app/data/geoip`, startup continues. Run `docker compose logs app` to see the warning.
+
+To let a host user manage `./logs`, use that user's IDs.
+
+1. On the host, run `id -u` and `id -g` as that user.
+2. In `.env`, set `PUID` to the user ID and `PGID` to the group ID.
+3. Give that user read access to the proxy's log files and access to their parent directory. Use `chmod`, `chown` or an ACL entry on the host.
+4. Check each source in Settings > Status. If the app cannot read a source, it marks the source as unreadable and records no traffic from it.
+
+The proxy log mounts are read-only. GeoMetrikks never writes to them.
+
+To restrict the container's capabilities, keep only the three that the entrypoint needs to change IDs and ownership.
 
 ```yaml
   app:
@@ -53,7 +69,7 @@ To harden the PUID and PGID path, drop every capability except the three the ent
       - SETGID
 ```
 
-Where a policy forbids containers that start as root, such as a Kubernetes `runAsNonRoot` rule, set `user:` on the `app` service, or `runAsUser` in Kubernetes. The entrypoint sees it isn't root, skips the remap and every ownership change, and starts the app as that user. With no root step, `cap_drop: ALL` and no `cap_add` is enough:
+If your policy prevents containers from starting as root, set `user:` on the `app` service. In Kubernetes, use `runAsUser` to meet a `runAsNonRoot` requirement. The entrypoint skips all ID and ownership changes and starts the app as the specified user. You can use `cap_drop: ALL` without `cap_add`.
 
 ```yaml
   app:
@@ -65,56 +81,69 @@ Where a policy forbids containers that start as root, such as a Kubernetes `runA
       - ALL
 ```
 
-That user has to be able to write to two places:
+Before the first start, give this user write access to the following paths.
 
-- `./logs`, mounted at `/app/logs`. If the app can't write there, it turns off file logging, `login.log` included, and starts anyway. fail2ban and CrowdSec then get no login lines. `./logs` is a bind mount, and Docker creates a missing one owned by root. Create it yourself before the first start, with `mkdir logs` as the host user the container runs as.
-- `/app/data/geoip`. If the app can't write there, GeoLite2 downloads fail. The image creates this volume owned by UID 1000.
+- `./logs` mounts at `/app/logs`. Run `mkdir logs` as the matching host user before Docker creates the directory as root. Without write access, the app starts but disables file logging, including `login.log`. CrowdSec and fail2ban then receive no login entries.
+- `/app/data/geoip` holds GeoLite2 files. Without write access, GeoLite2 downloads fail. UID 1000 owns the volume in the image.
+- A full instance also writes to `/app` at startup. UID 1000 owns this directory in the image. Without write access, startup fails with `PermissionError`.
 
-A `user:` other than 1000 needs the ownership change. For an agent, the two commands below are all it takes, because an agent skips the frontend step that writes to `/app`. A full instance under another UID also needs the image change described after them. For UID and GID 1234:
+For a full instance, keep UID 1000 or build a derived image that changes ownership of `/app`. For UID and GID 1234, run `chown 1234:1234 /app` in the image build. Agents skip the frontend step that writes to `/app` and need no image change.
+
+For a UID other than 1000, change ownership of the logs and GeoIP volume before startup. This example uses UID and GID 1234.
 
 ```bash
 sudo chown -R 1234:1234 logs
 docker compose run --rm --no-deps --user root --entrypoint chown app -R 1234:1234 /app/data/geoip
 ```
 
-A full instance also writes to `/app` at startup, and UID 1000 owns `/app` in the image. Under any other UID, startup stops with a PermissionError. Keep UID 1000 for a full instance, or build a small image of your own on top of the published one that runs `chown 1234:1234 /app`. The [configuration reference](../reference/configuration.mdx#container-and-compose-variables) has the same rules in the `PUID` row.
+See `PUID` in the [configuration reference](../reference/configuration.mdx#container-and-compose-variables).
 
 ## Shutdown
 
-The image stops on `SIGTERM`. The app's shutdown steps run in the reverse of their startup order:
+**If Docker stops the container too soon, you can lose the last batch.** The supplied Compose file sets `stop_grace_period: 20s` because Docker's default is 10 seconds. If you use `docker run`, stop the container with `docker stop -t 20`.
 
-1. The heartbeat writer stops first, which keeps the overlap with a replacement process short.
-2. The background database recovery stops, if the app was waiting for the database to come back.
-3. Ingestion stops. It waits up to 5 seconds for the log tails to stop and cancels the ones still running, then gives the consumer up to 5 seconds to write its last batch before cancelling it. That is up to 10 seconds in total.
-4. The scheduler shuts down and waits for running jobs.
+On `SIGTERM`, the app stops its services in reverse startup order.
+
+1. The heartbeat writer stops first to limit overlap with a replacement process.
+2. If the app is waiting for the database, the background recovery task stops.
+3. Ingestion waits up to 5 seconds for log readers to stop, then cancels any remaining readers. The consumer has up to 5 more seconds to write its last batch before cancellation. Ingestion can take up to 10 seconds in total.
+4. The scheduler stops and waits for active jobs.
 5. The OpenID Connect and CrowdSec clients close.
-6. The channels plugin, which carries `/ws/live`, stops, and then the database connections close.
+6. The channels plugin for `/ws/live` stops. The database connections then close.
 
-Granian gives the worker up to 15 seconds for all of these steps, so the ingestion budget runs inside those 15. The supervisor kills Granian's process group 5 seconds later, 20 seconds after the signal. That is more than Docker's default 10 seconds, so the shipped compose file sets `stop_grace_period: 20s`. With plain `docker run`, stop the container with `docker stop -t 20`. When the 20 seconds run out, the supervisor kills Granian and Docker kills the container. That can happen even with the longer grace period, for example when Granian is slow to close its connections. An ingestion batch not yet written by then is lost.
+Granian allows 15 seconds for the entire sequence, including ingestion. After another 5 seconds, the supervisor kills Granian's process group. Docker also kills the container when the 20-second grace period expires. Even 20 seconds can be too short if Granian takes a long time to close connections.
 
 ## One worker per process
 
-The image runs one worker, and `--workers 1` on its command line wins over `LITESTAR_WEB_CONCURRENCY`, `WEB_CONCURRENCY` and `GRANIAN_WORKERS`. Outside the image you can raise the worker count, but every worker runs the whole app:
+The image specifies `--workers 1`. This overrides `LITESTAR_WEB_CONCURRENCY`, `WEB_CONCURRENCY` and `GRANIAN_WORKERS`.
 
-- Each worker tails every log, so each line is stored once per worker.
-- Each worker runs its own scheduler, so every scheduled job runs once per worker.
-- `/ws/crowdsec` and `/ws/logs` are fed from inside each process. A browser sees only what the worker it connected to produced.
-- Each worker keeps its own lock around session writes and its own timer for the expired-session sweep, so logins and logouts on different workers can race.
-- Startup migrations take no lock, so two workers can migrate the database at once.
+Outside the image, keep one worker per instance. Each additional worker runs a complete copy of the app.
 
-`/ws/live` is the exception. Every process publishes the requests it writes through Postgres LISTEN/NOTIFY, and every process relays all of them, so live traffic reaches every browser whichever process ingested it.
+- Each worker reads every log. The database gets one copy of each line per worker.
+- Each worker runs its own scheduler. Every scheduled job runs once per worker.
+- For `/ws/crowdsec` and `/ws/logs`, browsers see only events from their connected worker.
+- Each worker locks its own session writes and schedules its own cleanup of expired sessions. Concurrent logins and logouts on different workers can conflict.
+- Startup migrations have no lock. Two workers can migrate the database at the same time.
 
-To ingest from several places, run one full instance and an agent per log source, each started with `APP_MODE=agent`. Agents write into the same database as the full instance. [Multiple sources](../sources/multiple-sources.mdx) covers the setup.
+For `/ws/live`, each process publishes the requests it writes through PostgreSQL LISTEN/NOTIFY. Every process forwards all those requests to its browsers.
+
+For [multiple sources](../sources/multiple-sources.mdx), run one full instance and one agent per log source. Set `APP_MODE=agent` on each agent. All instances write to the same database.
 
 ## Migrations
 
-With `DB_MIGRATE_ON_STARTUP=true`, the default, the full instance brings the database schema to the newest revision at startup. That suits the single compose file.
+By default, `DB_MIGRATE_ON_STARTUP=true`. The full instance applies pending schema migrations at startup. Use this default for a single Compose stack.
 
-To migrate as a separate deploy step, set `DB_MIGRATE_ON_STARTUP=false`. Nothing at startup then checks the schema revision. An app or agent still running during the migration keeps its old code while the tables change under it, and its inserts or queries that touch a changed table fail. Migrating this way means downtime:
+To migrate separately, set `DB_MIGRATE_ON_STARTUP=false`. The full instance then skips the schema revision check at startup.
 
-1. Set the new release on every `image:` line that pins a tag, on the full instance and on each agent's host. Pull the new image, then stop the full instance and every agent. The database keeps running.
-2. Run the migration.
-3. Start the full instance on the new version, then the agents.
+**Plan for downtime.** If the full instance or an agent keeps running during migration, its queries and inserts can fail against changed tables. On restart, each process skips requests that the proxy logged during the outage. See [Upgrading](../get-started/upgrading.mdx#upgrade) to import them.
+
+The migration command builds the app with the `app` service's settings, including the database settings and `APP_ADMIN_PASSWORD`. The image sets `LITESTAR_APP` so the CLI can locate the app. Without `--no-prompt`, the command waits for confirmation.
+
+1. On the full instance and every agent, update any pinned `image:` tags to the same release.
+2. On each agent host, run `docker compose stop agent`. Leave the database running.
+3. On the full instance, run the commands below in order. They pull the image, stop the app, apply the migration and start the new app.
+
+Do not skip `pull`. `docker compose run` uses the local image. An old image stops at its own schema revision, so the new app can fail at startup or during requests.
 
 ```bash
 docker compose pull
@@ -123,28 +152,28 @@ docker compose run --rm app litestar database upgrade --no-prompt
 docker compose up -d
 ```
 
-Stop each agent with `docker compose stop agent` on its own host before the migration. Once the full instance is up, set the agent's `image:` tag to the same release, then run `docker compose pull` and `docker compose up -d` on its host. With the old tag left in place, `pull` fetches the old image again and the agent restarts on the old code against the new schema. Nothing is ingested from the stop until each process is back, and the restarted processes skip the lines logged in between. [Upgrading](../get-started/upgrading.mdx#upgrade) says how to import them.
+Wait for the full instance to start. Then update each agent on its host.
 
-`docker compose run` uses the image already on the machine, so pull first, or the old version runs the migration and stops at its own revision. Start the new version on the old schema and startup, or later requests, fail where the code expects the new tables.
+1. Check the image tag. If it still points to the old release, the agent will run old code against the new schema.
+2. Run `docker compose pull`.
+3. Run `docker compose up -d`.
 
-The image sets `LITESTAR_APP`, so `litestar` finds the app. The command builds the app from your settings, so it needs the database settings and `APP_ADMIN_PASSWORD` like the app itself; `docker compose run` takes both from the `app` service. Without `--no-prompt` it waits for a confirmation.
+The full instance sets up TimescaleDB hypertables, continuous aggregates and policies at every startup, even if it skips migrations.
 
-Every start, migrated or not, sets up the TimescaleDB hypertables, continuous aggregates and policies.
+Agents never migrate the database. Each agent waits up to 120 seconds at startup for the schema to reach its revision. See [Health during the schema wait](../sources/multiple-sources.mdx#health-during-the-schema-wait).
 
-Agents never migrate. At startup an agent waits up to 120 seconds for the full instance to bring the schema to the agent's revision. See [Health during the schema wait](../sources/multiple-sources.mdx#health-during-the-schema-wait).
-
-Some upgrades rebuild continuous aggregates on their first start, and nothing answers until that finishes. [Slow first start after some upgrades](../get-started/upgrading.mdx#slow-first-start-after-some-upgrades) lists the log events to watch.
+Some upgrades rebuild continuous aggregates on the first start. The app cannot answer requests until the rebuild finishes. See [Slow first start after some upgrades](../get-started/upgrading.mdx#slow-first-start-after-some-upgrades) for the log events.
 
 ## Health checks
 
-Neither route needs a login. Nothing answers on either one until startup has finished, which includes migrations, aggregate rebuilds and a first GeoLite2 download.
+Neither health endpoint requires a login. Agents serve only these two endpoints. Both start responding after startup finishes, including migrations, aggregate rebuilds and the initial GeoLite2 download attempt.
 
-`/health` answers 200 for as long as the process serves requests. Its body carries the state of each part: the database, GeoIP, ingestion and CrowdSec, the mode, the advisories Settings > Status shows and, on an agent, how its schema wait ended. A failing part changes the body, never the status code. Use it for liveness, or read the body to see what is wrong.
+Use `/health` to check whether the process serves requests. It returns 200 even when a service fails. Read the response body for the state of the database, GeoIP, ingestion and CrowdSec. It also gives the operating mode, the advisories from Settings > Status and the result of an agent's schema wait.
 
-`/health/ready` answers 200 when `SELECT 1` against the database returns within 2 seconds. It answers 503 when the database doesn't, and on an agent whose schema check hasn't passed. Geo-degraded mode, where ingestion waits for a GeoLite2 database, still answers 200, because the database is fine.
-
-An agent serves only these two routes.
+Use `/health/ready` to check database access. It returns 200 if `SELECT 1` succeeds within 2 seconds. Otherwise it returns 503. An agent also returns 503 until its schema check passes. If the database responds but ingestion is waiting for GeoLite2, the endpoint still answers 200.
 
 ## Logging
 
-Granian logs its own startup and shutdown at info level, and its access log is off, as litestar-granian has it by default. The app logs each request through its structlog pipeline as two records: one for the request, with the path, method, query and path parameters, and one for the response, with the status code. Both are debug records, so they show only with `LOG_LEVEL=DEBUG`; see [Logging](../reference/configuration.mdx#logging).
+Granian logs startup and shutdown at info level. Its access log is off by default.
+
+To inspect individual requests, set `LOG_LEVEL=DEBUG`. The app writes two structlog records per request. The first includes the path, method, query and path parameters. The second includes the response status code. See [Logging](../reference/configuration.mdx#logging).
