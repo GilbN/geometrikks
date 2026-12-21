@@ -154,7 +154,11 @@ export default defineConfig({
           },
           {
             // Hashed filenames, so a cached flag never goes stale.
-            urlPattern: ({ url }) => url.pathname.startsWith("/static/assets/flags/"),
+            // A pasted icon URL can share this path and include a private query string.
+            urlPattern: ({ request, url, sameOrigin }) =>
+              sameOrigin &&
+              request.destination === "image" &&
+              url.pathname.startsWith("/static/assets/flags/"),
             handler: "CacheFirst",
             options: {
               cacheName: "country-flags",

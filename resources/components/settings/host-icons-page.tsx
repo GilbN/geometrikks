@@ -15,6 +15,7 @@ import { useOverlayEntry } from "@/lib/overlay-history"
 import { useAccessLogFacets, useSetHostIcon } from "@/lib/queries"
 import { PANEL_TITLE } from "@/lib/typography"
 import { cn } from "@/lib/utils"
+import { useHostListHeight, useIconGrid } from "./use-icon-grid"
 import { HostIconPicker, SearchBox } from "./host-icon-picker"
 import { useUploadLibrary, UploadedIcons, DeleteUploadDialog, UploadError } from "./uploaded-icons"
 
@@ -72,6 +73,7 @@ function HostIconEditor() {
   const busy = write.isPending || library.deletion.isPending || !!library.removal
   const [uploadSearch, setUploadSearch] = useState("")
   const filtered = library.uploads.filter((upload) => matchesUpload(upload.filename, uploadSearch))
+  const uploadGrid = useIconGrid(filtered.length)
   // Keep the row on its page when a pick would move it ahead of unassigned hosts.
   const [initial] = useState(saved)
   const [query, setQuery] = useState("")
@@ -92,6 +94,7 @@ function HostIconEditor() {
   const [ref, narrow] = useNarrowLayout<HTMLDivElement>(740)
   const phone = usePhoneLayout()
   const single = phone || narrow
+  const hostListRef = useHostListHeight(single)
   const picker = single && detail && !!host
   const [undo, setUndo] = useState<HostIconChange>()
   const canUndo =
@@ -112,13 +115,17 @@ function HostIconEditor() {
     }
   }, [detail])
   useOverlayEntry("host-icon-picker", picker, goBack)
-  function commit(payload: SetHostIconPayload, restore = false) {
+  function commit(
+    payload: SetHostIconPayload,
+    { restore, onUploaded }: { restore?: boolean; onUploaded?: (id: string) => void } = {},
+  ) {
     if (busy) return
     setError("")
     write.mutate(payload, {
       onSuccess(change) {
         setUndo(restore ? undefined : change)
         if (picker) goBack()
+        else if (change.current.uploadId) onUploaded?.(change.current.uploadId)
       },
       onError(reason) {
         const status =
@@ -140,7 +147,9 @@ function HostIconEditor() {
       {!picker && (
         <div
           className={cn(
-            "mb-4 flex flex-wrap items-center justify-between gap-1 text-sm text-muted-foreground",
+            "flex items-center justify-between gap-1 text-sm text-muted-foreground",
+            // Keep Undo from pushing the selected row onto the next page.
+            single ? "mb-4 flex-wrap" : "mb-1 min-h-8 pointer-coarse:min-h-10 [&>p]:shrink-0",
             single && canUndo && "sticky top-0 z-10 rounded-lg border bg-card px-3 shadow-sm",
           )}
         >
@@ -166,7 +175,7 @@ function HostIconEditor() {
                       expectedRevision: undo.current.revision,
                       choice: undo.previous,
                     },
-                    true,
+                    { restore: true },
                   )
                 }
               >
@@ -194,7 +203,7 @@ function HostIconEditor() {
         ref={panel}
       >
         {!picker && (
-          <div className="min-w-0">
+          <div data-icon-column="" className="min-w-0">
             <section className="space-y-3 rounded-xl border bg-card p-4 phone:p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className={PANEL_TITLE}>Hosts</h2>
@@ -245,7 +254,8 @@ function HostIconEditor() {
                 </p>
               )}
               <div
-                className={cn("-mx-2 space-y-1 p-0.5", !single && "max-h-[24rem] overflow-y-auto")}
+                ref={hostListRef}
+                className={cn("-mx-2 space-y-1 p-0.5", !single && "overflow-y-auto")}
               >
                 {visible.map((name) => (
                   <button
@@ -289,12 +299,24 @@ function HostIconEditor() {
           </div>
         )}
         {!host && !facets.isPending && (
-          <div className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
+          <div data-icon-column="" className="min-w-0 space-y-3 rounded-xl border bg-card p-4">
             <UploadError library={library} />
             {library.uploads.length > 0 && (
-              <SearchBox label="Search logos" value={uploadSearch} onChange={setUploadSearch} />
+              <SearchBox
+                label="Search logos"
+                value={uploadSearch}
+                onChange={(value) => {
+                  setUploadSearch(value)
+                  uploadGrid.footer.onPageChange(1)
+                }}
+              />
             )}
-            <UploadedIcons uploads={filtered} onDelete={library.confirm} busy={busy} />
+            <UploadedIcons
+              grid={uploadGrid}
+              uploads={filtered}
+              onDelete={library.confirm}
+              busy={busy}
+            />
             {library.query.isSuccess && !filtered.length && (
               <p className="text-sm text-muted-foreground">
                 {library.uploads.length ? "No uploads match." : "No uploaded icons yet."}
@@ -311,16 +333,19 @@ function HostIconEditor() {
             choice={saved.get(host)}
             back={single ? goBack : undefined}
             revision={revisions.get(host)}
-            onPick={(value, expectedRevision, filename) => {
+            onPick={(value, expectedRevision, upload) => {
               if (busy) return
               const previous = saved.get(host)
               if (previous !== value)
-                commit({
-                  host,
-                  choice: value ?? null,
-                  filename,
-                  expectedRevision: expectedRevision ?? null,
-                })
+                commit(
+                  {
+                    host,
+                    choice: value ?? null,
+                    filename: upload?.filename,
+                    expectedRevision: expectedRevision ?? null,
+                  },
+                  { onUploaded: upload?.onSaved },
+                )
               else if (picker) goBack()
             }}
           />

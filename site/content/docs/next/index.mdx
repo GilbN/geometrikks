@@ -56,6 +56,8 @@ On top of these, the server talks to the services you configure: the CrowdSec Lo
 
 The map's basemap tiles come from CARTO. The reader's browser fetches them from `basemaps.cartocdn.com`, not the server, and sends the key in `MAP_CARTO_API_KEY` with every tile request. With `MAP_ESRI_API_KEY` set, the Satellite view also fetches imagery from `ibasemaps-api.arcgis.com`, again from the browser and with that key.
 
+When you import a [host icon](./features/app-tour.mdx#host-icons) from a URL, your browser downloads the image once from the site you chose.
+
 ## Where to go next
 
 - [Quickstart](./get-started/quickstart.mdx) gets the app running with Docker Compose.
