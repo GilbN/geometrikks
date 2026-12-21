@@ -31,6 +31,8 @@ updates:
       - "dependencies"
       - "frontend"
     groups:
+      # After a Radix bump, check that radix-ui, Vaul and cmdk share one
+      # @radix-ui/react-dialog. Separate copies fight over focus in nested drawers.
       frontend-minor-patch:
         update-types:
           - "minor"
