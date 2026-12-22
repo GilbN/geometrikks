@@ -7,7 +7,7 @@ The IP inspector shows what an address requested, how much traffic it sent and h
 
 The inspector opens in a side sheet or a docked panel on wide screens. It uses the selected time range. To change the range without closing the inspector, use the range picker next to the address.
 
-<Screenshot scene="ip-inspector" />
+<Screenshot scene="inspector-location" caption="This example uses simulated requests, blocklist entries and abuse scores." />
 
 ## Opening it
 
@@ -31,6 +31,8 @@ The first two rows show active decisions and traffic after a ban alert before li
 - The DROP badge links to the Spamhaus SBL record for the listing.
 - If you enable the AbuseIPDB blacklist, a mark identifies addresses on the list.
 - If you configure an AbuseIPDB key, a badge shows the score for a public address.
+
+<Screenshot scene="ip-inspector" />
 
 Each [AbuseIPDB score lookup](./abuseipdb.mdx#the-score-in-the-ip-inspector) uses one of your daily checks. The free plan includes 1,000 checks per day. Reopening the IP within 15 minutes usually uses the earlier result. A new check runs if the server has restarted or checked 512 other IPs since then.
 

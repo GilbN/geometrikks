@@ -64,6 +64,7 @@ class IpStats:
 @dataclass(frozen=True, slots=True)
 class FixtureIps:
     active_bans: tuple[str, ...]
+    banned_ip: str | None
     expired_bans: tuple[str, ...]
     detections: tuple[str, ...]
     captcha: str
@@ -73,8 +74,7 @@ class FixtureIps:
     inspect_ip: str
     focus_location: int
     attackers: tuple[str, ...]
-    """The attack clip's two attackers, desktop cut first; empty when the seed has too few, which only
-    the attack clip minds."""
+    """The attack clip uses one address per cut. The tour and location preview share the first."""
 
     def all_ips(self) -> frozenset[str]:
         return frozenset(
@@ -216,19 +216,9 @@ def _is_city_v4(entry: IpStats) -> bool:
     )
 
 
-def pick_attackers(detections: Sequence[str], stats: Mapping[str, IpStats]) -> tuple[str, str]:
-    """Two detections the map can place at a city, so the attack clip can find them there."""
-    placed = [ip for ip in detections if _is_city_v4(stats[ip])]
-    if len(placed) < 2:
-        raise FixtureError(f"{len(placed)} detections have a city-level IPv4 location; 2 are needed, raise --rows")
-    return placed[0], placed[1]
-
-
-def _attackers_or_none(detections: Sequence[str], stats: Mapping[str, IpStats]) -> tuple[str, ...]:
-    try:
-        return pick_attackers(detections, stats)
-    except FixtureError:
-        return ()
+def pick_attackers(detections: Sequence[str], stats: Mapping[str, IpStats]) -> tuple[str, ...]:
+    """The inspector needs one city-level address. The attack clip needs a different one for each cut."""
+    return tuple(ip for ip in detections if _is_city_v4(stats[ip]))[:2]
 
 
 def pick_fixture_ips(stats: Sequence[IpStats]) -> FixtureIps:
@@ -283,6 +273,7 @@ def pick_fixture_ips(stats: Sequence[IpStats]) -> FixtureIps:
     by_ip = {entry.ip: entry for entry in scanners}
     return FixtureIps(
         active_bans=tuple(ranked[ACTIVE_BANS]),
+        banned_ip=next((entry.ip for entry in scanners[ACTIVE_BANS] if _is_city_v4(entry)), None),
         expired_bans=tuple(ranked[EXPIRED_BANS]),
         detections=detection_ips,
         captcha=captcha_entry.ip,
@@ -291,5 +282,5 @@ def pick_fixture_ips(stats: Sequence[IpStats]) -> FixtureIps:
         drop_networks=DOC_DROP_NETWORKS,
         inspect_ip=DOC_INSPECT_IP,
         focus_location=focus_location,
-        attackers=_attackers_or_none(detection_ips, by_ip),
+        attackers=pick_attackers(detection_ips, by_ip),
     )

@@ -29,7 +29,7 @@
     },
     "dashboard": {
       "title": "Overview",
-      "alt": "The Overview page with request, geo event, country and malformed request totals and their sparklines, above the traffic origin cards.",
+      "alt": "The Overview summary with a proxy error alert, a request chart and CrowdSec decisions.",
       "variants": {
         "desktop-dark": {
           "file": "dashboard-desktop-dark.webp",
@@ -48,6 +48,58 @@
         },
         "phone-light": {
           "file": "dashboard-phone-light.webp",
+          "width": 786,
+          "height": 1704
+        }
+      }
+    },
+    "flagged-traffic": {
+      "title": "Flagged traffic",
+      "alt": "Overview breaks down requests by list and shows the busiest IPs on Spamhaus DROP, the AbuseIPDB blacklist or both.",
+      "variants": {
+        "desktop-dark": {
+          "file": "flagged-traffic-desktop-dark.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "desktop-light": {
+          "file": "flagged-traffic-desktop-light.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "phone-dark": {
+          "file": "flagged-traffic-phone-dark.webp",
+          "width": 786,
+          "height": 1704
+        },
+        "phone-light": {
+          "file": "flagged-traffic-phone-light.webp",
+          "width": 786,
+          "height": 1704
+        }
+      }
+    },
+    "all-metrics": {
+      "title": "All metrics",
+      "alt": "The All metrics tab in Overview compares requests and geo events over the last seven days.",
+      "variants": {
+        "desktop-dark": {
+          "file": "all-metrics-desktop-dark.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "desktop-light": {
+          "file": "all-metrics-desktop-light.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "phone-dark": {
+          "file": "all-metrics-phone-dark.webp",
+          "width": 786,
+          "height": 1704
+        },
+        "phone-light": {
+          "file": "all-metrics-phone-light.webp",
           "width": 786,
           "height": 1704
         }
@@ -140,6 +192,33 @@
           "height": 1704
         }
       }
+    },
+    "copy-rows": {
+      "title": "Copy rows",
+      "alt": "Access Logs with three rows selected for copying.",
+      "variants": {
+        "desktop-dark": {
+          "file": "copy-rows-desktop-dark.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "desktop-light": {
+          "file": "copy-rows-desktop-light.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "phone-dark": {
+          "file": "copy-rows-phone-dark.webp",
+          "width": 786,
+          "height": 1704
+        },
+        "phone-light": {
+          "file": "copy-rows-phone-light.webp",
+          "width": 786,
+          "height": 1704
+        }
+      },
+      "phoneAlt": "The request menu on a phone offers Copy as JSON and Copy as Markdown."
     },
     "filter-drawer": {
       "title": "Filters on a phone",
@@ -339,6 +418,58 @@
         }
       }
     },
+    "request-preview": {
+      "title": "Request preview",
+      "alt": "Analytics lists requests from one hour with a link to all matches in Access Logs.",
+      "variants": {
+        "desktop-dark": {
+          "file": "request-preview-desktop-dark.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "desktop-light": {
+          "file": "request-preview-desktop-light.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "phone-dark": {
+          "file": "request-preview-phone-dark.webp",
+          "width": 786,
+          "height": 1704
+        },
+        "phone-light": {
+          "file": "request-preview-phone-light.webp",
+          "width": 786,
+          "height": 1704
+        }
+      }
+    },
+    "traffic-flow": {
+      "title": "Traffic flow",
+      "alt": "Traffic flow groups requests by country, host and HTTP status class. Wider bands mean more requests.",
+      "variants": {
+        "desktop-dark": {
+          "file": "traffic-flow-desktop-dark.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "desktop-light": {
+          "file": "traffic-flow-desktop-light.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "phone-dark": {
+          "file": "traffic-flow-phone-dark.webp",
+          "width": 786,
+          "height": 1704
+        },
+        "phone-light": {
+          "file": "traffic-flow-phone-light.webp",
+          "width": 786,
+          "height": 1704
+        }
+      }
+    },
     "ip-inspector": {
       "title": "IP inspector",
       "alt": "The IP inspector for a banned documentation address under AS64496 with no known location, showing its DROP and AbuseIPDB blacklist marks, its AbuseIPDB score, its request stats, targets and paths.",
@@ -362,6 +493,49 @@
           "file": "ip-inspector-phone-light.webp",
           "width": 786,
           "height": 1704
+        }
+      }
+    },
+    "inspector-location": {
+      "title": "IP inspector with a location map",
+      "alt": "The IP inspector shows an approximate location above the network, security badges and request chart.",
+      "variants": {
+        "desktop-dark": {
+          "file": "inspector-location-desktop-dark.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "desktop-light": {
+          "file": "inspector-location-desktop-light.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "phone-dark": {
+          "file": "inspector-location-phone-dark.webp",
+          "width": 786,
+          "height": 1704
+        },
+        "phone-light": {
+          "file": "inspector-location-phone-light.webp",
+          "width": 786,
+          "height": 1704
+        }
+      },
+      "phoneAlt": "The IP inspector on a phone with a location map, simulated security badges and a request chart."
+    },
+    "banned-inspector": {
+      "title": "IP inspector with an active ban",
+      "alt": "The IP inspector shows a scanner's approximate location, simulated CrowdSec ban and request history.",
+      "variants": {
+        "desktop-dark": {
+          "file": "banned-inspector-desktop-dark.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "desktop-light": {
+          "file": "banned-inspector-desktop-light.webp",
+          "width": 2160,
+          "height": 1350
         }
       }
     },
@@ -584,6 +758,58 @@
         },
         "phone-light": {
           "file": "settings-phone-light.webp",
+          "width": 786,
+          "height": 1704
+        }
+      }
+    },
+    "color-vision": {
+      "title": "Color vision",
+      "alt": "The Standard and Colorblind friendly palettes in Appearance with chart patterns on for Colorblind friendly.",
+      "variants": {
+        "desktop-dark": {
+          "file": "color-vision-desktop-dark.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "desktop-light": {
+          "file": "color-vision-desktop-light.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "phone-dark": {
+          "file": "color-vision-phone-dark.webp",
+          "width": 786,
+          "height": 1704
+        },
+        "phone-light": {
+          "file": "color-vision-phone-light.webp",
+          "width": 786,
+          "height": 1704
+        }
+      }
+    },
+    "host-icons": {
+      "title": "Host icons",
+      "alt": "The app logo picker for media.example.com in Host icons.",
+      "variants": {
+        "desktop-dark": {
+          "file": "host-icons-desktop-dark.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "desktop-light": {
+          "file": "host-icons-desktop-light.webp",
+          "width": 2160,
+          "height": 1350
+        },
+        "phone-dark": {
+          "file": "host-icons-phone-dark.webp",
+          "width": 786,
+          "height": 1704
+        },
+        "phone-light": {
+          "file": "host-icons-phone-light.webp",
           "width": 786,
           "height": 1704
         }

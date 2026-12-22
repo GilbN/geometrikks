@@ -2,6 +2,11 @@
   border-top: 1px solid var(--line);
   background: linear-gradient(var(--bg), var(--bg-deep));
 }
+@media (min-width: 901px) {
+  .screens [role="tab"] {
+    padding-inline: 12px;
+  }
+}
 .frame {
   border-radius: 12px;
   border: 1px solid var(--line-strong);

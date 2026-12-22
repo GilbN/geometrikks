@@ -108,9 +108,12 @@ def encode_take(take: Take, frames_dir: Path, out_dir: Path, *, ffmpeg: str) -> 
     stem = take.media_stem
     # The screencast's JPEGs are full-range BT.601. Browsers play web video as limited-range BT.709, so
     # the frames are converted to that and tagged with it; left as they were, the clips play dark.
+    # Without accurate rounding the dark panels lose two luma levels. FFmpeg 8 can also drop the
+    # output primaries and transfer tags unless the filtered frames carry them.
     scale = (
-        f"scale={ENCODED_WIDTH[take.cut]}:-2:flags=lanczos:in_range=pc:out_range=tv"
+        f"scale={ENCODED_WIDTH[take.cut]}:-2:flags=lanczos+accurate_rnd+full_chroma_int:in_range=pc:out_range=tv"
         ":in_color_matrix=bt601:out_color_matrix=bt709,setsar=1,format=yuv420p"
+        ",setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
     )
     source = (
         ffmpeg, "-y", "-v", "error", "-framerate", str(FPS), "-i", str(sequence / "%06d.jpg"),
@@ -123,7 +126,12 @@ def encode_take(take: Take, frames_dir: Path, out_dir: Path, *, ffmpeg: str) -> 
     _run([*source, *VP9, str(webm)])
     poster_at = record.get("poster")
     at = float(poster_at) if poster_at is not None else min(POSTER_AT, end / 2)
-    _run([ffmpeg, "-y", "-v", "error", "-ss", f"{at:.3f}", "-i", str(mp4), "-frames:v", "1", "-q:v", "3", str(poster)])
+    # Browsers decode JPEGs as full-range BT.601. Leaving the video matrix shifts reds and greens.
+    jpeg = "scale=out_color_matrix=bt601:out_range=pc:flags=accurate_rnd+full_chroma_int"
+    _run([
+        ffmpeg, "-y", "-v", "error", "-ss", f"{at:.3f}", "-i", str(mp4), "-frames:v", "1",
+        "-vf", jpeg, "-q:v", "3", str(poster),
+    ])
     found = probe(mp4, ffmpeg=ffmpeg)
     chapters = tuple(Chapter(str(chapter["label"]), float(chapter["start"])) for chapter in record.get("chapters", []))
     return EncodedClip(

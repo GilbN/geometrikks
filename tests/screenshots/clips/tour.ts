@@ -1,10 +1,47 @@
 import { expect, type Page } from "@playwright/test"
 import type { ClipContext, ClipScript } from "../capture.clips"
 import { OUTAGE_SIGNATURE, outageProblem } from "../scenes"
-import { LOAD_TIMEOUT, chartsReady, liveMarkers, mapReady, navLink, rowsReady } from "./common"
+import {
+  LOAD_TIMEOUT,
+  chartsReady,
+  liveMarkers,
+  mapReady,
+  navLink,
+  rowsReady,
+  inspectScanner,
+} from "./common"
 
-/** The start of the documentation range the inspected fixture scanner sits in. */
-const SEARCH = "198.51.100"
+async function searchScanner({ page, director, take }: ClipContext): Promise<void> {
+  const ip = take.params.attackers[0]
+  director.chapter("Search")
+  if (take.cut === "phone") {
+    await director.tap(
+      page
+        .getByRole("button", { name: "Search and commands", exact: true })
+        .filter({ visible: true }),
+    )
+  } else {
+    await director.keys("Control+k", "Ctrl K")
+  }
+  const palette = page.getByRole("dialog", { name: "Search and commands" })
+  await expect(palette).toBeVisible({ timeout: LOAD_TIMEOUT })
+  await director.type(ip)
+  const address = palette
+    .getByRole("group", { name: "IP addresses seen" })
+    .getByRole("option", { name: new RegExp(`^${ip.replaceAll(".", "\\.")} `) })
+  await expect(address).toBeVisible({ timeout: LOAD_TIMEOUT })
+  await director.dwell(700)
+
+  director.chapter("IP inspector")
+  await director.press(address)
+  const inspector = page.locator(
+    take.cut === "phone"
+      ? '[data-slot="sheet-content"][data-state="open"]'
+      : '[data-slot="inspector-dock"]',
+  )
+  await inspectScanner(inspector, director)
+  await director.dwell(3_000)
+}
 
 /** The seed's media.example.com outage, listed on Error Logs. */
 async function outageReady(page: Page) {
@@ -32,7 +69,42 @@ async function sheetGone(page: Page): Promise<void> {
   })
 }
 
-async function desktop({ page, director, record, poster }: ClipContext): Promise<void> {
+async function flaggedTraffic(page: Page, director: ClipContext["director"]) {
+  director.chapter("Flagged traffic")
+  const card = page.locator('[data-slot="card"]').filter({ hasText: "Flagged traffic" })
+  const show = card.getByRole("button", { name: "Show busiest IPs" })
+  await expect(show).toBeVisible({ timeout: LOAD_TIMEOUT })
+  const top = await card.evaluate((panel) => panel.getBoundingClientRect().top)
+  const distance = top - 85
+  // Each touch swipe starts below the header and has to end inside the scrolling panel.
+  const swipes =
+    director.kind === "touch" ? Math.max(1, Math.ceil(distance / page.viewportSize()!.height)) : 1
+  for (let i = 0; i < swipes; i++) await director.scroll(distance / swipes, 950 / swipes)
+  await director.dwell(700)
+  await director.press(show)
+  await expect(card.getByRole("tabpanel")).toBeVisible()
+  await director.dwell(1_400)
+  await director.press(card.getByRole("tab", { name: "DROP only" }))
+  await director.dwell(2_000)
+}
+
+async function trafficFlow(page: Page, director: ClipContext["director"]) {
+  director.chapter("Traffic flow")
+  await director.press(page.getByRole("tab", { name: "Traffic flow" }))
+  const trace = page.getByRole("button", { name: "Trace 5xx" })
+  await expect(trace).toBeVisible({ timeout: LOAD_TIMEOUT })
+  await director.dwell(2_000)
+  if (director.kind === "touch") {
+    await director.tap(page.getByRole("tab", { name: "Host → Status" }))
+    await director.dwell(1_500)
+  }
+  await director.press(trace)
+  await expect(page.getByRole("button", { name: "Focus host" })).toBeVisible()
+  await director.dwell(2_500)
+}
+
+async function desktop(clip: ClipContext): Promise<void> {
+  const { page, director, record, poster } = clip
   await liveMarkers(page)
   await page.goto("/")
   await chartsReady(page)
@@ -46,6 +118,8 @@ async function desktop({ page, director, record, poster }: ClipContext): Promise
   poster()
   await director.glideTo(size.width * 0.7, size.height * 0.32)
   await director.dwell(1_800)
+
+  await flaggedTraffic(page, director)
 
   director.chapter("Map")
   await director.click(navLink(page, "Map"))
@@ -70,6 +144,8 @@ async function desktop({ page, director, record, poster }: ClipContext): Promise
   await director.click(page.getByRole("button", { name: /^Zoom out/ }).first())
   await director.dwell(600)
 
+  await trafficFlow(page, director)
+
   director.chapter("Access logs")
   await director.click(navLink(page, "Access Logs"))
   await rowsReady(page)
@@ -85,23 +161,9 @@ async function desktop({ page, director, record, poster }: ClipContext): Promise
   await rowsReady(page)
   await director.dwell(1_200)
 
-  director.chapter("Search")
-  await director.keys("Control+k", "Ctrl K")
-  const palette = page.getByRole("dialog", { name: "Search and commands" })
-  await expect(palette).toBeVisible({ timeout: LOAD_TIMEOUT })
-  await director.type(SEARCH)
-  const address = palette
-    .getByRole("group", { name: "IP addresses seen" })
-    .getByRole("option", { name: /^198\.51\.100\.14 / })
-  await expect(address).toBeVisible({ timeout: LOAD_TIMEOUT })
-  await director.dwell(700)
-  await director.click(address)
-  await expect(page.locator('[data-slot="inspector-dock"]')).toBeVisible({ timeout: LOAD_TIMEOUT })
-  await director.dwell(2_000)
-  await director.keys("j", "J")
-  await director.dwell(1_300)
-  await director.keys("j", "J")
-  await director.dwell(1_300)
+  await director.click(page.getByRole("button", { name: "Remove ASN is filter", exact: true }))
+  await rowsReady(page)
+  await searchScanner(clip)
 
   director.chapter("Error logs")
   await director.click(navLink(page, /^Error Logs/))
@@ -141,27 +203,13 @@ async function desktop({ page, director, record, poster }: ClipContext): Promise
   await director.dwell(4_500)
 }
 
-async function phone({ page, director, record, poster }: ClipContext): Promise<void> {
+async function phone(clip: ClipContext): Promise<void> {
+  const { page, director, record, poster } = clip
   await liveMarkers(page)
   await page.goto("/")
   await chartsReady(page)
   await page.waitForTimeout(2_500)
   await record()
-
-  const search = async (text: string, option: RegExp) => {
-    await director.tap(
-      page
-        .getByRole("button", { name: "Search and commands", exact: true })
-        .filter({ visible: true }),
-    )
-    const palette = page.getByRole("dialog", { name: "Search and commands" })
-    await expect(palette).toBeVisible({ timeout: LOAD_TIMEOUT })
-    await director.type(text)
-    const pick = palette.getByRole("option", { name: option }).first()
-    await expect(pick).toBeVisible({ timeout: LOAD_TIMEOUT })
-    await director.dwell(500)
-    await director.tap(pick)
-  }
 
   /** Error Logs, Analytics, Geo Logs and Settings sit behind More in the bottom bar. */
   const more = async (name: string) => {
@@ -177,8 +225,8 @@ async function phone({ page, director, record, poster }: ClipContext): Promise<v
   director.chapter("Overview")
   await director.dwell(1_200)
   poster()
-  await director.scroll(380)
-  await director.dwell(1_800)
+  await director.dwell(800)
+  await flaggedTraffic(page, director)
 
   director.chapter("Map")
   await director.tap(navLink(page, "Map"))
@@ -189,8 +237,7 @@ async function phone({ page, director, record, poster }: ClipContext): Promise<v
   await more("Analytics")
   await chartsReady(page)
   await director.dwell(1_500)
-  await director.scroll(420)
-  await director.dwell(1_800)
+  await trafficFlow(page, director)
 
   director.chapter("Access logs")
   await director.tap(navLink(page, "Logs"))
@@ -201,9 +248,7 @@ async function phone({ page, director, record, poster }: ClipContext): Promise<v
   await page.keyboard.press("Escape")
   await director.dwell(800)
 
-  director.chapter("Search")
-  await search(SEARCH, /^\d/)
-  await director.dwell(3_500)
+  await searchScanner(clip)
   await page.keyboard.press("Escape")
   await sheetGone(page)
 
@@ -232,7 +277,6 @@ async function phone({ page, director, record, poster }: ClipContext): Promise<v
   await director.dwell(3_200)
 }
 
-/** Overview, the live map, Analytics, Access logs, search, Error logs, Geo logs, Security and Status. */
 export const tourClip: ClipScript = async (clip) => {
   if (clip.take.cut === "phone") await phone(clip)
   else await desktop(clip)

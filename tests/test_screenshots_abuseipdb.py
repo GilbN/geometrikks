@@ -47,7 +47,7 @@ def test_browser_answers_decode_as_the_app_s_own_responses() -> None:
     status = msgspec.convert(answers["status"], AbuseIpdbStatusResponse)
     assert status.enabled and status.reporting_enabled and status.blacklist_enabled
     blacklist = msgspec.convert(answers["blacklist"], AbuseIpdbBlacklistResponse)
-    assert blacklist.ips == list(BLACKLISTED_IPS) == [DOC_INSPECT_IP]
+    assert blacklist.ips == list(BLACKLISTED_IPS) == [DOC_INSPECT_IP, "198.51.100.200"]
     # The app stops showing a list more than 72 hours old.
     assert blacklist.refreshed_at is not None and NOW - blacklist.refreshed_at < timedelta(hours=72)
     checks = answers["checks"]

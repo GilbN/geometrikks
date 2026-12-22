@@ -8,6 +8,9 @@
       "\"@type\":\"WebSite\"",
       "\"@type\":\"SoftwareApplication\"",
       "rel=\"icon\" href=\"/favicon.svg\"",
+      "id=\"tab-screen-traffic-flow\"",
+      "/screenshots/traffic-flow-desktop-dark.webp",
+      "/screenshots/banned-inspector-desktop-dark.webp",
       "href=\"/guides/pangolin-access-logs/\"",
       "href=\"/guides/goaccess-vs-geometrikks/\"",
       "href=\"/guides/analytics-without-tracking-scripts/\""
@@ -163,14 +166,14 @@
     "path": "/docs/next/features/app-tour/",
     "status": 200,
     "scope": "article",
-    "contains": ["LOGPARSER_STORE_DEBUG_LINES", "Hide my IP"],
+    "contains": ["LOGPARSER_STORE_DEBUG_LINES", "Hide my IP", "/screenshots/traffic-flow-phone-light.webp"],
     "absent": ["raw source lines behind every request", "id=\"live\""]
   },
   {
     "path": "/docs/next/features/ip-inspector/",
     "status": 200,
     "scope": "article",
-    "contains": ["Hosting ASN", "IP actions"]
+    "contains": ["Hosting ASN", "IP actions", "/screenshots/inspector-location-phone-light.webp", "/screenshots/ip-inspector-desktop-dark.webp"]
   },
   {
     "path": "/docs/next/features/drop-lists/",

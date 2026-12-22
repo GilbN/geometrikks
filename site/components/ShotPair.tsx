@@ -76,7 +76,8 @@ export function ShotPair({
   const desktop = variants(entry, "desktop", themes);
   const phone = variants(phoneEntry, "phone", themes);
   // Beside its own desktop shot, the manifest's alt would be read out twice.
-  const phoneAlt = desktop.length > 0 && !phoneScene ? `The same ${entry.title} page on a phone.` : phoneEntry.alt;
+  const phoneAlt =
+    phoneEntry.phoneAlt ?? (desktop.length > 0 && !phoneScene ? `The same ${entry.title} page on a phone.` : phoneEntry.alt);
 
   return (
     <figure className={styles.figure}>

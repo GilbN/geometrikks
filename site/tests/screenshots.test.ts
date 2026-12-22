@@ -13,14 +13,25 @@ const realManifest: Manifest = JSON.parse(readFileSync(join(screenshotsDir, "man
 const PLAN_SCENES = [
   "login",
   "dashboard",
+  "flagged-traffic",
+  "all-metrics",
   "map",
   "satellite",
   "access-logs",
+  "copy-rows",
   "filter-drawer",
+  "error-logs",
+  "error-problem",
+  "error-line",
+  "proxy-error",
   "geo-logs",
   "debug-logs",
   "analytics",
+  "request-preview",
+  "traffic-flow",
   "ip-inspector",
+  "inspector-location",
+  "banned-inspector",
   "abuse-report",
   "docked-inspector",
   "security",
@@ -30,6 +41,9 @@ const PLAN_SCENES = [
   "banned-map",
   "status",
   "settings",
+  "color-vision",
+  "host-icons",
+  "muted-ips",
   "palette",
   "cheat-sheet",
   "live",
@@ -121,6 +135,12 @@ describe("ShotPair", () => {
       "/screenshots/map-phone-light.webp",
       "/screenshots/map-phone-dark.webp",
     ]);
+  });
+
+  test("describes the phone copy menu separately from desktop row selection", () => {
+    const tags = images(renderToStaticMarkup(createElement(ShotPair, { scene: "copy-rows", theme: "dark" })));
+    expect(attribute(tags[0], "alt")).toContain("three rows selected");
+    expect(attribute(tags[1], "alt")).toContain("Copy as Markdown");
   });
 
   test("viewport landscape shows the sideways shot alone in the reader's theme", () => {

@@ -34,7 +34,10 @@ for (const shot of plan.shots) {
           for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value)
         }, storage)
       }
-      const refused = await installRoutes(context, plan, { esri: shot.scene === "satellite" })
+      const refused = await installRoutes(context, plan, {
+        esri: shot.scene === "satellite",
+        crowdsecOnly: shot.scene === "banned-inspector",
+      })
       const page = await context.newPage()
       if (viewport.safeArea) await emulateSafeAreas(page, viewport.safeArea)
       if (shot.scene !== "login") await login(page)

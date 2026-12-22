@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test"
 import type { ClipContext, ClipScript } from "../capture.clips"
 import { burst } from "./burst"
-import { LOAD_TIMEOUT, liveMarkers, mapReady, navLink, rowsReady } from "./common"
+import { LOAD_TIMEOUT, inspectScanner, liveMarkers, mapReady, navLink, rowsReady } from "./common"
 
 /** A retry must start from "alert, no ban", so a ban from an earlier attempt goes first. */
 async function unban(page: Page, ip: string): Promise<void> {
@@ -13,13 +13,24 @@ async function unban(page: Page, ip: string): Promise<void> {
 
 const dock = (page: Page) => page.locator('[data-slot="inspector-dock"]')
 
-async function badgesLit(scope: Locator): Promise<void> {
-  // On a phone the badges are buttons whose text is split over several elements.
-  await expect(scope.getByText(/^DROP/).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
-  await expect(scope.getByText(/AbuseIPDB blacklist/).first()).toBeVisible({
-    timeout: LOAD_TIMEOUT,
-  })
-  await expect(scope.getByText(/AbuseIPDB 100%/).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
+async function requestSpike(scope: Locator, director: ClipContext["director"]): Promise<void> {
+  director.chapter("Request spike")
+  const chart = scope.getByRole("application", { name: /^Requests by time/ })
+  const latest = chart.locator(".recharts-bar-rectangle path").last()
+  const back = scope.getByRole("button", { name: /^Back to Last/ })
+  await director.press(latest)
+  // On touch the first tap can open the tooltip without zooming.
+  if (director.kind === "touch") {
+    await director.dwell(1_200)
+    if (!(await back.isVisible())) await director.tap(latest)
+  }
+  await expect(back).toBeVisible({ timeout: LOAD_TIMEOUT })
+  await expect(latest).toBeVisible({ timeout: LOAD_TIMEOUT })
+  await director.dwell(2_500)
+  await director.press(back)
+  await expect(back).toBeHidden()
+  await expect(latest).toBeVisible({ timeout: LOAD_TIMEOUT })
+  await director.dwell(1_000)
 }
 
 async function report(
@@ -91,11 +102,10 @@ async function desktop({ page, director, take, record, poster }: ClipContext): P
   director.chapter("IP inspector")
   await director.click(popup.first().getByRole("button", { name: `Inspect ${ip}` }))
   await expect(dock(page)).toBeVisible({ timeout: LOAD_TIMEOUT })
-  await badgesLit(dock(page))
+  await inspectScanner(dock(page), director)
   await director.dwell(1_500)
   poster()
-  await director.glideTo(size.width * 0.86, size.height * 0.15)
-  await director.dwell(3_000)
+  await requestSpike(dock(page), director)
 
   director.chapter("Ban")
   await director.click(dock(page).getByRole("button", { name: `Ban ${ip}` }))
@@ -224,11 +234,10 @@ async function phone({ page, director, take, record, poster }: ClipContext): Pro
   await director.tap(page.getByRole("button", { name: "Inspect IP" }))
   const drawer = page.getByRole("dialog", { name: new RegExp(`^${ip.replace(/[.:]/g, "\\$&")} `) })
   await expect(drawer).toBeVisible({ timeout: LOAD_TIMEOUT })
-  await badgesLit(drawer)
+  await inspectScanner(drawer, director)
   await director.dwell(1_500)
   poster()
-  await director.scroll(300)
-  await director.dwell(2_500)
+  await requestSpike(drawer, director)
 
   director.chapter("Ban")
   await director.tap(drawer.getByRole("button", { name: `Ban ${ip}` }))
@@ -255,7 +264,6 @@ async function phone({ page, director, take, record, poster }: ClipContext): Pro
   await director.dwell(4_000)
 }
 
-/** One scanner from its first request to its ban: map, inspector, ban, its requests, report, Security, Banned map. */
 export const attackClip: ClipScript = async (clip) => {
   if (clip.take.cut === "phone") await phone(clip)
   else await desktop(clip)

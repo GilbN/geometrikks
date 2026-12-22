@@ -36,6 +36,7 @@ from geometrikks.server.timescale import setup_timescaledb
 from geometrikks.services.crowdsec.service import CrowdSecService
 from tests.screenshots.abuseipdb import (
     browser_answers,
+    flagged_traffic,
     outbound_log_lines,
     stored_abuseipdb_problems,
     write_fixture_reports,
@@ -695,7 +696,12 @@ def dry_run(args: argparse.Namespace) -> int:
                     say(f"{len(takes)} clip takes")
                     _print_dry_teardown(args)
                     plan_path = scratch / "plan.json"
-                    params = {"inspect_ip": DOC_INSPECT_IP, "focus_location": "1"}
+                    params = {
+                        "inspect_ip": DOC_INSPECT_IP,
+                        "located_ip": "192.0.2.1",
+                        "banned_ip": "192.0.2.3",
+                        "focus_location": "1",
+                    }
                     plan = capture_plan(
                         shots,
                         params,
@@ -965,6 +971,7 @@ class FullRun:
     url: str
     now: datetime
     fixture: FixtureIps
+    flagged_traffic: object
     stats: dict[str, IpStats]
     events: dict[str, list[EventRow]]
     lapi: str
@@ -1174,7 +1181,7 @@ class FullRun:
             )
             stats = await load_ip_stats(conn, since=self.now - timedelta(days=7))
             fixture = pick_fixture_ips(stats)
-            problem = attacker_problem(self.takes, fixture)
+            problem = attacker_problem(self.takes, fixture, self.shots)
             if problem is not None:
                 raise RunFailed(problem)
             events = await load_events(conn, fixture.all_ips())
@@ -1183,8 +1190,9 @@ class FullRun:
                 f"{len(fixture.detections)} detections, 1 captcha, 1 range, {len(fixture.drop_bans)} DROP bans, "
                 f"{len(fixture.drop_networks)} DROP networks, attackers {', '.join(fixture.attackers)}"
             )
+            sessions = async_sessionmaker(engine, expire_on_commit=False)
             outcomes = await import_fixture_lists(
-                async_sessionmaker(engine, expire_on_commit=False),
+                sessions,
                 feed_bodies(fixture.drop_networks, now=self.now, attacker_networks=attacker_networks(fixture)),
                 now=self.now,
             )
@@ -1192,6 +1200,7 @@ class FullRun:
             listed = await documentation_only_drop_lists(conn, allowed=attacker_networks(fixture))
             if listed:
                 raise RunFailed(f"DROP lists hold non-documentation entries: {', '.join(listed)}")
+            self.flagged_traffic = await flagged_traffic(sessions, now=self.now, attackers=fixture.attackers)
             say(f"AbuseIPDB: {await write_fixture_reports(conn, now=self.now)} fixture reports written")
             say(f"Muted IPs: {await write_fixture_mutes(conn, now=self.now)} entries written")
             covered = await muted_request_ips(conn)
@@ -1325,12 +1334,19 @@ class FullRun:
     # Steps 9 to 11
     def capture(self) -> None:
         params = {"inspect_ip": self.fixture.inspect_ip, "focus_location": str(self.fixture.focus_location)}
+        if self.fixture.attackers:
+            params["located_ip"] = self.fixture.attackers[0]
+        if self.fixture.banned_ip:
+            params["banned_ip"] = self.fixture.banned_ip
         plan = capture_plan(
             self.shots,
             params,
             base_url=f"http://127.0.0.1:{self.config.app_port}",
             png_dir=self.png_dir,
-            abuseipdb=browser_answers(now=datetime.now(UTC), attackers=attacker_isps(self.fixture, self.stats)),
+            abuseipdb={
+                **browser_answers(now=datetime.now(UTC), attackers=attacker_isps(self.fixture, self.stats)),
+                "flaggedTraffic": self.flagged_traffic,
+            },
             takes=self.takes,
             clip_params={
                 "attackers": list(self.fixture.attackers),
@@ -1581,13 +1597,19 @@ class FullRun:
         )
 
 
-def attacker_problem(takes: Sequence[Take], fixture: FixtureIps) -> str | None:
-    """The attack clip needs two city-placed attackers; every other take and the stills do without."""
+def attacker_problem(takes: Sequence[Take], fixture: FixtureIps, shots: Sequence[Shot] = ()) -> str | None:
+    """Check the locations each requested scene needs before starting CrowdSec."""
     if any(take.clip.id == "attack-clip" for take in takes) and len(fixture.attackers) < 2:
         return (
             f"the attack clip needs two detections with a city-level IPv4 location and the seed has "
-            f"{len(fixture.attackers)}: raise --rows, or leave attack-clip out with --only"
+            f"{len(fixture.attackers)}. Increase ROWS in run.py or omit attack-clip with --only."
         )
+    if not fixture.attackers and any(take.clip.id == "tour-clip" for take in takes):
+        return "tour-clip needs a city-level IPv4 detection for the IP inspector. Omit tour-clip with --only."
+    if not fixture.attackers and any(shot.scene.id == "inspector-location" for shot in shots):
+        return "inspector-location needs an attacker with a city-level IPv4 location. Omit it with --only."
+    if any(shot.scene.id == "banned-inspector" for shot in shots) and fixture.banned_ip is None:
+        return "banned-inspector needs an active ban on a city-level IPv4 address. Omit it with --only."
     return None
 
 

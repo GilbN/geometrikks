@@ -1,5 +1,5 @@
 export type ShotVariant = { file: string; width: number; height: number };
-export type SceneEntry = { title: string; alt: string; variants: Record<string, ShotVariant> };
+export type SceneEntry = { title: string; alt: string; phoneAlt?: string; variants: Record<string, ShotVariant> };
 export type Manifest = { version: 1; scenes: Record<string, SceneEntry> };
 
 export function sceneEntry(manifest: Manifest, id: string): SceneEntry {

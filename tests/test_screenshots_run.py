@@ -1322,11 +1322,23 @@ def test_a_scene_retake_still_needs_the_stills_manifest(isolated: Isolated) -> N
     assert problem is not None and "manifest.json" in problem
 
 
-def test_only_the_attack_clip_needs_two_attackers() -> None:
-    fixture = cast(Any, SimpleNamespace(attackers=()))
-    assert run.attacker_problem(run._take_list(["map", "tour-clip"]), fixture) is None
+def test_the_tour_and_inspector_need_one_city_address_and_the_attack_clip_needs_two() -> None:
+    fixture = cast(Any, SimpleNamespace(attackers=(), banned_ip=None))
+    assert run.attacker_problem([], fixture, run._shot_list(["map"])) is None
+    tour = run._take_list(["tour-clip"])
+    problem = run.attacker_problem(tour, fixture)
+    assert problem is not None and "tour-clip" in problem
+    preview = run.attacker_problem([], fixture, run._shot_list(["inspector-location"]))
+    assert preview is not None and "inspector-location" in preview
+    fixture.attackers = ("192.0.2.1",)
+    assert run.attacker_problem(tour, fixture) is None
+    assert run.attacker_problem([], fixture, run._shot_list(["inspector-location"])) is None
     problem = run.attacker_problem(run._take_list(["attack-clip"]), fixture)
-    assert problem is not None and "attack" in problem and "raise --rows" in problem
+    assert problem is not None and "attack" in problem and "--only" in problem
+    banned = run._shot_list(["banned-inspector"])
+    assert "banned-inspector" in (run.attacker_problem([], fixture, banned) or "")
+    fixture.banned_ip = "192.0.2.3"
+    assert run.attacker_problem([], fixture, banned) is None
 
 
 def test_a_full_clip_publish_replaces_an_unreadable_clips_json(isolated: Isolated, tmp_path: Path) -> None:
