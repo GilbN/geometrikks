@@ -11,43 +11,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Open the [guide for the current page](https://geometrikks.dev/docs/features/app-tour/) from the book icon in the top bar or map controls.
-- Choose Inter or Runr for page titles in [Appearance](https://geometrikks.dev/docs/features/app-tour#appearance).
-- Expand or collapse all component rows on the desktop [Status page](https://geometrikks.dev/docs/features/app-tour#status).
-- [Copy selected rows](https://geometrikks.dev/docs/features/app-tour#copy-rows) or a single record as JSON or Markdown in Access Logs, Error Logs, Geo Logs and Debug Logs.
-- Trace requests across countries, networks, servers, hosts and status classes in [Traffic flow](https://geometrikks.dev/docs/features/app-tour#traffic-flow) or the Analytics API.
-- Choose a logo or upload an image for each host in Access Logs under [Appearance](https://geometrikks.dev/docs/features/app-tour#host-icons).
-- Open the map from Request details or the [IP inspector](https://geometrikks.dev/docs/features/ip-inspector#what-it-shows), which now shows the most important badges first.
-- Filter [Access Logs](https://geometrikks.dev/docs/features/app-tour#access-logs) by listed client IPs in the app and API, and switch between 4xx, 5xx and all statuses in History.
-- Include or exclude whole HTTP status classes (2xx, 3xx, 4xx or 5xx) in the [Access Logs](https://geometrikks.dev/docs/features/app-tour#access-logs) Status filter.
-- Select an hour or day in [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) to preview requests and open the filtered list in Access Logs.
-- The Requests chart in [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) now offers Area and Lines to compare status classes without stacking them.
-- Switch between bars, lines and areas on the [Access Logs and Error Logs timelines](https://geometrikks.dev/docs/features/app-tour#timeline) and choose hourly or daily buckets in the app or API.
-- [Appearance](https://geometrikks.dev/docs/features/app-tour#appearance) now offers a Colorblind friendly palette, optional chart patterns and consistent status colors across charts, logs and maps.
-- Every field in the Filter menu on Access Logs, Geo Logs, Analytics and Error Logs, plus Country and City on Debug Logs, now has an `is / is not` switch, and the API accepts the matching exclude parameters. See [App tour](https://geometrikks.dev/docs/features/app-tour#access-logs) and the [API reference](https://geometrikks.dev/docs/reference/api).
-- [Acknowledge problems](https://geometrikks.dev/docs/sources/error-logs#acknowledge-a-problem) from Overview, Error Logs or the API to silence alerts across devices until the problem returns after 24 quiet hours.
-- [Flagged traffic](https://geometrikks.dev/docs/features/app-tour#overview) shows which IPs match Spamhaus DROP, the AbuseIPDB blacklist or both in Overview and through the analytics API.
-- [Paged tables](https://geometrikks.dev/docs/features/app-tour#access-logs) now show page numbers between Prev and Next, so you can open the first, last or a nearby page directly.
+- [Traffic flow](https://geometrikks.dev/docs/features/app-tour#traffic-flow) breaks down requests by country, network, server, host and status in Analytics and the API.
+- [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) previews requests by hour or day and links to matching Access Logs.
+- The [Requests chart](https://geometrikks.dev/docs/features/app-tour#analytics) can show each status class as a separate line or area.
+- [Overview](https://geometrikks.dev/docs/features/app-tour#overview) compares requests with proxy error logs, and the API reports line counts by level.
+- [Flagged traffic](https://geometrikks.dev/docs/features/app-tour#overview) shows Spamhaus DROP and AbuseIPDB blacklist matches in Overview and the API.
+- [Acknowledging a proxy problem](https://geometrikks.dev/docs/sources/error-logs#acknowledge-a-problem) in the app or API silences its alerts across devices.
+- [Access Logs](https://geometrikks.dev/docs/features/app-tour#access-logs) adds 4xx and 5xx shortcuts and a listed IP filter shared with the API.
+- The [Access Logs Status filter](https://geometrikks.dev/docs/features/app-tour#access-logs) includes or excludes entire HTTP status classes.
+- The [log pages and Analytics](https://geometrikks.dev/docs/features/app-tour#access-logs) support `is not` on more fields, with matching [API filters](https://geometrikks.dev/docs/reference/api).
+- [Log timelines](https://geometrikks.dev/docs/features/app-tour#timeline) add line and area charts, and the app and API support hourly or daily totals.
+- You can [copy selected log rows or a complete record](https://geometrikks.dev/docs/features/app-tour#copy-rows) as JSON or Markdown.
+- Request details and the [IP inspector](https://geometrikks.dev/docs/features/ip-inspector#what-it-shows) link directly to the IP's location on the map.
+- [Page numbers](https://geometrikks.dev/docs/features/app-tour#access-logs) let you jump straight to the first, last or nearby pages.
+- [Appearance](https://geometrikks.dev/docs/features/app-tour#appearance) adds a colorblind-friendly palette and optional chart patterns.
+- [Appearance](https://geometrikks.dev/docs/features/app-tour#typography) offers separate font choices for page titles, sidebar labels and host initials.
+- [Host icons](https://geometrikks.dev/docs/features/app-tour#host-icons) support custom initials, adaptive logos and images from files or URLs.
+- The desktop [Status page](https://geometrikks.dev/docs/features/app-tour#status) can expand or collapse all components at once.
+- The book icon opens the [guide for the current page](https://geometrikks.dev/docs/features/app-tour/).
 
 ### Changed
 
-- Stable releases now update the `develop` [image tag](https://geometrikks.dev/docs/get-started/quickstart#docker-image-tags) when they include the latest commit on `develop`.
-- [CrowdSec](https://geometrikks.dev/docs/features/crowdsec) now shows GeoMetrikks and its version in LAPI logs and `cscli bouncers list`.
-- The stacked area view of Requests in [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) now uses more transparent fills.
-- [Geo Logs](https://geometrikks.dev/docs/features/app-tour#geo-logs) charts now use the same colors for events, unique IPs and countries as Overview's All metrics view.
-- The [desktop map](https://geometrikks.dev/docs/features/map#map-controls) remembers when you hide its controls, lets you close the live rail directly and fits traffic around open panels.
-- Page and panel titles stand out more, and long IP addresses and date ranges wrap in the inspector on phones.
-- [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) now draws smooth curves between measured values in line and area charts.
-- [Overview](https://geometrikks.dev/docs/features/app-tour#overview) now shows traffic, CrowdSec, proxy problems and request previews, with color-coded trends in All metrics, a map that loads automatically from the new traffic origins API and one retry button for missing data.
-- [All metrics](https://geometrikks.dev/docs/features/app-tour#overview) charts malformed requests by storage time, and summaries now count them even when no requests parsed.
+- The new [Overview summary](https://geometrikks.dev/docs/features/app-tour#overview) shows traffic, CrowdSec activity, proxy problems and request previews.
+- The [Overview map](https://geometrikks.dev/docs/features/app-tour#overview) loads automatically using the new [traffic origins API](https://geometrikks.dev/docs/reference/api/geo-locations/ApiV1GeoLocationsTrafficOriginsGetTrafficOrigins/).
+- The [Muted IPs switch](https://geometrikks.dev/docs/features/muted-ips#the-switch) now hides matching traffic on Overview.
+- [All metrics](https://geometrikks.dev/docs/features/app-tour#overview) charts malformed requests by storage time, even when every line fails to parse.
+- [Geo Logs](https://geometrikks.dev/docs/features/app-tour#geo-logs) charts use the same colors as Overview.
+- [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) charts use smoother curves and more transparent stacked areas.
+- The [desktop map](https://geometrikks.dev/docs/features/map#map-controls) remembers hidden controls and fits traffic between open panels.
+- Page titles stand out more, and long addresses wrap in the [IP inspector on phones](https://geometrikks.dev/docs/features/ip-inspector#on-a-phone).
+- [CrowdSec](https://geometrikks.dev/docs/features/crowdsec#read-access) identifies GeoMetrikks and its version in LAPI logs and the bouncer list.
+- Stable releases update the `develop` [image tag](https://geometrikks.dev/docs/get-started/quickstart#docker-image-tags) when they include the latest commit on `develop`.
 
 ### Fixed
 
-- Hovering over a bar in the [IP inspector](https://geometrikks.dev/docs/features/ip-inspector) now shades the time bucket without a white outline.
+- Hovering over a bar in the [IP inspector](https://geometrikks.dev/docs/features/ip-inspector#what-it-shows) no longer adds a white outline.
 - Closing the [IP inspector](https://geometrikks.dev/docs/features/ip-inspector) no longer flashes an invalid IP address warning.
-- The header and table headings no longer cover the sidebar when you drag or swipe the page sideways.
-- Tapping a log timeline on a phone no longer presses "Show these" when the button appears under your finger.
-- On phones, active filters now fit beside the tabs on [Access Logs](https://geometrikks.dev/docs/features/app-tour#access-logs), [Error Logs](https://geometrikks.dev/docs/sources/error-logs) and [Security alerts](https://geometrikks.dev/docs/features/crowdsec#alert-history).
+- Headers no longer cover the [sidebar](https://geometrikks.dev/docs/features/app-tour/) when you swipe or drag sideways.
+- Tapping a [log timeline](https://geometrikks.dev/docs/features/app-tour#timeline) on a phone no longer activates "Show these" by accident.
+- Phone filters stay beside the tabs in [Access Logs](https://geometrikks.dev/docs/features/app-tour#access-logs), [Error Logs](https://geometrikks.dev/docs/features/app-tour#error-logs) and [Security alerts](https://geometrikks.dev/docs/features/crowdsec#alert-history).
 
 ## [0.28.0] - 2026-12-10
 
