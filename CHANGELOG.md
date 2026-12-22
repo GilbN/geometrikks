@@ -14,8 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [Traffic flow](https://geometrikks.dev/docs/features/app-tour#traffic-flow) breaks down requests by country, network, server, host and status in Analytics and the API.
 - [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) previews requests by hour or day and links to matching Access Logs.
 - The [Requests chart](https://geometrikks.dev/docs/features/app-tour#analytics) can show each status class as a separate line or area.
-- [Overview](https://geometrikks.dev/docs/features/app-tour#overview) compares requests with proxy error logs, and the API reports line counts by level.
-- [Flagged traffic](https://geometrikks.dev/docs/features/app-tour#overview) shows Spamhaus DROP and AbuseIPDB blacklist matches in Overview and the API.
+- [Flagged traffic](https://geometrikks.dev/docs/features/app-tour#overview) shows Spamhaus DROP and AbuseIPDB blacklist matches in the app and API.
 - [Acknowledging a proxy problem](https://geometrikks.dev/docs/sources/error-logs#acknowledge-a-problem) in the app or API silences its alerts across devices.
 - [Access Logs](https://geometrikks.dev/docs/features/app-tour#access-logs) adds 4xx and 5xx shortcuts and a listed IP filter shared with the API.
 - The [Access Logs Status filter](https://geometrikks.dev/docs/features/app-tour#access-logs) includes or excludes entire HTTP status classes.
@@ -26,16 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [Page numbers](https://geometrikks.dev/docs/features/app-tour#access-logs) let you jump straight to the first, last or nearby pages.
 - [Appearance](https://geometrikks.dev/docs/features/app-tour#appearance) adds a colorblind-friendly palette and optional chart patterns.
 - [Appearance](https://geometrikks.dev/docs/features/app-tour#typography) offers separate font choices for page titles, sidebar labels and host initials.
-- [Host icons](https://geometrikks.dev/docs/features/app-tour#host-icons) support custom initials, adaptive logos and images from files or URLs.
+- [Custom host icons](https://geometrikks.dev/docs/features/app-tour#host-icons) identify the same host across log pages and Analytics.
 - The desktop [Status page](https://geometrikks.dev/docs/features/app-tour#status) can expand or collapse all components at once.
 - The book icon opens the [guide for the current page](https://geometrikks.dev/docs/features/app-tour/).
 
 ### Changed
 
-- The new [Overview summary](https://geometrikks.dev/docs/features/app-tour#overview) shows traffic, CrowdSec activity, proxy problems and request previews.
-- The [Overview map](https://geometrikks.dev/docs/features/app-tour#overview) loads automatically using the new [traffic origins API](https://geometrikks.dev/docs/reference/api/geo-locations/ApiV1GeoLocationsTrafficOriginsGetTrafficOrigins/).
-- The [Muted IPs switch](https://geometrikks.dev/docs/features/muted-ips#the-switch) now hides matching traffic on Overview.
-- [All metrics](https://geometrikks.dev/docs/features/app-tour#overview) charts malformed requests by storage time, even when every line fails to parse.
+- The redesigned [Overview](https://geometrikks.dev/docs/features/app-tour#overview) pairs a traffic and security summary with an All metrics tab.
 - [Geo Logs](https://geometrikks.dev/docs/features/app-tour#geo-logs) charts use the same colors as Overview.
 - [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) charts use smoother curves and more transparent stacked areas.
 - The [desktop map](https://geometrikks.dev/docs/features/map#map-controls) remembers hidden controls and fits traffic between open panels.
@@ -45,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [Traffic summaries](https://geometrikks.dev/docs/features/app-tour#overview) count malformed requests even when every log line fails to parse.
 - Hovering over a bar in the [IP inspector](https://geometrikks.dev/docs/features/ip-inspector#what-it-shows) no longer adds a white outline.
 - Closing the [IP inspector](https://geometrikks.dev/docs/features/ip-inspector) no longer flashes an invalid IP address warning.
 - Headers no longer cover the [sidebar](https://geometrikks.dev/docs/features/app-tour/) when you swipe or drag sideways.
