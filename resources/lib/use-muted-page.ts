@@ -36,9 +36,10 @@ export function pageToClamp(args: {
 export function useMutedPage(
   hasIpInclude: boolean,
   patchSearch?: (patch: { page: undefined }) => void,
+  enabled = true,
 ): { muted: MutedScope; toggleMuted: () => void } {
   const { refetchInterval } = useTimeRange()
-  useMutedIpsList(refetchInterval)
+  useMutedIpsList(refetchInterval, enabled)
   const { version, count } = useMutedVersion()
   const [hidden, setHidden] = useMutedIpsHidden()
   const muted = mutedScope({ switchOn: hidden, version, count, hasIpInclude })

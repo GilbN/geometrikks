@@ -40,6 +40,9 @@ async function login(page: Page) {
 
 async function openAccessLogs(page: Page) {
   await login(page)
+  // The first muted list response can replace the row while its menu is open.
+  await page.addInitScript(() => localStorage.setItem("mutedIpsVersion", "empty"))
+  await page.route("**/api/v1/muted-ips", (route) => route.fulfill({ json: [] }))
   await page.route(
     (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-logs",
     (route) => route.fulfill({ json: { items: rows, total: rows.length, limit: 20, offset: 0 } }),

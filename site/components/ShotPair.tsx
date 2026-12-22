@@ -9,6 +9,7 @@ type ShotPairProps = {
   phoneScene?: string;
   viewport?: "desktop" | "landscape";
   theme?: "dark" | "auto";
+  desktopLoading?: "lazy" | "eager";
   caption?: string;
   zoom?: boolean;
 };
@@ -34,6 +35,7 @@ export function ShotPair({
   phoneScene,
   viewport = "desktop",
   theme = "auto",
+  desktopLoading = "lazy",
   caption,
   zoom = false,
 }: ShotPairProps) {
@@ -42,15 +44,15 @@ export function ShotPair({
   const themes: ("dark" | "light")[] = theme === "dark" ? ["dark"] : ["light", "dark"];
   const themeClass = (shotTheme: "dark" | "light") => (theme === "auto" ? `shot-${shotTheme}` : undefined);
 
-  const image = (shot: ShotVariant, alt: string, className?: string, key?: string) => (
+  const image = (shot: ShotVariant, alt: string, shotTheme: "dark" | "light", loading: "lazy" | "eager" = "lazy") => (
     <img
-      key={key}
-      className={className}
+      key={shotTheme}
+      className={themeClass(shotTheme)}
       src={shotSrc(shot)}
       width={shot.width}
       height={shot.height}
       alt={alt}
-      loading="lazy"
+      loading={loading}
       decoding="async"
     />
   );
@@ -63,7 +65,7 @@ export function ShotPair({
       <figure className={styles.figure}>
         <div className={styles.landscape}>
           {landscape.map(({ theme: shotTheme, shot }) =>
-            image(shot, `The ${entry.title} page on a phone held sideways.`, themeClass(shotTheme), shotTheme),
+            image(shot, `The ${entry.title} page on a phone held sideways.`, shotTheme),
           )}
         </div>
         {figcaption}
@@ -74,7 +76,8 @@ export function ShotPair({
   const desktop = variants(entry, "desktop", themes);
   const phone = variants(phoneEntry, "phone", themes);
   // Beside its own desktop shot, the manifest's alt would be read out twice.
-  const phoneAlt = desktop.length > 0 && !phoneScene ? `The same ${entry.title} page on a phone.` : phoneEntry.alt;
+  const phoneAlt =
+    phoneEntry.phoneAlt ?? (desktop.length > 0 && !phoneScene ? `The same ${entry.title} page on a phone.` : phoneEntry.alt);
 
   return (
     <figure className={styles.figure}>
@@ -92,18 +95,18 @@ export function ShotPair({
                   data-zoom-caption={caption ?? entry.title}
                   aria-label={`View the ${entry.title} screenshot larger`}
                 >
-                  {image(shot, entry.alt, themeClass(shotTheme))}
+                  {image(shot, entry.alt, shotTheme, desktopLoading)}
                   <ZoomHint />
                 </a>
               ) : (
-                image(shot, entry.alt, themeClass(shotTheme), shotTheme)
+                image(shot, entry.alt, shotTheme, desktopLoading)
               ),
             )}
           </div>
         )}
         {phone.length > 0 && (
           <div className={styles.phone}>
-            {phone.map(({ theme: shotTheme, shot }) => image(shot, phoneAlt, themeClass(shotTheme), shotTheme))}
+            {phone.map(({ theme: shotTheme, shot }) => image(shot, phoneAlt, shotTheme))}
           </div>
         )}
       </div>

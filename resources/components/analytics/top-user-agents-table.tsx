@@ -24,9 +24,7 @@ export function TopUserAgentsTable() {
   return (
     <Card ref={layoutRef}>
       <CardHeader>
-        <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          Top user agents
-        </CardTitle>
+        <CardTitle>Top user agents</CardTitle>
       </CardHeader>
       <CardContent>
         {isLoading || !data ? (
@@ -73,7 +71,11 @@ export function TopUserAgentsTable() {
                 )}
               </TableBody>
             </Table>
-            <TablePaginationFooter {...pagination} onPageChange={pagination.setPage} />
+            <TablePaginationFooter
+              {...pagination}
+              label="Top user agents pages"
+              onPageChange={pagination.setPage}
+            />
           </>
         )}
       </CardContent>

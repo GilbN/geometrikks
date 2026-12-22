@@ -8,12 +8,12 @@ const shots = [
   { scene: "satellite", label: "Satellite", note: "The map over Esri imagery, with an Esri key." },
   { scene: "access-logs", label: "Access logs", note: "Every request with its status, URL and client IP." },
   { scene: "filter-drawer", label: "Filters", note: "Filters open in a drawer, one row each." },
-  { scene: "ip-inspector", label: "IP inspector", note: "One address and what it asked for." },
+  { scene: "inspector-location", label: "IP inspector", note: "The requests, blocklist entries and abuse score are simulated." },
 ].map((shot) => {
   const entry = sceneEntry(screenshots as Manifest, shot.scene);
   const image = variant(entry, "phone", "dark");
   if (!image) throw new Error(`screenshot scene ${shot.scene} has no phone-dark variant`);
-  return { ...shot, alt: entry.alt, src: shotSrc(image), width: image.width, height: image.height };
+  return { ...shot, alt: entry.phoneAlt ?? entry.alt, src: shotSrc(image), width: image.width, height: image.height };
 });
 
 export function Phone() {

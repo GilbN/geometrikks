@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from ipaddress import ip_address
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -9,6 +10,9 @@ import structlog
 from litestar.testing import AsyncTestClient
 from sqlalchemy import text
 
+from geometrikks.config.settings import AbuseIpdbSettings
+from geometrikks.domain.abuseipdb.repositories import AbuseIpdbBlacklistRepository
+from geometrikks.domain.logs import sorting
 from geometrikks.server.core import create_app
 from geometrikks.server.logging import ensure_default_configuration
 from tests.integration.test_drop_snapshot_pg import build_settings
@@ -116,6 +120,29 @@ async def test_timeline_total_matches_the_list(client, lines, params) -> None:
     assert {key: sum(bucket[key] for bucket in buckets) for key in by_class} == by_class
 
 
+async def test_other_status_only_matches_the_flow_drill_down(client, lines) -> None:
+    params = {**RANGE, "otherStatusOnly": "true"}
+    listed = await get(client, "/", params)
+    assert [row["statusCode"] for row in listed["items"]] == [101]
+    timeline = await get(client, "/timeline", params)
+    assert sum(bucket["totalRequests"] for bucket in timeline["buckets"]) == 1
+    assert (await get(client, "/", {**params, "statusNotIn": 101}))["total"] == 0
+
+
+async def test_timeline_drops_excluded_statuses_and_countries(client, lines) -> None:
+    unfiltered = await get(client, "/timeline", RANGE)
+    unfiltered_total = sum(bucket["totalRequests"] for bucket in unfiltered["buckets"])
+    without_101 = await get(client, "/timeline", {**RANGE, "statusNotIn": 101})
+    assert sum(bucket["totalRequests"] for bucket in without_101["buckets"]) == unfiltered_total - 1
+
+    without_norway = await get(client, "/timeline", {**RANGE, "countryCodeNotIn": "NO"})
+    assert sum(bucket["totalRequests"] for bucket in without_norway["buckets"]) == 4
+    no_country_hour = (START + timedelta(minutes=200)).replace(minute=0)
+    by_hour = {datetime.fromisoformat(bucket["timestamp"]): bucket for bucket in without_norway["buckets"]}
+    assert by_hour[no_country_hour]["totalRequests"] == 1
+    assert by_hour[no_country_hour]["status5xx"] == 1
+
+
 async def test_hourly_buckets_cover_the_range_with_the_quiet_hours(client, lines) -> None:
     timeline = await get(client, "/timeline", {**RANGE, "statusIn": 503, "tz": "Europe/Oslo"})
     assert timeline["granularity"] == "hourly"
@@ -132,6 +159,17 @@ async def test_the_end_is_inclusive_as_on_the_list(client, lines) -> None:
     listed = await get(client, "/", params)
     timeline = await get(client, "/timeline", params)
     assert sum(bucket["totalRequests"] for bucket in timeline["buckets"]) == listed["total"] == 10
+
+
+async def test_daily_override_keeps_the_partial_days_and_filters(client, lines) -> None:
+    params = {**RANGE, "tz": "Europe/Oslo", "statusIn": 503, "granularity": "daily"}
+    timeline = await get(client, "/timeline", params)
+    assert timeline["granularity"] == "daily"
+    zone = ZoneInfo("Europe/Oslo")
+    starts = [datetime.fromisoformat(bucket["timestamp"]).astimezone(zone) for bucket in timeline["buckets"]]
+    assert [at.date() for at in starts] == sorted({START.astimezone(zone).date(), END.astimezone(zone).date()})
+    assert all(at.hour == at.minute == 0 for at in starts)
+    assert sum(bucket["totalRequests"] for bucket in timeline["buckets"]) == 1
 
 
 async def test_a_long_range_gets_local_days(client, lines) -> None:
@@ -192,3 +230,54 @@ async def test_list_reads_an_offset_free_from_timestamp_as_utc(client, lines) ->
     )
     assert offset_free.status_code == 200, offset_free.text
     assert offset_free.json()["total"] == with_z.json()["total"] > 0
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_listed_filters_before_paging_and_bucketing(
+    migrated_database_url, pg_session_maker, clean_tables, clean_abuseipdb_blacklist, clean_muted_ips, enabled, monkeypatch
+):
+    settings = build_settings(migrated_database_url, drop_enabled=enabled).model_copy(
+        update={"abuseipdb": AbuseIpdbSettings(api_key="test-key", blacklist_enabled=enabled, _env_file=None)}
+    )
+    now = datetime.now(UTC)
+    async with pg_session_maker() as session:
+        await session.execute(text(
+            "INSERT INTO drop_networks(cidr, sbl_id) VALUES ('192.0.2.0/24','SBL1'), ('192.0.2.0/25','SBL2')"
+        ))
+        await session.execute(text("INSERT INTO drop_list_state(feed, fetched_at) VALUES ('v4', now())"))
+        await AbuseIpdbBlacklistRepository(session=session).replace(
+            ["192.0.2.1", "198.51.100.7"], generated_at=now, refreshed_at=now
+        )
+        await session.execute(text("""
+            INSERT INTO access_logs(timestamp, ip_address, status_code, host, bytes_sent) VALUES
+            (now() - interval '1 min', '203.0.113.4', 502, 'media.example', 1),
+            (now() - interval '2 min', '192.0.2.1', 502, 'media.example', 1),
+            (now() - interval '3 min', '::ffff:198.51.100.7', 502, 'media.example', 1),
+            (now() - interval '4 min', '::ffff:192.0.2.9', 502, 'media.example', 1),
+            (now() - interval '5 min', '192.0.2.1', 404, 'media.example', 1),
+            (now() - interval '6 min', '192.0.2.1', 502, 'other.example', 1)
+        """))
+        await session.commit()
+
+    path = "/api/v1/access-logs"
+    params = {"window": "1h", "statusIn": 502, "hostIn": "media.example", "listed": "true"}
+    async with AsyncTestClient(app=create_app(settings=settings)) as client:
+        response = await client.get(path, params={**params, "pageSize": 1, "currentPage": 2})
+        assert response.status_code == 200, response.text
+        assert response.json()["total"] == (3 if enabled else 0)
+        timeline = await client.get(f"{path}/timeline", params=params)
+        assert timeline.status_code == 200, timeline.text
+        assert sum(bucket["status5xx"] for bucket in timeline.json()["buckets"]) == (3 if enabled else 0)
+        if enabled:
+            assert ip_address(response.json()["items"][0]["ipAddress"]) == ip_address("::ffff:198.51.100.7")
+            monkeypatch.setattr(sorting, "MIN_SKIPPED_ROWS_SAVED", 1)
+            last = await client.get(path, params={**params, "pageSize": 1, "currentPage": 3})
+            assert last.json()["total"] == 3
+            assert ip_address(last.json()["items"][0]["ipAddress"]) == ip_address("::ffff:192.0.2.9")
+            async with pg_session_maker() as session:
+                await session.execute(text("UPDATE abuseipdb_blacklist_status SET generated_at=now()-interval '4 days'"))
+                await session.commit()
+            assert (await client.get(path, params=params)).json()["total"] == 2
+            muted = await client.post("/api/v1/muted-ips/", json={"network": "192.0.2.1"})
+            assert muted.status_code == 201
+            assert (await client.get(path, params={**params, "excludeMutedIps": "true"})).json()["total"] == 1

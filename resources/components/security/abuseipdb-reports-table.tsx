@@ -7,7 +7,7 @@ import { Search, X } from "lucide-react"
 import { BadgeHint } from "@/components/badge-hint"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { FilterCombobox } from "@/components/ui/filter-combobox"
 import { FilterListRow, FilterSection } from "@/components/ui/filter-rows"
 import { FiltersDrawer } from "@/components/ui/filters-drawer"
@@ -87,9 +87,7 @@ export function AbuseIpdbReportsTable() {
   return (
     <Card ref={layoutRef} className="py-4 max-md:gap-0 max-md:pt-3">
       <CardHeader className="flex flex-row flex-wrap items-center gap-2 pb-2 max-md:pb-2.5">
-        <CardTitle className="mr-auto max-md:basis-full text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          AbuseIPDB reports
-        </CardTitle>
+        <CardTitle className="mr-auto max-md:basis-full">AbuseIPDB reports</CardTitle>
         {!phone && (
           <>
             <FilterCombobox<number>
@@ -169,6 +167,10 @@ export function AbuseIpdbReportsTable() {
             </FilterSection>
           </FiltersDrawer>
         )}
+        <CardDescription className="basis-full">
+          This list shows only reports sent from this GeoMetrikks instance. Reports submitted
+          elsewhere on your AbuseIPDB account don&apos;t appear here.
+        </CardDescription>
       </CardHeader>
       <CardContent className="px-0 pb-0">
         <div className="overflow-x-auto">
@@ -236,6 +238,7 @@ export function AbuseIpdbReportsTable() {
             setPageSize(size)
             setPage(1)
           }}
+          className="px-3"
         />
       </CardContent>
     </Card>

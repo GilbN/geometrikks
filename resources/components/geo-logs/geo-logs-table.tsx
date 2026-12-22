@@ -24,7 +24,15 @@ import { TableTime } from "@/components/data/table-time"
 import { TableViewMenu } from "@/components/data/table-view-menu"
 import { PaginationFooter } from "@/components/ui/pagination-footer"
 import { DataTableFrame } from "@/components/data/data-table-frame"
-import { rowActivation } from "@/components/data/row-activation"
+import {
+  selectableRow,
+  SelectionCell,
+  selectionColumn,
+  useRowSelection,
+  useSelectionControls,
+  type SelectionControls,
+} from "@/components/data/row-selection-controls"
+import { combinedTableFields, tableFields } from "./copy-fields"
 import { dataState } from "@/components/data/types"
 import {
   GEO_LOG_COLUMNS,
@@ -250,6 +258,7 @@ const GeoLogTableBody = memo(function GeoLogTableBody({
   timeFormat,
   openedKey,
   onSelect,
+  controls,
 }: {
   rows: GeoLogEntry[]
   shownColumns: GeoLogColumn[]
@@ -258,6 +267,7 @@ const GeoLogTableBody = memo(function GeoLogTableBody({
   narrow: boolean
   timeFormat: TimeFormat
   openedKey: string | number | null
+  controls?: SelectionControls
   onSelect: (row: GeoLogEntry) => boolean
 }) {
   return (
@@ -265,7 +275,8 @@ const GeoLogTableBody = memo(function GeoLogTableBody({
       <VirtualTableBody
         rows={rows}
         columnCount={
-          narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length
+          (narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length) +
+          (controls ? 1 : 0)
         }
         getRowKey={getRowKey}
         shortcutValues={shortcutValues}
@@ -276,8 +287,15 @@ const GeoLogTableBody = memo(function GeoLogTableBody({
           <TableRow
             key={`${row.locationId}-${row.ipAddress}`}
             aria-label={`${row.city ?? row.countryName}, ${row.ipAddress}, ${formatNumber(row.eventCount)} events`}
-            {...rowActivation<HTMLTableRowElement>(() => onSelect(row))}
+            {...selectableRow(controls, getRowKey(row), () => onSelect(row))}
           >
+            {controls && (
+              <SelectionCell
+                controls={controls}
+                rowKey={getRowKey(row)}
+                label={`Select ${row.city ?? row.countryName}, ${row.ipAddress}`}
+              />
+            )}
             {narrow ? (
               <GeoLogNarrowCell row={row} timeFormat={timeFormat} />
             ) : layout === "combined" ? (
@@ -329,7 +347,7 @@ export function GeoLogsTable({
 }) {
   const [layoutRef, narrow] = useNarrowLayout<HTMLDivElement>()
   const isMobile = useIsMobile()
-  const { range, customRange } = useTimeRange()
+  const { range, customRange, refetchInterval } = useTimeRange()
   const { filters, setFilters, muted } = useGeoLogFilters()
   const filterTargetsFor = useMemo(
     () => geoLogFilterTargets(filters, setFilters),
@@ -345,7 +363,20 @@ export function GeoLogsTable({
   const [timeFormat] = useTimeFormat()
   const combinedColumns = useMemo(() => combinedGeoLogColumns(shownColumns), [shownColumns])
 
-  const { data, isLoading, isError, isPlaceholderData } = useGeoLogs({
+  const resetKey = JSON.stringify([
+    page,
+    pageSize,
+    sortField,
+    sortOrder,
+    filters,
+    range,
+    customRange,
+    muted.flag,
+    muted.version,
+  ])
+  const selection = useRowSelection(resetKey, narrow)
+  const { data, isSuccess, isLoading, isError, isPlaceholderData } = useGeoLogs({
+    paused: selection.paused,
     currentPage: page,
     pageSize,
     sortField,
@@ -398,6 +429,17 @@ export function GeoLogsTable({
   }, [data, isPlaceholderData, page, pageCount, onPageChange])
 
   const state = dataState(isLoading, isError, rows.length)
+  const displayColumns = layout === "combined" ? combinedColumns : shownColumns
+  const picking = useSelectionControls(selection, {
+    rows,
+    getRowKey,
+    state,
+    isSuccess,
+    isPlaceholderData,
+    autoRefresh: !!refetchInterval,
+    fields:
+      layout === "combined" ? combinedTableFields(combinedColumns) : tableFields(shownColumns),
+  })
 
   function toggleSort(field: GeoLogSortField) {
     if (sortField === field) {
@@ -488,6 +530,7 @@ export function GeoLogsTable({
       {/* Around the sheet too, so its IP actions menu gets the page's filters. */}
       <div ref={layoutRef}>
         <DataTableFrame
+          ref={picking.frame}
           title="Geo events by location and IP"
           description="Grouped locations in the selected time range. Select a row for the complete record."
           count={data ? total : undefined}
@@ -501,45 +544,45 @@ export function GeoLogsTable({
                 onSortChange={onSortChange}
               />
             ) : (
-              viewMenu
+              <>
+                {picking.button}
+                {viewMenu}
+              </>
             )
           }
           state={state}
           error="Failed to load geo logs."
           empty="No geo events match these filters."
           footer={
-            <PaginationFooter
-              page={page}
-              pageCount={pageCount}
-              total={total}
-              onPageChange={onPageChange}
-              disabled={isPlaceholderData}
-              pageSize={pageSize}
-              pageSizes={GEO_LOGS_PAGE_SIZES}
-              onPageSizeChange={onPageSizeChange}
-            />
+            <>
+              {picking.status}
+              <PaginationFooter
+                replacement={picking.bar}
+                page={page}
+                pageCount={pageCount}
+                total={total}
+                onPageChange={onPageChange}
+                disabled={isPlaceholderData}
+                pageSize={pageSize}
+                pageSizes={GEO_LOGS_PAGE_SIZES}
+                onPageSizeChange={onPageSizeChange}
+              />
+            </>
           }
         >
           <VirtualTable
             narrow={narrow}
             density={density}
-            columns={layout === "combined" ? combinedColumns : shownColumns}
+            columns={picking.controls ? [selectionColumn, ...displayColumns] : displayColumns}
             rowCount={rows.length}
-            resetKey={JSON.stringify([
-              page,
-              pageSize,
-              sortField,
-              sortOrder,
-              filters,
-              range,
-              customRange,
-              muted.flag,
-              muted.version,
-            ])}
+            resetKey={resetKey}
           >
             {!narrow && (
               <TableHeader>
-                <TableRow>{layout === "combined" ? combinedHeader : separateHeader}</TableRow>
+                <TableRow>
+                  {picking.header}
+                  {layout === "combined" ? combinedHeader : separateHeader}
+                </TableRow>
               </TableHeader>
             )}
             <GeoLogTableBody
@@ -551,6 +594,7 @@ export function GeoLogsTable({
               narrow={narrow}
               timeFormat={timeFormat}
               openedKey={recordRowKey}
+              controls={picking.controls}
               onSelect={openRecord}
             />
           </VirtualTable>
@@ -558,6 +602,7 @@ export function GeoLogsTable({
       </div>
 
       <GeoLogDetailSheet
+        recordWindow={recordKey}
         open={recordKey !== null}
         entry={recordQuery.data ?? null}
         status={recordStatus(recordQuery)}

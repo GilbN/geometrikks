@@ -123,7 +123,7 @@ function FilterActionsMenuActive({
     const drawerSubtitle = subtitle ?? drawerFallbackSubtitle
     const heading = (
       <>
-        <DrawerTitle className="font-mono [overflow-wrap:anywhere]">{title}</DrawerTitle>
+        <DrawerTitle className="font-mono tracking-normal">{title}</DrawerTitle>
         {drawerSubtitle && (
           <DrawerDescription className="[overflow-wrap:anywhere]">
             {drawerSubtitle}

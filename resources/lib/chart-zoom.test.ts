@@ -1,3 +1,4 @@
+import { exclusiveLogEnd, previousLogWindow, zoomLogWindow } from "./request-investigation"
 import { describe, expect, it } from "vite-plus/test"
 import { liveSteps, zoomFits, type ZoomSource, type ZoomStep } from "./chart-zoom"
 
@@ -46,4 +47,17 @@ describe("liveSteps", () => {
     expect(liveSteps([week], "24h", week.to)).toEqual([])
     expect(liveSteps([], "custom", week.to)).toEqual([])
   })
+})
+
+it("keeps inspector zoom inside the linked interval and restores its exact end", () => {
+  const window = { from: "2026-11-23T10:30:00.123456Z", to: "2026-11-23T11:30:00.567890Z" }
+  const start = Date.parse("2026-11-23T10:00:00Z")
+  const bucket = { start, end: start + 3_600_000 }
+  const zoom = zoomLogWindow(window, bucket)!
+  expect(zoom.from).toBe(window.from)
+  expect(zoom.to).toBe("2026-11-23T10:59:59.999999Z")
+  expect(exclusiveLogEnd(zoom.to)).toBe("2026-11-23T11:00:00.000Z")
+  expect(exclusiveLogEnd(window.to)).toBe("2026-11-23T11:30:00.567891Z")
+  expect(zoomLogWindow(zoom, bucket)).toBeNull()
+  expect(previousLogWindow(zoom)).toEqual(window)
 })

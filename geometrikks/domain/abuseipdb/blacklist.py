@@ -4,14 +4,19 @@ from __future__ import annotations
 import asyncio
 import hashlib
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
 import msgspec
+from sqlalchemy import and_, or_, select
 
 from geometrikks.config.settings import get_installed_version
 from geometrikks.domain.abuseipdb import blacklist_file
 from geometrikks.domain.abuseipdb.blacklist_file import BlacklistFileError
+from geometrikks.domain.abuseipdb.models import (
+    AbuseIpdbBlacklistEntry,
+    AbuseIpdbBlacklistStatus,
+)
 from geometrikks.domain.abuseipdb.repositories import AbuseIpdbBlacklistRepository
 from geometrikks.domain.abuseipdb.schemas import (
     AbuseIpdbBlacklistAboutView,
@@ -28,9 +33,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from sqlalchemy import ColumnElement
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from geometrikks.domain.abuseipdb.models import AbuseIpdbBlacklistStatus
     from geometrikks.services.abuseipdb import AbuseIpdbClient
 
 logger = get_logger(__name__)
@@ -72,6 +77,18 @@ def _listed_at(refreshed_at: datetime, generated_at: datetime | None) -> datetim
 
 def _expired(refreshed_at: datetime, generated_at: datetime | None, *, now: datetime) -> bool:
     return now - _listed_at(refreshed_at, generated_at) > MAX_LIST_AGE
+
+
+def blacklist_match_sql(ip: ColumnElement, *, now: datetime) -> ColumnElement[bool]:
+    # Read the version and addresses in one snapshot. Across a clock change,
+    # subtracting three calendar days in PostgreSQL can give 71 or 73 hours.
+    cutoff = now - MAX_LIST_AGE
+    status = AbuseIpdbBlacklistStatus
+    current = select(status.id).where(
+        status.refreshed_at >= cutoff,
+        or_(status.generated_at.is_(None), status.generated_at >= cutoff),
+    ).exists()
+    return and_(current, ip.in_(select(AbuseIpdbBlacklistEntry.ip_address)))
 
 
 def _skipped(reason: str) -> BlacklistOutcome:
@@ -239,6 +256,12 @@ async def _encoded_body(
                 _body_key = key
             key = stored_key
         return key, _body
+
+
+async def blacklist_available(repository: AbuseIpdbBlacklistRepository) -> bool:
+    """Check the local list's age without fetching its addresses."""
+    version = await repository.list_version()
+    return version is not None and not _expired(*version, now=datetime.now(UTC))
 
 
 async def current_blacklist(

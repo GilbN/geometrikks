@@ -135,12 +135,14 @@ export function errorLogsVisible(
 /** A failed poll keeps the entry from the last answer but drops the count,
  *  which could be stale. */
 export function errorLogsNavState(
-  status: { enabled: boolean; hasLines: boolean; newCount: number } | undefined,
+  status:
+    | { enabled: boolean; hasLines: boolean; newCount: number; attentionCount?: number }
+    | undefined,
   isError: boolean,
 ): { visible: boolean; newCount: number | null } {
   return {
     visible: errorLogsVisible(status),
-    newCount: isError || status === undefined ? null : status.newCount,
+    newCount: isError || status === undefined ? null : (status.attentionCount ?? status.newCount),
   }
 }
 

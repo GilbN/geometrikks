@@ -48,6 +48,7 @@ export function GeoLogsStats() {
         value={formatNumber(summary.currentPeriod.totalEvents)}
         subtitle={subtitle}
         icon={Activity}
+        sparklineClassName="text-(color:--trend-teal)"
         trend={{ value: changes?.totalEvents ?? null }}
         {...sparklineProps(sparklines, "events")}
       />
@@ -56,6 +57,7 @@ export function GeoLogsStats() {
         value={formatNumber(summary.currentPeriod.uniqueIps)}
         subtitle={subtitle}
         icon={Users}
+        sparklineClassName="text-(color:--trend-violet)"
         trend={{ value: changes?.uniqueIps ?? null }}
         {...sparklineProps(sparklines, "uniqueIps")}
       />
@@ -64,6 +66,7 @@ export function GeoLogsStats() {
         value={formatNumber(summary.currentPeriod.uniqueCountries)}
         subtitle={subtitle}
         icon={Globe2}
+        sparklineClassName="text-(color:--trend-blue)"
         trend={{ value: changes?.uniqueCountries ?? null }}
         {...sparklineProps(sparklines, "uniqueCountries")}
       />
@@ -72,6 +75,7 @@ export function GeoLogsStats() {
         value={formatNumber(summary.currentPeriod.uniqueCities)}
         subtitle={subtitle}
         icon={Building2}
+        sparklineClassName="text-(color:--trend-cyan)"
         trend={{ value: changes?.uniqueCities ?? null }}
         {...sparklineProps(sparklines, "uniqueCities")}
       />

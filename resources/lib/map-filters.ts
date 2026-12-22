@@ -3,7 +3,14 @@
  *  router imports here. */
 import { z } from "zod"
 import { recordSearchShape, type RecordSearch } from "@/lib/record-search"
+import { logWindow, type LogWindow } from "./request-investigation"
 import { arrayParam } from "@/lib/url-filters"
+
+declare module "@tanstack/history" {
+  interface HistoryState {
+    locationPreview?: [number, number]
+  }
+}
 
 export interface MapFilterState {
   servers: string[]
@@ -12,6 +19,7 @@ export interface MapFilterState {
 }
 
 export interface MapSearch extends Pick<RecordSearch, "record" | "decision" | "decisionIp"> {
+  logWindow?: LogWindow
   server?: string[]
   countries?: string[]
   cities?: string[]
@@ -54,6 +62,7 @@ export function encodeMapSearch(filters: MapFilterState): Partial<MapSearch> {
 }
 
 export const mapSearchSchema = z.object({
+  logWindow,
   server: z.array(z.string()).optional().catch(undefined),
   countries: z.array(z.string()).optional().catch(undefined),
   cities: z.array(z.string()).optional().catch(undefined),

@@ -1,8 +1,9 @@
 /**
- * Error Logs route: proxy error log lines grouped into problems, with a
- * Problems tab and a Lines tab. The tab, the filters and the docked record
- * live in the URL; the time range stays global, as on Access Logs.
+ * Error Logs links keep the tab, filters and docked record.
+ * A linked interval overrides the global range on both tabs.
  */
+import { ERROR_LOGS_DOCS_URL } from "@/lib/docs-links"
+import { LogWindowChip } from "@/components/log-window-chip"
 import { useCallback, useLayoutEffect, useRef } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { Layers, List } from "lucide-react"
@@ -22,7 +23,7 @@ import {
   encodeErrorLogFilters,
   ERROR_LOGS_RESET_ON_CHANGE,
   errorLogsSearchSchema,
-  stripOverlap,
+  stripLinesFilterOverlap,
   switchTab,
   tabParams,
   type ErrorLogsSearch,
@@ -43,7 +44,7 @@ const SUBTITLE = "Review proxy errors grouped into problems, and the lines behin
 export const Route = createFileRoute("/error-logs")({
   validateSearch: (search: Record<string, unknown>): ErrorLogsSearch =>
     errorLogsSearchSchema.parse(search),
-  staticData: { timeRange: true },
+  staticData: { docsUrl: ERROR_LOGS_DOCS_URL, timeRange: true, chartBuckets: true },
   component: ErrorLogsPage,
 })
 
@@ -112,8 +113,7 @@ function ErrorLogsPage() {
           ...prev,
           ...switchTab("lines"),
           ...filter,
-          hostx: stripOverlap(prev.hostx, filter.host),
-          upstreamx: stripOverlap(prev.upstreamx, filter.upstream),
+          ...stripLinesFilterOverlap(prev, filter),
         }),
       })
     },
@@ -148,15 +148,22 @@ function ErrorLogsPage() {
   const tabs = (
     <TabsList ref={tabsRef} aria-label="Error Logs views">
       <TabsTrigger value="problems">
-        <Layers className="h-4 w-4" /> Problems
+        <Layers className="h-4 w-4 max-[375px]:hidden" /> Problems
       </TabsTrigger>
       <TabsTrigger value="lines">
-        <List className="h-4 w-4" /> Lines
+        <List className="h-4 w-4 max-[375px]:hidden" /> Lines
       </TabsTrigger>
     </TabsList>
   )
   const body = (
     <>
+      <p className="shrink-0 text-sm text-muted-foreground">
+        The Problems tab groups repeated proxy errors. The Lines tab shows each entry on its own.
+      </p>
+      <LogWindowChip
+        window={search.logWindow}
+        clear={() => patchSearch({ logWindow: undefined, page: undefined })}
+      />
       <TabsContent value="problems" tabIndex={-1} className="flex min-h-0 flex-col text-base">
         <ProblemsTable
           page={page}
@@ -198,7 +205,7 @@ function ErrorLogsPage() {
       {phone ? (
         <Tabs value={tab} onValueChange={onTabChange} className="block space-y-4 p-4">
           <PageHeader subtitle={SUBTITLE} />
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             {tabs}
             <ErrorLogsFilterBar />
           </div>

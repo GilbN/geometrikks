@@ -2,14 +2,11 @@
  * Access Logs route: a History tab with the paginated access-logs table and
  * a Live tail tab.
  *
- * The filter and table state lives in the URL search params so filtered
- * views are shareable links; this route validates the params (zod, with
- * .catch() fallbacks so mangled URLs degrade to defaults instead of
- * erroring) and feeds them to AccessLogFiltersContext. The date range stays
- * global via TimeRangeProvider and is deliberately not in the URL, as on
- * geo-logs. The tab and the visible-column set stay local: a mode and a
- * per-device preference, not part of the shared view.
+ * Links keep the filters, sort and page. A linked interval overrides
+ * the global range. The tab and visible columns stay local.
  */
+import { ACCESS_LOGS_DOCS_URL, LIVE_TAIL_DOCS_URL } from "@/lib/docs-links"
+import { LogWindowChip } from "@/components/log-window-chip"
 import { defaultPageSize, useTableView } from "@/lib/table-view"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createFileRoute } from "@tanstack/react-router"
@@ -43,11 +40,13 @@ const DEFAULT_ORDER: SortOrder = "desc"
 export const Route = createFileRoute("/access-logs")({
   validateSearch: (search: Record<string, unknown>): AccessLogsSearch =>
     accessLogsSearchSchema.parse(search),
-  staticData: { timeRange: true },
+  staticData: { docsUrl: ACCESS_LOGS_DOCS_URL, timeRange: true, chartBuckets: true },
   component: AccessLogsPage,
 })
 
 type Mode = "history" | "live"
+
+const LIVE_TAIL_GUIDE = { label: "Live tail", url: LIVE_TAIL_DOCS_URL }
 
 function AccessLogsPage() {
   const search = Route.useSearch({
@@ -149,13 +148,19 @@ function AccessLogsPage() {
     >
       <TabsList ref={tabsRef}>
         <TabsTrigger value="history">
-          <History className="h-4 w-4" /> History
+          <History className="h-4 w-4 max-[375px]:hidden" /> History
         </TabsTrigger>
         <TabsTrigger value="live">
-          <Radio className="h-4 w-4" /> Live tail
+          <Radio className="h-4 w-4 max-[375px]:hidden" /> Live tail
         </TabsTrigger>
       </TabsList>
     </Tabs>
+  )
+  const chips = (
+    <LogWindowChip
+      window={search.logWindow}
+      clear={() => patchSearch({ logWindow: undefined, page: undefined })}
+    />
   )
   const table = (
     <AccessLogsTable
@@ -178,13 +183,15 @@ function AccessLogsPage() {
     >
       {phone || mode === "live" ? (
         <div className="p-4 space-y-4">
-          <PageHeader subtitle="Explore request history or follow new traffic as it arrives." />
-          {/* On a phone the filter bar is a single Filters button, so it shares
-              the row with the tabs. */}
-          <div className="space-y-4 phone:flex phone:flex-wrap phone:items-center phone:justify-between phone:gap-3 phone:space-y-0">
+          <PageHeader
+            tabGuide={mode === "live" ? LIVE_TAIL_GUIDE : undefined}
+            subtitle="Explore request history or follow new traffic as it arrives."
+          />
+          <div className="space-y-4 phone:flex phone:flex-wrap phone:items-center phone:justify-between phone:gap-2 phone:space-y-0">
             {tabs}
             {mode === "history" && <AccessLogsFilterBar />}
           </div>
+          {mode === "history" && chips}
           {mode === "history" ? table : <LiveTail enabled={mode === "live"} />}
         </div>
       ) : (
@@ -196,6 +203,7 @@ function AccessLogsPage() {
               leading={tabs}
               trailing={<CardChartsSwitch page="access-logs" label="Timeline" />}
             />
+            {chips}
             {table}
           </div>
         </FilterBarToolsProvider>

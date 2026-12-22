@@ -265,7 +265,7 @@ export function SchedulerOverview() {
               <Clock className="h-4 w-4 text-primary" />
             </div>
             <div>
-              <CardTitle className="text-base">
+              <CardTitle>
                 <span className="inline-flex items-center gap-2">
                   <StatusLed tone={unavailable ? "amber" : "red"} />
                   {unavailable ? "Background jobs not started" : "Scheduler disabled"}
@@ -293,7 +293,7 @@ export function SchedulerOverview() {
             <Clock className="h-4 w-4 text-primary" />
           </div>
           <div>
-            <CardTitle className="text-base">
+            <CardTitle>
               <span className="inline-flex items-center gap-2">
                 <StatusLed
                   tone={data.schedulerRunning ? "emerald" : "red"}
@@ -305,6 +305,10 @@ export function SchedulerOverview() {
             <CardDescription>
               {data.jobs.length} background jobs, scheduler{" "}
               {data.schedulerRunning ? "running" : "stopped"}. Last-run info resets on app restart.
+              <span className="block">
+                Running a job manually resets its schedule. An hourly job will run again an hour
+                later.
+              </span>
             </CardDescription>
           </div>
         </div>

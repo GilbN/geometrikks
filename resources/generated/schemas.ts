@@ -51,6 +51,9 @@ import type {
   ApiV1AccessLogsTimelineGetAccessLogTimelineData,
   ApiV1AccessLogsTimelineGetAccessLogTimelineErrors,
   ApiV1AccessLogsTimelineGetAccessLogTimelineResponses,
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficData,
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors,
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesData,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesErrors,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesResponses,
@@ -60,6 +63,9 @@ import type {
   ApiV1AnalyticsLiveSummaryGetLiveSummaryData,
   ApiV1AnalyticsLiveSummaryGetLiveSummaryErrors,
   ApiV1AnalyticsLiveSummaryGetLiveSummaryResponses,
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesData,
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors,
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses,
   ApiV1AnalyticsSummaryGetSummaryData,
   ApiV1AnalyticsSummaryGetSummaryErrors,
   ApiV1AnalyticsSummaryGetSummaryResponses,
@@ -87,6 +93,9 @@ import type {
   ApiV1AnalyticsTopUserAgentsGetTopUserAgentsData,
   ApiV1AnalyticsTopUserAgentsGetTopUserAgentsErrors,
   ApiV1AnalyticsTopUserAgentsGetTopUserAgentsResponses,
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowData,
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors,
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses,
   ApiV1AuthApiKeysCreateApiKeyData,
   ApiV1AuthApiKeysCreateApiKeyErrors,
   ApiV1AuthApiKeysCreateApiKeyResponses,
@@ -168,6 +177,12 @@ import type {
   ApiV1ErrorLogsLogIdGetErrorLogData,
   ApiV1ErrorLogsLogIdGetErrorLogErrors,
   ApiV1ErrorLogsLogIdGetErrorLogResponses,
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewData,
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewErrors,
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewResponses,
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementData,
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors,
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses,
   ApiV1ErrorLogsProblemsKeyGetProblemData,
   ApiV1ErrorLogsProblemsKeyGetProblemErrors,
   ApiV1ErrorLogsProblemsKeyGetProblemResponses,
@@ -231,6 +246,25 @@ import type {
   ApiV1GeoLocationsTopIpsGetGlobalTopIpsData,
   ApiV1GeoLocationsTopIpsGetGlobalTopIpsErrors,
   ApiV1GeoLocationsTopIpsGetGlobalTopIpsResponses,
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsData,
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors,
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses,
+  ApiV1HostIconsListHostIconsData,
+  ApiV1HostIconsListHostIconsResponses,
+  ApiV1HostIconsRevisionReadHostIconData,
+  ApiV1HostIconsRevisionReadHostIconErrors,
+  ApiV1HostIconsRevisionReadHostIconResponses,
+  ApiV1HostIconsSetHostIconData,
+  ApiV1HostIconsSetHostIconErrors,
+  ApiV1HostIconsSetHostIconResponses,
+  ApiV1HostIconsUploadsListUploadsData,
+  ApiV1HostIconsUploadsListUploadsResponses,
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadData,
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors,
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses,
+  ApiV1HostIconsUploadsUploadIdReadUploadData,
+  ApiV1HostIconsUploadsUploadIdReadUploadErrors,
+  ApiV1HostIconsUploadsUploadIdReadUploadResponses,
   ApiV1InstancesInstanceNameDeleteInstanceData,
   ApiV1InstancesInstanceNameDeleteInstanceErrors,
   ApiV1InstancesInstanceNameDeleteInstanceResponses,
@@ -340,8 +374,10 @@ export type OperationName =
   | "get_drop_lists"
   | "get_error_log"
   | "get_error_log_facets"
+  | "get_error_log_overview"
   | "get_error_log_status"
   | "get_error_log_timeline"
+  | "get_flagged_traffic"
   | "get_geo_log_facets"
   | "get_geo_log_summary"
   | "get_geo_log_time_series"
@@ -356,6 +392,7 @@ export type OperationName =
   | "get_ip_profile"
   | "get_live_summary"
   | "get_location_top_ips"
+  | "get_malformed_time_series"
   | "get_problem"
   | "get_release_check"
   | "get_scheduler_jobs"
@@ -371,6 +408,8 @@ export type OperationName =
   | "get_top_ips"
   | "get_top_urls"
   | "get_top_user_agents"
+  | "get_traffic_flow"
+  | "get_traffic_origins"
   | "health"
   | "health_ready"
   | "list_access_log_debug"
@@ -387,6 +426,7 @@ export type OperationName =
   | "list_files"
   | "list_geo_events"
   | "list_geo_locations"
+  | "list_host_icons"
   | "list_instances"
   | "list_muted_ips"
   | "list_problem_labels"
@@ -395,18 +435,24 @@ export type OperationName =
   | "list_report_history"
   | "list_reported_ips"
   | "list_reports"
+  | "list_uploads"
   | "login"
   | "logout"
   | "lookup_decisions"
   | "me"
   | "oidc_status"
   | "options"
+  | "read_host_icon"
   | "read_settings"
+  | "read_upload"
+  | "remove_upload"
   | "revoke_api_key"
   | "rotate"
   | "run_scheduler_job"
   | "search_access_log_facets"
   | "server_locations"
+  | "set_host_icon"
+  | "set_problem_acknowledgement"
   | "stats"
   | "summary"
   | "tail"
@@ -450,8 +496,10 @@ export interface OperationDataTypes {
   "get_drop_lists": ApiV1DropListsGetDropListsData
   "get_error_log": ApiV1ErrorLogsLogIdGetErrorLogData
   "get_error_log_facets": ApiV1ErrorLogsFacetsGetErrorLogFacetsData
+  "get_error_log_overview": ApiV1ErrorLogsOverviewGetErrorLogOverviewData
   "get_error_log_status": ApiV1ErrorLogsStatusGetErrorLogStatusData
   "get_error_log_timeline": ApiV1ErrorLogsTimelineGetErrorLogTimelineData
+  "get_flagged_traffic": ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficData
   "get_geo_log_facets": ApiV1GeoEventsFacetsGetGeoLogFacetsData
   "get_geo_log_summary": ApiV1GeoEventsSummaryGetGeoLogSummaryData
   "get_geo_log_time_series": ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeriesData
@@ -466,6 +514,7 @@ export interface OperationDataTypes {
   "get_ip_profile": ApiV1AnalyticsIpProfileGetIpProfileData
   "get_live_summary": ApiV1AnalyticsLiveSummaryGetLiveSummaryData
   "get_location_top_ips": ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsData
+  "get_malformed_time_series": ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesData
   "get_problem": ApiV1ErrorLogsProblemsKeyGetProblemData
   "get_release_check": ApiV1SystemReleaseCheckGetReleaseCheckData
   "get_scheduler_jobs": ApiV1SystemSchedulerJobsGetSchedulerJobsData
@@ -481,6 +530,8 @@ export interface OperationDataTypes {
   "get_top_ips": ApiV1AnalyticsTopIpsGetTopIpsData
   "get_top_urls": ApiV1AnalyticsTopUrlsGetTopUrlsData
   "get_top_user_agents": ApiV1AnalyticsTopUserAgentsGetTopUserAgentsData
+  "get_traffic_flow": ApiV1AnalyticsTrafficFlowGetTrafficFlowData
+  "get_traffic_origins": ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsData
   "health": HealthHealthData
   "health_ready": HealthReadyHealthReadyData
   "list_access_log_debug": ApiV1AccessLogDebugListAccessLogDebugData
@@ -497,6 +548,7 @@ export interface OperationDataTypes {
   "list_files": ApiV1LogsFilesListFilesData
   "list_geo_events": ApiV1GeoEventsListGeoEventsData
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsData
+  "list_host_icons": ApiV1HostIconsListHostIconsData
   "list_instances": ApiV1InstancesListInstancesData
   "list_muted_ips": ApiV1MutedIpsListMutedIpsData
   "list_problem_labels": ApiV1ErrorLogsProblemsLabelsListProblemLabelsData
@@ -505,18 +557,24 @@ export interface OperationDataTypes {
   "list_report_history": ApiV1AbuseipdbReportsHistoryListReportHistoryData
   "list_reported_ips": ApiV1AbuseipdbReportedIpsListReportedIpsData
   "list_reports": ApiV1AbuseipdbReportsListReportsData
+  "list_uploads": ApiV1HostIconsUploadsListUploadsData
   "login": ApiV1AuthLoginLoginData
   "logout": ApiV1AuthLogoutLogoutData
   "lookup_decisions": ApiV1CrowdsecDecisionsLookupLookupDecisionsData
   "me": ApiV1AuthMeMeData
   "oidc_status": ApiV1AuthOidcStatusOidcStatusData
   "options": ApiV1AuthOptionsOptionsData
+  "read_host_icon": ApiV1HostIconsRevisionReadHostIconData
   "read_settings": ApiV1SettingsReadSettingsData
+  "read_upload": ApiV1HostIconsUploadsUploadIdReadUploadData
+  "remove_upload": ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadData
   "revoke_api_key": ApiV1AuthApiKeysKeyIdRevokeApiKeyData
   "rotate": ApiV1LogsRotateRotateData
   "run_scheduler_job": ApiV1SystemSchedulerJobsJobIdRunRunSchedulerJobData
   "search_access_log_facets": ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsData
   "server_locations": ApiV1GeoLocationsServerLocationsServerLocationsData
+  "set_host_icon": ApiV1HostIconsSetHostIconData
+  "set_problem_acknowledgement": ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementData
   "stats": ApiV1StatsStatsData
   "summary": ApiV1IntegrationSummarySummaryData
   "tail": ApiV1LogsTailTailData
@@ -561,8 +619,10 @@ export interface OperationResponseTypes {
   "get_drop_lists": ApiV1DropListsGetDropListsResponses
   "get_error_log": ApiV1ErrorLogsLogIdGetErrorLogResponses
   "get_error_log_facets": ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses
+  "get_error_log_overview": ApiV1ErrorLogsOverviewGetErrorLogOverviewResponses
   "get_error_log_status": ApiV1ErrorLogsStatusGetErrorLogStatusResponses
   "get_error_log_timeline": ApiV1ErrorLogsTimelineGetErrorLogTimelineResponses
+  "get_flagged_traffic": ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses
   "get_geo_log_facets": ApiV1GeoEventsFacetsGetGeoLogFacetsResponses
   "get_geo_log_summary": ApiV1GeoEventsSummaryGetGeoLogSummaryResponses
   "get_geo_log_time_series": ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeriesResponses
@@ -577,6 +637,7 @@ export interface OperationResponseTypes {
   "get_ip_profile": ApiV1AnalyticsIpProfileGetIpProfileResponses
   "get_live_summary": ApiV1AnalyticsLiveSummaryGetLiveSummaryResponses
   "get_location_top_ips": ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponses
+  "get_malformed_time_series": ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses
   "get_problem": ApiV1ErrorLogsProblemsKeyGetProblemResponses
   "get_release_check": ApiV1SystemReleaseCheckGetReleaseCheckResponses
   "get_scheduler_jobs": ApiV1SystemSchedulerJobsGetSchedulerJobsResponses
@@ -592,6 +653,8 @@ export interface OperationResponseTypes {
   "get_top_ips": ApiV1AnalyticsTopIpsGetTopIpsResponses
   "get_top_urls": ApiV1AnalyticsTopUrlsGetTopUrlsResponses
   "get_top_user_agents": ApiV1AnalyticsTopUserAgentsGetTopUserAgentsResponses
+  "get_traffic_flow": ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses
+  "get_traffic_origins": ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses
   "health": HealthHealthResponses
   "health_ready": HealthReadyHealthReadyResponses
   "list_access_log_debug": ApiV1AccessLogDebugListAccessLogDebugResponses
@@ -608,6 +671,7 @@ export interface OperationResponseTypes {
   "list_files": ApiV1LogsFilesListFilesResponses
   "list_geo_events": ApiV1GeoEventsListGeoEventsResponses
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsResponses
+  "list_host_icons": ApiV1HostIconsListHostIconsResponses
   "list_instances": ApiV1InstancesListInstancesResponses
   "list_muted_ips": ApiV1MutedIpsListMutedIpsResponses
   "list_problem_labels": ApiV1ErrorLogsProblemsLabelsListProblemLabelsResponses
@@ -616,18 +680,24 @@ export interface OperationResponseTypes {
   "list_report_history": ApiV1AbuseipdbReportsHistoryListReportHistoryResponses
   "list_reported_ips": ApiV1AbuseipdbReportedIpsListReportedIpsResponses
   "list_reports": ApiV1AbuseipdbReportsListReportsResponses
+  "list_uploads": ApiV1HostIconsUploadsListUploadsResponses
   "login": ApiV1AuthLoginLoginResponses
   "logout": ApiV1AuthLogoutLogoutResponses
   "lookup_decisions": ApiV1CrowdsecDecisionsLookupLookupDecisionsResponses
   "me": ApiV1AuthMeMeResponses
   "oidc_status": ApiV1AuthOidcStatusOidcStatusResponses
   "options": ApiV1AuthOptionsOptionsResponses
+  "read_host_icon": ApiV1HostIconsRevisionReadHostIconResponses
   "read_settings": ApiV1SettingsReadSettingsResponses
+  "read_upload": ApiV1HostIconsUploadsUploadIdReadUploadResponses
+  "remove_upload": ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses
   "revoke_api_key": ApiV1AuthApiKeysKeyIdRevokeApiKeyResponses
   "rotate": ApiV1LogsRotateRotateResponses
   "run_scheduler_job": ApiV1SystemSchedulerJobsJobIdRunRunSchedulerJobResponses
   "search_access_log_facets": ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsResponses
   "server_locations": ApiV1GeoLocationsServerLocationsServerLocationsResponses
+  "set_host_icon": ApiV1HostIconsSetHostIconResponses
+  "set_problem_acknowledgement": ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses
   "stats": ApiV1StatsStatsResponses
   "summary": ApiV1IntegrationSummarySummaryResponses
   "tail": ApiV1LogsTailTailResponses
@@ -672,8 +742,10 @@ export interface OperationErrorTypes {
   "get_drop_lists": never
   "get_error_log": ApiV1ErrorLogsLogIdGetErrorLogErrors
   "get_error_log_facets": ApiV1ErrorLogsFacetsGetErrorLogFacetsErrors
+  "get_error_log_overview": ApiV1ErrorLogsOverviewGetErrorLogOverviewErrors
   "get_error_log_status": never
   "get_error_log_timeline": ApiV1ErrorLogsTimelineGetErrorLogTimelineErrors
+  "get_flagged_traffic": ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors
   "get_geo_log_facets": never
   "get_geo_log_summary": ApiV1GeoEventsSummaryGetGeoLogSummaryErrors
   "get_geo_log_time_series": ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeriesErrors
@@ -688,6 +760,7 @@ export interface OperationErrorTypes {
   "get_ip_profile": ApiV1AnalyticsIpProfileGetIpProfileErrors
   "get_live_summary": ApiV1AnalyticsLiveSummaryGetLiveSummaryErrors
   "get_location_top_ips": ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsErrors
+  "get_malformed_time_series": ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors
   "get_problem": ApiV1ErrorLogsProblemsKeyGetProblemErrors
   "get_release_check": never
   "get_scheduler_jobs": never
@@ -703,6 +776,8 @@ export interface OperationErrorTypes {
   "get_top_ips": ApiV1AnalyticsTopIpsGetTopIpsErrors
   "get_top_urls": ApiV1AnalyticsTopUrlsGetTopUrlsErrors
   "get_top_user_agents": ApiV1AnalyticsTopUserAgentsGetTopUserAgentsErrors
+  "get_traffic_flow": ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors
+  "get_traffic_origins": ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors
   "health": never
   "health_ready": HealthReadyHealthReadyErrors
   "list_access_log_debug": ApiV1AccessLogDebugListAccessLogDebugErrors
@@ -719,6 +794,7 @@ export interface OperationErrorTypes {
   "list_files": never
   "list_geo_events": ApiV1GeoEventsListGeoEventsErrors
   "list_geo_locations": ApiV1GeoLocationsListGeoLocationsErrors
+  "list_host_icons": never
   "list_instances": ApiV1InstancesListInstancesErrors
   "list_muted_ips": never
   "list_problem_labels": ApiV1ErrorLogsProblemsLabelsListProblemLabelsErrors
@@ -727,18 +803,24 @@ export interface OperationErrorTypes {
   "list_report_history": ApiV1AbuseipdbReportsHistoryListReportHistoryErrors
   "list_reported_ips": never
   "list_reports": ApiV1AbuseipdbReportsListReportsErrors
+  "list_uploads": never
   "login": ApiV1AuthLoginLoginErrors
   "logout": ApiV1AuthLogoutLogoutErrors
   "lookup_decisions": ApiV1CrowdsecDecisionsLookupLookupDecisionsErrors
   "me": ApiV1AuthMeMeErrors
   "oidc_status": ApiV1AuthOidcStatusOidcStatusErrors
   "options": never
+  "read_host_icon": ApiV1HostIconsRevisionReadHostIconErrors
   "read_settings": never
+  "read_upload": ApiV1HostIconsUploadsUploadIdReadUploadErrors
+  "remove_upload": ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors
   "revoke_api_key": ApiV1AuthApiKeysKeyIdRevokeApiKeyErrors
   "rotate": never
   "run_scheduler_job": ApiV1SystemSchedulerJobsJobIdRunRunSchedulerJobErrors
   "search_access_log_facets": ApiV1AccessLogsFacetsSearchSearchAccessLogFacetsErrors
   "server_locations": never
+  "set_host_icon": ApiV1HostIconsSetHostIconErrors
+  "set_problem_acknowledgement": ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors
   "stats": never
   "summary": ApiV1IntegrationSummarySummaryErrors
   "tail": ApiV1LogsTailTailErrors

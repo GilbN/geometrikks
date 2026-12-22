@@ -42,6 +42,7 @@ class Scene:
     path: str
     viewports: tuple[Viewport, ...]
     live: bool = False
+    phone_alt: str | None = None
     desktop_size: tuple[int, int] | None = None
     """(width, height) in place of the desktop viewport's, for a scene that needs a wider window."""
 
@@ -57,7 +58,21 @@ SCENES: tuple[Scene, ...] = (
     Scene(
         id="dashboard",
         title="Overview",
-        alt="The Overview page with request, geo event, country and malformed request totals and their sparklines, above the traffic origin cards.",
+        alt="The Overview summary with a proxy error alert, a request chart and CrowdSec decisions.",
+        path="/",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="flagged-traffic",
+        title="Flagged traffic",
+        alt="Overview breaks down requests by list and shows the busiest IPs on Spamhaus DROP, the AbuseIPDB blacklist or both.",
+        path="/",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="all-metrics",
+        title="All metrics",
+        alt="The All metrics tab in Overview compares requests and geo events over the last seven days.",
         path="/",
         viewports=("desktop", "phone"),
     ),
@@ -80,6 +95,14 @@ SCENES: tuple[Scene, ...] = (
         title="Access logs",
         alt="The Access Logs request history under a strip of requests per hour, each request with its time, status, method, URL and client IP.",
         path="/access-logs",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="copy-rows",
+        title="Copy rows",
+        alt="Access Logs with three rows selected for copying.",
+        phone_alt="The request menu on a phone offers Copy as JSON and Copy as Markdown.",
+        path="/access-logs?ip=%5B%22203.0.113.0%2F24%22%5D",
         viewports=("desktop", "phone"),
     ),
     Scene(
@@ -151,11 +174,40 @@ SCENES: tuple[Scene, ...] = (
         viewports=("desktop", "phone"),
     ),
     Scene(
+        id="request-preview",
+        title="Request preview",
+        alt="Analytics lists requests from one hour with a link to all matches in Access Logs.",
+        path="/analytics",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="traffic-flow",
+        title="Traffic flow",
+        alt="Traffic flow groups requests by country, host and HTTP status class. Wider bands mean more requests.",
+        path="/analytics",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
         id="ip-inspector",
         title="IP inspector",
         alt="The IP inspector for a banned documentation address under AS64496 with no known location, showing its DROP and AbuseIPDB blacklist marks, its AbuseIPDB score, its request stats, targets and paths.",
         path="/map?inspect={inspect_ip}",
         viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="inspector-location",
+        title="IP inspector with a location map",
+        alt="The IP inspector shows an approximate location above the network, security badges and request chart.",
+        phone_alt="The IP inspector on a phone with a location map, simulated security badges and a request chart.",
+        path="/access-logs?inspect={located_ip}",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="banned-inspector",
+        title="IP inspector with an active ban",
+        alt="The IP inspector shows a scanner's approximate location, simulated CrowdSec ban and request history.",
+        path="/map?inspect={banned_ip}",
+        viewports=("desktop",),
     ),
     Scene(
         id="abuse-report",
@@ -220,6 +272,20 @@ SCENES: tuple[Scene, ...] = (
         title="Appearance",
         alt="The Appearance settings page with the color scheme choices and the themes.",
         path="/settings/appearance",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="color-vision",
+        title="Color vision",
+        alt="The Standard and Colorblind friendly palettes in Appearance with chart patterns on for Colorblind friendly.",
+        path="/settings/appearance",
+        viewports=("desktop", "phone"),
+    ),
+    Scene(
+        id="host-icons",
+        title="Host icons",
+        alt="The app logo picker for media.example.com in Host icons.",
+        path="/settings/appearance/host-icons",
         viewports=("desktop", "phone"),
     ),
     Scene(
@@ -306,16 +372,17 @@ CLIPS: tuple[Clip, ...] = (
         id="tour-clip",
         title="A tour of GeoMetrikks",
         alt=(
-            "A walk through Overview, the live map, Analytics, Access logs, search, Error logs, Geo logs, Security "
-            "and Status."
+            "Check flagged traffic in Overview, follow requests on the live map and in Traffic flow, then search "
+            "the logs, check an IP's approximate location and review Security and Status."
         ),
         cuts=("desktop", "phone"),
         chapters=(
-            "Overview", "Map", "Analytics", "Access logs", "Search", "Error logs", "Geo logs", "Security", "Status",
+            "Overview", "Flagged traffic", "Map", "Analytics", "Traffic flow", "Access logs", "Search",
+            "IP inspector", "Error logs", "Geo logs", "Security", "Status",
         ),
         phone_alt=(
-            "A walk through Overview, the live map, Analytics, Access logs, search, Error logs, Security and Status "
-            "on a phone."
+            "On a phone, check flagged traffic, explore the live map and Traffic flow, see an IP's approximate location, "
+            "then review Error logs, Security and Status."
         ),
     ),
     # Last, because its ban and report change the run's state.
@@ -323,14 +390,14 @@ CLIPS: tuple[Clip, ...] = (
         id="attack-clip",
         title="One attack, start to ban",
         alt=(
-            "A scanner shows up on the live map, is looked up in the IP inspector, banned through CrowdSec, "
-            "reported to AbuseIPDB, and ends on the Banned IPs map."
+            "An operator spots a scanner on the live map, checks a request spike in the IP inspector, "
+            "bans the IP through CrowdSec, simulates an AbuseIPDB report and finds the ban on the map."
         ),
         cuts=("desktop", "phone"),
-        chapters=("Live map", "A scanner", "IP inspector", "Ban", "Its requests", "Report", "Security", "Banned map"),
+        chapters=("Live map", "A scanner", "IP inspector", "Request spike", "Ban", "Its requests", "Report", "Security", "Banned map"),
         phone_alt=(
-            "A scanner shows up in the live tail on a phone, is looked up in the IP inspector, banned through "
-            "CrowdSec, and found on the map with its ban."
+            "On a phone, an operator spots a scanner in the live tail, checks a request spike in the IP "
+            "inspector, bans the IP through CrowdSec and finds the ban on the map."
         ),
     ),
 )
@@ -443,7 +510,7 @@ def capture_plan(
 ) -> dict[str, object]:
     """The JSON the Playwright spec reads; camelCase keys are its contract.
 
-    ``abuseipdb`` holds the answers the browser gives for AbuseIPDB status, blacklist and checks.
+    ``abuseipdb`` holds the browser replies for AbuseIPDB status, blacklist, checks and flagged traffic.
     ``clip_params`` is what every clip take reads: the attackers, the live and burst folders, the frames folder.
     """
     return {

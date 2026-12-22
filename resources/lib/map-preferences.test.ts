@@ -3,10 +3,12 @@ import {
   loadAttributionPreference,
   loadLayerPreference,
   loadLivePreference,
+  loadMapControlsPreference,
   loadSatellitePreference,
   saveAttributionPreference,
   saveLayerPreference,
   saveLivePreference,
+  saveMapControlsPreference,
   saveSatellitePreference,
 } from "@/lib/map-preferences"
 
@@ -37,6 +39,16 @@ describe("map preferences", () => {
     expect(loadLayerPreference()).toBe("banned")
     expect(loadLivePreference()).toBe(true)
   })
+  it("opens desktop controls unless the user hid them", () => {
+    const data = stubStorage()
+    expect(loadMapControlsPreference()).toBe(true)
+    data.set("geometrikks-map-controls", "invalid")
+    expect(loadMapControlsPreference()).toBe(true)
+    saveMapControlsPreference(false)
+    expect(loadMapControlsPreference()).toBe(false)
+    saveMapControlsPreference(true)
+    expect(loadMapControlsPreference()).toBe(true)
+  })
   it("defaults the attribution to expanded and round-trips a collapse", () => {
     const data = stubStorage()
     expect(loadAttributionPreference()).toBe(true)
@@ -57,6 +69,8 @@ describe("map preferences", () => {
     // no stub at all: loaders must return defaults, savers must not throw
     expect(loadLayerPreference()).toBe("markers")
     expect(() => saveLivePreference(true)).not.toThrow()
+    expect(loadMapControlsPreference()).toBe(true)
+    expect(() => saveMapControlsPreference(false)).not.toThrow()
     expect(loadAttributionPreference()).toBe(true)
     expect(() => saveAttributionPreference(false)).not.toThrow()
     expect(loadSatellitePreference()).toBe(false)

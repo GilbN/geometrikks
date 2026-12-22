@@ -18,7 +18,6 @@ import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { CHART_GRANULARITY_OPTIONS, type ChartGranularity } from "@/lib/api"
 import { useTimeRange } from "@/lib/time-range-context"
 
-/** "Buckets: Auto", on the Overview and Analytics section lines and the Geo Logs bar. */
 export function ChartBucketsMenu() {
   const { granularity, setGranularity } = useTimeRange()
   const phone = usePhoneLayout()

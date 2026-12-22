@@ -14,7 +14,14 @@ import { useLocationTopIPs } from "@/lib/queries"
 import { IpBanControls } from "./IpBanControls"
 import { CountryLabel } from "@/components/country-flag"
 import { InspectIpButton } from "@/components/ip-inspector/inspect-ip-button"
-import { POPUP_OFFSET, POPUP_ROW_ICON_STYLE, PopupBadge, PopupCard, PopupRow } from "./PopupCard"
+import {
+  POPUP_OFFSET,
+  POPUP_ROW_ICON_STYLE,
+  markerText,
+  PopupBadge,
+  PopupCard,
+  PopupRow,
+} from "./PopupCard"
 import { MapDetailPanel, PanelSection, PanelStats } from "./MapDetailPanel"
 import { IpLabel } from "@/components/ip-actions/ip-label"
 import { CopyIpButton } from "@/components/ip-actions/ip-actions-menu"
@@ -45,6 +52,7 @@ export interface PopupInfo {
 
 interface MapPopupProps extends PopupInfo {
   onClose: () => void
+  markerColor: string
   /** Every event on the map in the range and filters, for this location's share. */
   totalEvents?: number
   /** Opens the alert behind a decision. Without it the scenario is plain text. */
@@ -119,6 +127,7 @@ export function MapPopup({
   longitude,
   latitude,
   properties,
+  markerColor,
   totalEvents,
   onClose,
   onOpenAlert,
@@ -193,7 +202,7 @@ export function MapPopup({
         <PopupRow
           label="Events"
           icon={<Activity style={POPUP_ROW_ICON_STYLE} />}
-          value={<PopupBadge>{formatNumber(eventCount)}</PopupBadge>}
+          value={<PopupBadge markerColor={markerColor}>{formatNumber(eventCount)}</PopupBadge>}
         />
         <PopupRow
           label="Unique IPs"
@@ -339,32 +348,42 @@ function PanelTopIpRow({
   locationId: number
   onOpenAlert?: (decision: DecisionRef) => void
 }) {
+  const ipv6 = ip.includes(":")
   return (
-    <li className="flex min-h-13 items-center gap-2 border-b border-border/60 py-1 last:border-0">
-      <span className="w-4 shrink-0 text-xs tabular-nums text-muted-foreground">{rank}</span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center">
-          <IpStatusDetails
-            ip={ip}
-            context={[place, network].filter(Boolean).join(" · ")}
-            fromLocationId={locationId}
-            onOpenAlert={onOpenAlert}
-          >
-            <IpLabel ip={ip} className="text-[15px] break-all" />
-          </IpStatusDetails>
-          {/* Beside the IP rather than with the actions, so the line below keeps room for the network. */}
-          <CopyIpButton ip={ip} className="-my-3 ml-0.5 size-11 shrink-0 rounded-full" />
-        </span>
-        <span className="line-clamp-2 text-xs text-muted-foreground">
-          <TopIpMeta ip={ip} eventCount={eventCount} network={network} />
-        </span>
+    <li className="grid min-h-13 grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-2 border-b border-border/60 py-1 last:border-0">
+      <span className="text-xs tabular-nums text-muted-foreground">{rank}</span>
+      <span
+        className={
+          ipv6 ? "col-span-2 flex items-center" : "flex items-center @max-[21rem]:col-span-2"
+        }
+      >
+        <IpStatusDetails
+          ip={ip}
+          context={[place, network].filter(Boolean).join(" · ")}
+          fromLocationId={locationId}
+          onOpenAlert={onOpenAlert}
+        >
+          <IpLabel ip={ip} wrap className={ipv6 ? "text-sm" : "text-[15px]"} />
+        </IpStatusDetails>
+        <CopyIpButton ip={ip} className="-my-3 ml-0.5 size-11 shrink-0 rounded-full" />
       </span>
-      <InspectIpButton
-        ip={ip}
-        fromLocationId={locationId}
-        className="size-11 rounded-full [&_svg:not([class*='size-'])]:size-5"
-      />
-      <PanelBanButton ip={ip} />
+      <span className="col-start-2 line-clamp-2 text-xs text-muted-foreground">
+        <TopIpMeta ip={ip} eventCount={eventCount} network={network} />
+      </span>
+      <span
+        className={
+          ipv6
+            ? "flex items-center gap-2"
+            : "flex items-center gap-2 @min-[21rem]:col-start-3 @min-[21rem]:row-span-2 @min-[21rem]:row-start-1"
+        }
+      >
+        <InspectIpButton
+          ip={ip}
+          fromLocationId={locationId}
+          className="size-11 rounded-full [&_svg:not([class*='size-'])]:size-5"
+        />
+        <PanelBanButton ip={ip} />
+      </span>
     </li>
   )
 }
@@ -374,6 +393,7 @@ export function LocationPanel({
   longitude,
   latitude,
   properties,
+  markerColor,
   totalEvents,
   onClose,
   onOpenAlert,
@@ -413,7 +433,13 @@ export function LocationPanel({
     >
       <PanelStats
         items={[
-          { label: "Events", value: formatNumber(eventCount), accent: true },
+          {
+            label: "Events",
+            value: (
+              <span style={{ color: markerText(markerColor) }}>{formatNumber(eventCount)}</span>
+            ),
+            accent: true,
+          },
           { label: "Unique IPs", value: topIPsData ? formatNumber(topIPsData.uniqueIps) : "–" },
           {
             label: "Of all events",
@@ -438,7 +464,7 @@ export function LocationPanel({
                 : `Top ${topIps.length} IPs`
           }
         >
-          <ol>
+          <ol className="@container">
             {topIps.map((ip, index) => (
               <PanelTopIpRow
                 key={ip.ipAddress}

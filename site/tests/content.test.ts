@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { docsMetadata, operationDescription } from "../lib/docs-metadata";
 import { contentSlugs } from "../scripts/lib/content";
 import { visit } from "unist-util-visit";
 import { extractLinks, parseMarkdown } from "../scripts/lib/markdown";
@@ -86,6 +87,22 @@ function envNames(source: string): string[] {
   });
   return names;
 }
+
+test("each search override belongs to a page in at least one docs version", () => {
+  const docsDir = dirname(nextDir);
+  const versions = readdirSync(docsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => contentSlugs(join(docsDir, entry.name)));
+  expect([...docsMetadata.keys()].filter((slug) => !versions.some((slugs) => slugs.has(slug)))).toEqual([]);
+});
+
+test("API previews keep complete sentences and filenames", () => {
+  const operation = { method: "get", path: "/api/v1/logs/files" };
+  expect(operationDescription(operation, "List logs", "Lists geometrikks.log and its `.gz` archives. More details."))
+    .toBe('GET /api/v1/logs/files · Lists geometrikks.log and its ".gz" archives.');
+  expect(operationDescription(operation, "List logs", "Returns " + "many ".repeat(40) + "files."))
+    .toBe("GET /api/v1/logs/files · List logs.");
+});
 
 describe("content/docs/next", () => {
   test("pages link to each other with relative file links", () => {

@@ -13,6 +13,9 @@ export default defineConfig({
     semi: false,
     ignorePatterns: [
       "resources/generated/**",
+      "resources/static/host-icons/**",
+      "resources/lib/host-icon-pairs.json",
+      "scripts/host-icon-sources.json",
       "resources/routeTree.gen.ts",
       "site/**",
       ".vscode/**",
@@ -152,7 +155,11 @@ export default defineConfig({
           },
           {
             // Hashed filenames, so a cached flag never goes stale.
-            urlPattern: ({ url }) => url.pathname.startsWith("/static/assets/flags/"),
+            // A pasted icon URL can share this path and include a private query string.
+            urlPattern: ({ request, url, sameOrigin }) =>
+              sameOrigin &&
+              request.destination === "image" &&
+              url.pathname.startsWith("/static/assets/flags/"),
             handler: "CacheFirst",
             options: {
               cacheName: "country-flags",

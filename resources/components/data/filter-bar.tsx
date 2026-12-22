@@ -11,7 +11,7 @@
  */
 import { Fragment, useEffect, useId, useRef, useState } from "react"
 import { Combobox as ComboboxPrimitive } from "@base-ui/react"
-import { Ban, ChevronDown, EyeOff, Eye, X } from "lucide-react"
+import { Ban, ChevronDown, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Combobox, ComboboxContent } from "@/components/ui/combobox"
 import { FilterComboboxOptions } from "@/components/ui/filter-combobox"
@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input"
 import { Kbd } from "@/components/ui/kbd"
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { MutedIpsButton } from "./muted-ips-button"
 import { FilterBarToolsSlot } from "@/components/data/filter-bar-slot"
 import { AddFilterMenu, type FilterValueSearch } from "@/components/data/filter-bar-menu"
 import {
@@ -28,11 +29,13 @@ import {
   orderChips,
   parseChipId,
   switchMode,
+  typedFieldValue,
   type FilterBarField,
   type FilterMode,
   type ListFilterBarField,
   type TypedFilterBarField,
 } from "@/components/data/filter-bar-fields"
+import { addToPair } from "@/lib/filter-pairs"
 import type { MutedScope } from "@/lib/muted-ips"
 import type { MyIpExclusion } from "@/lib/my-ip-exclusion"
 import { useFilterPins } from "@/lib/table-view"
@@ -48,6 +51,7 @@ export function FilterBar({
   pageId,
   leading,
   search,
+  shortcuts,
   trailing,
   fields,
   activeCount,
@@ -64,6 +68,7 @@ export function FilterBar({
   leading?: React.ReactNode
   /** The page's search field. Without one, `/` opens the Filter menu. */
   search?: React.ReactNode
+  shortcuts?: React.ReactNode
   /** Page controls at the right end, after the Muted IPs button. */
   trailing?: React.ReactNode
   fields: FilterBarField[]
@@ -260,6 +265,7 @@ export function FilterBar({
           onToggleMuted={onToggleMuted}
           valueSearch={valueSearch}
         />
+        {shortcuts}
       </div>
       <div className="flex h-9 shrink-0 items-center gap-2">
         {activeCount >= 2 && (
@@ -283,51 +289,6 @@ export function FilterBar({
         <FilterBarToolsSlot />
       </div>
     </div>
-  )
-}
-
-const HIDING =
-  "border-primary/45 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary dark:border-primary/45 dark:bg-primary/10"
-
-/** The Muted IPs switch at the right of the bar, while the list has entries. */
-function MutedIpsButton({ scope, onToggle }: { scope: MutedScope; onToggle: () => void }) {
-  const hintId = useId()
-  if (scope.chip === "none") return null
-  const hiding = scope.chip === "hiding"
-  const greyed = scope.chip === "greyed"
-  const title = greyed
-    ? "Muted IPs: off while filtering by IP"
-    : hiding
-      ? "Muted IPs hidden"
-      : "Muted IPs shown"
-  // aria-disabled, not disabled, so the button keeps focus and its reason reaches a keyboard.
-  return (
-    <>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        aria-label="Hide muted IPs"
-        aria-pressed={greyed ? undefined : hiding}
-        aria-disabled={greyed || undefined}
-        aria-describedby={greyed ? hintId : undefined}
-        title={title}
-        onClick={greyed ? undefined : onToggle}
-        className={cn(
-          "h-8 gap-1.5 px-2.5 text-[13px] tabular-nums",
-          hiding && HIDING,
-          greyed && "cursor-not-allowed opacity-50 hover:bg-transparent",
-        )}
-      >
-        {scope.chip === "shown" ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
-        {scope.count}
-      </Button>
-      {greyed && (
-        <span id={hintId} className="sr-only">
-          Off while filtering by IP
-        </span>
-      )}
-    </>
   )
 }
 
@@ -382,7 +343,9 @@ function ChipFace({
   const shown = values.slice(0, max)
   const more = values.length - shown.length
   const labelFor = field.labelFor as (value: string | number) => string
-  const chipValue = field.chipValue as ((value: string | number) => React.ReactNode) | undefined
+  const chipValue = field.chipValue as
+    | ((value: string | number, count: number) => React.ReactNode)
+    | undefined
   const spoken = `${field.label} ${not ? "is not" : "is"} ${values.map(labelFor).join(", ")}`
   return (
     <span
@@ -427,7 +390,7 @@ function ChipFace({
                       <span className="shrink-0 font-normal text-muted-foreground">, </span>
                     )}
                     <span className="min-w-0 truncate [&>img]:mr-1.5 [&>img]:align-[-1px]">
-                      {chipValue ? chipValue(value) : labelFor(value)}
+                      {chipValue ? chipValue(value, values.length) : labelFor(value)}
                     </span>
                   </Fragment>
                 ))}
@@ -615,6 +578,7 @@ function ListChip(
           label={field.label}
           selected={selected}
           labelFor={field.labelFor as (value: string | number) => string}
+          truncateOptions={field.truncateOptions}
           iconFor={field.iconFor as ((value: string | number) => React.ReactNode) | undefined}
           loading={field.loading}
           emptyText={field.emptyText}
@@ -638,7 +602,7 @@ function TypedChip(props: Omit<ChipProps, "field"> & { field: TypedFilterBarFiel
   const value = draft.trim()
   const invalid = value !== "" && !field.validate(value)
   const hintText = invalid && field.hint ? field.hint(value) : null
-  const setValues = (next: string[]) => setModeValues(field, mode, next)
+  const exclude = field.exclude ?? []
   // The bar can close the picker itself, as Clear does, without onOpenChange.
   useEffect(() => {
     if (!open) setDraft("")
@@ -675,7 +639,15 @@ function TypedChip(props: Omit<ChipProps, "field"> & { field: TypedFilterBarFiel
               if (event.key !== "Enter") return
               event.preventDefault()
               if (!value || invalid) return
-              if (!values.includes(value)) setValues([...values, value])
+              const stored = typedFieldValue(field, draft)
+              if (!stored) return
+              // A link can put one value in both lists. Typing a value touches that value alone,
+              // as the phone drawer does, so another value's overlap stays as the link set it.
+              const side = mode === "is" ? "include" : "exclude"
+              const [nextInclude, nextExclude] = addToPair(field.include, exclude, side, stored)
+              if (nextInclude !== field.include || nextExclude !== exclude) {
+                field.onChange(nextInclude, nextExclude)
+              }
               setDraft("")
             }}
             placeholder={field.placeholder}
@@ -705,7 +677,9 @@ function TypedChip(props: Omit<ChipProps, "field"> & { field: TypedFilterBarFiel
                   type="button"
                   aria-label={`Remove ${field.labelFor(entry)}`}
                   onClick={() => {
-                    setValues(values.filter((v) => v !== entry))
+                    const rest = values.filter((v) => v !== entry)
+                    if (mode === "is") field.onChange(rest, exclude)
+                    else field.onChange(field.include, rest)
                     // The row and its button go, so the field takes the focus.
                     inputRef.current?.focus()
                   }}

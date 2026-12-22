@@ -687,10 +687,9 @@ def test_pick_attackers_takes_the_first_two_city_placed_ipv4_detections() -> Non
     assert pick_attackers(list(stats), stats) == ("10.9.0.4", "10.9.0.5")
 
 
-def test_pick_attackers_refuses_when_fewer_than_two_qualify() -> None:
+def test_pick_attackers_keeps_a_single_city_for_the_inspector() -> None:
     stats = {entry.ip: entry for entry in (_scanner("10.9.0.4"), _scanner("2a01:4f8::1"))}
-    with pytest.raises(FixtureError, match="raise --rows"):
-        pick_attackers(list(stats), stats)
+    assert pick_attackers(list(stats), stats) == ("10.9.0.4",)
 
 
 def test_pick_fixture_ips_names_two_attackers_among_the_detections() -> None:
@@ -718,7 +717,23 @@ def test_feed_bodies_never_list_an_attacker_asn() -> None:
     assert [a.asn for a in asns] == [DOC_ASN]
 
 
-def test_pick_fixture_ips_leaves_the_attackers_empty_when_too_few_qualify() -> None:
+def test_pick_fixture_ips_leaves_the_attackers_empty_when_none_qualify() -> None:
     unplaced = [dataclasses.replace(entry, city=None) for entry in scanners(30)]
     picked = pick_fixture_ips(unplaced + people(5) + docs())
     assert picked.attackers == ()
+
+
+def test_pick_fixture_ips_promotes_city_ipv4_scanners_into_detections() -> None:
+    pool = scanners(30)
+    # Remove cities from the default detection slice (ranks 16..19) while leaving later ranks placed.
+    adjusted = [
+        dataclasses.replace(entry, city=None) if 16 <= index < 20 else entry
+        for index, entry in enumerate(pool)
+    ]
+    picked = pick_fixture_ips(adjusted + people(5) + docs())
+    assert len(picked.detections) == 4
+    assert len(picked.attackers) == 2
+    assert set(picked.attackers) <= set(picked.detections)
+    assert picked.captcha not in picked.detections
+    assert set(picked.detections).isdisjoint(picked.active_bans)
+    assert set(picked.detections).isdisjoint(picked.expired_bans)

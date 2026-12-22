@@ -1,20 +1,32 @@
-import type { ChartConfig } from "@/components/ui/chart"
+import type { ReactNode } from "react"
+import type { Mark } from "@/lib/color-vision"
+import { MarkKey } from "@/components/status-marks"
 
-/** Footer legend for a SignalPanel: one dot and label per series in `config`. */
-export function ChartLegendRow({ config, label }: { config: ChartConfig; label: string }) {
+export function ChartLegendRow({
+  label,
+  stamp,
+  announce,
+  entries,
+  line,
+}: {
+  label: string
+  stamp?: string
+  announce: boolean
+  entries: { key: string; label: ReactNode; color: string; mark: Mark; value?: string }[]
+  line: boolean
+}) {
   return (
     <div
-      className="flex flex-wrap items-center gap-x-4 gap-y-1 max-md:grid max-md:grid-cols-2"
+      aria-live={announce ? "polite" : "off"}
+      aria-atomic="true"
+      className="flex flex-wrap items-center gap-x-4 gap-y-1"
       aria-label={label}
     >
-      {Object.entries(config).map(([key, item]) => (
-        <span key={key} className="inline-flex items-center gap-2">
-          <span
-            aria-hidden
-            className="size-2 rounded-full"
-            style={{ backgroundColor: item.color }}
-          />
-          {item.label}
+      {stamp && <span>{stamp}</span>}
+      {entries.map(({ key, label, color, mark, value }) => (
+        <span key={key} className="inline-flex items-center gap-1">
+          <MarkKey color={color} mark={mark} line={line} />
+          {label} {value != null && <b>{value}</b>}
         </span>
       ))}
     </div>

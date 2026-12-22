@@ -6,12 +6,21 @@
 import { memo, useCallback, useEffect, useMemo } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { CountryFlag, CountryLabel } from "@/components/country-flag"
+import { useTheme } from "@/components/theme-provider"
 import { LogTimeline, useTimelineShown } from "@/components/log-timeline"
 import { CombinedSortHead } from "@/components/data/combined-sort-head"
 import { DataTableFrame } from "@/components/data/data-table-frame"
 import { recordStatus } from "@/components/data/detail-sheet"
 import { useFilterBarToolsSlot } from "@/components/data/filter-bar-slot"
-import { rowActivation } from "@/components/data/row-activation"
+import {
+  selectableRow,
+  SelectionCell,
+  selectionColumn,
+  useRowSelection,
+  useSelectionControls,
+  type SelectionControls,
+} from "@/components/data/row-selection-controls"
+import { tableFields } from "./copy-fields"
 import { sortOptions } from "@/components/data/sort-options"
 import { SortableHead } from "@/components/data/sortable-head"
 import { TableSortDrawer } from "@/components/data/table-sort-drawer"
@@ -35,7 +44,7 @@ import { useDockedColumns } from "@/components/error-logs/use-docked-columns"
 import { LevelBadge } from "@/components/error-logs/level-badge"
 import { LineDock } from "@/components/error-logs/line-dock"
 import { dockedProblemKey, problemLinkStale } from "@/components/error-logs/line-record"
-import { ERROR_TIMELINE_CONFIG } from "@/components/error-logs/timeline-config"
+import { errorTimelines } from "@/components/error-logs/timeline-config"
 import { IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
 import { PaginationFooter } from "@/components/ui/pagination-footer"
@@ -284,7 +293,7 @@ function renderCell(
       return line.clientIp ? (
         <span className="flex items-center gap-1.5">
           <CountryFlag code={line.countryCode} name={line.countryName} standalone />
-          <IpLabel ip={line.clientIp} short />
+          <IpLabel ip={line.clientIp} short className="ml-0" />
         </span>
       ) : (
         <Dash />
@@ -348,7 +357,7 @@ function LineNarrowCell({ line, timeFormat }: { line: ErrorLogLine; timeFormat: 
         {line.clientIp && (
           <span className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5">
             <CountryFlag code={line.countryCode} name={line.countryName} standalone />
-            <IpLabel ip={line.clientIp} short />
+            <IpLabel ip={line.clientIp} short className="ml-0" />
           </span>
         )}
       </div>
@@ -364,6 +373,7 @@ const LinesTableBody = memo(function LinesTableBody({
   timeFormat,
   openedKey,
   onSelect,
+  controls,
 }: {
   rows: ErrorLogLine[]
   columns: readonly LineDisplayColumn[]
@@ -371,13 +381,14 @@ const LinesTableBody = memo(function LinesTableBody({
   narrow: boolean
   timeFormat: TimeFormat
   openedKey: number | null
+  controls?: SelectionControls
   onSelect: (line: ErrorLogLine) => void
 }) {
   return (
     <IpMarksProvider>
       <VirtualTableBody
         rows={rows}
-        columnCount={narrow ? 1 : columns.length}
+        columnCount={(narrow ? 1 : columns.length) + (controls ? 1 : 0)}
         getRowKey={getRowKey}
         shortcutValues={noShortcutValues}
         openedKey={openedKey}
@@ -387,8 +398,15 @@ const LinesTableBody = memo(function LinesTableBody({
           <TableRow
             key={line.id}
             aria-label={`Error line ${line.id}, ${line.level}, ${line.message}`}
-            {...rowActivation<HTMLTableRowElement>(() => onSelect(line))}
+            {...selectableRow(controls, getRowKey(line), () => onSelect(line))}
           >
+            {controls && (
+              <SelectionCell
+                controls={controls}
+                rowKey={getRowKey(line)}
+                label={`Select error line ${line.id}`}
+              />
+            )}
             {narrow ? (
               <LineNarrowCell line={line} timeFormat={timeFormat} />
             ) : (
@@ -440,7 +458,7 @@ export function LinesTable({
     [filters, setFilters],
   )
   const filterFields = useMemo(() => errorLogFilterFields(filters), [filters])
-  const { range, customRange } = useTimeRange()
+  const { range, customRange, refetchInterval } = useTimeRange()
   const recordLink = useRecordLink()
   const recordKey = useMemo(() => parseLineRecord(recordLink.search), [recordLink.search])
   const recordQuery = useErrorLogRecord(recordKey)
@@ -469,19 +487,44 @@ export function LinesTable({
   const fill = useFilterBarToolsSlot() !== null && !narrow
   const [timeFormat] = useTimeFormat()
 
-  const { data, isLoading, isError, isPlaceholderData, dataUpdatedAt } = useErrorLogLines({
-    filters: filterFields,
-    currentPage: page,
+  const resetKey = JSON.stringify([
+    page,
     pageSize,
     sort,
     order,
-    muted,
-  })
+    filters,
+    range,
+    customRange,
+    muted.flag,
+    muted.version,
+  ])
+  const selection = useRowSelection(resetKey, narrow)
+  const { data, isSuccess, isLoading, isError, isPlaceholderData, dataUpdatedAt } =
+    useErrorLogLines({
+      paused: selection.paused,
+      filters: filterFields,
+      currentPage: page,
+      pageSize,
+      sort,
+      order,
+      muted,
+    })
+  const { patternStyle } = useTheme()
   const [timelineShown] = useTimelineShown("error-logs")
   const timeline = useErrorLogTimeline(isPlaceholderData ? undefined : data?.sent, dataUpdatedAt, {
     enabled: timelineShown,
   })
   const rows = data?.items ?? []
+  const state = dataState(isLoading, isError, rows.length)
+  const picking = useSelectionControls(selection, {
+    rows,
+    getRowKey,
+    state,
+    isSuccess,
+    isPlaceholderData,
+    autoRefresh: !!refetchInterval,
+    fields: tableFields(columns.flatMap((c) => c.fields)),
+  })
   const problemQuery = useDockedErrorProblem(
     dockedProblemKey(recordQuery.data, rows, recordKey?.id ?? null),
   )
@@ -559,6 +602,7 @@ export function LinesTable({
         className={cn(fill && "flex min-h-0 flex-col")}
       >
         <DataTableFrame
+          ref={picking.frame}
           fill={fill}
           title="Error lines"
           description="Proxy error log lines in the selected time range. Select a line for its details."
@@ -573,24 +617,27 @@ export function LinesTable({
                 onSortChange={onSortChange}
               />
             ) : (
-              <TableViewMenu
-                density={density}
-                onDensityChange={setDensity}
-                layout={layout}
-                onLayoutChange={setLayout}
-                layoutHint="Request, Client, Location"
-                fields={LINE_VIEW_FIELDS}
-                visible={visible}
-                onToggleField={toggleColumn}
-                canReset={hasOverrides || hasViewOverrides}
-                onReset={() => {
-                  resetColumns()
-                  resetView()
-                }}
-              />
+              <>
+                {picking.button}
+                <TableViewMenu
+                  density={density}
+                  onDensityChange={setDensity}
+                  layout={layout}
+                  onLayoutChange={setLayout}
+                  layoutHint="Request, Client, Location"
+                  fields={LINE_VIEW_FIELDS}
+                  visible={visible}
+                  onToggleField={toggleColumn}
+                  canReset={hasOverrides || hasViewOverrides}
+                  onReset={() => {
+                    resetColumns()
+                    resetView()
+                  }}
+                />
+              </>
             )
           }
-          state={dataState(isLoading, isError, rows.length)}
+          state={state}
           error="Failed to load error lines."
           empty="No error lines match these filters in this range."
           beforeBody={
@@ -598,46 +645,47 @@ export function LinesTable({
               <LogTimeline
                 query={timeline}
                 onRangeChange={onTimelineRange}
-                config={ERROR_TIMELINE_CONFIG}
+                config={errorTimelines[patternStyle]}
               />
             )
           }
           footer={
-            <PaginationFooter
-              page={page}
-              pageCount={pageCount}
-              total={total}
-              onPageChange={onPageChange}
-              disabled={isPlaceholderData}
-              pageSize={pageSize}
-              pageSizes={LINE_PAGE_SIZES}
-              onPageSizeChange={onPageSizeChange}
-            />
+            <>
+              {picking.status}
+              <PaginationFooter
+                replacement={picking.bar}
+                page={page}
+                pageCount={pageCount}
+                total={total}
+                onPageChange={onPageChange}
+                disabled={isPlaceholderData}
+                pageSize={pageSize}
+                pageSizes={LINE_PAGE_SIZES}
+                onPageSizeChange={onPageSizeChange}
+              />
+            </>
           }
         >
           <VirtualTable
             narrow={narrow}
             fill={fill}
             density={density}
-            columns={columns}
+            columns={picking.controls ? [selectionColumn, ...columns] : columns}
             rowCount={rows.length}
             onScrollElement={roomRef}
-            style={{ minWidth: narrow ? undefined : `${tableMinRem(columns)}rem` }}
-            resetKey={JSON.stringify([
-              page,
-              pageSize,
-              sort,
-              order,
-              filters,
-              range,
-              customRange,
-              muted.flag,
-              muted.version,
-            ])}
+            style={{
+              minWidth: narrow
+                ? undefined
+                : `${tableMinRem(columns) + (picking.controls ? 2.25 : 0)}rem`,
+            }}
+            resetKey={resetKey}
           >
             {!narrow && (
               <TableHeader>
-                <TableRow>{header}</TableRow>
+                <TableRow>
+                  {picking.header}
+                  {header}
+                </TableRow>
               </TableHeader>
             )}
             <LinesTableBody
@@ -648,6 +696,7 @@ export function LinesTable({
               narrow={narrow}
               timeFormat={timeFormat}
               openedKey={recordKey?.id ?? null}
+              controls={picking.controls}
               onSelect={openRecord}
             />
           </VirtualTable>

@@ -496,29 +496,29 @@ export function LogsOverview() {
   return (
     <div className="space-y-4">
       {/* Clips like the default but lets the new-lines pill stick to the page. */}
-      <Card className="overflow-clip">
-        <CardHeader>
+      <Card className="@container overflow-clip">
+        <CardHeader className="@max-xs:px-3">
           <Tabs
             value={activeTab}
             onValueChange={(v) => setActiveTab(v as "app" | "login" | "downloads")}
           >
-            <TabsList>
+            <TabsList className="@max-xs:[&_button]:px-1 @max-xs:[&_button]:text-xs">
               <TabsTrigger value="app">System log</TabsTrigger>
               <TabsTrigger value="login">Login log</TabsTrigger>
               <TabsTrigger value="downloads">Downloads</TabsTrigger>
             </TabsList>
           </Tabs>
           {activeTab === "downloads" ? (
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-col items-start gap-3 @md:flex-row @md:items-center @md:justify-between">
               <div className="flex items-center gap-3">
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10">
                   <FolderDown className="h-4 w-4 text-primary" />
                 </div>
                 <div>
-                  <CardTitle className="text-base">Log downloads</CardTitle>
+                  <CardTitle>Log downloads</CardTitle>
                   <CardDescription>
-                    Raw files behind the live stream: the application log, login log, and ingested
-                    reverse proxy access logs.
+                    Choose Rotate logs to archive the application and login logs. Proxy access logs
+                    stay unchanged.
                   </CardDescription>
                 </div>
               </div>
@@ -538,21 +538,21 @@ export function LogsOverview() {
                 <ScrollText className="h-4 w-4 text-primary" />
               </div>
               <div>
-                <CardTitle className="text-base">
+                <CardTitle>
                   <span className="inline-flex items-center gap-2">
                     <StatusLed tone={ledTone} pulse={ledPulse} />
                     Live log stream
                   </span>
                 </CardTitle>
                 <CardDescription>
-                  Streaming from the {activeTab === "login" ? "login" : "application"} log. Newest
-                  first; buffer keeps the last 2,000 lines.{" "}
-                  <span className="tabular-nums">
-                    {activeEntries.length.toLocaleString()} buffered
+                  {activeTab === "login"
+                    ? "Track sign-ins, failed login attempts, sign-outs and API key activity."
+                    : "Follow GeoMetrikks events and errors as they happen. Find proxy requests in Access Logs and proxy errors in Error Logs."}
+                  <span className="block tabular-nums">
+                    Newest first. {activeEntries.length.toLocaleString()} of{" "}
+                    {MAX_RECORDS.toLocaleString()} lines buffered
+                    {totalDropped > 0 && `, ${totalDropped.toLocaleString()} dropped`}
                   </span>
-                  {totalDropped > 0 ? (
-                    <span className="tabular-nums">, {totalDropped.toLocaleString()} dropped</span>
-                  ) : null}
                 </CardDescription>
               </div>
             </div>

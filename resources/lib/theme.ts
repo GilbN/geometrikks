@@ -3,11 +3,31 @@
 export const THEMES = ["system", "light", "dark"] as const
 
 export type Theme = (typeof THEMES)[number]
+export type DisplayFont = "runr" | "inter"
 
 export const DEFAULT_MODE = "dark" satisfies Theme
 
 export function parseTheme(value: string | null, fallback: Theme = "system"): Theme {
   return (THEMES as readonly string[]).includes(value ?? "") ? (value as Theme) : fallback
+}
+
+export const VISION_OPTIONS = ["standard", "colorblind"] as const
+export type ColorVision = (typeof VISION_OPTIONS)[number]
+export const DEFAULT_VISION: ColorVision = "standard"
+export function parseColorVision(value: string | null): ColorVision {
+  return value === "colorblind" ? value : DEFAULT_VISION
+}
+
+export type PatternStyle = "solid" | "patterned"
+
+export const PATTERN_KEYS = {
+  standard: "geometrikks-patterns-standard",
+  colorblind: "geometrikks-patterns-colorblind",
+} as const satisfies Record<ColorVision, string>
+
+export function parsePatternStyle(vision: ColorVision, value: string | null): PatternStyle {
+  if (value === "solid" || value === "patterned") return value
+  return vision === "colorblind" ? "patterned" : "solid"
 }
 
 export type ResolvedTheme = Exclude<Theme, "system">
@@ -93,6 +113,8 @@ export const LEGACY_ACCENT_THEMES: Record<string, ColorTheme> = {
 
 export const THEME_STORAGE_KEYS = {
   mode: "geometrikks-theme",
+  colorVision: "geometrikks-color-vision",
+  themeColors: "geometrikks-theme-colors",
   lightTheme: "geometrikks-light-theme",
   darkTheme: "geometrikks-dark-theme",
   legacyAccent: "geometrikks-accent",

@@ -264,7 +264,11 @@ test.describe("requests chart", () => {
     await page.mouse.up()
     await page.mouse.move(0, 0)
     await page.keyboard.press("End")
-    await expect(card.locator('rect[fill="var(--card)"]')).toHaveCount(0)
+    await expect(chart).not.toBeFocused()
+    await expect(card.getByRole("button", { name: "Show requests" })).toBeVisible()
+    await expectReadout(card, `${points[30].totalRequests.toLocaleString("en-US")} requests`)
+    await page.keyboard.press("Escape")
+    await expect(card.getByRole("button", { name: "Show requests" })).toHaveCount(0)
     await chart.focus()
 
     // Home goes to the first bucket even as the first key press.
@@ -353,8 +357,52 @@ test.describe("requests chart", () => {
     await expect(page.getByRole("menuitemradio", { name: "Stacked area" })).toBeFocused()
     await page.keyboard.press("Enter")
     await expect(page.getByRole("menu")).toBeHidden()
-    await expect(card.getByRole("button", { name: /^Chart options: Requests, Area/ })).toBeFocused()
+    await expect(
+      card.getByRole("button", { name: /^Chart options: Requests, Stacked area/ }),
+    ).toBeFocused()
     await expect(card.locator(".recharts-area")).toHaveCount(4)
+  })
+
+  test("Area and Lines draw equal status counts at the same height", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await mockTimeSeries(
+      page,
+      points.map((point, index) => {
+        const count = index + 1
+        return {
+          ...point,
+          totalRequests: 5 * count,
+          status2xx: count,
+          status3xx: count,
+          status4xx: count,
+          status5xx: count,
+          errorRate: 0.4,
+        }
+      }),
+    )
+    await page.goto("/analytics")
+    const card = panel(page, "Requests")
+    for (const [view, selector] of [
+      ["Area", ".recharts-area-curve"],
+      ["Lines", ".recharts-line-curve"],
+    ] as const) {
+      await choose(page, card, "Requests", view)
+      const curves = card.locator(selector)
+      // Equal counts include Other statuses. Stacking would put each curve above the last.
+      await expect
+        .poll(() =>
+          curves.evaluateAll((paths) => {
+            const shapes = paths.map((path) => path.getAttribute("d"))
+            return shapes.length === 5 && Boolean(shapes[0]) && new Set(shapes).size === 1
+          }),
+        )
+        .toBe(true)
+      await page.reload()
+      await expect(
+        card.getByRole("button", { name: `Chart options: Requests, ${view}`, exact: true }),
+      ).toBeVisible()
+      await expect(curves).toHaveCount(5)
+    }
   })
 })
 
@@ -590,6 +638,25 @@ test.describe("latency chart", () => {
     await at(12)
     await expectReadout(card, "p99n/a")
   })
+})
+
+test("the bandwidth curve and legend stay free of shadows in both schemes", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("geometrikks-theme", "system"))
+  await page.emulateMedia({ colorScheme: "dark" })
+  await mockTimeSeries(
+    page,
+    Array.from({ length: BUCKETS }, (_, i) => timeSeriesPoint(i)),
+  )
+  await page.goto("/analytics")
+  const bandwidth = panel(page, "Bandwidth")
+  const curve = bandwidth.locator(".recharts-area-curve")
+  const key = readout(bandwidth).getByText("Bytes sent").locator("svg")
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme })
+    await expect(page.locator("html")).toHaveClass(new RegExp(colorScheme))
+    await expect(curve).toHaveCSS("filter", "none")
+    await expect(key).toHaveCSS("filter", "none")
+  }
 })
 
 test("latency marks timed hours that have empty hours on both sides", async ({ page }) => {

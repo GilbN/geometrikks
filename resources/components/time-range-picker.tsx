@@ -180,7 +180,7 @@ export function TimeRangePicker({
     return (
       <Drawer open={rangeDrawerOpen} onOpenChange={setRangeDrawerOpen}>
         <DrawerTrigger asChild>{trigger}</DrawerTrigger>
-        <DrawerContent>
+        <DrawerContent onCloseAutoFocus={onCloseAutoFocus}>
           <DrawerHeader>
             <DrawerTitle>{refreshControls ? "Time range and refresh" : "Time range"}</DrawerTitle>
             <DrawerDescription className="sr-only">

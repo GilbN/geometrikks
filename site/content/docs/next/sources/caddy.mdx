@@ -1,9 +1,11 @@
 ---
 title: Caddy
-description: Write Caddy's JSON access log to a file, add upstream timing, and keep the time and duration formats GeoMetrikks reads.
+description: Read Caddy's JSON access logs in GeoMetrikks and measure how long upstream requests take.
 ---
 
-GeoMetrikks reads Caddy's native JSON access log, the `caddy-json` format. Caddy logs to stderr by default, so give the site, or a wildcard site block, a `log` directive that writes to a file.
+Enable access logging with the [`log` directive](https://caddyserver.com/docs/caddyfile/directives/log) in your Caddyfile. Caddy sends logs to stderr by default. Set `output file` and `format json` to write a JSON log. GeoMetrikks reads the [mounted file](#point-geometrikks-at-the-file) in `caddy-json` format.
+
+If Caddy runs behind a CDN, [check the client address](#client-address) first. If all requests appear at one data center, Caddy may be logging the CDN's IP address.
 
 ## Write the log to a file
 
@@ -23,35 +25,51 @@ app.example.com {
 }
 ```
 
-The `log_append` line is optional. It adds an `upstream_duration_ms` field, which GeoMetrikks divides by 1000 and stores as the upstream response time. That fills the "Upstream res time" column in Access Logs, hidden until you tick it in the Columns menu, and the "Upstream response" field in a request's details panel. Without it, the column shows `-` and the details field reads "Not recorded". Caddy's measurement includes writing the response body to the client, so it doesn't measure quite the same thing as nginx's `$upstream_response_time`.
+To record upstream response times, include the optional `log_append` line. GeoMetrikks divides `upstream_duration_ms` by 1000 to convert milliseconds to seconds. Caddy includes the time it takes to send the response body to the client. This measurement differs from nginx's `$upstream_response_time`.
+
+1. In Access Logs, open the Columns menu.
+2. Select "Upstream res time" to show the column.
+3. Open a request to see "Upstream response" in its details.
+
+Without `log_append`, the column shows `-` and the details show "Not recorded".
 
 ## Point GeoMetrikks at the file
 
-Set the host folder Caddy writes to as `ACCESS_LOG_DIR` in `.env`. The compose file mounts it read-only at `/var/log/access`:
+In `.env`, set `ACCESS_LOG_DIR` to Caddy's log directory on the host. Compose mounts this directory at `/var/log/access` with read-only access. Set `LOGPARSER_LOG_PATHS` to the file path inside the container.
 
 ```dotenv
 ACCESS_LOG_DIR=/path/to/caddy/logs
 LOGPARSER_LOG_PATHS=/var/log/access/access.log
 ```
 
-Run `docker compose up -d` to recreate the container with the new mount. GeoMetrikks detects the format from the file's lines. `LOGPARSER_LOG_FORMATS=caddy-json` pins it.
+GeoMetrikks detects the log format from the lines in the file. To specify the format yourself, set `LOGPARSER_LOG_FORMATS=caddy-json`.
 
-Caddy rotates the log file itself by default, and GeoMetrikks follows the rotation.
+Run `docker compose up -d` to recreate the container with the new mount.
+
+Caddy rotates the log file by default. GeoMetrikks continues to read the new file after each rotation.
 
 ## Client address
 
-GeoMetrikks reads the logged `client_ip`, which is the address Caddy resolved through its `trusted_proxies` setting. Logs from Caddy older than 2.7 have no `client_ip`, and GeoMetrikks falls back to `remote_ip`, the connecting peer. GeoMetrikks never reads `X-Forwarded-For` from a Caddy log.
+GeoMetrikks reads `client_ip` from the log. Caddy uses `trusted_proxies` to determine this address. Versions before Caddy 2.7 omit `client_ip`, so GeoMetrikks uses `remote_ip`, the address of the connecting peer. GeoMetrikks never reads `X-Forwarded-For` from a Caddy log.
 
-Behind a CDN or another proxy, set `trusted_proxies` under `servers` in Caddy's global options. Without it, the log carries the proxy's address and the map shows the proxy. [Real client IP behind a proxy](./proxy-setup.mdx#caddy) has the config.
+If a CDN or another proxy sits in front of Caddy, set `trusted_proxies` under `servers` in Caddy's global options. Otherwise, Caddy logs the proxy's address and the map shows its location. See [Real client IP behind a proxy](./proxy-setup.mdx#caddy).
 
 ## Time and duration formats
 
-Leave the JSON encoder's `time_format` and `duration_format` at their defaults. GeoMetrikks handles them like this:
+Keep the default `time_format` and `duration_format` in Caddy's JSON encoder.
 
-- **Timestamps.** A numeric `ts` works in seconds, milliseconds or nanoseconds, because GeoMetrikks picks the unit from the size of the number. A text `ts` must be ISO 8601 with a UTC offset, such as the `iso8601` or `rfc3339` formats. GeoMetrikks skips every line written with `wall`, `common_log` or another layout, so that file records nothing.
-- **Request time.** GeoMetrikks reads the numeric `duration` field as seconds, which is what the default `duration_format` writes, so request times come out right. With a text format such as `string`, the duration isn't a number, and requests have no request time. The numeric `ms` and `ns` variants look the same as seconds to GeoMetrikks, so it stores them 1,000 or 1,000,000,000 times too large, and the response-time charts show those values.
-- **Upstream time.** The appended `upstream_duration_ms` is always milliseconds, whatever `duration_format` says.
+GeoMetrikks determines the unit of a numeric `ts` timestamp from its size. It accepts seconds, milliseconds and nanoseconds. A text timestamp must include a UTC offset in ISO 8601 format, such as `iso8601` or `rfc3339`. With `wall`, `common_log` or another layout, GeoMetrikks skips every line in the file.
+
+The `duration_format` setting affects the request times in charts.
+
+| Format | How GeoMetrikks reads `duration` |
+| --- | --- |
+| Default | GeoMetrikks reads the value in seconds. |
+| Text, such as `string` | GeoMetrikks records the request without a request time. |
+| `ms` or `ns` | GeoMetrikks reads the number as seconds. The charts show values 1,000 or 1,000,000,000 times too large, respectively. |
+
+The `upstream_duration_ms` field always uses milliseconds, regardless of `duration_format`.
 
 ## Error logs
 
-To also ingest Caddy's JSON error logs into the Error Logs page, write them to a separate `error.log` file with `exclude http.log.access` and set `LOGPARSER_ERROR_LOG_FORMATS=caddy-json`. See [Proxy error logs](./error-logs.mdx#caddy).
+To see Caddy errors in Error Logs, write the JSON errors to a separate `error.log` file. Use `exclude http.log.access` to keep access logs out of that file. Set `LOGPARSER_ERROR_LOG_FORMATS=caddy-json`. See [Proxy error logs](./error-logs.mdx#caddy).

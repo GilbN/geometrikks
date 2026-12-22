@@ -33,7 +33,8 @@ async def test_list_filters_level_host_server_upstream_search(error_logs_client,
         make_error_line(timestamp=ago(minutes=40), level="crit", host="b.example"),
         make_error_line(timestamp=ago(minutes=30), server="web2", upstream="http://192.0.2.80:9000"),
         make_error_line(timestamp=ago(minutes=20), message="upstream timed out (110: Connection timed out)"),
-        make_error_line(timestamp=ago(minutes=10), url="/Login/Form"),
+        # `window` counts back from the clock, and a full run reaches this test minutes after NOW was set.
+        make_error_line(timestamp=datetime.now(UTC) - timedelta(minutes=10), url="/Login/Form"),
     )
 
     listed = await get_json(error_logs_client, "/")
@@ -219,6 +220,75 @@ async def test_extended_filters_and_null_safe_exclusions(error_logs_client, seed
             assert non_null == sorted(non_null, reverse=sort_order == "desc")
 
 
+async def test_new_excludes_drop_named_values_and_keep_nulls(error_logs_client, seed_error_lines) -> None:
+    first_key, second_key = "a" * 32, "b" * 32
+    await seed_error_lines(
+        make_error_line(
+            timestamp=ago(minutes=40),
+            url="/line-a",
+            method="GET",
+            http_version="HTTP/1.1",
+            connection=91402,
+            country_code="NO",
+            country_name="Norway",
+            city="Oslo",
+            problem_key=first_key,
+        ),
+        make_error_line(
+            timestamp=ago(minutes=30),
+            url="/line-b",
+            method=None,
+            http_version=None,
+            connection=None,
+            country_code=None,
+            country_name=None,
+            city=None,
+            problem_key=second_key,
+        ),
+        make_error_line(
+            timestamp=ago(minutes=20),
+            url="/line-c",
+            method="POST",
+            http_version="HTTP/2.0",
+            connection=7,
+            country_code="SE",
+            country_name="Sweden",
+            city="Stockholm",
+            problem_key=second_key,
+        ),
+    )
+
+    async def urls(params: dict) -> list[str]:
+        return [row["url"] for row in (await get_json(error_logs_client, "/", params))["items"]]
+
+    for params in (
+        {"methodNotIn": "GET"},
+        {"httpVersionNotIn": "HTTP/1.1"},
+        {"connectionNotIn": "91402"},
+        {"countryCodeNotIn": "NO"},
+        {"cityNotIn": "Oslo"},
+        {"problemKeyNotIn": first_key},
+    ):
+        assert await urls(params) == ["/line-c", "/line-b"], params
+    assert await urls({"problemKeyIn": first_key, "problemKeyNotIn": first_key}) == []
+
+    timeline = await get_json(error_logs_client, "/timeline", {**DAY_RANGE, "methodNotIn": "GET"})
+    assert sum(bucket["total"] for bucket in timeline["buckets"]) == 2
+
+    problems = await get_json(error_logs_client, "/problems", {**DAY_RANGE, "problemKeyNotIn": first_key})
+    assert [problem["key"] for problem in problems["items"]] == [second_key]
+
+    without_get = {**DAY_RANGE, "methodNotIn": "GET"}
+    options = await get_json(error_logs_client, "/problems/options", without_get)
+    assert [option["key"] for option in options["items"]] == [second_key]
+    assert (await get_json(error_logs_client, f"/problems/{first_key}", without_get))["lines"] == 0
+    assert (await get_json(error_logs_client, f"/problems/{second_key}", without_get))["lines"] == 2
+
+    for out_of_range in ("-1", str(2**63)):
+        response = await error_logs_client.get("/api/v1/error-logs/", params={"connectionNotIn": out_of_range})
+        assert response.status_code == 400
+
+
 @pytest.mark.parametrize("order_by", ["timestamp", "level"])
 @pytest.mark.parametrize("sort_order", ["asc", "desc"])
 async def test_list_pages_tied_rows_once_by_id(error_logs_client, seed_error_lines, order_by: str, sort_order: str) -> None:
@@ -245,6 +315,46 @@ async def test_offset_free_timestamps_are_utc(error_logs_client, seed_error_line
         zulu = await get_json(error_logs_client, path, {**with_z, "toTimestamp": NOW.isoformat()})
         assert bare == zulu, path
     assert (await get_json(error_logs_client, "/", offset_free))["total"] == 1
+
+
+async def test_overview_counts_clients_once_across_problems_and_keeps_lines_without_ips(
+    error_logs_client, seed_error_lines
+) -> None:
+    await seed_error_lines(
+        make_error_line(timestamp=ago(hours=25)),
+        make_error_line(timestamp=ago(hours=24)),
+        make_error_line(timestamp=ago(hours=14), level="warn"),
+        make_error_line(timestamp=ago(hours=9), client_ip=None),
+        make_error_line(timestamp=NOW, client_ip="198.51.100.9"),
+    )
+    count = await get_json(error_logs_client, "/overview", DAY_RANGE)
+    assert count["total"] == 4
+    assert count["problems"] is count["clients"] is None
+    assert count["buckets"] == []
+    params = {**DAY_RANGE, "distinct": True, "granularity": "daily", "tz": "Europe/Oslo"}
+    data = await get_json(error_logs_client, "/overview", params)
+    assert (data["total"], data["problems"], data["clients"]) == (4, 2, 2)
+    assert data["sparse"] is False
+    for bucket in data["buckets"]:
+        local = datetime.fromisoformat(bucket["timestamp"]).astimezone(ZoneInfo("Europe/Oslo"))
+        assert (local.hour, local.minute) == (0, 0)
+    assert sum(bucket["warn"] for bucket in data["buckets"]) == 1
+    assert sum(bucket["error"] for bucket in data["buckets"]) == 3
+
+    await mute(error_logs_client, "192.0.2.10")
+    filtered = {**params, "fromTimestamp": ago(days=400).isoformat(), "excludeMutedIps": True}
+    data = await get_json(error_logs_client, "/overview", filtered)
+    assert datetime.fromisoformat(data["keptSince"]) > ago(days=400)
+    assert (data["total"], data["problems"], data["clients"]) == (2, 1, 1)
+    assert sum(bucket["total"] for bucket in data["buckets"]) == 2
+
+
+async def test_overview_marks_a_single_hour_in_a_sparse_range(error_logs_client, seed_error_lines, monkeypatch) -> None:
+    monkeypatch.setattr("geometrikks.domain.logs.timeline.MAX_FILLED_BUCKETS", 12)
+    await seed_error_lines(make_error_line(timestamp=ago(hours=2)))
+    data = await get_json(error_logs_client, "/overview", {**DAY_RANGE, "granularity": "hourly"})
+    assert data["sparse"] is True
+    assert len(data["buckets"]) == data["total"] == 1
 
 
 async def test_timeline_requires_range(error_logs_client) -> None:
@@ -278,6 +388,21 @@ async def test_timeline_levels_and_tz_days(error_logs_client, seed_error_lines) 
     second_day = busy[(start + timedelta(days=2)).astimezone(UTC).isoformat()]
     assert (second_day["total"], second_day["warn"]) == (1, 1)
     assert sum(bucket["total"] for bucket in buckets) == 3
+
+
+async def test_hourly_timeline_override_keeps_quiet_hours_and_markers(error_logs_client, seed_error_lines) -> None:
+    end = NOW.replace(minute=0, second=0, microsecond=0)
+    start = end - timedelta(days=8)
+    await seed_error_lines(make_error_line(timestamp=start + timedelta(hours=3, minutes=5)))
+    params = {"fromTimestamp": start.isoformat(), "toTimestamp": end.isoformat()}
+    daily = await get_json(error_logs_client, "/timeline", params)
+    hourly = await get_json(error_logs_client, "/timeline", {**params, "granularity": "hourly"})
+    assert daily["granularity"] == "daily"
+    assert hourly["granularity"] == "hourly"
+    assert len(hourly["buckets"]) == 8 * 24
+    assert hourly["buckets"][3]["total"] == 1
+    assert sum(bucket["total"] for bucket in hourly["buckets"]) == 1
+    assert hourly["markers"] == daily["markers"]
 
 
 async def test_timeline_markers_top_20(error_logs_client, seed_error_lines) -> None:
@@ -385,13 +510,13 @@ async def test_status_enabled_from_local_settings(
     )
     async with AsyncTestClient(app=create_app(settings=configured)) as test_client:
         status = await get_json(test_client, "/status")
-    assert status == {"enabled": True, "hasLines": False, "newCount": 0}
+    assert status == {"enabled": True, "hasLines": False, "attentionCount": 0, "newCount": 0}
 
 
 async def test_status_has_lines_without_local_paths(error_logs_client, seed_error_lines) -> None:
-    assert await get_json(error_logs_client, "/status") == {"enabled": False, "hasLines": False, "newCount": 0}
+    assert await get_json(error_logs_client, "/status") == {"enabled": False, "hasLines": False, "attentionCount": 0, "newCount": 0}
     await seed_error_lines(make_error_line(timestamp=ago(minutes=5)))
-    assert await get_json(error_logs_client, "/status") == {"enabled": False, "hasLines": True, "newCount": 1}
+    assert await get_json(error_logs_client, "/status") == {"enabled": False, "hasLines": True, "attentionCount": 1, "newCount": 1}
 
 
 async def test_status_new_count_respects_mutes(error_logs_client, seed_error_lines, pg_session_maker) -> None:
@@ -464,6 +589,7 @@ async def test_status_enabled_when_checking_in_agent_reports_error_sources(
     assert await get_json(error_logs_client, "/status") == {
         "enabled": False,
         "hasLines": False,
+        "attentionCount": 0,
         "newCount": 0,
     }
     await _seed_heartbeat(
@@ -475,6 +601,7 @@ async def test_status_enabled_when_checking_in_agent_reports_error_sources(
     assert await get_json(error_logs_client, "/status") == {
         "enabled": True,
         "hasLines": False,
+        "attentionCount": 0,
         "newCount": 0,
     }
 
@@ -499,5 +626,6 @@ async def test_status_ignores_non_qualifying_heartbeat_error_sources(
     assert await get_json(error_logs_client, "/status") == {
         "enabled": False,
         "hasLines": False,
+        "attentionCount": 0,
         "newCount": 0,
     }

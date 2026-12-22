@@ -21,13 +21,15 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { BanIpDialog } from "@/components/security/ban-ip-dialog"
 import { useBannedIps, useCrowdsecStatus } from "@/lib/queries"
-import { BAN_DURATIONS, resolveDecision } from "@/lib/crowdsec"
+import { decisionNotice } from "./map-decision"
+import { BAN_DURATIONS, resolveMapDecision, type DecisionLookup } from "@/lib/crowdsec"
 import { undoIpAction, useIpActions, usePendingIpAction } from "@/lib/pending-ip-actions"
 import { DecisionBadge } from "@/components/crowdsec/decision-badge"
 
 export function IpBanControls({
   ip,
   initialDecision = null,
+  lookup,
   variant = "inline",
   showBadge = true,
   children,
@@ -38,6 +40,7 @@ export function IpBanControls({
   /** Known decision type before the banned-IP query has loaded; the live
    *  popup has it from its own event data, the banned popup from its lookup. */
   initialDecision?: string | null
+  lookup?: DecisionLookup
   /** "inline": icon-only button for a list row (MapPopup's top-IPs).
    *  "footer": bordered footer row with an icon + Ban/Unban label (LiveRequestPopup). */
   variant?: "inline" | "footer"
@@ -46,10 +49,12 @@ export function IpBanControls({
   showBadge?: boolean
 }) {
   const { data: status } = useCrowdsecStatus()
-  const { data: bannedIps } = useBannedIps()
+  const snapshot = useBannedIps()
   const { ban, unban } = useIpActions()
   const [dialogOpen, setDialogOpen] = useState(false)
-  const decision = resolveDecision(bannedIps, ip, initialDecision)
+  const state = resolveMapDecision(snapshot, ip, initialDecision, lookup)
+  const notice = decisionNotice(state)
+  const decision = state.type
   const banned = decision !== null
   const pending = usePendingIpAction(ip)
   const isPending = pending !== null
@@ -57,6 +62,17 @@ export function IpBanControls({
   const waiting = pending !== null && !pending.sending
   const sending = isPending && !waiting
 
+  if (notice && !pending)
+    return (
+      <>
+        {children}
+        {status?.writeEnabled && (
+          <span role="status" className="text-xs text-muted-foreground">
+            {notice}
+          </span>
+        )}
+      </>
+    )
   if (!banned && !status?.writeEnabled) return <>{children}</>
 
   const isFooter = variant === "footer"
@@ -85,7 +101,7 @@ export function IpBanControls({
             <button
               disabled={sending}
               title={isFooter ? undefined : banned ? `Unban ${ip}` : `Ban ${ip}`}
-              aria-label={banned ? `Unban ${ip}` : `Ban ${ip}`}
+              aria-label={waiting ? "Undo pending action" : banned ? `Unban ${ip}` : `Ban ${ip}`}
               style={
                 isFooter
                   ? {
@@ -119,7 +135,7 @@ export function IpBanControls({
               ) : (
                 <ShieldBan style={{ width: 12, height: 12 }} />
               )}
-              {isFooter && (banned ? "Unban" : "Ban")}
+              {isFooter && (waiting ? "Undo" : banned ? "Unban" : "Ban")}
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
@@ -144,7 +160,7 @@ export function IpBanControls({
                   </DropdownMenuItem>
                 ))}
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => setDialogOpen(true)}>
+                <DropdownMenuItem disabled={isPending} onSelect={() => setDialogOpen(true)}>
                   More options…
                 </DropdownMenuItem>
               </>

@@ -38,6 +38,23 @@ async function openFilters(page: Page, search = "") {
 test.describe("touch screen", () => {
   test.use({ hasTouch: true, isMobile: true })
 
+  test("the drawer combines Listed with a linked status without dropping the host", async ({
+    page,
+  }) => {
+    const drawer = await openFilters(page, "?statusClass=5&host=%5B%22git.example.com%22%5D")
+    const group = drawer.getByRole("radiogroup", { name: "HTTP status" })
+    await expect(group.getByRole("radio", { name: "5xx" })).toBeChecked()
+    await drawer.getByRole("button", { name: "Listed", exact: true }).tap()
+    await group.getByRole("radio", { name: "4xx" }).tap()
+    await expect(page).toHaveURL(/statusClass=4/)
+    const search = new URL(page.url()).searchParams
+    expect(search.get("listed")).toBe("true")
+    expect(search.get("host")).toBe('["git.example.com"]')
+    await drawer.getByRole("button", { name: "Clear filters" }).tap()
+    await expect(group.getByRole("radio", { name: "All" })).toBeChecked()
+    await expect(page).not.toHaveURL(/listed=/)
+  })
+
   test("device emulation gets the search page, since its multi-select is still an inline list box", async ({
     page,
   }) => {
@@ -53,6 +70,23 @@ test.describe("touch screen", () => {
       await page.addInitScript(() =>
         Object.defineProperty(HTMLSelectElement.prototype, "offsetHeight", { get: () => 44 }),
       )
+    })
+
+    test("the native Status list lets a code and its class replace each other", async ({
+      page,
+    }) => {
+      const drawer = await openFilters(page, "?statusClass=5")
+      const status = drawer.getByRole("listbox", { name: "Status", exact: true })
+      await expect(status).toHaveValues(["5xx"])
+      await status.selectOption(["5xx", "502"])
+      await expect(status).toHaveValues(["502"])
+      await status.selectOption(["502", "5xx"])
+      await expect(status).toHaveValues(["5xx"])
+      const excluded = drawer.getByRole("listbox", { name: "Exclude Status" })
+      await excluded.selectOption("503")
+      await expect(excluded).toHaveValues(["503"])
+      await expect(status).toHaveValues(["5xx"])
+      await expect(page).toHaveURL(/statusClass=5/)
     })
 
     test("a short list is a native multi-select and the row shows the picks", async ({ page }) => {
@@ -117,6 +151,28 @@ test.describe("touch screen", () => {
         await expect.poll(() => new URL(page.url()).searchParams.has(parameter)).toBe(false)
       })
     }
+
+    test("picking an excluded host under Show only moves it across", async ({ page }) => {
+      const query = new URLSearchParams({ hostx: JSON.stringify(["git.example.com"]) })
+      const drawer = await openFilters(page, `?${query}`)
+      await drawer.getByRole("button", { name: "Host: Any", exact: true }).click()
+      await drawer.getByRole("textbox", { name: "Search host", exact: true }).fill("git")
+      await drawer.getByRole("button", { name: "git.example.com", exact: true }).click()
+      await expect
+        .poll(() => JSON.parse(new URL(page.url()).searchParams.get("host") ?? "[]"))
+        .toEqual(["git.example.com"])
+      expect(new URL(page.url()).searchParams.has("hostx")).toBe(false)
+    })
+
+    test("picking an excluded method under Show only moves it across", async ({ page }) => {
+      const query = new URLSearchParams({ methodx: JSON.stringify(["GET"]) })
+      const drawer = await openFilters(page, `?${query}`)
+      await drawer.getByRole("listbox", { name: "Method", exact: true }).selectOption(["GET"])
+      await expect
+        .poll(() => JSON.parse(new URL(page.url()).searchParams.get("method") ?? "[]"))
+        .toEqual(["GET"])
+      expect(new URL(page.url()).searchParams.has("methodx")).toBe(false)
+    })
 
     test("excludes a server picked from the native list", async ({ page }) => {
       const drawer = await openFilters(page)

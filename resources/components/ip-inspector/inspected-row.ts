@@ -173,6 +173,12 @@ export function focusSteppedRow(row: HTMLElement): void {
   }
 }
 
+// A focused checkbox would move focus to the header on unmount and cancel the step.
+function focusBeforePageTurn(body: Element): void {
+  const row = document.activeElement?.closest<HTMLElement>("tr[data-index]")
+  if (row?.closest("tbody") === body) focusSteppedRow(row)
+}
+
 /**
  * Remembers the table row the user last clicked or focused on the page. Row
  * menus and the record sheet sit in portals, so a pick there leaves the row
@@ -387,6 +393,7 @@ export function stepInspectedRow(step: 1 | -1, inspect: (ip: string) => void): b
 
   const frame = from.body.closest(FRAME)
   if (!frame || !pageButton(from.body, step)) return true
+  focusBeforePageTurn(from.body)
   stepping = true
   emit()
   void stepAcrossPages(from, frame, step, focus, inspect).finally(() => {
@@ -583,6 +590,7 @@ export function stepRecordRow(step: 1 | -1): boolean {
   }
   const frame = row.body.closest(FRAME)
   if (!frame || !pageButton(row.body, step)) return true
+  focusBeforePageTurn(row.body)
   recordStepping = true
   emit()
   void stepRecordAcrossPage(row.key, frame, step, focus).finally(() => {

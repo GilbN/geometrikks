@@ -1,6 +1,6 @@
 /** localStorage persistence for the map's layer choice, Live toggle,
- *  Satellite switch and attribution pill. Markers, live off, satellite off
- *  and attribution expanded are the defaults. */
+ *  Satellite switch, desktop controls and attribution pill. */
+export const MAP_CONTROLS_STORAGE_KEY = "geometrikks-map-controls"
 export const MAP_LAYER_STORAGE_KEY = "geometrikks-map-layer"
 export const MAP_LIVE_STORAGE_KEY = "geometrikks-map-live"
 export const MAP_ATTRIBUTION_STORAGE_KEY = "geometrikks-map-attribution"
@@ -71,6 +71,22 @@ export function saveLivePreference(enabled: boolean): void {
     localStorage.setItem(MAP_LIVE_STORAGE_KEY, String(enabled))
   } catch {
     // Storage may be blocked; keep the in-memory preference for this session.
+  }
+}
+
+export function loadMapControlsPreference(): boolean {
+  try {
+    return localStorage.getItem(MAP_CONTROLS_STORAGE_KEY) !== "false"
+  } catch {
+    return true
+  }
+}
+
+export function saveMapControlsPreference(expanded: boolean): void {
+  try {
+    localStorage.setItem(MAP_CONTROLS_STORAGE_KEY, String(expanded))
+  } catch {
+    // Storage may be blocked. Keep the choice for this visit.
   }
 }
 

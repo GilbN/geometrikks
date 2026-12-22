@@ -3,6 +3,7 @@
  * and the top scenarios. One strip on desktop; on a phone the decisions
  * take the full width and the other two share the row below.
  */
+import { DecisionIcon } from "@/components/status-marks"
 import { Fragment } from "react"
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
@@ -14,7 +15,7 @@ import { useLocalDateKey } from "@/hooks/use-local-date-key"
 import { alertWindowParams } from "@/lib/crowdsec-alerts"
 import { NO_RECORD } from "@/lib/record-search"
 import { requestTableSearch } from "@/lib/table-search-request"
-import type { CrowdSecStatusResponse } from "@/lib/api"
+import type { AlertsPerDayView, CrowdSecStatsResponse, CrowdSecStatusResponse } from "@/lib/api"
 import { formatNumber } from "@/lib/format-number"
 import {
   resetAlertWindow,
@@ -35,7 +36,6 @@ import {
 import { cn } from "@/lib/utils"
 
 const ALERT_DAYS = 7
-const MANUAL_TYPE_DOT: Record<string, string> = { ban: "bg-red-500", captcha: "bg-amber-500" }
 const CAPPED_NOTE = "More alerts than one request reads, so some days count short."
 
 const LABEL_CLASS =
@@ -44,23 +44,24 @@ const LABEL_CLASS =
 const PART_CLASS =
   "min-w-0 gap-0 rounded-none bg-transparent shadow-none ring-0 border-l border-border first:border-l-0 px-[18px] py-3.5 phone:rounded-xl phone:border-l-0 phone:bg-card phone:ring-1 phone:shadow-[var(--shadow-card)]"
 
-/** "LAPI connected" while the LAPI answers. The page shows its banner instead
- *  while it does not, so this renders nothing then. */
+/** Show the connection while the LAPI answers. Overview labels read-only access in the pill. */
 export function LapiPill({
   status,
   className,
   detail = false,
+  showReadOnly = false,
 }: {
   status: CrowdSecStatusResponse | undefined
   className?: string
   /** Adds whether ban and unban work. */
   detail?: boolean
+  showReadOnly?: boolean
 }) {
   if (!status?.enabled || !status.lapiReachable) return null
   return (
     <Badge variant="outline" className={cn("rounded-full font-medium", className)}>
       <span aria-hidden className="size-2 rounded-full bg-emerald-400" />
-      LAPI connected
+      {showReadOnly && !status.writeEnabled ? "Read-only" : "LAPI connected"}
       {detail && (
         <span className="font-normal text-muted-foreground">
           <span className="sr-only">, </span>
@@ -89,21 +90,52 @@ function Unavailable({ children = "Unavailable" }: { children?: React.ReactNode 
   return <p className="mt-3 text-xs text-muted-foreground">{children}</p>
 }
 
+export function DecisionBreakdown({ stats }: { stats: CrowdSecStatsResponse }) {
+  if (stats.total === 0) return <Unavailable>No active decisions.</Unavailable>
+  const lines = [
+    {
+      id: "split",
+      icon: ShieldBan,
+      tint: "text-(color:--data-error)",
+      phrases: splitPhrases(stats.split),
+    },
+    {
+      id: "expiry",
+      icon: Timer,
+      tint: "text-(color:--data-warning)",
+      phrases: [expiryPhrase(stats.expiringSoon, stats.expiringSoonHours)],
+    },
+    { id: "origin", icon: Hand, tint: "text-primary", phrases: originPhrases(stats.byOrigin) },
+  ].filter((line) => line.phrases.length > 0)
+  return (
+    <ul
+      role="list"
+      className="mt-[9px] flex flex-col gap-[7px] text-[13px] phone:mt-2 phone:gap-1.5 phone:text-[12.5px]"
+    >
+      {lines.map(({ id, icon: Icon, tint, phrases }) => (
+        <li key={id} className="flex min-w-0 items-center gap-2">
+          <Icon aria-hidden className={cn("size-[15px] shrink-0", tint)} />
+          <span className="min-w-0">
+            {phrases.map((part, index) => (
+              <Fragment key={part.words}>
+                {index > 0 && ", "}
+                {part.count === 0 ? (
+                  "None"
+                ) : (
+                  <span className="font-semibold tabular-nums">{formatNumber(part.count)}</span>
+                )}{" "}
+                {part.words}
+              </Fragment>
+            ))}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function DecisionsPart({ status }: { status: CrowdSecStatusResponse | undefined }) {
   const { data: stats, isPending } = useCrowdsecStats()
-  const lines = stats
-    ? [
-        { id: "split", icon: ShieldBan, tint: "text-red-500", phrases: splitPhrases(stats.split) },
-        {
-          id: "expiry",
-          icon: Timer,
-          tint: "text-amber-500",
-          phrases: [expiryPhrase(stats.expiringSoon, stats.expiringSoonHours)],
-        },
-        { id: "origin", icon: Hand, tint: "text-primary", phrases: originPhrases(stats.byOrigin) },
-      ].filter((line) => line.phrases.length > 0)
-    : []
-
   return (
     <Card className={cn(PART_CLASS, "phone:col-span-2 phone:px-3.5 phone:py-3")}>
       <div className="flex min-h-6 items-center gap-2">
@@ -121,35 +153,7 @@ function DecisionsPart({ status }: { status: CrowdSecStatusResponse | undefined 
             </span>
             <span className="text-xs text-muted-foreground">active</span>
           </div>
-          {stats.total > 0 ? (
-            <ul
-              role="list"
-              className="mt-[9px] flex flex-col gap-[7px] text-[13px] phone:mt-2 phone:gap-1.5 phone:text-[12.5px]"
-            >
-              {lines.map(({ id, icon: Icon, tint, phrases }) => (
-                <li key={id} className="flex min-w-0 items-center gap-2">
-                  <Icon aria-hidden className={cn("size-[15px] shrink-0", tint)} />
-                  <span className="min-w-0">
-                    {phrases.map((part, index) => (
-                      <Fragment key={part.words}>
-                        {index > 0 && ", "}
-                        {part.count === 0 ? (
-                          "None"
-                        ) : (
-                          <span className="font-semibold tabular-nums">
-                            {formatNumber(part.count)}
-                          </span>
-                        )}{" "}
-                        {part.words}
-                      </Fragment>
-                    ))}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Unavailable>No active decisions.</Unavailable>
-          )}
+          <DecisionBreakdown stats={stats} />
         </>
       ) : isPending ? (
         <div className="mt-2 space-y-2">
@@ -176,11 +180,7 @@ function longDayLabel(date: string): string {
   return LONG_DAY.format(new Date(year, month - 1, day, 12))
 }
 
-function AlertsPart({ writeEnabled }: { writeEnabled: boolean }) {
-  const { data, isPending, isError } = useCrowdsecAlertsPerDay(ALERT_DAYS)
-  // A failed refresh keeps the last week in the cache, which would read as current.
-  const counts = writeEnabled && !isError ? data : undefined
-  const todayKey = useLocalDateKey()
+export function useOpenAlertDay(todayKey: string) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const shownDay = useSearch({ strict: false, select: (search) => search.day })
@@ -206,7 +206,36 @@ function AlertsPart({ writeEnabled }: { writeEnabled: boolean }) {
       resetScroll: false,
     })
   }
-  const topDay = Math.max(...(counts?.days.map((day) => day.count) ?? []), 1)
+  return openDay
+}
+
+export function useOpenDecisions() {
+  const navigate = useNavigate()
+  const openDecisions = (scenario: string) => {
+    // The card counts decisions from every origin, so the table opens on All
+    // origins. The search accepts 200 characters. A manual reason can be longer.
+    requestTableSearch("decisions-all", scenario.slice(0, 200))
+    void navigate({
+      to: "/security",
+      search: (previous: Record<string, unknown>) => ({
+        ...previous,
+        ...NO_RECORD,
+        tab: undefined,
+        day: undefined,
+      }),
+      hash: "",
+      resetScroll: false,
+    })
+  }
+  return openDecisions
+}
+
+function AlertsPart({ writeEnabled }: { writeEnabled: boolean }) {
+  const { data, isPending, isError } = useCrowdsecAlertsPerDay(ALERT_DAYS)
+  // A failed refresh keeps the last week in the cache, which would read as current.
+  const counts = writeEnabled && !isError ? data : undefined
+  const todayKey = useLocalDateKey()
+  const openDay = useOpenAlertDay(todayKey)
 
   return (
     <Card className={cn(PART_CLASS, "phone:px-3 phone:pt-3 phone:pb-2.5")}>
@@ -228,65 +257,7 @@ function AlertsPart({ writeEnabled }: { writeEnabled: boolean }) {
       {!writeEnabled ? (
         <Unavailable>Alert history needs CrowdSec machine credentials.</Unavailable>
       ) : counts ? (
-        <ol
-          role="list"
-          className="mt-3 grid grid-cols-7 phone:mt-2.5"
-          title={counts.capped ? CAPPED_NOTE : undefined}
-        >
-          {counts.days.map((day) => {
-            const today = day.date >= todayKey
-            const names = weekday(day.date)
-            const noun = day.count === 1 ? "alert" : "alerts"
-            const label = today
-              ? `Show today's ${formatNumber(day.count)} ${noun}`
-              : `Show ${formatNumber(day.count)} ${noun} from ${longDayLabel(day.date)}`
-            return (
-              <li key={day.date} className="flex">
-                <button
-                  type="button"
-                  aria-label={label}
-                  onClick={() => openDay(day.date)}
-                  className="group/day flex w-full flex-col items-center gap-1 rounded-md py-1 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring phone:text-[10px]"
-                >
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "tabular-nums",
-                      today ? "font-semibold" : "text-muted-foreground",
-                    )}
-                  >
-                    {barLabel(day.count)}
-                  </span>
-                  <span
-                    aria-hidden
-                    className="relative h-14 w-2 rounded-full bg-[color-mix(in_oklab,var(--muted-foreground)_14%,transparent)] phone:h-[46px] phone:w-1.5"
-                  >
-                    <span
-                      className={cn(
-                        "absolute inset-x-0 bottom-0 rounded-full bg-chart-5 transition-opacity duration-150",
-                        day.count > 0 && "min-h-0.5",
-                        !today && "opacity-60 group-hover/day:opacity-100",
-                      )}
-                      style={{ height: `${(day.count / topDay) * 100}%` }}
-                    />
-                  </span>
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "transition-colors duration-150",
-                      today
-                        ? "font-semibold"
-                        : "text-muted-foreground group-hover/day:text-foreground",
-                    )}
-                  >
-                    <span className="phone:hidden">{names.short}</span>
-                    <span className="hidden phone:inline">{names.initial}</span>
-                  </span>
-                </button>
-              </li>
-            )
-          })}
-        </ol>
+        <AlertDayBars counts={counts} todayKey={todayKey} openDay={openDay} />
       ) : isPending ? (
         <Skeleton className="mt-3 h-[88px] w-full phone:mt-2.5 phone:h-[78px]" />
       ) : (
@@ -296,25 +267,126 @@ function AlertsPart({ writeEnabled }: { writeEnabled: boolean }) {
   )
 }
 
+export function AlertDayBars({
+  counts,
+  todayKey,
+  openDay,
+}: {
+  counts: AlertsPerDayView
+  todayKey: string
+  openDay: (date: string) => void
+}) {
+  const topDay = Math.max(...counts.days.map((day) => day.count), 1)
+  return (
+    <ol
+      role="list"
+      className="mt-3 grid grid-cols-7 phone:mt-2.5"
+      title={counts.capped ? CAPPED_NOTE : undefined}
+    >
+      {counts.days.map((day) => {
+        const today = day.date === todayKey
+        const names = weekday(day.date)
+        const noun = day.count === 1 ? "alert" : "alerts"
+        const alerts = `${formatNumber(day.count)} ${noun}`
+        const label = today
+          ? `Show today's ${alerts}`
+          : day.date > todayKey
+            ? `${longDayLabel(day.date)}, ${alerts}. Open today's alerts`
+            : `Show ${alerts} from ${longDayLabel(day.date)}`
+        return (
+          <li key={day.date} className="flex">
+            <button
+              type="button"
+              aria-label={label}
+              onClick={() => openDay(day.date)}
+              className="group/day flex w-full flex-col items-center gap-1 rounded-md py-1 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring phone:text-[10px]"
+            >
+              <span
+                aria-hidden
+                className={cn("tabular-nums", today ? "font-semibold" : "text-muted-foreground")}
+              >
+                {barLabel(day.count)}
+              </span>
+              <span
+                aria-hidden
+                className="relative h-14 w-2 rounded-full bg-[color-mix(in_oklab,var(--muted-foreground)_14%,transparent)] phone:h-[46px] phone:w-1.5"
+              >
+                <span
+                  className={cn(
+                    "absolute inset-x-0 bottom-0 rounded-full bg-chart-5 transition-opacity duration-150",
+                    day.count > 0 && "min-h-0.5",
+                    !today && "opacity-60 group-hover/day:opacity-100",
+                  )}
+                  style={{ height: `${(day.count / topDay) * 100}%` }}
+                />
+              </span>
+              <span
+                aria-hidden
+                className={cn(
+                  "transition-colors duration-150",
+                  today ? "font-semibold" : "text-muted-foreground group-hover/day:text-foreground",
+                )}
+              >
+                <span className="phone:hidden">{names.short}</span>
+                <span className="hidden phone:inline">{names.initial}</span>
+              </span>
+            </button>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+export function SummaryScenarioLabel({
+  row,
+  wrap = false,
+}: {
+  row: ReturnType<typeof scenarioRow>
+  wrap?: boolean
+}) {
+  return (
+    <>
+      {row.manualType && (
+        <Badge
+          variant="outline"
+          className="h-[17px] gap-1 px-1.5 text-[10.5px] text-muted-foreground"
+        >
+          <DecisionIcon type={row.manualType} className="size-3" />
+          {row.manualType}
+        </Badge>
+      )}
+      <span
+        className={cn(
+          "min-w-0",
+          wrap ? "wrap-anywhere" : "truncate",
+          !row.manualType && "font-mono text-[12.5px] phone:font-sans phone:text-xs",
+        )}
+      >
+        {row.label}
+      </span>
+    </>
+  )
+}
+
+export function ScenarioBar({ count, maximum }: { count: number; maximum: number }) {
+  if (maximum <= 0 || count <= 0) return null
+  return (
+    <span
+      aria-hidden
+      className="mt-1 block h-1 rounded-full bg-[color-mix(in_oklab,var(--muted-foreground)_14%,transparent)]"
+    >
+      <span
+        className="block h-full min-w-1 rounded-full bg-chart-5"
+        style={{ width: `${(count / maximum) * 100}%` }}
+      />
+    </span>
+  )
+}
+
 function ScenariosPart() {
   const { data: stats, isPending } = useCrowdsecStats()
-  const navigate = useNavigate()
-  const openDecisions = (scenario: string) => {
-    // The card counts decisions from every origin, so the table opens on All
-    // origins. The search takes 200 characters at most; a manual reason can be longer.
-    requestTableSearch("decisions-all", scenario.slice(0, 200))
-    void navigate({
-      to: "/security",
-      search: (previous: Record<string, unknown>) => ({
-        ...previous,
-        ...NO_RECORD,
-        tab: undefined,
-        day: undefined,
-      }),
-      hash: "",
-      resetScroll: false,
-    })
-  }
+  const openDecisions = useOpenDecisions()
   const scenarios = stats?.topScenarios ?? []
   const top = Math.max(...scenarios.map((scenario) => scenario.count), 1)
 
@@ -343,30 +415,7 @@ function ScenariosPart() {
                     className="group/row -mx-1 block w-[calc(100%+0.5rem)] rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className="flex min-w-0 items-center gap-1.5">
-                      {row.manualType && (
-                        <Badge
-                          variant="outline"
-                          className="h-[17px] gap-1 px-1.5 text-[10.5px] text-muted-foreground"
-                        >
-                          <span
-                            aria-hidden
-                            className={cn(
-                              "size-1.5 rounded-full",
-                              MANUAL_TYPE_DOT[row.manualType] ?? "bg-muted-foreground",
-                            )}
-                          />
-                          {row.manualType}
-                        </Badge>
-                      )}
-                      <span
-                        className={cn(
-                          "min-w-0 truncate",
-                          !row.manualType &&
-                            "font-mono text-[12.5px] phone:font-sans phone:text-xs",
-                        )}
-                      >
-                        {row.label}
-                      </span>
+                      <SummaryScenarioLabel row={row} />
                       <span className="ml-auto shrink-0 font-semibold tabular-nums">
                         {formatNumber(scenario.count)}
                       </span>
@@ -375,15 +424,7 @@ function ScenariosPart() {
                         className="-ml-0.5 size-[13px] shrink-0 -translate-x-1 opacity-0 transition duration-150 group-hover/row:translate-x-0 group-hover/row:opacity-80 phone:hidden"
                       />
                     </span>
-                    <span
-                      aria-hidden
-                      className="mt-1 block h-1 rounded-full bg-[color-mix(in_oklab,var(--muted-foreground)_14%,transparent)]"
-                    >
-                      <span
-                        className="block h-full min-w-1 rounded-full bg-chart-5"
-                        style={{ width: `${(scenario.count / top) * 100}%` }}
-                      />
-                    </span>
+                    <ScenarioBar count={scenario.count} maximum={top} />
                   </button>
                 </li>
               )

@@ -21,6 +21,7 @@ import {
   type Shortcut,
   type ShortcutGroup,
 } from "@/lib/shortcuts"
+import { SECTION_LABEL } from "@/lib/typography"
 
 const GROUPS: { group: ShortcutGroup; title: string }[] = [
   { group: "anywhere", title: "Anywhere" },
@@ -96,7 +97,7 @@ export function ShortcutsDialog({
       >
         <DialogHeader className="gap-1.5">
           <div className="flex items-start justify-between gap-4">
-            <DialogTitle className="text-lg font-semibold">Keyboard shortcuts</DialogTitle>
+            <DialogTitle>Keyboard shortcuts</DialogTitle>
             <DialogPrimitive.Close
               className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               aria-label="Close"
@@ -127,9 +128,7 @@ export function ShortcutsDialog({
         <div className="grid gap-x-8 gap-y-6 sm:grid-cols-3">
           {GROUPS.map(({ group, title }) => (
             <section key={group} aria-label={title} className="space-y-2">
-              <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                {title}
-              </h3>
+              <h3 className={SECTION_LABEL}>{title}</h3>
               <ul className="space-y-0.5">
                 {SHORTCUTS.filter((shortcut) => shortcut.group === group && shown(shortcut)).map(
                   (shortcut) => (

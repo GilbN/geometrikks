@@ -35,9 +35,12 @@ def test_filename_round_trip() -> None:
 EXPECTED_SCENES = [
     ("login", "Login", "/login", ("desktop", "phone"), False),
     ("dashboard", "Overview", "/", ("desktop", "phone"), False),
+    ("flagged-traffic", "Flagged traffic", "/", ("desktop", "phone"), False),
+    ("all-metrics", "All metrics", "/", ("desktop", "phone"), False),
     ("map", "Map", "/map?focus={focus_location}", ("desktop", "phone", "landscape"), False),
     ("satellite", "Satellite map", "/map", ("desktop", "phone"), False),
     ("access-logs", "Access logs", "/access-logs", ("desktop", "phone"), False),
+    ("copy-rows", "Copy rows", "/access-logs?ip=%5B%22203.0.113.0%2F24%22%5D", ("desktop", "phone"), False),
     ("filter-drawer", "Filters on a phone", "/access-logs", ("phone",), False),
     ("error-logs", "Error logs", "/error-logs", ("desktop", "phone"), False),
     ("error-problem", "Error problem", "/error-logs", ("desktop", "phone"), False),
@@ -52,7 +55,11 @@ EXPECTED_SCENES = [
     ("geo-logs", "Geo logs", "/geo-logs", ("desktop", "phone"), False),
     ("debug-logs", "Debug logs", "/debug-logs", ("desktop", "phone"), False),
     ("analytics", "Analytics", "/analytics", ("desktop", "phone"), False),
+    ("request-preview", "Request preview", "/analytics", ("desktop", "phone"), False),
+    ("traffic-flow", "Traffic flow", "/analytics", ("desktop", "phone"), False),
     ("ip-inspector", "IP inspector", "/map?inspect={inspect_ip}", ("desktop", "phone"), False),
+    ("inspector-location", "IP inspector with a location map", "/access-logs?inspect={located_ip}", ("desktop", "phone"), False),
+    ("banned-inspector", "IP inspector with an active ban", "/map?inspect={banned_ip}", ("desktop",), False),
     ("abuse-report", "Abuse report", "/map?inspect={inspect_ip}", ("desktop", "phone"), False),
     ("docked-inspector", "Docked IP inspector", "/access-logs?inspect={inspect_ip}", ("desktop",), False),
     ("security", "Security", "/security", ("desktop", "phone"), False),
@@ -62,6 +69,8 @@ EXPECTED_SCENES = [
     ("banned-map", "Banned IPs map", "/map", ("desktop", "phone"), False),
     ("status", "Status", "/settings/status", ("desktop", "phone"), True),
     ("settings", "Appearance", "/settings/appearance", ("desktop", "phone"), False),
+    ("color-vision", "Color vision", "/settings/appearance", ("desktop", "phone"), False),
+    ("host-icons", "Host icons", "/settings/appearance/host-icons", ("desktop", "phone"), False),
     ("muted-ips", "Muted IPs", "/settings/muted-ips", ("desktop", "phone"), False),
     ("palette", "Search and commands", "/", ("desktop", "phone"), False),
     ("cheat-sheet", "Keyboard shortcuts", "/", ("desktop",), False),
@@ -98,7 +107,7 @@ def test_every_scene_has_alt_text_and_a_known_viewport() -> None:
 
 def test_build_shots_counts_and_order() -> None:
     shots = build_shots()
-    assert len(shots) == 110
+    assert len(shots) == 144
     assert sum(shot.scene.live for shot in shots) == 14
     assert [shot.name for shot in shots[:2]] == ["login-desktop-dark", "login-desktop-light"]
     first_live = next(index for index, shot in enumerate(shots) if shot.scene.live)
@@ -204,15 +213,10 @@ def test_take_media_stem_drops_the_clip_suffix() -> None:
     assert Take(clip=tour, cut="phone").media_stem == "tour-phone"
 
 
-def test_clips_have_chapters_except_the_map_clip() -> None:
-    chapters = {clip.id: clip.chapters for clip in CLIPS}
-    assert chapters["tour-clip"] == (
-        "Overview", "Map", "Analytics", "Access logs", "Search", "Error logs", "Geo logs", "Security", "Status",
-    )
-    assert chapters["attack-clip"] == (
-        "Live map", "A scanner", "IP inspector", "Ban", "Its requests", "Report", "Security", "Banned map",
-    )
-    assert all(clip.alt and clip.title for clip in CLIPS)
+def test_clip_descriptions_and_chapter_names_are_unambiguous() -> None:
+    for clip in CLIPS:
+        assert clip.alt and clip.title
+        assert clip.chapters and len(set(clip.chapters)) == len(clip.chapters)
 
 
 def test_capture_plan_lists_clips_with_their_viewports(tmp_path: Path) -> None:

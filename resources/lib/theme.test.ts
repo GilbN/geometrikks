@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it, vi } from "vite-plus/test"
 import { runInNewContext } from "node:vm"
+import { visionPalettes, visionPalette } from "./color-vision"
 import { themeHead } from "./theme-bootstrap"
 import {
   COLOR_THEMES,
@@ -9,6 +10,18 @@ import {
   resolveTheme,
   themeColor,
 } from "./theme"
+
+vi.mock("../themes/standard", () => ({
+  standardOverrides: {
+    forge: {
+      light: { ban: { color: "#991122" } },
+      dark: {
+        "4xx": { color: "#ffab66", text: "#ffca90" },
+        captcha: { color: "#ffdc70", tint: "#ffb000" },
+      },
+    },
+  },
+}))
 
 describe("parseTheme", () => {
   it("returns a valid theme unchanged", () => {
@@ -125,8 +138,71 @@ describe("first-paint preferences", () => {
     }
   }
 
+  for (const saved of ["standard", "colorblind", "invalid", "constructor", "COLORBLIND", null]) {
+    it(`bootstraps ${saved} before React and follows the system scheme`, () => {
+      for (const dark of [true, false]) {
+        const result = boot(
+          {
+            "geometrikks-theme": "system",
+            ...(saved == null ? {} : { "geometrikks-color-vision": saved }),
+          },
+          dark,
+        )
+        const expected = saved === "colorblind" ? "colorblind" : "standard"
+        expect(result.attributes["data-color-vision"]).toBe(expected)
+        expect(result.style).toMatchObject(
+          visionPalettes[expected][dark ? "dark" : "light"].variables,
+        )
+      }
+    })
+  }
+
+  it("uses shared Standard colors until the browser opts into theme colors", () => {
+    for (const value of [null, "off", "invalid"]) {
+      const saved = {
+        "geometrikks-dark-theme": "forge",
+        ...(value === null ? {} : { "geometrikks-theme-colors": value }),
+      }
+      expect(boot(saved, true).style).toMatchObject(visionPalettes.standard.dark.variables)
+    }
+  })
+
+  it("applies Standard overrides before first paint and keeps Colorblind friendly independent", () => {
+    const saved = {
+      "geometrikks-theme-colors": "on",
+      "geometrikks-theme": "system",
+      "geometrikks-light-theme": "forge",
+      "geometrikks-dark-theme": "forge",
+    }
+    const dark = visionPalette("standard", "forge", "dark")
+    expect(dark.variables).toMatchObject({
+      "--status-4xx": "#ffab66",
+      "--status-4xx-text": "#ffca90",
+      "--status-4xx-tint": "#ffab66",
+      "--data-warning": "#ffab66",
+      "--decision-captcha": "#ffdc70",
+      "--decision-captcha-tint": "#ffb000",
+      "--status-5xx": visionPalettes.standard.dark.variables["--status-5xx"],
+    })
+    expect(dark.shield).toBe("#991122")
+    expect(dark.id).not.toBe(visionPalette("standard", "aurora", "dark").id)
+    expect(boot(saved, true).style).toMatchObject(dark.variables)
+    expect(boot(saved, false).style).toMatchObject({
+      "--decision-ban": "#991122",
+      "--status-4xx": visionPalettes.standard.light.variables["--status-4xx"],
+    })
+    for (const scheme of ["light", "dark"] as const) {
+      const accessible = visionPalette("colorblind", "forge", scheme)
+      expect(accessible).toBe(visionPalettes.colorblind[scheme])
+      expect(
+        boot({ ...saved, "geometrikks-color-vision": "colorblind" }, scheme === "dark").style,
+      ).toMatchObject(accessible.variables)
+    }
+  })
+
   it("still applies the default dark palette when storage is blocked", () => {
     const result = boot({}, false, true)
+    expect(result.attributes["data-color-vision"]).toBe("standard")
     expect([...result.classes]).toEqual(["dark"])
     expect(result.meta.content).toBe("#010810")
     expect(result.attributes["data-theme"]).toBe("aurora")

@@ -120,12 +120,15 @@ export function FilterPageHost({ state }: { state: FilterPageState }) {
 
 export function FiltersDrawer({
   activeCount,
+  compact = false,
   clearCount = activeCount,
   onClear,
   onOpen,
   children,
 }: {
   activeCount: number
+  /** Swap "Filters" for the active count so nearby buttons stay in place. */
+  compact?: boolean
   /** What "Clear filters" can remove; less than activeCount when the badge counts a local switch. */
   clearCount?: number
   onClear?: () => void
@@ -158,10 +161,20 @@ export function FiltersDrawer({
       onClosed={drawer.onClosed}
     >
       <DrawerTrigger asChild>
-        <Button variant="outline" size="sm" className="h-8 pointer-coarse:h-11">
-          <SlidersHorizontal className="h-3.5 w-3.5 min-[360px]:mr-1" />
-          {/* Under 360px the row of time range tabs needs the room. */}
-          <span className="max-[359px]:sr-only">Filters</span>
+        <Button
+          variant="outline"
+          size="sm"
+          className={cn("h-8 pointer-coarse:h-11", compact && "min-w-20 px-1.5 tabular-nums")}
+        >
+          <SlidersHorizontal className={cn("h-3.5 w-3.5", !compact && "min-[360px]:mr-1")} />
+          <span
+            className={cn(
+              !compact && "max-[359px]:sr-only",
+              compact && activeCount > 0 && "sr-only",
+            )}
+          >
+            Filters
+          </span>
           {activeCount > 0 && (
             <>
               {" "}

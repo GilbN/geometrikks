@@ -465,7 +465,7 @@ export function PickedChip({
   const Icon = picked.kind === "country" ? null : CHIP_ICON[picked.kind]
   const flag = picked.kind === "country" ? flagUrl(picked.code) : undefined
   return (
-    <span className="flex max-w-[72%] min-w-0 shrink-0 items-center gap-1.5 rounded-md bg-primary/12 py-1 pr-1 pl-2 text-sm font-medium text-foreground ring-1 ring-primary/40">
+    <span className="flex max-w-[72%] min-w-0 shrink-0 items-center gap-1.5 rounded-md bg-primary/12 py-1 pr-1 pl-2 text-sm font-medium text-foreground ring-1 ring-primary/40 dark:text-primary">
       {flag ? (
         <img src={flag} alt="" className="h-3 w-[18px] shrink-0 rounded-[2px] object-cover" />
       ) : Icon ? (

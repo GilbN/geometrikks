@@ -4,12 +4,13 @@ import type { ErrorComponentProps } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { fetchHealth } from "@/lib/api"
 import { GEOLITE2_DOCS_URL } from "@/lib/docs-links"
-import { ThemeProvider } from "@/components/theme-provider"
+import { HostIconProvider } from "@/components/host-icon-provider"
+import { ThemeProvider, useTheme } from "@/components/theme-provider"
 import { isPhoneSideViewport, usePhoneLayout, usePhoneMapSide } from "@/hooks/use-phone-map"
 import { mapTopInset, rangeChipBottom, safeAreaInsets } from "@/components/map/phone-map-actions"
 import { phoneToastPlacement, toastTopEdge } from "@/lib/phone-toasts"
 import { DEFAULT_MODE } from "@/lib/theme"
-import { TooltipProvider } from "@/components/ui/tooltip"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { Toaster } from "@/components/ui/sonner"
 import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar"
 import {
@@ -21,15 +22,17 @@ import {
 } from "@/components/ui/breadcrumb"
 import { Separator } from "@/components/ui/separator"
 import { BadgeHint } from "@/components/badge-hint"
-import { usePageSubtitle } from "@/lib/page-heading"
+import { routeLabels, usePageGuide, useRouteHeader } from "@/lib/route-header"
+import { usePageHeading } from "@/lib/page-heading"
 import { AppSidebar } from "@/components/app-sidebar"
 import { TimeRangeProvider } from "@/lib/time-range-context"
 import { LiveFeedProvider } from "@/lib/live-feed-context"
 import { TimeRangeToolbar } from "@/components/time-range-toolbar"
+import { RunrLabel } from "@/components/brand/runr-label"
 import { BrandScreen } from "@/components/brand/brand-screen"
 import { ErrorBanner } from "@/components/error-banner"
 import { Button } from "@/components/ui/button"
-import { ChevronLeft, RefreshCw, Home } from "lucide-react"
+import { ArrowUpRight, BookOpen, ChevronLeft, RefreshCw, Home } from "lucide-react"
 import { inspectSearchSchema } from "@/lib/ip-inspector-search"
 import { IpInspectorProvider, useIpInspectorDock } from "@/lib/ip-inspector"
 import { RecordOverlayEntry } from "@/hooks/use-record-link"
@@ -62,39 +65,18 @@ export const Route = createRootRoute({
   notFoundComponent: NotFoundComponent,
 })
 
-// Map routes to breadcrumb labels
-const routeLabels: Record<string, string> = {
-  "/": "Overview",
-  "/map": "Map",
-  "/access-logs": "Access Logs",
-  "/error-logs": "Error Logs",
-  "/geo-logs": "Geo Logs",
-  "/debug-logs": "Debug Logs",
-  "/analytics": "Analytics",
-  "/security": "Security",
-  "/settings": "Settings",
-  "/settings/status": "Status",
-  "/settings/agents": "Agents",
-  "/settings/environment": "Environment",
-  "/settings/api-keys": "API keys",
-  "/settings/muted-ips": "Muted IPs",
-  "/settings/scheduler": "Scheduler",
-  "/settings/logs": "Logs",
-  "/settings/appearance": "Appearance",
-  "/settings/changelog": "Changelog",
-  "/settings/about": "About",
-  "/login": "Login",
-}
-
 /** The page name as the document's h1, with the page's subtitle as a hint
  *  on hover, focus or tap. Settings pages put "Settings" before it. */
 const PAGE_SUBTITLE_ID = "page-subtitle"
 
 function AppBreadcrumb() {
+  const { pageTitleFont } = useTheme()
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const currentLabel = routeLabels[pathname] || "Page"
+  const title = pageTitleFont === "runr" ? <RunrLabel label={currentLabel} /> : currentLabel
+  const hostIcons = pathname === "/settings/appearance/host-icons"
   const isSettingsChild = pathname.startsWith("/settings/")
-  const subtitle = usePageSubtitle()
+  const { subtitle } = usePageHeading()
 
   return (
     <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2.5">
@@ -110,16 +92,26 @@ function AppBreadcrumb() {
             </BreadcrumbItem>
             <BreadcrumbItem className="hidden phone-side:block">Settings</BreadcrumbItem>
             <BreadcrumbSeparator className="hidden md:block phone:hidden phone-side:block" />
+            {hostIcons && (
+              <>
+                <BreadcrumbItem className="hidden md:block phone:hidden">
+                  <BreadcrumbLink asChild>
+                    <Link to="/settings/appearance">Appearance</Link>
+                  </BreadcrumbLink>
+                </BreadcrumbItem>
+                <BreadcrumbSeparator className="hidden md:block phone:hidden" />
+              </>
+            )}
             {/* Portrait phones have no settings nav on the page; this goes back to the list. */}
             <BreadcrumbItem className="md:hidden phone-side:hidden">
               <BreadcrumbLink asChild>
                 <Link
-                  to="/settings"
+                  to={hostIcons ? "/settings/appearance" : "/settings"}
                   activeOptions={{ exact: true }}
                   className="-ml-1 flex min-h-10 items-center gap-0.5 pr-1"
                 >
                   <ChevronLeft aria-hidden className="size-4" />
-                  Settings
+                  {hostIcons ? "Appearance" : "Settings"}
                 </Link>
               </BreadcrumbLink>
             </BreadcrumbItem>
@@ -129,16 +121,21 @@ function AppBreadcrumb() {
       )}
       <h1
         aria-describedby={subtitle ? PAGE_SUBTITLE_ID : undefined}
-        className="min-w-0 truncate text-sm text-foreground md:text-[17px] md:font-semibold phone:text-sm phone:font-normal"
+        className={cn(
+          "line-clamp-2 min-w-0 text-foreground",
+          pageTitleFont === "runr"
+            ? "font-runr text-2xl leading-[1.1] font-normal tracking-wider uppercase @max-xl:text-xl phone:text-xl phone:max-[22rem]:text-lg"
+            : "text-xl leading-tight font-semibold tracking-tight @max-xl:text-base phone:text-base phone:max-[22rem]:text-sm",
+        )}
       >
         {subtitle ? (
           <BadgeHint hint={subtitle} hover="tooltip" side="bottom">
             <span className="cursor-default rounded-sm focus-visible:outline-offset-[-2px]">
-              {currentLabel}
+              {title}
             </span>
           </BadgeHint>
         ) : (
-          currentLabel
+          title
         )}
       </h1>
       {subtitle && (
@@ -278,14 +275,71 @@ function RecordDockSlot() {
   return <div ref={setSlot} className="contents" />
 }
 
+function PageDocumentation({ phone }: { phone: boolean }) {
+  const { timeRange } = useRouteHeader()
+  const guide = usePageGuide()
+  if (!guide) return null
+  const { url } = guide
+
+  if (!phone) {
+    const label = `${guide.label} guide`
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            asChild
+            size="icon-sm"
+            variant="ghost"
+            className="text-muted-foreground hover:bg-accent"
+          >
+            <a href={url} aria-label={label} target="_blank" rel="noreferrer">
+              <BookOpen aria-hidden className="size-4" />
+            </a>
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{label}</TooltipContent>
+      </Tooltip>
+    )
+  }
+
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className={cn(
+        "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md px-1 text-[13px] font-medium text-muted-foreground hover:text-foreground hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring",
+        timeRange
+          ? "@max-3xl:min-w-10 @max-3xl:px-0 @max-3xl:hover:bg-accent"
+          : "@max-xs:gap-0.5 @max-xs:px-0 @max-xs:text-xs @max-xs:tracking-tight",
+      )}
+    >
+      <BookOpen
+        aria-hidden
+        className={timeRange ? "size-4 @max-3xl:size-[18px]" : "size-4 @max-xs:size-3.5"}
+      />
+      <span
+        className={timeRange ? "@3xl:hidden @6xl:inline @max-3xl:sr-only" : "hidden @xl:inline"}
+      >
+        Documentation
+      </span>
+      <span className={timeRange ? "hidden @3xl:inline @6xl:hidden" : "@xl:hidden"}>Docs</span>
+      <ArrowUpRight
+        aria-hidden
+        className={cn("hidden size-3.5", timeRange ? "@6xl:block" : "@xl:block")}
+      />
+    </a>
+  )
+}
+
 function RootLayout() {
   const isChromeless = useRouterState({
     select: (state) => isChromelessRoute(state.location.pathname),
   })
   const phone = usePhoneLayout()
   const phoneSide = usePhoneMapSide()
-  const phoneMap =
-    useRouterState({ select: (state) => state.location.pathname === "/map" }) && phone
+  const onMap = useRouterState({ select: (state) => state.location.pathname === "/map" })
+  const phoneMap = onMap && phone
   const [shellTop, setShellTop] = useState<HTMLDivElement | null>(null)
   const [main, setMain] = useState<HTMLElement | null>(null)
   usePageScroll(main)
@@ -327,7 +381,7 @@ function RootLayout() {
                         {/* Top header bar */}
                         {!phoneMap && (
                           <header className="@container relative z-10 flex h-14 shrink-0 items-center phone-side:h-12 justify-between gap-1 border-b border-border/50 bg-background px-2 pt-[env(safe-area-inset-top,0px)] pl-[max(0.5rem,env(safe-area-inset-left,0px))] pr-[max(0.5rem,env(safe-area-inset-right,0px))] box-content sm:gap-2 sm:px-4 sm:pl-[max(1rem,env(safe-area-inset-left,0px))] sm:pr-[max(1rem,env(safe-area-inset-right,0px))] md:pl-4 phone:pl-[max(1rem,env(safe-area-inset-left,0px))] phone:pr-[max(1rem,env(safe-area-inset-right,0px))]">
-                            <div className="flex min-w-0 flex-1 items-center gap-2">
+                            <div className="flex min-w-0 flex-1 items-center gap-2 md:min-w-min">
                               {!phone && (
                                 <>
                                   <span className="relative inline-flex">
@@ -347,10 +401,11 @@ function RootLayout() {
                             </div>
                             <div
                               className={cn(
-                                "flex shrink-0 items-center",
-                                phone ? "gap-1.5" : "gap-1 sm:gap-3",
+                                "flex min-w-0 items-center",
+                                phone ? "gap-1.5 @max-xs:gap-0.5" : "gap-1 @xl:gap-3",
                               )}
                             >
+                              {!onMap && <PageDocumentation phone={phone} />}
                               {phone ? <PhoneSearchButton /> : <CommandPaletteField />}
                               <TimeRangeToolbar />
                             </div>
@@ -365,7 +420,9 @@ function RootLayout() {
                         ref={setMain}
                         className="relative min-h-0 flex-1 overflow-auto phone:pb-[var(--tab-bar-clear)] phone:scroll-pb-[var(--tab-bar-clear)] phone-side:pl-[max(0px,calc(env(safe-area-inset-left,0px)-1rem))] phone-side:pr-[max(0px,calc(env(safe-area-inset-right,0px)-1rem))] phone-side:has-[.fullscreen-map]:px-0 phone:has-[.fullscreen-map]:pb-0"
                       >
-                        <Outlet />
+                        <HostIconProvider>
+                          <Outlet />
+                        </HostIconProvider>
                       </main>
                     </PageInset>
                     {phone && <TabBar compact={phoneSide} />}

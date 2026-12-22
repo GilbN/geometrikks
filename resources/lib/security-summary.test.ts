@@ -8,6 +8,7 @@ import {
   localDateKey,
   originPhrases,
   splitPhrases,
+  surgeCounts,
 } from "./security-summary"
 import { formatNumber } from "./format-number"
 
@@ -107,5 +108,24 @@ describe("scenarioRow", () => {
       manualType: null,
       label: "http-probing",
     })
+  })
+})
+
+describe("surgeCounts", () => {
+  const day = "2026-01-01"
+  const counts = (current: number, previous: number) => [
+    { date: day, count: current },
+    { date: "2025-12-31", count: previous },
+  ]
+  it("requires at least ten alerts and twice yesterday's count", () => {
+    expect(surgeCounts(counts(9, 0), day, false)).toBeNull()
+    expect(surgeCounts(counts(10, 0), day, false)).toEqual({ current: 10, previous: 0 })
+    expect(surgeCounts(counts(10, 5), day, false)).toEqual({ current: 10, previous: 5 })
+    expect(surgeCounts(counts(10, 6), day, false)).toBeNull()
+  })
+  it("waits for both local days and an uncapped count", () => {
+    expect(surgeCounts(counts(20, 3), day, true)).toBeNull()
+    expect(surgeCounts(counts(20, 3), "2026-01-02", false)).toBeNull()
+    expect(surgeCounts(counts(20, 3).slice(0, 1), day, false)).toBeNull()
   })
 })

@@ -867,7 +867,7 @@ function IpActionsMenuActive({
             {drawer.side ? (
               <DrawerHeader className="flex-row items-start gap-2">
                 <div className="min-w-0 flex-1 space-y-1">
-                  <DrawerTitle className="flex flex-wrap items-center gap-2 font-mono">
+                  <DrawerTitle className="flex flex-wrap items-center gap-2 font-mono tracking-normal">
                     <span className="[overflow-wrap:anywhere]">{ip}</span>
                     {decision !== null && <DecisionBadge type={decision} className="font-sans" />}
                     {dropNetwork !== null && (
@@ -883,7 +883,7 @@ function IpActionsMenuActive({
               </DrawerHeader>
             ) : (
               <DrawerHeader>
-                <DrawerTitle className="flex flex-wrap items-center justify-center gap-2 font-mono">
+                <DrawerTitle className="flex flex-wrap items-center justify-center gap-2 font-mono tracking-normal">
                   {ip}
                   {decision !== null && <DecisionBadge type={decision} className="font-sans" />}
                   {dropNetwork !== null && (

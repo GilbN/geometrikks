@@ -3,7 +3,12 @@
  * Every field on the DTO is listed; missing values read "Not recorded" so
  * the list is the same shape for every request.
  */
+import { recordFields } from "./copy-fields"
+import { recordCopies } from "@/components/data/record-copy-menu"
+import { useEffect } from "react"
 import { ProxyErrorCard } from "@/components/access-logs/proxy-error-card"
+import { HostIcon } from "@/components/host-icon"
+import { useRecordLocation } from "@/components/ip-actions/use-record-location"
 import { CountryLabel } from "@/components/country-flag"
 import { DetailIpActions, DetailIpBlock } from "@/components/ip-actions/detail-ip"
 import {
@@ -46,12 +51,21 @@ export function AccessLogDetailSheet({
 }) {
   const entry = useRecordWhileClosing(liveEntry, open)
   const status = useRecordWhileClosing(liveStatus, open)
+  const { place, locating } = useRecordLocation(open, entry)
+  const id = entry?.id
+  const row = () =>
+    id == null ? null : document.querySelector<HTMLElement>(`[data-access-record="${id}"]`)
+  // A dock restored by Back has no opener and may never have received focus.
+  useEffect(() => {
+    if (!open && document.activeElement === document.body) row()?.focus({ preventScroll: true })
+  }, [open, id])
   const title = entry ? `Request #${entry.id}` : "Request details"
   return (
     <DetailSheet
       open={open}
       onOpenChange={onOpenChange}
       historyEntry={false}
+      returnFocus={row}
       dock={{ label: title }}
       title={title}
       description={
@@ -59,10 +73,19 @@ export function AccessLogDetailSheet({
           ? `${new Date(entry.timestamp).toLocaleString()} · ${entry.method ?? "Unknown method"}`
           : undefined
       }
-      footer={entry && <DetailIpActions values={ipValues(entry)} muteToggle />}
+      footer={
+        entry && (
+          <DetailIpActions
+            leading={recordCopies(recordFields, entry)}
+            values={ipValues(entry)}
+            locationId={place?.locationId}
+            muteToggle
+          />
+        )
+      }
     >
       {!entry && <RecordPending status={status} noun="request" />}
-      {entry && <DetailIpBlock values={ipValues(entry)} />}
+      {entry && <DetailIpBlock locating={locating} place={place} values={ipValues(entry)} />}
       {entry && <ProxyErrorCard entry={entry} />}
       {entry && (
         <dl>
@@ -82,7 +105,18 @@ export function AccessLogDetailSheet({
           <DetailField label="Time" value={new Date(entry.timestamp).toLocaleString()} />
           <DetailField label="Method" value={entry.method} mono />
           <DetailField label="URL" value={entry.url} mono />
-          <DetailField label="Host" value={entry.host} mono />
+          <DetailField
+            label="Host"
+            value={
+              entry.host?.trim() ? (
+                <span className="flex items-start gap-1.5">
+                  <HostIcon host={entry.host} size={16} className="mt-0.5" />
+                  <span className="min-w-0 wrap-anywhere">{entry.host}</span>
+                </span>
+              ) : null
+            }
+            mono
+          />
           <DetailField label="Remote user" value={entry.remoteUser} mono />
           <DetailField label="HTTP version" value={entry.httpVersion} mono />
           <DetailField label="Bytes sent" value={formatBytes(entry.bytesSent)} />

@@ -27,12 +27,6 @@ import { MapAttribution } from "@/components/map/MapAttribution"
 import { LocationPanel, MapPopup, type PopupInfo } from "@/components/map/MapPopup"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { MapStartFailureNotice } from "@/components/map/MapStartFailureNotice"
-import {
-  clusterCountLayer,
-  clusterLayer,
-  unclusteredPointLabelLayer,
-  unclusteredPointLayer,
-} from "@/components/map/layers"
 import { MAPLIBRE_WORKER_URL } from "@/lib/maplibre-worker"
 import { useGeoLogFilters } from "@/lib/geo-log-filters-context"
 import { useGeoLogsGeoJSON } from "@/lib/queries"
@@ -50,7 +44,9 @@ const INITIAL_VIEW_STATE = {
 export default function GeoLogsMap() {
   const mapRef = useRef<MapRef>(null)
   const mapResizeRef = useMapResize(mapRef)
-  const { mapStyle, transformRequest, ready: mapReady } = useMapStyle()
+  const { mapStyle, traffic, transformRequest, ready: mapReady } = useMapStyle()
+  const { clusterLayer, clusterCountLayer, unclusteredPointLayer, unclusteredPointLabelLayer } =
+    traffic
   const { failure: mapFailure, onError: onMapError } = useMapStartFailure()
   const { data: geojson, error, isLoading, isError, refetch } = useGeoLogsGeoJSON()
   const [popup, setPopup] = useState<PopupInfo | null>(null)
@@ -135,10 +131,8 @@ export default function GeoLogsMap() {
 
   const state = dataState(isLoading || !mapReady, isError, geojson?.features.length ?? 0)
 
-  // Loading, error and empty go through the panel so they match the chart
-  // beside them. The ready state is the bare map: no header or body
-  // padding, and it fills whatever height the grid row gives the card, so
-  // the map is as big as the chart next to it.
+  // While loading, empty or in error, match the chart beside the map.
+  // Once ready, the map fills the grid row without the panel's padding.
   if (state !== "ready") {
     return (
       <SignalPanel
@@ -198,6 +192,7 @@ export default function GeoLogsMap() {
                 longitude={popup.longitude}
                 latitude={popup.latitude}
                 properties={popup.properties}
+                markerColor={traffic.pointColor(popup.properties.eventCount)}
                 totalEvents={geojson?.stats.events}
                 onClose={() => setPopup(null)}
               />
@@ -227,6 +222,7 @@ export default function GeoLogsMap() {
           longitude={popup.longitude}
           latitude={popup.latitude}
           properties={popup.properties}
+          markerColor={traffic.pointColor(popup.properties.eventCount)}
           totalEvents={geojson?.stats.events}
           onClose={() => setPopup(null)}
         />

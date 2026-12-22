@@ -6,13 +6,15 @@
 import type { ChartConfig } from "@/components/ui/chart"
 import type { ChartOptionsSpec } from "@/lib/chart-options"
 
-// Slot order matches the stack order: adjacent-pair CVD separation of the
-// palette is only guaranteed for slots used in sequence.
+// Independent slopes can cross between buckets even when two boundaries
+// coincide at both ends. Give stacked areas and percentiles the same bend.
+export const ORDERED_CURVE = "bumpX"
+
 export const statusChartConfig = {
-  status2xx: { label: "2xx Success", color: "var(--chart-1)" },
-  status3xx: { label: "3xx Redirection", color: "var(--chart-2)" },
-  status4xx: { label: "4xx Client error", color: "var(--chart-3)" },
-  status5xx: { label: "5xx Server error", color: "var(--chart-4)" },
+  status2xx: { label: "2xx Success", color: "var(--status-2xx)" },
+  status3xx: { label: "3xx Redirection", color: "var(--status-3xx)" },
+  status4xx: { label: "4xx Client error", color: "var(--status-4xx)" },
+  status5xx: { label: "5xx Server error", color: "var(--status-5xx)" },
 } satisfies ChartConfig
 
 export const bytesChartConfig = {
@@ -86,10 +88,11 @@ export const REQUESTS_OPTIONS = {
     {
       id: "area",
       label: "Stacked area",
-      chip: "Area",
       scales: ["clip", "full", "log"],
       scaleHints: { log: "Shows as lines" },
     },
+    { id: "overlay", label: "Area", scales: ["clip", "full", "log"] },
+    { id: "lines", label: "Lines", scales: ["clip", "full", "log"] },
     {
       id: "share",
       label: "Share of responses",
@@ -110,7 +113,7 @@ export const LATENCY_OPTIONS = {
 
 // Uses the 5xx slot: the rate is the share of client and server errors.
 export const statusErrorRateChartConfig = {
-  errorRate: { label: "Error rate (4xx + 5xx)", color: "var(--chart-4)" },
+  errorRate: { label: "Error rate (4xx + 5xx)", color: "var(--data-error)" },
 } satisfies ChartConfig
 
 // Keys match the band view's dataKeys; labels and --color-* vars resolve by key.

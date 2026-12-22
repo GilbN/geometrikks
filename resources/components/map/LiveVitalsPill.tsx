@@ -9,6 +9,7 @@
 import { ChevronUp, ShieldAlert } from "lucide-react"
 import { useLiveFeedState, useLiveVitals } from "@/lib/live-traffic/context"
 import { formatNumber } from "@/lib/api"
+import { severityChips } from "@/lib/status-badge"
 import { cn } from "@/lib/utils"
 import { Sparkline } from "@/components/sparkline"
 
@@ -46,7 +47,11 @@ export function LiveVitalsPill({ onOpenFeed }: { onOpenFeed: () => void }) {
         // token the accent flashes brighter than anything else on the map.
         "bg-floating text-xs backdrop-blur transition-colors active:bg-foreground/10",
         // A threat is the one thing worth changing the pill's own colour for.
-        underAttack ? "border-red-500/45" : disconnected ? "border-border" : "border-primary/35",
+        underAttack
+          ? "border-(--data-error)/60"
+          : disconnected
+            ? "border-border"
+            : "border-primary/35",
       )}
     >
       <span
@@ -79,7 +84,12 @@ export function LiveVitalsPill({ onOpenFeed }: { onOpenFeed: () => void }) {
           </span>
 
           {underAttack && (
-            <span className="flex shrink-0 items-center gap-1 rounded-full bg-red-500/15 px-1.5 py-0.5 text-red-400">
+            <span
+              className={cn(
+                "flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5",
+                severityChips.error,
+              )}
+            >
               <ShieldAlert className="h-3 w-3" aria-hidden />
               <span className="text-[10px] font-semibold tabular-nums">
                 {formatNumber(vitals.threatCount)}

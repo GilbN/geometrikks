@@ -1,6 +1,6 @@
 /**
  * Historical access-logs table: server-paginated, newest-first, scoped to the
- * global time range. Sorting and pagination state live on the parent route
+ * active time range. Sorting and pagination state live on the parent route
  * (URL search params), driven here via props and callbacks; column visibility
  * persists per browser and the open record lives in the URL. Filter values come from AccessLogFiltersContext
  * (search, IP, host, server, source format, status, method, country and
@@ -8,6 +8,7 @@
  */
 import { memo, useCallback, useEffect, useMemo } from "react"
 import { useQueryClient } from "@tanstack/react-query"
+import { HostIcon } from "@/components/host-icon"
 import { CountryFlag, CountryLabel } from "@/components/country-flag"
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useNarrowLayout } from "@/components/data/narrow-layout"
@@ -19,7 +20,15 @@ import { VirtualTable, VirtualTableBody } from "@/components/data/virtual-table"
 import { useTimeRange } from "@/lib/time-range-context"
 import { Badge } from "@/components/ui/badge"
 import { DataTableFrame } from "@/components/data/data-table-frame"
-import { rowActivation } from "@/components/data/row-activation"
+import {
+  selectableRow,
+  SelectionCell,
+  selectionColumn,
+  useRowSelection,
+  useSelectionControls,
+  type SelectionControls,
+} from "@/components/data/row-selection-controls"
+import { tableFields } from "./copy-fields"
 import { dataState } from "@/components/data/types"
 import { AccessLogDetailSheet } from "@/components/access-logs/access-log-detail-sheet"
 import { recordStatus } from "@/components/data/detail-sheet"
@@ -45,7 +54,8 @@ import {
 import { useRecordLink } from "@/hooks/use-record-link"
 import { lineRecord, NO_RECORD, parseLineRecord } from "@/lib/record-search"
 import { useNavigate } from "@tanstack/react-router"
-import { ACCESS_TIMELINE_CONFIG, LogTimeline, useTimelineShown } from "@/components/log-timeline"
+import { useTheme } from "@/components/theme-provider"
+import { accessTimelines, LogTimeline, useTimelineShown } from "@/components/log-timeline"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
 import { accessLogFilterTargets, type IpRowValues } from "@/lib/ip-filter-targets"
@@ -57,7 +67,7 @@ import {
   type SortOrder,
 } from "@/lib/api"
 import { cn } from "@/lib/utils"
-import { ACCESS_LOGS_PAGE_SIZES } from "@/lib/access-logs-search"
+import { accessLogParams, ACCESS_LOGS_PAGE_SIZES } from "@/lib/access-logs-search"
 import { useColumnVisibility } from "@/lib/column-visibility"
 import { useAccessLogFilters } from "@/lib/access-log-filters-context"
 import { statusBadgeClass } from "@/lib/status-badge"
@@ -92,8 +102,9 @@ function renderCell(
       )
     case "host":
       return (
-        <span className="block truncate font-mono" title={r.host ?? undefined}>
-          {r.host ?? "-"}
+        <span className="flex min-w-0 items-center gap-1.5 font-mono" title={r.host ?? undefined}>
+          {r.host && <HostIcon host={r.host} size={16} />}
+          <span className="truncate">{r.host?.trim() || "-"}</span>
         </span>
       )
     case "ipAddress":
@@ -175,11 +186,12 @@ function renderCombinedCell(
       const target = `${has("host") ? (r.host ?? "") : ""}${has("url") ? (r.url ?? "") : ""}`
       const title = [has("method") ? r.method : null, target].filter(Boolean).join(" ")
       return (
-        <span className="flex min-w-0 items-baseline gap-2 font-mono" title={title || undefined}>
+        <span className="flex min-w-0 items-center gap-1.5 font-mono" title={title || undefined}>
+          {has("host") && r.host && <HostIcon host={r.host} size={16} />}
           {has("method") && (
             <span
               className={cn(
-                "min-w-[46px] shrink-0 text-[11px] font-semibold",
+                "min-w-[36px] max-w-[22%] shrink-0 truncate text-[11px] font-semibold",
                 r.method && r.method !== "GET"
                   ? "text-amber-600 dark:text-amber-400"
                   : "text-muted-foreground",
@@ -190,8 +202,8 @@ function renderCombinedCell(
           )}
           {has("host") && (
             // The path truncates first; the cap leaves it room beside a very long host.
-            <span className="max-w-[60%] shrink-0 truncate text-muted-foreground">
-              {r.host ?? "-"}
+            <span className="max-w-[45%] shrink-0 truncate text-muted-foreground">
+              {r.host?.trim() || "-"}
             </span>
           )}
           {has("url") && <span className="min-w-0 truncate">{r.url ?? "-"}</span>}
@@ -202,7 +214,7 @@ function renderCombinedCell(
       return (
         <span className="flex items-center gap-1.5">
           {showFlag && <CountryFlag code={r.countryCode} name={r.countryName} standalone />}
-          <IpLabel ip={r.ipAddress} short />
+          <IpLabel ip={r.ipAddress} short className={showFlag ? "ml-0" : undefined} />
           <AccessLogIpActions row={r} />
         </span>
       )
@@ -308,9 +320,23 @@ function AccessLogNarrowCell({ row, timeFormat }: { row: AccessLog; timeFormat: 
         >
           {row.statusCode}
         </Badge>
-        <span className="shrink-0 font-mono text-xs text-muted-foreground">
+        <span
+          className="max-w-[16%] shrink-0 truncate font-mono text-xs text-muted-foreground"
+          title={row.method ?? undefined}
+        >
           {row.method ?? "-"}
         </span>
+        {row.host?.trim() && (
+          <>
+            <HostIcon host={row.host} size={16} />
+            <span
+              className="max-w-[36%] shrink-0 truncate font-mono text-xs text-muted-foreground"
+              title={row.host}
+            >
+              {row.host}
+            </span>
+          </>
+        )}
         <span className="min-w-0 flex-1 truncate font-mono" title={row.url ?? undefined}>
           {row.url ?? "-"}
         </span>
@@ -321,7 +347,7 @@ function AccessLogNarrowCell({ row, timeFormat }: { row: AccessLog; timeFormat: 
         </span>
         <span className="ml-auto flex min-w-0 items-center gap-1.5">
           <CountryFlag code={row.countryCode} name={row.countryName} standalone />
-          <IpLabel ip={row.ipAddress} className="truncate" />
+          <IpLabel ip={row.ipAddress} className="ml-0 truncate" />
           <AccessLogIpActions row={row} />
         </span>
       </div>
@@ -338,6 +364,7 @@ const AccessLogTableBody = memo(function AccessLogTableBody({
   timeFormat,
   openedKey,
   onSelect,
+  controls,
 }: {
   rows: AccessLog[]
   shownColumns: AccessLogColumn[]
@@ -346,6 +373,7 @@ const AccessLogTableBody = memo(function AccessLogTableBody({
   narrow: boolean
   timeFormat: TimeFormat
   openedKey: string | number | null
+  controls?: SelectionControls
   onSelect: (row: AccessLog) => void
 }) {
   const showFlag = shownColumns.some((column) => column.key === "country")
@@ -354,7 +382,8 @@ const AccessLogTableBody = memo(function AccessLogTableBody({
       <VirtualTableBody
         rows={rows}
         columnCount={
-          narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length
+          (narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length) +
+          (controls ? 1 : 0)
         }
         getRowKey={getRowKey}
         shortcutValues={shortcutValues}
@@ -364,9 +393,17 @@ const AccessLogTableBody = memo(function AccessLogTableBody({
         {(row) => (
           <TableRow
             key={row.id}
+            data-access-record={row.id}
             aria-label={`Request ${row.id}, ${row.method ?? ""} ${row.url ?? ""}, HTTP ${row.statusCode}`}
-            {...rowActivation<HTMLTableRowElement>(() => onSelect(row))}
+            {...selectableRow(controls, getRowKey(row), () => onSelect(row))}
           >
+            {controls && (
+              <SelectionCell
+                controls={controls}
+                rowKey={getRowKey(row)}
+                label={`Select request ${row.id}`}
+              />
+            )}
             {narrow ? (
               <AccessLogNarrowCell row={row} timeFormat={timeFormat} />
             ) : layout === "combined" ? (
@@ -421,12 +458,13 @@ export function AccessLogsTable({
   onPageSizeChange,
   onSortChange,
 }: AccessLogsTableProps) {
+  const { patternStyle } = useTheme()
   const { filters, setFilters, muted } = useAccessLogFilters()
   const filterTargetsFor = useMemo(
     () => accessLogFilterTargets(filters, setFilters),
     [filters, setFilters],
   )
-  const { range, customRange } = useTimeRange()
+  const { range, customRange, refetchInterval } = useTimeRange()
   useCrowdsecLiveUpdates()
   const queryClient = useQueryClient()
   const recordLink = useRecordLink()
@@ -454,23 +492,23 @@ export function AccessLogsTable({
   const [timeFormat] = useTimeFormat()
   const combinedColumns = useMemo(() => combinedAccessLogColumns(shownColumns), [shownColumns])
 
-  const { data, isLoading, isError, isPlaceholderData, dataUpdatedAt } = useAccessLogs({
+  const resetKey = JSON.stringify([
+    page,
+    pageSize,
+    sortField,
+    sortOrder,
+    filters,
+    range,
+    customRange,
+    muted.flag,
+    muted.version,
+  ])
+  const selection = useRowSelection(resetKey, narrow)
+  const { data, isSuccess, isLoading, isError, isPlaceholderData, dataUpdatedAt } = useAccessLogs({
+    paused: selection.paused,
     currentPage: page,
     pageSize,
-    searchString: filters.search || undefined,
-    ipAddressIn: filters.ips.length ? filters.ips : undefined,
-    ipAddressNotIn: filters.ipsExclude.length ? filters.ipsExclude : undefined,
-    methodIn: filters.methods.length ? filters.methods : undefined,
-    hostIn: filters.hosts.length ? filters.hosts : undefined,
-    hostNotIn: filters.hostsExclude.length ? filters.hostsExclude : undefined,
-    serverIn: filters.servers.length ? filters.servers : undefined,
-    serverNotIn: filters.serversExclude.length ? filters.serversExclude : undefined,
-    logFormatIn: filters.logFormats.length ? filters.logFormats : undefined,
-    asnIn: filters.asns.length ? filters.asns : undefined,
-    asnNotIn: filters.asnsExclude.length ? filters.asnsExclude : undefined,
-    cityIn: filters.cities.length ? filters.cities : undefined,
-    countryCodeIn: filters.countryCodes.length ? filters.countryCodes : undefined,
-    statusIn: filters.statusCodes.length ? filters.statusCodes : undefined,
+    ...accessLogParams(filters),
     sortField,
     sortOrder,
     muted,
@@ -490,6 +528,18 @@ export function AccessLogsTable({
   }, [data, isPlaceholderData, page, pageCount, onPageChange])
 
   const state = dataState(isLoading, isError, rows.length)
+  const displayColumns = layout === "combined" ? combinedColumns : shownColumns
+  const picking = useSelectionControls(selection, {
+    rows,
+    getRowKey,
+    state,
+    isSuccess,
+    isPlaceholderData,
+    autoRefresh: !!refetchInterval,
+    fields: tableFields(
+      layout === "combined" ? combinedColumns.flatMap((c) => c.fields) : shownColumns,
+    ),
+  })
 
   // A zoom shows the new range from its first page, and closes a record only when it falls outside.
   const navigate = useNavigate()
@@ -601,6 +651,7 @@ export function AccessLogsTable({
         className={cn(fill && "flex min-h-0 flex-col")}
       >
         <DataTableFrame
+          ref={picking.frame}
           fill={fill}
           title="Request history"
           description="Requests captured in the selected time range. Select a row for the complete record."
@@ -615,55 +666,59 @@ export function AccessLogsTable({
                 onSortChange={onSortChange}
               />
             ) : (
-              viewMenu
+              <>
+                {picking.button}
+                {viewMenu}
+              </>
             )
           }
           state={state}
           error="Failed to load access logs."
-          empty="No access logs match these filters."
+          empty={
+            filters.listed
+              ? "No requests match these filters. Listed needs a loaded Spamhaus DROP network list or a current local AbuseIPDB blacklist."
+              : "No access logs match these filters."
+          }
           beforeBody={
             isError && !data ? undefined : (
               <LogTimeline
                 query={timeline}
                 onRangeChange={onTimelineRange}
-                config={ACCESS_TIMELINE_CONFIG}
+                config={accessTimelines[patternStyle]}
               />
             )
           }
           footer={
-            <PaginationFooter
-              page={page}
-              pageCount={pageCount}
-              total={total}
-              onPageChange={onPageChange}
-              disabled={isPlaceholderData}
-              pageSize={pageSize}
-              pageSizes={ACCESS_LOGS_PAGE_SIZES}
-              onPageSizeChange={onPageSizeChange}
-            />
+            <>
+              {picking.status}
+              <PaginationFooter
+                replacement={picking.bar}
+                page={page}
+                pageCount={pageCount}
+                total={total}
+                onPageChange={onPageChange}
+                disabled={isPlaceholderData}
+                pageSize={pageSize}
+                pageSizes={ACCESS_LOGS_PAGE_SIZES}
+                onPageSizeChange={onPageSizeChange}
+              />
+            </>
           }
         >
           <VirtualTable
             narrow={narrow}
             fill={fill}
             density={density}
-            columns={layout === "combined" ? combinedColumns : shownColumns}
+            columns={picking.controls ? [selectionColumn, ...displayColumns] : displayColumns}
             rowCount={rows.length}
-            resetKey={JSON.stringify([
-              page,
-              pageSize,
-              sortField,
-              sortOrder,
-              filters,
-              range,
-              customRange,
-              muted.flag,
-              muted.version,
-            ])}
+            resetKey={resetKey}
           >
             {!narrow && (
               <TableHeader>
-                <TableRow>{layout === "combined" ? combinedHeader : separateHeader}</TableRow>
+                <TableRow>
+                  {picking.header}
+                  {layout === "combined" ? combinedHeader : separateHeader}
+                </TableRow>
               </TableHeader>
             )}
             <AccessLogTableBody
@@ -675,6 +730,7 @@ export function AccessLogsTable({
               narrow={narrow}
               timeFormat={timeFormat}
               openedKey={recordKey?.id ?? null}
+              controls={picking.controls}
               onSelect={openRecord}
             />
           </VirtualTable>

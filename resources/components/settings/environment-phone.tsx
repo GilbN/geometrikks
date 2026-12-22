@@ -142,7 +142,7 @@ export function EnvironmentPhone({ sections }: { sections: readonly SettingsSect
               </CollapsibleTrigger>
               <CollapsibleContent>
                 {group.description && (
-                  <p className="border-t border-border/40 px-3 pt-2 text-xs text-muted-foreground">
+                  <p className="border-t border-border/40 px-3 pt-2 text-sm leading-normal text-muted-foreground">
                     {group.description}
                   </p>
                 )}
@@ -207,7 +207,9 @@ function SettingRow({ row, showSection }: { row: Row; showSection: boolean }) {
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className="space-y-2 px-3 pb-3 text-xs">
-            {field.description && <p className="text-muted-foreground">{field.description}</p>}
+            {field.description && (
+              <p className="text-sm leading-normal text-muted-foreground">{field.description}</p>
+            )}
             <ValueBlock field={field} />
             {overridden && !field.isSecret && (
               <p className="text-muted-foreground">

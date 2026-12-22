@@ -30,7 +30,7 @@ export type MutedScope = {
   chip: MutedChip
 }
 
-/** Outside a page's provider, such as Overview's hooks: the flag stays off. */
+/** Queries outside a page provider include muted IPs. */
 export const DEFAULT_MUTED_SCOPE: MutedScope = {
   flag: false,
   version: EMPTY_VERSION,

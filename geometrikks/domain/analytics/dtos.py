@@ -86,7 +86,7 @@ class BandwidthDataPoint(msgspec.Struct, rename="camel"):
 
 
 class GeoEventsDataPoint(msgspec.Struct, rename="camel"):
-    """Geo event counts for one bucket. The unique counts are estimates."""
+    """Geo event counts for one bucket. Aggregates estimate the unique counts."""
 
     timestamp: BucketStart
     total_geo_events: int
@@ -134,6 +134,25 @@ class GeoEventsTimeSeriesResponse(msgspec.Struct, rename="camel"):
     start_date: EchoedStart
     end_date: EchoedEnd
     data: list[GeoEventsDataPoint]
+
+
+class MalformedDataPoint(msgspec.Struct, rename="camel"):
+    """Malformed debug lines stored in one bucket."""
+
+    timestamp: BucketStart
+    malformed_requests: int
+
+
+class MalformedTimeSeriesResponse(msgspec.Struct, rename="camel", kw_only=True):
+    """Nonempty storage-time buckets, oldest first."""
+
+    granularity: ChartGranularityField
+    start_date: EchoedStart
+    end_date: EchoedEnd
+    kept_since: Annotated[str, msgspec.Meta(
+        description="Debug retention cutoff in UTC. Older lines count until their storage chunk expires."
+    )]
+    data: list[MalformedDataPoint]
 
 
 class PeriodSummary(msgspec.Struct, rename="camel"):
@@ -202,8 +221,7 @@ class SummaryResponse(msgspec.Struct, rename="camel"):
         PeriodSummary | None,
         msgspec.Meta(
             description=(
-                "Null unless `comparePrevious` is true and the range and the previous period each have requests "
-                "or geo events."
+                "Null unless `comparePrevious` is true and both periods have requests, geo events or malformed lines."
             )
         ),
     ] = None
@@ -578,3 +596,23 @@ class IpProfileResponse(msgspec.Struct, rename="camel"):
     total_error_lines: Annotated[
         int, msgspec.Meta(description="Error log lines from this IP in the range, across every problem.")
     ]
+
+
+class TrafficFlowCell(msgspec.Struct, rename="camel", kw_only=True):
+    """Request count for one combination. Null keys group missing and lower-ranked values."""
+
+    country: str | None
+    host: str | None
+    server: str | None
+    asn: int | None
+    organization: str | None
+    status: Literal["2xx", "3xx", "4xx", "5xx", "other"]
+    hits: int
+
+
+class TrafficFlowResponse(msgspec.Struct, rename="camel", kw_only=True):
+    """Nonempty groups of retained requests between the inclusive start and exclusive end."""
+
+    start_date: EchoedStart
+    end_date: EchoedEnd
+    cells: list[TrafficFlowCell]

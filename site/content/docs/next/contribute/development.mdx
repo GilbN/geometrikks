@@ -1,11 +1,13 @@
 ---
 title: Development
-description: Set up a checkout, run the app against the dev database, and run the checks and tests CI runs.
+description: Set up a checkout, run GeoMetrikks with the development database and run the same checks and tests as CI.
 ---
 
-You need Python 3.13, [uv](https://docs.astral.sh/uv/), [bun](https://bun.sh/) and Docker for the development database.
+Install Python 3.13, [uv](https://docs.astral.sh/uv/) and [bun](https://bun.sh/). You also need Docker for the development database.
 
 ## Set up a checkout
+
+Run these commands from the repository root. If you already have an `.env` file, skip the copy command to keep your settings.
 
 ```bash
 uv sync
@@ -13,58 +15,74 @@ bun install
 cp .env.example .env
 ```
 
-`uv sync` creates `.venv` and installs the app along with the `dev` dependency group, which holds pytest and ty. uv includes that group by default. CI runs `uv sync --frozen`, which installs exactly what `uv.lock` pins and never re-resolves it.
+By default, `uv sync` creates `.venv` and installs the app and the `dev` dependency group. This group includes pytest and ty. CI uses `uv sync --frozen` to install the versions in `uv.lock` without resolving dependencies again.
 
-Set `APP_ADMIN_PASSWORD` in `.env` before the first run. With no password, no OpenID Connect settings and `APP_AUTH_DISABLED` left off, the app stops at startup with `Auth is enabled but APP_ADMIN_PASSWORD is not set`. The app reads `.env` from the directory you start it in.
+The app reads `.env` from the directory where you start it. Set `APP_ADMIN_PASSWORD` in that file before the first run. You can omit the password if you configure OpenID Connect or enable `APP_AUTH_DISABLED`. Otherwise, startup fails with `Auth is enabled but APP_ADMIN_PASSWORD is not set`.
 
 ## Run the app
 
-Start the dev database, then the app:
+To run the whole app in Docker, skip to [In Docker](#in-docker).
+
+To run the app on the host, choose how to serve the web interface before you start it.
+
+- For hot reload, set `VITE_DEV_MODE=true` in `.env`. GeoMetrikks starts the Vite dev server and serves the web interface on port 8000. Changes under `resources/` trigger a reload.
+- A production build clears `public/`, including the file that connects the app to Vite. Before you build the production bundle, stop the Vite dev server in this checkout. Run `bun run build` once. GeoMetrikks serves the bundle from `public/`. Rebuild after each frontend change.
+
+Without either option, the API works but the web interface cannot load. The startup log shows `no index.html was found`.
+
+The default database settings match the development database's username, password, host and name. You do not need to add `DB_` settings to `.env`.
+
+Start the database first. Then start the app.
 
 ```bash
 docker compose -f docker-compose.dev.yml up -d timescale_db
 uv run litestar --app geometrikks.server.core:create_app run --debug
 ```
 
-The database settings default to the dev database's user, password, host and name, so `.env` needs no `DB_` lines for it. The app listens on port 8000.
-
-A bare-metal run serves the API but no web UI until there is a frontend to serve. Pick one:
-
-- Set `VITE_DEV_MODE=true` in `.env`. The app starts the Vite dev server itself and serves the UI through port 8000, with hot reload on changes under `resources/`.
-- Run `bun run build` once. It writes the production bundle to `public/`, which the app serves as is. Rebuild after each frontend change.
-
-With neither, the UI has no page to load and the startup log warns `no index.html was found`.
+Open `http://localhost:8000` to check that the web interface loads.
 
 ### In Docker
 
-`docker-compose.dev.yml` has a `dev` profile that builds `Dockerfile.dev` and runs the whole app in a container as the `app-dev` service:
+The `dev` profile in `docker-compose.dev.yml` builds `Dockerfile.dev` and runs the app as the `app-dev` service. Before you start it, check the following.
+
+1. Make sure `.env` exists. Compose cannot start `app-dev` without it.
+2. If the app is running on the host, stop it. Both use port 8000.
+3. To ingest nginx traffic, put an `access.log` file in `nginx_logs/`.
+
+Start the development stack.
 
 ```bash
 docker compose -f docker-compose.dev.yml --profile dev up --build
 ```
 
-It mounts `geometrikks/`, `resources/`, `tests/` and `data/` for hot reload, sets `VITE_DEV_MODE=true`, tails `nginx_logs/access.log` and writes the app's own logs to `logs/`. The service loads `.env`, so create it first; compose refuses to start the service without one. It publishes port 8000 too, so stop a bare-metal run before you start it. Put an nginx `access.log` in `nginx_logs/` to give it traffic to ingest.
+The `app-dev` service sets `VITE_DEV_MODE=true` and mounts `geometrikks/`, `resources/`, `tests/` and `data/` for hot reload. It reads new lines from `nginx_logs/access.log` and writes the app's own logs to `logs/`.
 
 ### Demo traffic on the map
 
-To see the live route animation without generating log traffic, open the map with `demoTraffic` in the URL:
+The `demoTraffic` parameter works only with the Vite dev server. Use `VITE_DEV_MODE=true` or the Docker `dev` profile. A production bundle from `bun run build` ignores the parameter.
+
+To see the live route animation without generating log traffic, open one of these URLs.
 
 ```text
 http://localhost:8000/map?demoTraffic=1       # steady traffic
 http://localhost:8000/map?demoTraffic=burst   # overlapping bursts
 ```
 
-The parameter switches Live mode on. The browser then makes up requests from ten fixed cities around the world and never opens the live-feed WebSocket. Without the parameter, Live mode stays as you last left it. The harness works only when the UI comes from the Vite dev server, so with `VITE_DEV_MODE=true` or the Docker `dev` profile. A `bun run build` bundle ignores the parameter.
+The parameter turns on Live mode. The browser simulates requests from ten fixed cities around the world without opening the live-feed WebSocket. Without the parameter, Live mode keeps your last setting.
 
 ### Seed data
 
-`tests/seed` fills the database in your `DB_` settings with generated traffic, so the map, analytics and log pages have something to show. Run the app once first so the tables and continuous aggregates exist. It needs the GeoLite2 City database and uses the ASN database when it finds one:
+The `tests/seed` tool writes generated traffic to the database in your `DB_` settings. Check that these settings point to your development database. Run the app once to create the tables and continuous aggregates.
+
+The tool requires the GeoLite2 City database. It also uses the ASN database if available. By default, it reads the files from `GEOIP_DB_PATH` and `GEOIP_ASN_DB_PATH`, where the app downloads them.
+
+If the files are in those locations, run this command.
 
 ```bash
 uv run python -m tests.seed
 ```
 
-It reads the City database from `GEOIP_DB_PATH` and the ASN database from `GEOIP_ASN_DB_PATH`, the paths the app downloads GeoLite2 to. A fresh worktree has no `data/geoip/`, so point it at files elsewhere:
+A fresh worktree has no `data/geoip/` directory. If the files are elsewhere, specify their paths instead.
 
 ```bash
 uv run python -m tests.seed \
@@ -72,19 +90,27 @@ uv run python -m tests.seed \
   --asn-db /path/to/GeoLite2-ASN.mmdb
 ```
 
-The [seed tool README](https://github.com/GilbN/geometrikks/blob/main/tests/seed/README.md) lists every option.
+Check the map, analytics and log pages for the generated traffic. See the [seed tool README](https://github.com/GilbN/geometrikks/blob/main/tests/seed/README.md) for all options.
 
 ## Generated API types
 
-The frontend's API client, schemas and route table live in `resources/generated/`. The backend generates them, so after changing a route, a request or response model or an operation, regenerate them and commit the result:
+The backend generates the frontend API client, schemas and route table in `resources/generated/`. Starting the app rewrites these files. In development mode, Vite adds development routes to `routes.json`.
+
+After you change a route, request or response model, or operation, regenerate the files with development mode off.
 
 ```bash
 VITE_DEV_MODE=false uv run litestar --app geometrikks.server.core:create_app assets generate-types
 ```
 
-CI runs the same command with `VITE_DEV_MODE=false` and fails when `resources/generated/` differs from what you committed. A dev-mode run adds dev-only Vite routes to `routes.json`, and starting the app rewrites these files as well, so run `git status` on `resources/generated/` before you commit and regenerate if something unexpected changed.
+CI runs the same command with `VITE_DEV_MODE=false`. It fails if the output differs from the files you commit.
+
+1. Run `git status` on `resources/generated/`.
+2. If you see unexpected changes, run the generation command again.
+3. Commit the generated files with your changes.
 
 ## Lint and type checks
+
+CI runs these four checks. Regenerate the API types before you run `bun run typecheck`.
 
 ```bash
 uv run ruff check
@@ -93,11 +119,31 @@ bun run check
 bun run typecheck
 ```
 
-CI runs all four, and `bun run typecheck` runs against the regenerated types. `bun run check` runs Oxfmt and Oxlint and fails on unformatted files. `bun run fmt` formats them.
+The `bun run check` command runs Oxfmt and Oxlint. If it fails on unformatted files, run `bun run fmt`.
 
 ## Tests
 
 ### Backend
+
+<Callout type="warn">
+The integration suite drops any existing database named by `IT_DB_NAME` before it creates a scratch database. Never use the name of a database you want to keep. Give each worktree a different name so concurrent runs cannot drop each other's database.
+</Callout>
+
+The test session ignores `.env`. To override the defaults, set these variables in your shell. The database user needs permission to create and drop databases.
+
+| Variable | Default |
+| --- | --- |
+| `IT_DB_HOST` | `localhost` |
+| `IT_DB_PORT` | `5432` |
+| `IT_DB_USER` | `geouser` |
+| `IT_DB_PASSWORD` | `geopass` |
+| `IT_DB_NAME` | `geometrikks_it` |
+
+Use 1 to 48 letters, digits or underscores for `IT_DB_NAME`. Start the name with a letter or underscore. An invalid name stops the run before any tests start.
+
+The integration tests need a running TimescaleDB server. If pytest cannot reach it during test collection, it skips those tests. Wait for the server to accept connections before you run the suite.
+
+For unit tests alone, use `--ignore=tests/integration`. With a reachable database server, `uv run pytest` also runs the integration tests. Choose one command.
 
 ```bash
 uv run pytest --ignore=tests/integration   # unit tests only, no database
@@ -105,15 +151,19 @@ uv run pytest                              # units, plus integration when the da
 uv run pytest tests/integration            # the integration suite alone
 ```
 
-Pass `--ignore=tests/integration` to run the unit tests alone.
+If you requested integration tests, check the skip count to confirm that they ran. The file `tests/integration/conftest.py` marks every test in that directory as `integration`.
 
-`tests/integration/conftest.py` marks every test in that folder `integration`, and those tests run against a real TimescaleDB. The suite checks whether it can reach the server, and skips those tests when it cannot. So with the dev database running, a plain `uv run pytest` runs the integration suite too.
+With the defaults, the integration suite leaves the `geometrikks` development database alone. It creates the scratch database, runs migrations and sets up the TimescaleDB objects. It drops the database at the end of the session.
 
-The integration suite never touches your `geometrikks` dev database. It creates a scratch database, migrates it and sets up the TimescaleDB objects, and drops it when the session ends. It drops any existing database with that name first, so never set `IT_DB_NAME` to a database you want to keep. It creates the scratch database as a template database, because TimescaleDB never starts its job scheduler in one. No refresh policy then runs while the tests seed and truncate tables. The database user needs the right to create and drop databases.
+The suite creates the scratch database as a template because TimescaleDB never starts its job scheduler in a template database. This keeps refresh policies from running while tests seed and truncate tables.
 
-Override the connection with `IT_DB_HOST`, `IT_DB_PORT`, `IT_DB_USER` and `IT_DB_PASSWORD` (defaults `localhost`, `5432`, `geouser`, `geopass`). `IT_DB_NAME` names the scratch database and defaults to `geometrikks_it`. Give each worktree its own name, because two runs on one name drop each other's database. The name must be 1 to 48 letters, digits or underscores, starting with a letter or underscore; anything else stops the run before a test starts.
+**If tests fail on TimescaleDB 2.31.0**
 
-CI runs the integration suite on `timescale/timescaledb-ha:pg18-ts2.30`. TimescaleDB 2.31.0 rejects `TRUNCATE` on continuous aggregates, which the `clean_tables` fixture uses, so tests that request it fail there. The dev compose file uses the unpinned `timescale/timescaledb-ha:pg18` image, which moves to new TimescaleDB releases when you pull it. When those tests fail on your dev database, run the suite against a pinned container instead:
+The development Compose file uses `timescale/timescaledb-ha:pg18`. Pulling this image can install a newer TimescaleDB release. TimescaleDB 2.31.0 rejects `TRUNCATE` on continuous aggregates, so tests that use the `clean_tables` fixture fail.
+
+CI uses `timescale/timescaledb-ha:pg18-ts2.30`. If you see these failures, run the suite against a separate database container with the same version as CI.
+
+Docker publishes the port before Postgres accepts connections. The suite checks the port only once, at collection time. This loop waits up to 60 seconds for Postgres.
 
 ```bash
 docker run -d --name geometrikks-it-db -p 5433:5432 \
@@ -128,29 +178,34 @@ docker exec geometrikks-it-db pg_isready -h 127.0.0.1 -U geouser \
 docker rm -f geometrikks-it-db
 ```
 
-Docker publishes the port before Postgres accepts connections, and the suite checks the port only once, when it collects the tests. The loop waits up to 60 seconds for the server. If it is still not ready, the last `pg_isready` reports `no response` and pytest does not run.
+If Postgres is still starting, the last `pg_isready` reports `no response` and pytest does not run.
 
-The test session ignores your `.env`. Two environment variables are test hooks that the app's code checks:
+**Test settings**
 
-- `DISABLE_WAIT=true` makes the waits for the database, for a log file to appear and for a line in a known format try once and return. The test session sets it, and tests that exercise those waits set it back to `false`.
-- `DISABLE_ROTATION_CHECK=true` turns off rotation detection in the file source, which watches for an inode change or the file shrinking by 99% or more. Only the test for that switch sets it.
+Never set these two variables on a running app.
 
-Never set either on a running app. With the first, the app skips its startup wait for the database and starts degraded when the database is not up yet. It keeps retrying in the background. It also skips the grace period for a missing log file and the wait for a line in a known format. With the second, it keeps reading a rotated log's old file and never opens the new one.
+- `DISABLE_WAIT=true` makes the app check once for the database, a log file and a line in a known format. If the database is unavailable, the app starts in degraded mode and retries in the background. It skips the grace period for a missing log file and the wait for a line in a known format. The test session sets this variable to `true`. Tests that check the waits reset it to `false`.
+- `DISABLE_ROTATION_CHECK=true` stops the file source from detecting log rotation. After rotation, the app keeps reading the old file and never opens the new one. Normally, the file source detects an inode change or a file size decrease of at least 99%. Only the test for this setting enables it.
 
 ### Frontend
+
+Run the unit tests with Vite+.
 
 ```bash
 bun run test        # unit tests through Vite+ (Vitest)
 ```
 
-The Playwright tests drive a running app at `SMOKE_BASE_URL` (default `http://127.0.0.1:8000`) and log in with `SMOKE_ADMIN_USER` and `SMOKE_ADMIN_PASSWORD`. Set both to the admin login of the app under test. Playwright does not read `.env`, and tests such as `chart-options.pw.ts` fail without `SMOKE_ADMIN_PASSWORD`:
+The Playwright smoke tests need a running app. CI uses the production image. Playwright does not read `.env`. Without `SMOKE_ADMIN_PASSWORD`, tests such as `chart-options.pw.ts` fail.
+
+1. Install Chromium once with `bunx playwright install chromium`.
+2. Start the app.
+3. If the app uses a different address, set `SMOKE_BASE_URL`. The default is `http://127.0.0.1:8000`.
+4. Run the smoke tests with the app's admin credentials in `SMOKE_ADMIN_USER` and `SMOKE_ADMIN_PASSWORD`.
 
 ```bash
 SMOKE_ADMIN_USER=admin SMOKE_ADMIN_PASSWORD=your-admin-password bun run test:smoke
 ```
 
-Start the app first and install the browser once with `bunx playwright install chromium`. CI runs them against the production image.
-
 ## Docs site
 
-This site lives in `site/` and has its own dependencies and commands. See the [site README](https://github.com/GilbN/geometrikks/blob/main/site/README.md).
+The docs site in `site/` has its own dependencies and commands. See the [site README](https://github.com/GilbN/geometrikks/blob/main/site/README.md).

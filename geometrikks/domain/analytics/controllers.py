@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from ipaddress import IPv4Network, IPv6Network
 from typing import Annotated
 
@@ -10,6 +10,10 @@ from litestar import Controller, get
 from litestar.di import NamedDependency, Provide
 from litestar.params import QueryParameter, SkipValidation
 
+from geometrikks.config.settings import Settings
+from geometrikks.domain.abuseipdb.blacklist import blacklist_available
+from geometrikks.domain.abuseipdb.dependencies import provide_abuseipdb_blacklist
+from geometrikks.domain.abuseipdb.repositories import AbuseIpdbBlacklistRepository
 from geometrikks.domain.analytics.asn_classification import classify_asn
 from geometrikks.domain.analytics.dependencies import (
     provide_ip_profile_repo,
@@ -28,6 +32,8 @@ from geometrikks.domain.analytics.dtos import (
     IpProfileProblem,
     IpProfileResponse,
     IpProfileUserAgentDTO,
+    MalformedDataPoint,
+    MalformedTimeSeriesResponse,
     PercentChange,
     SummaryResponse,
     TimeSeriesDataPoint,
@@ -44,6 +50,8 @@ from geometrikks.domain.analytics.dtos import (
     TopUrlsResponse,
     TopUserAgentDTO,
     TopUserAgentsResponse,
+    TrafficFlowCell,
+    TrafficFlowResponse,
 )
 from geometrikks.domain.analytics.ip_profile import (
     IpProfile,
@@ -62,14 +70,19 @@ from geometrikks.domain.analytics.summary import period_summary
 from geometrikks.domain.drop.dependencies import provide_drop_snapshot
 from geometrikks.domain.drop.snapshot import DropSnapshot
 from geometrikks.domain.muted_ips.dependencies import provide_muted_networks
+from geometrikks.domain.security.dependencies import provide_drop_traffic_repo
+from geometrikks.domain.security.repositories import DropTrafficRepository
+from geometrikks.domain.security.schemas import FlaggedTrafficResponse
 from geometrikks.lib.ip_filters import validate_ip_filter
 from geometrikks.lib.parameters import (
     AsnIn,
     AsnNotIn,
     ChartGranularity,
     CityFilter,
+    CityNotIn,
     ComparePrevious,
     CountryCodeFilter,
+    CountryCodeNotIn,
     HostIn,
     HostNotIn,
     IpAddressExcludeFilter,
@@ -109,6 +122,8 @@ def _build_filters(
     host_in: list[str] | None = None,
     host_not_in: list[str] | None = None,
     muted_networks: list[IPv4Network | IPv6Network] | None = None,
+    country_code_not_in: list[str] | None = None,
+    city_not_in: list[str] | None = None,
 ) -> AnalyticsFilters:
     """Validate filter params; bad IPs become a 400 instead of a DB error."""
     validate_ip_filter((ip_address or []) + (ip_address_not_in or []))
@@ -122,6 +137,8 @@ def _build_filters(
         hosts=list(dict.fromkeys(host_in)) if host_in else None,
         hosts_exclude=list(dict.fromkeys(host_not_in)) if host_not_in else None,
         muted_networks=muted_networks,
+        country_codes_exclude=country_code_not_in or None,
+        cities_exclude=city_not_in or None,
     )
 
 
@@ -205,10 +222,13 @@ def _resolve_chart_granularity(
 
 
 RAW_RETENTION_NOTE = "which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default"
-FILTERED_RAW_NOTE = f"A country, city, IP or ASN filter makes it read the raw access log rows, {RAW_RETENTION_NOTE}."
+FILTERED_RAW_NOTE = (
+    f"A country, city, IP or ASN filter makes it read the raw access log rows, {RAW_RETENTION_NOTE}. "
+    "Excluding a country or city counts as a filter."
+)
 HOST_FILTERED_RAW_NOTE = (
     "A country, city, IP, ASN or host filter makes it read the raw access log rows, "
-    f"{RAW_RETENTION_NOTE}. Excluding a host counts as a host filter."
+    f"{RAW_RETENTION_NOTE}. Excluding a host, country or city counts as a filter."
 )
 HOST_ASN_RAW_NOTE = (
     f"An ASN or host filter, include or exclude, makes it read the raw access log rows, {RAW_RETENTION_NOTE}."
@@ -218,7 +238,7 @@ WHOLE_BUCKETS_NOTE = (
     "before `endDate`"
 )
 AGGREGATE_EDGE_NOTE = (
-    "Ranges over 24 hours read the hourly aggregates, or the daily ones above 30 days. Those reads "
+    "Without a mute filter, ranges over 24 hours read the hourly aggregates, or the daily ones above 30 days. Those reads "
     f"{WHOLE_BUCKETS_NOTE}."
 )
 
@@ -239,18 +259,56 @@ class AnalyticsController(Controller):
     }
 
     @get(
+        "/flagged-traffic",
+        summary="Count traffic matching local threat lists",
+        description=(
+            "Matches access logs in the selected range against current Spamhaus DROP networks and the "
+            "local AbuseIPDB blacklist. A client can appear on both lists and counts "
+            "only once per list. The narrowest matching DROP network wins. Returns up to five clients "
+            "per list and per group, busiest first. When both lists are available, the `groups` field separates IPs "
+            "on one list from those on both. Otherwise `groups` and any unavailable list are null. No external checks."
+        ),
+        dependencies={
+            "drop_traffic_repo": Provide(provide_drop_traffic_repo),
+            "abuseipdb_blacklist": Provide(provide_abuseipdb_blacklist),
+        },
+    )
+    async def get_flagged_traffic(
+        self,
+        muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
+        time_range: NamedDependency[SkipValidation[TimeRange]],
+        settings: NamedDependency[SkipValidation[Settings]],
+        drop_snapshot: NamedDependency[SkipValidation[DropSnapshot]],
+        drop_traffic_repo: NamedDependency[SkipValidation[DropTrafficRepository]],
+        abuseipdb_blacklist: NamedDependency[SkipValidation[AbuseIpdbBlacklistRepository]],
+    ) -> FlaggedTrafficResponse:
+        available = settings.abuseipdb.blacklist_enabled and await blacklist_available(abuseipdb_blacklist)
+        result = await drop_traffic_repo.flagged_traffic(
+            time_range.start, time_range.end, drop=drop_snapshot.networks_loaded, abuseipdb=available,
+            muted_networks=muted_networks,
+        )
+        # A file import can replace the list with an older one while the traffic query runs.
+        if available and not await blacklist_available(abuseipdb_blacklist):
+            result.abuseipdb = None
+            result.groups = None
+        return result
+
+    @get(
         "/summary",
         summary="Get the traffic summary for a time range",
         description=(
             "Returns request, byte, status class, latency and geo event totals for the range. With "
             "`comparePrevious` it adds the period of the same length that ends just before `startDate`, which "
-            "stays null unless the range and that period each have requests or geo events. "
+            "stays null unless both periods have requests, geo events or malformed lines. "
+            "Malformed counts include only debug lines stored within each period. "
+            "With a nonempty mute filter, the summary counts only retained raw rows, including lines with no IP. "
             f"{AGGREGATE_EDGE_NOTE} The unique IP and country counts are then estimates, and "
             "`/api/v1/analytics/live-summary` gives exact figures."
         ),
     )
     async def get_summary(
         self,
+        muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
         summary_stats_repo: NamedDependency[SummaryStatsRepository],
         time_range: NamedDependency[SkipValidation[TimeRange]],
         compare_previous: ComparePrevious = False,
@@ -264,7 +322,7 @@ class AnalyticsController(Controller):
 
         # PeriodSummary has no percentile fields.
         current_stats: SummaryStats | None = await summary_stats_repo.get_summary(
-            start_date, end_date, include_percentiles=False
+            start_date, end_date, include_percentiles=False, muted_networks=muted_networks
         )
 
         if current_stats is None:
@@ -288,7 +346,7 @@ class AnalyticsController(Controller):
             prev_start: datetime = prev_end - period_length
 
             prev_stats: SummaryStats | None = await summary_stats_repo.get_summary(
-                prev_start, prev_end, include_percentiles=False
+                prev_start, prev_end, include_percentiles=False, muted_networks=muted_networks
             )
 
             if prev_stats:
@@ -333,6 +391,7 @@ class AnalyticsController(Controller):
             "Returns the same figures as `/api/v1/analytics/summary`, counted from the raw access log and geo event "
             "rows of the exact range, so the unique counts are exact. It gets slower as the range grows, and "
             "the raw rows go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. "
+            "A period with only malformed debug lines still counts for comparisons. "
             "`percentChanges.malformedRate` is always null here."
         ),
     )
@@ -489,11 +548,14 @@ class AnalyticsController(Controller):
         host_in: HostIn = None,
         host_not_in: HostNotIn = None,
         tz: Timezone = None,
+        country_code_not_in: CountryCodeNotIn = None,
+        city_not_in: CityNotIn = None,
     ) -> TimeSeriesResponse:
         """Get per-bucket access-log metrics (requests, status, bytes, latency).
 
         Perf note: when any of country_code/city/ip_address/ip_address_not_in/
-        asn_in/asn_not_in/host_in/host_not_in is set, this scans raw access_logs instead of the CAGGs (which can't
+        asn_in/asn_not_in/host_in/host_not_in/country_code_not_in/city_not_in
+        is set, this scans raw access_logs instead of the CAGGs (which can't
         be sliced by dimension). Filtered ranges are therefore bounded by
         raw_retention_days (default 180d) and slower than the unfiltered,
         CAGG-backed path - acceptable at homelab volume with chunk exclusion
@@ -510,6 +572,8 @@ class AnalyticsController(Controller):
             host_in=host_in,
             host_not_in=host_not_in,
             muted_networks=muted_networks,
+            country_code_not_in=country_code_not_in,
+            city_not_in=city_not_in,
         )
         resolved = _resolve_chart_granularity(start_date, end_date, granularity)
         if tz is not None:
@@ -550,16 +614,58 @@ class AnalyticsController(Controller):
         )
 
     @get(
+        "/malformed-time-series",
+        summary="Get malformed request counts per hour or day",
+        description=(
+            "Counts retained malformed debug lines by storage time, including the start and excluding the end. "
+            "Only nonempty buckets appear. Hiding muted IPs keeps lines that have no client IP. "
+            "Hourly buckets start on the hour in UTC. Daily buckets start at midnight in `tz` (UTC by default). "
+            "Beyond 30 days, daily buckets start at UTC midnight unless muted IPs are excluded. "
+            "`ANALYTICS_DEBUG_RETENTION_DAYS` defaults to 30 days."
+        ),
+    )
+    async def get_malformed_time_series(
+        self,
+        muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
+        summary_stats_repo: NamedDependency[SummaryStatsRepository],
+        time_range: NamedDependency[SkipValidation[TimeRange]],
+        settings: NamedDependency[SkipValidation[Settings]],
+        granularity: ChartGranularity = None,
+        tz: Timezone = None,
+    ) -> MalformedTimeSeriesResponse:
+        """Count lines using the same storage window as the summary."""
+        start, end = time_range.start, time_range.end
+        resolved = _resolve_chart_granularity(start, end, granularity)
+        if tz is not None:
+            validate_timezone(tz)
+        rows = await summary_stats_repo.get_malformed_time_series(
+            start, end, granularity=resolved, tz=tz, muted_networks=muted_networks
+        )
+        return MalformedTimeSeriesResponse(
+            granularity=resolved.value,
+            start_date=start.isoformat(),
+            end_date=end.isoformat(),
+            kept_since=(datetime.now(UTC) - timedelta(days=settings.analytics.debug_retention_days)).isoformat(),
+            data=[
+                MalformedDataPoint(timestamp=bucket.isoformat(), malformed_requests=count)
+                for bucket, count in rows
+            ],
+        )
+
+    @get(
         "/geo-time-series",
         summary="Get geo event counts per hour or day",
         description=(
             "Returns geo events and unique IPs, countries and cities for each bucket that has events, oldest "
-            "first. It reads the hourly or daily aggregates at any range length, so the unique counts are "
+            "first. With a nonempty mute filter, it counts retained raw events. Daily buckets then start at "
+            "midnight in `tz` (UTC by default). "
+            "Otherwise it reads the hourly or daily aggregates, so the unique counts are "
             f"estimates, and those reads {WHOLE_BUCKETS_NOTE}. {local_days_edge_note('startDate', 'endDate')}"
         ),
     )
     async def get_geo_time_series(
         self,
+        muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
         summary_stats_repo: NamedDependency[SummaryStatsRepository],
         time_range: NamedDependency[SkipValidation[TimeRange]],
         granularity: ChartGranularity = None,
@@ -571,7 +677,7 @@ class AnalyticsController(Controller):
         if tz is not None:
             validate_timezone(tz)
         rows = await summary_stats_repo.get_geo_time_series(
-            start_date, end_date, granularity=resolved, tz=tz
+            start_date, end_date, granularity=resolved, tz=tz, muted_networks=muted_networks
         )
         return GeoEventsTimeSeriesResponse(
             granularity=resolved.value,
@@ -618,6 +724,8 @@ class AnalyticsController(Controller):
         asn_not_in: AsnNotIn = None,
         host_in: HostIn = None,
         host_not_in: HostNotIn = None,
+        country_code_not_in: CountryCodeNotIn = None,
+        city_not_in: CityNotIn = None,
     ) -> TopUrlsResponse:
         """Get the top URLs by hit count for a date range.
 
@@ -637,6 +745,8 @@ class AnalyticsController(Controller):
             host_in=host_in,
             host_not_in=host_not_in,
             muted_networks=muted_networks,
+            country_code_not_in=country_code_not_in,
+            city_not_in=city_not_in,
         )
         rows = await summary_stats_repo.get_top_urls(start_date, end_date, limit=limit, filters=filters)
         return TopUrlsResponse(
@@ -670,6 +780,8 @@ class AnalyticsController(Controller):
         asn_not_in: AsnNotIn = None,
         host_in: HostIn = None,
         host_not_in: HostNotIn = None,
+        country_code_not_in: CountryCodeNotIn = None,
+        city_not_in: CityNotIn = None,
     ) -> TopUserAgentsResponse:
         """Get the top user agents by hit count for a date range.
 
@@ -687,6 +799,8 @@ class AnalyticsController(Controller):
             host_in=host_in,
             host_not_in=host_not_in,
             muted_networks=muted_networks,
+            country_code_not_in=country_code_not_in,
+            city_not_in=city_not_in,
         )
         rows = await summary_stats_repo.get_top_user_agents(start_date, end_date, limit=limit, filters=filters)
         return TopUserAgentsResponse(
@@ -723,6 +837,8 @@ class AnalyticsController(Controller):
         asn_not_in: AsnNotIn = None,
         host_in: HostIn = None,
         host_not_in: HostNotIn = None,
+        country_code_not_in: CountryCodeNotIn = None,
+        city_not_in: CityNotIn = None,
     ) -> TopAsnsResponse:
         """Top ASNs by hit count plus category totals for a date range.
 
@@ -741,6 +857,8 @@ class AnalyticsController(Controller):
             host_in=host_in,
             host_not_in=host_not_in,
             muted_networks=muted_networks,
+            country_code_not_in=country_code_not_in,
+            city_not_in=city_not_in,
         )
         rows = await summary_stats_repo.get_top_asns(start_date, end_date, filters=filters)
         # The categories cover only rows with ASN data; the UI reports
@@ -825,6 +943,8 @@ class AnalyticsController(Controller):
         asn_not_in: AsnNotIn = None,
         host_in: HostIn = None,
         host_not_in: HostNotIn = None,
+        country_code_not_in: CountryCodeNotIn = None,
+        city_not_in: CityNotIn = None,
     ) -> TopIpsResponse:
         """Get the top client IPs by hit count for a date range."""
         start_date, end_date = time_range.start, time_range.end
@@ -838,6 +958,8 @@ class AnalyticsController(Controller):
             host_in=host_in,
             host_not_in=host_not_in,
             muted_networks=muted_networks,
+            country_code_not_in=country_code_not_in,
+            city_not_in=city_not_in,
         )
         top_ips = await summary_stats_repo.get_top_ips(start_date, end_date, limit=limit, filters=filters)
         return TopIpsResponse(
@@ -845,6 +967,53 @@ class AnalyticsController(Controller):
             end_date=end_date.isoformat(),
             items=[TopIpDTO(**vars(r)) for r in top_ips.rows],
             distinct_ips=top_ips.distinct_ips,
+        )
+
+    @get(
+        "/traffic-flow",
+        summary="Trace requests across traffic dimensions",
+        description=(
+            "Groups retained access logs by country, ASN, HTTP host, server and response class. "
+            "Each dimension except status keeps the five busiest known values across the filtered window. "
+            "A null key combines the rest with missing values. Status other covers codes outside 200 to 599. "
+            f"Reads raw rows, {RAW_RETENTION_NOTE}."
+        ),
+    )
+    async def get_traffic_flow(
+        self,
+        live_stats_repo: NamedDependency[LiveStatsRepository],
+        time_range: NamedDependency[SkipValidation[TimeRange]],
+        muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
+        country_code: CountryCodeFilter = None,
+        city: CityFilter = None,
+        ip_address: IpAddressFilter = None,
+        ip_address_not_in: IpAddressExcludeFilter = None,
+        asn_in: AsnIn = None,
+        asn_not_in: AsnNotIn = None,
+        host_in: HostIn = None,
+        host_not_in: HostNotIn = None,
+        country_code_not_in: CountryCodeNotIn = None,
+        city_not_in: CityNotIn = None,
+    ) -> TrafficFlowResponse:
+        start_date, end_date = time_range.start, time_range.end
+        filters = _build_filters(
+            country_code,
+            city,
+            ip_address,
+            ip_address_not_in,
+            asn_in=asn_in,
+            asn_not_in=asn_not_in,
+            host_in=host_in,
+            host_not_in=host_not_in,
+            muted_networks=muted_networks,
+            country_code_not_in=country_code_not_in,
+            city_not_in=city_not_in,
+        )
+        rows = await live_stats_repo.get_traffic_flow(start_date, end_date, filters=filters)
+        return TrafficFlowResponse(
+            start_date=start_date.isoformat(),
+            end_date=end_date.isoformat(),
+            cells=[TrafficFlowCell(**row) for row in rows],
         )
 
     @get(
@@ -872,6 +1041,8 @@ class AnalyticsController(Controller):
         asn_not_in: AsnNotIn = None,
         host_in: HostIn = None,
         host_not_in: HostNotIn = None,
+        country_code_not_in: CountryCodeNotIn = None,
+        city_not_in: CityNotIn = None,
     ) -> TopCountriesStatsResponse:
         """Get the top countries by hit count for a date range."""
         start_date, end_date = time_range.start, time_range.end
@@ -885,6 +1056,8 @@ class AnalyticsController(Controller):
             host_in=host_in,
             host_not_in=host_not_in,
             muted_networks=muted_networks,
+            country_code_not_in=country_code_not_in,
+            city_not_in=city_not_in,
         )
         rows = await summary_stats_repo.get_top_countries(start_date, end_date, limit=limit, filters=filters)
         return TopCountriesStatsResponse(
@@ -919,6 +1092,8 @@ class AnalyticsController(Controller):
         asn_not_in: AsnNotIn = None,
         host_in: HostIn = None,
         host_not_in: HostNotIn = None,
+        country_code_not_in: CountryCodeNotIn = None,
+        city_not_in: CityNotIn = None,
     ) -> TopCitiesResponse:
         """Get the top cities by hit count for a date range."""
         start_date, end_date = time_range.start, time_range.end
@@ -932,6 +1107,8 @@ class AnalyticsController(Controller):
             host_in=host_in,
             host_not_in=host_not_in,
             muted_networks=muted_networks,
+            country_code_not_in=country_code_not_in,
+            city_not_in=city_not_in,
         )
         rows = await summary_stats_repo.get_top_cities(start_date, end_date, limit=limit, filters=filters)
         return TopCitiesResponse(

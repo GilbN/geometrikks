@@ -1,67 +1,95 @@
 ---
 title: Abuse report redaction
-description: What the abuse report endpoint returns, which fields it leaves out, and every rule it uses to scrub your names and secrets.
+description: Check which details GeoMetrikks removes from an abuse report and which details the recipient can still see.
 ---
 
-An abuse report goes to a third party, so the endpoint leaves out what describes your side of a request and scrubs your names, addresses and credentials from what remains. The rules below are all of them. A name or secret that no rule covers goes out as logged, so read a report before you send it. [Abuse reports](../../features/abuse-reports.mdx) covers building one in the app.
+**Read the report before you send it.** The recipient can see any name or secret that the rules below miss. See [Abuse reports](../../features/abuse-reports.mdx) to prepare a report in the app.
 
 ## The report endpoint
 
-`GET /api/v1/reports/abuse` takes `startDate`, `endDate` and exactly one of `ipAddress` or `asn`. Neither or both answers 400. The range includes `startDate` and stops just before `endDate`. All times in the report are UTC, and it reads the raw access logs, which go back `ANALYTICS_RAW_RETENTION_DAYS` days, 180 by default.
+Send `startDate` and `endDate` to `GET /api/v1/reports/abuse`. Supply either `ipAddress` or `asn`. If you supply both or neither, the server returns HTTP 400.
 
-- `maxIps` applies to an ASN report: how many of the ASN's busiest addresses, by request count, to report on. It defaults to 25 and allows 1 to 100. `ipCount`, `totalRequests` and `status4xx` still count every address of the ASN in the range.
-- `linesPerIp` sets how many of each address's newest log lines to include, listed oldest first. It defaults to 20 and allows 0 to 500, and 0 leaves the lines out.
+The range includes `startDate` and excludes `endDate`. Report times use UTC. Reports use raw access logs, which GeoMetrikks keeps for `ANALYTICS_RAW_RETENTION_DAYS` days (default 180).
+
+| Parameter | Default | Range | Effect |
+| --- | --- | --- | --- |
+| `maxIps` | 25 | 1 to 100 | Selects the addresses with the most requests in an ASN report. |
+| `linesPerIp` | 20 | 0 to 500 | Selects the newest log lines for each address and lists them oldest first. Set this to 0 to omit log lines. |
+
+In an ASN report, `ipCount`, `totalRequests` and `status4xx` include every address in the range, even when `maxIps` limits the list.
 
 ## Fields that never go out
 
-The report has no `host`, `server`, `referrer` or `remote_user` on any line. Alerts come without the CrowdSec machine name and the alert message.
+GeoMetrikks omits `host`, `server`, `referrer` and `remote_user` from each log line. It also omits the CrowdSec machine name and alert message from alerts.
 
 ## What counts as yours
 
-Redaction replaces your names and addresses with `[redacted]`. To find them it looks at hosts, because `host` holds whatever Host header the client sent and a scanner can put any name there.
+A client can send any Host header. To identify your hosts, GeoMetrikks checks the 30 days before the report end, regardless of the report's start date.
 
-- A host counts as yours when, in the 30 days up to the report end, it got at least one 2xx response or at least 5 distinct client IPs used it. The 30 days apply whatever the report's own range.
-- A redirect does not make a host yours, because an HTTP to HTTPS redirect answers any Host. A scanner's spoofed `Host: www.google.com` passes neither test and stays in the evidence.
-- A host that counts brings its registrable domain with it: `blog.example.com` adds `example.com`, and `blog.example.co.uk` adds `example.co.uk`.
-- Hosts on the reported IPs' own lines count when they sit under one of those domains.
-- A host that is an address counts when the address is public. Private and reserved addresses name no one, and a payload aimed at `127.0.0.1` stays as evidence.
-- A GeoMetrikks server name counts when it contains a dot and is not an address. A dotless name like `ubuntu` stays.
-- Names shorter than 4 characters never count, because they would scrub unrelated text.
+A host qualifies if it received a 2xx response or at least five distinct client IP addresses used it. An HTTP to HTTPS redirect alone does not qualify because a proxy can redirect any host. For example, a scanner's spoofed `Host: www.google.com` remains visible if it fails both tests.
+
+GeoMetrikks replaces the following matches with `[redacted]`.
+
+- Each qualifying hostname and its registrable domain. For example, `blog.example.com` adds `example.com`, and `blog.example.co.uk` adds `example.co.uk`.
+- Hosts under those domains that appear in the reported addresses' log lines.
+- Public IP addresses that qualify as hosts. Private and reserved addresses remain visible, including a payload that targets `127.0.0.1`.
+- GeoMetrikks server names that contain a dot and are not IP addresses. A name such as `ubuntu` remains visible.
+
+GeoMetrikks ignores names shorter than four characters to avoid removing unrelated text.
 
 ## How the scrubbing matches
 
-- Matching ignores case.
-- A name has to end where a word ends, so `example.com` does not touch `example.community`. Its start is open, so `%2F%2Fexample.com` still matches.
-- An address also matches its other spellings: an IPv4 address with zero-padded parts such as `195.000.194.210`, and an IPv6 address written out in full.
-- A `user:password@` in front of a scrubbed name is removed with it.
-- In a path, a percent-encoded name such as `auth%2Eexample%2Ecom` is decoded and scrubbed.
-- User agents get the name matching only. The query rules below apply to URLs.
+- Matching ignores case. The longest matching name takes precedence.
+- The end of a name must match a word boundary. For example, `example.com` does not match `example.community`. The start needs no boundary, so `%2F%2Fexample.com` matches.
+- Address matching includes IPv4 forms with leading zeros such as `195.000.194.210` and IPv6 addresses written in full.
+- If `user:password@` precedes a matching name, GeoMetrikks removes the credentials too.
+- In URL paths, GeoMetrikks also checks decoded names such as `auth%2Eexample%2Ecom`.
+
+The name and address rules also apply to user agents. Only URLs use the query rules below.
 
 ## Query strings
 
-In a URL's query string, the whole value of a parameter becomes `[redacted]` when any of these holds:
+GeoMetrikks replaces the entire parameter value with `[redacted]` in these cases.
 
-- The value, once decoded, names one of your hosts or addresses. A forward-auth redirect like `?rd=https://app.example.com/api?apikey=...` loses its key along with the host.
-- The parameter name ends in a credential word: `apikey`, `auth`, `jwt`, `key`, `passwd`, `password`, `phpsessid`, `pwd`, `secret`, `session`, `sessid`, `sessionid`, `sid`, `sig`, `signature` or `token`. The name is split into words, so `api_key`, `apiKey`, `X-Plex-Token` and `reconnectionToken` match, while `zipcode` and `monkey` do not.
-- The value is a relative redirect whose own query has a parameter like that, as in `?rd=/api?apikey=...`.
+- The decoded value contains one of your hosts or addresses. For example, removing the value of `?rd=https://app.example.com/api?apikey=...` hides both the host and the key.
+- The parameter name matches a credential word or ends with one. GeoMetrikks splits the name into words. It recognizes `api_key`, `apiKey`, `X-Plex-Token` and `reconnectionToken`. It leaves `zipcode` and `monkey` alone.
+- The value contains a nested credential parameter, as in the relative redirect `?rd=/api?apikey=...`.
 
-`code` is not a credential word, because `?code=phpinfo();` is the evidence. Every other parameter stays as the client sent it.
+The credential words are `apikey`, `auth`, `jwt`, `key`, `passwd`, `password`, `phpsessid`, `pwd`, `secret`, `session`, `sessid`, `sessionid`, `sid`, `sig`, `signature` and `token`.
 
-`redactions` in the response counts every replacement.
+The list excludes `code` so that evidence such as `?code=phpinfo();` remains visible. Other parameters keep their original values unless they match a rule above.
+
+The `redactions` field counts replacements.
 
 ## CrowdSec data
 
-`crowdsec.status` says what the report holds:
+Check `crowdsec.status` to see which evidence the report contains.
 
-- `disabled`: the CrowdSec integration is off.
-- `ok`: decisions and alerts are included.
-- `decisions-only`: the server has no machine credentials, so there are no alerts.
-- `unavailable`: the LAPI failed. The access-log evidence is still there.
+| Value | Meaning |
+| --- | --- |
+| `disabled` | The CrowdSec integration is off. |
+| `ok` | The report includes decisions and alerts. |
+| `decisions-only` | The server has no machine credentials. Only decisions are available. |
+| `unavailable` | The Local API (LAPI) request failed. The report still includes access log evidence. |
 
-A decision keeps its scenario only when its origin is `crowdsec`, `CAPI`, `lists` or `appsec`. Any other origin, such as `cscli` or GeoMetrikks' own bans, is a person's decision whose scenario can hold their reason, so the report says `manual`. An alert keeps its scenario when its kind is `crowdsec`, `waf`, `bot-detection`, `capi` or `papi`. A LAPI older than 1.7 sends no kind; the scenario then stays only when it looks like a hub name, `author/name`, and does not start with `geometrikks/`.
+A decision keeps its scenario only for the origins `crowdsec`, `CAPI`, `lists` and `appsec`. Other scenarios can contain a person's reason for a ban. The report substitutes `manual` for those scenarios, including bans from `cscli` and GeoMetrikks.
 
-Alerts are fetched for the report range only: at most the newest 1000 for a single IP and the newest 100 for each address of an ASN. `alertsTruncated` is true for an address that hit the limit, which means older alerts in the range are missing. The LAPI has no batch lookup, so the server asks once for decisions and once for alerts per address, four addresses at a time.
+An alert keeps its scenario for the kinds `crowdsec`, `waf`, `bot-detection`, `capi` and `papi`. LAPI versions before 1.7 omit the kind. In that case, the scenario must have the form `author/name` and must not start with `geometrikks/`.
+
+The report includes only alerts in the requested range. For one IP address, it includes up to the newest 1000 alerts. For an ASN, it includes up to the newest 100 per address. If `alertsTruncated` is true, the address reached that limit. Earlier alerts may be missing.
+
+The LAPI has no batch lookup. GeoMetrikks requests decisions and alerts separately for each address and processes four addresses at a time.
 
 ## The abuse contact endpoint
 
-`GET /api/v1/reports/abuse-contact` takes exactly one of `ipAddress` or `asn` and returns the RDAP record's holder, its prefixes and its abuse addresses. Sending neither or both answers 400. The server picks the registry itself, from IANA's bootstrap files at data.iana.org. It fetches the same few files for every lookup and keeps them for 24 hours, so those downloads say nothing about the target. Only the query to the registry carries the address or AS number. Every request and redirect has to be https to a public DNS name. A private or reserved address answers 400, space no registry covers or holds answers 404, and a failed registry or IANA request answers 502. Answers are cached for 24 hours.
+Send either `ipAddress` or `asn` to `GET /api/v1/reports/abuse-contact`. The response includes the holder, prefixes and abuse addresses from the RDAP record.
+
+GeoMetrikks selects the registry from IANA's bootstrap files at `data.iana.org`. It downloads the same files for all lookups. Only the registry query includes the IP address or AS number. Each request and redirect must use HTTPS and a public DNS name.
+
+GeoMetrikks caches the bootstrap files and lookup results for 24 hours.
+
+| HTTP status | Cause |
+| --- | --- |
+| 400 | You supplied both identifiers, neither identifier, or a private or reserved address. |
+| 404 | No registry covers the address or AS number, or the registry has no record. |
+| 502 | The request to IANA or the registry failed. |

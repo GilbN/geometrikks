@@ -2,7 +2,8 @@
  * TanStack Query hooks for GeoMetrikks API.
  */
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { exclusiveLogEnd } from "./request-investigation"
 import { releaseCheckPollMs, showsReleaseDot } from "@/lib/release-check"
 import { useSeenRelease } from "@/lib/release-seen"
 import { useReloadNotice } from "@/lib/reload-notice"
@@ -21,7 +22,10 @@ import {
   fetchSummary,
   fetchLiveSummary,
   fetchGeoJSON,
+  fetchTrafficOrigins,
+  fetchFlaggedTraffic,
   fetchGeoTimeSeries,
+  fetchMalformedTimeSeries,
   fetchGlobalTopIPs,
   fetchLocationTopIPs,
   fetchTimeSeries,
@@ -31,6 +35,7 @@ import {
   fetchTopIpStats,
   fetchTopUrls,
   fetchTopAsns,
+  fetchTrafficFlow,
   fetchTopUserAgents,
   fetchCumulativeTimeSeries,
   fetchAccessLogs,
@@ -64,6 +69,10 @@ import {
   createApiKey,
   revokeApiKey,
   type CreateApiKeyPayload,
+  fetchHostIcons,
+  fetchIconUploads,
+  deleteIconUpload,
+  setHostIcon,
   fetchMutedIps,
   addMutedIp,
   removeMutedIp,
@@ -90,6 +99,7 @@ import {
   fetchErrorLogStatus,
   fetchErrorLogFacets,
   fetchErrorLogTimeline,
+  fetchErrorLogOverview,
   fetchErrorLogLines,
   fetchAccessErrorMatch,
   fetchErrorLogRecord,
@@ -97,10 +107,12 @@ import {
   fetchErrorProblemLabels,
   fetchErrorProblemOptions,
   fetchErrorProblems,
+  setProblemAcknowledgement,
   type ErrorLogFilterParams,
   type ErrorLogLinesPage,
   LINE_SORT_COLUMNS,
   type ErrorProblemOptionsPage,
+  type ErrorProblemDetail,
   type ErrorProblemsPage,
   type ProblemLabel,
   fetchReportedIps,
@@ -118,6 +130,7 @@ import {
   type GeoLogSortField,
   type GeoLogSortOrder,
   type SummaryParams,
+  type AccessLogsParams,
   type GlobalTopIPsResponse,
   type LocationTopIPsResponse,
   type TopCountriesResponse,
@@ -142,13 +155,12 @@ import {
   type GeoLogFilterParams,
 } from "./api"
 import {
-  buildOverviewSparklines,
   geoLogSparklinesFromSeries,
   hasSparklines,
   type CardSparklines,
   type GeoLogSparklines,
-  type OverviewSparklines,
 } from "./sparklines"
+import { BROWSER_TZ } from "./datetime"
 import { canonicalIp } from "./abuseipdb"
 import { holdWhenFailed } from "./options-state"
 import { normalizeProblemLabelKeys, PROBLEM_OPTIONS_LIMIT } from "./error-problem-options"
@@ -174,7 +186,8 @@ import type { LogRecord } from "./logstream"
 import { shouldRefetchOnFocus } from "./polling-hold"
 import { useTimeRange } from "./time-range-context"
 import { hasUnseenChanges, pageBuildKey, saveSeenBuild, useSeenBuild } from "./changelog-seen"
-import { useAnalyticsFilters } from "./analytics-filters-context"
+import { useAnalyticsFilters, useMutedScope } from "./analytics-filters-context"
+import { groupIpLocations } from "@/lib/ip-locations"
 import { useGeoLogFilters } from "./geo-log-filters-context"
 import { useErrorLogFilters } from "./error-log-filters-context"
 import { CLOSE_TRY_AGAIN_LATER } from "./websocket"
@@ -194,7 +207,7 @@ import {
   noteListLoaded,
   type MutedScope,
 } from "./muted-ips"
-import type { CreateMutedIpPayload } from "@/generated/api/types.gen"
+import type { CreateMutedIpPayload, HostIconView, IconUploadView } from "@/generated/api/types.gen"
 
 // ============================================================================
 // Query Keys
@@ -216,6 +229,7 @@ export const queryKeys = {
       ["error-logs", "lines", params, refreshKey] as const,
     line: (id: number, at: string, params: Record<string, unknown>) =>
       ["error-logs", "line", id, at, params] as const,
+    overview: (params: Record<string, unknown>) => ["error-logs", "overview", params] as const,
     timeline: (params: Record<string, unknown>) => ["error-logs", "timeline", params] as const,
     facets: (params: Record<string, unknown>, refreshKey?: number) =>
       ["error-logs", "facets", params, refreshKey] as const,
@@ -229,6 +243,8 @@ export const queryKeys = {
       ["records", "geo-log", key.locationId, key.ip, key.from, key.to, filters] as const,
   },
   settings: ["settings"] as const,
+  hostIcons: ["host-icons"] as const,
+  iconUploads: ["host-icon-uploads"] as const,
   mutedIps: ["muted-ips"] as const,
   auth: {
     me: ["auth", "me"] as const,
@@ -286,12 +302,16 @@ export const queryKeys = {
       [...queryKeys.analytics.all, "time-series", params, refreshKey] as const,
     geoTimeSeries: (params: Record<string, unknown>, refreshKey?: number) =>
       [...queryKeys.analytics.all, "geo-time-series", params, refreshKey] as const,
-    overviewSparklines: (params: Record<string, unknown>, refreshKey?: number) =>
-      [...queryKeys.analytics.all, "overview-sparklines", params, refreshKey] as const,
+    flaggedTraffic: (params: Record<string, unknown>) =>
+      [...queryKeys.analytics.all, "flagged-traffic", params] as const,
+    malformedTimeSeries: (params: Record<string, unknown>, refreshKey: number) =>
+      [...queryKeys.analytics.all, "malformed-time-series", params, refreshKey] as const,
     topUrls: (params: Record<string, unknown>, refreshKey?: number) =>
       [...queryKeys.analytics.all, "top-urls", params, refreshKey] as const,
     topUserAgents: (params: Record<string, unknown>, refreshKey?: number) =>
       [...queryKeys.analytics.all, "top-user-agents", params, refreshKey] as const,
+    trafficFlow: (params: Record<string, unknown>, refreshKey?: number) =>
+      [...queryKeys.analytics.all, "traffic-flow", params, refreshKey] as const,
     topAsns: (params: Record<string, unknown>, refreshKey?: number) =>
       [...queryKeys.analytics.all, "top-asns", params, refreshKey] as const,
     topIps: (params: Record<string, unknown>, refreshKey?: number) =>
@@ -307,6 +327,8 @@ export const queryKeys = {
     all: ["geo"] as const,
     geojson: (params: Record<string, unknown>, refreshKey?: number) =>
       [...queryKeys.geo.all, "geojson", params, refreshKey] as const,
+    trafficOrigins: (params: Record<string, unknown>, refreshKey: number) =>
+      [...queryKeys.geo.all, "traffic-origins", params, refreshKey] as const,
     globalTopIPs: (params: Record<string, unknown>, refreshKey?: number) =>
       [...queryKeys.geo.all, "global-top-ips", params, refreshKey] as const,
     locationTopIPs: (locationId: number, params: Record<string, unknown>, refreshKey?: number) =>
@@ -691,8 +713,8 @@ export const mutedIpsQueryOptions = {
 }
 
 /** The page-level observer: the only one that refetches on mount and focus. */
-export function useMutedIpsList(refetchInterval: number | false) {
-  return useQuery({ ...mutedIpsQueryOptions, refetchInterval })
+export function useMutedIpsList(refetchInterval: number | false, enabled = true) {
+  return useQuery({ ...mutedIpsQueryOptions, refetchInterval, enabled })
 }
 
 /** Cache only. The page-level observer and the refetch after a write keep the list fresh. */
@@ -717,6 +739,73 @@ export async function settleMutedIpWrite(queryClient: QueryClient): Promise<void
   // fetchQuery, not refetchQueries: that skips a disabled query, and a row menu's passive observer may be the only reader.
   await queryClient.fetchQuery({ ...mutedIpsQueryOptions, staleTime: 0 }).catch(() => {
     // The store stays unconfirmed until a later GET succeeds.
+  })
+}
+
+export function useHostIconsQuery() {
+  return useQuery({
+    queryKey: queryKeys.hostIcons,
+    queryFn: ({ signal }) => fetchHostIcons(signal),
+    retry: false,
+    refetchInterval: 30_000,
+    staleTime: 0,
+  })
+}
+
+export function useIconUploads() {
+  return useQuery({
+    queryKey: queryKeys.iconUploads,
+    queryFn: ({ signal }) => fetchIconUploads(signal),
+    retry: false,
+    refetchInterval: 30_000,
+  })
+}
+
+export function useDeleteIconUpload() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: deleteIconUpload,
+    networkMode: "always",
+    onSuccess: async (resets, { uploadId }) => {
+      await Promise.all(
+        [queryKeys.hostIcons, queryKeys.iconUploads].map((queryKey) =>
+          client.cancelQueries({ queryKey }),
+        ),
+      )
+      client.setQueryData<IconUploadView[]>(queryKeys.iconUploads, (prior) =>
+        prior?.filter((row) => row.id !== uploadId),
+      )
+      const changed = new Map(resets.map((row) => [row.host, row]))
+      client.setQueryData<HostIconView[]>(queryKeys.hostIcons, (prior) =>
+        prior?.map((row) => changed.get(row.host) ?? row),
+      )
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.hostIcons })
+      void client.invalidateQueries({ queryKey: queryKeys.iconUploads })
+    },
+  })
+}
+
+export function useSetHostIcon() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: setHostIcon,
+    networkMode: "always",
+    gcTime: 0,
+    onSuccess: async ({ current }) => {
+      // Invalidating alone can reuse an initial uploads request that predates this save.
+      if (current.uploadId) await client.cancelQueries({ queryKey: queryKeys.iconUploads })
+      await client.cancelQueries({ queryKey: queryKeys.hostIcons })
+      client.setQueryData<HostIconView[]>(
+        queryKeys.hostIcons,
+        (prior) => prior && [...prior.filter((row) => row.host !== current.host), current],
+      )
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.hostIcons })
+      void client.invalidateQueries({ queryKey: queryKeys.iconUploads })
+    },
   })
 }
 
@@ -773,6 +862,7 @@ export function useBannedIps() {
   return useQuery({
     queryKey: queryKeys.crowdsec.bannedIps,
     queryFn: fetchCrowdsecBannedIps,
+    retry: false,
     enabled: status?.enabled === true,
     // With CAPI blocklists the list holds tens of thousands of IPs. Without a
     // staleTime, each IP sheet or popup that mounts refetches it.
@@ -893,7 +983,7 @@ export function useCrowdsecDecisions(params: {
     queryKey: queryKeys.crowdsec.decisions(params),
     queryFn: () => fetchCrowdsecDecisions(params),
     enabled: status?.enabled === true,
-    placeholderData: (previous) => previous,
+    placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   })
 }
@@ -1016,12 +1106,12 @@ export function useCrowdsecAlertScenarios(
 
 /** Alerts per day for the Security summary. Each fetch reads up to 2000
  *  alerts from the LAPI, so it refreshes less often than the stats. */
-export function useCrowdsecAlertsPerDay(days: number) {
+export function useCrowdsecAlertsPerDay(days: number, active = true) {
   const { data: status } = useCrowdsecStatus()
   return useQuery({
     queryKey: queryKeys.crowdsec.alertsPerDay(days),
     queryFn: ({ signal }) => fetchCrowdsecAlertsPerDay(days, signal),
-    enabled: status?.writeEnabled === true,
+    enabled: active && status?.writeEnabled === true,
     staleTime: 5 * 60_000,
     refetchInterval: 5 * 60_000,
     retry: (failureCount, error) => !isClientError(error) && failureCount < 1,
@@ -1186,37 +1276,309 @@ export function useCrowdsecLiveUpdates(active = true) {
   }, [enabled, queryClient])
 }
 
+function useOverviewWindow() {
+  const client = useQueryClient()
+  const { range, customRange, lastRefresh, refetchInterval } = useTimeRange()
+  const muted = useMutedScope()
+  const mutedFields = mutedKeyFields(muted)
+  const scope = JSON.stringify([range, customRange, mutedFields])
+  const resolve = () => {
+    const refresh = Date.now()
+    return { ...parseTimeRange(range, refresh, customRange), refresh, scope, mutedFields }
+  }
+  const queryKey = ["overview-window", scope, lastRefresh]
+  return useQuery({
+    queryKey,
+    initialData: resolve,
+    queryFn: () => {
+      // Changing the key before a slow read settles would discard its response on every poll.
+      const current = client.getQueryData<ReturnType<typeof resolve>>(queryKey)
+      if (
+        current &&
+        client.isFetching({
+          type: "active",
+          predicate: (query) => query.meta?.overviewRefresh === current.refresh,
+        })
+      )
+        return current
+      return resolve()
+    },
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchInterval,
+  }).data
+}
+
+type OverviewWindow = ReturnType<typeof useOverviewWindow>
+
+// With no cached data, a retry changes the query back to pending until it settles.
+export function overviewReadFailed(query: {
+  isError: boolean
+  isPending: boolean
+  errorUpdateCount: number
+}) {
+  return query.isError || (query.isPending && query.errorUpdateCount > 0)
+}
+
+// Query placeholders disappear on error. Retain only a successful read of this scope.
+function useOverviewRead<T>(
+  scope: string,
+  refresh: number,
+  key: readonly unknown[],
+  read: () => Promise<T>,
+  enabled = true,
+) {
+  const query = useQuery({
+    queryKey: key,
+    queryFn: read,
+    meta: { overviewRefresh: refresh },
+    enabled,
+    staleTime: Infinity,
+    gcTime: 30000,
+  })
+  const [snapshot, setSnapshot] = useState<{
+    scope: string
+    refresh: number
+    data: T | undefined
+    failed?: boolean
+  }>({
+    scope,
+    refresh,
+    data: undefined,
+  })
+  const current = enabled && query.isSuccess ? query.data : undefined
+  // A retry of a failed key returns to pending. Keep its last reading labelled until success.
+  const sameScope = snapshot.scope === scope
+  const failed = enabled && (query.isError || (query.isPending && sameScope && !!snapshot.failed))
+  if (
+    !sameScope ||
+    (current !== undefined &&
+      (snapshot.refresh !== refresh || snapshot.data !== current || snapshot.failed))
+  )
+    setSnapshot({ scope, refresh, data: current })
+  else if (failed && !snapshot.failed) setSnapshot({ ...snapshot, failed: true })
+  return {
+    current,
+    pending: enabled && query.isPending && !failed,
+    refresh: current ? refresh : snapshot.refresh,
+    data: current ?? (failed && sameScope ? snapshot.data : undefined),
+    failed,
+    retry: query.refetch,
+  }
+}
+
+function useSummary({ startDate, endDate, refresh, scope, mutedFields }: OverviewWindow) {
+  const params = {
+    startDate,
+    endDate,
+    comparePrevious: true,
+    excludeMutedIps: mutedFields.excludeMutedIps,
+  }
+  return useOverviewRead(
+    scope,
+    refresh,
+    queryKeys.analytics.summary({ ...params, ...mutedFields }, refresh),
+    () => fetchSummary(params),
+  )
+}
+
+// The summary controller leaves one second between the periods.
+function previousPeriod(start: number, end: number) {
+  const previousEnd = start - 1000
+  return {
+    startDate: new Date(previousEnd - (end - start)).toISOString(),
+    endDate: new Date(previousEnd).toISOString(),
+  }
+}
+
+export function useOverviewErrors(
+  series: ReturnType<typeof useOverviewSeries>,
+  scope: MutedScope | undefined,
+  mode: "count" | "details",
+  granularity?: "hourly" | "daily",
+  tz = BROWSER_TZ,
+) {
+  const { window, access } = series
+  const muted = scope ?? DEFAULT_MUTED_SCOPE
+  const enabled = !!scope
+  async function readPeriod(
+    { startDate, endDate }: Pick<OverviewWindow, "startDate" | "endDate">,
+    distinct: boolean,
+  ) {
+    const data = await fetchErrorLogOverview({
+      fromTimestamp: startDate,
+      toTimestamp: endDate,
+      excludeMutedIps: muted.flag || undefined,
+      distinct,
+      granularity,
+      tz,
+    })
+    return { ...data, start: Date.parse(startDate), end: Date.parse(endDate), endDate }
+  }
+  const read = useQuery({
+    enabled,
+    queryKey: queryKeys.errorLogs.overview({
+      scope: window.scope,
+      mode,
+      granularity,
+      tz,
+      ...mutedKeyFields(muted),
+    }),
+    queryFn: async () => {
+      // Publish both periods together so a faster read never replaces half the chart.
+      const current = await readPeriod(window, mode === "details")
+      const prior = previousPeriod(current.start, current.end)
+      const previous =
+        mode === "details" && Date.parse(prior.startDate) >= Date.parse(current.keptSince)
+          ? await readPeriod(prior, false).catch(() => null)
+          : undefined
+      // Requests can advance several polls while the overlay loads. Keep the curves for this read.
+      const requests =
+        mode === "count" && granularity && access.current && access.refresh === window.refresh
+          ? { current: access.current, previous: series.previous.current, refresh: access.refresh }
+          : undefined
+      return { ...current, previous, refresh: window.refresh, requests }
+    },
+    // The count stays valid while the switch adds or removes buckets for the same window.
+    placeholderData: (previous, query) =>
+      mode === "count" &&
+      previous?.refresh === window.refresh &&
+      previous.start === Date.parse(window.startDate) &&
+      previous.end === Date.parse(window.endDate)
+        ? keepIfSameMuted(mutedKeyFields(muted))(previous, query)
+        : undefined,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+  // Keep the chart mounted during a poll. A slow error-log read must not hold up the other cards.
+  const { refetch, isFetching } = read
+  const lastRefresh = useRef(window.refresh)
+  const loaded = read.data?.refresh
+  useEffect(() => {
+    if (!enabled || isFetching || lastRefresh.current === window.refresh) return
+    lastRefresh.current = window.refresh
+    if (loaded !== window.refresh) void refetch({ cancelRefetch: false })
+  }, [window.refresh, loaded, refetch, isFetching, enabled])
+  return read
+}
+
+export function useOverviewErrorLines(params: ErrorLogFilterParams | undefined, open: boolean) {
+  const muted = useMutedScope()
+  return useQuery({
+    queryKey: queryKeys.errorLogs.lines({ ...params, ...mutedKeyFields(muted), preview: true }),
+    enabled: open && !!params,
+    queryFn: () =>
+      fetchErrorLogLines({ ...params!, excludeMutedIps: muted.flag || undefined, pageSize: 10 }),
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+}
+
+export function useOverviewSeries(window: OverviewWindow, metrics: boolean, charts: boolean) {
+  const { startDate, endDate, refresh, mutedFields } = window
+  const granularity = useCardChartGranularity()
+  const start = Date.parse(startDate),
+    end = Date.parse(endDate)
+  const drawable = hasSparklines(start, end, granularity)
+  const shown = charts && drawable
+  const scope = JSON.stringify([window.scope, granularity, BROWSER_TZ])
+  const params = {
+    startDate,
+    endDate,
+    granularity,
+    tz: BROWSER_TZ,
+    excludeMutedIps: mutedFields.excludeMutedIps,
+  }
+  const prior = { ...params, ...previousPeriod(start, end) }
+  const access = useOverviewRead(
+    scope,
+    refresh,
+    queryKeys.analytics.timeSeries({ ...params, ...mutedFields }, refresh),
+    () => fetchTimeSeries(params),
+    shown,
+  )
+  const previous = useOverviewRead(
+    scope,
+    refresh,
+    queryKeys.analytics.timeSeries({ ...prior, ...mutedFields }, refresh),
+    () => fetchTimeSeries(prior),
+    shown && !metrics,
+  )
+  const geo = useOverviewRead(
+    scope,
+    refresh,
+    queryKeys.analytics.geoTimeSeries({ ...params, ...mutedFields }, refresh),
+    () => fetchGeoTimeSeries(params),
+    shown && metrics,
+  )
+  const malformed = useOverviewRead(
+    scope,
+    refresh,
+    queryKeys.analytics.malformedTimeSeries({ ...params, ...mutedFields }, refresh),
+    () => fetchMalformedTimeSeries(params),
+    shown && metrics,
+  )
+  return { window, access, previous, geo, malformed, shown, drawable, granularity }
+}
+
+export function useOverviewData(metrics: boolean, charts: boolean) {
+  const window = useOverviewWindow()
+  const summary = useSummary(window)
+  const series = useOverviewSeries(window, metrics, charts)
+  const { access, previous, geo, malformed } = series
+  const reads = [summary, access, previous, geo, malformed]
+  const scope = JSON.stringify([window.scope, metrics, series.granularity, series.shown])
+  const next = { scope, window, summary, series }
+  // A slow comparison must not hide a failed refresh or keep old actions enabled.
+  const [settled, setSettled] = useState<typeof next>()
+  if (reads.some((read) => read.pending)) {
+    if (settled?.scope === scope && !reads.some((read) => read.failed)) return settled
+    if (settled) setSettled(undefined)
+    return next
+  }
+  if (
+    !settled ||
+    scope !== settled.scope ||
+    window.refresh !== settled.window.refresh ||
+    summary.current !== settled.summary.current ||
+    access.current !== settled.series.access.current ||
+    previous.current !== settled.series.previous.current ||
+    geo.current !== settled.series.geo.current ||
+    malformed.current !== settled.series.malformed.current
+  ) {
+    setSettled(next)
+  }
+  return next
+}
+
+export function usePreviewRequests(
+  params: AccessLogsParams | undefined,
+  open: boolean,
+  options?: { refreshKey?: number; keepPrevious?: boolean },
+) {
+  const muted = useMutedScope()
+  return useQuery({
+    queryKey: queryKeys.accessLogs.list(
+      { ...params, preview: true, ...mutedKeyFields(muted) },
+      options?.refreshKey,
+    ),
+    placeholderData: options?.keepPrevious ? keepIfSameMuted(mutedKeyFields(muted)) : undefined,
+    enabled: open && !!params,
+    queryFn: () => fetchAccessLogs({ ...params!, excludeMutedIps: muted.flag || undefined }),
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+}
+
 export interface UseSummaryOptions {
   /** Compare with previous period (default: true) */
   comparePrevious?: boolean
   /** Enable/disable the query */
   enabled?: boolean
-}
-
-/**
- * Fetch summary statistics for the dashboard.
- * Uses statsRange from TimeRangeContext (hourly minimum for HourlyStats table).
- */
-export function useSummary(options: UseSummaryOptions = {}) {
-  const { comparePrevious = true, enabled = true } = options
-  const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
-
-  // Use statsRange (hourly minimum) for summary stats queries
-  const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
-  const params: SummaryParams = {
-    startDate,
-    endDate,
-    comparePrevious,
-  }
-
-  return useQuery({
-    // Query key uses statsRange + lastRefresh for stability
-    queryKey: queryKeys.analytics.summary({ range, customRange, comparePrevious }, lastRefresh),
-    queryFn: () => fetchSummary(params),
-    enabled,
-    staleTime: 15 * 1000, // 15 seconds
-    refetchInterval,
-  })
 }
 
 /**
@@ -1250,6 +1612,72 @@ export interface UseTimeSeriesOptions {
   granularity?: "hourly" | "daily"
   /** Enable/disable the query */
   enabled?: boolean
+}
+
+export function useFlaggedTraffic() {
+  const muted = useMutedScope()
+  const about = useAbout()
+  const status = useAbuseIpdbStatus()
+  const { range, customRange, lastRefresh, refetchInterval } = useTimeRange()
+  // About can return null list metadata during a database outage.
+  const drop = about.data?.dropEnabled ?? about.data?.dropLists?.enabled
+  const blacklist = status.data?.blacklistEnabled
+  const aboutError = !about.data && overviewReadFailed(about) ? about : undefined
+  const blacklistError = !status.data && overviewReadFailed(status) ? status : undefined
+  const enabled = !about.isPending && !status.isPending && !!(drop || blacklist)
+  const queryKey = queryKeys.analytics.flaggedTraffic({
+    range,
+    customRange,
+    ...mutedKeyFields(muted),
+    drop,
+    blacklist,
+    dropUpdated: about.data?.dropLists?.updatedAt,
+    blacklistUpdated: about.data?.abuseipdbBlacklist?.refreshedAt,
+    expired: about.data?.abuseipdbBlacklist?.expired,
+  })
+  const query = useQuery({
+    queryKey,
+    queryFn: () => {
+      const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
+      return fetchFlaggedTraffic(startDate, endDate, muted.flag || undefined)
+    },
+    enabled,
+    gcTime: 0,
+    staleTime: ABOUT_STALE_MS,
+    refetchInterval: refetchInterval ? Math.max(ABOUT_STALE_MS, refetchInterval) : false,
+  })
+  const previous = useRef(lastRefresh)
+  const { refetch } = query
+  const refreshAbout = about.refetch
+  const refreshStatus = status.refetch
+  useEffect(() => {
+    if (previous.current === lastRefresh) return
+    previous.current = lastRefresh
+    void refreshAbout({ cancelRefetch: false })
+    void refreshStatus({ cancelRefetch: false })
+    // Keep the query key stable so retries preserve the failed snapshot until success.
+    if (enabled) void refetch({ cancelRefetch: false })
+  }, [lastRefresh, enabled, refreshAbout, refreshStatus, refetch])
+  return { query, scope: JSON.stringify(queryKey), drop, blacklist, aboutError, blacklistError }
+}
+
+export function useTrafficOrigins(enabled: boolean) {
+  const muted = useMutedScope()
+  const { range, customRange, lastRefresh } = useTimeRange()
+  return useQuery({
+    queryKey: queryKeys.geo.trafficOrigins(
+      { range, customRange, ...mutedKeyFields(muted) },
+      lastRefresh,
+    ),
+    queryFn: () => {
+      const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
+      return fetchTrafficOrigins(startDate, endDate, muted.flag || undefined)
+    },
+    enabled,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
 }
 
 export interface UseGeoJSONOptions {
@@ -1553,27 +1981,6 @@ function useCardSparklines<Data, Lines>(
   }
 }
 
-const sameLines = <Lines>(lines: Lines) => lines
-
-/** The Overview cards' charts. They ignore the Analytics page's filters, since the cards do too. */
-export function useOverviewSparklines({
-  enabled = true,
-}: { enabled?: boolean } = {}): CardSparklines<OverviewSparklines> {
-  return useCardSparklines(
-    enabled,
-    queryKeys.analytics.overviewSparklines,
-    {},
-    async ({ startDate, endDate, granularity }) => {
-      const [access, geo] = await Promise.all([
-        fetchTimeSeries({ startDate, endDate, granularity }),
-        fetchGeoTimeSeries({ startDate, endDate, granularity }),
-      ])
-      return buildOverviewSparklines(access, geo, Date.parse(startDate), Date.parse(endDate))
-    },
-    sameLines,
-  )
-}
-
 /** Chart buckets for the card charts, and for Geo Logs' Over-time chart so that page sends one request. */
 export function useCardChartGranularity(): "hourly" | "daily" {
   const { range, customRange, granularity } = useTimeRange()
@@ -1658,6 +2065,25 @@ export function useTopUserAgents(options: UseTopListOptions = {}) {
     },
     enabled,
     staleTime: 60 * 1000,
+    refetchInterval,
+  })
+}
+
+export function useTrafficFlow() {
+  const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
+  const { filters, muted } = useAnalyticsFilters()
+  return useQuery({
+    queryKey: queryKeys.analytics.trafficFlow(
+      { range, customRange, filters, ...mutedKeyFields(muted) },
+      lastRefresh,
+    ),
+    queryFn: () =>
+      fetchTrafficFlow({
+        ...parseTimeRange(range, Date.now(), customRange),
+        ...filters,
+        excludeMutedIps: muted.flag || undefined,
+      }),
+    staleTime: 60_000,
     refetchInterval,
   })
 }
@@ -1786,7 +2212,20 @@ export function useTopCityStats(options: UseTopListOptions = {}) {
 // Access logs
 // ============================================================================
 
+// An error hides the selection controls. Let the next poll restore the table.
+function listPolling(paused: boolean | undefined, interval: number | false) {
+  if (!paused) return { refetchInterval: interval }
+  type ListQuery = { state: { status: string } }
+  const failed = (query: ListQuery) => query.state.status === "error"
+  return {
+    refetchInterval: (query: ListQuery) => (failed(query) ? interval : false),
+    refetchOnWindowFocus: (query: ListQuery) => failed(query) && shouldRefetchOnFocus(),
+    refetchOnReconnect: failed,
+  }
+}
+
 export interface UseAccessLogsOptions {
+  paused?: boolean
   currentPage?: number
   pageSize?: number
   enabled?: boolean
@@ -1794,16 +2233,22 @@ export interface UseAccessLogsOptions {
   ipAddressIn?: string[]
   ipAddressNotIn?: string[]
   methodIn?: string[]
+  methodNotIn?: string[]
   hostIn?: string[]
   hostNotIn?: string[]
   serverIn?: string[]
   serverNotIn?: string[]
   logFormatIn?: string[]
+  logFormatNotIn?: string[]
   asnIn?: number[]
   asnNotIn?: number[]
   cityIn?: string[]
+  cityNotIn?: string[]
   countryCodeIn?: string[]
+  countryCodeNotIn?: string[]
+  listed?: boolean
   statusIn?: number[]
+  statusNotIn?: number[]
   sortField?: AccessLogSortField
   sortOrder?: SortOrder
   /** The page's muted IPs scope; omit it for a query that never hides muted IPs. */
@@ -1823,16 +2268,22 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
     ipAddressIn,
     ipAddressNotIn,
     methodIn,
+    methodNotIn,
     hostIn,
     hostNotIn,
     serverIn,
     serverNotIn,
     logFormatIn,
+    logFormatNotIn,
     asnIn,
     asnNotIn,
     cityIn,
+    cityNotIn,
     countryCodeIn,
+    countryCodeNotIn,
+    listed,
     statusIn,
+    statusNotIn,
     sortField,
     sortOrder,
     muted = DEFAULT_MUTED_SCOPE,
@@ -1850,16 +2301,22 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
         ipAddressIn,
         ipAddressNotIn,
         methodIn,
+        methodNotIn,
         hostIn,
         hostNotIn,
         serverIn,
         serverNotIn,
         logFormatIn,
+        logFormatNotIn,
         asnIn,
         asnNotIn,
         cityIn,
+        cityNotIn,
         countryCodeIn,
+        countryCodeNotIn,
+        listed,
         statusIn,
+        statusNotIn,
         sortField,
         sortOrder,
         ...mutedKeyFields(muted),
@@ -1877,16 +2334,22 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
         ipAddressIn,
         ipAddressNotIn,
         methodIn,
+        methodNotIn,
         hostIn,
         hostNotIn,
         serverIn,
         serverNotIn,
         logFormatIn,
+        logFormatNotIn,
         asnIn,
         asnNotIn,
         cityIn,
+        cityNotIn,
         countryCodeIn,
+        countryCodeNotIn,
+        listed,
         statusIn,
+        statusNotIn,
         sortField,
         sortOrder,
         excludeMutedIps: muted.flag || undefined,
@@ -1896,7 +2359,7 @@ export function useAccessLogs(options: UseAccessLogsOptions = {}) {
     // Built inline per render so TanStack v5 doesn't reuse an earlier placeholder callback.
     placeholderData: keepIfSameMuted(mutedKeyFields(muted)),
     staleTime: 15 * 1000,
-    refetchInterval,
+    ...listPolling(options.paused, refetchInterval),
   })
 }
 
@@ -1911,9 +2374,10 @@ export function useAccessLogTimeline(
   version: number,
   { enabled = true }: { enabled?: boolean } = {},
 ) {
+  const { granularity } = useTimeRange()
   return useQuery({
-    queryKey: queryKeys.accessLogs.timeline({ sent, version }),
-    queryFn: () => fetchAccessLogTimeline(sent!),
+    queryKey: queryKeys.accessLogs.timeline({ sent, version, granularity }),
+    queryFn: () => fetchAccessLogTimeline(sent!, granularity === "auto" ? undefined : granularity),
     enabled: enabled && sent !== undefined,
     // The old bars stay up until the new ones arrive; the strip dims them meanwhile.
     placeholderData: keepPreviousData,
@@ -1939,6 +2403,7 @@ export function useAccessLogFacets({ enabled = true }: { enabled?: boolean } = {
 // ============================================================================
 
 export interface UseAccessLogDebugOptions {
+  paused?: boolean
   currentPage?: number
   pageSize?: number
   enabled?: boolean
@@ -1950,6 +2415,8 @@ export interface UseAccessLogDebugOptions {
   malformed?: boolean
   sortField?: AccessLogDebugSortField
   sortOrder?: SortOrder
+  countryCodeNotIn?: string[]
+  cityNotIn?: string[]
 }
 
 /**
@@ -1968,6 +2435,8 @@ export function useAccessLogDebug(options: UseAccessLogDebugOptions = {}) {
     malformed,
     sortField,
     sortOrder,
+    countryCodeNotIn,
+    cityNotIn,
   } = options
   const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
 
@@ -1985,6 +2454,8 @@ export function useAccessLogDebug(options: UseAccessLogDebugOptions = {}) {
         malformed,
         sortField,
         sortOrder,
+        countryCodeNotIn,
+        cityNotIn,
       },
       lastRefresh,
     ),
@@ -2002,12 +2473,14 @@ export function useAccessLogDebug(options: UseAccessLogDebugOptions = {}) {
         malformed,
         sortField,
         sortOrder,
+        countryCodeNotIn,
+        cityNotIn,
       })
     },
     enabled,
     placeholderData: (prev) => prev,
     staleTime: 15 * 1000,
-    refetchInterval,
+    ...listPolling(options.paused, refetchInterval),
   })
 }
 
@@ -2032,6 +2505,7 @@ export function useAccessLogDebugStats() {
 // ============================================================================
 
 export interface UseGeoLogsOptions {
+  paused?: boolean
   currentPage?: number
   pageSize?: number
   sortField?: GeoLogSortField
@@ -2087,7 +2561,7 @@ export function useGeoLogs(options: UseGeoLogsOptions = {}) {
     // Built inline per render so TanStack v5 doesn't reuse an earlier placeholder callback.
     placeholderData: keepIfSameMuted(mutedKeyFields(muted)),
     staleTime: 15 * 1000,
-    refetchInterval,
+    ...listPolling(options.paused, refetchInterval),
   })
 }
 
@@ -2296,10 +2770,11 @@ export function useGeoEventFacets({ enabled = true }: { enabled?: boolean } = {}
 }
 
 /** Every server's map location; they change rarely. */
-export function useServerLocations() {
+export function useServerLocations(enabled = true) {
   return useQuery({
     queryKey: queryKeys.geo.serverLocations,
     queryFn: fetchServerLocations,
+    enabled,
     staleTime: 5 * 60 * 1000,
   })
 }
@@ -2395,8 +2870,8 @@ export function useLogFiles() {
 // ---- IP inspector ---------------------------------------------------------
 
 export function useIpProfile(ip: string | undefined) {
-  const { range, customRange, lastRefresh } = useTimeRange()
-  return useQuery({
+  const { range, customRange, lastRefresh, logWindow } = useTimeRange()
+  const profile = useQuery({
     queryKey: queryKeys.analytics.ipProfile({ range, customRange, ip }, lastRefresh),
     queryFn: () => {
       const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
@@ -2405,14 +2880,41 @@ export function useIpProfile(ip: string | undefined) {
     enabled: Boolean(ip),
     staleTime: 60 * 1000,
   })
+
+  // The profile includes proxy errors at the end but excludes requests there.
+  // Reuse the inspector's latest requests to check for a row at that exact microsecond.
+  const latest = useIpLatestRequests(logWindow ? ip : undefined).data?.items[0]
+  const endDate =
+    logWindow &&
+    latest?.timestamp &&
+    exclusiveLogEnd(latest.timestamp) === exclusiveLogEnd(logWindow.to)
+      ? exclusiveLogEnd(logWindow.to)
+      : undefined
+  const requests = useQuery({
+    queryKey: queryKeys.analytics.ipProfile(
+      { ip, startDate: logWindow?.from, endDate },
+      lastRefresh,
+    ),
+    queryFn: () => fetchIpProfile({ ip: ip!, startDate: logWindow!.from, endDate: endDate! }),
+    enabled: !!ip && !!endDate,
+    staleTime: 60 * 1000,
+  })
+  if (!endDate || !profile.data || profile.isError) return profile
+  if (!requests.data) return requests
+  const { proxyErrors, totalErrorLines } = profile.data
+  return { ...requests, data: { ...requests.data, proxyErrors, totalErrorLines } }
 }
 
-/** Every location this IP resolved to in range; geo-logs is already
- *  grouped by (location, IP), so one page with the IP filter is the list. */
+/** A partial page can rank locations but cannot prove a unique match. */
 export function useIpLocations(ip: string | undefined) {
   const { range, customRange, lastRefresh } = useTimeRange()
+  const params = { range, customRange, ip }
   return useQuery({
-    queryKey: queryKeys.ipInspector.locations({ range, customRange, ip }, lastRefresh),
+    select: groupIpLocations,
+    queryKey: queryKeys.ipInspector.locations(params, lastRefresh),
+    placeholderData: (previous, query) =>
+      JSON.stringify(query?.queryKey[2]) === JSON.stringify(params) ? previous : undefined,
+    retry: false,
     queryFn: () => {
       const { startDate, endDate } = parseTimeRange(range, Date.now(), customRange)
       return fetchGeoLogs({
@@ -2435,6 +2937,7 @@ export function useIpDecisions(ip: string | undefined) {
   return useQuery({
     queryKey: queryKeys.crowdsec.lookup(ip ?? "", lastRefresh),
     queryFn: () => fetchCrowdsecDecisionLookup(ip!),
+    retry: false,
     enabled: Boolean(ip) && status?.enabled === true,
     staleTime: 30 * 1000,
   })
@@ -2642,7 +3145,9 @@ export function errorLogFilterFields(filters: ErrorLogFilterState): ErrorLogFilt
     contextIn: filters.contexts,
     contextNotIn: filters.contextsExclude,
     methodIn: filters.methods,
+    methodNotIn: filters.methodsExclude,
     httpVersionIn: filters.httpVersions,
+    httpVersionNotIn: filters.httpVersionsExclude,
     hostIn: filters.hosts,
     hostNotIn: filters.hostsExclude,
     serverNameIn: filters.serverNames,
@@ -2652,18 +3157,47 @@ export function errorLogFilterFields(filters: ErrorLogFilterState): ErrorLogFilt
     clientIpIn: filters.ips,
     clientIpNotIn: filters.ipsExclude,
     countryCodeIn: filters.countryCodes,
+    countryCodeNotIn: filters.countryCodesExclude,
     cityIn: filters.cities,
+    cityNotIn: filters.citiesExclude,
     asnIn: filters.asns,
     asnNotIn: filters.asnsExclude,
     upstreamIn: filters.upstreams,
     upstreamNotIn: filters.upstreamsExclude,
     connectionIn: filters.connections,
+    connectionNotIn: filters.connectionsExclude,
     problemKeyIn: filters.problems,
+    problemKeyNotIn: filters.problemsExclude,
   }
+}
+
+export function useProblemAcknowledgement() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: setProblemAcknowledgement,
+    retry: false,
+    onSuccess: (state, { key }) => {
+      // A failed refresh can leave the previous record in the open dock.
+      client.setQueriesData<ErrorProblemDetail>(
+        { queryKey: ["error-logs", "problem", key] },
+        (detail) =>
+          detail && detail.ackRevision < state.ackRevision ? { ...detail, ...state } : detail,
+      )
+    },
+    onSettled: async (_, __, { key }) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.errorLogs.status }),
+        client.invalidateQueries({ queryKey: ["error-logs", "problems"] }),
+        client.invalidateQueries({ queryKey: ["error-logs", "problem", key] }),
+      ])
+    },
+  })
 }
 
 /** One page of problems with lines in the global range, under the page's filters. */
 export function useErrorProblems(options: {
+  paused?: boolean
+  attentionOnly?: boolean
   filters: ErrorLogFilterFields
   currentPage: number
   pageSize: number
@@ -2671,7 +3205,7 @@ export function useErrorProblems(options: {
   muted: MutedScope
   enabled?: boolean
 }) {
-  const { filters, currentPage, pageSize, orderBy, muted, enabled = true } = options
+  const { filters, currentPage, pageSize, orderBy, attentionOnly, muted, enabled = true } = options
   const { range, customRange, refetchInterval, lastRefresh } = useTimeRange()
   return useQuery<ErrorProblemsPage>({
     queryKey: queryKeys.errorLogs.problems(
@@ -2681,6 +3215,7 @@ export function useErrorProblems(options: {
         currentPage,
         pageSize,
         orderBy,
+        attentionOnly,
         ...filters,
         ...mutedKeyFields(muted),
       },
@@ -2696,12 +3231,13 @@ export function useErrorProblems(options: {
         currentPage,
         pageSize,
         orderBy,
+        attentionOnly,
       })
     },
     enabled,
     placeholderData: keepIfSameMuted(mutedKeyFields(muted)),
     staleTime: 15 * 1000,
-    refetchInterval,
+    ...listPolling(options.paused, refetchInterval),
   })
 }
 
@@ -2743,8 +3279,11 @@ export function useErrorProblemOptions(options: {
 }
 
 /** Signatures for selected problem keys, regardless of the active range or filters. */
-export function useErrorProblemLabels(keys: readonly string[]) {
-  const normalized = normalizeProblemLabelKeys(keys)
+export function useErrorProblemLabels(
+  keys: readonly string[],
+  excludeKeys: readonly string[] = [],
+) {
+  const normalized = normalizeProblemLabelKeys(keys, excludeKeys)
   return useQuery<ProblemLabel[]>({
     queryKey: queryKeys.errorLogs.problemLabels(normalized),
     queryFn: ({ signal }) => fetchErrorProblemLabels(normalized, signal),
@@ -2797,6 +3336,7 @@ function useErrorProblem(key: string | null, filters: ErrorLogFilterFields, mute
 
 /** One page of error lines in the global range, under the page's filters. */
 export function useErrorLogLines(options: {
+  paused?: boolean
   filters: ErrorLogFilterFields
   currentPage: number
   pageSize: number
@@ -2835,7 +3375,7 @@ export function useErrorLogLines(options: {
     },
     placeholderData: keepIfSameMuted(mutedKeyFields(muted)),
     staleTime: 15 * 1000,
-    refetchInterval,
+    ...listPolling(options.paused, refetchInterval),
   })
 }
 
@@ -2898,9 +3438,10 @@ export function useErrorLogTimeline(
   version: number,
   { enabled = true }: { enabled?: boolean } = {},
 ) {
+  const { granularity } = useTimeRange()
   return useQuery({
-    queryKey: queryKeys.errorLogs.timeline({ sent, version }),
-    queryFn: () => fetchErrorLogTimeline(sent!),
+    queryKey: queryKeys.errorLogs.timeline({ sent, version, granularity }),
+    queryFn: () => fetchErrorLogTimeline(sent!, granularity === "auto" ? undefined : granularity),
     enabled: enabled && sent !== undefined,
     placeholderData: keepPreviousData,
     staleTime: Infinity,

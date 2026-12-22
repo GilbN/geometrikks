@@ -23,6 +23,15 @@ function toBigInt(address: string): bigint {
   return ipv6Groups(address).reduce((acc, group) => (acc << 16n) | group, 0n)
 }
 
+/** Match PostgreSQL inet ordering for host addresses, with IPv4 before IPv6. */
+export function compareIpAddresses(left: string, right: string): number {
+  const family = Number(left.includes(":")) - Number(right.includes(":"))
+  if (family) return family
+  const a = toBigInt(left)
+  const b = toBigInt(right)
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
 function formatIpv6(value: bigint): string {
   const groups = Array.from({ length: 8 }, (_, index) =>
     Number((value >> BigInt(16 * (7 - index))) & 0xffffn),

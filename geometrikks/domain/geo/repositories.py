@@ -24,8 +24,10 @@ from advanced_alchemy.repository import SQLAlchemyAsyncRepository
 from sqlalchemy import text
 
 from geometrikks.domain.geo.models import GeoEvent, GeoLocation
+from geometrikks.domain.muted_ips.filters import muted_ip_sql
 from geometrikks.lib.cagg_coverage import cagg_pair_subtraction_safe
 from geometrikks.lib.ip_filters import ip_match_sql
+from geometrikks.lib.scan_planning import plan_for_wide_scan
 from geometrikks.lib.time import ensure_utc
 from geometrikks.server.logging import get_logger
 
@@ -227,6 +229,16 @@ class LocationSummary:
 
 
 @dataclass(slots=True)
+class TrafficOrigins:
+    """Country totals and map points ranked over the same locations."""
+
+    events: int
+    countries: int
+    points: list[tuple[float, float]]
+    top_countries: list[tuple[str, str, int]]
+
+
+@dataclass(slots=True)
 class LocationWithEventCount:
     """GeoLocation summary with aggregated event count."""
 
@@ -279,6 +291,10 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
         asns: list[int] | None = None,
         asns_exclude: list[int] | None = None,
         muted_networks: Sequence[IPv4Network | IPv6Network] | None = None,
+        *,
+        country_codes_exclude: list[str] | None = None,
+        cities_exclude: list[str] | None = None,
+        servers_exclude: list[str] | None = None,
     ) -> list[LocationWithEventCount]:
         """Retrieve all GeoLocations with their associated event counts.
 
@@ -292,9 +308,9 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
         are bounded by raw retention (default 180d). ``muted_networks`` alone
         (with optional country/city filters) stays on the CAGG path by
         subtracting matching ``ip_location_*_stats`` counts from
-        ``location_*_stats``; combining ``muted_networks`` with ``servers``
-        falls back to RAW because ``ip_location_*_stats`` has no per-server
-        counts. A server filter alone forces RAW only until the location CAGGs
+        ``location_*_stats``; combining ``muted_networks`` with ``servers`` or
+        ``servers_exclude`` falls back to RAW because ``ip_location_*_stats``
+        has no per-server counts. A server filter alone forces RAW only until the location CAGGs
         carry the server dimension (see ``timescale.location_caggs_have_server``);
         once they do, server filters read the CAGGs like any other range-only
         query.
@@ -309,7 +325,10 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
             servers: Optional servers to filter to.
             asns: Optional autonomous system numbers to filter to.
             asns_exclude: Optional autonomous system numbers to exclude.
-            muted_networks: Networks to leave out, with their IPv4-mapped twins already added; stays on CAGG subtraction unless combined with servers or an IP/ASN filter.
+            muted_networks: Networks to leave out, with their IPv4-mapped twins already added; stays on CAGG subtraction unless combined with a server include or exclude, or an IP/ASN filter.
+            country_codes_exclude: Optional ISO country codes to leave out.
+            cities_exclude: Optional city names to leave out. Locations without a city stay in.
+            servers_exclude: Optional servers to leave out. Routes like ``servers``.
 
         Returns:
             list[LocationWithEventCount]: List containing location and event count.
@@ -330,9 +349,9 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
                 or ip_addresses_exclude
                 or asns
                 or asns_exclude
-                or (muted_networks and servers)
+                or (muted_networks and (servers or servers_exclude))
             ),
-            has_server_filter=bool(servers),
+            has_server_filter=bool(servers or servers_exclude),
         )
         if granularity != StatsGranularity.RAW and muted_networks:
             from_utc = ensure_utc(from_timestamp)
@@ -368,6 +387,12 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
         if cities:
             location_filters_sql += " AND gl.city = ANY(:cities)"
             params["cities"] = cities
+        if country_codes_exclude:
+            location_filters_sql += " AND NOT (gl.country_code = ANY(:filter_countries_excl))"
+            params["filter_countries_excl"] = [code.upper() for code in country_codes_exclude]
+        if cities_exclude:
+            location_filters_sql += " AND (gl.city IS NULL OR NOT (gl.city = ANY(:filter_cities_excl)))"
+            params["filter_cities_excl"] = list(cities_exclude)
         # ge-aliased IP conditions are safe here: an IP filter always forces
         # the RAW branch above, and only that branch joins geo_events as ge.
         if ip_addresses:
@@ -397,8 +422,12 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
         cagg_server_sql = ""
         if servers:
             params["filter_servers"] = list(servers)
-            server_sql = " AND ge.server = ANY(:filter_servers)"
-            cagg_server_sql = " AND ls.server = ANY(:filter_servers)"
+            server_sql += " AND ge.server = ANY(:filter_servers)"
+            cagg_server_sql += " AND ls.server = ANY(:filter_servers)"
+        if servers_exclude:
+            params["filter_servers_excl"] = list(servers_exclude)
+            server_sql += " AND NOT (ge.server = ANY(:filter_servers_excl))"
+            cagg_server_sql += " AND NOT (ls.server = ANY(:filter_servers_excl))"
 
         location_cols = (
             "gl.id, gl.latitude, gl.longitude, gl.geohash, "
@@ -699,6 +728,68 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
                     top_ips.append((ip, total_count, location))
 
         return top_ips
+
+    async def get_traffic_origins(
+        self, from_timestamp: datetime, to_timestamp: datetime, *,
+        muted_networks: Sequence[IPv4Network | IPv6Network] | None = None,
+    ) -> TrafficOrigins:
+        """Rank map points and countries independently so the point limit cannot change the shares."""
+        granularity = get_stats_granularity(from_timestamp, to_timestamp)
+        muted_sql, params = muted_ip_sql(muted_networks)
+        if muted_networks:
+            await plan_for_wide_scan(self.session)
+        if granularity == StatsGranularity.RAW or muted_networks:
+            counts = f"""
+                SELECT location_id, COUNT(*) AS hits
+                FROM geo_events
+                WHERE timestamp >= :from_ts AND timestamp < :to_ts {muted_sql}
+                GROUP BY location_id
+            """
+        else:
+            interval = "1 hour" if granularity == StatsGranularity.HOURLY else "1 day"
+            counts = f"""
+                SELECT location_id, SUM(event_count) AS hits
+                FROM location_{granularity.value}_stats
+                WHERE bucket >= time_bucket('{interval}', CAST(:from_ts AS timestamptz))
+                  AND bucket < :to_ts
+                GROUP BY location_id
+            """
+        stmt = text(f"""
+            WITH counts AS ({counts}),
+            places AS (
+                SELECT gl.id, gl.longitude, gl.latitude, gl.country_code, gl.country_name, c.hits
+                FROM counts c JOIN geo_locations gl ON gl.id = c.location_id
+            ),
+            countries AS (
+                SELECT country_code, MIN(country_name) AS country_name, SUM(hits) AS event_count
+                FROM places
+                WHERE country_code <> ''
+                GROUP BY country_code
+            )
+            SELECT
+                (SELECT COALESCE(SUM(hits), 0) FROM places) AS events,
+                (SELECT COUNT(*) FROM countries) AS countries,
+                ARRAY(
+                    SELECT ARRAY[longitude, latitude] FROM places
+                    WHERE longitude BETWEEN -180 AND 180 AND latitude BETWEEN -90 AND 90
+                    ORDER BY hits DESC, id LIMIT 16
+                ) AS points,
+                (SELECT json_agg(ranked ORDER BY event_count DESC, country_code)
+                 FROM (
+                     SELECT * FROM countries ORDER BY event_count DESC, country_code LIMIT 4
+                 ) ranked) AS top_countries
+        """)
+        result = await self.session.execute(stmt, {"from_ts": from_timestamp, "to_ts": to_timestamp, **params})
+        row = result.one()
+        return TrafficOrigins(
+            events=int(row.events),
+            countries=row.countries,
+            points=[(lon, lat) for lon, lat in row.points],
+            top_countries=[
+                (country["country_code"], country["country_name"], country["event_count"])
+                for country in row.top_countries or ()
+            ],
+        )
 
     async def get_top_countries(
         self, from_timestamp: datetime, to_timestamp: datetime, limit: int = 10

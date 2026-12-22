@@ -100,6 +100,7 @@ export function IpInspectorProvider({ children }: { children: React.ReactNode })
 
   const open = useCallback(
     (nextIp: string, fromLocationId?: number) => {
+      // Clearing the origin on close would switch cities as the sheet fades out.
       setOrigin(fromLocationId ?? null)
       for (const listener of openListeners) listener(nextIp)
       // Pushed, not replaced: Back closes the sheet. The dock stays usable
@@ -123,14 +124,13 @@ export function IpInspectorProvider({ children }: { children: React.ReactNode })
   )
 
   const close = useCallback(() => {
-    setOrigin(null)
     if (overlays.backFrom(INSPECTOR_OVERLAY)) return
     void navigate({
       to: ".",
       search: (prev: Record<string, unknown>) => ({ ...prev, inspect: undefined }),
       replace: true,
     })
-  }, [navigate, overlays, setOrigin])
+  }, [navigate, overlays])
 
   useOverlayEntry(INSPECTOR_OVERLAY, inspectedIp !== undefined, close, { adopt: true })
 

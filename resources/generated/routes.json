@@ -245,20 +245,28 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime | undefined",
+        "granularity": "\"hourly\" | \"daily\" | undefined",
         "hostIn": "string[] | undefined",
         "hostNotIn": "string[] | undefined",
         "ipAddressIn": "string[] | undefined",
         "ipAddressNotIn": "string[] | undefined",
+        "listed": "boolean | undefined",
         "logFormatIn": "string[] | undefined",
+        "logFormatNotIn": "string[] | undefined",
         "methodIn": "string[] | undefined",
+        "methodNotIn": "string[] | undefined",
+        "otherStatusOnly": "boolean | undefined",
         "searchIgnoreCase": "boolean | undefined",
         "searchString": "string | undefined",
         "serverIn": "string[] | undefined",
         "serverNotIn": "string[] | undefined",
         "statusIn": "number[] | undefined",
+        "statusNotIn": "number[] | undefined",
         "toTimestamp": "DateTime | undefined",
         "tz": "string | undefined",
         "window": "string | undefined"
@@ -376,6 +384,53 @@
       },
       "uri": "/api/v1/error-logs/facets"
     },
+    "get_error_log_overview": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "asnIn": "number[] | undefined",
+        "asnNotIn": "number[] | undefined",
+        "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
+        "clientIpIn": "string[] | undefined",
+        "clientIpNotIn": "string[] | undefined",
+        "connectionIn": "number[] | undefined",
+        "connectionNotIn": "number[] | undefined",
+        "contextIn": "string[] | undefined",
+        "contextNotIn": "string[] | undefined",
+        "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
+        "distinct": "boolean | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "fromTimestamp": "DateTime | undefined",
+        "granularity": "\"hourly\" | \"daily\" | undefined",
+        "hostIn": "string[] | undefined",
+        "hostNotIn": "string[] | undefined",
+        "httpVersionIn": "string[] | undefined",
+        "httpVersionNotIn": "string[] | undefined",
+        "levelIn": "string[] | undefined",
+        "levelNotIn": "string[] | undefined",
+        "logFormatIn": "string[] | undefined",
+        "logFormatNotIn": "string[] | undefined",
+        "methodIn": "string[] | undefined",
+        "methodNotIn": "string[] | undefined",
+        "problemKeyIn": "string[] | undefined",
+        "problemKeyNotIn": "string[] | undefined",
+        "searchString": "string | undefined",
+        "serverIn": "string[] | undefined",
+        "serverNameIn": "string[] | undefined",
+        "serverNameNotIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
+        "toTimestamp": "DateTime | undefined",
+        "tz": "string | undefined",
+        "upstreamIn": "string[] | undefined",
+        "upstreamNotIn": "string[] | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/error-logs/overview"
+    },
     "get_error_log_status": {
       "method": "get",
       "methods": [
@@ -392,23 +447,30 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "clientIpIn": "string[] | undefined",
         "clientIpNotIn": "string[] | undefined",
         "connectionIn": "number[] | undefined",
+        "connectionNotIn": "number[] | undefined",
         "contextIn": "string[] | undefined",
         "contextNotIn": "string[] | undefined",
         "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime | undefined",
+        "granularity": "\"hourly\" | \"daily\" | undefined",
         "hostIn": "string[] | undefined",
         "hostNotIn": "string[] | undefined",
         "httpVersionIn": "string[] | undefined",
+        "httpVersionNotIn": "string[] | undefined",
         "levelIn": "string[] | undefined",
         "levelNotIn": "string[] | undefined",
         "logFormatIn": "string[] | undefined",
         "logFormatNotIn": "string[] | undefined",
         "methodIn": "string[] | undefined",
+        "methodNotIn": "string[] | undefined",
         "problemKeyIn": "string[] | undefined",
+        "problemKeyNotIn": "string[] | undefined",
         "searchString": "string | undefined",
         "serverIn": "string[] | undefined",
         "serverNameIn": "string[] | undefined",
@@ -421,6 +483,19 @@
         "window": "string | undefined"
       },
       "uri": "/api/v1/error-logs/timeline"
+    },
+    "get_flagged_traffic": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "endDate": "DateTime | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "startDate": "DateTime | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/analytics/flagged-traffic"
     },
     "get_geo_log_facets": {
       "method": "get",
@@ -438,13 +513,16 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "comparePrevious": "boolean | undefined",
         "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime",
         "ipAddressIn": "string[] | undefined",
         "ipAddressNotIn": "string[] | undefined",
         "serverIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
         "toTimestamp": "DateTime"
       },
       "uri": "/api/v1/geo-events/summary"
@@ -458,13 +536,16 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime",
         "granularity": "\"hourly\" | \"daily\" | undefined",
         "ipAddressIn": "string[] | undefined",
         "ipAddressNotIn": "string[] | undefined",
         "serverIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
         "toTimestamp": "DateTime",
         "tz": "string | undefined"
       },
@@ -479,13 +560,16 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime",
         "ipAddressIn": "string[] | undefined",
         "ipAddressNotIn": "string[] | undefined",
         "limit": "number | undefined",
         "serverIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
         "toTimestamp": "DateTime"
       },
       "uri": "/api/v1/geo-events/top-asns"
@@ -499,13 +583,16 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime",
         "ipAddressIn": "string[] | undefined",
         "ipAddressNotIn": "string[] | undefined",
         "limit": "number | undefined",
         "serverIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
         "toTimestamp": "DateTime"
       },
       "uri": "/api/v1/geo-events/top-cities"
@@ -519,13 +606,16 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime",
         "ipAddressIn": "string[] | undefined",
         "ipAddressNotIn": "string[] | undefined",
         "limit": "number | undefined",
         "serverIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
         "toTimestamp": "DateTime"
       },
       "uri": "/api/v1/geo-events/top-countries"
@@ -539,13 +629,16 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime",
         "ipAddressIn": "string[] | undefined",
         "ipAddressNotIn": "string[] | undefined",
         "limit": "number | undefined",
         "serverIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
         "toTimestamp": "DateTime"
       },
       "uri": "/api/v1/geo-events/top-ips"
@@ -559,7 +652,9 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "currentPage": "number | undefined",
         "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime",
@@ -568,6 +663,7 @@
         "orderBy": "string | undefined",
         "pageSize": "number | undefined",
         "serverIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
         "sortOrder": "\"asc\" | \"desc\" | undefined",
         "toTimestamp": "DateTime"
       },
@@ -580,6 +676,7 @@
       ],
       "queryParameters": {
         "endDate": "DateTime | undefined",
+        "excludeMutedIps": "boolean | undefined",
         "granularity": "\"hourly\" | \"daily\" | undefined",
         "startDate": "DateTime | undefined",
         "tz": "string | undefined",
@@ -596,12 +693,15 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "city": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCode": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime",
         "ipAddressIn": "string[] | undefined",
         "ipAddressNotIn": "string[] | undefined",
         "serverIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
         "toTimestamp": "DateTime"
       },
       "uri": "/api/v1/geo-locations/geojson"
@@ -663,6 +763,21 @@
       },
       "uri": "/api/v1/geo-locations/{location_id}/top-ips"
     },
+    "get_malformed_time_series": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "endDate": "DateTime | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "granularity": "\"hourly\" | \"daily\" | undefined",
+        "startDate": "DateTime | undefined",
+        "tz": "string | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/analytics/malformed-time-series"
+    },
     "get_problem": {
       "method": "get",
       "methods": [
@@ -678,23 +793,29 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "clientIpIn": "string[] | undefined",
         "clientIpNotIn": "string[] | undefined",
         "connectionIn": "number[] | undefined",
+        "connectionNotIn": "number[] | undefined",
         "contextIn": "string[] | undefined",
         "contextNotIn": "string[] | undefined",
         "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime | undefined",
         "hostIn": "string[] | undefined",
         "hostNotIn": "string[] | undefined",
         "httpVersionIn": "string[] | undefined",
+        "httpVersionNotIn": "string[] | undefined",
         "levelIn": "string[] | undefined",
         "levelNotIn": "string[] | undefined",
         "logFormatIn": "string[] | undefined",
         "logFormatNotIn": "string[] | undefined",
         "methodIn": "string[] | undefined",
+        "methodNotIn": "string[] | undefined",
         "problemKeyIn": "string[] | undefined",
+        "problemKeyNotIn": "string[] | undefined",
         "searchString": "string | undefined",
         "serverIn": "string[] | undefined",
         "serverNameIn": "string[] | undefined",
@@ -744,6 +865,7 @@
       "queryParameters": {
         "comparePrevious": "boolean | undefined",
         "endDate": "DateTime | undefined",
+        "excludeMutedIps": "boolean | undefined",
         "startDate": "DateTime | undefined",
         "window": "string | undefined"
       },
@@ -765,7 +887,9 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "city": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCode": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "endDate": "DateTime | undefined",
         "excludeMutedIps": "boolean | undefined",
         "granularity": "\"hourly\" | \"daily\" | undefined",
@@ -788,7 +912,9 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "city": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCode": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "endDate": "DateTime | undefined",
         "excludeMutedIps": "boolean | undefined",
         "hostIn": "string[] | undefined",
@@ -810,7 +936,9 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "city": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCode": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "endDate": "DateTime | undefined",
         "excludeMutedIps": "boolean | undefined",
         "hostIn": "string[] | undefined",
@@ -832,7 +960,9 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "city": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCode": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "endDate": "DateTime | undefined",
         "excludeMutedIps": "boolean | undefined",
         "hostIn": "string[] | undefined",
@@ -866,7 +996,9 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "city": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCode": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "endDate": "DateTime | undefined",
         "excludeMutedIps": "boolean | undefined",
         "hostIn": "string[] | undefined",
@@ -888,7 +1020,9 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "city": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCode": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "endDate": "DateTime | undefined",
         "excludeMutedIps": "boolean | undefined",
         "hostIn": "string[] | undefined",
@@ -910,7 +1044,9 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "city": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCode": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "endDate": "DateTime | undefined",
         "excludeMutedIps": "boolean | undefined",
         "hostIn": "string[] | undefined",
@@ -922,6 +1058,41 @@
         "window": "string | undefined"
       },
       "uri": "/api/v1/analytics/top-user-agents"
+    },
+    "get_traffic_flow": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "asnIn": "number[] | undefined",
+        "asnNotIn": "number[] | undefined",
+        "city": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
+        "countryCode": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
+        "endDate": "DateTime | undefined",
+        "excludeMutedIps": "boolean | undefined",
+        "hostIn": "string[] | undefined",
+        "hostNotIn": "string[] | undefined",
+        "ipAddress": "string[] | undefined",
+        "ipAddressNotIn": "string[] | undefined",
+        "startDate": "DateTime | undefined",
+        "window": "string | undefined"
+      },
+      "uri": "/api/v1/analytics/traffic-flow"
+    },
+    "get_traffic_origins": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "queryParameters": {
+        "excludeMutedIps": "boolean | undefined",
+        "fromTimestamp": "DateTime",
+        "toTimestamp": "DateTime"
+      },
+      "uri": "/api/v1/geo-locations/traffic-origins"
     },
     "health": {
       "method": "get",
@@ -944,7 +1115,9 @@
       ],
       "queryParameters": {
         "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "currentPage": "number | undefined",
         "fromTimestamp": "DateTime | undefined",
         "ipAddressIn": "string[] | undefined",
@@ -967,7 +1140,9 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "currentPage": "number | undefined",
         "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime | undefined",
@@ -975,9 +1150,13 @@
         "hostNotIn": "string[] | undefined",
         "ipAddressIn": "string[] | undefined",
         "ipAddressNotIn": "string[] | undefined",
+        "listed": "boolean | undefined",
         "logFormatIn": "string[] | undefined",
+        "logFormatNotIn": "string[] | undefined",
         "methodIn": "string[] | undefined",
+        "methodNotIn": "string[] | undefined",
         "orderBy": "string | undefined",
+        "otherStatusOnly": "boolean | undefined",
         "pageSize": "number | undefined",
         "searchIgnoreCase": "boolean | undefined",
         "searchString": "string | undefined",
@@ -985,6 +1164,7 @@
         "serverNotIn": "string[] | undefined",
         "sortOrder": "\"asc\" | \"desc\" | undefined",
         "statusIn": "number[] | undefined",
+        "statusNotIn": "number[] | undefined",
         "toTimestamp": "DateTime | undefined",
         "window": "string | undefined"
       },
@@ -1090,26 +1270,32 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "clientIpIn": "string[] | undefined",
         "clientIpNotIn": "string[] | undefined",
         "connectionIn": "number[] | undefined",
+        "connectionNotIn": "number[] | undefined",
         "contextIn": "string[] | undefined",
         "contextNotIn": "string[] | undefined",
         "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "currentPage": "number | undefined",
         "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime | undefined",
         "hostIn": "string[] | undefined",
         "hostNotIn": "string[] | undefined",
         "httpVersionIn": "string[] | undefined",
+        "httpVersionNotIn": "string[] | undefined",
         "levelIn": "string[] | undefined",
         "levelNotIn": "string[] | undefined",
         "logFormatIn": "string[] | undefined",
         "logFormatNotIn": "string[] | undefined",
         "methodIn": "string[] | undefined",
+        "methodNotIn": "string[] | undefined",
         "orderBy": "string | undefined",
         "pageSize": "number | undefined",
         "problemKeyIn": "string[] | undefined",
+        "problemKeyNotIn": "string[] | undefined",
         "searchString": "string | undefined",
         "serverIn": "string[] | undefined",
         "serverNameIn": "string[] | undefined",
@@ -1143,6 +1329,7 @@
         "orderBy": "string | undefined",
         "pageSize": "number | undefined",
         "serverIn": "string[] | undefined",
+        "serverNotIn": "string[] | undefined",
         "sortOrder": "\"asc\" | \"desc\" | undefined",
         "toTimestamp": "DateTime | undefined"
       },
@@ -1158,6 +1345,13 @@
         "pageSize": "number | undefined"
       },
       "uri": "/api/v1/geo-locations"
+    },
+    "list_host_icons": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "uri": "/api/v1/host-icons"
     },
     "list_instances": {
       "method": "get",
@@ -1192,24 +1386,30 @@
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
         "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "clientIpIn": "string[] | undefined",
         "clientIpNotIn": "string[] | undefined",
         "connectionIn": "number[] | undefined",
+        "connectionNotIn": "number[] | undefined",
         "contextIn": "string[] | undefined",
         "contextNotIn": "string[] | undefined",
         "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime | undefined",
         "hostIn": "string[] | undefined",
         "hostNotIn": "string[] | undefined",
         "httpVersionIn": "string[] | undefined",
+        "httpVersionNotIn": "string[] | undefined",
         "levelIn": "string[] | undefined",
         "levelNotIn": "string[] | undefined",
         "limit": "number | undefined",
         "logFormatIn": "string[] | undefined",
         "logFormatNotIn": "string[] | undefined",
         "methodIn": "string[] | undefined",
+        "methodNotIn": "string[] | undefined",
         "problemKeyIn": "string[] | undefined",
+        "problemKeyNotIn": "string[] | undefined",
         "q": "string | undefined",
         "searchString": "string | undefined",
         "serverIn": "string[] | undefined",
@@ -1231,27 +1431,34 @@
       "queryParameters": {
         "asnIn": "number[] | undefined",
         "asnNotIn": "number[] | undefined",
+        "attentionOnly": "boolean | undefined",
         "cityIn": "string[] | undefined",
+        "cityNotIn": "string[] | undefined",
         "clientIpIn": "string[] | undefined",
         "clientIpNotIn": "string[] | undefined",
         "connectionIn": "number[] | undefined",
+        "connectionNotIn": "number[] | undefined",
         "contextIn": "string[] | undefined",
         "contextNotIn": "string[] | undefined",
         "countryCodeIn": "string[] | undefined",
+        "countryCodeNotIn": "string[] | undefined",
         "currentPage": "number | undefined",
         "excludeMutedIps": "boolean | undefined",
         "fromTimestamp": "DateTime | undefined",
         "hostIn": "string[] | undefined",
         "hostNotIn": "string[] | undefined",
         "httpVersionIn": "string[] | undefined",
+        "httpVersionNotIn": "string[] | undefined",
         "levelIn": "string[] | undefined",
         "levelNotIn": "string[] | undefined",
         "logFormatIn": "string[] | undefined",
         "logFormatNotIn": "string[] | undefined",
         "methodIn": "string[] | undefined",
+        "methodNotIn": "string[] | undefined",
         "orderBy": "\"lastSeen\" | \"lines\" | undefined",
         "pageSize": "number | undefined",
         "problemKeyIn": "string[] | undefined",
+        "problemKeyNotIn": "string[] | undefined",
         "searchString": "string | undefined",
         "serverIn": "string[] | undefined",
         "serverNameIn": "string[] | undefined",
@@ -1295,6 +1502,13 @@
         "ipAddress": "string"
       },
       "uri": "/api/v1/abuseipdb/reports"
+    },
+    "list_uploads": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "uri": "/api/v1/host-icons/uploads"
     },
     "live_feed": {
       "channel_key": "ws__live",
@@ -1359,12 +1573,51 @@
       ],
       "uri": "/api/v1/auth/options"
     },
+    "read_host_icon": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "parameterTypes": {
+        "revision": "UUID"
+      },
+      "parameters": [
+        "revision"
+      ],
+      "uri": "/api/v1/host-icons/{revision}"
+    },
     "read_settings": {
       "method": "get",
       "methods": [
         "GET"
       ],
       "uri": "/api/v1/settings"
+    },
+    "read_upload": {
+      "method": "get",
+      "methods": [
+        "GET"
+      ],
+      "parameterTypes": {
+        "upload_id": "UUID"
+      },
+      "parameters": [
+        "upload_id"
+      ],
+      "uri": "/api/v1/host-icons/uploads/{upload_id}"
+    },
+    "remove_upload": {
+      "method": "post",
+      "methods": [
+        "POST"
+      ],
+      "parameterTypes": {
+        "upload_id": "UUID"
+      },
+      "parameters": [
+        "upload_id"
+      ],
+      "uri": "/api/v1/host-icons/uploads/{upload_id}/delete"
     },
     "revoke_api_key": {
       "method": "delete",
@@ -1416,6 +1669,26 @@
         "GET"
       ],
       "uri": "/api/v1/geo-locations/server-locations"
+    },
+    "set_host_icon": {
+      "method": "put",
+      "methods": [
+        "PUT"
+      ],
+      "uri": "/api/v1/host-icons"
+    },
+    "set_problem_acknowledgement": {
+      "method": "put",
+      "methods": [
+        "PUT"
+      ],
+      "parameterTypes": {
+        "key": "string"
+      },
+      "parameters": [
+        "key"
+      ],
+      "uri": "/api/v1/error-logs/problems/{key}/acknowledgement"
     },
     "stats": {
       "method": "get",

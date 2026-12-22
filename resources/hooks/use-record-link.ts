@@ -5,6 +5,7 @@
  * inspector, and another record replaces a docked one's entry, so one Back
  * still closes the dock.
  */
+import { useTimeRange } from "@/lib/time-range-context"
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react"
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { useIpInspectorDock, useShownRecordRef } from "@/lib/ip-inspector"
@@ -32,6 +33,7 @@ function useCloseRecord() {
 export function useRecordLink() {
   const navigate = useNavigate()
   const overlays = useOverlayHistory()
+  const { logWindow } = useTimeRange()
   const close = useCloseRecord()
   const current = useSearch({
     strict: false,
@@ -90,9 +92,9 @@ export function useRecordLink() {
    *  here and closing the record there only drops the record. */
   const openOnRoute: OpenOnRoute = useCallback(
     (to: "/error-logs" | "/access-logs", search: ErrorLogsSearch | AccessLogsSearch) => {
-      void navigate({ to, search: crossRouteSearch(search) })
+      void navigate({ to, search: crossRouteSearch({ logWindow, ...search }) })
     },
-    [navigate],
+    [navigate, logWindow],
   )
 
   return useMemo(

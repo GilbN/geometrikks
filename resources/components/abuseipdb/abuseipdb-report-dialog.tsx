@@ -58,6 +58,7 @@ import {
   MAX_COMMENT_LENGTH,
   REPORT_INTERVAL_MS,
   abuseScoreTone,
+  riskLabels,
   buildReportComment,
   CATEGORY_NAMES,
   categoryChipOrder,
@@ -86,6 +87,7 @@ import {
 import { useTimeRange } from "@/lib/time-range-context"
 import { rangeSubtitle } from "@/lib/time-range-labels"
 import { requestTableSearch } from "@/lib/table-search-request"
+import { SECTION_LABEL } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 
 interface WindowSelection {
@@ -198,10 +200,9 @@ function Section({
   aside?: ReactNode
   children: ReactNode
 }) {
-  const heading = "text-[11px] font-semibold tracking-wide text-muted-foreground uppercase"
   return (
     <section className="flex flex-col gap-1.5 py-1">
-      <div className={cn("flex min-h-6 items-center justify-between gap-2", heading)}>
+      <div className={cn("flex min-h-6 items-center justify-between gap-2", SECTION_LABEL)}>
         {labelFor ? <label htmlFor={labelFor}>{label}</label> : <h3>{label}</h3>}
         {aside}
       </div>
@@ -219,20 +220,22 @@ function Fact({ value, label, title }: { value: string; label: string; title?: s
   )
 }
 
-const SCORE_TONE: Record<AbuseScoreTone, { value: string; meter: string }> = {
-  high: { value: "text-destructive", meter: "bg-destructive" },
-  medium: { value: "text-amber-600 dark:text-amber-400", meter: "bg-amber-500" },
-  low: { value: "", meter: "bg-muted-foreground/70" },
+const SCORE_METER: Record<AbuseScoreTone, string> = {
+  high: "bg-(--data-error)",
+  medium: "bg-(--data-warning)",
+  low: "bg-muted-foreground",
 }
 
 function ScoreFact({ score }: { score: number }) {
-  const tone = SCORE_TONE[abuseScoreTone(score)]
+  const tone = abuseScoreTone(score)
   return (
     <div className="relative min-w-0 overflow-hidden rounded-md bg-muted px-2 py-1.5">
-      <b className={cn("block truncate text-[13px] tabular-nums", tone.value)}>{score}%</b>
-      <span className="block text-[10.5px] leading-tight text-muted-foreground">confidence</span>
+      <b className="block text-[13px] tabular-nums">{score}%</b>
+      <span className="block text-[10.5px] leading-tight text-muted-foreground">
+        confidence · {riskLabels[tone]}
+      </span>
       <div aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-foreground/10">
-        <div className={cn("h-full", tone.meter)} style={{ width: `${score}%` }} />
+        <div className={cn("h-full", SCORE_METER[tone])} style={{ width: `${score}%` }} />
       </div>
     </div>
   )
@@ -260,7 +263,7 @@ function CheckResult({ ip }: { ip: string }) {
     >
       {result ? (
         <>
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
             <ScoreFact score={result.abuseConfidenceScore} />
             <Fact
               value={formatNumber(result.totalReports)}
@@ -279,7 +282,7 @@ function CheckResult({ ip }: { ip: string }) {
             />
           </div>
           {(result.usageType || result.isTor || result.isWhitelisted) && (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs leading-normal text-muted-foreground">
               {[
                 result.usageType ? `Usage type: ${result.usageType}` : null,
                 result.isTor ? "Tor exit node" : null,
@@ -295,7 +298,7 @@ function CheckResult({ ip }: { ip: string }) {
           {errorDetail(check.error, "The check failed; AbuseIPDB may be unreachable.")}
         </p>
       ) : (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs leading-normal text-muted-foreground">
           Nothing goes to AbuseIPDB until you press Check.
         </p>
       )}
@@ -343,9 +346,9 @@ function EarlierReports({
       }
     >
       {loading ? (
-        <p className="text-[11px] text-muted-foreground">Loading…</p>
+        <p className="text-xs leading-normal text-muted-foreground">Loading…</p>
       ) : reports && reports.length > 0 ? (
-        <ul className="flex flex-col gap-0.5 text-[11px] text-muted-foreground">
+        <ul className="flex flex-col gap-0.5 text-xs leading-normal text-muted-foreground">
           {reports.map((report) => (
             <li key={report.id}>{earlierReportText(report)}</li>
           ))}
@@ -355,7 +358,7 @@ function EarlierReports({
           {errorDetail(error, "Could not load your earlier reports.")}
         </p>
       ) : (
-        <p className="text-[11px] text-muted-foreground">None from GeoMetrikks yet.</p>
+        <p className="text-xs leading-normal text-muted-foreground">None from GeoMetrikks yet.</p>
       )}
     </Section>
   )
@@ -524,7 +527,7 @@ function ReportForm({
 
   const title = (
     <>
-      Report <span className="font-mono [overflow-wrap:anywhere]">{ip}</span> to AbuseIPDB
+      Report <span className="font-mono tracking-normal wrap-anywhere">{ip}</span> to AbuseIPDB
     </>
   )
   const description =
@@ -550,7 +553,7 @@ function ReportForm({
     )
   ) : (
     <DialogHeader className="gap-1 border-b px-4 pt-3.5 pb-2.5 text-left">
-      <DialogTitle className="pr-6 text-[15px] leading-snug">{title}</DialogTitle>
+      <DialogTitle className="pr-6">{title}</DialogTitle>
       <DialogDescription className="text-xs">{description}</DialogDescription>
     </DialogHeader>
   )
@@ -645,7 +648,7 @@ function ReportForm({
             </p>
           ) : (
             !ready && (
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs leading-normal text-muted-foreground">
                 Loading the evidence for this window…
               </p>
             )
@@ -781,7 +784,7 @@ function ReportForm({
             <p className="text-xs text-red-500">{attackTimeError}</p>
           ) : (
             attackTimeIso && (
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs leading-normal text-muted-foreground">
                 sent as {utcMinutes(attackTimeIso)} UTC
               </p>
             )

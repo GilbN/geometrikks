@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react"
 import type { ChartGranularity, CustomTimeRange, TimeRangeValue } from "@/lib/api"
 import { autoChartGranularity } from "@/lib/sparklines"
+import { previousLogWindow, zoomLogWindow } from "./request-investigation"
 import { useTimeRange } from "@/lib/time-range-context"
 
 const HOUR_MS = 3_600_000
@@ -93,7 +94,8 @@ export function zoomFits(
 }
 
 export function useChartZoomStack() {
-  const { range, customRange, setCustomRange, restoreRange } = useTimeRange()
+  const { range, customRange, logWindow, zoomRange, restoreRange } = useTimeRange()
+  const parent = logWindow && previousLogWindow(logWindow)
   const stack = useSyncExternalStore(
     subscribe,
     () => steps,
@@ -101,27 +103,44 @@ export function useChartZoomStack() {
   )
   const live = liveSteps(stack, range, customRange)
   // Any other range change ends the zoom history, so typing the same range later does not revive it.
-  const dead = stack.length > 0 && live.length === 0
+  const dead = !logWindow && stack.length > 0 && live.length === 0
   useEffect(() => {
     if (dead) write([])
   }, [dead])
 
   const zoomTo = useCallback(
     (fromMs: number, toMs: number) => {
+      if (logWindow) {
+        // Timeline zoom ends on the last included millisecond.
+        const zoom = zoomLogWindow(logWindow, { start: fromMs, end: toMs + 1 })
+        if (zoom) zoomRange(zoom)
+        return
+      }
       const to = { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString() }
       if (range === "custom" && sameRange(customRange, to)) return
       write([...liveSteps(steps, range, customRange), { from: { range, customRange }, to }])
-      setCustomRange(to)
+      zoomRange(to)
     },
-    [range, customRange, setCustomRange],
+    [range, customRange, zoomRange, logWindow],
   )
 
   const zoomOut = useCallback(() => {
+    if (logWindow) {
+      if (parent) zoomRange(parent)
+      return
+    }
     const last = live[live.length - 1]
     if (!last) return
     write(live.slice(0, -1))
     restoreRange(last.from.range, last.from.customRange)
-  }, [live, restoreRange])
+  }, [live, restoreRange, logWindow, parent, zoomRange])
 
+  if (logWindow)
+    return {
+      zoomTo,
+      zoomOut,
+      back: parent ? { range: "custom" as const, customRange: parent } : null,
+      depth: logWindow.parents?.length ?? 0,
+    }
   return { zoomTo, zoomOut, back: live[live.length - 1]?.from ?? null, depth: live.length }
 }

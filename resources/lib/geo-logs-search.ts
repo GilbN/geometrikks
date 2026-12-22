@@ -17,6 +17,9 @@ export const geoLogsSearchSchema = z.object({
   server: z.array(z.string()).optional().catch(undefined),
   asn: z.array(z.number().int()).optional().catch(undefined),
   asnx: z.array(z.number().int()).optional().catch(undefined),
+  countryx: z.array(z.string()).optional().catch(undefined),
+  cityx: z.array(z.string()).optional().catch(undefined),
+  serverx: z.array(z.string()).optional().catch(undefined),
   page: z.number().int().min(1).optional().catch(undefined),
   pageSize: z
     .number()
@@ -45,15 +48,23 @@ export const geoLogsSearchSchema = z.object({
 
 export type GeoLogsSearch = z.infer<typeof geoLogsSearchSchema>
 
+// A hand-typed link can carry "no" next to "NO", which would list one country twice in its chip.
+const countryCodeList = (codes: string[] | undefined) => [
+  ...new Set((codes ?? []).map((code) => code.toUpperCase())),
+]
+
 export function decodeGeoLogsSearch(search: GeoLogsSearch): GeoLogFilterState {
   return {
-    countryCodes: search.country ?? [],
+    countryCodes: countryCodeList(search.country),
     cities: search.city ?? [],
     ips: search.ip ?? [],
     ipsExclude: search.ipx ?? [],
     servers: search.server ?? [],
     asns: search.asn ?? [],
     asnsExclude: search.asnx ?? [],
+    countryCodesExclude: countryCodeList(search.countryx),
+    citiesExclude: search.cityx ?? [],
+    serversExclude: search.serverx ?? [],
   }
 }
 
@@ -66,6 +77,9 @@ export function encodeGeoLogFilters(filters: GeoLogFilterState): Partial<GeoLogs
     server: arrayParam(filters.servers),
     asn: arrayParam(filters.asns),
     asnx: arrayParam(filters.asnsExclude),
+    countryx: arrayParam(filters.countryCodesExclude),
+    cityx: arrayParam(filters.citiesExclude),
+    serverx: arrayParam(filters.serversExclude),
   }
 }
 

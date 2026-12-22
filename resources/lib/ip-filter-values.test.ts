@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vite-plus/test"
 
-import { ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"
+import { compareIpAddresses, ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"
+
+it("orders tied client addresses by family and numeric value", () => {
+  const ips = ["2001:db8::10", "192.0.2.100", "::1", "2001:db8::2", "192.0.2.9"]
+  expect(ips.sort(compareIpAddresses)).toEqual([
+    "192.0.2.9",
+    "192.0.2.100",
+    "::1",
+    "2001:db8::2",
+    "2001:db8::10",
+  ])
+})
 
 describe("isValidIpFilter", () => {
   it("accepts addresses and ranges that start on their network address", () => {

@@ -245,3 +245,27 @@ test.describe("geo logs card charts", () => {
     expect(Math.min(...gaps)).toBeGreaterThan(POLL_MS / 2)
   })
 })
+
+test.describe("Geo event counts", () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 720 } })
+  test("a tap and the arrow keys read both series in place", async ({ page }) => {
+    await mockSeries(page)
+    await openGeoLogs(page, { range: "24h", pollInterval: 0 })
+    const chart = page.getByRole("application", { name: /^Geo events/ })
+    const legend = page.locator('[aria-label="Geo event chart legend"]')
+    await expect(chart.locator(".recharts-area-curve").last()).toHaveAttribute(
+      "stroke-dasharray",
+      "5 3",
+    )
+    await chart.tap()
+    await expect(legend.locator("b")).toHaveCount(2)
+    await chart.focus()
+    await page.keyboard.press("Escape")
+    await expect(legend.locator("b")).toHaveCount(0)
+    await page.keyboard.press("Home")
+    await expect(legend.locator("b")).toHaveText(["101", "40"])
+    await page.keyboard.press("ArrowRight")
+    await expect(legend.locator("b")).toHaveText(["102", "41"])
+    expect(await legend.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  })
+})

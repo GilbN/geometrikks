@@ -70,3 +70,22 @@ describe("rowActivation", () => {
     expect(click({ isCollapsed: false, anchorNode: { id: "other" } })).toHaveBeenCalledOnce()
   })
 })
+
+it("allows Shift-click over selected text and ignores a held activation key", () => {
+  vi.stubGlobal("window", { getSelection: () => ({ isCollapsed: false, anchorNode: inside }) })
+  const toggle = vi.fn()
+  const handlers = rowActivation<HTMLTableRowElement>(vi.fn(), toggle)
+  handlers.onClick({
+    currentTarget: row,
+    target: inside,
+    shiftKey: true,
+  } as unknown as MouseEvent<HTMLTableRowElement>)
+  handlers.onKeyDown({
+    currentTarget: row,
+    target: row,
+    repeat: true,
+    key: " ",
+    preventDefault: vi.fn(),
+  } as unknown as React.KeyboardEvent<HTMLTableRowElement>)
+  expect(toggle.mock.calls).toEqual([[true]])
+})

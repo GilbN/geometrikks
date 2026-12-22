@@ -1,12 +1,5 @@
 import { describe, expect, it } from "vite-plus/test"
-import {
-  PACKET_COLORS,
-  isThreat,
-  packetColor,
-  packetRadius,
-  statusClass,
-  worseStatus,
-} from "./classify"
+import { isThreat, packetRadius, statusClass, worseStatus } from "./classify"
 
 describe("statusClass", () => {
   it("classes each boundary", () => {
@@ -65,14 +58,6 @@ describe("isThreat", () => {
   it("does not count a geo event with no log line to judge", () => {
     expect(isThreat(null, false)).toBe(false)
     expect(isThreat(undefined, false)).toBe(false)
-  })
-})
-
-describe("packetColor", () => {
-  it("uses the status colour and ignores banned", () => {
-    expect(packetColor("2xx")).toBe(PACKET_COLORS["2xx"])
-    expect(packetColor("5xx")).toBe(PACKET_COLORS["5xx"])
-    expect(packetColor("unknown")).toBe(PACKET_COLORS.unknown)
   })
 })
 

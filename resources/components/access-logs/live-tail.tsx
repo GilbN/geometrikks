@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { Pause, Play } from "lucide-react"
+import { HostIcon } from "@/components/host-icon"
 import { CountryFlag } from "@/components/country-flag"
 import { DataTableFrame } from "@/components/data/data-table-frame"
 import { Badge } from "@/components/ui/badge"
@@ -84,7 +85,13 @@ export function LiveTail({ enabled }: { enabled: boolean }) {
   return (
     <DataTableFrame
       title="Live tail"
-      description={`Requests as they arrive, newest first, up to ${MAX_ROWS}. ${canHover ? "Point at the list or press" : "Press"} Pause to hold it.`}
+      description={`Newest first, up to ${MAX_ROWS}. ${canHover ? "Point at the list or press" : "Press"} Pause to hold it.`}
+      beforeBody={
+        <p className="px-4 py-2 text-sm text-muted-foreground">
+          Live tail shows incoming requests as they arrive. History filters and the time range
+          don&apos;t apply.
+        </p>
+      }
       count={rows.length}
       state={rows.length === 0 ? "empty" : "ready"}
       empty={
@@ -104,7 +111,6 @@ export function LiveTail({ enabled }: { enabled: boolean }) {
               />
               Waiting for requests
             </span>
-            <span className="text-xs">New requests appear here as your proxy logs them.</span>
           </div>
         )
       }
@@ -207,8 +213,12 @@ export function LiveTail({ enabled }: { enabled: boolean }) {
                   >
                     {row.referrer ?? "-"}
                   </span>
-                  <span className="w-40 shrink-0 truncate" title={row.host ?? undefined}>
-                    {row.host ?? "-"}
+                  <span
+                    className="flex w-40 shrink-0 items-center gap-1.5"
+                    title={row.host ?? undefined}
+                  >
+                    {row.host && <HostIcon host={row.host} size={16} />}
+                    <span className="truncate">{row.host?.trim() || "-"}</span>
                   </span>
                   <span
                     className="w-40 shrink-0 truncate text-muted-foreground"

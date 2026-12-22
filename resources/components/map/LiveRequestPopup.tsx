@@ -12,7 +12,7 @@ import { useRef, type RefObject } from "react"
 import type { Popup as MapLibrePopup } from "maplibre-gl"
 import { Popup } from "react-map-gl/maplibre"
 import { formatBytes } from "@/lib/api"
-import { PACKET_COLORS } from "@/lib/live-traffic/classify"
+import { statusBadgeClass } from "@/lib/status-badge"
 import { formatDurationOrNa } from "@/lib/timing"
 import { IpBanControls } from "./IpBanControls"
 import { CountryLabel } from "@/components/country-flag"
@@ -55,14 +55,8 @@ function asnText(log: LiveRequest["log"]): string | null {
 function StatusChip({ request }: { request: LiveRequest }) {
   return (
     <span
-      style={{
-        background: PACKET_COLORS[request.statusClass],
-        color: "#04121a",
-        borderRadius: "4px",
-        padding: "1px 6px",
-        fontSize: "11px",
-        fontWeight: 700,
-      }}
+      className={statusBadgeClass(request.log?.status_code)}
+      style={{ borderRadius: "4px", padding: "1px 6px", fontSize: "11px", fontWeight: 700 }}
     >
       {request.log?.status_code ?? "?"}
     </span>

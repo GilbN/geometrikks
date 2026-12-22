@@ -28,7 +28,14 @@ import { BanIpDialog } from "@/components/security/ban-ip-dialog"
 import type { DecisionRef } from "@/components/security/alert-detail-sheet"
 import type { DecisionView } from "@/generated/api/types.gen"
 import { abuseipdbCheckUrl } from "@/lib/abuseipdb"
-import { decisionLabel, resolveDecision } from "@/lib/crowdsec"
+import { DecisionIcon } from "@/components/status-marks"
+import { decisionNotice, ipLookup } from "./map-decision"
+import {
+  decisionLabel,
+  resolveDecision,
+  resolveMapDecision,
+  type MapDecision,
+} from "@/lib/crowdsec"
 import { crowdsecErrorMessage } from "@/lib/crowdsec-errors"
 import { decisionHasAlert, formatTimeLeft, isBlocklistOrigin } from "@/lib/crowdsec-alerts"
 import { formatTs } from "@/lib/datetime"
@@ -57,12 +64,6 @@ const ORIGIN_TEXT: Record<string, string> = {
   lists: "A blocklist you subscribe to",
 }
 
-function decisionTone(type: string): string {
-  if (type === "ban") return "text-destructive"
-  if (type === "captcha") return "text-amber-500"
-  return "text-foreground"
-}
-
 /** "Banned · On DROP · On AbuseIPDB blacklist · " ahead of a row's other details, or nothing. */
 export function IpStatusWords({ ip }: { ip: string }) {
   const { data: bannedIps } = useBannedIps()
@@ -73,7 +74,8 @@ export function IpStatusWords({ ip }: { ip: string }) {
     <>
       {decision !== null && (
         <>
-          <span className={cn("font-semibold", decisionTone(decision))}>
+          <span className="inline-flex items-center gap-1 font-semibold text-foreground">
+            <DecisionIcon type={decision} className="size-3" />
             {decisionLabel(decision)}
           </span>{" "}
           ·{" "}
@@ -81,12 +83,12 @@ export function IpStatusWords({ ip }: { ip: string }) {
       )}
       {dropNetwork !== null && (
         <>
-          <span className="font-semibold text-destructive">On DROP</span> ·{" "}
+          <span className="font-semibold text-foreground">On DROP</span> ·{" "}
         </>
       )}
       {blacklisted && (
         <>
-          <span className="font-semibold text-destructive">On AbuseIPDB blacklist</span> ·{" "}
+          <span className="font-semibold text-foreground">On AbuseIPDB blacklist</span> ·{" "}
         </>
       )}
     </>
@@ -172,13 +174,15 @@ function DecisionBlock({
 
 function StatusBody({
   ip,
-  banned,
+  state,
+  decisions,
   onOpenAlert,
   Close,
   compact,
 }: {
   ip: string
-  banned: boolean
+  state: MapDecision
+  decisions: ReturnType<typeof useIpDecisions>
   Close: CloseSlot
   compact: boolean
   onOpenAlert?: (decision: DecisionRef) => void
@@ -186,7 +190,8 @@ function StatusBody({
   const { data: status } = useCrowdsecStatus()
   const writeEnabled = status?.writeEnabled === true
   const crowdsecEnabled = status?.enabled === true
-  const decisions = useIpDecisions(ip)
+  const notice = decisionNotice(state)
+  const absent = state.kind === "none"
   const dropNetwork = useDropNetwork(ip)
   const blacklisted = useAbuseIpdbBlacklisted(ip)
   const blacklistGeneratedAt = useAbuseIpdbBlacklistGeneratedAt()
@@ -194,7 +199,8 @@ function StatusBody({
   const styles = blockStyles(compact)
   return (
     <div className="flex flex-col gap-3">
-      {banned && decisions.isPending && (
+      {crowdsecEnabled && notice && <p role="status">{notice}</p>}
+      {state.kind === "decision" && decisions.isLoading && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" />
           Loading the CrowdSec decision...
@@ -247,7 +253,7 @@ function StatusBody({
           <p className="mt-2 text-xs text-muted-foreground">
             DROP stands for Don't Route Or Peer. Spamhaus lists networks run by spam and cybercrime
             operations, so traffic from them is almost never legitimate.
-            {!banned && !blacklisted && " GeoMetrikks has not blocked this IP."}
+            {absent && !blacklisted && " GeoMetrikks has not blocked this IP."}
           </p>
         </section>
       )}
@@ -280,11 +286,11 @@ function StatusBody({
           </dl>
           <p className="mt-2 text-xs text-muted-foreground">
             AbuseIPDB's blacklist holds IPs whose reports give them a 100% abuse confidence score.
-            {!banned && " GeoMetrikks has not blocked this IP."}
+            {absent && " GeoMetrikks has not blocked this IP."}
           </p>
         </section>
       )}
-      {!banned && crowdsecEnabled && (
+      {absent && crowdsecEnabled && (
         <p className={cn("text-muted-foreground", compact ? "text-xs" : "text-sm")}>
           No CrowdSec decision on this IP.
         </p>
@@ -307,24 +313,25 @@ type IpStatusDetailsProps = {
 }
 
 export function IpStatusDetails(props: IpStatusDetailsProps) {
-  const { data: bannedIps } = useBannedIps()
+  const snapshot = useBannedIps()
   const dropNetwork = useDropNetwork(props.ip)
   const blacklisted = useAbuseIpdbBlacklisted(props.ip)
-  const decision = resolveDecision(bannedIps, props.ip, props.initialDecision ?? null)
+  const decision = resolveDecision(snapshot.data, props.ip, props.initialDecision ?? null)
   // The open state and its polling hold live in MarkedIpStatus, so they go
   // with it when a decision expires or is lifted while the details are open.
   if (decision === null && dropNetwork === null && !blacklisted) return <>{props.children}</>
-  return <MarkedIpStatus {...props} decision={decision} />
+  return <MarkedIpStatus {...props} snapshot={snapshot} decision={decision} />
 }
 
 function MarkedIpStatus({
   ip,
   context,
+  snapshot,
   decision,
   fromLocationId,
   onOpenAlert,
   children,
-}: IpStatusDetailsProps & { decision: string | null }) {
+}: IpStatusDetailsProps & { snapshot: ReturnType<typeof useBannedIps>; decision: string | null }) {
   const { data: status } = useCrowdsecStatus()
   const { unban } = useIpActions()
   const pending = usePendingIpAction(ip)
@@ -346,10 +353,13 @@ function MarkedIpStatus({
   }, [drawer.key])
   const triggerRef = useRef<HTMLButtonElement>(null)
 
-  const banned = decision !== null
+  const decisions = useIpDecisions(open ? ip : undefined)
+  const state = resolveMapDecision(snapshot, ip, decision, open ? ipLookup(decisions) : undefined)
+  const banned = state.kind === "decision"
+  const actionable = state.kind === "none" || banned
   const writeEnabled = status?.writeEnabled === true
   const waiting = pending !== null && !pending.sending
-  const showChoices = writeEnabled && (choosingBan || waiting)
+  const showChoices = writeEnabled && ((choosingBan && state.kind === "none") || waiting)
   const Close: CloseSlot = isMobile ? DrawerClose : PopoverClose
   const button = isMobile ? "h-11" : "h-8"
   const later = (action: () => void) => {
@@ -376,7 +386,8 @@ function MarkedIpStatus({
     <>
       <StatusBody
         ip={ip}
-        banned={banned}
+        state={state}
+        decisions={decisions}
         Close={Close}
         compact={!isMobile}
         onOpenAlert={onOpenAlert && ((ref) => later(() => onOpenAlert(ref)))}
@@ -405,6 +416,7 @@ function MarkedIpStatus({
             </Button>
           </Close>
           {writeEnabled &&
+            actionable &&
             (banned ? (
               <Close asChild>
                 <Button
@@ -427,6 +439,7 @@ function MarkedIpStatus({
                   button,
                   "border-destructive/40 text-destructive hover:text-destructive",
                 )}
+                disabled={pending !== null}
                 onClick={() => setChoosingBan(true)}
               >
                 <ShieldBan className={isMobile ? "size-5" : undefined} />
@@ -459,8 +472,8 @@ function MarkedIpStatus({
           <DrawerContent className={drawer.contentClassName}>
             <DrawerHeader className="text-left md:text-left group-data-[vaul-drawer-direction=bottom]/drawer-content:text-left">
               <div className="flex items-center gap-1">
-                <DrawerTitle>
-                  <IpLabel ip={ip} className="text-xl break-all" />
+                <DrawerTitle className="min-w-0">
+                  <IpLabel ip={ip} wrap className="text-xl" />
                 </DrawerTitle>
                 <CopyIpButton ip={ip} className="size-11 [&_svg:not([class*='size-'])]:size-5" />
                 {drawer.side && (

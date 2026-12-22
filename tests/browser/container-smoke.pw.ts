@@ -239,9 +239,12 @@ test("production image serves the authenticated dashboard without browser errors
 
   await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible()
   await expectSidebarStatus()
-  await expect(page.getByRole("heading", { name: "Traffic Overview" })).toBeVisible()
-  await expect(page.getByText("Access Log Records", { exact: true })).toBeVisible()
-  await expect(page.getByText(/Failed to load analytics data/)).toHaveCount(0)
+  await expect(page.getByRole("heading", { name: "Traffic", exact: true })).toBeVisible()
+  await page.getByRole("tab", { name: "All metrics" }).click()
+  await expect(page.getByRole("button", { name: "Requests and geo events" })).toBeVisible()
+  await page.getByRole("tab", { name: "Summary", exact: true }).click()
+  await expect(page.getByText("Total requests", { exact: true })).toBeVisible()
+  await expect(page.getByText(/Could not update traffic totals/)).toHaveCount(0)
   await page.screenshot({
     path: path.join(screenshotDir, "dashboard.png"),
     fullPage: true,

@@ -54,6 +54,9 @@ import type {
   ApiV1AccessLogsTimelineGetAccessLogTimelineData,
   ApiV1AccessLogsTimelineGetAccessLogTimelineErrors,
   ApiV1AccessLogsTimelineGetAccessLogTimelineResponses,
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficData,
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors,
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesData,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesErrors,
   ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesResponses,
@@ -63,6 +66,9 @@ import type {
   ApiV1AnalyticsLiveSummaryGetLiveSummaryData,
   ApiV1AnalyticsLiveSummaryGetLiveSummaryErrors,
   ApiV1AnalyticsLiveSummaryGetLiveSummaryResponses,
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesData,
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors,
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses,
   ApiV1AnalyticsSummaryGetSummaryData,
   ApiV1AnalyticsSummaryGetSummaryErrors,
   ApiV1AnalyticsSummaryGetSummaryResponses,
@@ -90,6 +96,9 @@ import type {
   ApiV1AnalyticsTopUserAgentsGetTopUserAgentsData,
   ApiV1AnalyticsTopUserAgentsGetTopUserAgentsErrors,
   ApiV1AnalyticsTopUserAgentsGetTopUserAgentsResponses,
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowData,
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors,
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses,
   ApiV1AuthApiKeysCreateApiKeyData,
   ApiV1AuthApiKeysCreateApiKeyErrors,
   ApiV1AuthApiKeysCreateApiKeyResponses,
@@ -171,6 +180,12 @@ import type {
   ApiV1ErrorLogsLogIdGetErrorLogData,
   ApiV1ErrorLogsLogIdGetErrorLogErrors,
   ApiV1ErrorLogsLogIdGetErrorLogResponses,
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewData,
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewErrors,
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewResponses,
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementData,
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors,
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses,
   ApiV1ErrorLogsProblemsKeyGetProblemData,
   ApiV1ErrorLogsProblemsKeyGetProblemErrors,
   ApiV1ErrorLogsProblemsKeyGetProblemResponses,
@@ -234,6 +249,25 @@ import type {
   ApiV1GeoLocationsTopIpsGetGlobalTopIpsData,
   ApiV1GeoLocationsTopIpsGetGlobalTopIpsErrors,
   ApiV1GeoLocationsTopIpsGetGlobalTopIpsResponses,
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsData,
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors,
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses,
+  ApiV1HostIconsListHostIconsData,
+  ApiV1HostIconsListHostIconsResponses,
+  ApiV1HostIconsRevisionReadHostIconData,
+  ApiV1HostIconsRevisionReadHostIconErrors,
+  ApiV1HostIconsRevisionReadHostIconResponses,
+  ApiV1HostIconsSetHostIconData,
+  ApiV1HostIconsSetHostIconErrors,
+  ApiV1HostIconsSetHostIconResponses,
+  ApiV1HostIconsUploadsListUploadsData,
+  ApiV1HostIconsUploadsListUploadsResponses,
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadData,
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors,
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses,
+  ApiV1HostIconsUploadsUploadIdReadUploadData,
+  ApiV1HostIconsUploadsUploadIdReadUploadErrors,
+  ApiV1HostIconsUploadsUploadIdReadUploadResponses,
   ApiV1InstancesInstanceNameDeleteInstanceData,
   ApiV1InstancesInstanceNameDeleteInstanceErrors,
   ApiV1InstancesInstanceNameDeleteInstanceResponses,
@@ -737,7 +771,7 @@ export const apiV1AccessLogsFacetsSearchSearchAccessLogFacets = <
 /**
  * Count access log lines per hour or day
  *
- * Returns how many lines each hour or day of the range holds, split by status class, under the same parameters and the same meaning as the list, so the buckets add up to its total. It needs a start: `fromTimestamp` or `window`, and without `toTimestamp` it runs to now. Ranges up to 7 days and 1 hour get hours, longer ones get days that start at midnight in `tz`. Lines go back ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.
+ * Returns how many lines each hour or day of the range holds, split by status class, under the same parameters and the same meaning as the list, so the buckets add up to its total. It needs a start: `fromTimestamp` or `window`, and without `toTimestamp` it runs to now. Daily buckets start at midnight in `tz`. Lines go back ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.
  */
 export const apiV1AccessLogsTimelineGetAccessLogTimeline = <
   ThrowOnError extends boolean = false,
@@ -834,9 +868,43 @@ export const apiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch = <
   });
 
 /**
+ * Count traffic matching local threat lists
+ *
+ * Matches access logs in the selected range against current Spamhaus DROP networks and the local AbuseIPDB blacklist. A client can appear on both lists and counts only once per list. The narrowest matching DROP network wins. Returns up to five clients per list and per group, busiest first. When both lists are available, the `groups` field separates IPs on one list from those on both. Otherwise `groups` and any unavailable list are null. No external checks.
+ */
+export const apiV1AnalyticsFlaggedTrafficGetFlaggedTraffic = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<
+    ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses,
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses,
+    ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/analytics/flagged-traffic",
+    ...options,
+  });
+
+/**
  * Get geo event counts per hour or day
  *
- * Returns geo events and unique IPs, countries and cities for each bucket that has events, oldest first. It reads the hourly or daily aggregates at any range length, so the unique counts are estimates, and those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. With `granularity=daily` and a `tz` other than UTC on a range of 30 days or less, those reads count local days instead. They start at the local midnight of the day holding `startDate` and run through the last hour that starts before `endDate`.
+ * Returns geo events and unique IPs, countries and cities for each bucket that has events, oldest first. With a nonempty mute filter, it counts retained raw events. Daily buckets then start at midnight in `tz` (UTC by default). Otherwise it reads the hourly or daily aggregates, so the unique counts are estimates, and those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. With `granularity=daily` and a `tz` other than UTC on a range of 30 days or less, those reads count local days instead. They start at the local midnight of the day holding `startDate` and run through the last hour that starts before `endDate`.
  */
 export const apiV1AnalyticsGeoTimeSeriesGetGeoTimeSeries = <
   ThrowOnError extends boolean = false,
@@ -901,7 +969,7 @@ export const apiV1AnalyticsIpProfileGetIpProfile = <
 /**
  * Get the exact traffic summary from the raw rows
  *
- * Returns the same figures as `/api/v1/analytics/summary`, counted from the raw access log and geo event rows of the exact range, so the unique counts are exact. It gets slower as the range grows, and the raw rows go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. `percentChanges.malformedRate` is always null here.
+ * Returns the same figures as `/api/v1/analytics/summary`, counted from the raw access log and geo event rows of the exact range, so the unique counts are exact. It gets slower as the range grows, and the raw rows go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. A period with only malformed debug lines still counts for comparisons. `percentChanges.malformedRate` is always null here.
  */
 export const apiV1AnalyticsLiveSummaryGetLiveSummary = <
   ThrowOnError extends boolean = false,
@@ -930,9 +998,43 @@ export const apiV1AnalyticsLiveSummaryGetLiveSummary = <
   });
 
 /**
+ * Get malformed request counts per hour or day
+ *
+ * Counts retained malformed debug lines by storage time, including the start and excluding the end. Only nonempty buckets appear. Hiding muted IPs keeps lines that have no client IP. Hourly buckets start on the hour in UTC. Daily buckets start at midnight in `tz` (UTC by default). Beyond 30 days, daily buckets start at UTC midnight unless muted IPs are excluded. `ANALYTICS_DEBUG_RETENTION_DAYS` defaults to 30 days.
+ */
+export const apiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeries = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<
+    ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses,
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses,
+    ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/analytics/malformed-time-series",
+    ...options,
+  });
+
+/**
  * Get the traffic summary for a time range
  *
- * Returns request, byte, status class, latency and geo event totals for the range. With `comparePrevious` it adds the period of the same length that ends just before `startDate`, which stays null unless the range and that period each have requests or geo events. Ranges over 24 hours read the hourly aggregates, or the daily ones above 30 days. Those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. The unique IP and country counts are then estimates, and `/api/v1/analytics/live-summary` gives exact figures.
+ * Returns request, byte, status class, latency and geo event totals for the range. With `comparePrevious` it adds the period of the same length that ends just before `startDate`, which stays null unless both periods have requests, geo events or malformed lines. Malformed counts include only debug lines stored within each period. With a nonempty mute filter, the summary counts only retained raw rows, including lines with no IP. Without a mute filter, ranges over 24 hours read the hourly aggregates, or the daily ones above 30 days. Those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. The unique IP and country counts are then estimates, and `/api/v1/analytics/live-summary` gives exact figures.
  */
 export const apiV1AnalyticsSummaryGetSummary = <
   ThrowOnError extends boolean = false,
@@ -963,7 +1065,7 @@ export const apiV1AnalyticsSummaryGetSummary = <
 /**
  * Get request metrics per hour or day
  *
- * Returns requests, bytes, status classes, error rate and latency for each bucket that has requests, oldest first. Without filters it reads the hourly or daily aggregates at any range length, and those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. With `granularity=daily` and a `tz` other than UTC on a range of 30 days or less, those reads count local days instead. They start at the local midnight of the day holding `startDate` and run through the last hour that starts before `endDate`. A country, city, IP, ASN or host filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a host counts as a host filter. On that filtered path `tz` sets local days at any range length. `totalGeoEvents` is always 0 here, and `/api/v1/analytics/geo-time-series` has the geo series.
+ * Returns requests, bytes, status classes, error rate and latency for each bucket that has requests, oldest first. Without filters it reads the hourly or daily aggregates at any range length, and those reads count whole hours or UTC days, from the one that holds `startDate` through the last one that starts before `endDate`. With `granularity=daily` and a `tz` other than UTC on a range of 30 days or less, those reads count local days instead. They start at the local midnight of the day holding `startDate` and run through the last hour that starts before `endDate`. A country, city, IP, ASN or host filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a host, country or city counts as a filter. On that filtered path `tz` sets local days at any range length. `totalGeoEvents` is always 0 here, and `/api/v1/analytics/geo-time-series` has the geo series.
  */
 export const apiV1AnalyticsTimeSeriesGetTimeSeries = <
   ThrowOnError extends boolean = false,
@@ -1028,7 +1130,7 @@ export const apiV1AnalyticsTimeSeriesCumulativeGetCumulativeTimeSeries = <
 /**
  * List the networks that send the most requests
  *
- * Returns autonomous systems ordered by hits, each with a category. `categories` adds up every ASN in the range, not only the top `limit`. `totalRequests` and `totalBytes` count every request, so requests without ASN data count in them but in no category. A country, city, IP, ASN or host filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a host counts as a host filter.
+ * Returns autonomous systems ordered by hits, each with a category. `categories` adds up every ASN in the range, not only the top `limit`. `totalRequests` and `totalBytes` count every request, so requests without ASN data count in them but in no category. A country, city, IP, ASN or host filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a host, country or city counts as a filter.
  */
 export const apiV1AnalyticsTopAsnsGetTopAsns = <
   ThrowOnError extends boolean = false,
@@ -1155,7 +1257,7 @@ export const apiV1AnalyticsTopIpsGetTopIps = <
 /**
  * List the most requested URLs
  *
- * Returns URLs ordered by hits, with error hits, bytes and the average request time. With one `hostIn` host or none, each row is a host and path pair. With two or more different hosts, each row is one URL (path plus query string) counted across those hosts, and `host` is null. Lines without a path are left out. Above 24 hours, a host filter on its own, include or exclude, reads the URL aggregates as an unfiltered request does, so it reaches past ANALYTICS_RAW_RETENTION_DAYS. A country, city, IP or ASN filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.
+ * Returns URLs ordered by hits, with error hits, bytes and the average request time. With one `hostIn` host or none, each row is a host and path pair. With two or more different hosts, each row is one URL (path plus query string) counted across those hosts, and `host` is null. Lines without a path are left out. Above 24 hours, a host filter on its own, include or exclude, reads the URL aggregates as an unfiltered request does, so it reaches past ANALYTICS_RAW_RETENTION_DAYS. A country, city, IP or ASN filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a country or city counts as a filter.
  */
 export const apiV1AnalyticsTopUrlsGetTopUrls = <
   ThrowOnError extends boolean = false,
@@ -1186,7 +1288,7 @@ export const apiV1AnalyticsTopUrlsGetTopUrls = <
 /**
  * List the most common user agents
  *
- * Returns user agent strings ordered by hits. Lines without a user agent are left out. A country, city, IP, ASN or host filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a host counts as a host filter.
+ * Returns user agent strings ordered by hits. Lines without a user agent are left out. A country, city, IP, ASN or host filter makes it read the raw access log rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a host, country or city counts as a filter.
  */
 export const apiV1AnalyticsTopUserAgentsGetTopUserAgents = <
   ThrowOnError extends boolean = false,
@@ -1214,6 +1316,37 @@ export const apiV1AnalyticsTopUserAgentsGetTopUserAgents = <
       { scheme: "bearer", type: "http" },
     ],
     url: "/api/v1/analytics/top-user-agents",
+    ...options,
+  });
+
+/**
+ * Trace requests across traffic dimensions
+ *
+ * Groups retained access logs by country, ASN, HTTP host, server and response class. Each dimension except status keeps the five busiest known values across the filtered window. A null key combines the rest with missing values. Status other covers codes outside 200 to 599. Reads raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.
+ */
+export const apiV1AnalyticsTrafficFlowGetTrafficFlow = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<ApiV1AnalyticsTrafficFlowGetTrafficFlowData, ThrowOnError>,
+): RequestResult<
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses,
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses,
+    ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/analytics/traffic-flow",
     ...options,
   });
 
@@ -2074,6 +2207,40 @@ export const apiV1ErrorLogsFacetsGetErrorLogFacets = <
   });
 
 /**
+ * Count error log lines for Overview
+ *
+ * Counts retained lines under the same filters as the list. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. Set `distinct` for problem and client counts across the range. Set `granularity` for counts by level per UTC hour or local day. Without either option only the total and retention cutoff apply.
+ */
+export const apiV1ErrorLogsOverviewGetErrorLogOverview = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<
+    ApiV1ErrorLogsOverviewGetErrorLogOverviewData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewResponses,
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1ErrorLogsOverviewGetErrorLogOverviewResponses,
+    ApiV1ErrorLogsOverviewGetErrorLogOverviewErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/error-logs/overview",
+    ...options,
+  });
+
+/**
  * List error log problems
  *
  * Returns the problems that have lines in scope, one page, with their line and client counts, top hosts and upstreams, and lines per hour or day for a sparkline. Takes the same filters as the list. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. `orderBy=lastSeen` puts problems first seen in the last 24 hours first, then the latest line. `orderBy=lines` puts the most lines first. Ties go by key.
@@ -2141,7 +2308,7 @@ export const apiV1ErrorLogsProblemsLabelsListProblemLabels = <
 /**
  * Search error log problem options
  *
- * Returns problems with lines in scope for the Problem filter picker, most lines first, ties by key. Takes the same filters as the list, without pagination or sparklines; omit `problemKeyIn` when populating a picker. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. When `q` is set, matches masked signatures (`<n>`, `<ip>`, `<url>`) that hold `q` literally, ignoring case (`%`, `_` and `\` are not wildcards, unlike `searchString`).
+ * Returns problems with lines in scope for the Problem filter picker, most lines first, ties by key. Takes the same filters as the list, without pagination or sparklines; omit `problemKeyIn` and `problemKeyNotIn` when populating a picker. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. When `q` is set, matches masked signatures (`<n>`, `<ip>`, `<url>`) that hold `q` literally, ignoring case (`%`, `_` and `\` are not wildcards, unlike `searchString`).
  */
 export const apiV1ErrorLogsProblemsOptionsListProblemOptions = <
   ThrowOnError extends boolean = false,
@@ -2204,9 +2371,46 @@ export const apiV1ErrorLogsProblemsKeyGetProblem = <
   });
 
 /**
+ * Acknowledge a problem or undo an acknowledgement
+ *
+ * Send acknowledged and the ackRevision from the list or detail as JSON. This changes the Overview alert for all hosts and devices. A new line after 24 quiet hours brings the alert back. The original error lines and first-seen time stay intact.
+ */
+export const apiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgement =
+  <ThrowOnError extends boolean = false>(
+    options: Options<
+      ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementData,
+      ThrowOnError
+    >,
+  ): RequestResult<
+    ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses,
+    ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors,
+    ThrowOnError
+  > =>
+    (options.client ?? client).put<
+      ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses,
+      ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors,
+      ThrowOnError
+    >({
+      security: [
+        {
+          in: "cookie",
+          name: "session",
+          type: "apiKey",
+        },
+        { scheme: "bearer", type: "http" },
+      ],
+      url: "/api/v1/error-logs/problems/{key}/acknowledgement",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+
+/**
  * Get the error logs status
  *
- * Returns whether this instance or a checking-in agent reads error logs, whether any error line is stored, and how many problems are new: first seen in the last 24 hours, with a line in the last 24 hours that muted IPs do not hide.
+ * Returns whether this instance or a checking-in agent reads error logs, whether any error line is stored, and how many problems are new: first seen in the last 24 hours, with a line in the last 24 hours that muted IPs do not hide. The attention count includes unacknowledged new and returned problems.
  */
 export const apiV1ErrorLogsStatusGetErrorLogStatus = <
   ThrowOnError extends boolean = false,
@@ -2237,7 +2441,7 @@ export const apiV1ErrorLogsStatusGetErrorLogStatus = <
 /**
  * Count error log lines per hour or day
  *
- * Returns how many lines each hour or day of the range holds, split by error level, under the same filters as the list, so the buckets add up to its total. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. Ranges up to 7 days and 1 hour get hours, longer ones get days that start at midnight in `tz`. `markers` lists the problems first seen inside the range that have lines in scope, the 20 with the most lines.
+ * Returns how many lines each hour or day of the range holds, split by error level, under the same filters as the list, so the buckets add up to its total. It needs a start: `fromTimestamp` or `window`. A `window` ends at the time of the request. Without `toTimestamp` or `window` the range also ends then, and lines stamped later still count. Daily buckets start at midnight in `tz`. `markers` lists the problems first seen inside the range that have lines in scope, the 20 with the most lines.
  */
 export const apiV1ErrorLogsTimelineGetErrorLogTimeline = <
   ThrowOnError extends boolean = false,
@@ -2364,7 +2568,7 @@ export const apiV1GeoEventsFacetsGetGeoLogFacets = <
 /**
  * List geo events grouped by location and IP
  *
- * Returns one row per location and IP pair with its event count, last event, ASN and the servers that recorded it, paged with `currentPage` and `pageSize`. Rows with a null sort value come last in both directions. Ranges over 24 hours read the per-IP aggregates, so `lastSeen` can be the start of the hour or UTC day of the last event. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.
+ * Returns one row per location and IP pair with its event count, last event, ASN and the servers that recorded it, paged with `currentPage` and `pageSize`. Rows with a null sort value come last in both directions. Ranges over 24 hours read the per-IP aggregates, so `lastSeen` can be the start of the hour or UTC day of the last event. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a server counts as a server filter.
  */
 export const apiV1GeoEventsLogsGetGeoLogs = <
   ThrowOnError extends boolean = false,
@@ -2395,7 +2599,7 @@ export const apiV1GeoEventsLogsGetGeoLogs = <
 /**
  * Get geo event totals for a time range
  *
- * Returns the event count and the unique IPs, countries and cities for the range. With `comparePrevious` it adds the period of the same length that ends at `fromTimestamp`, and both comparison fields stay null when that period has no events. Unfiltered ranges over 24 hours read the hourly or daily aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`, and their unique counts are estimates. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.
+ * Returns the event count and the unique IPs, countries and cities for the range. With `comparePrevious` it adds the period of the same length that ends at `fromTimestamp`, and both comparison fields stay null when that period has no events. Unfiltered ranges over 24 hours read the hourly or daily aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`, and their unique counts are estimates. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a server counts as a server filter.
  */
 export const apiV1GeoEventsSummaryGetGeoLogSummary = <
   ThrowOnError extends boolean = false,
@@ -2426,7 +2630,7 @@ export const apiV1GeoEventsSummaryGetGeoLogSummary = <
 /**
  * Get geo events and unique IPs, countries and cities per hour or day
  *
- * Returns events and unique IPs, countries and cities for each bucket that has events, oldest first. Unfiltered ranges over 24 hours read the aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`, and their unique counts are estimates. With `granularity=daily` and a `tz` other than UTC on a range of 30 days or less, those reads count local days instead. They start at the local midnight of the day holding `fromTimestamp` and run through the last hour that starts before `toTimestamp`. A server filter reads the raw rows, and so does any other filter with hourly buckets on a range over 30 days. Raw reads go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default, and a server filter with daily buckets applies `tz` at any range length.
+ * Returns events and unique IPs, countries and cities for each bucket that has events, oldest first. Unfiltered ranges over 24 hours read the aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`, and their unique counts are estimates. With `granularity=daily` and a `tz` other than UTC on a range of 30 days or less, those reads count local days instead. They start at the local midnight of the day holding `fromTimestamp` and run through the last hour that starts before `toTimestamp`. A server filter reads the raw rows, and so does any other filter with hourly buckets on a range over 30 days. Raw reads go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default, and a server filter with daily buckets applies `tz` at any range length. Excluding a server counts as a server filter.
  */
 export const apiV1GeoEventsTimeSeriesGetGeoLogTimeSeries = <
   ThrowOnError extends boolean = false,
@@ -2460,7 +2664,7 @@ export const apiV1GeoEventsTimeSeriesGetGeoLogTimeSeries = <
 /**
  * List the networks with the most geo events
  *
- * Returns autonomous systems ordered by event count, with the distinct IPs and the category of each. Events without ASN data are left out. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.
+ * Returns autonomous systems ordered by event count, with the distinct IPs and the category of each. Events without ASN data are left out. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a server counts as a server filter.
  */
 export const apiV1GeoEventsTopAsnsGetGeoLogTopAsns = <
   ThrowOnError extends boolean = false,
@@ -2491,7 +2695,7 @@ export const apiV1GeoEventsTopAsnsGetGeoLogTopAsns = <
 /**
  * List the cities with the most geo events
  *
- * Returns cities ordered by event count, with the distinct IPs from each. Events without a city are left out, and cities with the same name in different countries count as one. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.
+ * Returns cities ordered by event count, with the distinct IPs from each. Events without a city are left out, and cities with the same name in different countries count as one. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a server counts as a server filter.
  */
 export const apiV1GeoEventsTopCitiesGetGeoLogTopCities = <
   ThrowOnError extends boolean = false,
@@ -2522,7 +2726,7 @@ export const apiV1GeoEventsTopCitiesGetGeoLogTopCities = <
 /**
  * List the countries with the most geo events
  *
- * Returns countries ordered by event count, with the distinct IPs from each. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.
+ * Returns countries ordered by event count, with the distinct IPs from each. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a server counts as a server filter.
  */
 export const apiV1GeoEventsTopCountriesGetGeoLogTopCountries = <
   ThrowOnError extends boolean = false,
@@ -2556,7 +2760,7 @@ export const apiV1GeoEventsTopCountriesGetGeoLogTopCountries = <
 /**
  * List the IPs with the most geo events
  *
- * Returns client IPs ordered by event count across every location, with a country, city and ASN. For an IP seen in several locations, `countryCode` and `city` each show one of them. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default.
+ * Returns client IPs ordered by event count across every location, with a country, city and ASN. For an IP seen in several locations, `countryCode` and `city` each show one of them. A server filter reads the raw rows, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. Excluding a server counts as a server filter.
  */
 export const apiV1GeoEventsTopIpsGetGeoLogTopIps = <
   ThrowOnError extends boolean = false,
@@ -2618,7 +2822,7 @@ export const apiV1GeoLocationsListGeoLocations = <
 /**
  * Get the locations with events as GeoJSON
  *
- * Returns a GeoJSON FeatureCollection with one point per location that had events in the range, busiest first, and totals in `stats`. Ranges over 24 hours read the location aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`. An IP or ASN filter reads the raw rows instead, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. A server filter does the same on a database whose location aggregates predate server tracking.
+ * Returns a GeoJSON FeatureCollection with one point per location that had events in the range, busiest first, and totals in `stats`. Ranges over 24 hours read the location aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`. An IP or ASN filter reads the raw rows instead, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. A server filter does the same on a database whose location aggregates predate server tracking. `serverNotIn` routes the same way as `serverIn`.
  */
 export const apiV1GeoLocationsGeojsonGetGeojson = <
   ThrowOnError extends boolean = false,
@@ -2780,6 +2984,40 @@ export const apiV1GeoLocationsTopIpsGetGlobalTopIps = <
   });
 
 /**
+ * Preview the busiest traffic origins
+ *
+ * Returns up to 16 map points and four countries by geo event count. The totals cover every location, including those outside the preview. Divide each country's event count by `events` for its share. With a nonempty mute filter, it counts retained raw events. Otherwise, ranges over 24 hours read the location aggregates, which count whole hours or UTC days, from the one that holds `fromTimestamp` through the last one that starts before `toTimestamp`.
+ */
+export const apiV1GeoLocationsTrafficOriginsGetTrafficOrigins = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<
+    ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses,
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses,
+    ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/geo-locations/traffic-origins",
+    ...options,
+  });
+
+/**
  * List the busiest IPs at one location
  *
  * Returns the client IPs with the most events at the location in the range, most first. The items carry no `location`. An unknown `location_id` gets an empty list.
@@ -2810,6 +3048,197 @@ export const apiV1GeoLocationsLocationIdTopIpsGetLocationTopIps = <
       { scheme: "bearer", type: "http" },
     ],
     url: "/api/v1/geo-locations/{location_id}/top-ips",
+    ...options,
+  });
+
+/**
+ * List host icons
+ *
+ * Returns current revisions, including resets. Use uploadId to read a saved PNG.
+ */
+export const apiV1HostIconsListHostIcons = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<ApiV1HostIconsListHostIconsData, ThrowOnError>,
+): RequestResult<ApiV1HostIconsListHostIconsResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<
+    ApiV1HostIconsListHostIconsResponses,
+    unknown,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/host-icons",
+    ...options,
+  });
+
+/**
+ * Set a host icon
+ *
+ * Send the HTTP host including its port, expectedRevision and choice. Use the last listed revision or null for a new host. Choose a bundled icon slug, initial:X (A-Z, Æ, Ø, Å or 0-9), a base64 PNG data URL up to 96 × 96 pixels and 64 KiB decoded with its filename, upload:<uuid> to reuse a saved icon, or null to restore the generated initial. To undo, send previous with the new revision. The filename must be a basename of up to 255 characters.
+ */
+export const apiV1HostIconsSetHostIcon = <ThrowOnError extends boolean = false>(
+  options: Options<ApiV1HostIconsSetHostIconData, ThrowOnError>,
+): RequestResult<
+  ApiV1HostIconsSetHostIconResponses,
+  ApiV1HostIconsSetHostIconErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).put<
+    ApiV1HostIconsSetHostIconResponses,
+    ApiV1HostIconsSetHostIconErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/host-icons",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * List uploaded icons
+ *
+ * Lists saved filenames and upload IDs, including uploads that no host currently uses.
+ */
+export const apiV1HostIconsUploadsListUploads = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<ApiV1HostIconsUploadsListUploadsData, ThrowOnError>,
+): RequestResult<
+  ApiV1HostIconsUploadsListUploadsResponses,
+  unknown,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ApiV1HostIconsUploadsListUploadsResponses,
+    unknown,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/host-icons/uploads",
+    ...options,
+  });
+
+/**
+ * Read a saved icon
+ *
+ * Returns the resized PNG by upload ID, even if its original host now uses a different icon.
+ */
+export const apiV1HostIconsUploadsUploadIdReadUpload = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<ApiV1HostIconsUploadsUploadIdReadUploadData, ThrowOnError>,
+): RequestResult<
+  ApiV1HostIconsUploadsUploadIdReadUploadResponses,
+  ApiV1HostIconsUploadsUploadIdReadUploadErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1HostIconsUploadsUploadIdReadUploadResponses,
+    ApiV1HostIconsUploadsUploadIdReadUploadErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/host-icons/uploads/{upload_id}",
+    ...options,
+  });
+
+/**
+ * Delete an uploaded icon
+ *
+ * Permanently deletes the upload and restores initials for its hosts. Send expectedRevisions with all current assignment revisions for this upload, or an empty list for an unused upload. Returns the reset assignments. If the set changed, nothing is deleted.
+ */
+export const apiV1HostIconsUploadsUploadIdDeleteRemoveUpload = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<
+    ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadData,
+    ThrowOnError
+  >,
+): RequestResult<
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses,
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses,
+    ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/host-icons/uploads/{upload_id}/delete",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+/**
+ * Read an uploaded host icon
+ *
+ * Returns a PNG up to 96 pixels wide and tall. An expired revision or a built-in icon gets a 404.
+ */
+export const apiV1HostIconsRevisionReadHostIcon = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<ApiV1HostIconsRevisionReadHostIconData, ThrowOnError>,
+): RequestResult<
+  ApiV1HostIconsRevisionReadHostIconResponses,
+  ApiV1HostIconsRevisionReadHostIconErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    ApiV1HostIconsRevisionReadHostIconResponses,
+    ApiV1HostIconsRevisionReadHostIconErrors,
+    ThrowOnError
+  >({
+    security: [
+      {
+        in: "cookie",
+        name: "session",
+        type: "apiKey",
+      },
+      { scheme: "bearer", type: "http" },
+    ],
+    url: "/api/v1/host-icons/{revision}",
     ...options,
   });
 
@@ -2878,7 +3307,7 @@ export const apiV1InstancesInstanceNameDeleteInstance = <
 /**
  * Get a compact dashboard overview
  *
- * Traffic, instances, local ingestion and active CrowdSec decisions in one response. window defaults to 24h and supports up to 365 days. Traffic uses analytics/summary semantics, including whole aggregate buckets above 24 hours. latestEventAt is retained log time, not commit time. Agent freshness comes from heartbeats; local ingestion describes only this process. Each section has available, reason and data; unavailable data is null, not zero. Sections are observed sequentially. Database sections have a three-second deadline each and the CrowdSec count makes one LAPI request with a two-second deadline.
+ * Get traffic totals, instance health, local ingestion status and active CrowdSec decision counts. The default window is 24h. The maximum is 365 days. Traffic totals match analytics/summary and use whole aggregate buckets for ranges over 24 hours. latestEventAt is the latest retained log timestamp. Agent activity comes from heartbeats. Local ingestion covers only this process. Each section includes available, reason and data. If a section is unavailable, data is null. The server reads the sections in sequence. Each database section has a three-second deadline. The CrowdSec count uses the poller's decision list when available. Otherwise, the server queries the LAPI with a two-second deadline.
  */
 export const apiV1IntegrationSummarySummary = <
   ThrowOnError extends boolean = false,

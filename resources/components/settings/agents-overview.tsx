@@ -481,14 +481,16 @@ export function AgentsOverview({ focusInstance }: { focusInstance?: string }) {
         <CardHeader className={cn(narrow ? "px-4 pt-3.5 pb-2.5" : "pb-3")}>
           <div className="flex items-center gap-3">
             <SectionIcon icon={Network} />
-            <div className="min-w-0">
-              <CardTitle
-                ref={headingRef}
-                tabIndex={-1}
-                className={cn("outline-none", narrow ? "text-[15px] font-semibold" : "text-base")}
-              >
+            <div className="min-w-0 space-y-1">
+              <CardTitle ref={headingRef} tabIndex={-1} className="outline-none">
                 Instances
               </CardTitle>
+              {agentCount > 0 && (
+                <CardDescription>
+                  The head runs this interface. Agents collect logs from other servers and write to
+                  the same database.
+                </CardDescription>
+              )}
               {narrow ? (
                 <CardDescription className="text-xs">
                   Head{" "}
@@ -503,7 +505,7 @@ export function AgentsOverview({ focusInstance }: { focusInstance?: string }) {
                 </CardDescription>
               ) : (
                 <CardDescription>
-                  The head runs{" "}
+                  Head version{" "}
                   <MonoChip className="whitespace-nowrap">
                     {displayVersion(data.head.appVersion)}
                   </MonoChip>{" "}

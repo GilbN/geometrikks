@@ -5,6 +5,8 @@
  * columns under it. Between phone and 1280px the time ends the first line and
  * the readout keeps room for two lines, so hovering does not move the chart.
  */
+import { MarkKey } from "@/components/status-marks"
+import type { Mark } from "@/lib/color-vision"
 import { useMemo } from "react"
 import { formatTs } from "@/lib/datetime"
 import { useCursorBucket, useCursorDrag, type ChartCursor } from "./chart-cursor"
@@ -14,6 +16,9 @@ export type ReadoutItem = {
   label: string
   /** Label on a phone, such as "2xx" for "2xx Success". */
   short?: string
+  mark?: Mark
+  line?: boolean
+  spanFull?: boolean
   color: string
   /** Leave out to show the label alone. */
   value?: string | null
@@ -54,12 +59,10 @@ export function useDraggedRows<T extends { timestamp: string }>(
 
 function Item({ item }: { item: ReadoutItem }) {
   return (
-    <span className="inline-flex min-w-0 items-center gap-[7px] whitespace-nowrap">
-      <span
-        aria-hidden
-        className="size-2 shrink-0 rounded-full"
-        style={{ background: item.color }}
-      />
+    <span
+      className={`inline-flex min-w-0 items-center gap-[7px] ${item.spanFull ? "col-span-2 flex-wrap" : "whitespace-nowrap"}`}
+    >
+      <MarkKey color={item.color} mark={item.mark} line={item.line} />
       {item.short ? (
         <>
           <span className="max-md:hidden">{item.label}</span>

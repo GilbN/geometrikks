@@ -4,6 +4,9 @@
  * With a mouse the cursor follows hover. On a touch screen it follows a
  * sideways drag or a held finger, and a vertical swipe still scrolls the page.
  */
+import { useRequestActions } from "./request-actions"
+import { SymbolMark } from "@/components/status-marks"
+import type { MarkShape } from "@/lib/color-vision"
 import {
   useEffect,
   useId,
@@ -30,7 +33,13 @@ import {
   observeSettledResize,
 } from "@/lib/layout-transition"
 import { cn } from "@/lib/utils"
-import { useChartZoom, useCursorBucket, useCursorDrag, type ChartCursor } from "./chart-cursor"
+import {
+  useChartZoom,
+  useCursorBucket,
+  useCursorDrag,
+  usePinnedBucket,
+  type ChartCursor,
+} from "./chart-cursor"
 import { isIsolated } from "./status-series"
 import { dragSelection, hourlyTicks, type DragSelection, type TimeTicks } from "./traffic-series"
 import { useReadsRawRows } from "./use-traffic-buckets"
@@ -45,14 +54,18 @@ type TimeRange = { startMs: number; endMs: number }
  */
 export type CursorMarks =
   | { kind: "bar"; top: (row: Row) => number | null }
-  | { kind: "line"; dots: ReadonlyArray<{ key: string; color: string }> }
+  | { kind: "line"; dots: ReadonlyArray<{ key: string; color: string; shape?: MarkShape }> }
 
 /**
  * A line's dot renderer that marks only values with empty buckets on both
  * sides: a line through one point draws nothing, so a lone busy hour would
  * not show at all.
  */
-export function isolatedDot(values: ReadonlyArray<number | null | undefined>, color: string) {
+export function isolatedDot(
+  values: ReadonlyArray<number | null | undefined>,
+  color: string,
+  shape?: MarkShape,
+) {
   let hasAny = false
   for (let i = 0; i < values.length; i++) {
     if (isIsolated(values, i)) {
@@ -67,8 +80,15 @@ export function isolatedDot(values: ReadonlyArray<number | null | undefined>, co
     cx?: number
     cy?: number
   }) {
-    return isIsolated(values, props.index) ? (
-      <circle key={props.key ?? undefined} cx={props.cx} cy={props.cy} r={2.5} fill={color} />
+    return props.cx != null && props.cy != null && isIsolated(values, props.index) ? (
+      <SymbolMark
+        key={props.key ?? undefined}
+        shape={shape}
+        x={props.cx}
+        y={props.cy}
+        r={3.5}
+        color={color}
+      />
     ) : (
       <g key={props.key ?? undefined} />
     )
@@ -279,20 +299,14 @@ function CursorOverlay({
       className="pointer-events-none absolute inset-0 size-full [transform:translateZ(0)]"
     >
       <path d={`M${x},${top}V${bottom}`} {...CURSOR_LINE} />
-      {marks.dots.map(({ key, color }) => {
+      {marks.dots.map(({ key, color, shape }) => {
         const value = row[key]
         const y = typeof value === "number" ? yScale(value) : undefined
         if (y == null || !Number.isFinite(y)) return null
         return (
-          <circle
-            key={key}
-            cx={x}
-            cy={clampY(y)}
-            r={3.5}
-            fill="var(--card)"
-            stroke={color}
-            strokeWidth={2}
-          />
+          <g key={key} stroke="var(--card)" strokeWidth={1}>
+            <SymbolMark shape={shape} x={x} y={clampY(y)} r={5} color={color} />
+          </g>
         )
       })}
     </svg>
@@ -361,6 +375,24 @@ const STEP_KEYS: Record<string, (index: number, last: number) => number> = {
   ArrowRight: (index, last) => (index < 0 ? last : Math.min(last, index + 1)),
   Home: () => 0,
   End: (_, last) => last,
+}
+
+export function stepChartBucket(
+  event: React.KeyboardEvent,
+  rows: readonly { timestamp: string }[],
+  index: number,
+  select: (timestamp: string | null) => void,
+) {
+  // Alt+Left and Cmd+Left take the user back in the browser.
+  if (event.altKey || event.ctrlKey || event.metaKey) return
+  if (event.key === "Escape") {
+    select(null)
+    return
+  }
+  const move = STEP_KEYS[event.key]
+  if (!move || !rows.length) return
+  event.preventDefault()
+  select(rows[move(index, rows.length - 1)].timestamp)
 }
 
 /**
@@ -548,6 +580,8 @@ export function TimeChart({
   })
   const zoom = useChartZoom()
   const utcDays = useUtcDays(granularity, range, readsRaw)
+  const pinned = usePinnedBucket()
+  const actions = useRequestActions(id, rows, granularity, range, utcDays, frameRef)
   /** The bucket a mouse drag started on, the pointer it captured, and where it went down. */
   const dragStart = useRef<{ bucket: number; pointerId: number; x: number } | null>(null)
 
@@ -595,6 +629,8 @@ export function TimeChart({
     const drag = cursor.get().drag
     const started = dragStart.current
     cancelDrag()
+    if (!drag && started && insideFrame(clientY) && bucketAt(clientX) === started.bucket)
+      actions?.pick(started.bucket)
     const times = rows.map((row) => Date.parse(row.timestamp))
     const selection =
       drag?.source === id
@@ -624,11 +660,14 @@ export function TimeChart({
   })
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && dragStart.current != null) cancelRef.current()
+      if (event.key === "Escape" && dragStart.current != null) {
+        event.preventDefault()
+        cancelRef.current()
+      }
     }
-    window.addEventListener("keydown", onKeyDown)
+    document.addEventListener("keydown", onKeyDown)
     return () => {
-      window.removeEventListener("keydown", onKeyDown)
+      document.removeEventListener("keydown", onKeyDown)
       // A drag whose chart goes away, such as on a refresh, would hold the shared cursor.
       if (cursor.get().drag?.source === id) cursor.setDrag(null)
     }
@@ -660,21 +699,26 @@ export function TimeChart({
   }, [frameRef, cursor])
 
   const step = (event: React.KeyboardEvent) => {
-    // Alt+Left and Cmd+Left are the browser's Back; modified keys are not ours.
-    if (event.altKey || event.ctrlKey || event.metaKey) return
-    if (event.key === "Escape") {
-      cursor.set(null)
-      speak("")
+    if (event.key === "Escape" && dragStart.current) return
+    if (
+      event.key === "Enter" &&
+      actions?.bucket != null &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
+      event.preventDefault()
+      actions.show()
       return
     }
-    const move = STEP_KEYS[event.key]
-    if (!move || rows.length === 0) return
-    event.preventDefault()
-    const current = cursor.get().bucket
+    const current = cursor.get().bucket ?? pinned
     const index = rows.findIndex((row) => Date.parse(row.timestamp) === current)
-    const bucket = Date.parse(rows[move(index, rows.length - 1)].timestamp)
-    cursor.set(bucket)
-    speak(describe(bucket))
+    stepChartBucket(event, rows, index, (timestamp) => {
+      const bucket = timestamp == null ? null : Date.parse(timestamp)
+      cursor.set(bucket)
+      actions?.pick(bucket)
+      speak(bucket == null ? "" : describe(bucket))
+    })
   }
   // A chart that unmounts under the pointer, such as on a range change, sends no pointerleave.
   useEffect(
@@ -685,7 +729,7 @@ export function TimeChart({
     [cursor],
   )
 
-  return (
+  const frame = (
     <div
       ref={frameRef}
       tabIndex={0}
@@ -791,7 +835,19 @@ export function TimeChart({
       }}
       onPointerUp={(event) => {
         if (event.pointerType !== "mouse") {
-          if (touch.current?.id === event.pointerId) endTouch()
+          const held = touch.current
+          if (held?.id === event.pointerId) {
+            if (
+              !held.scrubbing &&
+              Math.abs(event.clientX - held.x) <= SLOP_PX &&
+              Math.abs(event.clientY - held.y) <= SLOP_PX &&
+              insideFrame(event.clientY)
+            ) {
+              const at = bucketAt(event.clientX)
+              if (at != null) actions?.pick(at)
+            }
+            endTouch()
+          }
           return
         }
         if (dragStart.current != null) finishDrag(event.clientX, event.clientY)
@@ -859,10 +915,16 @@ export function TimeChart({
         />
       )}
       <p id={summaryId} className="sr-only">
-        {summary}
+        {summary} {actions && "Press Enter to show requests for the selected bucket."}
       </p>
       {/* Only keyboard steps speak; hover and touch stay silent. */}
       <span ref={spoken} className="sr-only" aria-live="polite" />
     </div>
+  )
+  return (
+    <>
+      {frame}
+      {actions?.controls}
+    </>
   )
 }

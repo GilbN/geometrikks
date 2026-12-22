@@ -36,9 +36,7 @@ export function TopCountriesCities() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          Top Countries / Cities
-        </CardTitle>
+        <CardTitle>Top Countries / Cities</CardTitle>
       </CardHeader>
       <CardContent>
         <Tabs value={tab} onValueChange={setTab}>
@@ -106,6 +104,7 @@ export function TopCountriesCities() {
                 </Table>
                 <TablePaginationFooter
                   {...countryPagination}
+                  label="Top countries pages"
                   onPageChange={countryPagination.setPage}
                 />
               </>
@@ -140,7 +139,11 @@ export function TopCountriesCities() {
                     ))}
                   </TableBody>
                 </Table>
-                <TablePaginationFooter {...cityPagination} onPageChange={cityPagination.setPage} />
+                <TablePaginationFooter
+                  {...cityPagination}
+                  label="Top cities pages"
+                  onPageChange={cityPagination.setPage}
+                />
               </>
             )}
           </TabsContent>

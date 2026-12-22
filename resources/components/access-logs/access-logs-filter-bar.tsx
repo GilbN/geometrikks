@@ -5,6 +5,8 @@
  * lives in the URL via AccessLogFiltersContext, so every control is a
  * controlled input over the route's search params.
  */
+import { hostChipValue, hostOptionIcon } from "@/components/host-filter"
+import { AccessLogQuickFilters } from "./access-log-quick-filters"
 import { CountryFlag } from "@/components/country-flag"
 import { useEffect, useRef, useState } from "react"
 import {
@@ -42,22 +44,31 @@ import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { mutedDrawerCounts } from "@/lib/muted-ips"
 import { ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"
 import { countryDisplayName } from "@/lib/country-flags"
+import { addToPair, setDisjointPair } from "@/lib/filter-pairs"
+import { HTTP_CLASSES } from "@/lib/color-vision"
+import { statusSelection, type StatusValue } from "@/lib/status-filters"
 import { HTTP_METHODS } from "@/lib/http-methods"
 import {
+  type AccessLogFilterState,
   countActiveAccessLogFilters,
   EMPTY_ACCESS_LOG_FILTERS,
   useAccessLogFilters,
 } from "@/lib/access-log-filters-context"
 
 const STATUS_CODES = [
-  100, 101, 102, 103, 200, 201, 202, 203, 204, 205, 206, 207, 208, 226, 300, 301, 302, 303, 304,
+  0, 100, 101, 102, 103, 200, 201, 202, 203, 204, 205, 206, 207, 208, 226, 300, 301, 302, 303, 304,
   305, 306, 307, 308, 400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414,
   415, 416, 417, 418, 421, 422, 423, 424, 425, 426, 428, 429, 431, 444, 451, 499, 500, 501, 502,
   503, 504, 505, 506, 507, 508, 510, 511,
 ] as const
+const STATUS_OPTIONS: StatusValue[] = [...HTTP_CLASSES, ...STATUS_CODES]
 
 type ListKey = "ips" | "ipsExclude" | "hostsExclude" | "serversExclude"
 type AsnKey = "asns" | "asnsExclude"
+type StringInclude = "hosts" | "servers" | "methods" | "logFormats" | "countryCodes" | "cities"
+type StringPair = {
+  [Key in StringInclude]: [include: Key, exclude: `${Key}Exclude`]
+}[StringInclude]
 
 const IP_HELP = "Takes an address or a CIDR range."
 
@@ -125,8 +136,28 @@ export function AccessLogsFilterBar({
   const myIp = useMyIpExclusion(filters.ipsExclude, add("ipsExclude"), (ip) =>
     remove("ipsExclude", ip),
   )
-  const setAsns = (key: AsnKey) => (values: number[]) =>
-    setFilters((prev) => ({ ...prev, [key]: values }))
+  const setStrings =
+    ([includeKey, excludeKey]: StringPair, mode: "include" | "exclude") =>
+    (values: string[]) =>
+      setFilters((prev): AccessLogFilterState => {
+        const [include, exclude] = setDisjointPair(prev[includeKey], prev[excludeKey], mode, values)
+        return { ...prev, [includeKey]: include, [excludeKey]: exclude }
+      })
+  const setAsns = (mode: "include" | "exclude") => (values: number[]) =>
+    setFilters((prev) => {
+      const [asns, asnsExclude] = setDisjointPair(prev.asns, prev.asnsExclude, mode, values)
+      return { ...prev, asns, asnsExclude }
+    })
+  const setStatuses = (mode: "include" | "exclude") => (values: StatusValue[]) =>
+    setFilters((prev) => {
+      const [include, exclude] = setDisjointPair(
+        prev.statusCodes,
+        prev.statusCodesExclude,
+        mode,
+        values,
+      )
+      return { ...prev, ...statusSelection(prev, include, exclude) }
+    })
   const removeAsn = (key: AsnKey, asn: number) =>
     setFilters((prev) => ({ ...prev, [key]: prev[key].filter((v) => v !== asn) }))
 
@@ -179,7 +210,8 @@ export function AccessLogsFilterBar({
     return (
       <div className="flex items-center gap-2" onClick={() => setFacetsEnabled(true)}>
         <ExcludeMyIpButton exclusion={myIp} />
-        <FiltersDrawer activeCount={activeCount} clearCount={clearCount} onClear={clear}>
+        <FiltersDrawer compact activeCount={activeCount} clearCount={clearCount} onClear={clear}>
+          <AccessLogQuickFilters />
           <Input
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
@@ -200,10 +232,11 @@ export function AccessLogsFilterBar({
           <FilterSection label="Show only">
             <FilterListRow
               label="Host"
+              iconFor={hostOptionIcon}
               search
               options={facets?.hosts ?? []}
               selected={filters.hosts}
-              onChange={(values) => setFilters((prev) => ({ ...prev, hosts: values }))}
+              onChange={setStrings(["hosts", "hostsExclude"], "include")}
               loading={!facets}
               emptyText="No hosts"
             />
@@ -211,26 +244,26 @@ export function AccessLogsFilterBar({
               label="Server"
               options={facets?.servers ?? []}
               selected={filters.servers}
-              onChange={(values) => setFilters((prev) => ({ ...prev, servers: values }))}
+              onChange={setStrings(["servers", "serversExclude"], "include")}
               loading={!facets}
             />
             <FilterListRow
               label="Method"
               options={[...HTTP_METHODS]}
               selected={filters.methods}
-              onChange={(values) => setFilters((prev) => ({ ...prev, methods: values }))}
+              onChange={setStrings(["methods", "methodsExclude"], "include")}
             />
             <FilterListRow
               label="Status"
-              options={[...STATUS_CODES]}
+              options={STATUS_OPTIONS}
               selected={filters.statusCodes}
-              onChange={(values) => setFilters((prev) => ({ ...prev, statusCodes: values }))}
+              onChange={setStatuses("include")}
             />
             <FilterListRow
               label="Source format"
               options={facets?.logFormats ?? []}
               selected={filters.logFormats}
-              onChange={(values) => setFilters((prev) => ({ ...prev, logFormats: values }))}
+              onChange={setStrings(["logFormats", "logFormatsExclude"], "include")}
               loading={!facets}
             />
             <FilterListRow
@@ -239,7 +272,7 @@ export function AccessLogsFilterBar({
               iconFor={(code) => <CountryFlag code={code} />}
               options={facets?.countries.map((c) => c.code) ?? []}
               selected={filters.countryCodes}
-              onChange={(values) => setFilters((prev) => ({ ...prev, countryCodes: values }))}
+              onChange={setStrings(["countryCodes", "countryCodesExclude"], "include")}
               labelFor={countryLabel}
               valueFor={(code) => countryName(code) ?? code}
               loading={!facets}
@@ -250,7 +283,7 @@ export function AccessLogsFilterBar({
               search
               options={facets?.cities ?? []}
               selected={filters.cities}
-              onChange={(values) => setFilters((prev) => ({ ...prev, cities: values }))}
+              onChange={setStrings(["cities", "citiesExclude"], "include")}
               loading={!facets}
               emptyText="No geo data"
             />
@@ -259,7 +292,7 @@ export function AccessLogsFilterBar({
               search
               options={facets?.asns.map((a) => a.asn) ?? []}
               selected={filters.asns}
-              onChange={setAsns("asns")}
+              onChange={setAsns("include")}
               labelFor={asnLabel}
               splitLabel
               loading={!facets}
@@ -278,11 +311,12 @@ export function AccessLogsFilterBar({
             />
             <FilterListRow
               label="Host"
+              iconFor={hostOptionIcon}
               exclude
               search
               options={facets?.hosts ?? []}
               selected={filters.hostsExclude}
-              onChange={(values) => setFilters((prev) => ({ ...prev, hostsExclude: values }))}
+              onChange={setStrings(["hosts", "hostsExclude"], "exclude")}
               loading={!facets}
             />
             <FilterListRow
@@ -290,8 +324,53 @@ export function AccessLogsFilterBar({
               exclude
               options={facets?.servers ?? []}
               selected={filters.serversExclude}
-              onChange={(values) => setFilters((prev) => ({ ...prev, serversExclude: values }))}
+              onChange={setStrings(["servers", "serversExclude"], "exclude")}
               loading={!facets}
+            />
+            <FilterListRow
+              label="Method"
+              exclude
+              options={[...HTTP_METHODS]}
+              selected={filters.methodsExclude}
+              onChange={setStrings(["methods", "methodsExclude"], "exclude")}
+            />
+            <FilterListRow
+              label="Status"
+              exclude
+              options={STATUS_OPTIONS}
+              selected={filters.statusCodesExclude}
+              onChange={setStatuses("exclude")}
+            />
+            <FilterListRow
+              label="Source format"
+              exclude
+              options={facets?.logFormats ?? []}
+              selected={filters.logFormatsExclude}
+              onChange={setStrings(["logFormats", "logFormatsExclude"], "exclude")}
+              loading={!facets}
+            />
+            <FilterListRow
+              label="Country"
+              exclude
+              search
+              iconFor={(code) => <CountryFlag code={code} />}
+              options={facets?.countries.map((c) => c.code) ?? []}
+              selected={filters.countryCodesExclude}
+              onChange={setStrings(["countryCodes", "countryCodesExclude"], "exclude")}
+              labelFor={countryLabel}
+              valueFor={(code) => countryName(code) ?? code}
+              loading={!facets}
+              emptyText="No geo data"
+            />
+            <FilterListRow
+              label="City"
+              exclude
+              search
+              options={facets?.cities ?? []}
+              selected={filters.citiesExclude}
+              onChange={setStrings(["cities", "citiesExclude"], "exclude")}
+              loading={!facets}
+              emptyText="No geo data"
             />
             <FilterListRow<number>
               label="ASN"
@@ -299,7 +378,7 @@ export function AccessLogsFilterBar({
               search
               options={facets?.asns.map((a) => a.asn) ?? []}
               selected={filters.asnsExclude}
-              onChange={setAsns("asnsExclude")}
+              onChange={setAsns("exclude")}
               labelFor={asnLabel}
               splitLabel
               loading={!facets}
@@ -313,31 +392,47 @@ export function AccessLogsFilterBar({
 
   const onPick = (picked: PickedValue) =>
     setFilters((prev) => {
-      const add = <T,>(list: T[], value: T) => (list.includes(value) ? list : [...list, value])
-      const drop = <T,>(list: T[], value: T) => list.filter((entry) => entry !== value)
       switch (picked.kind) {
-        case "country":
-          return { ...prev, countryCodes: add(prev.countryCodes, picked.code) }
-        case "city":
-          return { ...prev, cities: add(prev.cities, picked.city) }
-        case "host":
-          return {
-            ...prev,
-            hosts: add(prev.hosts, picked.host),
-            hostsExclude: drop(prev.hostsExclude, picked.host),
-          }
-        case "server":
-          return {
-            ...prev,
-            servers: add(prev.servers, picked.server),
-            serversExclude: drop(prev.serversExclude, picked.server),
-          }
-        case "asn":
-          return {
-            ...prev,
-            asns: add(prev.asns, picked.asn),
-            asnsExclude: drop(prev.asnsExclude, picked.asn),
-          }
+        case "country": {
+          const [countryCodes, countryCodesExclude] = addToPair(
+            prev.countryCodes,
+            prev.countryCodesExclude,
+            "include",
+            picked.code,
+          )
+          return { ...prev, countryCodes, countryCodesExclude }
+        }
+        case "city": {
+          const [cities, citiesExclude] = addToPair(
+            prev.cities,
+            prev.citiesExclude,
+            "include",
+            picked.city,
+          )
+          return { ...prev, cities, citiesExclude }
+        }
+        case "host": {
+          const [hosts, hostsExclude] = addToPair(
+            prev.hosts,
+            prev.hostsExclude,
+            "include",
+            picked.host,
+          )
+          return { ...prev, hosts, hostsExclude }
+        }
+        case "server": {
+          const [servers, serversExclude] = addToPair(
+            prev.servers,
+            prev.serversExclude,
+            "include",
+            picked.server,
+          )
+          return { ...prev, servers, serversExclude }
+        }
+        case "asn": {
+          const [asns, asnsExclude] = addToPair(prev.asns, prev.asnsExclude, "include", picked.asn)
+          return { ...prev, asns, asnsExclude }
+        }
       }
     })
 
@@ -361,6 +456,9 @@ export function AccessLogsFilterBar({
 
     listField({
       id: "host",
+      iconFor: hostOptionIcon,
+      chipValue: hostChipValue,
+      truncateOptions: true,
       label: "Host",
       icon: Globe,
       include: filters.hosts,
@@ -394,7 +492,9 @@ export function AccessLogsFilterBar({
       label: "Method",
       icon: ArrowRight,
       include: filters.methods,
-      onChange: (methods) => setFilters((prev) => ({ ...prev, methods })),
+      exclude: filters.methodsExclude,
+      onChange: (methods, methodsExclude) =>
+        setFilters((prev) => ({ ...prev, methods, methodsExclude })),
       labelFor: String,
       chipValues: 3,
       options: [...HTTP_METHODS],
@@ -405,10 +505,12 @@ export function AccessLogsFilterBar({
       label: "Status",
       icon: Activity,
       include: filters.statusCodes,
-      onChange: (statusCodes) => setFilters((prev) => ({ ...prev, statusCodes })),
+      exclude: filters.statusCodesExclude,
+      onChange: (include, exclude) =>
+        setFilters((prev) => ({ ...prev, ...statusSelection(prev, include, exclude) })),
       labelFor: String,
       chipValues: 3,
-      options: [...STATUS_CODES],
+      options: STATUS_OPTIONS,
     }),
 
     listField({
@@ -416,7 +518,9 @@ export function AccessLogsFilterBar({
       label: "Source format",
       icon: FileText,
       include: filters.logFormats,
-      onChange: (logFormats) => setFilters((prev) => ({ ...prev, logFormats })),
+      exclude: filters.logFormatsExclude,
+      onChange: (logFormats, logFormatsExclude) =>
+        setFilters((prev) => ({ ...prev, logFormats, logFormatsExclude })),
       labelFor: String,
       options: facets?.logFormats ?? [],
       loading: !facets,
@@ -429,7 +533,9 @@ export function AccessLogsFilterBar({
       label: "Country",
       icon: Flag,
       include: filters.countryCodes,
-      onChange: (countryCodes) => setFilters((prev) => ({ ...prev, countryCodes })),
+      exclude: filters.countryCodesExclude,
+      onChange: (countryCodes, countryCodesExclude) =>
+        setFilters((prev) => ({ ...prev, countryCodes, countryCodesExclude })),
       labelFor: countryLabel,
       chipValue: (code) => (
         <>
@@ -449,7 +555,9 @@ export function AccessLogsFilterBar({
       label: "City",
       icon: MapPin,
       include: filters.cities,
-      onChange: (cities) => setFilters((prev) => ({ ...prev, cities })),
+      exclude: filters.citiesExclude,
+      onChange: (cities, citiesExclude) =>
+        setFilters((prev) => ({ ...prev, cities, citiesExclude })),
       labelFor: String,
       options: facets?.cities ?? [],
       loading: !facets,
@@ -480,19 +588,21 @@ export function AccessLogsFilterBar({
       leading={leading}
       trailing={trailing}
       search={
-        <div className="relative">
+        <div className="relative max-w-[214px] min-w-0 flex-[1_1_7rem]">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             aria-label="Search"
             placeholder="URL, referrer or user agent"
-            className="h-8 w-[214px] pl-8 md:text-[13px]"
+            title="Search URL, referrer or user agent"
+            className="h-8 w-full truncate pl-8 md:text-[13px]"
             data-page-filter=""
           />
         </div>
       }
       fields={fields}
+      shortcuts={<AccessLogQuickFilters />}
       activeCount={urlCount}
       onClear={clear}
       myIp={myIp}

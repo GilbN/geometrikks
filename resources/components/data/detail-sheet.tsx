@@ -38,6 +38,7 @@ import { useShortcutAction } from "@/components/shortcuts/keyboard-shortcuts"
 import { isClientError } from "@/lib/crowdsec-errors"
 import { useIpInspectorDock, useShownRecord } from "@/lib/ip-inspector"
 import { useOverlayEntry } from "@/lib/overlay-history"
+import { DETAIL_TEXT } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 
 // An IP inspector can replace a record sheet. Keep the original row as a
@@ -287,6 +288,8 @@ function RecordStepButtons({ stepper }: { stepper: RecordStepper }) {
       attributes: true,
       attributeFilter: ["disabled", "data-page", "data-pending"],
     })
+    const footer = frame.querySelector(":scope > footer")
+    if (footer) observer.observe(footer, { childList: true })
     return () => observer.disconnect()
   }, [frame])
   if (!stepper.available()) return null
@@ -333,11 +336,11 @@ export function DetailField({
   const empty = value === null || value === undefined || value === ""
   return (
     <div className="grid grid-cols-[minmax(7rem,1fr)_minmax(0,2fr)] gap-x-3 gap-y-0.5 border-b border-border/40 py-2 text-sm last:border-0">
-      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+      <dt className={cn(DETAIL_TEXT, "font-medium text-muted-foreground")}>{label}</dt>
       <dd
         className={cn(
           "min-w-0 break-words",
-          mono && "font-mono text-xs",
+          mono && [DETAIL_TEXT, "font-mono"],
           empty && "text-muted-foreground",
         )}
       >

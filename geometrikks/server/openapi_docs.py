@@ -5,54 +5,58 @@ from __future__ import annotations
 from litestar.openapi.spec import Tag
 
 API_INTRO = """\
-GeoMetrikks reads your reverse proxy's access logs, looks up where each client IP is, and serves \
-the results through this API. The web app uses the same endpoints.
+GeoMetrikks reads your reverse proxy's access logs and looks up the location of each client IP. \
+The web app uses the same endpoints as your scripts.
 
 ## Authentication
 
-Send an API key in the `Authorization` header:
+1. In the web app, open Settings > API keys.
+2. Create a key with the scope your script needs. Copy it now. GeoMetrikks shows it only once.
+3. Send the key in the `Authorization` header.
 
 ```bash
 curl -H "Authorization: Bearer gmk_..." https://geo.example.com/api/v1/stats
 ```
 
-Create keys in the web app under Settings > API keys. GeoMetrikks shows a key once, right after \
-you create it. A logged-in browser sends its `session` cookie instead, so the requests you try on \
-this page work without a key while you are logged in.
+A logged-in browser sends a `session` cookie. You can try requests in the interactive reference \
+on your instance without a separate key.
 
-Every path under `/api/` and `/ws/` needs a key or a session. `/health`, `/health/ready`, \
-`/api/v1/auth/login`, `/api/v1/auth/options` and the OIDC login routes `/api/v1/auth/oidc/start` and \
-`/api/v1/auth/oidc/callback` need neither. A server started with \
-`APP_AUTH_DISABLED=true` asks for no credentials at all, and you cannot create keys on it.
+Paths under `/api/` and `/ws/` require a key or a session. The following login routes are exceptions.
 
-To test a connection, call `GET /api/v1/auth/connection`. It reports the app/API version, \
-authentication mode and configured features. With a key it also returns that key's name, scope and \
-expiry, without returning the secret. Invalid and expired keys get a coded 401. `mode: disabled` \
-means authentication is off and a supplied key has not been checked. Capabilities describe \
-configuration, not current upstream health or permission to write with a Read key.
+- `/api/v1/auth/login` and `/api/v1/auth/options`
+- `/api/v1/auth/oidc/start` and `/api/v1/auth/oidc/callback`
+
+The `/health` and `/health/ready` probes also accept requests without credentials. \
+If you set `APP_AUTH_DISABLED=true`, the server accepts all requests without credentials. \
+You cannot create API keys in this mode.
+
+To test the connection, call `GET /api/v1/auth/connection`. The response gives the app and API \
+versions, authentication mode and configured features. If you supply a valid key, the response \
+includes its name, scope and expiry. It omits the secret.
+
+Invalid or expired keys return HTTP 401 with an error code. If you see `mode: disabled`, \
+the server did not check your key. A configured feature can still be offline. \
+The list of features does not grant write access to a Read key.
 
 ## Scopes
 
-Every key has one of two scopes.
+- **Read** keys allow `GET` and `HEAD` requests. They can open `/ws/live`, `/ws/crowdsec` and \
+`/ws/logs`. Other methods return HTTP 403.
+- **Read/write** keys also allow changes. You can ban or unban IPs, ban DROP networks, run \
+scheduler jobs and rotate logs. You can also delete server locations and retired instances.
 
-- **Read** keys can send `GET` and `HEAD` requests and open the WebSocket feeds `/ws/live`, \
-`/ws/crowdsec` and `/ws/logs`. Any other method gets a 403.
-- **Read/write** keys can also ban and unban IPs, ban DROP networks, run a scheduler job, rotate \
-the log files and delete server locations and retired instances.
-
-No key can list, create or revoke keys, log out, call `/api/v1/auth/me` or read \
-`/api/v1/auth/oidc/status`. Those endpoints answer every key with a 403 and need a browser session.
+Use a browser session to manage API keys, log out, call `/api/v1/auth/me` or read \
+`/api/v1/auth/oidc/status`. These operations return HTTP 403 for either key scope.
 
 ## Errors
 
-An API error response includes the HTTP status, a message and a stable machine-readable code:
+An API error response includes the HTTP status, a message and a stable error code.
 
 ```json
 {"status_code": 404, "detail": "The API key does not exist.", "code": "not_found"}
 ```
 
-When a parameter fails validation, the 400 response adds an `extra` list that names each bad \
-parameter:
+If a parameter fails validation, the HTTP 400 response lists each invalid parameter in `extra`.
 
 ```json
 {
@@ -63,88 +67,108 @@ parameter:
 }
 ```
 
-Branch on the HTTP status and `code`, not the wording of `detail`. Unknown codes fall back to \
-the HTTP status. Unexpected internal errors may omit `code`.
+Use the HTTP status and `code` to handle errors. The wording of `detail` can change. \
+If the code is unknown or missing, use the HTTP status. Unexpected internal errors can omit `code`.
 
-Key failures use `api_key_invalid`, `api_key_expired`, `api_key_read_only`, `session_required` or \
-`api_keys_unavailable`. Parameter errors use `validation_failed` or `invalid_request`. Resource \
-errors use `not_found` or `conflict`. CrowdSec failures use `crowdsec_unreachable`, \
-`crowdsec_credentials_rejected` or `crowdsec_unsupported`. Other failures use a code matching the \
-status, such as `not_authenticated`, `forbidden` or `unavailable`.
+| Error | Codes |
+| --- | --- |
+| API key or session | `api_key_invalid`, `api_key_expired`, `api_key_read_only`, `session_required`, `api_keys_unavailable` |
+| Parameter | `validation_failed`, `invalid_request` |
+| Resource | `not_found`, `conflict` |
+| CrowdSec | `crowdsec_unreachable`, `crowdsec_credentials_rejected`, `crowdsec_unsupported` |
 
-Error keys are snake_case. Successful responses use camelCase keys. `/health/ready` is the one \
-exception to this shape, and its 503 body is `{"ready": false}`.
+Other errors use codes such as `not_authenticated`, `forbidden` or `unavailable`. \
+Error keys use snake_case. Successful responses use camelCase. \
+The readiness probe `/health/ready` returns `{"ready": false}` for HTTP 503.
 
-The status codes mean:
-
-- **400** A parameter or the body failed validation, for example an IP that does not parse, or a CrowdSec \
-request needs a newer LAPI than the one configured.
-- **401** The request carries no session and no key, or the key is malformed, unknown, revoked or expired.
-- **403** A Read key sent a write, a key called an endpoint that needs a browser session, or a \
-CrowdSec ban, unban or alert endpoint reached a server without CrowdSec machine credentials.
-- **404** No route or no resource matches. CrowdSec endpoints other than the status also answer 404 \
-when the CrowdSec integration is off.
-- **409** The request conflicts with the current state, for example a key name that is taken.
-- **415** `POST /api/v1/auth/api-keys` got a body that is not `application/json`.
-- **500** CrowdSec rejected the configured credentials, or the server hit an unexpected error.
-- **502** The CrowdSec LAPI or an RDAP registry failed to answer or answered with an error.
-- **503** The database is unreachable. Checking an API key needs the database, so requests with a key \
-get a 503 until it is back. `/health/ready` also answers 503 on an agent whose startup schema check \
-timed out, even while the database answers.
+- **400** A parameter or the request body failed validation. For example, the IP address may \
+be invalid. A CrowdSec request can also require a newer LAPI.
+- **401** The request lacks credentials, or the key is malformed, unknown, revoked or expired.
+- **403** A Read key attempted a write, or the endpoint requires a browser session. \
+CrowdSec ban, unban and alert requests also require machine credentials on the server.
+- **404** The route or resource does not exist. If CrowdSec is off, all its endpoints except \
+the status endpoint return 404.
+- **409** The request conflicts with the current state. For example, a key already has that name.
+- **415** The body of `POST /api/v1/auth/api-keys` must use `application/json`.
+- **500** CrowdSec rejected the configured credentials or the server encountered an unexpected error.
+- **502** The CrowdSec LAPI or an RDAP registry failed to respond or returned an error.
+- **503** The database is unreachable, so the server cannot check API keys. An agent also returns \
+503 from `/health/ready` if its startup schema check timed out, even if the database responds.
 
 ## Time ranges
 
-Every analytics endpoint and the abuse report take the range as `startDate` and `endDate`. The geo \
-event, geo location, access log, access log debug and CrowdSec banned-location endpoints call it \
-`fromTimestamp` and `toTimestamp`. Send them as ISO 8601 with a timezone, such as \
-`2026-11-01T00:00:00Z`. GeoMetrikks stores times in UTC and returns them in UTC. A response that echoes \
-`startDate` and `endDate` keeps the offset you sent.
+Use the parameter names for the endpoint you call.
 
-Every `/api/v1/analytics` endpoint accepts `window=15m`, `window=24h` or `window=7d` instead of \
-explicit dates. Use positive whole minutes, hours or days, up to 365 days. Responses echo the \
-resolved bounds. Mixing modes, omitting one bound, using no timezone or sending an empty or inverted \
-analytics range returns 400 with `code: invalid_range`.
+- Analytics and abuse reports use `startDate` and `endDate`.
+- Geo events, geo locations, access logs, access log debug and CrowdSec banned locations use \
+`fromTimestamp` and `toTimestamp`.
 
-`/api/v1/analytics/time-series`, `/api/v1/analytics/geo-time-series` and \
-`/api/v1/geo-events/time-series` use hourly buckets for ranges up to 30 days and daily buckets for \
-longer ones, and their `granularity` parameter forces either size. Every response with buckets names \
-the size it used in `granularity`. Daily buckets are UTC days unless you pass `tz` with an IANA zone \
-such as `Europe/Oslo`. `tz` makes daily buckets local days on ranges of 30 days or less, and longer \
-ranges keep UTC days unless the endpoint's description says otherwise. Those shorter ranges get hourly \
-buckets unless you send `granularity=daily`, and `tz` changes nothing on hourly buckets.
+Send ISO 8601 timestamps with a time zone, such as `2026-11-01T00:00:00Z`. GeoMetrikks stores \
+and returns times in UTC. Responses that echo `startDate` and `endDate` keep the original offsets.
 
-For recent access-log polling, use `/api/v1/access-logs?window=10m&orderBy=id&sortOrder=asc`. \
-`X-Range-Start` and `X-Range-End` echo inclusive bounds. URL-encode them as `fromTimestamp` and \
-`toTimestamp` for later pages, dropping `window`, and deduplicate records by `id` across polls. \
-Pages are not a snapshot; choose overlap longer than the polling interval and ingestion delay. \
-Late imports and backfills are outside this polling contract. An ID is not a commit-order cursor.
+For any `/api/v1/analytics` endpoint, you can replace both dates with `window=15m`, `window=24h` \
+or `window=7d`. Use positive whole minutes, hours or days up to 365 days. The response includes \
+the resolved bounds.
+
+Analytics returns HTTP 400 with `code: invalid_range` if you mix the two formats or omit the range. \
+Both dates need a time zone. The start must precede the end.
+
+The default bucket size for `/api/v1/analytics/time-series`, `/api/v1/analytics/geo-time-series` \
+and `/api/v1/geo-events/time-series` depends on the range.
+
+- Up to 30 days, the default is hourly. To request local days, send `granularity=daily` and \
+an IANA time zone such as `tz=Europe/Oslo`.
+- For longer ranges, the default is daily. Days follow UTC unless the endpoint specifies otherwise.
+
+Use `granularity` to request either size. The response reports the size in `granularity`. \
+The `tz` parameter has no effect on hourly buckets. Daily buckets default to UTC.
+
+For each poll of recent access logs, keep the same time range across pages.
+
+1. Request `/api/v1/access-logs?window=10m&orderBy=id&sortOrder=asc`.
+2. Read the inclusive bounds from `X-Range-Start` and `X-Range-End`.
+3. For later pages, replace `window` with those URL-encoded values as `fromTimestamp` and `toTimestamp`.
+4. Use `id` to skip duplicates across polls.
+
+Records can move between pages. Choose an overlap longer than the polling interval plus the \
+ingestion delay. Polling can miss late imports and backfills. IDs do not indicate commit order.
 
 ## Dashboard summary
 
-`GET /api/v1/integration/summary?window=24h` combines traffic totals, instance health, local \
-ingestion and active CrowdSec decisions. Each section reports `available`, `reason` and `data`; \
-unavailable data is null rather than zero. `latestEventAt` is retained log time. Parser freshness \
-is per process and does not prove a database commit. The CrowdSec count makes one LAPI request \
-with a two-second deadline. Use the detailed endpoints when you need individual records.
+`GET /api/v1/integration/summary?window=24h` returns traffic totals, instance health, local \
+ingestion status and active CrowdSec decision counts. Each section includes `available`, `reason` \
+and `data`. A null `data` value means the section is unavailable. A count of zero is a valid result.
+
+`latestEventAt` gives the latest retained log timestamp in the range. Parser activity describes one \
+process and does not prove a database commit. GeoMetrikks counts decisions from the CrowdSec \
+poller when available. Otherwise, it queries the LAPI with a two-second deadline. \
+For individual records, use the detailed endpoints.
 
 ## Source activity
 
-`GET /api/v1/instances` includes each instance's sources in `payload.sources`. Each source reports \
-`lastReadAt` when it last delivered a new line and `lastParsedAt` when it last produced a parsed record \
-with a client IP. Unmatched lines and ignored IPs advance only `lastReadAt`. Format samples, empty \
-polls and Loki overlap duplicates advance neither. The timestamps use the instance's clock and \
-arrive with its heartbeat, normally every 30 seconds. Check `lastSeen` and `checkingIn` too. Null \
-means no activity yet or an older agent. They reset when the instance restarts. They measure \
-processing activity, not log timestamps or database commits.
+`GET /api/v1/instances` lists each instance's sources in `payload.sources`.
+
+- `lastReadAt` shows when the instance last received a new line, including unmatched lines and ignored IPs.
+- `lastParsedAt` shows when the instance last parsed a record with a client IP. \
+Unmatched lines and ignored IPs do not change this value.
+
+Format samples, empty polls and Loki overlap duplicates change neither timestamp. \
+The times come from the instance's clock and measure processing activity. Log timestamps and \
+database commit times can differ.
+
+Each instance normally sends a heartbeat every 30 seconds. Check `lastSeen` and `checkingIn` \
+before you use the values. On restart, `lastReadAt` and `lastParsedAt` reset to null. \
+A null value indicates no activity yet or an older agent.
 
 ## Pagination
 
-Paged lists take `currentPage`, counted from 1, and `pageSize`. They answer with `items`, \
-`total`, `limit` and `offset`, where `total` counts the matches on every page. \
-`/api/v1/crowdsec/drop-networks` does not follow this shape. It takes `page` and a `pageSize` of at \
-most 100, and answers with `items`, `totalNetworks` and traffic totals, with no `limit` or `offset`. \
-`/api/v1/crowdsec/alerts` pages by cursor. Pass the `nextCursor` of one response as `before` to get \
-the next, older page. Top lists take a `limit` instead and have no pages.
+Most lists accept `currentPage` (starting at 1) and `pageSize`. Responses include `items`, \
+`total`, `limit` and `offset`. The `total` counts matches across all pages.
+
+- For `/api/v1/crowdsec/drop-networks`, use `page` and a `pageSize` of up to 100. The response \
+includes `items`, `totalNetworks` and traffic totals. It omits `limit` and `offset`.
+- For `/api/v1/crowdsec/alerts`, pass `nextCursor` as `before` to get the next page of older alerts.
+- Top lists accept a `limit` and have no pages.
 """
 
 API_TAGS: list[Tag] = [
@@ -156,6 +180,10 @@ API_TAGS: list[Tag] = [
             "Login, the login options and the OIDC login routes need no credentials. Everything else here "
             "needs a browser session."
         ),
+    ),
+    Tag(
+        name="Host icons",
+        description="Instance-wide HTTP host icons. Read keys can list assignments and fetch uploads. Changes require a session or a read_write key.",
     ),
     Tag(
         name="Muted IPs",

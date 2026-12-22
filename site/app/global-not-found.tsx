@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { Mark } from "@/components/brand/Mark";
 import { Wordmark } from "@/components/brand/Wordmark";
+import { siteMetadata } from "@/lib/seo";
 import "./docs/docs.css";
 
 export const metadata: Metadata = {
   title: "Page not found",
-  metadataBase: new URL("https://geometrikks.dev"),
+  ...siteMetadata,
 };
 
 // The docs store the reader's theme with next-themes under this key; RootProvider is not loaded here.

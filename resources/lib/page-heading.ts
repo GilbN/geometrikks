@@ -1,17 +1,17 @@
-/**
- * The page's subtitle, which the top bar shows as a hint on the page title.
- * A page publishes it through PageHeader. Some pages pick their subtitle at
- * render time, such as Security with and without CrowdSec, so the route
- * table can't hold it.
- */
 import { useLayoutEffect, useSyncExternalStore } from "react"
 
-let subtitle: string | null = null
+// The page knows which tab is visible even when the URL omits it.
+export interface PageHeading {
+  subtitle?: string
+  tabGuide?: { label: string; url: string }
+}
+
+const empty: PageHeading = {}
+let heading = empty
 const listeners = new Set<() => void>()
 
-function set(next: string | null): void {
-  if (next === subtitle) return
-  subtitle = next
+function set(next: PageHeading): void {
+  heading = next
   for (const listener of listeners) listener()
 }
 
@@ -20,15 +20,16 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-export function usePublishPageSubtitle(text: string | undefined): void {
+export function usePublishPageHeading({ subtitle, tabGuide }: PageHeading): void {
   useLayoutEffect(() => {
-    set(text ?? null)
+    const current = { subtitle, tabGuide }
+    set(current)
     return () => {
-      if (subtitle === (text ?? null)) set(null)
+      if (heading === current) set(empty)
     }
-  }, [text])
+  }, [subtitle, tabGuide])
 }
 
-export function usePageSubtitle(): string | null {
-  return useSyncExternalStore(subscribe, () => subtitle)
+export function usePageHeading(): PageHeading {
+  return useSyncExternalStore(subscribe, () => heading)
 }

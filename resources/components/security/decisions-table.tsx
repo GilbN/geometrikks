@@ -51,7 +51,13 @@ import {
   WALK_MAX_PAGES,
   type OpenableDecision,
 } from "@/lib/decision-steps"
-import { queryKeys, useCrowdsecAlert, useCrowdsecDecisions, useCrowdsecStatus } from "@/lib/queries"
+import {
+  queryKeys,
+  useCrowdsecAlert,
+  useCrowdsecDecisions,
+  useCrowdsecStats,
+  useCrowdsecStatus,
+} from "@/lib/queries"
 import { useRecordLink } from "@/hooks/use-record-link"
 import {
   decisionLookupRecord,
@@ -124,7 +130,20 @@ export function DecisionsTable({ active }: { active: boolean }) {
   const [scope, setScope] = useState<OriginScopeKey>("local")
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(10)
-  const origins = ORIGIN_SCOPES.find((s) => s.key === scope)?.origins
+  const stats = useCrowdsecStats()
+  const defaults = ORIGIN_SCOPES.find((s) => s.key === scope)?.origins
+  const origins =
+    scope === "all"
+      ? [
+          ...new Set([
+            ...(defaults?.split(",") ?? []),
+            ...(stats.data?.byOrigin ?? [])
+              .map((origin) => origin.origin)
+              .filter(Boolean)
+              .sort(),
+          ]),
+        ].join(",")
+      : defaults
   const [searchInput, setSearchInput] = useState("")
   useTableSearchRequest("decisions", setSearchInput)
   const searchAllOrigins = useCallback((query: string) => {
@@ -431,9 +450,7 @@ export function DecisionsTable({ active }: { active: boolean }) {
       className="py-4 max-md:gap-0 max-md:pt-3"
     >
       <CardHeader className="flex flex-row flex-wrap items-center gap-2 pb-2 max-md:pb-2.5">
-        <CardTitle className="mr-auto max-md:basis-full text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          Active decisions
-        </CardTitle>
+        <CardTitle className="mr-auto max-md:basis-full">Active decisions</CardTitle>
         {/* One element on every width, so rotating a phone keeps an open Ban IP
             dialog. Phones give the title its own line and put the button at the
             end of the tabs' row. */}
@@ -516,6 +533,20 @@ export function DecisionsTable({ active }: { active: boolean }) {
           {searchHint}
         </p>
       </CardHeader>
+      {scope === "all" && !searchesEveryOrigin && (stats.isError || stats.isPending) && (
+        <p className="px-4 text-sm text-muted-foreground">
+          {stats.isError ? (
+            <>
+              Some origins may be missing.{" "}
+              <button className="tap-area underline" onClick={() => void stats.refetch()}>
+                Retry
+              </button>
+            </>
+          ) : (
+            "Loading origins…"
+          )}
+        </p>
+      )}
       <CardContent className="px-0 pb-0">
         <div className="overflow-x-auto">
           <Table
@@ -611,6 +642,7 @@ export function DecisionsTable({ active }: { active: boolean }) {
             setPageSize(size)
             setPage(1)
           }}
+          className="px-3"
         />
       </CardContent>
       <DecisionAlertSheet

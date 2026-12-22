@@ -366,7 +366,7 @@ function DropListsCard({ dropLists, wide }: { dropLists: DropListsAboutView; wid
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <SectionIcon icon={OctagonX} />
-            <CardTitle className="text-base">DROP lists</CardTitle>
+            <CardTitle>DROP lists</CardTitle>
           </div>
           <DropListsState dropLists={dropLists} />
         </div>
@@ -490,7 +490,7 @@ function AbuseIpdbBlacklistCard({
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <SectionIcon icon={ShieldAlert} />
-            <CardTitle className="text-base">AbuseIPDB blacklist</CardTitle>
+            <CardTitle>AbuseIPDB blacklist</CardTitle>
           </div>
           <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
             <StatusLed tone={status.tone} />
@@ -878,7 +878,7 @@ export function AboutPage() {
         <CardHeader>
           <div className="flex items-center gap-3">
             <SectionIcon icon={Cpu} />
-            <CardTitle className="text-base">Runtime</CardTitle>
+            <CardTitle>Runtime</CardTitle>
           </div>
         </CardHeader>
         <CardContent>
@@ -911,7 +911,7 @@ export function AboutPage() {
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <SectionIcon icon={Database} />
-              <CardTitle className="text-base">Database</CardTitle>
+              <CardTitle>Database</CardTitle>
             </div>
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
               <StatusLed tone={dbReachable ? "emerald" : "red"} />
@@ -958,7 +958,7 @@ export function AboutPage() {
         <CardHeader>
           <div className="flex items-center gap-3">
             <SectionIcon icon={Globe2} />
-            <CardTitle className="text-base">GeoIP databases</CardTitle>
+            <CardTitle>GeoIP databases</CardTitle>
           </div>
         </CardHeader>
         <CardContent>

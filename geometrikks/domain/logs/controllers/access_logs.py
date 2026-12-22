@@ -8,7 +8,10 @@ from typing import Annotated, cast
 from advanced_alchemy.extensions.litestar.providers import create_service_dependencies
 from advanced_alchemy.filters import (
     CollectionFilter,
+    ComparisonFilter,
+    FilterGroup,
     FilterTypes,
+    NotInCollectionFilter,
     SearchFilter,
 )
 from advanced_alchemy.service import OffsetPagination
@@ -20,10 +23,12 @@ from litestar.openapi.datastructures import ResponseSpec
 from litestar.openapi.spec import Example
 from litestar.params import PathParameter, QueryParameter, SkipValidation
 from litestar.status_codes import HTTP_404_NOT_FOUND
+from sqlalchemy import or_
 
 from geometrikks.config.settings import Settings
 from geometrikks.domain.exceptions import DomainValidationError
 from geometrikks.domain.logs.dtos import AccessLogDTO
+from geometrikks.domain.logs.listed import ListedFilter
 from geometrikks.domain.logs.models import AccessLog
 from geometrikks.domain.logs.schemas import (
     AccessLogFacets,
@@ -62,11 +67,16 @@ from geometrikks.lib.parameters import (
     AsnIn,
     AsnNotIn,
     CityIn,
+    CityNotIn,
     CountryCodeIn,
+    CountryCodeNotIn,
     IpAddressIn,
     IpAddressNotIn,
     LogFormatIn,
+    LogFormatNotIn,
+    LogTimelineGranularity,
     MethodIn,
+    MethodNotIn,
     ServerIn,
     ServerNotIn,
 )
@@ -143,6 +153,25 @@ def provide_access_log_in_filters(
     log_format_in: LogFormatIn = None,
     asn_in: AsnIn = None,
     asn_not_in: AsnNotIn = None,
+    method_not_in: MethodNotIn = None,
+    other_status_only: Annotated[
+        bool,
+        QueryParameter(
+            name="otherStatusOnly",
+            description="Keep only status codes outside 200 to 599, including 0 and 101.",
+        ),
+    ] = False,
+    status_not_in: Annotated[
+        list[int] | None,
+        QueryParameter(
+            name="statusNotIn",
+            description=f"Leave out these HTTP status codes, such as `101`. {REPEAT_NOTE}",
+            required=False,
+        ),
+    ] = None,
+    log_format_not_in: LogFormatNotIn = None,
+    country_code_not_in: CountryCodeNotIn = None,
+    city_not_in: CityNotIn = None,
 ) -> list[FilterTypes]:
     """Include/exclude matches on method / IP / city / country / status / host / server / log format / ASN.
 
@@ -160,6 +189,8 @@ def provide_access_log_in_filters(
     nullable for the same reason ``host`` is (older rows predate the
     column), so ``serverNotIn`` gets the same NULL-OR treatment, and so does
     ``asnNotIn``: rows ingested without the ASN database carry no ASN.
+    ``method``, ``log_format``, ``country_code`` and ``city`` are nullable
+    too, so their excludes keep NULL rows the same way.
 
     Raises:
         DomainValidationError: If an ``ipAddressIn``/``ipAddressNotIn`` value
@@ -194,14 +225,55 @@ def provide_access_log_in_filters(
         result.append(CollectionFilter(field_name="autonomous_system_number", values=asn_in))
     if asn_not_in:
         result.append(exclude_nullable_filter("autonomous_system_number", asn_not_in))
+    if method_not_in:
+        result.append(exclude_nullable_filter("method", method_not_in))
+    if other_status_only:
+        result.append(FilterGroup(
+            logical_operator=or_,
+            filters=[
+                ComparisonFilter(field_name="status_code", operator="lt", value=200),
+                ComparisonFilter(field_name="status_code", operator="ge", value=600),
+            ],
+        ))
+    if status_not_in:
+        result.append(NotInCollectionFilter(field_name="status_code", values=status_not_in))
+    if log_format_not_in:
+        result.append(exclude_nullable_filter("log_format", log_format_not_in))
+    if country_code_not_in:
+        result.append(exclude_nullable_filter("country_code", country_code_not_in))
+    if city_not_in:
+        result.append(exclude_nullable_filter("city", city_not_in))
     return result
+
+
+def provide_listed_filter(
+    settings: NamedDependency[SkipValidation[Settings]],
+    time_window: NamedDependency[SkipValidation[LogTimeWindow]],
+    listed: Annotated[
+        bool,
+        QueryParameter(
+            description=(
+                "Keep only requests from IPs on an enabled Spamhaus DROP network list or the current local "
+                "AbuseIPDB blacklist. If neither list is available, no requests match. "
+                "On the list endpoint, omitting the time range scans all retained logs."
+            ),
+            required=False,
+        ),
+    ] = False,
+) -> ListedFilter | None:
+    if not listed:
+        return None
+    return ListedFilter(time_window, drop=settings.drop.enabled, blacklist=settings.abuseipdb.blacklist_enabled)
 
 
 async def provide_in_filters(
     base_in_filters: NamedDependency[SkipValidation[list[FilterTypes]]],
     muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
+    listed_filter: NamedDependency[SkipValidation[ListedFilter | None]] = None,
 ) -> list[FilterTypes]:
     """Adds the muted list to the IN filters, unless the request names an IP to include."""
+    if listed_filter is not None:
+        base_in_filters = [*base_in_filters, cast(FilterTypes, listed_filter)]
     if muted_networks is None or any(
         isinstance(item, IpMatchFilter) and not item.exclude for item in base_in_filters
     ):
@@ -249,6 +321,7 @@ class AccessLogController(Controller):
         ),
         "time_window": Provide(provide_log_time_window, sync_to_thread=False),
         "base_in_filters": Provide(provide_access_log_in_filters, sync_to_thread=False),
+        "listed_filter": Provide(provide_listed_filter, sync_to_thread=False),
         "in_filters": Provide(provide_in_filters),
         "muted_networks": Provide(provide_muted_networks),
     }
@@ -289,7 +362,7 @@ class AccessLogController(Controller):
     ) -> OffsetPagination[AccessLog]:
         """List access logs newest-first, with optional search/filter/sort."""
         all_filters = access_log_sort_filters([*filters, *time_window.filters, *in_filters])
-        results, total = await access_log_service.get_many_and_count(*all_filters)
+        results, total = await access_log_service.get_page(*all_filters)
         headers = {}
         if time_window.start is not None:
             headers["X-Range-Start"] = time_window.start.isoformat().replace("+00:00", "Z")
@@ -305,9 +378,8 @@ class AccessLogController(Controller):
         description=(
             "Returns how many lines each hour or day of the range holds, split by status class, under the same "
             "parameters and the same meaning as the list, so the buckets add up to its total. It needs a start: "
-            "`fromTimestamp` or `window`, and without `toTimestamp` it runs to now. Ranges up to 7 days and 1 "
-            "hour get hours, longer ones get days that start at midnight in `tz`. Lines go back "
-            "ANALYTICS_RAW_RETENTION_DAYS days, 180 by default."
+            "`fromTimestamp` or `window`, and without `toTimestamp` it runs to now. Daily buckets start at "
+            "midnight in `tz`. Lines go back ANALYTICS_RAW_RETENTION_DAYS days, 180 by default."
         ),
         response_headers=[ResponseHeader(name="Cache-Control", value="no-store")],
     )
@@ -329,6 +401,7 @@ class AccessLogController(Controller):
                 required=False,
             ),
         ] = None,
+        granularity: LogTimelineGranularity = None,
     ) -> AccessLogTimeline:
         """Lines per bucket, for the timeline above the Access Logs rows."""
         if time_window.start is None:
@@ -342,7 +415,7 @@ class AccessLogController(Controller):
         filters: list[FilterTypes] = [*time_window.filters, *in_filters]
         if search_filter.value is not None:
             filters.append(search_filter)
-        granularity = timeline_granularity(start, end)
+        granularity = granularity or timeline_granularity(start, end)
         counted = await access_log_service.count_by_bucket(filters, granularity=granularity, tz=zone)
         grid = bucket_grid(
             start,

@@ -16,7 +16,7 @@ import {
   Loader2,
   MapPin,
   Network,
-  ShieldBan,
+  Shield,
 } from "lucide-react"
 import {
   useAbuseIpdbBlacklisted,
@@ -25,7 +25,8 @@ import {
   useIpDecisions,
 } from "@/lib/queries"
 import { formatNumber } from "@/lib/api"
-import { crowdsecCtiUrl, winningDecision } from "@/lib/crowdsec"
+import { ipLookup } from "./map-decision"
+import { crowdsecCtiUrl } from "@/lib/crowdsec"
 import { crowdsecErrorMessage } from "@/lib/crowdsec-errors"
 import { decisionHasAlert, isBlocklistOrigin } from "@/lib/crowdsec-alerts"
 import type { BannedMapIp, DecisionView } from "@/generated/api/types.gen"
@@ -45,6 +46,7 @@ import {
   POPUP_OFFSET,
   POPUP_LINK_BUTTON_STYLE,
   POPUP_ROW_ICON_STYLE,
+  markerText,
   PopupBadge,
   PopupCard,
   PopupRow,
@@ -135,7 +137,8 @@ function decisionKey(decision: DecisionView): string | number {
   return decision.id ?? `${decision.origin}:${decision.scenario}:${decision.duration}`
 }
 
-function decisionsHeading(isPending: boolean, count: number): string {
+function decisionsHeading(isPending: boolean, count: number | undefined): string {
+  if (!isPending && count === undefined) return "Decisions unavailable"
   return isPending
     ? "Loading decisions..."
     : count === 1
@@ -154,10 +157,12 @@ function pageOf(ips: BannedMapIp[], requestedPage: number) {
 
 function IpDetails({
   member,
+  markerColor,
   onBack,
   onOpenAlert,
 }: {
   member: BannedMapIp
+  markerColor: string
   onBack?: () => void
   onOpenAlert: (decision: DecisionRef) => void
 }) {
@@ -180,13 +185,7 @@ function IpDetails({
         value={
           <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
             <IpLabel ip={member.ip} className="text-[11px] [overflow-wrap:anywhere]" />
-            <IpBanControls
-              ip={member.ip}
-              initialDecision={
-                decisions.data === undefined ? "ban" : (winningDecision(active)?.type ?? null)
-              }
-              showBadge={false}
-            >
+            <IpBanControls ip={member.ip} lookup={ipLookup(decisions)} showBadge={false}>
               <InspectIpButton ip={member.ip} fromLocationId={member.locationId} />
               <ExternalLinkButton
                 href={crowdsecCtiUrl(member.ip)}
@@ -201,7 +200,7 @@ function IpDetails({
       <PopupRow
         label="Events"
         icon={<Activity style={POPUP_ROW_ICON_STYLE} />}
-        value={<PopupBadge>{formatNumber(member.eventCount)}</PopupBadge>}
+        value={<PopupBadge markerColor={markerColor}>{formatNumber(member.eventCount)}</PopupBadge>}
       />
       <PopupRow
         label="Location"
@@ -233,8 +232,8 @@ function IpDetails({
             color: "var(--popup-muted)",
           }}
         >
-          <ShieldBan style={{ width: 12, height: 12 }} />
-          <span>{decisionsHeading(decisions.isPending, active.length)}</span>
+          <Shield style={{ width: 12, height: 12 }} />
+          <span>{decisionsHeading(decisions.isPending, decisions.data && active.length)}</span>
           {decisions.isPending && (
             <Loader2 style={{ width: 10, height: 10, animation: "spin 1s linear infinite" }} />
           )}
@@ -244,7 +243,7 @@ function IpDetails({
             role="alert"
             style={{ fontSize: "11px", color: "var(--destructive)", marginBottom: "4px" }}
           >
-            {crowdsecErrorMessage(decisions.error, "Could not load ban details.")}
+            {crowdsecErrorMessage(decisions.error, "Could not load decision details.")}
             {decisions.data && " Showing the last result."}
             <button
               style={{ ...POPUP_LINK_BUTTON_STYLE, marginLeft: "4px" }}
@@ -282,17 +281,21 @@ function IpDetails({
   )
 }
 
-function IpList({
-  ips,
-  page: requestedPage,
-  onPageChange: setPage,
-  onSelect,
-}: {
+type IpListProps = {
   ips: BannedMapIp[]
   page: number
   onPageChange: (page: number) => void
   onSelect: (ip: BannedMapIp) => void
-}) {
+  pointColor: (count: number) => string
+}
+
+function IpList({
+  ips,
+  pointColor,
+  page: requestedPage,
+  onPageChange: setPage,
+  onSelect,
+}: IpListProps) {
   const { page, pageCount, start, rows } = pageOf(ips, requestedPage)
 
   return (
@@ -318,9 +321,9 @@ function IpList({
               textAlign: "left",
             }}
           >
-            <IpLabel ip={ip.ip} className="text-[11px]" />
+            <IpLabel ip={ip.ip} className="text-[11px] break-all" />
             <span style={{ fontSize: "10px", color: "var(--popup-muted)", flexShrink: 0 }}>
-              <span style={{ fontWeight: 500, color: "var(--popup-fg)" }}>
+              <span style={{ fontWeight: 500, color: markerText(pointColor(ip.eventCount)) }}>
                 {formatNumber(ip.eventCount)}
               </span>
               {(ip.city ?? ip.countryCode) && (
@@ -384,19 +387,23 @@ function bannedTitle(selected: BannedMapIp | null, ips: BannedMapIp[]): string {
 
 const BANNED_FOOTNOTE = "Current CrowdSec decisions seen in the selected traffic range."
 
-export function BannedMapPopup({
-  longitude,
-  latitude,
-  ips,
-  onClose,
-  onOpenAlert,
-}: {
+type BannedMapProps = {
   longitude: number
   latitude: number
   ips: BannedMapIp[]
   onClose: () => void
   onOpenAlert: (decision: DecisionRef) => void
-}) {
+  pointColor: (count: number) => string
+}
+
+export function BannedMapPopup({
+  longitude,
+  latitude,
+  ips,
+  pointColor,
+  onClose,
+  onOpenAlert,
+}: BannedMapProps) {
   // Only the address is state; the member resolves against the current list
   // so a refetch updates its count, and one that removes the IP falls back
   // to the list instead of showing details for an IP no longer mapped.
@@ -431,8 +438,8 @@ export function BannedMapPopup({
           closeLabel="Close banned IP popup"
           header={
             <>
-              <ShieldBan
-                style={{ width: 16, height: 16, color: "var(--destructive)", flexShrink: 0 }}
+              <Shield
+                style={{ width: 16, height: 16, color: "var(--foreground)", flexShrink: 0 }}
               />
               <span style={{ fontSize: "14px", fontWeight: 600 }}>{title}</span>
             </>
@@ -442,12 +449,14 @@ export function BannedMapPopup({
             {selected ? (
               <IpDetails
                 member={selected}
+                markerColor={pointColor(selected.eventCount)}
                 onBack={ips.length > 1 ? () => setSelectedIp(null) : undefined}
                 onOpenAlert={onOpenAlert}
               />
             ) : (
               <IpList
                 ips={ips}
+                pointColor={pointColor}
                 page={page}
                 onPageChange={setPage}
                 onSelect={(ip) => setSelectedIp(ip.ip)}
@@ -509,9 +518,11 @@ function PanelDecisionLine({
 
 function PanelIpDetails({
   member,
+  markerColor,
   onOpenAlert,
 }: {
   member: BannedMapIp
+  markerColor: string
   onOpenAlert: (decision: DecisionRef) => void
 }) {
   const { decisions, writeEnabled, active } = useIpDecisionState(member.ip)
@@ -532,7 +543,12 @@ function PanelIpDetails({
         {blacklisted && <AbuseIpdbBlacklistBadge />}
       </PanelIp>
       <dl>
-        <DetailField label="Events" value={formatNumber(member.eventCount)} />
+        <DetailField
+          label="Events"
+          value={
+            <PopupBadge markerColor={markerColor}>{formatNumber(member.eventCount)}</PopupBadge>
+          }
+        />
         <DetailField label="Location" value={member.city ?? "Unknown"} />
         {member.countryCode && (
           <DetailField
@@ -546,12 +562,12 @@ function PanelIpDetails({
         )}
       </dl>
       <PanelSection
-        icon={decisions.isPending ? <Loader2 className="animate-spin" /> : <ShieldBan />}
-        title={decisionsHeading(decisions.isPending, active.length)}
+        icon={decisions.isPending ? <Loader2 className="animate-spin" /> : <Shield />}
+        title={decisionsHeading(decisions.isPending, decisions.data && active.length)}
       >
         {decisions.isError && (
           <div role="alert" className="flex flex-wrap items-center gap-x-2 text-destructive">
-            {crowdsecErrorMessage(decisions.error, "Could not load ban details.")}
+            {crowdsecErrorMessage(decisions.error, "Could not load decision details.")}
             {decisions.data && " Showing the last result."}
             <Button variant="ghost" className="h-11" onClick={() => void decisions.refetch()}>
               Retry
@@ -588,7 +604,7 @@ function PanelIpDetails({
 }
 
 function PanelIpFooter({ member }: { member: BannedMapIp }) {
-  const { decisions, active } = useIpDecisionState(member.ip)
+  const { decisions } = useIpDecisionState(member.ip)
   return (
     <>
       <PanelInspectButton ip={member.ip} fromLocationId={member.locationId} />
@@ -603,28 +619,18 @@ function PanelIpFooter({ member }: { member: BannedMapIp }) {
           CTI
         </a>
       </Button>
-      <PanelBanButton
-        ip={member.ip}
-        initialDecision={
-          decisions.data === undefined ? "ban" : (winningDecision(active)?.type ?? null)
-        }
-        footer
-      />
+      <PanelBanButton ip={member.ip} lookup={ipLookup(decisions)} footer />
     </>
   )
 }
 
 function PanelIpList({
   ips,
+  pointColor,
   page: requestedPage,
   onPageChange,
   onSelect,
-}: {
-  ips: BannedMapIp[]
-  page: number
-  onPageChange: (page: number) => void
-  onSelect: (ip: BannedMapIp) => void
-}) {
+}: IpListProps) {
   const { page, pageCount, start, rows } = pageOf(ips, requestedPage)
   return (
     <>
@@ -645,7 +651,10 @@ function PanelIpList({
                   </span>
                 )}
               </span>
-              <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
+              <span
+                className="shrink-0 text-sm tabular-nums"
+                style={{ color: markerText(pointColor(ip.eventCount)) }}
+              >
                 {formatNumber(ip.eventCount)}
               </span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
@@ -690,15 +699,10 @@ export function BannedMapPanel({
   longitude,
   latitude,
   ips,
+  pointColor,
   onClose,
   onOpenAlert,
-}: {
-  longitude: number
-  latitude: number
-  ips: BannedMapIp[]
-  onClose: () => void
-  onOpenAlert: (decision: DecisionRef) => void
-}) {
+}: BannedMapProps) {
   // Same selection model as BannedMapPopup. The page lives here so Back
   // returns to the page the IP was picked from.
   const [selectedIp, setSelectedIp] = useState<string | null>(ips.length === 1 ? ips[0].ip : null)
@@ -761,17 +765,22 @@ export function BannedMapPanel({
           </PanelBackButton>
         )
       }
-      icon={<ShieldBan className="size-5 text-destructive" />}
+      icon={<Shield className="size-5 text-foreground" />}
       title={bannedTitle(selected, ips)}
       subtitle={selected ? place || "Location unknown" : undefined}
       footer={selected && <PanelIpFooter member={selected} />}
     >
       <div ref={bodyRef}>
         {selected ? (
-          <PanelIpDetails member={selected} onOpenAlert={onOpenAlert} />
+          <PanelIpDetails
+            member={selected}
+            markerColor={pointColor(selected.eventCount)}
+            onOpenAlert={onOpenAlert}
+          />
         ) : (
           <PanelIpList
             ips={ips}
+            pointColor={pointColor}
             page={page}
             onPageChange={setPage}
             onSelect={(ip) => navigate(ip.ip)}

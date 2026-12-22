@@ -53,6 +53,7 @@ import {
   compressionRatio,
   boardObserve,
   boardOrder,
+  boardSetAll,
   boardToggle,
   boardVerdict,
   initialBoard,
@@ -1088,6 +1089,28 @@ describe("the status board", () => {
         "ingestion",
         "crowdsec",
       ])
+    })
+  })
+
+  describe("boardSetAll", () => {
+    const failing = [signal("ingestion"), signal("crowdsec", "red")]
+
+    it("keeps every row open when a problem appears and when it clears", () => {
+      const rows = [signal("ingestion"), signal("crowdsec")]
+      const expanded = boardSetAll(initialBoard(rows, ["ingestion"]), rows, true)
+      expect(boardObserve(expanded, failing).open).toEqual(["ingestion", "crowdsec"])
+
+      const degraded = boardSetAll(initialBoard(failing, []), failing, true)
+      expect(boardObserve(degraded, rows).open).toEqual(["ingestion", "crowdsec"])
+    })
+
+    it("keeps a problem closed when a held update applies, but opens it if it returns", () => {
+      const rows = [signal("ingestion"), signal("crowdsec")]
+      const collapsed = boardSetAll(initialBoard(rows, ["ingestion", "crowdsec"]), failing, false)
+      const applied = boardObserve(collapsed, failing)
+      expect(applied.order[0]).toBe("crowdsec")
+      expect(applied.open).toEqual([])
+      expect(boardObserve(boardObserve(applied, rows), failing).open).toEqual(["crowdsec"])
     })
   })
 

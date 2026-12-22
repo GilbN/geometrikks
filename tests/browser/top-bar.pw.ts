@@ -35,6 +35,52 @@ test("the bar names the page once, with its subtitle as a hint", async ({ page }
   await expect(page.getByRole("tooltip")).toContainText("Trace where traffic originates")
 })
 
+test("page titles, sidebar labels and host initials remember separate fonts", async ({ page }) => {
+  await page.goto("/settings/appearance")
+  const title = page.getByRole("heading", { level: 1 })
+  const typography = page.getByRole("region", { name: "Typography" })
+  const titles = typography.getByRole("switch", { name: "Use Runr for page titles" })
+  const labels = typography.getByRole("switch", { name: "Use Runr for sidebar labels" })
+  const sidebar = page.locator('[data-slot="sidebar"]')
+  const link = sidebar.getByRole("link", { name: "Access Logs", exact: true })
+  const label = link.locator("span:not(.sr-only)").first()
+  const initials = typography.getByRole("switch", { name: "Use Runr for host initials" })
+  const titleSample = typography.locator("span").filter({ hasText: /^Analytics$/ })
+  const sidebarSample = typography.getByText("Overview", { exact: true })
+  const initialSample = typography.getByText("Å", { exact: true })
+  await expect(titles).not.toBeChecked()
+  await expect(labels).not.toBeChecked()
+  await expect(label).toHaveCSS("font-family", /Inter/)
+  await expect(initials).toBeChecked()
+  await expect(initialSample).toHaveCSS("font-family", /runr/)
+  await expect(title).toHaveCSS("font-family", /Inter/)
+  await initials.click()
+  await expect(initialSample).toHaveCSS("font-family", /Inter/)
+  await titles.click()
+  await expect(titleSample).toHaveCSS("font-family", /runr/)
+  await expect(sidebarSample).toHaveCSS("font-family", /Inter/)
+  await expect(title).toHaveCSS("font-family", /runr/)
+  await expect(title).toHaveCSS("text-transform", "uppercase")
+  await expect(labels).not.toBeChecked()
+  await labels.click()
+  await expect(sidebarSample).toHaveCSS("font-family", /runr/)
+  await expect(label).toHaveCSS("font-family", /runr/)
+  await page.reload()
+  await expect(title).toHaveCSS("font-family", /runr/)
+  await expect(titles).toBeChecked()
+  await expect(initials).not.toBeChecked()
+  await expect(labels).toBeChecked()
+  await titles.click()
+  await expect(title).toHaveCSS("font-family", /Inter/)
+  await expect(label).toHaveCSS("font-family", /runr/)
+  await labels.click()
+  await expect(label).toHaveCSS("font-family", /Inter/)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await expect(labels).toHaveCount(0)
+  await expect(sidebarSample).toHaveCount(0)
+  await expect(titles).toBeVisible()
+})
+
 test("the range button says what it is, and auto refresh is a menu", async ({ page }) => {
   await page.goto("/")
   const range = header(page).getByRole("button", { name: /^Time range: Last 7 days, / })
@@ -56,16 +102,60 @@ test("the range button says what it is, and auto refresh is a menu", async ({ pa
   ).toBeVisible()
 })
 
+test("the documentation link follows the current view and resets on navigation", async ({
+  page,
+}) => {
+  await page.goto("/access-logs")
+  const docs = header(page).getByRole("link", { name: / guide$/ })
+  await expect(docs).toHaveAccessibleName("Access Logs guide")
+  await expect(docs).toHaveText("")
+  await expect(docs).toHaveAttribute("href", /#access-logs$/)
+  await docs.hover()
+  await expect(page.getByRole("tooltip")).toHaveText("Access Logs guide")
+  await page.mouse.move(720, 1, { steps: 8 })
+  await expect(page.getByRole("tooltip")).toHaveCount(0)
+  await page.getByRole("tab", { name: "Live tail" }).click()
+  await expect(docs).toHaveAttribute("href", /#live-tail$/)
+  await docs.focus()
+  await expect(page.getByRole("tooltip")).toHaveText("Live tail guide")
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("tooltip")).toHaveCount(0)
+  await page.getByRole("link", { name: "Analytics", exact: true }).click()
+  await expect(docs).toHaveAttribute("href", /#analytics$/)
+  await page.getByRole("tab", { name: "Traffic flow" }).click()
+  await expect(docs).toHaveAccessibleName("Traffic flow guide")
+  await expect(docs).toHaveAttribute("href", /#traffic-flow$/)
+  await page.getByRole("tab", { name: "Charts", exact: true }).click()
+  await expect(docs).toHaveAttribute("href", /#analytics$/)
+  await expect(docs).toHaveAccessibleName("Analytics guide")
+  await page.setViewportSize({ width: 375, height: 812 })
+  await expect(header(page).getByRole("link", { name: "Documentation" })).toHaveAttribute(
+    "href",
+    /#analytics$/,
+  )
+})
+
 test("Settings pages show no range controls and route back to Settings", async ({ page }) => {
   await page.goto("/settings/environment")
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Environment")
   await expect(header(page).getByRole("button", { name: /^Time range/ })).toHaveCount(0)
   await expect(header(page).getByRole("button", { name: /auto refresh$/ })).toHaveCount(0)
 
+  const docs = header(page).getByRole("link", { name: / guide$/ })
+  await expect(docs).toHaveAttribute(
+    "href",
+    "https://geometrikks.dev/docs/reference/configuration/",
+  )
+  await expect(docs).toHaveAttribute("target", "_blank")
+
   // A full reload would lose this marker.
   await page.evaluate(() => ((window as unknown as { stayed: boolean }).stayed = true))
   await header(page).getByRole("link", { name: "Settings", exact: true }).click()
-  await expect(page).toHaveURL(/\/settings/)
+  await expect(page).toHaveURL(/\/settings\/status$/)
+  await expect(docs).toHaveAttribute(
+    "href",
+    "https://geometrikks.dev/docs/features/app-tour/#status",
+  )
   expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true)
 })
 

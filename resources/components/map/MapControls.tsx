@@ -8,13 +8,18 @@
  * Layers button opens a drawer with the same sections.
  */
 
+import type { VisionPalette } from "@/lib/color-vision"
+import { LiveKey, VolumeKey } from "./map-key"
 import { useCallback, useEffect, useState } from "react"
 import { useMap } from "react-map-gl/maplibre"
 import { MapActionPill, usePillSize } from "./MapActionPill"
+import { MAP_DOCS_URL } from "@/lib/docs-links"
+import { MAP_PANEL_WIDTH } from "@/lib/map-initial-view"
 import { MapOverlay } from "./MapOverlay"
 import { SideDrawerClose, useSideDrawer } from "./SideDrawer"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -48,6 +53,8 @@ import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Activity,
+  BookOpen,
+  ChevronDown,
   Flame,
   Focus,
   Globe2,
@@ -61,11 +68,11 @@ import {
   Server,
   SlidersHorizontal,
   Sparkles,
-  ShieldBan,
+  Shield,
   X,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { FRAME_LABEL } from "@/components/data/frame"
+import { SECTION_LABEL } from "@/lib/typography"
 import type { LayerType, MapProjection } from "./GeoMap"
 import { GeoJSONFeatureStats, TopIPDTO, formatNumber } from "@/lib/api"
 import type { BannedMapStats } from "@/generated/api/types.gen"
@@ -84,6 +91,10 @@ export interface BannedSummary {
 }
 
 interface MapControlsProps {
+  expanded: boolean
+  onExpandedChange: (expanded: boolean) => void
+  mapPalette: VisionPalette
+  volumeGradient: string
   activeLayer: LayerType
   onLayerChange: (layer: LayerType) => void
   projection: MapProjection
@@ -186,7 +197,8 @@ function SwitchRow({
 }
 
 // Three icon-and-label tabs share the panel width, so each sits tight.
-const LAYER_TAB = "gap-1 px-1.5 text-[11px]"
+const LAYER_TAB =
+  "gap-1 px-1.5 text-[11px] data-active:bg-primary/15 data-active:text-primary data-active:border-primary/30 dark:data-active:bg-primary/15 dark:data-active:text-primary dark:data-active:border-primary/30"
 
 /**
  * The banned layer's counterpart to the traffic totals. Errors keep the
@@ -232,13 +244,17 @@ function BannedSummaryRows({ banned }: { banned: BannedSummary }) {
 function Section({ label, children }: { label?: string; children: React.ReactNode }) {
   return (
     <section className="space-y-1 border-b border-border/50 pb-2.5 last:border-0 last:pb-0">
-      {label && <h3 className={cn(FRAME_LABEL, "mb-1.5")}>{label}</h3>}
+      {label && <h3 className={cn(SECTION_LABEL, "mb-1.5")}>{label}</h3>}
       {children}
     </section>
   )
 }
 
 export function MapControls({
+  expanded,
+  onExpandedChange,
+  mapPalette,
+  volumeGradient,
   activeLayer,
   onLayerChange,
   projection,
@@ -283,7 +299,6 @@ export function MapControls({
 }: MapControlsProps) {
   const { events, countries, cities, locations } = featureStats
   const hasMapData = activeLayer === "banned" ? (banned.stats?.ips ?? 0) > 0 : events > 0
-  const [isExpanded, setIsExpanded] = useState(true)
   const activeFilterCount =
     (selectedCountries.length ? 1 : 0) +
     (selectedCities.length ? 1 : 0) +
@@ -462,50 +477,59 @@ export function MapControls({
   // mobile bottom drawer so there is a single source of truth for the controls.
   const sections = (
     <>
-      <Section label="Visualization">
-        <Tabs value={activeLayer} onValueChange={(value) => onLayerChange(value as LayerType)}>
-          <TabsList
-            className={cn("grid h-8 w-full", bannedAvailable ? "grid-cols-3" : "grid-cols-2")}
-          >
-            <TabsTrigger
-              value="heatmap"
-              className={cn(
-                LAYER_TAB,
-                "data-active:bg-primary/15 data-active:text-primary data-active:border-primary/30 dark:data-active:bg-primary/15 dark:data-active:text-primary dark:data-active:border-primary/30",
-              )}
+      <Section>
+        <Collapsible className="space-y-1">
+          <div className="flex items-center justify-between">
+            <h3 className={SECTION_LABEL}>Visualization</h3>
+            <Button
+              asChild
+              variant="ghost"
+              size="xs"
+              className="ml-auto gap-1 text-muted-foreground"
             >
-              <Flame className="h-3.5 w-3.5" />
-              Heatmap
-            </TabsTrigger>
-            <TabsTrigger
-              value="markers"
-              className={cn(
-                LAYER_TAB,
-                "data-active:bg-primary/15 data-active:text-primary data-active:border-primary/30 dark:data-active:bg-primary/15 dark:data-active:text-primary dark:data-active:border-primary/30",
-              )}
+              <a href={MAP_DOCS_URL} target="_blank" rel="noreferrer" title="Map documentation">
+                <BookOpen aria-hidden className="size-4" />
+                <span className="sr-only phone:not-sr-only">Docs</span>
+              </a>
+            </Button>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="xs" className="group text-muted-foreground">
+                Legend
+                <ChevronDown aria-hidden className="group-data-[state=open]:rotate-180" />
+              </Button>
+            </CollapsibleTrigger>
+          </div>
+          <Tabs value={activeLayer} onValueChange={(value) => onLayerChange(value as LayerType)}>
+            <TabsList
+              className={cn("grid h-8 w-full", bannedAvailable ? "grid-cols-3" : "grid-cols-2")}
             >
-              <MapPin className="h-3.5 w-3.5" />
-              Markers
-            </TabsTrigger>
-            {bannedAvailable && (
-              <TabsTrigger
-                value="banned"
-                className={cn(
-                  LAYER_TAB,
-                  "data-active:bg-red-500/15 data-active:text-red-400 data-active:border-red-500/30 dark:data-active:bg-red-500/15 dark:data-active:text-red-400 dark:data-active:border-red-500/30",
-                )}
-              >
-                <ShieldBan className="h-3.5 w-3.5" />
-                Banned
+              <TabsTrigger value="heatmap" className={LAYER_TAB}>
+                <Flame className="h-3.5 w-3.5" />
+                Heatmap
               </TabsTrigger>
+              <TabsTrigger value="markers" className={LAYER_TAB}>
+                <MapPin className="h-3.5 w-3.5" />
+                Markers
+              </TabsTrigger>
+              {bannedAvailable && (
+                <TabsTrigger value="banned" className={LAYER_TAB}>
+                  <Shield className="h-3.5 w-3.5" />
+                  Banned
+                </TabsTrigger>
+              )}
+            </TabsList>
+          </Tabs>
+          <CollapsibleContent className="py-1">
+            {activeLayer === "banned" ? (
+              <p className="text-xs leading-normal text-muted-foreground">
+                Shield counts show IPs with an active CrowdSec decision seen in this range.
+              </p>
+            ) : (
+              <VolumeKey gradient={volumeGradient} density={activeLayer === "heatmap"} />
             )}
-          </TabsList>
-        </Tabs>
-        {activeLayer === "banned" && (
-          <p className="pt-1 text-[10px] leading-snug text-muted-foreground">
-            IPs under a current CrowdSec decision, seen in your traffic for the selected range.
-          </p>
-        )}
+            {liveMode && routeEffectsEnabled && <LiveKey palette={mapPalette} />}
+          </CollapsibleContent>
+        </Collapsible>
         <SwitchRow
           icon={Globe2}
           label="Globe"
@@ -711,14 +735,14 @@ export function MapControls({
 
   // Desktop collapsed state: one button, with a dot while filters are active
   // so a filtered map is never mistaken for the whole dataset.
-  if (!isExpanded) {
+  if (!expanded) {
     return (
       <div className="absolute top-4 right-4 z-10">
         <Button
           size="icon"
           variant="outline"
           className="relative bg-floating backdrop-blur cursor-pointer"
-          onClick={() => setIsExpanded(true)}
+          onClick={() => onExpandedChange(true)}
           title="Show map controls"
           aria-label={
             activeFilterCount > 0
@@ -746,10 +770,11 @@ export function MapControls({
       placement="top-right"
       role="complementary"
       aria-label="Map controls"
-      className="w-[min(240px,calc(100vw-4rem))] max-h-[calc(100%-9rem)]"
+      style={{ width: MAP_PANEL_WIDTH }}
+      className="max-h-[calc(100%-9rem)]"
     >
       <div className="flex shrink-0 items-center justify-between gap-1 border-b border-border/50 py-1.5 pl-3 pr-1.5">
-        <h2 className={FRAME_LABEL}>Map controls</h2>
+        <h2 className={SECTION_LABEL}>Map controls</h2>
         <div className="flex items-center gap-0.5">
           {viewActions}
           {toolsMenu}
@@ -757,7 +782,7 @@ export function MapControls({
             size="icon-sm"
             variant="ghost"
             className="cursor-pointer"
-            onClick={() => setIsExpanded(false)}
+            onClick={() => onExpandedChange(false)}
             title="Hide map controls"
           >
             <X className="h-4 w-4" />

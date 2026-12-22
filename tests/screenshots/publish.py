@@ -38,6 +38,8 @@ def build_manifest(
     taken: dict[str, dict[str, object]] = {}
     for shot in shots:
         scene = taken.setdefault(shot.scene.id, {"title": shot.scene.title, "alt": shot.scene.alt, "variants": {}})
+        if shot.scene.phone_alt:
+            scene["phoneAlt"] = shot.scene.phone_alt
         width, height = sizes[shot.name]
         variants = scene["variants"]
         assert isinstance(variants, dict)

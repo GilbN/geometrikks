@@ -150,6 +150,21 @@ test("a pinned field stays in the bar and its x keeps the button", async ({ page
   await expect(bar(page).getByRole("combobox", { name: "Status filter" })).toBeFocused()
 })
 
+test("a linked status class opens in the Status picker and moves to Exclude", async ({ page }) => {
+  await page.goto("/access-logs?statusClass=5")
+  await bar(page).getByRole("combobox", { name: "Status is 5xx" }).click()
+  await page.getByRole("radio", { name: "is not" }).click()
+  await expect.poll(() => param(page, "statusx")).toBe('["5xx"]')
+  expect(param(page, "statusClass")).toBeNull()
+  const search = page.getByPlaceholder("Search status…")
+  await search.fill("503")
+  await search.press("Enter")
+  await expect.poll(() => param(page, "statusx")).toBe("[503]")
+  await search.fill("5xx")
+  await search.press("Enter")
+  await expect.poll(() => param(page, "statusx")).toBe('["5xx"]')
+})
+
 test("filters set elsewhere show as chips, and Clear takes them all", async ({ page }) => {
   await page.goto(
     `/access-logs?hostx=${encodeURIComponent('["status.example.com"]')}&method=${encodeURIComponent('["GET"]')}`,
@@ -204,4 +219,57 @@ test("/ opens the Filter menu on a page whose bar has no search field", async ({
   await expect(geoBar.getByRole("button", { name: "Add a filter" })).toBeVisible()
   await page.keyboard.press("/")
   await expect(page.getByRole("combobox", { name: "Filter by" })).toBeFocused()
+})
+
+test("status shortcuts and Listed keep a linked host and window on both requests", async ({
+  page,
+}) => {
+  const logWindow = JSON.stringify({ from: "2026-03-28T23:00:00Z", to: "2026-03-29T21:59:59Z" })
+  const host = JSON.stringify(["media.example"])
+  const query = new URLSearchParams({ statusClass: "5", host, logWindow })
+  await page.goto("/access-logs?" + query)
+  const group = bar(page).getByRole("radiogroup", { name: "HTTP status" })
+  await expect(group.getByRole("radio", { name: "5xx" })).toBeChecked()
+  await addFilter(page).click()
+  await page.getByRole("option", { name: /Status/ }).click()
+  const search = page.getByPlaceholder("Search status…")
+  await search.fill("502")
+  await search.press("Enter")
+  await expect.poll(() => param(page, "statusx")).toBe("[502]")
+  await page.keyboard.press("Escape")
+  await expect(group.getByRole("radio", { checked: true })).toHaveCount(0)
+  const listed = bar(page).getByRole("button", { name: "Listed", exact: true })
+  await listed.click()
+  await expect(listed).toHaveAttribute("aria-pressed", "true")
+  expect(param(page, "statusClass")).toBe("5")
+  expect(param(page, "statusx")).toBe("[502]")
+
+  const sent = ["", "/timeline"].map((suffix) =>
+    page.waitForRequest((request) => {
+      const url = new URL(request.url())
+      return (
+        url.pathname.replace(/\/$/, "") === "/api/v1/access-logs" + suffix &&
+        url.searchParams.has("listed") &&
+        url.searchParams.get("statusIn") === "400"
+      )
+    }),
+  )
+  await group.getByRole("radio", { name: "4xx" }).click()
+  for (const request of await Promise.all(sent)) {
+    const params = new URL(request.url()).searchParams
+    expect(params.get("listed")).toBe("true")
+    expect(params.get("hostIn")).toBe("media.example")
+    expect(params.getAll("statusIn")).toHaveLength(100)
+    expect(params.has("statusNotIn")).toBe(false)
+  }
+  await page.reload()
+  await expect(group.getByRole("radio", { name: "4xx" })).toBeChecked()
+  await expect(listed).toHaveAttribute("aria-pressed", "true")
+  await group.getByRole("radio", { name: "All" }).click()
+  await expect.poll(() => param(page, "statusClass")).toBeNull()
+  expect(param(page, "listed")).toBe("true")
+  expect(param(page, "host")).toBe(host)
+  expect(param(page, "logWindow")).toBe(logWindow)
+  await bar(page).getByRole("button", { name: "Clear", exact: true }).click()
+  await expect(listed).toHaveAttribute("aria-pressed", "false")
 })

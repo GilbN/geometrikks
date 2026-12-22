@@ -17,7 +17,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -134,9 +134,7 @@ function DropNetworksCardBody() {
       className="scroll-mt-4 py-4 outline-none"
     >
       <CardHeader className="flex flex-row flex-wrap items-center gap-x-3 gap-y-2 pb-1">
-        <CardTitle className="mr-auto text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          DROP networks in your traffic · last {days} days
-        </CardTitle>
+        <CardTitle className="mr-auto">DROP networks in your traffic · last {days} days</CardTitle>
         <ToggleGroup
           type="single"
           variant="outline"
@@ -155,6 +153,10 @@ function DropNetworksCardBody() {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+        <CardDescription className="basis-full">
+          GeoMetrikks matches your traffic against Spamhaus DROP without blocking anything. Banning
+          a listed network is a separate step through CrowdSec.
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -248,6 +250,8 @@ function DropNetworksCardBody() {
           total={total}
           pageSize={TABLE_PAGE_SIZE}
           onPageChange={setPage}
+          disabled={isPlaceholderData}
+          label="DROP networks pages"
         />
         <DropCredit
           updatedAt={freshness.updatedAt}

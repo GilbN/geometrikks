@@ -4,44 +4,56 @@
     "tour-desktop": {
       "width": 1280,
       "height": 692,
-      "duration": 82.13,
-      "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Error logs, Geo logs, Security and Status.",
+      "duration": 111.63,
+      "alt": "Check flagged traffic in Overview, follow requests on the live map and in Traffic flow, then search the logs, check an IP's approximate location and review Security and Status.",
       "chapters": [
         {
           "label": "Overview",
           "start": 0.003
         },
         {
+          "label": "Flagged traffic",
+          "start": 5.108
+        },
+        {
           "label": "Map",
-          "start": 4.456
+          "start": 14.971
         },
         {
           "label": "Analytics",
-          "start": 17.088
+          "start": 27.691
+        },
+        {
+          "label": "Traffic flow",
+          "start": 41.35
         },
         {
           "label": "Access logs",
-          "start": 29.642
+          "start": 49.924
         },
         {
           "label": "Search",
-          "start": 42.441
+          "start": 65.379
+        },
+        {
+          "label": "IP inspector",
+          "start": 68.384
         },
         {
           "label": "Error logs",
-          "start": 51.393
+          "start": 78.207
         },
         {
           "label": "Geo logs",
-          "start": 63.495
+          "start": 91.521
         },
         {
           "label": "Security",
-          "start": 67.77
+          "start": 96.055
         },
         {
           "label": "Status",
-          "start": 76.404
+          "start": 105.37
         }
       ],
       "files": {
@@ -53,40 +65,52 @@
     "tour-phone": {
       "width": 590,
       "height": 1280,
-      "duration": 45.4,
-      "alt": "A walk through Overview, the live map, Analytics, Access logs, search, Error logs, Security and Status on a phone.",
+      "duration": 57.37,
+      "alt": "On a phone, check flagged traffic, explore the live map and Traffic flow, see an IP's approximate location, then review Error logs, Security and Status.",
       "chapters": [
         {
           "label": "Overview",
-          "start": 0.002
+          "start": 0.003
+        },
+        {
+          "label": "Flagged traffic",
+          "start": 2.003
         },
         {
           "label": "Map",
-          "start": 3.812
+          "start": 8.124
         },
         {
           "label": "Analytics",
-          "start": 10.15
+          "start": 14.333
+        },
+        {
+          "label": "Traffic flow",
+          "start": 17.573
         },
         {
           "label": "Access logs",
-          "start": 16.374
+          "start": 24.642
         },
         {
           "label": "Search",
-          "start": 21.823
+          "start": 30.392
+        },
+        {
+          "label": "IP inspector",
+          "start": 33.291
         },
         {
           "label": "Error logs",
-          "start": 28.102
+          "start": 40.198
         },
         {
           "label": "Security",
-          "start": 35.462
+          "start": 47.423
         },
         {
           "label": "Status",
-          "start": 40.191
+          "start": 52.129
         }
       ],
       "files": {
@@ -98,40 +122,44 @@
     "attack-desktop": {
       "width": 1280,
       "height": 692,
-      "duration": 75.63,
-      "alt": "A scanner shows up on the live map, is looked up in the IP inspector, banned through CrowdSec, reported to AbuseIPDB, and ends on the Banned IPs map.",
+      "duration": 85.47,
+      "alt": "An operator spots a scanner on the live map, checks a request spike in the IP inspector, bans the IP through CrowdSec, simulates an AbuseIPDB report and finds the ban on the map.",
       "chapters": [
         {
           "label": "Live map",
-          "start": 0.003
+          "start": 0.002
         },
         {
           "label": "A scanner",
-          "start": 5.343
+          "start": 5.395
         },
         {
           "label": "IP inspector",
-          "start": 9.612
+          "start": 9.592
+        },
+        {
+          "label": "Request spike",
+          "start": 17.956
         },
         {
           "label": "Ban",
-          "start": 17.123
+          "start": 24.357
         },
         {
           "label": "Its requests",
-          "start": 27.47
+          "start": 34.835
         },
         {
           "label": "Report",
-          "start": 34.804
+          "start": 42.548
         },
         {
           "label": "Security",
-          "start": 44.546
+          "start": 53.023
         },
         {
           "label": "Banned map",
-          "start": 56.672
+          "start": 65.725
         }
       ],
       "files": {
@@ -143,8 +171,8 @@
     "attack-phone": {
       "width": 590,
       "height": 1280,
-      "duration": 38.33,
-      "alt": "A scanner shows up in the live tail on a phone, is looked up in the IP inspector, banned through CrowdSec, and found on the map with its ban.",
+      "duration": 44.5,
+      "alt": "On a phone, an operator spots a scanner in the live tail, checks a request spike in the IP inspector, bans the IP through CrowdSec and finds the ban on the map.",
       "chapters": [
         {
           "label": "Live map",
@@ -152,23 +180,27 @@
         },
         {
           "label": "A scanner",
-          "start": 5.003
+          "start": 5.004
         },
         {
           "label": "IP inspector",
-          "start": 9.912
+          "start": 11.13
+        },
+        {
+          "label": "Request spike",
+          "start": 17.329
         },
         {
           "label": "Ban",
-          "start": 17.215
+          "start": 22.906
         },
         {
           "label": "Security",
-          "start": 26.584
+          "start": 32.254
         },
         {
           "label": "Banned map",
-          "start": 31.274
+          "start": 37.145
         }
       ],
       "files": {

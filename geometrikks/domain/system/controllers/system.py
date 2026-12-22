@@ -230,6 +230,7 @@ class SystemController(Controller):
                 license=DATASET_LICENSE,
                 source_url=DATASET_URL,
             ),
+            drop_enabled=s.drop.enabled,
             drop_lists=await _drop_lists_about(db_engine, enabled=s.drop.enabled),
             # A second connect to a database that just failed can wait out the full connect timeout again.
             abuseipdb_blacklist=(

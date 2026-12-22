@@ -106,6 +106,43 @@ async def get(client: AsyncTestClient, path: str, window: dict, **extra) -> dict
     return response.json()
 
 
+async def test_overview_excludes_muted_clients_but_keeps_unidentified_lines(client, traffic, pg_session_maker):
+    await mute(client, "203.0.113.0/24")
+    window = {"startDate": traffic["fromTimestamp"], "endDate": traffic["toTimestamp"]}
+    start = datetime.fromisoformat(window["startDate"])
+    async with pg_session_maker() as session:
+        for ip in (MAPPED, None):
+            await session.execute(
+                text("INSERT INTO access_log_debug (created_at, ip_address, raw_line, is_malformed) "
+                     "VALUES (:at, :ip, 'bad line', true)"),
+                {"at": start + timedelta(hours=1), "ip": ip},
+            )
+        for ip in (MUTED, "198.51.100.1"):
+            await session.execute(
+                text("INSERT INTO access_logs (timestamp, ip_address, method, url, status_code, bytes_sent) "
+                     "VALUES (:at, :ip, 'GET', '/', 200, 20)"),
+                {"at": start - timedelta(hours=1), "ip": ip},
+            )
+        await session.commit()
+
+    summary = await get(client, "/analytics/summary", window, comparePrevious="true", **FLAG)
+    current = summary["currentPeriod"]
+    assert current["totalRequests"] == current["totalGeoEvents"] == UNLISTED_ROWS
+    assert current["uniqueIps"] == 2
+    assert current["malformedRequests"] == 1
+    assert summary["previousPeriod"]["totalRequests"] == 1
+    geo = await get(client, "/analytics/geo-time-series", window, **FLAG)
+    assert sum(point["totalGeoEvents"] for point in geo["data"]) == UNLISTED_ROWS
+    malformed = await get(client, "/analytics/malformed-time-series", window, **FLAG)
+    assert sum(point["malformedRequests"] for point in malformed["data"]) == 1
+    origins = await get(client, "/geo-locations/traffic-origins", traffic, **FLAG)
+    assert origins["events"] == UNLISTED_ROWS
+    assert [row["eventCount"] for row in origins["topCountries"]] == [3, 2]
+    unfiltered = await get(client, "/analytics/summary", window)
+    assert unfiltered["currentPeriod"]["totalRequests"] == 10
+    assert unfiltered["currentPeriod"]["malformedRequests"] == 2
+
+
 async def test_access_logs_drop_the_muted_ip_and_count_only_the_rest(client, traffic):
     await mute(client)
     body = await get(client, "/access-logs/", {}, **FLAG)
@@ -401,3 +438,73 @@ async def test_access_logs_timeline_subtracts_muted_hosts_and_matches_cidr_fallb
     await mute(client, "203.0.113.0/24")
     cidr_timeline = await get(client, "/access-logs/timeline", WEEK, **FLAG)
     assert cidr_timeline["buckets"] == single_host["buckets"]
+
+
+@pytest.mark.parametrize("path", ["aggregate", "raw"])
+async def test_geojson_excludes_keep_nulls_and_respect_the_mute(
+    path, client, pg_engine, pg_session_maker, clean_tables, clean_muted_ips
+):
+    moment, window = (SEED_HOUR, WEEK) if path == "aggregate" else (NOW - timedelta(hours=3), RECENT)
+    async with pg_session_maker() as session:
+        oslo = await _insert_location(
+            session, geohash="exclno", latitude=59.91, longitude=10.75,
+            country_code="NO", country_name="Norway", city="Oslo",
+        )
+        umea = await _insert_location(
+            session, geohash="exclse", latitude=63.83, longitude=20.26,
+            country_code="SE", country_name="Sweden", city="Umea",
+        )
+        no_city = await _insert_location(
+            session, geohash="exclus", latitude=37.75, longitude=-97.82,
+            country_code="US", country_name="United States", city=None,
+        )
+        events = [
+            ("198.51.100.1", "web1", oslo, 3),
+            (MUTED, "web1", oslo, 4),
+            ("198.51.100.2", "web2", umea, 2),
+            (MUTED, "web2", umea, 1),
+            ("198.51.100.3", "web2", no_city, 2),
+        ]
+        for index, (ip, server, location_id, hits) in enumerate(events):
+            for hit in range(hits):
+                await session.execute(
+                    text(
+                        "INSERT INTO geo_events (timestamp, ip_address, server, location_id, "
+                        "autonomous_system_number, autonomous_system_organization) "
+                        "VALUES (:ts, :ip, :server, :loc, 64496, 'Org')"
+                    ),
+                    {"ts": moment + timedelta(minutes=index * 5 + hit), "ip": ip, "server": server, "loc": location_id},
+                )
+        await session.commit()
+    if path == "aggregate":
+        assert await refresh_caggs_range(pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)) == []
+
+    def counts(geojson: dict) -> dict:
+        return {feature["properties"]["city"]: feature["properties"]["eventCount"] for feature in geojson["features"]}
+
+    await mute(client)
+    without_web1 = await get(client, "/geo-locations/geojson", window, serverNotIn="web1")
+    assert counts(without_web1) == {"Umea": 3, None: 2}
+    assert without_web1["stats"]["events"] == 5
+
+    without_web1_muted = await get(client, "/geo-locations/geojson", window, serverNotIn="web1", **FLAG)
+    assert counts(without_web1_muted) == {"Umea": 2, None: 2}
+    assert without_web1_muted["stats"]["events"] == 4
+
+    without_norway = await get(client, "/geo-locations/geojson", window, countryCodeNotIn="NO", **FLAG)
+    assert counts(without_norway) == {"Umea": 2, None: 2}
+
+    without_oslo = await get(client, "/geo-locations/geojson", window, cityNotIn="Oslo")
+    assert counts(without_oslo) == {"Umea": 3, None: 2}
+
+    without_oslo_muted = await get(client, "/geo-locations/geojson", window, cityNotIn="Oslo", **FLAG)
+    assert counts(without_oslo_muted) == {"Umea": 2, None: 2}
+
+    contradiction = await get(client, "/geo-locations/geojson", window, serverIn="web2", serverNotIn="web2")
+    assert contradiction["features"] == []
+
+    summary = await get(
+        client, "/geo-events/summary", window, comparePrevious="true", countryCodeNotIn=["NO", "SE", "US"]
+    )
+    assert summary["currentPeriod"] == {"totalEvents": 0, "uniqueIps": 0, "uniqueCountries": 0, "uniqueCities": 0}
+    assert summary["previousPeriod"] is None

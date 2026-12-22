@@ -213,6 +213,21 @@ function params(page: Page) {
   }
 }
 
+test("Banned and Captcha labels match their icons in Standard dark mode", async ({ page }) => {
+  const fixture = await routeDecisions(page, 375, 812)
+  const captcha = fixture.pages[1][2]
+  captcha.type = "captcha"
+  captcha.decisions[0].type = "captcha"
+  await page.addInitScript(() => localStorage.setItem("geometrikks-theme", "dark"))
+  await page.goto("/security")
+  for (const label of ["Banned", "Captcha"]) {
+    const badge = page.getByText(label, { exact: true }).first()
+    await expect(badge).toHaveCSS("box-shadow", /inset/)
+    const iconColor = await badge.locator("svg").evaluate((icon) => getComputedStyle(icon).stroke)
+    await expect(badge).toHaveCSS("color", iconColor)
+  }
+})
+
 test.describe("Active decisions, docked", () => {
   test("a decision's alert docks, keeps its link through a reload, and Back closes it", async ({
     page,
@@ -665,7 +680,7 @@ test.describe("Active decisions, marked and stepped", () => {
 test.describe("the map", () => {
   const IP = "198.51.100.1"
 
-  async function routeMap(page: Page) {
+  async function routeMap(page: Page, ip = IP) {
     await page.addInitScript(() => {
       localStorage.setItem("geometrikks-map-layer", "markers")
       localStorage.setItem("geometrikks-map-live", "false")
@@ -698,7 +713,7 @@ test.describe("the map", () => {
               countryCode: "NO",
               countryName: "Norway",
               eventCount: 40,
-              ipAddress: IP,
+              ipAddress: ip,
               lastSeen: new Date().toISOString(),
               latitude: 59.91,
               locationId: 131,
@@ -745,20 +760,20 @@ test.describe("the map", () => {
           locationId: 131,
           uniqueIps: 1,
           topIps: [
-            { ipAddress: IP, eventCount: 40, location: null, asn: null, asOrganization: null },
+            { ipAddress: ip, eventCount: 40, location: null, asn: null, asOrganization: null },
           ],
         },
       }),
     )
     await page.route("**/api/v1/crowdsec/banned-ips", (route) =>
-      route.fulfill({ json: [{ ip: IP, type: "ban" }] }),
+      route.fulfill({ json: [{ ip, type: "ban" }] }),
     )
     await page.route("**/api/v1/crowdsec/decisions/lookup?*", (route) =>
       route.fulfill({
         json: [
           {
             id: 1,
-            ip: IP,
+            ip,
             type: "ban",
             scope: "Ip",
             origin: "crowdsec",
@@ -772,6 +787,118 @@ test.describe("the map", () => {
         ],
       }),
     )
+  }
+
+  for (const ip of [IP, "2001:0db8:abcd:1234:5678:90ab:cdef:1234"]) {
+    test(`the phone map shows the full marked address ${ip} beside Copy`, async ({ page }) => {
+      await routeDecisions(page, 375, 812)
+      await routeMap(page, ip)
+      const copied: string[] = []
+      await page.exposeFunction("recordCopy", (value: string) => copied.push(value))
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: { writeText: Reflect.get(window, "recordCopy") },
+        })
+      })
+      await page.goto(`/map?focusIp=${encodeURIComponent(ip)}`)
+      const address = page.getByText(ip, { exact: true })
+      const trigger = page.locator('button[aria-haspopup="dialog"]').filter({ has: address })
+      const markedIp = trigger.locator('[data-decision="ban"]')
+      await expect(markedIp).toHaveCSS("box-shadow", /inset/)
+      const tint = await markedIp.evaluate((el) => getComputedStyle(el).backgroundColor)
+      for (const container of [trigger, page.getByRole("heading")]) {
+        const label = container.getByText(ip, { exact: true })
+        await expect(label).toBeVisible()
+        const layout = await label.evaluate((el) => {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          return {
+            lines: new Set(Array.from(range.getClientRects(), (rect) => rect.top)).size,
+            clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+          }
+        })
+        expect(layout.clipped).toBe(false)
+        if (ip === IP) expect(layout.lines).toBe(1)
+        else expect(layout.lines).toBeLessThanOrEqual(3)
+        await page.getByRole("button", { name: `Copy ${ip}`, exact: true }).click()
+        if (container === trigger) await trigger.click()
+      }
+      await expect.poll(() => copied).toEqual([ip, ip])
+      const badge = page.getByRole("dialog").getByText("Banned", { exact: true })
+      await expect(badge).toHaveCSS("background-color", tint)
+    })
+  }
+
+  for (const outcome of [
+    "an error",
+    "an error with a cached list",
+    "no decisions",
+    "a new ban",
+  ] as const) {
+    test(`DROP details stay open when the decision lookup returns ${outcome}`, async ({ page }) => {
+      await routeDecisions(page)
+      await routeMap(page)
+      const held = gate()
+      await page.route("**/api/v1/system/about", async (route) => {
+        const about = await (await route.fetch()).json()
+        about.dropLists = {
+          ...about.dropLists,
+          enabled: true,
+          loaded: true,
+          updatedAt: "2026-11-08T06:00:00Z",
+        }
+        await route.fulfill({ json: about })
+      })
+      await page.route("**/api/v1/drop/lists", (route) =>
+        route.fulfill({
+          json: {
+            enabled: true,
+            loaded: true,
+            stale: false,
+            updatedAt: "2026-11-08T06:00:00Z",
+            copyright: null,
+            feeds: [],
+            asns: [],
+            networks: [{ cidr: "198.51.100.0/24", sblId: "SBL000001" }],
+          },
+        }),
+      )
+      await page.route(/\/crowdsec\/(banned-ips|decisions\/lookup\?)/, async (route) => {
+        const lookup = route.request().url().includes("lookup")
+        if (!lookup && (outcome === "a new ban" || outcome === "an error with a cached list")) {
+          return route.fulfill({ json: [] })
+        }
+        await held.opened
+        if (outcome === "a new ban") return route.fallback()
+        await route.fulfill({
+          status: outcome === "no decisions" && lookup ? 200 : 503,
+          json: [],
+        })
+      })
+      await page.goto(`/map?focusIp=${IP}`)
+      const popup = page.locator(".geo-popup")
+      await popup.getByRole("button", { name: /^1\.\s198\.51\.100\.1/ }).click()
+      const why = page.getByRole("dialog", { name: `Why ${IP} is marked` })
+      const actions = why.getByRole("button", { name: /^(Ban|Unban)$/ })
+      const absent = why.getByText(/No CrowdSec decision|has not blocked/)
+      await expect(why.getByText("Loading decision…")).toBeVisible()
+      await expect(actions).toHaveCount(0)
+      await expect(absent).toHaveCount(0)
+      held.release()
+      if (outcome === "a new ban") {
+        await expect(why.getByRole("button", { name: /scenario-1/ })).toBeVisible()
+        await expect(why.getByText(/CrowdSec results differ/)).toBeVisible()
+        await expect(actions).toHaveCount(0)
+        await expect(absent).toHaveCount(0)
+      } else if (outcome !== "no decisions") {
+        await expect(why.getByText("Decision unavailable")).toBeVisible()
+        await expect(actions).toHaveCount(0)
+        await expect(absent).toHaveCount(0)
+      } else {
+        await expect(why.getByText(/No CrowdSec decision/)).toBeVisible()
+        await expect(actions).toHaveText("Ban")
+      }
+    })
   }
 
   test("on the map, a scenario in a popup's decision list docks its alert", async ({ page }) => {

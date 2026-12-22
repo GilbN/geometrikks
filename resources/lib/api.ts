@@ -3,7 +3,12 @@
  */
 
 import axios from "axios"
-import type { AccessLogTimeline, GeoLogEntry, ReportItemInput } from "@/generated/api/types.gen"
+import type {
+  AccessLogTimeline,
+  GeoLogEntry,
+  ReportItemInput,
+  TrafficOriginsResponse,
+} from "@/generated/api/types.gen"
 import {
   apiV1GeoEventsFacetsGetGeoLogFacets,
   apiV1GeoEventsLogsGetGeoLogs,
@@ -18,12 +23,15 @@ import {
   apiV1GeoEventsTopCountriesGetGeoLogTopCountries,
   apiV1GeoEventsTopIpsGetGeoLogTopIps,
   apiV1AnalyticsGeoTimeSeriesGetGeoTimeSeries,
+  apiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeries,
+  apiV1AnalyticsFlaggedTrafficGetFlaggedTraffic,
   apiV1AnalyticsTimeSeriesGetTimeSeries,
   apiV1AnalyticsTopCitiesGetTopCities,
   apiV1AnalyticsTopCountriesGetTopCountries,
   apiV1AnalyticsTopIpsGetTopIps,
   apiV1AnalyticsTopUrlsGetTopUrls,
   apiV1AnalyticsTopAsnsGetTopAsns,
+  apiV1AnalyticsTrafficFlowGetTrafficFlow,
   apiV1AnalyticsTopUserAgentsGetTopUserAgents,
   apiV1AnalyticsIpProfileGetIpProfile,
   apiV1ReportsAbuseGetAbuseReport,
@@ -36,6 +44,8 @@ import {
   apiV1AbuseipdbBlacklistGetBlacklist,
   apiV1AbuseipdbStatusGetAbuseipdbStatus,
   apiV1ErrorLogsStatusGetErrorLogStatus,
+  apiV1ErrorLogsOverviewGetErrorLogOverview,
+  apiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgement,
   apiV1ErrorLogsProblemsListProblems,
   apiV1ErrorLogsProblemsOptionsListProblemOptions,
   apiV1ErrorLogsProblemsLabelsListProblemLabels,
@@ -48,6 +58,10 @@ import {
   apiV1AuthApiKeysListApiKeys,
   apiV1AuthApiKeysCreateApiKey,
   apiV1AuthApiKeysKeyIdRevokeApiKey,
+  apiV1HostIconsListHostIcons,
+  apiV1HostIconsUploadsListUploads,
+  apiV1HostIconsUploadsUploadIdDeleteRemoveUpload,
+  apiV1HostIconsSetHostIcon,
   apiV1MutedIpsListMutedIps,
   apiV1MutedIpsCreateMutedIp,
   apiV1MutedIpsEntryIdDeleteMutedIp,
@@ -59,6 +73,7 @@ import type { LineSort } from "@/lib/error-logs-search"
 import type {
   AsnFacet,
   FilterValueMatches,
+  SetHostIconPayload,
   CreateMutedIpPayload,
   MutedIpView,
   GeoJsonFeatureCollection as GeoJSONFeatureCollection,
@@ -235,6 +250,37 @@ export async function createApiKey(payload: CreateApiKeyPayload): Promise<Create
 
 export async function revokeApiKey(keyId: string): Promise<void> {
   await apiV1AuthApiKeysKeyIdRevokeApiKey({ path: { key_id: keyId }, throwOnError: true })
+}
+
+export async function fetchHostIcons(signal?: AbortSignal) {
+  const { data } = await apiV1HostIconsListHostIcons({ signal, throwOnError: true })
+  return data
+}
+
+export async function fetchIconUploads(signal?: AbortSignal) {
+  const { data } = await apiV1HostIconsUploadsListUploads({ signal, throwOnError: true })
+  return data
+}
+
+export async function deleteIconUpload({
+  uploadId,
+  expectedRevisions,
+}: {
+  uploadId: string
+  expectedRevisions: string[]
+}) {
+  const { data } = await apiV1HostIconsUploadsUploadIdDeleteRemoveUpload({
+    path: { upload_id: uploadId },
+    body: { expectedRevisions },
+    signal: AbortSignal.timeout(15_000),
+    throwOnError: true,
+  })
+  return data
+}
+
+export async function setHostIcon(payload: SetHostIconPayload) {
+  const { data } = await apiV1HostIconsSetHostIcon({ body: payload, throwOnError: true })
+  return data
 }
 
 export async function fetchMutedIps(signal?: AbortSignal): Promise<MutedIpView[]> {
@@ -690,12 +736,15 @@ export interface SummaryParams {
   comparePrevious?: boolean
 }
 
-export async function fetchSummary(params: SummaryParams): Promise<SummaryResponse> {
+export async function fetchSummary(
+  params: SummaryParams & { excludeMutedIps?: boolean },
+): Promise<SummaryResponse> {
   const { data } = await api.get<SummaryResponse>("/analytics/summary", {
     params: {
       startDate: params.startDate,
       endDate: params.endDate,
       comparePrevious: params.comparePrevious ?? true,
+      excludeMutedIps: params.excludeMutedIps,
     },
   })
   return data
@@ -729,14 +778,28 @@ export interface GeoJSONParams {
   ips?: string[]
   /** Exact IPs to exclude; forces a raw geo_events scan on the backend. */
   ipsExclude?: string[]
-  /** Servers; reads the server-dimensioned location CAGGs, falling back
-   * to a raw geo_events scan on installs that have not migrated. */
+  /** Servers to include or exclude; both read the server-dimensioned location
+   * CAGGs, falling back to a raw geo_events scan on installs that have not migrated. */
   servers?: string[]
+  serversExclude?: string[]
   /** ASNs to include; forces a raw geo_events scan on the backend. */
   asns?: number[]
   /** ASNs to exclude (rows without ASN data are kept); forces a raw scan. */
   asnsExclude?: number[]
+  countryCodesExclude?: string[]
+  citiesExclude?: string[]
   excludeMutedIps?: boolean
+}
+
+export async function fetchTrafficOrigins(
+  fromTimestamp: string,
+  toTimestamp: string,
+  excludeMutedIps?: boolean,
+) {
+  const { data } = await api.get<TrafficOriginsResponse>("/geo-locations/traffic-origins", {
+    params: { fromTimestamp, toTimestamp, excludeMutedIps },
+  })
+  return data
 }
 
 export async function fetchGeoJSON(params: GeoJSONParams): Promise<GeoJSONFeatureCollection> {
@@ -751,6 +814,9 @@ export async function fetchGeoJSON(params: GeoJSONParams): Promise<GeoJSONFeatur
       serverIn: params.servers?.length ? params.servers : undefined,
       asnIn: params.asns?.length ? params.asns : undefined,
       asnNotIn: params.asnsExclude?.length ? params.asnsExclude : undefined,
+      countryCodeNotIn: params.countryCodesExclude?.length ? params.countryCodesExclude : undefined,
+      cityNotIn: params.citiesExclude?.length ? params.citiesExclude : undefined,
+      serverNotIn: params.serversExclude?.length ? params.serversExclude : undefined,
       excludeMutedIps: params.excludeMutedIps || undefined,
     },
   })
@@ -866,9 +932,8 @@ export async function fetchTopCountries(params: TopIPsParams): Promise<TopCountr
 
 /**
  * Country/city/IP/host/ASN filters shared by the analytics page's seven filterable
- * endpoints (not geo-time-series, which stays unfiltered). The generated
- * fetch client serializes arrays as repeated keys (?countryCode=NO&countryCode=SE)
- * by default, matching what Litestar expects.
+ * endpoints. The generated client repeats array keys (?countryCode=NO&countryCode=SE)
+ * as Litestar expects.
  */
 export interface AnalyticsFilterParams {
   countryCodes?: string[]
@@ -879,6 +944,8 @@ export interface AnalyticsFilterParams {
   hostsExclude?: string[]
   asns?: number[]
   asnsExclude?: number[]
+  countryCodesExclude?: string[]
+  citiesExclude?: string[]
   excludeMutedIps?: boolean
 }
 
@@ -892,8 +959,22 @@ function analyticsFilterQuery(params: AnalyticsFilterParams) {
     hostNotIn: params.hostsExclude?.length ? params.hostsExclude : undefined,
     asnIn: params.asns?.length ? params.asns : undefined,
     asnNotIn: params.asnsExclude?.length ? params.asnsExclude : undefined,
+    countryCodeNotIn: params.countryCodesExclude?.length ? params.countryCodesExclude : undefined,
+    cityNotIn: params.citiesExclude?.length ? params.citiesExclude : undefined,
     excludeMutedIps: params.excludeMutedIps || undefined,
   }
+}
+
+export async function fetchTrafficFlow(params: TimeSeriesParams & AnalyticsFilterParams) {
+  const { data } = await apiV1AnalyticsTrafficFlowGetTrafficFlow({
+    query: {
+      startDate: params.startDate,
+      endDate: params.endDate,
+      ...analyticsFilterQuery(params),
+    },
+    throwOnError: true,
+  })
+  return data
 }
 
 export async function fetchTimeSeries(params: TimeSeriesParams & AnalyticsFilterParams) {
@@ -910,13 +991,36 @@ export async function fetchTimeSeries(params: TimeSeriesParams & AnalyticsFilter
   return data
 }
 
-export async function fetchGeoTimeSeries(params: TimeSeriesParams) {
+export async function fetchFlaggedTraffic(
+  startDate: string,
+  endDate: string,
+  excludeMutedIps?: boolean,
+) {
+  const { data } = await apiV1AnalyticsFlaggedTrafficGetFlaggedTraffic({
+    query: { startDate, endDate, excludeMutedIps },
+    throwOnError: true,
+  })
+  return data
+}
+
+export async function fetchMalformedTimeSeries(
+  params: TimeSeriesParams & { excludeMutedIps?: boolean },
+) {
+  const { data } = await apiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeries({
+    query: { ...params, tz: BROWSER_TZ },
+    throwOnError: true,
+  })
+  return data
+}
+
+export async function fetchGeoTimeSeries(params: TimeSeriesParams & { excludeMutedIps?: boolean }) {
   const { data } = await apiV1AnalyticsGeoTimeSeriesGetGeoTimeSeries({
     query: {
       startDate: params.startDate,
       endDate: params.endDate,
       granularity: params.granularity,
       tz: BROWSER_TZ,
+      excludeMutedIps: params.excludeMutedIps,
     },
     throwOnError: true,
   })
@@ -1080,7 +1184,9 @@ export interface ErrorLogFilterParams {
   contextIn?: string[]
   contextNotIn?: string[]
   methodIn?: string[]
+  methodNotIn?: string[]
   httpVersionIn?: string[]
+  httpVersionNotIn?: string[]
   hostIn?: string[]
   hostNotIn?: string[]
   serverNameIn?: string[]
@@ -1090,13 +1196,17 @@ export interface ErrorLogFilterParams {
   clientIpIn?: string[]
   clientIpNotIn?: string[]
   countryCodeIn?: string[]
+  countryCodeNotIn?: string[]
   cityIn?: string[]
+  cityNotIn?: string[]
   asnIn?: number[]
   asnNotIn?: number[]
   upstreamIn?: string[]
   upstreamNotIn?: string[]
   connectionIn?: number[]
+  connectionNotIn?: number[]
   problemKeyIn?: string[]
+  problemKeyNotIn?: string[]
   excludeMutedIps?: boolean
 }
 
@@ -1113,7 +1223,9 @@ function errorLogFilterQuery(params: ErrorLogFilterParams) {
     contextIn: list(params.contextIn),
     contextNotIn: list(params.contextNotIn),
     methodIn: list(params.methodIn),
+    methodNotIn: list(params.methodNotIn),
     httpVersionIn: list(params.httpVersionIn),
+    httpVersionNotIn: list(params.httpVersionNotIn),
     hostIn: list(params.hostIn),
     hostNotIn: list(params.hostNotIn),
     serverNameIn: list(params.serverNameIn),
@@ -1123,13 +1235,17 @@ function errorLogFilterQuery(params: ErrorLogFilterParams) {
     clientIpIn: list(params.clientIpIn),
     clientIpNotIn: list(params.clientIpNotIn),
     countryCodeIn: list(params.countryCodeIn),
+    countryCodeNotIn: list(params.countryCodeNotIn),
     cityIn: list(params.cityIn),
+    cityNotIn: list(params.cityNotIn),
     asnIn: list(params.asnIn),
     asnNotIn: list(params.asnNotIn),
     upstreamIn: list(params.upstreamIn),
     upstreamNotIn: list(params.upstreamNotIn),
     connectionIn: list(params.connectionIn),
+    connectionNotIn: list(params.connectionNotIn),
     problemKeyIn: list(params.problemKeyIn),
+    problemKeyNotIn: list(params.problemKeyNotIn),
     excludeMutedIps: params.excludeMutedIps || undefined,
     tz: BROWSER_TZ,
   }
@@ -1140,16 +1256,34 @@ export interface ErrorProblemsPage extends ProblemList {
   sent: ErrorLogFilterParams
 }
 
+export async function setProblemAcknowledgement({
+  key,
+  ackRevision,
+  acknowledged,
+}: {
+  key: string
+  ackRevision: number
+  acknowledged: boolean
+}) {
+  const { data } = await apiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgement({
+    path: { key },
+    body: { acknowledged, ackRevision },
+    throwOnError: true,
+  })
+  return data
+}
+
 export async function fetchErrorProblems(
   params: ErrorLogFilterParams & {
     currentPage?: number
     pageSize?: number
     orderBy?: "lastSeen" | "lines"
+    attentionOnly?: boolean
   },
 ): Promise<ErrorProblemsPage> {
-  const { currentPage, pageSize, orderBy, ...sent } = params
+  const { currentPage, pageSize, orderBy, attentionOnly, ...sent } = params
   const { data } = await apiV1ErrorLogsProblemsListProblems({
-    query: { ...errorLogFilterQuery(sent), currentPage, pageSize, orderBy },
+    query: { ...errorLogFilterQuery(sent), currentPage, pageSize, orderBy, attentionOnly },
     throwOnError: true,
   })
   return { ...data, sent }
@@ -1276,11 +1410,31 @@ export async function fetchAccessErrorMatch(
   return data
 }
 
+export async function fetchErrorLogOverview(
+  params: ErrorLogFilterParams & {
+    distinct?: boolean
+    granularity?: "hourly" | "daily"
+    tz?: string
+  },
+) {
+  const { data } = await apiV1ErrorLogsOverviewGetErrorLogOverview({
+    query: {
+      ...errorLogFilterQuery(params),
+      tz: params.tz ?? BROWSER_TZ,
+      distinct: params.distinct,
+      granularity: params.granularity,
+    },
+    throwOnError: true,
+  })
+  return data
+}
+
 export async function fetchErrorLogTimeline(
   params: ErrorLogFilterParams,
+  granularity?: "hourly" | "daily",
 ): Promise<ErrorLogTimeline> {
   const { data } = await apiV1ErrorLogsTimelineGetErrorLogTimeline({
-    query: errorLogFilterQuery(params),
+    query: { ...errorLogFilterQuery(params), granularity },
     throwOnError: true,
   })
   return data
@@ -1376,6 +1530,9 @@ export interface GeoLogFilterParams {
   servers?: string[]
   asns?: number[]
   asnsExclude?: number[]
+  countryCodesExclude?: string[]
+  citiesExclude?: string[]
+  serversExclude?: string[]
   excludeMutedIps?: boolean
 }
 
@@ -1389,6 +1546,9 @@ function geoLogFilterQuery(params: GeoLogFilterParams) {
     serverIn: params.servers?.length ? params.servers : undefined,
     asnIn: params.asns?.length ? params.asns : undefined,
     asnNotIn: params.asnsExclude?.length ? params.asnsExclude : undefined,
+    countryCodeNotIn: params.countryCodesExclude?.length ? params.countryCodesExclude : undefined,
+    cityNotIn: params.citiesExclude?.length ? params.citiesExclude : undefined,
+    serverNotIn: params.serversExclude?.length ? params.serversExclude : undefined,
     excludeMutedIps: params.excludeMutedIps || undefined,
   }
 }
@@ -1671,6 +1831,7 @@ export interface AccessLogsParams extends AccessLogFilterParams {
 }
 
 export interface AccessLogFilterParams {
+  listed?: boolean
   fromTimestamp: string
   toTimestamp: string
   /** Free-text search across url / referrer / user-agent. */
@@ -1681,6 +1842,8 @@ export interface AccessLogFilterParams {
   ipAddressNotIn?: string[]
   /** HTTP method(s) to include. */
   methodIn?: string[]
+  /** HTTP methods to exclude. */
+  methodNotIn?: string[]
   /** Exact host match(es), chosen from the facets list. */
   hostIn?: string[]
   /** Hosts to exclude. */
@@ -1691,15 +1854,23 @@ export interface AccessLogFilterParams {
   serverNotIn?: string[]
   /** Exact log-format match(es), chosen from the facets list. */
   logFormatIn?: string[]
+  /** Log formats to exclude. */
+  logFormatNotIn?: string[]
   /** Autonomous system number(s) to include. */
   asnIn?: number[]
   /** Autonomous system numbers to exclude. */
   asnNotIn?: number[]
   /** Exact city match(es). */
   cityIn?: string[]
+  /** Cities to exclude. */
+  cityNotIn?: string[]
   /** Exact ISO-3166 alpha-2 country code match(es). */
   countryCodeIn?: string[]
+  /** Country codes to exclude. */
+  countryCodeNotIn?: string[]
   statusIn?: number[]
+  /** Status codes to exclude. */
+  statusNotIn?: number[]
   excludeMutedIps?: boolean
 }
 
@@ -1711,23 +1882,42 @@ export async function fetchAccessLogLine(id: number, at: string): Promise<Access
 
 /** The list's filters as query params, shared with the timeline so both count the same lines. */
 function accessLogFilterQuery(params: AccessLogFilterParams) {
+  // Excluding all four classes would put 400 statusNotIn parameters in the request URL.
+  let excluded = params.statusNotIn
+  let otherStatusOnly: true | undefined
+  if (excluded && excluded.length >= 400) {
+    const standard = new Set(
+      excluded.filter((code) => Number.isInteger(code) && code >= 200 && code < 600),
+    )
+    if (standard.size === 400) {
+      otherStatusOnly = true
+      excluded = excluded.filter((code) => !standard.has(code))
+    }
+  }
   return {
+    listed: params.listed || undefined,
     fromTimestamp: params.fromTimestamp,
     toTimestamp: params.toTimestamp,
     searchString: params.searchString || undefined,
     ipAddressIn: params.ipAddressIn?.length ? params.ipAddressIn : undefined,
     ipAddressNotIn: params.ipAddressNotIn?.length ? params.ipAddressNotIn : undefined,
     methodIn: params.methodIn?.length ? params.methodIn : undefined,
+    methodNotIn: params.methodNotIn?.length ? params.methodNotIn : undefined,
     hostIn: params.hostIn?.length ? params.hostIn : undefined,
     hostNotIn: params.hostNotIn?.length ? params.hostNotIn : undefined,
     serverIn: params.serverIn?.length ? params.serverIn : undefined,
     serverNotIn: params.serverNotIn?.length ? params.serverNotIn : undefined,
     logFormatIn: params.logFormatIn?.length ? params.logFormatIn : undefined,
+    logFormatNotIn: params.logFormatNotIn?.length ? params.logFormatNotIn : undefined,
     asnIn: params.asnIn?.length ? params.asnIn : undefined,
     asnNotIn: params.asnNotIn?.length ? params.asnNotIn : undefined,
     cityIn: params.cityIn?.length ? params.cityIn : undefined,
+    cityNotIn: params.cityNotIn?.length ? params.cityNotIn : undefined,
     countryCodeIn: params.countryCodeIn?.length ? params.countryCodeIn : undefined,
+    countryCodeNotIn: params.countryCodeNotIn?.length ? params.countryCodeNotIn : undefined,
     statusIn: params.statusIn?.length ? params.statusIn : undefined,
+    statusNotIn: excluded?.length ? excluded : undefined,
+    otherStatusOnly,
     excludeMutedIps: params.excludeMutedIps || undefined,
   }
 }
@@ -1755,9 +1945,10 @@ export async function fetchAccessLogs(params: AccessLogsParams): Promise<AccessL
 /** Lines per hour or day under the list's filters; the buckets add up to the list's total. */
 export async function fetchAccessLogTimeline(
   params: AccessLogFilterParams,
+  granularity?: "hourly" | "daily",
 ): Promise<AccessLogTimeline> {
   const { data } = await api.get<AccessLogTimeline>("/access-logs/timeline", {
-    params: { ...accessLogFilterQuery(params), tz: BROWSER_TZ },
+    params: { ...accessLogFilterQuery(params), tz: BROWSER_TZ, granularity },
   })
   return data
 }
@@ -1890,6 +2081,10 @@ export interface AccessLogDebugParams {
   malformed?: boolean
   sortField?: AccessLogDebugSortField
   sortOrder?: SortOrder
+  /** Country codes to leave out; rows with no country stay. */
+  countryCodeNotIn?: string[]
+  /** Cities to leave out; rows with no city stay. */
+  cityNotIn?: string[]
 }
 
 /** One stored raw line by id and storage time, for a link to its record. */
@@ -1917,6 +2112,8 @@ export async function fetchAccessLogDebug(
       malformed: params.malformed,
       orderBy: params.sortField ? DEBUG_SORT_FIELD_TO_COLUMN[params.sortField] : undefined,
       sortOrder: params.sortField ? (params.sortOrder ?? "desc") : undefined,
+      countryCodeNotIn: params.countryCodeNotIn?.length ? params.countryCodeNotIn : undefined,
+      cityNotIn: params.cityNotIn?.length ? params.cityNotIn : undefined,
     },
   })
   return data

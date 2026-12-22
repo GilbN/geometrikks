@@ -15,12 +15,19 @@ from geometrikks.domain.geo.repositories import (
     stitched_ip_location_cte,
 )
 from geometrikks.domain.geo.schemas import GeoEventFilters
+from geometrikks.domain.muted_ips.filters import muted_ip_sql
 from geometrikks.domain.security.schemas import (
     DropNetworkHits,
     DropNetworkOrigin,
+    FlaggedTrafficResponse,
     IpEnrichment,
     IpLocation,
+    ListTraffic,
+    MatchedClient,
+    ThreatGroups,
 )
+from geometrikks.lib.ip_filters import client_ip_sql
+from geometrikks.lib.scan_planning import plan_for_wide_scan
 from geometrikks.lib.time import ensure_utc
 from geometrikks.server.logging import get_logger
 
@@ -173,20 +180,6 @@ class SecurityEnrichmentRepository:
         ]
 
 
-def _client_ip_sql(column: str) -> str:
-    """SQL for ``column`` with an IPv4-mapped address (::ffff:192.0.2.10) in its IPv4 form.
-
-    PostgreSQL never matches a mapped address against an IPv4 network, and
-    ingest stores client addresses as logged. Matching the unwrapped form
-    against ``drop_networks.cidr`` keeps the join on its GiST index, and
-    counting it makes the two forms of one client a single IP.
-    """
-    return (
-        f"CASE WHEN {column} <<= '::ffff:0:0/96'::inet "
-        f"THEN '0.0.0.0'::inet + ({column} - '::ffff:0:0'::inet) ELSE {column} END"
-    )
-
-
 def _narrowest_network_sql(client_ip: str) -> str:
     """LATERAL subquery giving the narrowest DROP network that holds ``client_ip``.
 
@@ -212,7 +205,7 @@ DROP_ORIGINS_STMT = text(
         MAX(al.timestamp) AS last_seen
     FROM drop_networks dn
     JOIN (
-        SELECT {_client_ip_sql("ip_address")} AS client_ip, timestamp,
+        SELECT {client_ip_sql("ip_address")} AS client_ip, timestamp,
             autonomous_system_number, autonomous_system_organization
         FROM access_logs
         WHERE timestamp >= :start AND timestamp < :end
@@ -233,6 +226,120 @@ class DropTrafficRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
+    @staticmethod
+    def _per_client(
+        start: datetime, end: datetime, muted_networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] | None = None,
+    ) -> tuple[str, dict]:
+        muted_sql, muted_params = muted_ip_sql(muted_networks)
+        start_ts, end_ts = ensure_utc(start), ensure_utc(end)
+        granularity = get_stats_granularity(start_ts, end_ts)
+        if granularity == StatsGranularity.RAW:
+            params: dict = {"start": start_ts, "end": end_ts, "a_start": end_ts, "a_end": end_ts}
+            cagg_leg = ""
+        else:
+            params = stitch_params(start_ts, end_ts, granularity)
+            cagg_leg = f"""
+                SELECT {client_ip_sql("ip_address")} AS client_ip, hits, bucket AS seen_at
+                FROM log_ip_{granularity.value}_stats
+                WHERE bucket >= :a_start AND bucket < :a_end {muted_sql}
+                UNION ALL
+            """
+        raw_leg = f"""
+                SELECT {client_ip_sql("ip_address")} AS client_ip, CAST(1 AS BIGINT) AS hits, timestamp AS seen_at
+                FROM access_logs
+                WHERE timestamp >= :{{leg_start}} AND timestamp < :{{leg_end}} {muted_sql}
+        """
+        return f"""
+            WITH combined AS (
+                {cagg_leg}
+                {raw_leg.format(leg_start="start", leg_end="a_start")}
+                UNION ALL
+                {raw_leg.format(leg_start="a_end", leg_end="end")}
+            ),
+            per_client AS (
+                SELECT client_ip, SUM(hits) AS client_hits, MAX(seen_at) AS client_seen_at
+                FROM combined
+                GROUP BY client_ip
+            )
+        """, {**params, **muted_params}
+
+    async def flagged_traffic(
+        self, start: datetime, end: datetime, *, drop: bool, abuseipdb: bool,
+        muted_networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] | None = None,
+    ) -> FlaggedTrafficResponse:
+        """Count each client once per list, including clients on both lists."""
+        traffic: dict[str, ListTraffic] = {}
+        sources = []
+        if drop:
+            traffic["drop"] = ListTraffic(ips=0, requests=0, networks=0, clients=[])
+            sources.append(f"""
+                SELECT 'drop' AS source, client_ip, client_hits, dn.cidr AS network
+                FROM per_client
+                CROSS JOIN LATERAL {_narrowest_network_sql("per_client.client_ip")} dn
+            """)
+        if abuseipdb:
+            traffic["abuseipdb"] = ListTraffic(ips=0, requests=0, networks=None, clients=[])
+            sources.append("""
+                SELECT 'abuseipdb' AS source, client_ip, client_hits, NULL::cidr AS network
+                FROM per_client
+                JOIN abuseipdb_blacklist bl ON bl.ip_address = per_client.client_ip
+            """)
+        if not sources:
+            return FlaggedTrafficResponse(drop=None, abuseipdb=None, groups=None)
+
+        groups_sql = ""
+        if drop and abuseipdb:
+            for key in ("drop_only", "both", "abuseipdb_only"):
+                traffic[key] = ListTraffic(ips=0, requests=0, networks=None if key == "abuseipdb_only" else 0, clients=[])
+            # Each list contributes at most one row per IP. Keep the DROP row for shared IPs
+            # so the preview includes their network even when neither list ranks them in its top five.
+            groups_sql = """
+                UNION ALL
+                SELECT CASE WHEN shared THEN 'both' ELSE source || '_only' END, client_ip, client_hits, network
+                FROM (
+                    SELECT matches.*, COUNT(*) OVER (PARTITION BY client_ip) = 2 AS shared
+                    FROM matches
+                ) classified
+                WHERE NOT shared OR source = 'drop'
+            """
+        per_client, params = self._per_client(start, end, muted_networks)
+        stmt = text(f"""
+            {per_client}, matches AS (
+                {" UNION ALL ".join(sources)}
+            ), buckets AS (
+                SELECT * FROM matches
+                {groups_sql}
+            ), ranked AS (
+                SELECT *, ROW_NUMBER() OVER (PARTITION BY source ORDER BY client_hits DESC, client_ip) AS rank
+                FROM buckets
+            )
+            SELECT source, COUNT(*) AS ips, SUM(client_hits) AS requests, COUNT(DISTINCT network) AS networks,
+                   json_agg(json_build_object('ip', host(client_ip), 'requests', client_hits, 'network', network)
+                            ORDER BY rank) FILTER (WHERE rank <= 5) AS clients
+            FROM ranked
+            GROUP BY source
+        """)
+        await plan_for_wide_scan(self.session)
+        for row in await self.session.execute(stmt, params):
+            traffic[row.source] = ListTraffic(
+                ips=row.ips, requests=int(row.requests),
+                networks=row.networks if traffic[row.source].networks is not None else None,
+                clients=[
+                    MatchedClient(
+                        ip=str(ipaddress.ip_address(client["ip"])),
+                        requests=client["requests"],
+                        network=client["network"],
+                    )
+                    for client in row.clients
+                ],
+            )
+        groups = None
+        if drop and abuseipdb:
+            groups = ThreatGroups(
+                drop_only=traffic["drop_only"], both=traffic["both"], abuseipdb_only=traffic["abuseipdb_only"]
+            )
+        return FlaggedTrafficResponse(drop=traffic.get("drop"), abuseipdb=traffic.get("abuseipdb"), groups=groups)
+
     async def network_hits(self, start: datetime, end: datetime) -> list[DropNetworkHits]:
         """Hits and distinct IPs per DROP network with traffic in ``[start, end)``.
 
@@ -246,36 +353,9 @@ class DropTrafficRepository:
         ``last_seen`` is exact when the newest request is in a raw edge and
         the start of its bucket otherwise.
         """
-        start_ts, end_ts = ensure_utc(start), ensure_utc(end)
-        granularity = get_stats_granularity(start_ts, end_ts)
-        if granularity == StatsGranularity.RAW:
-            params: dict = {"start": start_ts, "end": end_ts, "a_start": end_ts, "a_end": end_ts}
-            cagg_leg = ""
-        else:
-            params = stitch_params(start_ts, end_ts, granularity)
-            cagg_leg = f"""
-                SELECT {_client_ip_sql("ip_address")} AS client_ip, hits, bucket AS seen_at
-                FROM log_ip_{granularity.value}_stats
-                WHERE bucket >= :a_start AND bucket < :a_end
-                UNION ALL
-            """
-        raw_leg = f"""
-                SELECT {_client_ip_sql("ip_address")} AS client_ip, CAST(1 AS BIGINT) AS hits, timestamp AS seen_at
-                FROM access_logs
-                WHERE timestamp >= :{{leg_start}} AND timestamp < :{{leg_end}}
-        """
+        per_client, params = self._per_client(start, end)
         stmt = text(f"""
-            WITH combined AS (
-                {cagg_leg}
-                {raw_leg.format(leg_start="start", leg_end="a_start")}
-                UNION ALL
-                {raw_leg.format(leg_start="a_end", leg_end="end")}
-            ),
-            per_client AS (
-                SELECT client_ip, SUM(hits) AS client_hits, MAX(seen_at) AS client_seen_at
-                FROM combined
-                GROUP BY client_ip
-            )
+            {per_client}
             SELECT
                 dn.cidr::text AS cidr,
                 dn.sbl_id,

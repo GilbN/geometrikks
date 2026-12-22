@@ -31,6 +31,7 @@ from geometrikks.domain.geo.dtos import (
     TopCountriesResponse,
     TopCountryDTO,
     TopIPDTO,
+    TrafficOriginsResponse,
 )
 from geometrikks.domain.geo.models import GeoLocation
 from geometrikks.domain.geo.services import GeoLocationService
@@ -42,11 +43,14 @@ from geometrikks.lib.parameters import (
     AsnIn,
     AsnNotIn,
     CityFilter,
+    CityNotIn,
     CountryCodeFilter,
+    CountryCodeNotIn,
     FromTimestamp,
     IpAddressIn,
     IpAddressNotIn,
     ServerIn,
+    ServerNotIn,
     ToTimestamp,
 )
 from geometrikks.lib.time import ensure_utc
@@ -102,6 +106,36 @@ class GeoLocationController(Controller):
         return geo_location_service.to_schema(results, total, filters=filters)
 
     @get(
+        "/traffic-origins",
+        return_dto=None,
+        summary="Preview the busiest traffic origins",
+        description=(
+            "Returns up to 16 map points and four countries by geo event count. The totals cover every "
+            "location, including those outside the preview. Divide each country's event count by `events` "
+            "for its share. With a nonempty mute filter, it counts retained raw events. "
+            "Otherwise, ranges over 24 hours read the location aggregates, which "
+            f"{GEO_WHOLE_BUCKETS_NOTE}."
+        ),
+    )
+    async def get_traffic_origins(
+        self,
+        muted_networks: NamedDependency[SkipValidation[list[IPv4Network | IPv6Network] | None]],
+        geo_location_service: NamedDependency[GeoLocationService],
+        from_timestamp: FromTimestamp,
+        to_timestamp: ToTimestamp,
+    ) -> TrafficOriginsResponse:
+        """Return one snapshot for the map preview and its country list."""
+        origins = await geo_location_service.get_traffic_origins(
+            ensure_utc(from_timestamp), ensure_utc(to_timestamp), muted_networks=muted_networks
+        )
+        return TrafficOriginsResponse(
+            events=origins.events,
+            countries=origins.countries,
+            points=origins.points,
+            top_countries=[TopCountryDTO(*country) for country in origins.top_countries],
+        )
+
+    @get(
         "/geojson",
         return_dto=None,
         summary="Get the locations with events as GeoJSON",
@@ -110,7 +144,8 @@ class GeoLocationController(Controller):
             "busiest first, and totals in `stats`. Ranges over 24 hours read the location aggregates, which "
             f"{GEO_WHOLE_BUCKETS_NOTE}. An IP or ASN filter reads the raw "
             "rows instead, which go back only ANALYTICS_RAW_RETENTION_DAYS days, 180 by default. A server "
-            "filter does the same on a database whose location aggregates predate server tracking."
+            "filter does the same on a database whose location aggregates predate server tracking. "
+            "`serverNotIn` routes the same way as `serverIn`."
         ),
     )
     async def get_geojson(
@@ -126,6 +161,9 @@ class GeoLocationController(Controller):
         server_in: ServerIn = None,
         asn_in: AsnIn = None,
         asn_not_in: AsnNotIn = None,
+        country_code_not_in: CountryCodeNotIn = None,
+        city_not_in: CityNotIn = None,
+        server_not_in: ServerNotIn = None,
     ) -> GeoJSONFeatureCollection:
         """Get all locations with event counts as GeoJSON FeatureCollection.
 
@@ -151,6 +189,8 @@ class GeoLocationController(Controller):
             ip_addresses=ip_address_in, ip_addresses_exclude=ip_address_not_in,
             servers=server_in, asns=asn_in, asns_exclude=asn_not_in,
             muted_networks=None if ip_address_in else muted_networks,
+            country_codes_exclude=country_code_not_in, cities_exclude=city_not_in,
+            servers_exclude=server_not_in,
         )
         
         events: int = sum(loc.event_count for loc in locations_with_counts)
@@ -370,6 +410,8 @@ class GeoLocationController(Controller):
 
     @get(
         "/top-countries",
+        # Analytics also defines get_top_countries. Keep the existing client key unique.
+        name="get_top_countries_api_v1_geo_locations_top_countries",
         return_dto=None,
         summary="List the countries with the most events, unfiltered",
         description=(

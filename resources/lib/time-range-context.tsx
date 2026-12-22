@@ -1,3 +1,6 @@
+import type { LogWindow } from "./request-investigation"
+import { useMatches, useNavigate } from "@tanstack/react-router"
+import { NO_RECORD, parseLineRecord } from "./record-search"
 import { createContext, useContext, useState, useCallback, useEffect, useMemo } from "react"
 import { holdPolling } from "./polling-hold"
 import type { ChartGranularity, CustomTimeRange, TimeRangeValue } from "./api"
@@ -17,6 +20,8 @@ interface TimeRangeState {
 }
 
 interface TimeRangeContextValue extends TimeRangeState {
+  logWindow?: LogWindow
+  zoomRange: (range: LogWindow) => void
   /** What queries poll with: the auto refresh setting, or false while auto
    *  refresh is off. Holds pause polling through TanStack's focusManager. */
   refetchInterval: number | false
@@ -54,6 +59,36 @@ function saveToStorage(state: Partial<TimeRangeState>) {
 }
 
 export function TimeRangeProvider({ children }: { children: React.ReactNode }) {
+  const navigate = useNavigate()
+  const logWindow = useMatches({
+    select: (matches) => {
+      const page = matches.at(-1)
+      return page?.routeId === "/access-logs" ||
+        page?.routeId === "/error-logs" ||
+        page?.routeId === "/map"
+        ? page.search.logWindow
+        : undefined
+    },
+    structuralSharing: true,
+  })
+  const changeWindow = useCallback(
+    (next?: LogWindow) => {
+      if (!logWindow) return
+      void navigate({
+        to: ".",
+        replace: true,
+        resetScroll: false,
+        search: (prev: Record<string, unknown>) => {
+          const line = parseLineRecord(prev)
+          const at = line && Date.parse(line.at)
+          const outside =
+            next && at != null && (at < Date.parse(next.from) || at > Date.parse(next.to))
+          return { ...prev, logWindow: next, page: undefined, ...(outside ? NO_RECORD : {}) }
+        },
+      })
+    },
+    [navigate, logWindow],
+  )
   const [state, setState] = useState<TimeRangeState>(() => {
     const stored = loadFromStorage()
     const initial = {
@@ -76,9 +111,13 @@ export function TimeRangeProvider({ children }: { children: React.ReactNode }) {
     })
   }, [state.range, state.pollInterval, state.granularity, state.customRange])
 
-  const setRange = useCallback((range: TimeRangeValue) => {
-    setState((prev) => ({ ...prev, range, lastRefresh: Date.now() }))
-  }, [])
+  const setRange = useCallback(
+    (range: TimeRangeValue) => {
+      changeWindow()
+      setState((prev) => ({ ...prev, range, lastRefresh: Date.now() }))
+    },
+    [changeWindow],
+  )
 
   const setPollInterval = useCallback((pollInterval: number) => {
     setState((prev) => ({ ...prev, pollInterval }))
@@ -88,9 +127,13 @@ export function TimeRangeProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({ ...prev, granularity }))
   }, [])
 
-  const setCustomRange = useCallback((customRange: CustomTimeRange) => {
-    setState((prev) => ({ ...prev, range: "custom", customRange, lastRefresh: Date.now() }))
-  }, [])
+  const setCustomRange = useCallback(
+    (customRange: CustomTimeRange) => {
+      changeWindow()
+      setState((prev) => ({ ...prev, range: "custom", customRange, lastRefresh: Date.now() }))
+    },
+    [changeWindow],
+  )
 
   const restoreRange = useCallback((range: TimeRangeValue, customRange: CustomTimeRange | null) => {
     setState((prev) => ({ ...prev, range, customRange, lastRefresh: Date.now() }))
@@ -105,6 +148,9 @@ export function TimeRangeProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<TimeRangeContextValue>(
     () => ({
       ...state,
+      ...(logWindow && { range: "custom" as const, customRange: logWindow }),
+      logWindow,
+      zoomRange: logWindow ? changeWindow : setCustomRange,
       refetchInterval,
       holdPolling,
       setRange,
@@ -116,6 +162,8 @@ export function TimeRangeProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       state,
+      logWindow,
+      changeWindow,
       refetchInterval,
       setRange,
       setPollInterval,

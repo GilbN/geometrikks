@@ -63,6 +63,10 @@ export type AboutResponse = {
   app: AboutAppView;
   asnClassification?: AsnClassificationView | null;
   database: DatabaseVersionsView;
+  /**
+   * Whether DROP is enabled, even when the database cannot return list metadata.
+   */
+  dropEnabled?: boolean;
   dropLists?: DropListsAboutView | null;
   geoip: GeoIpInfoView;
   geoipAsn?: GeoIpInfoView | null;
@@ -368,11 +372,11 @@ export type AccessLogFacets = {
 /**
  * AccessLogTimeline
  *
- * Lines per hour or day over a range, oldest first, with every bucket listed.
+ * Lines per hour or day over a range, oldest first.
  */
 export type AccessLogTimeline = {
   /**
-   * Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that cutoff, or earlier at the first bucket with lines that retention has not removed yet.
+   * The first bucket covers the range start or the raw retention cutoff, whichever comes later. Older lines still awaiting removal can move the first bucket back. The timeline includes zeros for quiet periods through the last bucket that has begun. If the grid exceeds 10,000 buckets, only buckets with matching lines appear.
    */
   buckets: Array<TimelineBucket>;
   /**
@@ -380,7 +384,7 @@ export type AccessLogTimeline = {
    */
   endDate: string;
   /**
-   * `hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.
+   * The bucket size used for this range. Daily buckets start at midnight in `tz`.
    */
   granularity: "hourly" | "daily";
   /**
@@ -1417,7 +1421,7 @@ export type CrowdSecStatusResponse = {
 /**
  * CrowdSecSummary
  *
- * Current decisions across all scopes and origins, counted by one bounded LAPI request.
+ * Count of active CrowdSec decisions from all origins. The poller tracks Ip, Range, Country and AS scopes.
  */
 export type CrowdSecSummary = {
   activeDecisions: number;
@@ -1685,6 +1689,15 @@ export type DefaultMapView = {
 export type DefaultServerLocationView = {
   latitude: number;
   longitude: number;
+};
+
+/**
+ * DeleteIconUploadPayload
+ *
+ * The assignment revisions shown when confirming deletion.
+ */
+export type DeleteIconUploadPayload = {
+  expectedRevisions: Array<string>;
 };
 
 /**
@@ -2100,6 +2113,38 @@ export type ErrorLogLine = {
 };
 
 /**
+ * ErrorLogOverview
+ *
+ * Counts across all retained error lines in the selected range, including acknowledged problems.
+ */
+export type ErrorLogOverview = {
+  /**
+   * Counts by level, empty without granularity.
+   */
+  buckets: Array<ErrorTimelineBucket>;
+  /**
+   * Distinct known client IPs, or null without distinct counts.
+   */
+  clients: number | null;
+  /**
+   * Lines before this time may have expired.
+   */
+  keptSince: string;
+  /**
+   * Distinct problem keys, or null without distinct counts.
+   */
+  problems: number | null;
+  /**
+   * True when the bucket limit leaves out empty intervals.
+   */
+  sparse: boolean;
+  /**
+   * Matching lines across all levels.
+   */
+  total: number;
+};
+
+/**
  * ErrorLogRecord
  *
  * One error line with its problem and its matched access log request.
@@ -2150,6 +2195,10 @@ export type ErrorLogRecordProblem = {
  */
 export type ErrorLogStatus = {
   /**
+   * Unacknowledged new or returned problems with a visible line in the last day.
+   */
+  attentionCount: number;
+  /**
    * This instance has LOGPARSER_ERROR_LOG_PATHS or LOKI_ERROR_LOG_QUERIES set, or a checking-in agent reports error log sources.
    */
   enabled: boolean;
@@ -2170,7 +2219,7 @@ export type ErrorLogStatus = {
  */
 export type ErrorLogTimeline = {
   /**
-   * Every bucket from the one holding the start through the last one that has begun, empty ones with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that cutoff, or earlier at the first bucket with lines that retention has not removed yet.
+   * The first bucket covers the range start or the raw retention cutoff, whichever comes later. Older lines still awaiting removal can move the first bucket back. The timeline includes zeros for quiet periods through the last bucket that has begun. If the grid exceeds 10,000 buckets, only buckets with matching lines appear.
    */
   buckets: Array<ErrorTimelineBucket>;
   /**
@@ -2178,7 +2227,7 @@ export type ErrorLogTimeline = {
    */
   endDate: string;
   /**
-   * `hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone.
+   * The bucket size used for this range. Daily buckets start at midnight in `tz`.
    */
   granularity: "hourly" | "daily";
   /**
@@ -2401,6 +2450,17 @@ export type FilterValueMatches = {
 };
 
 /**
+ * FlaggedTrafficResponse
+ *
+ * Traffic matching each local list. A null result means that list is unavailable.
+ */
+export type FlaggedTrafficResponse = {
+  abuseipdb: ListTraffic | null;
+  drop: ListTraffic | null;
+  groups: ThreatGroups | null;
+};
+
+/**
  * FormatRejectedSourceHealth
  *
  * A log source whose log format GeoMetrikks rejected. It stays listed until the next restart.
@@ -2484,7 +2544,7 @@ export type GeoEventFacets = {
 /**
  * GeoEventsDataPoint
  *
- * Geo event counts for one bucket. The unique counts are estimates.
+ * Geo event counts for one bucket. Aggregates estimate the unique counts.
  */
 export type GeoEventsDataPoint = {
   /**
@@ -2986,6 +3046,29 @@ export type HeartbeatPayload = {
 };
 
 /**
+ * HostIconChange
+ *
+ * The saved assignment and the previous choice to send back for Undo.
+ */
+export type HostIconChange = {
+  current: HostIconView;
+  previous: string | null;
+};
+
+/**
+ * HostIconView
+ *
+ * The slug is a bundled logo ID or initial:X for a letter or digit. If both slug and uploadId are null, the host uses its generated initial.
+ */
+export type HostIconView = {
+  host: string;
+  revision: string;
+  slug: string | null;
+  uploadId: string | null;
+  uploaded: boolean;
+};
+
+/**
  * HostMatch
  *
  * A Host header value that matches the search.
@@ -3037,6 +3120,16 @@ export type HypertableStatsView = {
    * The table's size on disk, indexes included, in bytes.
    */
   totalBytes: number | null;
+};
+
+/**
+ * IconUploadView
+ *
+ * A saved PNG identified by its ID. Several uploads may share a filename.
+ */
+export type IconUploadView = {
+  filename: string;
+  id: string;
 };
 
 /**
@@ -3605,6 +3698,18 @@ export type ListGeoLocationsGeoLocationResponseBody = {
 };
 
 /**
+ * ListTraffic
+ *
+ * Traffic from all matching clients and the five busiest IPs by request count.
+ */
+export type ListTraffic = {
+  clients: Array<MatchedClient>;
+  ips: number;
+  networks: number | null;
+  requests: number;
+};
+
+/**
  * LocationTopIPsResponse
  *
  * The client IPs with the most events at one location, most first.
@@ -3781,6 +3886,44 @@ export type LokiSourceStats = {
 };
 
 /**
+ * MalformedDataPoint
+ *
+ * Malformed debug lines stored in one bucket.
+ */
+export type MalformedDataPoint = {
+  malformedRequests: number;
+  /**
+   * The bucket start, as ISO 8601 in UTC.
+   */
+  timestamp: string;
+};
+
+/**
+ * MalformedTimeSeriesResponse
+ *
+ * Nonempty storage-time buckets, oldest first.
+ */
+export type MalformedTimeSeriesResponse = {
+  data: Array<MalformedDataPoint>;
+  /**
+   * The request's `endDate`, echoed as ISO 8601.
+   */
+  endDate: string;
+  /**
+   * The bucket size used, `hourly` or `daily`.
+   */
+  granularity: string;
+  /**
+   * Debug retention cutoff in UTC. Older lines count until their storage chunk expires.
+   */
+  keptSince: string;
+  /**
+   * The request's `startDate`, echoed as ISO 8601.
+   */
+  startDate: string;
+};
+
+/**
  * MapSettingsView
  *
  * The map setup.
@@ -3810,6 +3953,17 @@ export type MapSettingsView = {
    * Where this server sits, in decimal degrees. Null when unknown.
    */
   serverLongitude: number | null;
+};
+
+/**
+ * MatchedClient
+ *
+ * One of the busiest clients on a local list, with its matching network for DROP.
+ */
+export type MatchedClient = {
+  ip: string;
+  network: string | null;
+  requests: number;
 };
 
 /**
@@ -3962,6 +4116,26 @@ export type PeriodSummary = {
 };
 
 /**
+ * ProblemAcknowledgement
+ *
+ * Shared alert state for one problem across all hosts and devices.
+ */
+export type ProblemAcknowledgement = {
+  /**
+   * Changes on acknowledgement, undo or return.
+   */
+  ackRevision: number;
+  /**
+   * When someone acknowledged this problem.
+   */
+  acknowledgedAt: string | null;
+  /**
+   * Last return after 24 quiet hours, if any.
+   */
+  returnedAt: string | null;
+};
+
+/**
  * ProblemClient
  *
  * A client address among a problem's lines, with its place from GeoIP.
@@ -3999,6 +4173,18 @@ export type ProblemDetail = {
    * Access log requests matched to up to 50 of the latest lines in scope, by status, most requests first.
    */
   accessMatches: Array<AccessStatusMatch>;
+  /**
+   * Changes on acknowledgement, undo or return.
+   */
+  ackRevision: number;
+  /**
+   * When someone acknowledged this problem.
+   */
+  acknowledgedAt: string | null;
+  /**
+   * A new or returned problem in its 24-hour alert window with a line in scope.
+   */
+  alertInScope: boolean;
   /**
    * The bucket starts `counts` follows, oldest first, as ISO 8601 in UTC.
    */
@@ -4055,6 +4241,10 @@ export type ProblemDetail = {
    * The error log format its lines were read with.
    */
   logFormat: string;
+  /**
+   * Last return after 24 quiet hours, if any.
+   */
+  returnedAt: string | null;
   /**
    * Up to 10 GeoMetrikks server names with the most lines, most first.
    */
@@ -4184,6 +4374,14 @@ export type ProblemOptionList = {
  */
 export type ProblemSummary = {
   /**
+   * Changes on acknowledgement, undo or return.
+   */
+  ackRevision: number;
+  /**
+   * When someone acknowledged this problem.
+   */
+  acknowledgedAt: string | null;
+  /**
    * Distinct client addresses among those lines.
    */
   clients: number;
@@ -4223,6 +4421,10 @@ export type ProblemSummary = {
    * The error log format its lines were read with.
    */
   logFormat: string;
+  /**
+   * Last return after 24 quiet hours, if any.
+   */
+  returnedAt: string | null;
   /**
    * The masked message every line of the problem shares.
    */
@@ -4881,6 +5083,34 @@ export type SessionUser = {
 };
 
 /**
+ * SetAcknowledgement
+ *
+ * The requested state and the revision the operator saw.
+ */
+export type SetAcknowledgement = {
+  /**
+   * Current ackRevision.
+   */
+  ackRevision: number;
+  /**
+   * True to acknowledge, false to undo.
+   */
+  acknowledged: boolean;
+};
+
+/**
+ * SetHostIconPayload
+ *
+ * Send a logo slug, initial:X (A-Z, Æ, Ø, Å or 0-9), a PNG data URL, upload:<uuid> or null to reset. New hosts take a null revision.
+ */
+export type SetHostIconPayload = {
+  choice: string | null;
+  expectedRevision: string | null;
+  filename?: string | null;
+  host: string;
+};
+
+/**
  * SettingFieldView
  *
  * One setting, or a value worked out at runtime that has no setting of its own.
@@ -5050,7 +5280,7 @@ export type SummaryResponse = {
    */
   percentChanges?: PercentChange | null;
   /**
-   * Null unless `comparePrevious` is true and the range and the previous period each have requests or geo events.
+   * Null unless `comparePrevious` is true and both periods have requests, geo events or malformed lines.
    */
   previousPeriod?: PeriodSummary | null;
   /**
@@ -5152,6 +5382,17 @@ export type SummarySectionGeometrikksDomainSystemSchemasIngestionHealth = {
  */
 export type SystemSettingsResponse = {
   sections: Array<SettingsSectionView>;
+};
+
+/**
+ * ThreatGroups
+ *
+ * Add IP and request counts across groups. Use drop.networks for distinct networks.
+ */
+export type ThreatGroups = {
+  abuseipdbOnly: ListTraffic;
+  both: ListTraffic;
+  dropOnly: ListTraffic;
 };
 
 /**
@@ -5645,6 +5886,62 @@ export type TopUserAgentsResponse = {
 };
 
 /**
+ * TrafficFlowCell
+ *
+ * Request count for one combination. Null keys group missing and lower-ranked values.
+ */
+export type TrafficFlowCell = {
+  asn: number | null;
+  country: string | null;
+  hits: number;
+  host: string | null;
+  organization: string | null;
+  server: string | null;
+  status: "2xx" | "3xx" | "4xx" | "5xx" | "other";
+};
+
+/**
+ * TrafficFlowResponse
+ *
+ * Nonempty groups of retained requests between the inclusive start and exclusive end.
+ */
+export type TrafficFlowResponse = {
+  cells: Array<TrafficFlowCell>;
+  /**
+   * The request's `endDate`, echoed as ISO 8601.
+   */
+  endDate: string;
+  /**
+   * The request's `startDate`, echoed as ISO 8601.
+   */
+  startDate: string;
+};
+
+/**
+ * TrafficOriginsResponse
+ *
+ * Map preview and country totals from the same set of geo events.
+ */
+export type TrafficOriginsResponse = {
+  /**
+   * Distinct countries across all locations.
+   */
+  countries: number;
+  /**
+   * Geo events across all locations in the range.
+   */
+  events: number;
+  /**
+   * Up to 16 [longitude, latitude] pairs, busiest location first.
+   */
+  points: Array<[number, number]>;
+  /**
+   * The four busiest countries, counting every location in each.
+   */
+  topCountries: Array<TopCountryDto>;
+};
+
+/**
  * TrafficSummary
  *
  * Uses analytics/summary semantics, including whole aggregate buckets above 24 hours.
@@ -5988,6 +6285,14 @@ export type ApiV1AccessLogDebugListAccessLogDebugData = {
      * `asc` or `desc`. Defaults to `desc`.
      */
     sortOrder?: "asc" | "desc";
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/access-log-debug";
 };
@@ -6235,9 +6540,37 @@ export type ApiV1AccessLogsListAccessLogsData = {
      */
     asnNotIn?: Array<number> | null;
     /**
+     * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
+     */
+    methodNotIn?: Array<string> | null;
+    /**
+     * Keep only status codes outside 200 to 599, including 0 and 101.
+     */
+    otherStatusOnly?: boolean;
+    /**
+     * Leave out these HTTP status codes, such as `101`. Repeat the parameter to pass more than one.
+     */
+    statusNotIn?: Array<number> | null;
+    /**
+     * Leave out lines read with these log formats, as `/facets` lists them. Repeat the parameter to pass more than one. Lines without a format stay in.
+     */
+    logFormatNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
     excludeMutedIps?: boolean;
+    /**
+     * Keep only requests from IPs on an enabled Spamhaus DROP network list or the current local AbuseIPDB blacklist. If neither list is available, no requests match. On the list endpoint, omitting the time range scans all retained logs.
+     */
+    listed?: boolean;
   };
   url: "/api/v1/access-logs";
 };
@@ -6432,13 +6765,45 @@ export type ApiV1AccessLogsTimelineGetAccessLogTimelineData = {
      */
     asnNotIn?: Array<number> | null;
     /**
+     * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
+     */
+    methodNotIn?: Array<string> | null;
+    /**
+     * Keep only status codes outside 200 to 599, including 0 and 101.
+     */
+    otherStatusOnly?: boolean;
+    /**
+     * Leave out these HTTP status codes, such as `101`. Repeat the parameter to pass more than one.
+     */
+    statusNotIn?: Array<number> | null;
+    /**
+     * Leave out lines read with these log formats, as `/facets` lists them. Repeat the parameter to pass more than one. Lines without a format stay in.
+     */
+    logFormatNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
     excludeMutedIps?: boolean;
     /**
+     * Keep only requests from IPs on an enabled Spamhaus DROP network list or the current local AbuseIPDB blacklist. If neither list is available, no requests match. On the list endpoint, omitting the time range scans all retained logs.
+     */
+    listed?: boolean;
+    /**
      * An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.
      */
     tz?: string | null;
+    /**
+     * Group lines by hour or by local day. Omit this parameter for hourly buckets up to 7 days and 1 hour and daily buckets for longer ranges.
+     */
+    granularity?: "hourly" | "daily" | null;
   };
   url: "/api/v1/access-logs/timeline";
 };
@@ -6596,10 +6961,71 @@ export type ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses = {
 export type ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponse =
   ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses[keyof ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatchResponses];
 
+export type ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
+    /**
+     * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.
+     */
+    startDate?: string | null;
+    /**
+     * End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.
+     */
+    endDate?: string | null;
+    /**
+     * A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.
+     */
+    window?: string | null;
+  };
+  url: "/api/v1/analytics/flagged-traffic";
+};
+
+export type ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficError =
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors[keyof ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficErrors];
+
+export type ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: FlaggedTrafficResponse;
+};
+
+export type ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponse =
+  ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses[keyof ApiV1AnalyticsFlaggedTrafficGetFlaggedTrafficResponses];
+
 export type ApiV1AnalyticsGeoTimeSeriesGetGeoTimeSeriesData = {
   body?: never;
   path?: never;
   query?: {
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
     /**
      * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.
      */
@@ -6775,10 +7201,79 @@ export type ApiV1AnalyticsLiveSummaryGetLiveSummaryResponses = {
 export type ApiV1AnalyticsLiveSummaryGetLiveSummaryResponse =
   ApiV1AnalyticsLiveSummaryGetLiveSummaryResponses[keyof ApiV1AnalyticsLiveSummaryGetLiveSummaryResponses];
 
+export type ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
+    /**
+     * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.
+     */
+    startDate?: string | null;
+    /**
+     * End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.
+     */
+    endDate?: string | null;
+    /**
+     * A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.
+     */
+    window?: string | null;
+    /**
+     * `hourly` or `daily` buckets. Leave it out to get hourly buckets for ranges up to 30 days and daily buckets for longer ones.
+     */
+    granularity?: "hourly" | "daily" | null;
+    /**
+     * An IANA timezone such as `Europe/Oslo`. Daily buckets then start at midnight in that zone for ranges of 30 days or less, and longer ranges keep UTC days unless the endpoint's description says otherwise. Hourly buckets ignore it, so on ranges that get hourly buckets it changes nothing. An unknown zone gets a 400. Defaults to UTC.
+     */
+    tz?: string | null;
+  };
+  url: "/api/v1/analytics/malformed-time-series";
+};
+
+export type ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesError =
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors[keyof ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesErrors];
+
+export type ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: MalformedTimeSeriesResponse;
+};
+
+export type ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponse =
+  ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses[keyof ApiV1AnalyticsMalformedTimeSeriesGetMalformedTimeSeriesResponses];
+
 export type ApiV1AnalyticsSummaryGetSummaryData = {
   body?: never;
   path?: never;
   query?: {
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
     /**
      * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.
      */
@@ -6892,6 +7387,14 @@ export type ApiV1AnalyticsTimeSeriesGetTimeSeriesData = {
      * An IANA timezone such as `Europe/Oslo`. Daily buckets then start at midnight in that zone for ranges of 30 days or less, and longer ranges keep UTC days unless the endpoint's description says otherwise. Hourly buckets ignore it, so on ranges that get hourly buckets it changes nothing. An unknown zone gets a 400. Defaults to UTC.
      */
     tz?: string | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/analytics/time-series";
 };
@@ -7039,6 +7542,14 @@ export type ApiV1AnalyticsTopAsnsGetTopAsnsData = {
      * Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.
      */
     hostNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/analytics/top-asns";
 };
@@ -7132,6 +7643,14 @@ export type ApiV1AnalyticsTopCitiesGetTopCitiesData = {
      * Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.
      */
     hostNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/analytics/top-cities";
 };
@@ -7225,6 +7744,14 @@ export type ApiV1AnalyticsTopCountriesGetTopCountriesData = {
      * Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.
      */
     hostNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/analytics/top-countries";
 };
@@ -7318,6 +7845,14 @@ export type ApiV1AnalyticsTopIpsGetTopIpsData = {
      * Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.
      */
     hostNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/analytics/top-ips";
 };
@@ -7411,6 +7946,14 @@ export type ApiV1AnalyticsTopUrlsGetTopUrlsData = {
      * Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.
      */
     hostNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/analytics/top-urls";
 };
@@ -7504,6 +8047,14 @@ export type ApiV1AnalyticsTopUserAgentsGetTopUserAgentsData = {
      * Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.
      */
     hostNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
   };
   url: "/api/v1/analytics/top-user-agents";
 };
@@ -7540,6 +8091,103 @@ export type ApiV1AnalyticsTopUserAgentsGetTopUserAgentsResponses = {
 
 export type ApiV1AnalyticsTopUserAgentsGetTopUserAgentsResponse =
   ApiV1AnalyticsTopUserAgentsGetTopUserAgentsResponses[keyof ApiV1AnalyticsTopUserAgentsGetTopUserAgentsResponses];
+
+export type ApiV1AnalyticsTrafficFlowGetTrafficFlowData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`. Requires endDate; omit with window.
+     */
+    startDate?: string | null;
+    /**
+     * End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`. Requires startDate; omit with window.
+     */
+    endDate?: string | null;
+    /**
+     * A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.
+     */
+    window?: string | null;
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
+    /**
+     * Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.
+     */
+    countryCode?: Array<string> | null;
+    /**
+     * Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.
+     */
+    city?: Array<string> | null;
+    /**
+     * Keep only these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400.
+     */
+    ipAddress?: Array<string> | null;
+    /**
+     * Leave out these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400.
+     */
+    ipAddressNotIn?: Array<string> | null;
+    /**
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     */
+    asnIn?: Array<number> | null;
+    /**
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     */
+    asnNotIn?: Array<number> | null;
+    /**
+     * Keep only requests to these hosts, matched exactly against the logged Host value, such as `example.com`. Repeat the parameter to pass more than one. Lines without a host are left out.
+     */
+    hostIn?: Array<string> | null;
+    /**
+     * Leave out requests to these hosts, matched exactly against the logged Host value. Repeat the parameter to pass more than one. Lines without a host stay in.
+     */
+    hostNotIn?: Array<string> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+  };
+  url: "/api/v1/analytics/traffic-flow";
+};
+
+export type ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1AnalyticsTrafficFlowGetTrafficFlowError =
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors[keyof ApiV1AnalyticsTrafficFlowGetTrafficFlowErrors];
+
+export type ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: TrafficFlowResponse;
+};
+
+export type ApiV1AnalyticsTrafficFlowGetTrafficFlowResponse =
+  ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses[keyof ApiV1AnalyticsTrafficFlowGetTrafficFlowResponses];
 
 export type ApiV1AuthApiKeysListApiKeysData = {
   body?: never;
@@ -8715,6 +9363,30 @@ export type ApiV1ErrorLogsListErrorLogsData = {
      */
     searchString?: string | null;
     /**
+     * Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.
+     */
+    problemKeyNotIn?: Array<string> | null;
+    /**
+     * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
+     */
+    methodNotIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    httpVersionNotIn?: Array<string> | null;
+    /**
+     * Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    connectionNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
      * The page to return, counted from 1. Defaults to 1.
      */
     currentPage?: number;
@@ -8833,6 +9505,199 @@ export type ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses = {
 
 export type ApiV1ErrorLogsFacetsGetErrorLogFacetsResponse =
   ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses[keyof ApiV1ErrorLogsFacetsGetErrorLogFacetsResponses];
+
+export type ApiV1ErrorLogsOverviewGetErrorLogOverviewData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Keep only lines logged at or after this time, as ISO 8601 with a timezone.
+     */
+    fromTimestamp?: string | null;
+    /**
+     * Keep only lines logged at or before this time, as ISO 8601 with a timezone.
+     */
+    toTimestamp?: string | null;
+    /**
+     * A rolling window ending now, such as `15m`, `24h` or `7d`, up to 365 days. Use positive whole minutes, hours or days. Cannot be combined with explicit time bounds.
+     */
+    window?: string | null;
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
+    /**
+     * Keep only lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.
+     */
+    problemKeyIn?: Array<string> | null;
+    /**
+     * Keep only these error levels, such as `error` or `crit`. Repeat the parameter to pass more than one.
+     */
+    levelIn?: Array<string> | null;
+    /**
+     * Leave out these error levels, such as `info` or `debug`. Repeat the parameter to pass more than one.
+     */
+    levelNotIn?: Array<string> | null;
+    /**
+     * Keep only lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.
+     */
+    logFormatIn?: Array<string> | null;
+    /**
+     * Leave out lines read with these log formats, as `/facets` lists them, such as `nginx`. Repeat the parameter to pass more than one.
+     */
+    logFormatNotIn?: Array<string> | null;
+    /**
+     * Keep only lines with one of these proxy contexts, such as `tls.obtain` or `ngx.timer`. Repeat the parameter to pass more than one. Lines without a context are left out.
+     */
+    contextIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these proxy contexts. Repeat the parameter to pass more than one. Lines without a context stay in.
+     */
+    contextNotIn?: Array<string> | null;
+    /**
+     * Keep only these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one.
+     */
+    methodIn?: Array<string> | null;
+    /**
+     * Keep only lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without an HTTP version are left out.
+     */
+    httpVersionIn?: Array<string> | null;
+    /**
+     * Keep only lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host are left out.
+     */
+    hostIn?: Array<string> | null;
+    /**
+     * Leave out lines whose host is one of these, matched exactly. Repeat the parameter to pass more than one. Lines without a host stay in.
+     */
+    hostNotIn?: Array<string> | null;
+    /**
+     * Keep only lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block are left out.
+     */
+    serverNameIn?: Array<string> | null;
+    /**
+     * Leave out lines matching one of these server block or router names, matched exactly. Repeat the parameter to pass more than one. Lines without a server block stay in.
+     */
+    serverNameNotIn?: Array<string> | null;
+    /**
+     * Keep only rows recorded under these server names. Repeat the parameter to pass more than one.
+     */
+    serverIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
+    /**
+     * Keep only lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client are left out.
+     */
+    clientIpIn?: Array<string> | null;
+    /**
+     * Leave out lines from these client IPs or ranges. Repeat the parameter to pass more than one. Each value is an address or a CIDR range such as `203.0.113.0/24`. A range with host bits set, or a value that is neither, gets a 400. Lines without a client stay in.
+     */
+    clientIpNotIn?: Array<string> | null;
+    /**
+     * Keep only these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one.
+     */
+    countryCodeIn?: Array<string> | null;
+    /**
+     * Keep only these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one.
+     */
+    cityIn?: Array<string> | null;
+    /**
+     * Keep only these autonomous system numbers (0 to 4294967295), such as `64496`. Repeat the parameter to pass more than one. Rows without ASN data are left out.
+     */
+    asnIn?: Array<number> | null;
+    /**
+     * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
+     */
+    asnNotIn?: Array<number> | null;
+    /**
+     * Keep only lines whose upstream origin or service name is one of these, such as `http://127.0.0.1:8051` or `app-svc@docker`. Repeat the parameter to pass more than one. Lines without an upstream are left out.
+     */
+    upstreamIn?: Array<string> | null;
+    /**
+     * Leave out lines whose upstream origin or service name is one of these. Repeat the parameter to pass more than one. Lines without an upstream stay in.
+     */
+    upstreamNotIn?: Array<string> | null;
+    /**
+     * Keep only lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without a connection number are left out.
+     */
+    connectionIn?: Array<number> | null;
+    /**
+     * Keep only lines whose message, URL, upstream or referrer holds this text, ignoring case. `%` matches any run of characters and `_` any one character.
+     */
+    searchString?: string | null;
+    /**
+     * Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.
+     */
+    problemKeyNotIn?: Array<string> | null;
+    /**
+     * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
+     */
+    methodNotIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    httpVersionNotIn?: Array<string> | null;
+    /**
+     * Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    connectionNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Return hourly or daily buckets. Omit to skip the series.
+     */
+    granularity?: "hourly" | "daily" | null;
+    /**
+     * Also count distinct problems and known client IPs.
+     */
+    distinct?: boolean;
+    /**
+     * An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.
+     */
+    tz?: string | null;
+  };
+  url: "/api/v1/error-logs/overview";
+};
+
+export type ApiV1ErrorLogsOverviewGetErrorLogOverviewErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1ErrorLogsOverviewGetErrorLogOverviewError =
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewErrors[keyof ApiV1ErrorLogsOverviewGetErrorLogOverviewErrors];
+
+export type ApiV1ErrorLogsOverviewGetErrorLogOverviewResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: ErrorLogOverview;
+};
+
+export type ApiV1ErrorLogsOverviewGetErrorLogOverviewResponse =
+  ApiV1ErrorLogsOverviewGetErrorLogOverviewResponses[keyof ApiV1ErrorLogsOverviewGetErrorLogOverviewResponses];
 
 export type ApiV1ErrorLogsProblemsListProblemsData = {
   body?: never;
@@ -8955,6 +9820,30 @@ export type ApiV1ErrorLogsProblemsListProblemsData = {
      */
     searchString?: string | null;
     /**
+     * Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.
+     */
+    problemKeyNotIn?: Array<string> | null;
+    /**
+     * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
+     */
+    methodNotIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    httpVersionNotIn?: Array<string> | null;
+    /**
+     * Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    connectionNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
      * The page to return, counted from 1. Defaults to 1.
      */
     currentPage?: number;
@@ -8966,6 +9855,10 @@ export type ApiV1ErrorLogsProblemsListProblemsData = {
      * An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.
      */
     tz?: string | null;
+    /**
+     * Only unacknowledged problems first seen or returned in the last day with a line in scope since the latest return. Filter before paging and sort lastSeen by latest line across both kinds.
+     */
+    attentionOnly?: boolean;
     /**
      * `lastSeen` for new problems first, then the latest line, or `lines` for the most lines first. Defaults to `lastSeen`.
      */
@@ -9173,6 +10066,30 @@ export type ApiV1ErrorLogsProblemsOptionsListProblemOptionsData = {
      */
     searchString?: string | null;
     /**
+     * Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.
+     */
+    problemKeyNotIn?: Array<string> | null;
+    /**
+     * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
+     */
+    methodNotIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    httpVersionNotIn?: Array<string> | null;
+    /**
+     * Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    connectionNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
      * Literal case-insensitive substring to match against masked problem signatures (`<n>`, `<ip>`, `<url>`), up to 512 characters. Leading and trailing whitespace is trimmed; blank text leaves signatures unfiltered.
      */
     q?: string | null;
@@ -9343,6 +10260,30 @@ export type ApiV1ErrorLogsProblemsKeyGetProblemData = {
      */
     searchString?: string | null;
     /**
+     * Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.
+     */
+    problemKeyNotIn?: Array<string> | null;
+    /**
+     * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
+     */
+    methodNotIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    httpVersionNotIn?: Array<string> | null;
+    /**
+     * Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    connectionNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
      * An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.
      */
     tz?: string | null;
@@ -9386,6 +10327,66 @@ export type ApiV1ErrorLogsProblemsKeyGetProblemResponses = {
 
 export type ApiV1ErrorLogsProblemsKeyGetProblemResponse =
   ApiV1ErrorLogsProblemsKeyGetProblemResponses[keyof ApiV1ErrorLogsProblemsKeyGetProblemResponses];
+
+export type ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementData =
+  {
+    body: SetAcknowledgement;
+    path: {
+      /**
+       * The problem's key.
+       */
+      key: string;
+    };
+    query?: never;
+    url: "/api/v1/error-logs/problems/{key}/acknowledgement";
+  };
+
+export type ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors =
+  {
+    /**
+     * Validation Exception
+     */
+    400: {
+      /**
+       * A stable machine-readable error code.
+       */
+      code: string;
+      detail: string;
+      extra?:
+        | null
+        | {
+            [key: string]: unknown;
+          }
+        | Array<unknown>;
+      status_code: number;
+    };
+    /**
+     * No problem has this key.
+     */
+    404: ErrorEnvelope;
+    /**
+     * Stale revision (conflict).
+     */
+    409: ErrorEnvelope;
+    /**
+     * Expected JSON.
+     */
+    415: ErrorEnvelope;
+  };
+
+export type ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementError =
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors[keyof ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementErrors];
+
+export type ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses =
+  {
+    /**
+     * Request fulfilled, document follows
+     */
+    200: ProblemAcknowledgement;
+  };
+
+export type ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponse =
+  ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses[keyof ApiV1ErrorLogsProblemsKeyAcknowledgementSetProblemAcknowledgementResponses];
 
 export type ApiV1ErrorLogsStatusGetErrorLogStatusData = {
   body?: never;
@@ -9525,9 +10526,37 @@ export type ApiV1ErrorLogsTimelineGetErrorLogTimelineData = {
      */
     searchString?: string | null;
     /**
+     * Leave out lines of these problems, by `problemKey`. Repeat the parameter to pass more than one.
+     */
+    problemKeyNotIn?: Array<string> | null;
+    /**
+     * Leave out these HTTP methods, matched exactly, such as `GET`. Repeat the parameter to pass more than one. Lines without a method stay in.
+     */
+    methodNotIn?: Array<string> | null;
+    /**
+     * Leave out lines with one of these HTTP versions, such as `HTTP/1.0`, `HTTP/1.1`, `HTTP/2.0` or `HTTP/3.0`. Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    httpVersionNotIn?: Array<string> | null;
+    /**
+     * Leave out lines recorded under these proxy connection numbers (0 to 9223372036854775807). Repeat the parameter to pass more than one. Lines without one stay in.
+     */
+    connectionNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
      * An IANA timezone such as `Europe/Oslo`, where daily buckets start at midnight. Hourly buckets ignore it. An unknown zone gets a 400. Defaults to UTC.
      */
     tz?: string | null;
+    /**
+     * Group lines by hour or by local day. Omit this parameter for hourly buckets up to 7 days and 1 hour and daily buckets for longer ranges.
+     */
+    granularity?: "hourly" | "daily" | null;
   };
   url: "/api/v1/error-logs/timeline";
 };
@@ -9659,6 +10688,10 @@ export type ApiV1GeoEventsListGeoEventsData = {
      * Keep only rows recorded under these server names. Repeat the parameter to pass more than one.
      */
     serverIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
   };
   url: "/api/v1/geo-events";
 };
@@ -9759,6 +10792,18 @@ export type ApiV1GeoEventsLogsGetGeoLogsData = {
      * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
     /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
@@ -9871,6 +10916,18 @@ export type ApiV1GeoEventsSummaryGetGeoLogSummaryData = {
      */
     asnNotIn?: Array<number> | null;
     /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
+    /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
     excludeMutedIps?: boolean;
@@ -9955,6 +11012,18 @@ export type ApiV1GeoEventsTimeSeriesGetGeoLogTimeSeriesData = {
      * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
     /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
@@ -10045,6 +11114,18 @@ export type ApiV1GeoEventsTopAsnsGetGeoLogTopAsnsData = {
      */
     asnNotIn?: Array<number> | null;
     /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
+    /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
     excludeMutedIps?: boolean;
@@ -10129,6 +11210,18 @@ export type ApiV1GeoEventsTopCitiesGetGeoLogTopCitiesData = {
      * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
     /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
@@ -10215,6 +11308,18 @@ export type ApiV1GeoEventsTopCountriesGetGeoLogTopCountriesData = {
      */
     asnNotIn?: Array<number> | null;
     /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
+    /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
     excludeMutedIps?: boolean;
@@ -10299,6 +11404,18 @@ export type ApiV1GeoEventsTopIpsGetGeoLogTopIpsData = {
      * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
     /**
      * Leave out the muted IPs. An IP include filter on the same request wins.
      */
@@ -10459,6 +11576,18 @@ export type ApiV1GeoLocationsGeojsonGetGeojsonData = {
      * Leave out these autonomous system numbers (0 to 4294967295). Repeat the parameter to pass more than one. Rows without ASN data stay in.
      */
     asnNotIn?: Array<number> | null;
+    /**
+     * Leave out these countries, as uppercase two-letter ISO 3166-1 codes such as `NO`. Repeat the parameter to pass more than one. Rows without a country stay in.
+     */
+    countryCodeNotIn?: Array<string> | null;
+    /**
+     * Leave out these cities, by the exact name GeoIP gives, such as `Oslo`. Repeat the parameter to pass more than one. Rows without a city stay in.
+     */
+    cityNotIn?: Array<string> | null;
+    /**
+     * Leave out rows recorded under these server names. Repeat the parameter to pass more than one. Rows without a server name stay in.
+     */
+    serverNotIn?: Array<string> | null;
   };
   url: "/api/v1/geo-locations/geojson";
 };
@@ -10672,6 +11801,59 @@ export type ApiV1GeoLocationsTopIpsGetGlobalTopIpsResponses = {
 export type ApiV1GeoLocationsTopIpsGetGlobalTopIpsResponse =
   ApiV1GeoLocationsTopIpsGetGlobalTopIpsResponses[keyof ApiV1GeoLocationsTopIpsGetGlobalTopIpsResponses];
 
+export type ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Leave out the muted IPs. An IP include filter on the same request wins.
+     */
+    excludeMutedIps?: boolean;
+    /**
+     * Start of the range, inclusive, as ISO 8601 with a timezone, such as `2026-11-01T00:00:00Z`.
+     */
+    fromTimestamp: string;
+    /**
+     * End of the range, exclusive, as ISO 8601 with a timezone, such as `2026-11-02T00:00:00Z`.
+     */
+    toTimestamp: string;
+  };
+  url: "/api/v1/geo-locations/traffic-origins";
+};
+
+export type ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+};
+
+export type ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsError =
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors[keyof ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsErrors];
+
+export type ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: TrafficOriginsResponse;
+};
+
+export type ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponse =
+  ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses[keyof ApiV1GeoLocationsTrafficOriginsGetTrafficOriginsResponses];
+
 export type ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsData = {
   body?: never;
   path: {
@@ -10729,6 +11911,247 @@ export type ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponses = {
 
 export type ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponse =
   ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponses[keyof ApiV1GeoLocationsLocationIdTopIpsGetLocationTopIpsResponses];
+
+export type ApiV1HostIconsListHostIconsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/host-icons";
+};
+
+export type ApiV1HostIconsListHostIconsResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: Array<HostIconView>;
+};
+
+export type ApiV1HostIconsListHostIconsResponse =
+  ApiV1HostIconsListHostIconsResponses[keyof ApiV1HostIconsListHostIconsResponses];
+
+export type ApiV1HostIconsSetHostIconData = {
+  body: SetHostIconPayload;
+  path?: never;
+  query?: never;
+  url: "/api/v1/host-icons";
+};
+
+export type ApiV1HostIconsSetHostIconErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+  /**
+   * No upload has this ID.
+   */
+  404: ErrorEnvelope;
+  /**
+   * The host icon changed. Reload the list.
+   */
+  409: ErrorEnvelope;
+  /**
+   * Send application/json.
+   */
+  415: ErrorEnvelope;
+};
+
+export type ApiV1HostIconsSetHostIconError =
+  ApiV1HostIconsSetHostIconErrors[keyof ApiV1HostIconsSetHostIconErrors];
+
+export type ApiV1HostIconsSetHostIconResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: HostIconChange;
+};
+
+export type ApiV1HostIconsSetHostIconResponse =
+  ApiV1HostIconsSetHostIconResponses[keyof ApiV1HostIconsSetHostIconResponses];
+
+export type ApiV1HostIconsUploadsListUploadsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/host-icons/uploads";
+};
+
+export type ApiV1HostIconsUploadsListUploadsResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: Array<IconUploadView>;
+};
+
+export type ApiV1HostIconsUploadsListUploadsResponse =
+  ApiV1HostIconsUploadsListUploadsResponses[keyof ApiV1HostIconsUploadsListUploadsResponses];
+
+export type ApiV1HostIconsUploadsUploadIdReadUploadData = {
+  body?: never;
+  path: {
+    /**
+     * The ID returned by the uploaded icons list.
+     */
+    upload_id: string;
+  };
+  query?: never;
+  url: "/api/v1/host-icons/uploads/{upload_id}";
+};
+
+export type ApiV1HostIconsUploadsUploadIdReadUploadErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+  /**
+   * No upload has this ID.
+   */
+  404: ErrorEnvelope;
+};
+
+export type ApiV1HostIconsUploadsUploadIdReadUploadError =
+  ApiV1HostIconsUploadsUploadIdReadUploadErrors[keyof ApiV1HostIconsUploadsUploadIdReadUploadErrors];
+
+export type ApiV1HostIconsUploadsUploadIdReadUploadResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: Blob | File;
+};
+
+export type ApiV1HostIconsUploadsUploadIdReadUploadResponse =
+  ApiV1HostIconsUploadsUploadIdReadUploadResponses[keyof ApiV1HostIconsUploadsUploadIdReadUploadResponses];
+
+export type ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadData = {
+  body: DeleteIconUploadPayload;
+  path: {
+    /**
+     * The upload ID to remove from this instance.
+     */
+    upload_id: string;
+  };
+  query?: never;
+  url: "/api/v1/host-icons/uploads/{upload_id}/delete";
+};
+
+export type ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+  /**
+   * No upload has this ID.
+   */
+  404: ErrorEnvelope;
+  /**
+   * The assignments changed.
+   */
+  409: ErrorEnvelope;
+  /**
+   * Send application/json.
+   */
+  415: ErrorEnvelope;
+};
+
+export type ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadError =
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors[keyof ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadErrors];
+
+export type ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: Array<HostIconView>;
+};
+
+export type ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponse =
+  ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses[keyof ApiV1HostIconsUploadsUploadIdDeleteRemoveUploadResponses];
+
+export type ApiV1HostIconsRevisionReadHostIconData = {
+  body?: never;
+  path: {
+    /**
+     * The uploaded image revision from the host icon list.
+     */
+    revision: string;
+  };
+  query?: never;
+  url: "/api/v1/host-icons/{revision}";
+};
+
+export type ApiV1HostIconsRevisionReadHostIconErrors = {
+  /**
+   * Validation Exception
+   */
+  400: {
+    /**
+     * A stable machine-readable error code.
+     */
+    code: string;
+    detail: string;
+    extra?:
+      | null
+      | {
+          [key: string]: unknown;
+        }
+      | Array<unknown>;
+    status_code: number;
+  };
+  /**
+   * No image has this revision.
+   */
+  404: ErrorEnvelope;
+};
+
+export type ApiV1HostIconsRevisionReadHostIconError =
+  ApiV1HostIconsRevisionReadHostIconErrors[keyof ApiV1HostIconsRevisionReadHostIconErrors];
+
+export type ApiV1HostIconsRevisionReadHostIconResponses = {
+  /**
+   * Request fulfilled, document follows
+   */
+  200: Blob | File;
+};
+
+export type ApiV1HostIconsRevisionReadHostIconResponse =
+  ApiV1HostIconsRevisionReadHostIconResponses[keyof ApiV1HostIconsRevisionReadHostIconResponses];
 
 export type ApiV1InstancesListInstancesData = {
   body?: never;

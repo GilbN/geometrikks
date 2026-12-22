@@ -1129,6 +1129,20 @@ ANALYTICS_ENDPOINTS = (
 )
 
 
+def _summarize_analytics(bodies: dict[str, dict]) -> dict:
+    asns_body = bodies["top-asns"]
+    return {
+        "time-series": sum(p["totalRequests"] for p in bodies["time-series"]["data"]),
+        "top-ips": {i["ipAddress"]: i["hits"] for i in bodies["top-ips"]["items"]},
+        "top-countries": {i["countryCode"]: i["hits"] for i in bodies["top-countries"]["items"]},
+        "top-cities": {i["city"]: i["hits"] for i in bodies["top-cities"]["items"]},
+        "top-user-agents": {i["userAgent"]: i["hits"] for i in bodies["top-user-agents"]["items"]},
+        "top-asns": {i["asn"]: i["hits"] for i in asns_body["items"]},
+        "asn-total-requests": asns_body["totalRequests"],
+        "asn-category-hits": sum(c["hits"] for c in asns_body["categories"]),
+    }
+
+
 @pytest.mark.parametrize("window", ["24h", "7d"])
 async def test_host_filters_reach_every_analytics_endpoint(
     migrated_database_url, pg_session_maker, clean_tables, _reset_structlog_after_app, window
@@ -1146,17 +1160,7 @@ async def test_host_filters_reach_every_analytics_endpoint(
                 bodies[host_param, endpoint] = response.json()
 
     def summarize(host_param: str) -> dict:
-        asns_body = bodies[host_param, "top-asns"]
-        return {
-            "time-series": sum(p["totalRequests"] for p in bodies[host_param, "time-series"]["data"]),
-            "top-ips": {i["ipAddress"]: i["hits"] for i in bodies[host_param, "top-ips"]["items"]},
-            "top-countries": {i["countryCode"]: i["hits"] for i in bodies[host_param, "top-countries"]["items"]},
-            "top-cities": {i["city"]: i["hits"] for i in bodies[host_param, "top-cities"]["items"]},
-            "top-user-agents": {i["userAgent"]: i["hits"] for i in bodies[host_param, "top-user-agents"]["items"]},
-            "top-asns": {i["asn"]: i["hits"] for i in asns_body["items"]},
-            "asn-total-requests": asns_body["totalRequests"],
-            "asn-category-hits": sum(c["hits"] for c in asns_body["categories"]),
-        }
+        return _summarize_analytics({endpoint: bodies[host_param, endpoint] for endpoint in ANALYTICS_ENDPOINTS})
 
     assert summarize("hostIn") == {
         "time-series": 3,
@@ -1183,3 +1187,232 @@ async def test_host_filters_reach_every_analytics_endpoint(
     assert {i["host"]: i["hits"] for i in bodies["hostNotIn", "top-urls"]["items"]} == {
         "a.example:8443": 2, "b.example": 4, None: 5,
     }
+
+
+# (ip, country, city, hits)
+LOCATION_SEED = [
+    ("192.0.2.1", "NO", "Oslo", 3),
+    ("198.51.100.1", "SE", "Stockholm", 2),
+    ("203.0.113.1", None, None, 1),
+]
+LOCATION_EXCLUDES = {
+    "country": AnalyticsFilters(country_codes_exclude=["NO"]),
+    "city": AnalyticsFilters(cities_exclude=["Oslo"]),
+}
+
+
+async def _seed_location_traffic(session_maker, ts: datetime) -> None:
+    async with session_maker() as session:
+        await _insert_logs(session, [
+            {
+                "ts": ts, "url": "/", "user_agent": "ua", "ip": ip, "country": country, "city": city,
+                "asn": 64496, "asn_org": "Example",
+            }
+            for ip, country, city, hits in LOCATION_SEED
+            for _ in range(hits)
+        ])
+        await session.commit()
+
+
+async def _location_exclude_totals(session_maker, start: datetime, end: datetime, filters) -> dict[str, int]:
+    async with session_maker() as session:
+        summary = SummaryStatsRepository(session=session)
+        series = await LiveStatsRepository(session=session).get_time_series(
+            start, end, bucket_interval="1 hour", filters=filters
+        )
+        urls = await summary.get_top_urls(start, end, limit=10, filters=filters)
+        agents = await summary.get_top_user_agents(start, end, limit=10, filters=filters)
+        asns = await summary.get_top_asns(start, end, filters=filters)
+    return {
+        "time-series": sum(r.total_requests for r in series),
+        "top-urls": sum(r.hits for r in urls),
+        "top-user-agents": sum(r.hits for r in agents),
+        "top-asns": sum(r.hits for r in asns),
+    }
+
+
+async def test_country_and_city_excludes_keep_rows_without_geo(pg_session_maker, clean_tables):
+    await _seed_location_traffic(pg_session_maker, NOW - timedelta(minutes=30))
+    start = NOW - timedelta(hours=2)
+
+    for filters in LOCATION_EXCLUDES.values():
+        totals = await _location_exclude_totals(pg_session_maker, start, NOW, filters)
+        assert totals == {"time-series": 3, "top-urls": 3, "top-user-agents": 3, "top-asns": 3}, filters
+
+
+async def test_excludes_read_raw_rows_on_a_long_range(pg_session_maker, clean_tables):
+    await _seed_location_traffic(pg_session_maker, NOW - timedelta(days=2))
+
+    totals = await _location_exclude_totals(
+        pg_session_maker, NOW - timedelta(days=3), NOW, LOCATION_EXCLUDES["country"]
+    )
+
+    assert totals == {"time-series": 3, "top-urls": 3, "top-user-agents": 3, "top-asns": 3}
+
+
+@pytest.mark.parametrize("window", ["24h", "7d"])
+async def test_location_excludes_reach_every_analytics_endpoint(
+    migrated_database_url, pg_engine, pg_session_maker, clean_tables, _reset_structlog_after_app, window
+):
+    from geometrikks.server.timescale import refresh_caggs_range
+    from tests.integration.test_drop_snapshot_pg import build_settings
+
+    await _seed_host_traffic(pg_session_maker)
+    failed = await refresh_caggs_range(pg_engine, start=NOW - timedelta(days=1), end=NOW)
+    assert failed == []
+    bodies = {}
+    async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as client:
+        for exclude_param, excluded in (("countryCodeNotIn", "NO"), ("cityNotIn", "Oslo")):
+            params = {exclude_param: [excluded], "window": window}
+            for endpoint in ANALYTICS_ENDPOINTS:
+                response = await client.get(f"/api/v1/analytics/{endpoint}", params=params)
+                assert response.status_code == 200, (exclude_param, endpoint, response.text)
+                bodies[exclude_param, endpoint] = response.json()
+
+    for exclude_param in ("countryCodeNotIn", "cityNotIn"):
+        summary = _summarize_analytics({endpoint: bodies[exclude_param, endpoint] for endpoint in ANALYTICS_ENDPOINTS})
+        assert summary == {
+            "time-series": 11,
+            "top-ips": {"2.2.2.2": 2, "3.3.3.3": 4, "4.4.4.4": 5},
+            "top-countries": {"SE": 2, "DK": 4, "FI": 5},
+            "top-cities": {"Stockholm": 2, "Copenhagen": 4, "Helsinki": 5},
+            "top-user-agents": {"ua-a8443": 2, "ua-b": 4, "ua-none": 5},
+            "top-asns": {64502: 2, 64503: 4, 64504: 5},
+            "asn-total-requests": 11,
+            "asn-category-hits": 11,
+        }, exclude_param
+        assert sum(i["hits"] for i in bodies[exclude_param, "top-urls"]["items"]) == 11, exclude_param
+
+
+async def test_top_lists_match_between_raw_and_log_ip_paths_under_excludes(pg_engine, pg_session_maker, clean_tables):
+    from geometrikks.server.timescale import refresh_caggs_range
+
+    seeded_at = NOW - timedelta(days=1) + timedelta(minutes=30)
+    await _seed_location_traffic(pg_session_maker, seeded_at)
+    failed = await refresh_caggs_range(
+        pg_engine, start=NOW - timedelta(days=3), end=NOW, caggs=["log_ip_hourly_stats", "log_ip_daily_stats"]
+    )
+    assert failed == []
+
+    windows = {
+        "raw": (seeded_at - timedelta(hours=6), seeded_at + timedelta(hours=6)),
+        "aggregate": (NOW - timedelta(days=3), NOW),
+    }
+    for exclude_name, filters in LOCATION_EXCLUDES.items():
+        for path, (start, end) in windows.items():
+            async with pg_session_maker() as session:
+                repo = SummaryStatsRepository(session=session)
+                ips = (await repo.get_top_ips(start, end, limit=10, filters=filters)).rows
+                countries = await repo.get_top_countries(start, end, limit=10, filters=filters)
+                cities = await repo.get_top_cities(start, end, limit=10, filters=filters)
+
+            context = (exclude_name, path)
+            assert {r.ip_address: r.hits for r in ips} == {"198.51.100.1": 2, "203.0.113.1": 1}, context
+            assert {r.country_code: r.hits for r in countries} == {"SE": 2}, context
+            assert {r.city: r.hits for r in cities} == {"Stockholm": 2}, context
+
+
+async def test_malformed_series_and_summaries_use_storage_time(
+    migrated_database_url, pg_session_maker, clean_tables, _reset_structlog_after_app
+):
+    from tests.integration.test_drop_snapshot_pg import build_settings
+
+    start = NOW - timedelta(hours=6, minutes=30)
+    end = NOW - timedelta(minutes=30)
+    previous = start - (end - start) - timedelta(seconds=1)
+    async with pg_session_maker() as session:
+        await session.execute(
+            text("""
+                INSERT INTO access_log_debug (created_at, log_timestamp, raw_line, is_malformed)
+                VALUES (:stored, :logged, 'test', :malformed)
+            """),
+            [
+                {"stored": previous, "logged": start, "malformed": True},
+                {"stored": start - timedelta(microseconds=1), "logged": None, "malformed": True},
+                {"stored": start, "logged": end, "malformed": True},
+                {"stored": start, "logged": start, "malformed": False},
+                {"stored": end - timedelta(microseconds=1), "logged": None, "malformed": True},
+                {"stored": end, "logged": start, "malformed": True},
+            ],
+        )
+        await session.commit()
+
+    params = {"startDate": start.isoformat(), "endDate": end.isoformat()}
+    settings = build_settings(migrated_database_url, drop_enabled=False)
+    async with AsyncTestClient(app=create_app(settings=settings)) as client:
+        path = "/api/v1/analytics/malformed-time-series"
+        response = await client.get(path, params=params)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["granularity"] == "hourly"
+        assert datetime.fromisoformat(body["keptSince"]) < start
+        assert body["data"] == [
+            {"timestamp": start.replace(minute=0).isoformat(), "malformedRequests": 1},
+            {"timestamp": end.replace(minute=0).isoformat(), "malformedRequests": 1},
+        ]
+        assert (await client.get(path, params={**params, "tz": "Unknown/Zone"})).status_code == 400
+
+        for endpoint in ("summary", "live-summary"):
+            response = await client.get(
+                f"/api/v1/analytics/{endpoint}", params={**params, "comparePrevious": "true"}
+            )
+            assert response.status_code == 200, response.text
+            summary = response.json()
+            assert summary["currentPeriod"]["malformedRequests"] == 2
+            assert summary["currentPeriod"]["totalRequests"] == 0
+            assert summary["previousPeriod"]["malformedRequests"] == 1
+            assert summary["percentChanges"]["malformedRate"] == (100 if endpoint == "summary" else None)
+
+        integration = await client.get("/api/v1/integration/summary", params={"window": "7d"})
+        assert integration.status_code == 200, integration.text
+        traffic = integration.json()["traffic"]["data"]
+        assert traffic["totals"]["malformedRequests"] == 5
+        assert traffic["latestEventAt"] is None
+
+
+async def test_malformed_daily_buckets_follow_the_analytics_timezone_cutoff(pg_session_maker, clean_tables):
+    from geometrikks.domain.analytics.repositories import StatsGranularity
+
+    midnight = NOW.replace(hour=0) - timedelta(days=2)
+    local_midnight = midnight - timedelta(hours=5, minutes=30)
+    async with pg_session_maker() as session:
+        await session.execute(
+            text("""
+                INSERT INTO access_log_debug (created_at, raw_line, is_malformed)
+                VALUES (:stored, 'test', true)
+            """),
+            [{"stored": local_midnight - timedelta(seconds=1)}, {"stored": local_midnight}],
+        )
+        repo = SummaryStatsRepository(session)
+        local = await repo.get_malformed_time_series(
+            NOW - timedelta(days=30), NOW, granularity=StatsGranularity.DAILY, tz="Asia/Kolkata"
+        )
+        utc = await repo.get_malformed_time_series(
+            NOW - timedelta(days=31), NOW, granularity=StatsGranularity.DAILY, tz="Asia/Kolkata"
+        )
+        assert local == [(local_midnight - timedelta(days=1), 1), (local_midnight, 1)]
+        assert utc == [(midnight - timedelta(days=1), 2)]
+        summary = await repo.get_summary(NOW - timedelta(days=31), NOW, include_percentiles=False)
+        assert summary is not None and summary.malformed_requests == 2
+
+
+async def test_flow_ranks_values_across_combinations_and_keeps_missing_rows(pg_session_maker, clean_tables):
+    start = NOW - timedelta(hours=2)
+    async with pg_session_maker() as session:
+        for name in "abcdef":
+            await _insert_log(session, ts=start, url="/", user_agent="seed", host=name, ip="192.0.2.1")
+        for status, org in ((101, None), (200, "B"), (299, "A"), (500, None), (599, "C"), (600, None)):
+            await _insert_log(
+                session, ts=start, url="/", user_agent="seed", host="z", ip="192.0.2.2",
+                status=status, country="NO", asn=64496, asn_org=org,
+            )
+        await _insert_log(session, ts=start, url="/", user_agent="seed", ip="192.0.2.3")
+        await _insert_log(session, ts=NOW, url="/", user_agent="seed", ip="192.0.2.4")
+        repo = LiveStatsRepository(session)
+        rows = await repo.get_traffic_flow(start, NOW, filters=AnalyticsFilters(hosts_exclude=["a"]))
+        assert sum(row["hits"] for row in rows) == 12
+        assert {row["host"] for row in rows} == {"b", "c", "d", "e", "z", None}
+        assert [(row["status"], row["hits"]) for row in rows if row["host"] is None] == [("2xx", 2)]
+        assert [(row["status"], row["hits"], row["organization"]) for row in rows if row["asn"] == 64496] == [
+            ("2xx", 2, "B"), ("5xx", 2, "C"), ("other", 2, None),
+        ]

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test"
+import { makeDemoRequests } from "../demo-traffic"
 import { describeDecisions, EMPTY_SUMMARY, summarize, trendPercent } from "./summary"
 import type { LiveRequest } from "./types"
 
@@ -50,6 +51,19 @@ describe("summarize", () => {
     ])
 
     expect(summary.mix.map((slice) => slice.status)).toEqual(["2xx", "3xx", "5xx"])
+  })
+
+  it("keeps unclassified responses separate from missing logs", () => {
+    const [sample] = makeDemoRequests(0, 1, 0)
+    const other = (code: number) =>
+      request({ statusClass: "unknown", log: { ...sample.log!, status_code: code } })
+    expect(
+      summarize([request(), other(101), other(0), request({ statusClass: "unknown" })]).mix,
+    ).toEqual([
+      { status: "2xx", count: 1, share: 0.25 },
+      { status: "other", count: 2, share: 0.5 },
+      { status: "unknown", count: 1, share: 0.25 },
+    ])
   })
 
   it("ranks origins by count and scales the bars against the busiest", () => {

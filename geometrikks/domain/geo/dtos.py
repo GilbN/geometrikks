@@ -158,6 +158,21 @@ class TopCountryDTO(msgspec.Struct, rename="camel"):
     event_count: int
 
 
+class TrafficOriginsResponse(msgspec.Struct, rename="camel", kw_only=True):
+    """Map preview and country totals from the same set of geo events."""
+
+    events: Annotated[int, msgspec.Meta(description="Geo events across all locations in the range.")]
+    countries: Annotated[int, msgspec.Meta(description="Distinct countries across all locations.")]
+    points: Annotated[
+        list[tuple[float, float]],
+        msgspec.Meta(description="Up to 16 [longitude, latitude] pairs, busiest location first."),
+    ]
+    top_countries: Annotated[
+        list[TopCountryDTO],
+        msgspec.Meta(description="The four busiest countries, counting every location in each."),
+    ]
+
+
 class TopCountriesResponse(msgspec.Struct, rename="camel"):
     """Countries ordered by geo event count, most first."""
 

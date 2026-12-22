@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Literal
 from sqlalchemy import text
 
 if TYPE_CHECKING:
-    from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.ext.asyncio import AsyncSession, async_scoped_session
 
 ScanMode = Literal["default", "bucketed"]
 
@@ -75,7 +75,7 @@ _RESET_BUCKETED_OVERRIDES_SQL = text("""
 
 
 async def plan_for_wide_scan(
-    session: AsyncSession,
+    session: AsyncSession | async_scoped_session[AsyncSession],
     *,
     mode: ScanMode = "default",
 ) -> None:

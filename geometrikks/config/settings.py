@@ -223,19 +223,18 @@ class DatabaseSettings(BaseSettings):
     drop_on_startup: bool = Field(
         default=False,
         description=(
-            "Drop every table and TimescaleDB object at startup, then migrate "
-            "from scratch. Only runs when APP_ENVIRONMENT=development."
+            "This setting applies only when APP_ENVIRONMENT=development. If enabled, the app drops "
+            "every table and TimescaleDB object at startup and runs all migrations from scratch."
         ),
         json_schema_extra=DEVELOPER_FIELD,
     )
     migrate_on_startup: bool = Field(
         default=True,
         description=(
-            "Run alembic migrations at app startup. Set to false when migrations "
-            "run as a separate deployment step (`litestar database upgrade`). "
-            "Startup then doesn't check the schema revision, so run the migration "
-            "before the new version starts, or startup and later requests fail "
-            "where the code expects tables the old schema lacks."
+            "Run Alembic migrations at startup. With this setting off, startup skips the schema "
+            "revision check. Missing tables can cause startup and later requests to fail. If you run "
+            "migrations separately, set this to false. In that case, run `litestar database upgrade` "
+            "before you start the new version."
         ),
         json_schema_extra=ADVANCED_FIELD,
     )
@@ -243,9 +242,9 @@ class DatabaseSettings(BaseSettings):
         default=30,
         ge=0,
         description=(
-            "How long startup waits for the database before serving in degraded "
-            "mode. 0 probes once. The app keeps re-probing in the background after "
-            "this window and recovers on its own when the database answers."
+            "Seconds to wait for the database before the app starts in degraded mode. With 0, the app "
+            "checks once before it starts. It keeps checking in the background and recovers when the "
+            "database responds."
         ),
         json_schema_extra=ADVANCED_FIELD,
     )
@@ -322,10 +321,9 @@ class GeoIPSettings(BaseSettings):
     asn_enabled: bool = Field(
         default=True,
         description=(
-            "Download and use the GeoLite2 ASN database for per-request "
-            "ASN/organization enrichment. Uses the same MaxMind credentials as "
-            "the City database; without credentials or a database file the app "
-            "simply ingests without ASN data."
+            "Use the GeoLite2 ASN database to add the ASN and organization to each request. Downloads "
+            "use the same MaxMind credentials as the City database. You can supply a local ASN file "
+            "without credentials. If no usable ASN database is available, GeoMetrikks records requests without ASN data."
         ),
     )
 
@@ -540,17 +538,16 @@ class LogParserSettings(LegacyEnvNamesSettings):
         default_factory=lambda: [Path("/var/log/access/access.log")],
         min_length=1,
         description=(
-            "Access log files to tail. Env accepts a single path or a JSON "
-            "list of paths. Default: /var/log/access/access.log"
+            "Access log files to tail. Specify one path or a JSON list of paths. The default is "
+            "/var/log/access/access.log."
         ),
     )
     log_formats: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["auto"],
         description=(
-            "Log format per tailed file: 'auto' (default, detected from the "
-            "file's content), 'geometrikks-json', 'nginx', 'traefik-json', "
-            "or 'caddy-json'. Env accepts a single value applied to every "
-            "path, or a JSON list matching LOGPARSER_LOG_PATHS by position."
+            "By default, 'auto' detects the format from each file's content. You can also specify "
+            "'geometrikks-json', 'nginx', 'traefik-json' or 'caddy-json'. Use one format for all "
+            "paths or a JSON list in the same order as LOGPARSER_LOG_PATHS."
         ),
     )
     poll_interval: float = Field(
@@ -567,11 +564,10 @@ class LogParserSettings(LegacyEnvNamesSettings):
         default_factory=lambda: [socket.gethostname()],
         min_length=1,
         description=(
-            "Name recorded on every request this server ingests. It is a name "
-            "you choose for this server, not your nginx `server_name`. Env "
-            "accepts one value for every tailed file, or a JSON list matching "
-            "LOGPARSER_LOG_PATHS by position. Default: this machine's "
-            "hostname. Formerly `LOGPARSER_HOST_NAME`, which still works until 1.0."
+            "The parser records this server name on every request it ingests. Choose a name "
+            "independently of the nginx `server_name` setting. The default is this machine's "
+            "hostname. Use one name for all files or a JSON list in the same order as "
+            "LOGPARSER_LOG_PATHS. The old name `LOGPARSER_HOST_NAME` still works until 1.0."
         ),
     )
     batch_size: int = Field(
@@ -581,7 +577,10 @@ class LogParserSettings(LegacyEnvNamesSettings):
     )
     commit_interval: float = Field(
         default=5.0,
-        description="Maximum time interval in seconds between database commits. This will commit even if batch_size is not reached.",
+        description=(
+            "Maximum seconds between database commits. The parser commits even if the batch has fewer "
+            "than batch_size records."
+        ),
         json_schema_extra=ADVANCED_FIELD,
     )
     skip_validation: bool = Field(
@@ -594,50 +593,49 @@ class LogParserSettings(LegacyEnvNamesSettings):
     )
     store_debug_lines: bool = Field(
         default=False,
-        description="Store all raw log lines in AccessLogDebug table. When False, only malformed requests are stored.",
+        description=(
+            "Store all raw log lines in the AccessLogDebug table. With False, the parser stores only "
+            "malformed requests there."
+        ),
     )
     ignore_ips: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "IPs/CIDRs the parser drops entirely (no geo event, access log, "
-            "or debug row). Use for your own traffic hitting the reverse "
-            "proxy. Env accepts one value, comma-separated values, or a "
-            "JSON list. Empty (default): nothing is ignored."
+            "IP addresses and CIDR ranges to ignore, such as your own traffic through the reverse "
+            "proxy. For matching requests, the parser writes no geo event, access log or debug row. "
+            "Specify one value, comma-separated values or a JSON list. The default empty list ignores "
+            "no traffic."
         ),
     )
     error_log_paths: Annotated[list[Path], NoDecode] = Field(
         default_factory=list,
         description=(
-            "Error log files to tail. Env accepts a single path or a JSON list "
-            "of paths. Empty (default), or a blank string, turns error logs off "
-            "on this instance."
+            "Error log files to tail. Specify one path or a JSON list of paths. An empty list (the "
+            "default) or a blank string disables error logs on this instance."
         ),
     )
     error_log_formats: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "Format per error log path: `nginx` (default), `traefik-json`, or "
-            "`caddy-json`. Env accepts one value for every path, or a JSON list "
-            "matching LOGPARSER_ERROR_LOG_PATHS by position."
+            "Error log format. Choose `nginx` (the default), `traefik-json` or `caddy-json`. Use one "
+            "format for all paths or a JSON list in the same order as LOGPARSER_ERROR_LOG_PATHS."
         ),
     )
     error_log_timezones: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "IANA time zone per error log path, used by local-time formats "
-            "(`nginx`) and ignored by `traefik-json` and `caddy-json`. Env "
-            "accepts one value for every path, or a JSON list matching "
-            "LOGPARSER_ERROR_LOG_PATHS by position. Default: the zone named by "
-            "the `TZ` environment variable when it is a valid IANA name (a "
-            "leading `:` is dropped), else UTC."
+            "IANA time zone for local timestamps in `nginx` error logs. The `traefik-json` and "
+            "`caddy-json` formats ignore this setting. Use one zone for all paths or a JSON list in "
+            "the same order as LOGPARSER_ERROR_LOG_PATHS. By default, the parser removes any leading "
+            "`:` from `TZ` and uses the result if it is a valid IANA name. Otherwise it uses UTC."
         ),
     )
     error_log_server_names: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "Server name recorded per error log path. Env accepts one value for "
-            "every path, or a JSON list matching LOGPARSER_ERROR_LOG_PATHS by "
-            "position. Default: the first LOGPARSER_SERVER_NAME."
+            "Server name to record for each error log file. Use one name for all paths or a JSON list "
+            "in the same order as LOGPARSER_ERROR_LOG_PATHS. The default is the first "
+            "LOGPARSER_SERVER_NAME."
         ),
     )
     host_name: Annotated[list[str] | None, NoDecode] = Field(
@@ -883,69 +881,72 @@ class LokiSettings(BaseSettings):
     url: str | None = Field(
         default=None,
         description=(
-            "Base URL of the Loki server, e.g. http://loki:3100. http or "
-            "https. Unset (default): no Loki source."
+            "HTTP or HTTPS base URL of the Loki server, for example http://loki:3100. By default, the "
+            "URL is unset and GeoMetrikks has no Loki source."
         ),
     )
     queries: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            'LogQL stream selectors, one source each, e.g. {job="traefik"}. '
-            "Env accepts a single selector or a JSON list. Empty (default): "
-            "no Loki source."
+            'Each LogQL stream selector defines one access log source, for example {job="traefik"}. '
+            "Specify one selector or a JSON list. The default empty list adds no Loki access log "
+            "source."
         ),
     )
     formats: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["auto"],
         description=(
-            "Log format per query, same values as LOGPARSER_LOG_FORMATS. Env "
-            "accepts one value for every query, or a JSON list matching "
-            "LOKI_QUERIES by position."
+            "Log format for each query. The choices are the same as for LOGPARSER_LOG_FORMATS. Use "
+            "one format for all queries or a JSON list in the same order as LOKI_QUERIES."
         ),
     )
     server_names: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "Server name per query. Env accepts one value or a JSON list "
-            "matching LOKI_QUERIES by position. Empty (default): the first "
-            "LOGPARSER_SERVER_NAME."
+            "Use one server name for all queries or a JSON list in the same order as LOKI_QUERIES. If "
+            "the list is empty (the default), GeoMetrikks uses the first LOGPARSER_SERVER_NAME."
         ),
     )
     error_log_queries: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            'LogQL queries (stream selector plus optional line filters) for proxy error logs, one source each, e.g. `{job="nginx", stream="stderr"}`. '
-            "Env accepts a single query or a JSON list. Empty (default): no Loki error log source. "
-            "Reads live from startup; `import-loki` does not import error queries."
+            "Each LogQL query defines one proxy error log source. Use a stream selector such as "
+            '`{job="nginx", stream="stderr"}` with optional line filters. Specify one query or a JSON '
+            "list. The default empty list adds no Loki error log source. GeoMetrikks reads live error "
+            "logs from startup. The `import-loki` command skips error log queries."
         ),
     )
     error_log_formats: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "Format per Loki error log query: `nginx` (default), `traefik-json`, or `caddy-json`. "
-            "Env accepts one value for every query, or a JSON list matching LOKI_ERROR_LOG_QUERIES by position."
+            "Loki error log format. Choose `nginx` (the default), `traefik-json` or `caddy-json`. Use "
+            "one format for all queries or a JSON list in the same order as LOKI_ERROR_LOG_QUERIES."
         ),
     )
     error_log_timezones: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "IANA time zone per Loki error log query, used by local-time formats (`nginx`) and ignored "
-            "by `traefik-json` and `caddy-json`. Env accepts one value for every query, or a JSON list "
-            "matching LOKI_ERROR_LOG_QUERIES by position. Default: the zone named by the `TZ` environment "
-            "variable when it is a valid IANA name (a leading `:` is dropped), else UTC."
+            "IANA time zone for local timestamps in `nginx` error logs. The `traefik-json` and "
+            "`caddy-json` formats ignore this setting. Use one zone for all queries or a JSON list in "
+            "the same order as LOKI_ERROR_LOG_QUERIES. By default, the parser removes any leading `:` "
+            "from `TZ` and uses the result if it is a valid IANA name. Otherwise it uses UTC."
         ),
     )
     error_log_server_names: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "Server name recorded per Loki error log query. Env accepts one value for every query, or a "
-            "JSON list matching LOKI_ERROR_LOG_QUERIES by position. Default: the single LOKI_SERVER_NAMES "
-            "entry when LOKI_QUERIES is set with one server name, else the first LOGPARSER_SERVER_NAME."
+            "Server name to record for each Loki error log query. Use one name for all queries or a "
+            "JSON list in the same order as LOKI_ERROR_LOG_QUERIES. If you set LOKI_QUERIES and "
+            "specify exactly one name in LOKI_SERVER_NAMES, that name is the default. Otherwise the "
+            "default is the first LOGPARSER_SERVER_NAME."
         ),
     )
     tenant_id: str | None = Field(
         default=None,
-        description="Sent as X-Scope-OrgID, for a multi-tenant Loki. Unset (default): no header.",
+        description=(
+            "For multi-tenant Loki, GeoMetrikks sends this ID in the X-Scope-OrgID header. By "
+            "default, it omits the header."
+        ),
     )
     username: str | None = Field(
         default=None,
@@ -958,16 +959,18 @@ class LokiSettings(BaseSettings):
     poll_interval: float = Field(
         default=5.0,
         gt=0,
-        description="Seconds between reads of each query. LOGPARSER_POLL_INTERVAL paces the file tail separately.",
+        description=(
+            "Seconds between reads of each query. LOGPARSER_POLL_INTERVAL controls how often the "
+            "parser checks files."
+        ),
         json_schema_extra=ADVANCED_FIELD,
     )
     lookback: float = Field(
         default=60.0,
         ge=0,
         description=(
-            "Seconds each read looks back for lines that reached Loki late. "
-            "Every poll re-reads this whole window. The window never reaches back "
-            "more than an hour, so values above 3600 behave as 3600."
+            "Seconds to look back for lines that reached Loki late. Each poll reads the full window "
+            "again. Values above 3600 have the same effect as 3600 (one hour)."
         ),
         json_schema_extra=ADVANCED_FIELD,
     )
@@ -1138,10 +1141,9 @@ class AnalyticsSettings(BaseSettings):
     raw_retention_days: int = Field(
         default=180,
         description=(
-            "Days to keep raw geo_events, access_logs and error_logs data. At least 4: the "
-            "daily aggregates refresh their last 3 days from raw rows, and a "
-            "shorter retention makes each refresh erase those buckets. Startup "
-            "refuses lower values."
+            "Days to keep raw rows in geo_events, access_logs and error_logs. Startup rejects values "
+            "below 4. Daily aggregates use raw rows to refresh the last 3 days. Shorter retention "
+            "would erase those buckets on each refresh."
         ),
     )
     debug_retention_days: int = Field(
@@ -1220,16 +1222,15 @@ class MapSettings(LegacyEnvNamesSettings):
     auto_detect_server_location: bool = Field(
         default=True,
         description=(
-            "Look up this server's public IP at startup and geolocate it when "
-            "MAP_SERVER_LATITUDE and MAP_SERVER_LONGITUDE are unset. Formerly "
-            "`MAP_AUTO_DETECT_HOME`, which still works until 1.0."
+            "If MAP_SERVER_LATITUDE and MAP_SERVER_LONGITUDE are unset, GeoMetrikks locates this "
+            "server by its public IP at startup. The old name `MAP_AUTO_DETECT_HOME` still works "
+            "until 1.0."
         ),
     )
     public_ip_url: str = Field(
         default="https://api64.ipify.org?format=json",
         description=(
-            "JSON endpoint used for public-IP discovery; the response must "
-            "contain an 'ip' field."
+            "Endpoint for public IP discovery. Its JSON response must contain an 'ip' field."
         ),
         json_schema_extra=ADVANCED_FIELD,
     )
@@ -1243,13 +1244,12 @@ class MapSettings(LegacyEnvNamesSettings):
     server_locations: dict[str, tuple[float, float]] = Field(
         default_factory=dict,
         description=(
-            "Fixed map locations per server name, as a JSON object of "
-            '{"server": [latitude, longitude]}. An entry here wins over the '
-            "location that server detects for itself. Removing an entry "
-            "deletes its row at the next startup. Use it for a server whose "
-            "public IP geolocates wrong (CGNAT, VPN), or whose logs are "
-            "shipped from another machine. Formerly `MAP_HOME_LOCATIONS`, "
-            "which still works until 1.0."
+            "If a server's public IP gives the wrong location, as with CGNAT or a VPN, specify a "
+            "fixed location. If another machine sends the server's logs, you can also specify its "
+            'location here. Use a JSON object like {"server": [latitude, longitude]}. Each entry '
+            "overrides the location that the named server detects. If you remove an entry, "
+            "GeoMetrikks deletes its row at the next startup. The old name `MAP_HOME_LOCATIONS` still "
+            "works until 1.0."
         ),
     )
 
@@ -1258,39 +1258,35 @@ class MapSettings(LegacyEnvNamesSettings):
         ge=1,
         le=24 * 30,
         description=(
-            "Hours between re-detecting this server's public-IP location and "
-            "updating its stored server locations. Formerly "
-            "`MAP_HOME_REFRESH_HOURS`, which still works until 1.0."
+            "Hours between location updates. At each update, GeoMetrikks looks up this server's "
+            "public IP location and updates the stored server locations. The old name "
+            "`MAP_HOME_REFRESH_HOURS` still works until 1.0."
         ),
         json_schema_extra=ADVANCED_FIELD,
     )
     default_view: Annotated[tuple[float, float, float] | None, NoDecode] = Field(
         default=None,
         description=(
-            "Where the map opens, as latitude,longitude or "
-            "latitude,longitude,zoom (zoom 0-22, default 3). Example: "
-            "71.129982,27.653369,15 opens on northern Norway at zoom 15. When "
-            "unset, the map opens on the server locations, or on the whole "
-            "world if there are none."
+            "To set the initial map view, use latitude,longitude or latitude,longitude,zoom. Zoom "
+            "ranges from 0 to 22 and defaults to 3. For example, 71.129982,27.653369,15 opens the map "
+            "on northern Norway at zoom 15. If you omit this setting, the map opens on the server "
+            "locations. If there are none, it shows the whole world."
         ),
     )
     carto_api_key: str = Field(
         default="",
         description=(
-            "CARTO basemaps API key, sent as ?key= on every basemap request "
-            "the browser makes. CARTO's terms require one per deployment; "
-            "keys are free at https://carto.com/basemaps/apikey. Not a "
-            "secret: it is visible to anyone who can open the map."
+            "CARTO requires a separate basemaps API key for each deployment. Get a free key at "
+            "https://carto.com/basemaps/apikey. The browser sends it as ?key= with every basemap "
+            "request. Anyone who can open the map can see the key."
         ),
     )
     esri_api_key: str = Field(
         default="",
         description=(
-            "ArcGIS Location Platform API key for the map's Satellite view, "
-            "which draws Esri World Imagery. Keys are free at "
-            "https://location.arcgis.com. Without one the Satellite switch "
-            "stays off. It is not a secret, since anyone who can open the "
-            "map can see it."
+            "The Satellite view uses an ArcGIS Location Platform API key to display Esri World "
+            "Imagery. Without a key, the Satellite switch stays off. Anyone who can open the map can "
+            "see the key. Get a free key at https://location.arcgis.com."
         ),
     )
     home_locations: dict[str, tuple[float, float]] | None = Field(
@@ -1461,18 +1457,17 @@ class DropSettings(BaseSettings):
     enabled: bool = Field(
         default=True,
         description=(
-            "Download the Spamhaus DROP lists from www.spamhaus.org every "
-            "DROP_REFRESH_HOURS and mark traffic from listed networks in the UI. "
-            "Needs the scheduler. Set to false to stop the downloads and hide "
-            "every DROP element."
+            "This setting requires the scheduler. GeoMetrikks downloads the Spamhaus DROP lists from "
+            "www.spamhaus.org every DROP_REFRESH_HOURS. The UI marks traffic from listed networks. "
+            "Set this to false to stop downloads and hide all DROP elements in the UI."
         ),
     )
     refresh_hours: int = Field(
         default=24,
         ge=1,
         description=(
-            "Hours between DROP list downloads. A list is never fetched "
-            "again within an hour of its last attempt, whatever this is set to."
+            "Hours between DROP list downloads. GeoMetrikks always waits at least one hour after each "
+            "attempt before it tries that list again."
         ),
         json_schema_extra=ADVANCED_FIELD,
     )
@@ -1486,37 +1481,36 @@ class AbuseIpdbSettings(BaseSettings):
     api_key: SecretStr | None = Field(
         default=None,
         description=(
-            "AbuseIPDB API key. Setting it lets GeoMetrikks check IPs against "
-            "api.abuseipdb.com. Opening a public IP in the inspector sends it to AbuseIPDB "
-            "and uses one daily check. Opening the same IP again within 15 minutes spends "
-            "none, unless the server restarted or checked 512 other IPs in between."
+            "With this key, opening a public IP in the inspector sends it to api.abuseipdb.com and "
+            "uses one daily check. Reopening the same IP within 15 minutes costs no extra check "
+            "unless the server restarted or checked 512 other IPs since then."
         ),
     )
     reporting_enabled: bool = Field(
         default=False,
         description=(
-            "Allow reporting IPs to AbuseIPDB from the UI. A report sends the IP, "
-            "your comment, the categories and the attack time to AbuseIPDB, where "
-            "they are public. Needs ABUSEIPDB_API_KEY."
+            "AbuseIPDB makes the IP, your comment, the categories and the attack time public. To let "
+            "users report IPs from the UI, first set ABUSEIPDB_API_KEY. Then enable this setting."
         ),
     )
     blacklist_enabled: bool = Field(
         default=False,
         description=(
-            "Download AbuseIPDB's blacklist from api.abuseipdb.com every "
-            "ABUSEIPDB_BLACKLIST_REFRESH_HOURS, or read ABUSEIPDB_BLACKLIST_FILE, and mark listed IPs in the UI. "
-            "The request sends your key and no IPs. Needs the scheduler and either ABUSEIPDB_API_KEY "
-            "or ABUSEIPDB_BLACKLIST_FILE. The list is for your own use. AbuseIPDB forbids republishing "
-            "it, and free plans can't be used commercially."
+            "Mark IPs on the AbuseIPDB blacklist in the UI. This requires the scheduler and either "
+            "ABUSEIPDB_API_KEY or ABUSEIPDB_BLACKLIST_FILE. If you specify a file, GeoMetrikks reads "
+            "it. Otherwise it downloads the list from api.abuseipdb.com every "
+            "ABUSEIPDB_BLACKLIST_REFRESH_HOURS. The request sends your key and no IPs. The list is "
+            "for your own use. AbuseIPDB forbids republishing the list and using free plans "
+            "commercially."
         ),
     )
     blacklist_file: Path | None = Field(
         default=None,
         description=(
-            "Read the blacklist from this file instead of downloading it, for a list you "
-            "already download some other way. It takes AbuseIPDB's JSON answer as saved, "
-            "or one IP per line. GeoMetrikks checks the file every 5 minutes and needs no "
-            "API key for it. Needs ABUSEIPDB_BLACKLIST_ENABLED=true."
+            "If you already download the blacklist, specify the file path here to stop GeoMetrikks "
+            "from downloading it. Set ABUSEIPDB_BLACKLIST_ENABLED=true. Use the original AbuseIPDB "
+            "JSON response or one IP per line. GeoMetrikks checks the file every 5 minutes without an "
+            "API key."
         ),
     )
     blacklist_refresh_hours: int = Field(
@@ -1524,10 +1518,10 @@ class AbuseIpdbSettings(BaseSettings):
         ge=6,
         le=36,
         description=(
-            "Hours between blacklist downloads, from 6 to 36. The list is never fetched "
-            "again within 5 hours of the last attempt, since free plans get 5 calls a day. "
-            "If downloads keep failing, a list more than 72 hours old is no longer shown. "
-            "Not used with ABUSEIPDB_BLACKLIST_FILE."
+            "Hours between blacklist downloads, from 6 to 36. Free plans allow 5 calls a day, so "
+            "GeoMetrikks waits at least 5 hours between attempts. If downloads keep failing, "
+            "GeoMetrikks hides the list once it is more than 72 hours old. If you set "
+            "ABUSEIPDB_BLACKLIST_FILE, GeoMetrikks ignores this interval."
         ),
         json_schema_extra=ADVANCED_FIELD,
     )
@@ -1579,13 +1573,12 @@ class OidcSettings(BaseSettings):
     issuer: str | None = Field(
         default=None,
         description=(
-            "Issuer URL of the identity provider, e.g. https://auth.example.com. "
-            "Discovery is read from {issuer}/.well-known/openid-configuration "
-            "and the issuer it names must match this value apart from a trailing "
-            "slash. The ID token's iss claim must equal that discovered issuer. "
-            "Must be https unless the host is localhost or a loopback IP address, "
-            "and must not carry credentials, a query string or a fragment, or "
-            "startup fails."
+            "Issuer URL of the identity provider, for example https://auth.example.com. GeoMetrikks "
+            "reads the discovery document from {issuer}/.well-known/openid-configuration. The issuer "
+            "in that document must match this URL apart from a trailing slash. The ID token's iss "
+            "claim must match the discovered issuer exactly. Startup requires HTTPS except on "
+            "localhost or a loopback IP address. Startup fails if the URL contains credentials, a "
+            "query string or a fragment."
         ),
     )
     client_id: str | None = Field(
@@ -1597,27 +1590,24 @@ class OidcSettings(BaseSettings):
     redirect_uri: str | None = Field(
         default=None,
         description=(
-            "The exact callback URL registered at the identity provider: the "
-            f"public https address of this app plus {OIDC_CALLBACK_PATH}. "
-            "Plain http works only on localhost or a loopback IP address, and "
-            "credentials, a query string or a fragment in the URI stop startup. "
-            "An https URI also needs APP_SESSION_SECURE=true, or startup fails."
+            f"Append {OIDC_CALLBACK_PATH} to the app's public HTTPS address. The result must match the "
+            "callback URL registered with the identity provider exactly. Plain HTTP works only on "
+            "localhost or a loopback IP address. Startup fails if the URI contains credentials, a "
+            "query string or a fragment. For HTTPS, startup also requires APP_SESSION_SECURE=true."
         ),
     )
     allowed_users: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "People allowed to sign in, each a verified email address or a "
-            "subject identifier. One value, comma-separated values, or a JSON "
-            "list. At least one of OIDC_ALLOWED_USERS and OIDC_ALLOWED_GROUPS "
-            "is required."
+            "Identify each user who can sign in by a verified email address or a subject identifier. "
+            "Use one value, comma-separated values or a JSON list. Set at least one of "
+            "OIDC_ALLOWED_USERS and OIDC_ALLOWED_GROUPS."
         ),
     )
     allowed_groups: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "Groups allowed to sign in; membership in any one is enough. Same "
-            "formats as OIDC_ALLOWED_USERS."
+            "Members of any listed group can sign in. Use the same formats as OIDC_ALLOWED_USERS."
         ),
     )
     groups_claim: str = Field(
@@ -1637,19 +1627,17 @@ class OidcSettings(BaseSettings):
     logout_idp: bool = Field(
         default=False,
         description=(
-            "On logout, also end the identity provider session when discovery "
-            "advertises an end_session_endpoint. Register {app origin}/signed-out "
-            "as the post-logout redirect URI before enabling it. When the endpoint "
-            "is absent, logout still clears the GeoMetrikks session but cannot end "
-            "the provider session."
+            "Before you enable this setting, register {app origin}/signed-out as the post-logout "
+            "redirect URI. If the discovery document lists an end_session_endpoint, logout also ends "
+            "the identity provider session. Without that endpoint, logout ends only the GeoMetrikks "
+            "session."
         ),
     )
     ca_bundle: Path | None = Field(
         default=None,
         description=(
-            "PEM file with the CA that signed the identity provider's "
-            "certificate, for providers behind an internal CA. There is no "
-            "switch to turn verification off."
+            "If an internal CA signed the identity provider's certificate, specify a PEM file with "
+            "that CA. You cannot turn off certificate verification."
         ),
     )
 
@@ -1768,41 +1756,36 @@ class AppSettings(BaseSettings):
     mode: Literal["full", "agent"] = Field(
         default="full",
         description=(
-            "Either full, which runs everything, or agent, which only tails logs "
-            "into the head's database and serves the two health routes, /health "
-            "and /health/ready."
+            "In full mode, GeoMetrikks runs everything. In agent mode, it only tails logs into the "
+            "head's database and serves the two health routes, /health and /health/ready."
         ),
     )
     proxy_advisory: bool = Field(
         default=True,
         description=(
-            "Warn on Settings > Status when most recent traffic for a tailed "
-            "file comes from CDN or private peer addresses, meaning the proxy "
-            "logs its upstream instead of the visitor. CDN findings for "
-            "agent-tailed sources are scanned from the database on the head "
-            "every 5 minutes. Set to false when the traffic mix is deliberate "
-            "(Tailscale-only access, a CDN you front on purpose)."
+            "Settings > Status warns if CDN or private peer addresses account for most of the recent "
+            "traffic in a tailed file. Every 5 minutes, the head checks the database for CDN addresses "
+            "in logs that agents tail. If you use a CDN, configure your proxy to log the visitor's "
+            "address. Set this to false only if you deliberately log CDN or private peer addresses. "
+            "For example, private addresses are normal with Tailscale-only access."
         ),
     )
     update_check: bool = Field(
         default=True,
         description=(
-            "Check GitHub Releases every 12 hours for a newer GeoMetrikks "
-            "release and mention it on the About page. The request goes to "
-            "api.github.com and carries no information about this instance. "
-            "Set to false for an offline install or if you don't want the "
-            "app to contact GitHub."
+            "GeoMetrikks checks GitHub Releases every 12 hours. If a newer version is available, the "
+            "About page shows a notice. The request to api.github.com sends no information about this "
+            "instance. For offline installations or to prevent contact with GitHub, set this to "
+            "false."
         ),
     )
     instance_name: str | None = Field(
         default=None,
         description=(
-            "Name this instance goes by on Settings > Agents, where the head "
-            "lists every instance that reports in. Unset, agents show as "
-            '"agent" and the head as "head". Set it on every agent. Two '
-            "unnamed agents share one name and overwrite each other's status. "
-            "Up to 255 characters, no slashes, no control characters, and "
-            'not "." or "..".'
+            "The head lists each reporting instance by name on Settings > Agents. The default names "
+            "are \"agent\" for agents and \"head\" for the head. Unnamed agents overwrite each other's "
+            "status. Give each agent a unique name of up to 255 characters. Do not use slashes, "
+            'control characters or the names "." and "..".'
         ),
     )
 
@@ -1853,8 +1836,8 @@ class Settings(BaseSettings):
     debug: bool = Field(
         default=False,
         description=(
-            "Puts the traceback in error responses and logs 401, 404 and 503 "
-            "errors with one. Never in production."
+            "Never enable this in production. Error responses include a traceback. GeoMetrikks also "
+            "logs tracebacks for 401, 404 and 503 errors."
         ),
         json_schema_extra=DEVELOPER_FIELD,
     )
@@ -1881,27 +1864,27 @@ class Settings(BaseSettings):
     auth_disabled: bool = Field(
         default=False,
         description=(
-            "Disable the built-in login and sessions. Anyone who reaches the port "
-            "can then use every API action, so set true only behind a reverse proxy "
-            "that authenticates every request, such as one guarded by Authelia. "
-            "Setting it together with OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET "
-            "and OIDC_REDIRECT_URI stops startup."
+            "With built-in login and sessions disabled, anyone who can reach the port can read logs "
+            "and make changes through the API. You cannot manage API keys in this mode. "
+            "Set this to true only behind a reverse proxy that authenticates every "
+            "request, for example with Authelia. Startup fails if you also set OIDC_ISSUER, "
+            "OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_REDIRECT_URI."
         ),
     )
     admin_user: str = Field(default="admin", description="Admin login username")
     admin_password: SecretStr | None = Field(
         default=None,
         description=(
-            "Admin login password (required unless APP_AUTH_DISABLED=true or "
-            "OpenID Connect (OIDC_*) is configured)"
+            "An admin login password is required unless you set APP_AUTH_DISABLED=true or configure "
+            "OpenID Connect (OIDC_*)."
         ),
     )
     session_secure: bool = Field(
         default=False,
         description=(
-            "Mark the session cookie Secure so browsers only send it over "
-            "HTTPS. OpenID Connect with an https OIDC_REDIRECT_URI needs it, or "
-            "startup fails. Recommended behind any TLS reverse proxy."
+            "Mark the session cookie Secure so browsers send it only over HTTPS. If OIDC_REDIRECT_URI "
+            "uses HTTPS, startup fails unless you set this to true. This setting is recommended "
+            "behind any TLS reverse proxy."
         ),
     )
     session_max_age_days: int = Field(
@@ -1909,27 +1892,24 @@ class Settings(BaseSettings):
         ge=1,
         le=400,
         description=(
-            "How many days a login lasts before the user has to sign in again. "
-            "Each login keeps the lifetime it started with, so a change only "
-            "applies to logins made after it. Raise it for an unattended wall "
-            "screen. 400 is the longest cookie lifetime browsers accept."
+            "Days before users must sign in again. Changes apply only to new logins. Existing "
+            "sessions keep their original lifetime. For an unattended wall screen, increase this "
+            "value. Browsers accept cookie lifetimes up to 400 days."
         ),
     )
     trusted_proxies: Annotated[list[str], NoDecode] = Field(
         default_factory=list,
         description=(
-            "Reverse-proxy IPs/CIDRs allowed to supply X-Forwarded-For. The "
-            "login log, the OIDC login lines, an API key's last-used-from IP and "
-            "the api_key_rejected, api_key_created and api_key_revoked log lines "
-            "record the client IP resolved through it, and the Exclude your IP "
-            "filter on the log pages looks up your address through it. The list "
-            "must cover the proxy that connects to the app. With Docker, that is "
-            "the subnet of the network the proxy and GeoMetrikks share, and CDN "
-            "ranges go next to it, not instead of it. Env accepts one value, "
-            "comma-separated values, or a JSON list. Default is empty. When it is "
-            "empty or misses the connecting proxy, forwarded headers are ignored, "
-            "the app records the proxy's address, and the filter shows Needs "
-            "APP_TRUSTED_PROXIES."
+            "IP addresses or CIDR ranges of reverse proxies you trust to supply X-Forwarded-For. "
+            "Specify one value, comma-separated values or a JSON list. Include the proxy that "
+            "connects to the app. With Docker, include the subnet that the proxy and GeoMetrikks "
+            "share. If you use a CDN, include its ranges too. GeoMetrikks uses X-Forwarded-For to "
+            "find the client IP for the login log, including OIDC logins. For each API key, it "
+            "records the last client IP that used the key. The api_key_rejected, api_key_created and "
+            "api_key_revoked log entries also record the client IP. The Exclude your IP filter on log "
+            "pages uses it to find your address. If the list is empty (the default) or omits the "
+            "connecting proxy, GeoMetrikks ignores forwarded headers. It records the proxy's address "
+            "and the filter shows Needs APP_TRUSTED_PROXIES."
         ),
     )
 

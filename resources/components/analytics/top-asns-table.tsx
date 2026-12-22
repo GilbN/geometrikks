@@ -61,9 +61,7 @@ export function TopAsnsTable() {
   return (
     <Card ref={layoutRef}>
       <CardHeader>
-        <CardTitle className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          Top ASNs
-        </CardTitle>
+        <CardTitle>Top ASNs</CardTitle>
       </CardHeader>
       <CardContent>
         {isError && !data ? (
@@ -153,7 +151,11 @@ export function TopAsnsTable() {
                 )}
               </TableBody>
             </Table>
-            <TablePaginationFooter {...pagination} onPageChange={pagination.setPage} />
+            <TablePaginationFooter
+              {...pagination}
+              label="Top ASNs pages"
+              onPageChange={pagination.setPage}
+            />
             {report.dialog}
           </>
         )}

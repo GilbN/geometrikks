@@ -45,6 +45,8 @@
     width: 100%;
   }
   .pair .phone {
+    /* Guide headers hide the second shot when the pair stacks above the article. */
+    display: var(--stacked-phone-display, block);
     width: 50%;
   }
 }

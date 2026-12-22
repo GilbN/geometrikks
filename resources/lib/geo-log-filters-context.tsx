@@ -1,6 +1,6 @@
 /**
- * Shared filters for the geo-logs page (country/city/IP include/IP exclude/
- * server/ASN include/ASN exclude). Unlike the analytics filters, the state
+ * Shared filters for the geo-logs page (country, city, IP, server and ASN,
+ * each with an include and an exclude list). Unlike the analytics filters, the state
  * itself lives in the URL search params (shareable filter links): the
  * /geo-logs route computes the filter state from its validated search and
  * implements setFilters via router.navigate, then mounts this provider as a
@@ -17,6 +17,9 @@ export interface GeoLogFilterState {
   servers: string[]
   asns: number[]
   asnsExclude: number[]
+  countryCodesExclude: string[]
+  citiesExclude: string[]
+  serversExclude: string[]
 }
 
 export const EMPTY_GEO_LOG_FILTERS: GeoLogFilterState = {
@@ -27,6 +30,9 @@ export const EMPTY_GEO_LOG_FILTERS: GeoLogFilterState = {
   servers: [],
   asns: [],
   asnsExclude: [],
+  countryCodesExclude: [],
+  citiesExclude: [],
+  serversExclude: [],
 }
 
 /** How many filter groups are set; a multi-select counts once however
@@ -39,7 +45,10 @@ export function countActiveGeoLogFilters(filters: GeoLogFilterState): number {
     (filters.ipsExclude.length ? 1 : 0) +
     (filters.servers.length ? 1 : 0) +
     (filters.asns.length ? 1 : 0) +
-    (filters.asnsExclude.length ? 1 : 0)
+    (filters.asnsExclude.length ? 1 : 0) +
+    (filters.countryCodesExclude.length ? 1 : 0) +
+    (filters.citiesExclude.length ? 1 : 0) +
+    (filters.serversExclude.length ? 1 : 0)
   )
 }
 

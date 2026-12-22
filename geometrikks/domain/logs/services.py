@@ -18,6 +18,7 @@ from sqlalchemy import (
     Row,
     Select,
     func,
+    or_,
     select,
     text,
 )
@@ -30,6 +31,7 @@ from geometrikks.domain.logs.filter_value_search import (
     load_filter_value_totals,
     match_filter_values,
 )
+from geometrikks.domain.logs.listed import ListedFilter
 from geometrikks.domain.logs.models import AccessLog, AccessLogDebug
 from geometrikks.domain.logs.raw_line_fields import raw_line_fields
 from geometrikks.domain.logs.schemas import (
@@ -42,6 +44,7 @@ from geometrikks.domain.logs.schemas import (
     ParseErrorCount,
     TimelineBucket,
 )
+from geometrikks.domain.logs.sorting import page_from_far_end
 from geometrikks.domain.logs.timeline import TimelineGranularity, count_by_bucket
 from geometrikks.domain.muted_ips.filters import (
     MutedIpsIncludeFilter,
@@ -53,6 +56,7 @@ from geometrikks.lib.scan_planning import (
     plan_for_wide_scan,
     reset_bucketed_scan_overrides,
 )
+from geometrikks.lib.snapshots import begin_snapshot
 from geometrikks.server.logging import get_logger
 
 logger = get_logger(__name__)
@@ -65,19 +69,45 @@ class AccessLogService(SQLAlchemyAsyncRepositoryService[AccessLog]):
         model_type = AccessLog
 
     repository_type = Repo
-    # Two queries (page + count(*)) instead of one with count(*) OVER ().
-    # The window function forces every row in the filter window through the
-    # sort before LIMIT applies: on the compressed hypertable that
-    # decompresses all matching chunks (~15s over 365d / 17M rows), while the
-    # split queries run in milliseconds. Timescale answers the bare count(*)
-    # from compressed-batch metadata without decompressing. Must live on the
-    # service, not the Repo: the service ClassVar is passed to the repository
-    # constructor and overrides any repository-level attribute.
-    count_with_window_function = False
 
     async def get_line(self, log_id: int, timestamp: datetime) -> AccessLog | None:
         """One line by its primary key. The timestamp keeps the read to one chunk."""
         return await self.get_one_or_none(AccessLog.id == log_id, AccessLog.timestamp == timestamp)
+
+    async def get_page(self, *filters: FilterTypes) -> tuple[Sequence[AccessLog], int]:
+        """One page of lines and the total, read from the far end of the list when that skips far fewer rows.
+
+        Raises:
+            RuntimeError: The session already ran a statement, so the two queries can't share a snapshot.
+        """
+        # Two queries (page + count(*)) instead of one with count(*) OVER ().
+        # The window function forces every row in the filter window through the
+        # sort before LIMIT applies: on the compressed hypertable that
+        # decompresses all matching chunks (~15s over 365d / 17M rows), while the
+        # split queries run in milliseconds. Timescale answers the bare count(*)
+        # from compressed-batch metadata without decompressing.
+        #
+        # An offset from the far end depends on the total, so a line arriving
+        # between the two queries would shift the page.
+        session = self.repository.session
+        await begin_snapshot(session)
+        listed = any(isinstance(criterion, ListedFilter) for criterion in filters)
+        if listed:
+            await plan_for_wide_scan(session)
+        total = await self.count(*filters)
+        page = next((candidate for candidate in filters if isinstance(candidate, LimitOffset)), None)
+        if page is not None and page.offset >= total:
+            return [], total
+        far_end_filters = page_from_far_end(list(filters), total)
+        if listed:
+            # LIMIT can favor a nested loop that checks every listed client against
+            # every request when the selected hosts have few or no matches.
+            await session.execute(text("SET LOCAL enable_nestloop = off"))
+        rows = await self.get_many(*(far_end_filters or filters))
+        if listed:
+            # On failure the request rolls back. A reset in an aborted transaction would hide the query error.
+            await session.execute(text("SET LOCAL enable_nestloop = DEFAULT"))
+        return (rows[::-1] if far_end_filters is not None else rows), total
 
     async def get_facets(self) -> AccessLogFacets:
         """Distinct country/city/host/server/log-format/ASN values, for filter dropdowns.
@@ -338,14 +368,16 @@ class AccessLogDebugService(SQLAlchemyAsyncRepositoryService[AccessLogDebug]):
         malformed: bool | None = None,
         order_by: str = "created_at",
         sort_order: str = "desc",
+        country_codes_exclude: list[str] | None = None,
+        cities_exclude: list[str] | None = None,
     ) -> tuple[list[AccessLogDebugEntry], int]:
         """Debug rows with their denormalized access-log context.
 
         Every column this filters, sorts or returns lives on access_log_debug
         itself, copied from the linked access_logs row at ingestion. Nothing
-        here touches the access_logs hypertable. ip/country/city still drop
-        rows that never linked to an access log, since those columns are NULL
-        for unlinked rows.
+        here touches the access_logs hypertable. The ip/country/city include
+        filters still drop rows that never linked to an access log, since
+        those columns are NULL for unlinked rows. The excludes keep them.
 
         Standard advanced-alchemy filters (time window on ``created_at``,
         search over ``raw_line``/``parse_error``, LimitOffset) apply as before.
@@ -368,6 +400,12 @@ class AccessLogDebugService(SQLAlchemyAsyncRepositoryService[AccessLogDebug]):
             stmt = stmt.where(AccessLogDebug.country_code.in_(country_codes))
         if cities:
             stmt = stmt.where(AccessLogDebug.city.in_(cities))
+        if country_codes_exclude:
+            stmt = stmt.where(
+                or_(AccessLogDebug.country_code.is_(None), AccessLogDebug.country_code.not_in(country_codes_exclude))
+            )
+        if cities_exclude:
+            stmt = stmt.where(or_(AccessLogDebug.city.is_(None), AccessLogDebug.city.not_in(cities_exclude)))
         if malformed is not None:
             stmt = stmt.where(AccessLogDebug.is_malformed == malformed)
 

@@ -1,29 +1,21 @@
 ---
 title: Polling for recent records
-description: Poll recent access logs and CrowdSec alerts, deduplicate results, and know where polling can miss records.
+description: Poll access logs and CrowdSec alerts, avoid duplicates and identify records that polling can miss.
 ---
 
-A script that wants the requests of the last few minutes asks `/api/v1/access-logs` for a relative window, reads every page of it, and drops records it has already seen. For a live view instead of a timer, open the [WebSocket feed](#live-feed-instead-of-polling).
+For recent requests, poll `/api/v1/access-logs` with overlapping time ranges. A request can appear in several polls. Use its `id` to count it once.
+
+If you need live updates, open the [WebSocket feed](#live-feed-instead-of-polling).
 
 ## Access log lines
 
-`GET /api/v1/access-logs?window=10m` selects the lines logged in the last ten minutes, by log timestamp. The window uses the same grammar and 365-day cap as the analytics endpoints: a positive whole number followed by `m`, `h` or `d`. Both bounds are inclusive. Sending `window` together with `fromTimestamp` or `toTimestamp` answers 400 with `code: invalid_range`.
+`GET /api/v1/access-logs?window=10m` returns lines with log timestamps in the last ten minutes. Both ends of the range are inclusive.
 
-The response is a normal page: `items`, `total`, `limit` and `offset`. Two headers echo the bounds the server resolved or you sent, as ISO 8601:
+For `window`, use a positive whole number followed by `m`, `h` or `d`. As with analytics, the maximum is 365 days. If you combine `window` with `fromTimestamp` or `toTimestamp`, the server returns HTTP 400 with `code: invalid_range`.
 
-- `X-Range-Start`, the lower bound.
-- `X-Range-End`, the upper bound.
+### Read the first page
 
-UTC bounds end in `Z`. Other offsets keep their sign and offset. A side with no bound gets no header. Responses carry `Cache-Control: no-store`.
-
-For a script polling every 30 seconds, a ten-minute overlap is a reasonable start:
-
-1. Request page 1 with `window=10m`, `orderBy=id`, `sortOrder=asc` and `pageSize=1000`. 1000 is the largest page the endpoint allows.
-2. Read the two range headers. For later pages, drop `window` and send those exact values as `fromTimestamp` and `toTimestamp`, URL-encoded. A raw `+` in a query string turns into a space, so the offset breaks. Use your HTTP client's query parameters or curl's `--data-urlencode`. Keep the sort, the page size and any filters the same.
-3. Process `items`, skipping any `id` you have already seen. Fetch `currentPage=2`, then 3, until `offset` plus the number of items reaches `total` or a page comes back empty. `total` can change while you page.
-4. Start the next poll with a fresh `window`. Remember each seen `id` for at least the overlap after you last saw it. Store the seen IDs on disk if repeats after a restart matter to you. Keep them when a request fails, or the retry counts the same lines twice.
-
-The first request, with the key in the shell variable `api_key` and the server URL in `server`:
+For a script that polls every 30 seconds, start with a ten-minute window. Set the shell variable `api_key` to your API key. Set `server` to your instance URL.
 
 ```bash
 curl --fail-with-body --silent --show-error \
@@ -36,23 +28,47 @@ curl --fail-with-body --silent --show-error \
   --data-urlencode sortOrder=asc
 ```
 
-`poll.headers` then holds `X-Range-Start` and `X-Range-End` for the later pages.
+This request sorts by `id` in ascending order and uses the maximum page size of 1000. The response contains `items`, `total`, `limit` and `offset`.
 
-This is best-effort polling, so know where it can miss or repeat:
+The file `poll.headers` contains the time range for this poll. The server returns the same headers for explicit bounds.
 
-- Pages are not a snapshot. New lines and retention can change what a page holds between requests. The `id` check catches repeats; it cannot bring back a line that moved to an earlier page.
-- Pick an overlap longer than the polling interval plus the delay between a request and its line reaching the database. A line that arrives after its log time has left the window is missed.
-- Imports and backfills write old timestamps, so polling does not pick them up.
-- An `id` higher than the last one you saw is not a cursor. Agents commit out of order, so a lower `id` can show up later.
+- `X-Range-Start` gives the lower bound.
+- `X-Range-End` gives the upper bound.
+
+The headers use ISO 8601. UTC timestamps end in `Z`. Other timestamps keep their original offsets. If a bound is absent, the server omits its header. The response also includes `Cache-Control: no-store`.
+
+### Read the remaining pages
+
+1. Process the first page of `items`. Skip each `id` you have already processed.
+2. For the next page, remove `window`. Use `X-Range-Start` as `fromTimestamp` and `X-Range-End` as `toTimestamp`.
+3. Encode both values with your HTTP client's query parameters or curl's `--data-urlencode`. An unencoded `+` becomes a space and breaks the time zone offset.
+4. Request `currentPage=2` with the same sort order, page size and filters.
+5. Process each page as before. Increase `currentPage` by one for each request. Stop when a page is empty or `offset` plus the item count reaches `total`. The total can change between requests.
+
+Start the next poll with a fresh `window`. Keep each ID for at least the overlap period after you last saw it. Keep the IDs if a request fails so you can retry without counting duplicates. To prevent duplicates after a restart, save them on disk.
+
+### When polling can miss records
+
+- Choose an overlap longer than the poll interval plus the time it takes to store a request. If a line arrives after its timestamp falls outside the window, the poll misses it.
+- New records and retention can move a line to a page you already read. Checking IDs catches duplicates but cannot recover that line.
+- Imports and backfills can write timestamps outside your polling window.
+- Do not use the highest `id` as a cursor. Agents can commit records out of order, so a lower ID can appear later.
 
 ## CrowdSec alerts
 
-`GET /api/v1/crowdsec/alerts?since=10m&limit=500` returns the alerts that started in the last ten minutes, newest first. `since` is a Go duration such as `10m`, `24h` or `1h30m`. `limit` is the page size, from 1 to 500, 50 by default. The endpoint needs CrowdSec machine credentials on the server; see [CrowdSec](../../features/crowdsec.mdx).
+The server needs [CrowdSec machine credentials](../../features/crowdsec.mdx). `GET /api/v1/crowdsec/alerts?since=10m&limit=500` returns alerts that started in the last ten minutes, newest first.
 
-Skip alerts whose `id` you have already seen. When a response has a `nextCursor`, pass it as `before` to get the next, older page.
+- For `since`, use a Go duration such as `10m`, `24h` or `1h30m`.
+- For `limit`, use a page size from 1 to 500. The default is 50.
 
-`since` filters on the time an alert started, which can be earlier than the time the LAPI created it. An alert created late can start before your window and never show up in a poll. When more alerts share one second than a single LAPI request can page past, the endpoint answers 409; narrow the filters.
+Skip alerts whose `id` you have already processed. If the response includes `nextCursor`, pass its value as `before` to get the next page of older alerts.
+
+The Local API (LAPI) can create an alert after its start time. If the alert started before the window, `since` excludes it even if the LAPI just created it.
+
+If too many alerts start in the same second for the LAPI to page through them, the server returns HTTP 409. Narrow the filters before you retry.
 
 ## Live feed instead of polling
 
-`/ws/live` pushes each request as it is committed. A Read key can open it with an `Authorization: Bearer` header in the WebSocket handshake. Use a client that can set that header; the browser WebSocket API cannot, and sends the session cookie instead. [WebSocket messages](./websockets.mdx) lists the frames it sends.
+`/ws/live` sends live events as GeoMetrikks commits requests. A Read key is sufficient. For scripts, use a client that can set the `Authorization: Bearer` header during the WebSocket handshake.
+
+The browser WebSocket API cannot set that header. A logged-in browser sends the session cookie. See [WebSocket messages](./websockets.mdx) for frame formats and delivery limits.

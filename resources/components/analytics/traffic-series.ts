@@ -296,3 +296,36 @@ export function dragSelection(
     clipped: startMs > times[first] || endMs < bucketEnd,
   }
 }
+
+const ceilHour = (ms: number) => Math.ceil(ms / HOUR_MS) * HOUR_MS
+export function sourceInterval(start: number, end: number, localDays: boolean) {
+  // A local day groups UTC hours by their start, including in half-hour zones.
+  return localDays ? { start: ceilHour(start), end: ceilHour(end) } : { start, end }
+}
+
+export function bucketInterval(
+  times: readonly number[],
+  index: number,
+  granularity: string | undefined,
+  range: { startMs: number; endMs: number },
+  utcDays: boolean,
+  readsRaw: boolean,
+) {
+  const bucketEnd = bucketEndMs(times, index, granularity, utcDays)
+  const covered = sourceInterval(
+    times[index],
+    bucketEnd,
+    !readsRaw && granularity === "daily" && !utcDays,
+  )
+  const start = Math.max(range.startMs, covered.start)
+  // Rollups include the whole last bucket of a calendar preset. Raw queries stop before endMs.
+  const wholeBucket = !readsRaw && range.endMs === bucketEnd - 1
+  const end = Math.min(wholeBucket ? bucketEnd : range.endMs, covered.end)
+  if (start >= end) return null
+  return {
+    covered,
+    start,
+    end,
+    clipped: !readsRaw && (start !== covered.start || end !== covered.end),
+  }
+}

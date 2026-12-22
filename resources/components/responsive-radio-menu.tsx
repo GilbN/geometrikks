@@ -55,6 +55,7 @@ export function ResponsiveRadioMenu({
   groups,
   align = "end",
   contentClassName,
+  drawer,
 }: {
   /** Drawer title on phones. */
   title: string
@@ -64,8 +65,10 @@ export function ResponsiveRadioMenu({
   groups: readonly RadioMenuGroup[]
   align?: "start" | "end"
   contentClassName?: string
+  drawer?: boolean
 }) {
-  const isMobile = useIsMobile()
+  const narrow = useIsMobile()
+  const isMobile = drawer ?? narrow
   const [open, setOpen] = useState(false)
   const idPrefix = useId()
   const single = groups.length === 1

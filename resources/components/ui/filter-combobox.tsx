@@ -243,6 +243,7 @@ export function FilterComboboxOptions<T extends string | number>({
   footerNote,
   maxSelected,
   textClassName = "text-xs",
+  truncateOptions,
   listClassName,
 }: Pick<
   FilterComboboxProps<T>,
@@ -251,6 +252,7 @@ export function FilterComboboxOptions<T extends string | number>({
   PickerStatusProps & {
     labelFor: (value: T) => string
     textClassName?: string
+    truncateOptions?: boolean
     listClassName?: string
   }) {
   const atMax = maxSelected !== undefined && selected.length >= maxSelected
@@ -272,7 +274,11 @@ export function FilterComboboxOptions<T extends string | number>({
             className={textClassName}
           >
             {iconFor?.(item)}
-            {labelFor(item)}
+            {truncateOptions ? (
+              <span className="min-w-0 truncate">{labelFor(item)}</span>
+            ) : (
+              labelFor(item)
+            )}
           </ComboboxItem>
         )}
       </ComboboxList>

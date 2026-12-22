@@ -1,7 +1,8 @@
 import { useId } from "react"
-import { Moon, Sun } from "lucide-react"
+import { Check, Moon, Sun } from "lucide-react"
 import { RadioGroup as RadioGroupPrimitive } from "radix-ui"
 
+import { IconTile } from "@/components/host-icon"
 import { useTheme } from "@/components/theme-provider"
 import { RadioGroup } from "@/components/ui/radio-group"
 import { Switch } from "@/components/ui/switch"
@@ -10,8 +11,11 @@ import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { useSingleKeyShortcuts } from "@/lib/shortcut-preference"
 import { openShortcutsCheatSheet } from "@/components/shortcuts/keyboard-shortcuts"
 import { Toggle } from "@/components/ui/toggle"
+import { standardThemes } from "@/lib/color-vision"
 import {
   COLOR_THEMES,
+  VISION_OPTIONS,
+  parseColorVision,
   THEMES,
   THEME_CATALOG,
   parseTheme,
@@ -19,7 +23,12 @@ import {
   type ResolvedTheme,
   type Theme,
 } from "@/lib/theme"
+import { DETAIL_TEXT, PANEL_TITLE } from "@/lib/typography"
+import { FontControl } from "./font-control"
+import { ColorVisionPreview } from "./color-vision-preview"
 import { cn } from "@/lib/utils"
+
+const SAMPLE_HOSTS = ["a", "å", "7"]
 
 const SCHEME_LABELS: Record<Theme, string> = {
   system: "System",
@@ -36,7 +45,12 @@ const OPTION =
 const FOCUS_OUTLINE =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 
-const HEADING = "text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground"
+const sharedThemes = COLOR_THEMES.filter((theme) => !standardThemes[theme])
+const VISION_LABELS = { standard: "Standard", colorblind: "Colorblind friendly" }
+const hasThemeColors = sharedThemes.length < COLOR_THEMES.length
+const sharedNames = new Intl.ListFormat("en").format(
+  sharedThemes.map((theme) => THEME_CATALOG[theme].label),
+)
 
 const PREVIEW_BAR = "h-1 rounded-full bg-muted-foreground/30"
 
@@ -189,7 +203,7 @@ function ThemeCard({ colorTheme }: { colorTheme: ColorTheme }) {
       >
         {label}
       </button>
-      <span id={`${id}-description`} className="block text-xs text-muted-foreground">
+      <span id={`${id}-description`} className={cn(DETAIL_TEXT, "block text-muted-foreground")}>
         {description}
       </span>
     </div>
@@ -204,7 +218,7 @@ function ShortcutsSection() {
   const descriptionId = useId()
   return (
     <section aria-labelledby={headingId} className="space-y-3">
-      <h2 id={headingId} className={HEADING}>
+      <h2 id={headingId} className={PANEL_TITLE}>
         Keyboard shortcuts
       </h2>
       <div className="flex items-start justify-between gap-4 rounded-xl bg-glass-card p-4 ring-1 ring-border backdrop-blur-[2px]">
@@ -212,7 +226,7 @@ function ShortcutsSection() {
           <Label htmlFor={switchId} className="text-sm font-medium">
             Single-key shortcuts
           </Label>
-          <p id={descriptionId} className="text-[13px] text-muted-foreground">
+          <p id={descriptionId} className="text-sm leading-normal text-muted-foreground">
             Keys such as G then A, T and / work on every page. Turn them off if they clash with a
             browser extension. Ctrl+B keeps working either way.{" "}
             <button
@@ -237,19 +251,46 @@ function ShortcutsSection() {
 }
 
 export function AppearancePage() {
-  const { theme, setTheme, lightTheme, darkTheme } = useTheme()
+  const {
+    theme,
+    setTheme,
+    pageTitleFont,
+    setPageTitleFont,
+    sidebarFont,
+    setSidebarFont,
+    hostInitialFont,
+    setHostInitialFont,
+    lightTheme,
+    darkTheme,
+    paletteTheme,
+    themeColors,
+    setThemeColors,
+    colorVision,
+    setColorVision,
+    patternStyle,
+    patternStyles,
+    setShowPatterns,
+    resolvedTheme,
+  } = useTheme()
+  const visionHeadingId = useId()
+  const visionDescriptionId = useId()
+  const patternsId = useId()
+  const patternsHintId = useId()
+  const themeColorsId = useId()
+  const themeColorsHintId = useId()
   const schemeHeadingId = useId()
   const themesHeadingId = useId()
+  const typographyHeadingId = useId()
   const phone = usePhoneLayout()
 
   return (
     <div className="space-y-8">
       <section aria-labelledby={schemeHeadingId} className="space-y-3">
         <div className="space-y-1">
-          <h2 id={schemeHeadingId} className={HEADING}>
+          <h2 id={schemeHeadingId} className={PANEL_TITLE}>
             Color scheme
           </h2>
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-sm leading-normal text-muted-foreground">
             System follows the device and switches live when it does.
           </p>
         </div>
@@ -266,7 +307,7 @@ export function AppearancePage() {
               className={cn(OPTION, FOCUS_OUTLINE, "p-2 pb-1.5 sm:p-2.5 sm:pb-2")}
             >
               <SchemeArt scheme={value} lightTheme={lightTheme} darkTheme={darkTheme} />
-              <span className="mt-1.5 block text-center text-[13px] text-muted-foreground group-data-[state=checked]:font-medium group-data-[state=checked]:text-foreground">
+              <span className="mt-1.5 block text-center text-sm text-muted-foreground group-data-[state=checked]:font-medium group-data-[state=checked]:text-foreground">
                 {SCHEME_LABELS[value]}
               </span>
             </RadioGroupPrimitive.Item>
@@ -276,10 +317,10 @@ export function AppearancePage() {
 
       <section aria-labelledby={themesHeadingId} className="@container space-y-3">
         <div className="space-y-1">
-          <h2 id={themesHeadingId} className={HEADING}>
+          <h2 id={themesHeadingId} className={PANEL_TITLE}>
             Themes
           </h2>
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-sm leading-normal text-muted-foreground">
             Pick a theme for both modes, or click a sun or moon to set one mode.
           </p>
         </div>
@@ -291,6 +332,124 @@ export function AppearancePage() {
           {COLOR_THEMES.map((value) => (
             <ThemeCard key={value} colorTheme={value} />
           ))}
+        </div>
+      </section>
+
+      <section aria-labelledby={visionHeadingId} className="@container space-y-3">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id={visionHeadingId} className={PANEL_TITLE}>
+              Color vision
+            </h2>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+              {hasThemeColors && (
+                <Label htmlFor={themeColorsId} className="cursor-pointer gap-2 py-1 text-sm">
+                  Use theme colors
+                  <Switch
+                    id={themeColorsId}
+                    checked={themeColors}
+                    onCheckedChange={setThemeColors}
+                    aria-describedby={themeColorsHintId}
+                  />
+                </Label>
+              )}
+              <Label htmlFor={patternsId} className="cursor-pointer gap-2 py-1 text-sm">
+                Show patterns
+                <Switch
+                  id={patternsId}
+                  checked={patternStyle === "patterned"}
+                  onCheckedChange={setShowPatterns}
+                  aria-describedby={patternsHintId}
+                />
+              </Label>
+            </div>
+          </div>
+          <p className="text-sm leading-normal text-muted-foreground">
+            <span id={visionDescriptionId}>
+              Choose colors for host initials and for statuses in charts, logs and maps.
+            </span>{" "}
+            <span id={patternsHintId}>
+              Set patterns separately for each palette.
+              <span className="sr-only"> Editing {VISION_LABELS[colorVision]}.</span>
+            </span>{" "}
+            {hasThemeColors && (
+              <span id={themeColorsHintId}>
+                {sharedNames
+                  ? `Theme colors apply to Standard in every theme except ${sharedNames}.`
+                  : "Theme colors apply only to Standard."}
+              </span>
+            )}
+          </p>
+        </div>
+        <RadioGroup
+          aria-labelledby={visionHeadingId}
+          aria-describedby={visionDescriptionId}
+          value={colorVision}
+          onValueChange={(value) => setColorVision(parseColorVision(value))}
+          className="grid-cols-1 gap-3 @xl:grid-cols-2"
+        >
+          {VISION_OPTIONS.map((vision) => (
+            <RadioGroupPrimitive.Item
+              key={vision}
+              value={vision}
+              className={cn(
+                OPTION,
+                FOCUS_OUTLINE,
+                "@container min-w-0 p-2.5 data-[state=checked]:ring-2",
+              )}
+            >
+              <span className="flex items-center justify-between text-sm font-medium">
+                {VISION_LABELS[vision]}
+                <span
+                  aria-hidden
+                  className="grid size-5 place-items-center rounded-full border border-muted-foreground group-data-[state=checked]:border-primary group-data-[state=checked]:bg-primary group-data-[state=checked]:text-primary-foreground"
+                >
+                  {colorVision === vision && <Check size={14} strokeWidth={3} />}
+                </span>
+              </span>
+              <ColorVisionPreview
+                vision={vision}
+                patternStyle={patternStyles[vision]}
+                theme={paletteTheme}
+                scheme={resolvedTheme}
+              />
+            </RadioGroupPrimitive.Item>
+          ))}
+        </RadioGroup>
+      </section>
+
+      <section aria-labelledby={typographyHeadingId} className="space-y-3">
+        <div className="flex items-center justify-between pr-4">
+          <h2 id={typographyHeadingId} className={PANEL_TITLE}>
+            Typography
+          </h2>
+          <span aria-hidden="true" className={cn(DETAIL_TEXT, "font-medium text-muted-foreground")}>
+            Use Runr
+          </span>
+        </div>
+        <div className="divide-y divide-border rounded-xl bg-glass-card ring-1 ring-border backdrop-blur-[2px]">
+          <FontControl
+            label="Page titles"
+            sample="Analytics"
+            value={pageTitleFont}
+            onChange={setPageTitleFont}
+          />
+          {!phone && (
+            <FontControl
+              label="Sidebar labels"
+              sample="Overview"
+              value={sidebarFont}
+              onChange={setSidebarFont}
+            />
+          )}
+          <FontControl
+            label="Host initials"
+            sample={SAMPLE_HOSTS.map((host) => (
+              <IconTile key={host} host={host} colorHosts={SAMPLE_HOSTS} size={28} />
+            ))}
+            value={hostInitialFont}
+            onChange={setHostInitialFont}
+          />
         </div>
       </section>
 

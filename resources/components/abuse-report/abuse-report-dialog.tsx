@@ -229,7 +229,7 @@ function AbuseReportBody({
       <DialogHeader className="shrink-0 gap-1 border-b px-4 pt-4 pb-3 text-left sm:gap-2 sm:px-6 sm:pt-6 sm:pb-4">
         <DialogTitle className="pr-6 text-base leading-snug sm:text-lg">
           <MailWarning className="mr-2 inline size-4 align-[-2px] text-muted-foreground" />
-          Abuse report: <span className="font-mono wrap-anywhere">{title}</span>
+          Abuse report: <span className="font-mono tracking-normal wrap-anywhere">{title}</span>
           {titleDropBadge && (
             <DropBadge
               variant="short"

@@ -1,8 +1,9 @@
 /**
  * Debug-lines table: server-paginated, newest-first, scoped to the global
  * time range. Filters: combined raw-line/parse-error search, IP, country,
- * city, malformed tri-state. Clicking a row opens the raw-line detail
- * dialog. Pairs with GET /api/v1/access-log-debug/.
+ * city, malformed tri-state. Country and city each have is and is not.
+ * Clicking a row opens the raw-line detail dialog. Pairs with
+ * GET /api/v1/access-log-debug/.
  */
 import { memo, useCallback, useEffect, useId, useMemo, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
@@ -18,6 +19,7 @@ import { TableSortDrawer } from "@/components/data/table-sort-drawer"
 import { formatRowTime } from "@/lib/row-time"
 import { VirtualTable, VirtualTableBody } from "@/components/data/virtual-table"
 import { useTimeRange } from "@/lib/time-range-context"
+import { pageToClamp } from "@/lib/use-muted-page"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { PaginationFooter } from "@/components/ui/pagination-footer"
@@ -38,7 +40,15 @@ import {
   type DebugLogCombinedColumn,
 } from "@/components/debug-logs/columns"
 import { DataTableFrame } from "@/components/data/data-table-frame"
-import { rowActivation } from "@/components/data/row-activation"
+import {
+  selectableRow,
+  SelectionCell,
+  selectionColumn,
+  useRowSelection,
+  useSelectionControls,
+  type SelectionControls,
+} from "@/components/data/row-selection-controls"
+import { tableFields } from "./copy-fields"
 import { dataState } from "@/components/data/types"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
@@ -57,6 +67,12 @@ import {
 } from "@/lib/queries"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { countryDisplayName } from "@/lib/country-flags"
+import {
+  countDebugGeoFilters,
+  EMPTY_DEBUG_GEO_FILTERS,
+  type DebugGeoFilters,
+} from "@/lib/debug-geo-filters"
+import { addToPair, setDisjointPair } from "@/lib/filter-pairs"
 import { ipFilterHint, isValidIpFilter } from "@/lib/ip-filter-values"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
@@ -79,6 +95,8 @@ const PAGE_SIZES = [10, 20, 50, 100, 200, 500, 1000] as const
 export const DEBUG_LOGS_TABLE_ID = "debug-logs"
 
 type MalformedFilter = "all" | "malformed" | "wellformed"
+type GeoInclude = "countries" | "cities"
+type GeoPair = { [Key in GeoInclude]: [include: Key, exclude: `${Key}Exclude`] }[GeoInclude]
 const MALFORMED_OPTIONS: { value: MalformedFilter; label: string }[] = [
   { value: "all", label: "All lines" },
   { value: "malformed", label: "Malformed only" },
@@ -352,6 +370,7 @@ const DebugLogTableBody = memo(function DebugLogTableBody({
   timeFormat,
   openedKey,
   onSelect,
+  controls,
 }: {
   rows: AccessLogDebugEntry[]
   shownColumns: DebugLogColumn[]
@@ -360,6 +379,7 @@ const DebugLogTableBody = memo(function DebugLogTableBody({
   narrow: boolean
   timeFormat: TimeFormat
   openedKey: string | number | null
+  controls?: SelectionControls
   onSelect: (row: AccessLogDebugEntry) => void
 }) {
   return (
@@ -367,7 +387,8 @@ const DebugLogTableBody = memo(function DebugLogTableBody({
       <VirtualTableBody
         rows={rows}
         columnCount={
-          narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length
+          (narrow ? 1 : layout === "combined" ? combinedColumns.length : shownColumns.length) +
+          (controls ? 1 : 0)
         }
         getRowKey={getRowKey}
         shortcutValues={shortcutValues}
@@ -378,8 +399,15 @@ const DebugLogTableBody = memo(function DebugLogTableBody({
           <TableRow
             key={row.id}
             aria-label={`Debug line ${row.id}, ${row.isMalformed ? "malformed" : "parsed"}`}
-            {...rowActivation<HTMLTableRowElement>(() => onSelect(row))}
+            {...selectableRow(controls, getRowKey(row), () => onSelect(row))}
           >
+            {controls && (
+              <SelectionCell
+                controls={controls}
+                rowKey={getRowKey(row)}
+                label={`Select debug line ${row.id}`}
+              />
+            )}
             {narrow ? (
               <DebugLogNarrowCell row={row} timeFormat={timeFormat} />
             ) : layout === "combined" ? (
@@ -413,7 +441,7 @@ const DebugLogTableBody = memo(function DebugLogTableBody({
 })
 
 export function DebugLogsTable() {
-  const { range, customRange } = useTimeRange()
+  const { range, customRange, refetchInterval } = useTimeRange()
   const isMobile = useIsMobile()
   const phone = usePhoneLayout()
   const [page, setPage] = useState(1)
@@ -439,8 +467,21 @@ export function DebugLogsTable() {
     if (initial.ip !== undefined) setIpInput(initial.ip)
   }
   useTableSearchRequest("debug-logs", setIpInput)
-  const [cities, setCities] = useState<string[]>([])
-  const [countries, setCountries] = useState<string[]>([])
+  const [geo, setGeo] = useState<DebugGeoFilters>(EMPTY_DEBUG_GEO_FILTERS)
+  const setGeoList =
+    ([includeKey, excludeKey]: GeoPair, mode: "include" | "exclude") =>
+    (values: string[]) =>
+      setGeo((prev) => {
+        const [include, exclude] = setDisjointPair(prev[includeKey], prev[excludeKey], mode, values)
+        return { ...prev, [includeKey]: include, [excludeKey]: exclude }
+      })
+  const pickGeo = ([includeKey, excludeKey]: GeoPair, value: string) =>
+    setGeo((prev) => {
+      const [include, exclude] = addToPair(prev[includeKey], prev[excludeKey], "include", value)
+      return include === prev[includeKey] && exclude === prev[excludeKey]
+        ? prev
+        : { ...prev, [includeKey]: include, [excludeKey]: exclude }
+    })
   const filterTargetsFor = useCallback(
     ({ ip, countryCode, countryName }: IpRowValues) => [
       singleFilterTarget({
@@ -455,16 +496,15 @@ export function DebugLogsTable() {
               noun: "country",
               value: countryCode,
               label: countryLabel(countryCode, countryName),
-              filters: { countries },
-              setFilters: (updater) =>
-                setCountries((prev) => updater({ countries: prev }).countries),
+              filters: geo,
+              setFilters: setGeo,
               includeKey: "countries",
-              excludeKey: null,
+              excludeKey: "countriesExclude",
             }),
           ]
         : []),
     ],
-    [ipInput, countries],
+    [ipInput, geo],
   )
   const [malformedFilter, setMalformedFilter] = useState<MalformedFilter>(
     initial.malformed ?? "all",
@@ -511,25 +551,74 @@ export function DebugLogsTable() {
   // Any filter/sort/page-size change returns to the first page.
   useEffect(() => {
     setPage(1)
-  }, [search, ip, cities, countries, malformedFilter, sortField, sortOrder, pageSize])
+  }, [
+    search,
+    ip,
+    geo.countries,
+    geo.countriesExclude,
+    geo.cities,
+    geo.citiesExclude,
+    malformedFilter,
+    sortField,
+    sortOrder,
+    pageSize,
+  ])
 
-  const { data, isLoading, isError, isPlaceholderData } = useAccessLogDebug({
+  const resetKey = JSON.stringify([
+    page,
+    pageSize,
+    sortField,
+    sortOrder,
+    search,
+    ip,
+    geo.countries,
+    geo.countriesExclude,
+    geo.cities,
+    geo.citiesExclude,
+    malformedFilter,
+    range,
+    customRange,
+  ])
+  const selection = useRowSelection(resetKey, narrow)
+  const { data, isSuccess, isLoading, isError, isPlaceholderData } = useAccessLogDebug({
+    paused: selection.paused,
     currentPage: page,
     pageSize,
     searchString: search || undefined,
     // Only forward complete values; partial text cannot match an INET column.
     ipAddressIn: ip && isValidIpFilter(ip) ? [ip] : undefined,
-    countryCodeIn: countries.length ? countries : undefined,
-    cityIn: cities.length ? cities : undefined,
+    countryCodeIn: geo.countries.length ? geo.countries : undefined,
+    cityIn: geo.cities.length ? geo.cities : undefined,
     malformed: malformedFilter === "all" ? undefined : malformedFilter === "malformed",
     sortField,
     sortOrder,
+    countryCodeNotIn: geo.countriesExclude.length ? geo.countriesExclude : undefined,
+    cityNotIn: geo.citiesExclude.length ? geo.citiesExclude : undefined,
   })
 
   const rows = data?.items ?? []
   const total = data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
+
+  // A shorter time range can end before the open page.
+  useEffect(() => {
+    const target = pageToClamp({ loaded: !!data, placeholder: isPlaceholderData, page, pageCount })
+    if (target !== null) setPage(target)
+  }, [data, isPlaceholderData, page, pageCount])
+
   const state = dataState(isLoading, isError, rows.length)
+  const displayColumns = layout === "combined" ? combinedColumns : shownColumns
+  const picking = useSelectionControls(selection, {
+    rows,
+    getRowKey,
+    state,
+    isSuccess,
+    isPlaceholderData,
+    autoRefresh: !!refetchInterval,
+    fields: tableFields(
+      layout === "combined" ? combinedColumns.flatMap((c) => c.fields) : shownColumns,
+    ),
+  })
 
   function setSort(field: AccessLogDebugSortField, order: SortOrder) {
     setSortField(field)
@@ -545,8 +634,7 @@ export function DebugLogsTable() {
     }
   }
 
-  const otherFilterCount =
-    (malformedFilter !== "all" ? 1 : 0) + (countries.length ? 1 : 0) + (cities.length ? 1 : 0)
+  const otherFilterCount = (malformedFilter !== "all" ? 1 : 0) + countDebugGeoFilters(geo)
   // The phone drawer counts any IP text, so Clear can take back a half-typed one.
   const activeFilterCount = (search ? 1 : 0) + (ip ? 1 : 0) + otherFilterCount
   // The desktop bar's IP chip shows at once and only for an address the request uses.
@@ -556,8 +644,15 @@ export function DebugLogsTable() {
     setSearchInput("")
     setIpInput("")
     setMalformedFilter("all")
-    setCountries([])
-    setCities([])
+    setGeo(EMPTY_DEBUG_GEO_FILTERS)
+  }
+
+  // The browser names a country until the facets arrive.
+  const countryNameFor = (code: string) =>
+    facets?.countries.find((c) => c.code === code)?.name ?? countryDisplayName(code)
+  const countryLabelFor = (code: string) => {
+    const name = countryNameFor(code)
+    return name ? `${name} (${code})` : code
   }
 
   function renderDrawerFilters() {
@@ -599,7 +694,7 @@ export function DebugLogsTable() {
       <>
         {searchField}
         {ipField}
-        <FilterSection>
+        <FilterSection label="Show only">
           <FilterChoiceRow
             label="Lines"
             options={MALFORMED_OPTIONS}
@@ -611,13 +706,10 @@ export function DebugLogsTable() {
             search
             iconFor={(code) => <CountryFlag code={code} />}
             options={facets?.countries.map((c) => c.code) ?? []}
-            selected={countries}
-            onChange={setCountries}
-            labelFor={(code) => {
-              const name = facets?.countries.find((c) => c.code === code)?.name
-              return name ? `${name} (${code})` : code
-            }}
-            valueFor={(code) => facets?.countries.find((c) => c.code === code)?.name ?? code}
+            selected={geo.countries}
+            onChange={setGeoList(["countries", "countriesExclude"], "include")}
+            labelFor={countryLabelFor}
+            valueFor={(code) => countryNameFor(code) ?? code}
             loading={!facets}
             emptyText="No geo data"
           />
@@ -625,8 +717,33 @@ export function DebugLogsTable() {
             label="City"
             search
             options={facets?.cities ?? []}
-            selected={cities}
-            onChange={setCities}
+            selected={geo.cities}
+            onChange={setGeoList(["cities", "citiesExclude"], "include")}
+            loading={!facets}
+            emptyText="No geo data"
+          />
+        </FilterSection>
+        <FilterSection label="Exclude">
+          <FilterListRow
+            label="Country"
+            exclude
+            search
+            iconFor={(code) => <CountryFlag code={code} />}
+            options={facets?.countries.map((c) => c.code) ?? []}
+            selected={geo.countriesExclude}
+            onChange={setGeoList(["countries", "countriesExclude"], "exclude")}
+            labelFor={countryLabelFor}
+            valueFor={(code) => countryNameFor(code) ?? code}
+            loading={!facets}
+            emptyText="No geo data"
+          />
+          <FilterListRow
+            label="City"
+            exclude
+            search
+            options={facets?.cities ?? []}
+            selected={geo.citiesExclude}
+            onChange={setGeoList(["cities", "citiesExclude"], "exclude")}
             loading={!facets}
             emptyText="No geo data"
           />
@@ -635,13 +752,6 @@ export function DebugLogsTable() {
     )
   }
 
-  // The browser names a country until the facets arrive.
-  const countryNameFor = (code: string) =>
-    facets?.countries.find((c) => c.code === code)?.name ?? countryDisplayName(code)
-  const countryLabelFor = (code: string) => {
-    const name = countryNameFor(code)
-    return name ? `${name} (${code})` : code
-  }
   const loadFacets = () => setFacetsEnabled(true)
   const barFields: FilterBarField[] = [
     typedField({
@@ -674,8 +784,10 @@ export function DebugLogsTable() {
       id: "country",
       label: "Country",
       icon: Flag,
-      include: countries,
-      onChange: setCountries,
+      include: geo.countries,
+      exclude: geo.countriesExclude,
+      onChange: (countries, countriesExclude) =>
+        setGeo((prev) => ({ ...prev, countries, countriesExclude })),
       labelFor: countryLabelFor,
       chipValue: (code) => (
         <>
@@ -693,8 +805,9 @@ export function DebugLogsTable() {
       id: "city",
       label: "City",
       icon: MapPin,
-      include: cities,
-      onChange: setCities,
+      include: geo.cities,
+      exclude: geo.citiesExclude,
+      onChange: (cities, citiesExclude) => setGeo((prev) => ({ ...prev, cities, citiesExclude })),
       labelFor: String,
       options: facets?.cities ?? [],
       loading: !facets,
@@ -798,10 +911,9 @@ export function DebugLogsTable() {
               valueSearch={{
                 kinds: ["country", "city"],
                 onPick: (picked) => {
-                  const add = (list: string[], value: string) =>
-                    list.includes(value) ? list : [...list, value]
-                  if (picked.kind === "country") setCountries((prev) => add(prev, picked.code))
-                  if (picked.kind === "city") setCities((prev) => add(prev, picked.city))
+                  if (picked.kind === "country")
+                    pickGeo(["countries", "countriesExclude"], picked.code)
+                  if (picked.kind === "city") pickGeo(["cities", "citiesExclude"], picked.city)
                 },
               }}
               activeCount={barFilterCount}
@@ -815,6 +927,7 @@ export function DebugLogsTable() {
             className={cn(fill && "flex min-h-0 flex-col")}
           >
             <DataTableFrame
+              ref={picking.frame}
               fill={fill}
               title="Captured source lines"
               description="Raw parser input and linked request context. Select a row for the complete record."
@@ -829,48 +942,46 @@ export function DebugLogsTable() {
                     onSortChange={setSort}
                   />
                 ) : (
-                  viewMenu
+                  <>
+                    {picking.button}
+                    {viewMenu}
+                  </>
                 )
               }
               state={state}
               error="Failed to load debug logs."
               empty="No debug lines match these filters."
               footer={
-                <PaginationFooter
-                  page={page}
-                  pageCount={pageCount}
-                  total={total}
-                  onPageChange={setPage}
-                  disabled={isPlaceholderData}
-                  pageSize={pageSize}
-                  pageSizes={PAGE_SIZES}
-                  onPageSizeChange={setPageSize}
-                />
+                <>
+                  {picking.status}
+                  <PaginationFooter
+                    replacement={picking.bar}
+                    page={page}
+                    pageCount={pageCount}
+                    total={total}
+                    onPageChange={setPage}
+                    disabled={isPlaceholderData}
+                    pageSize={pageSize}
+                    pageSizes={PAGE_SIZES}
+                    onPageSizeChange={setPageSize}
+                  />
+                </>
               }
             >
               <VirtualTable
                 narrow={narrow}
                 fill={fill}
                 density={density}
-                columns={layout === "combined" ? combinedColumns : shownColumns}
+                columns={picking.controls ? [selectionColumn, ...displayColumns] : displayColumns}
                 rowCount={rows.length}
-                resetKey={JSON.stringify([
-                  page,
-                  pageSize,
-                  sortField,
-                  sortOrder,
-                  search,
-                  ip,
-                  cities,
-                  countries,
-                  malformedFilter,
-                  range,
-                  customRange,
-                ])}
+                resetKey={resetKey}
               >
                 {!narrow && (
                   <TableHeader>
-                    <TableRow>{layout === "combined" ? combinedHeader : separateHeader}</TableRow>
+                    <TableRow>
+                      {picking.header}
+                      {layout === "combined" ? combinedHeader : separateHeader}
+                    </TableRow>
                   </TableHeader>
                 )}
                 <DebugLogTableBody
@@ -882,6 +993,7 @@ export function DebugLogsTable() {
                   narrow={narrow}
                   timeFormat={timeFormat}
                   openedKey={recordKey?.id ?? null}
+                  controls={picking.controls}
                   onSelect={openRecord}
                 />
               </VirtualTable>

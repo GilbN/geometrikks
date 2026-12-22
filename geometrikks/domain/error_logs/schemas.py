@@ -103,6 +103,17 @@ class ErrorTimelineBucket(msgspec.Struct, kw_only=True, rename="camel"):
     debug: Annotated[int, msgspec.Meta(description="Lines at level `debug`.")]
 
 
+class ErrorLogOverview(msgspec.Struct, kw_only=True, rename="camel"):
+    """Counts across all retained error lines in the selected range, including acknowledged problems."""
+
+    total: Annotated[int, msgspec.Meta(description="Matching lines across all levels.")]
+    problems: Annotated[int | None, msgspec.Meta(description="Distinct problem keys, or null without distinct counts.")]
+    clients: Annotated[int | None, msgspec.Meta(description="Distinct known client IPs, or null without distinct counts.")]
+    kept_since: Annotated[datetime, msgspec.Meta(description="Lines before this time may have expired.")]
+    sparse: Annotated[bool, msgspec.Meta(description="True when the bucket limit leaves out empty intervals.")]
+    buckets: Annotated[list[ErrorTimelineBucket], msgspec.Meta(description="Counts by level, empty without granularity.")]
+
+
 class ErrorTimelineMarker(msgspec.Struct, kw_only=True, rename="camel"):
     """A problem first seen inside the range."""
 
@@ -117,7 +128,7 @@ class ErrorLogTimeline(msgspec.Struct, kw_only=True, rename="camel"):
 
     granularity: Annotated[
         TimelineGranularity,
-        msgspec.Meta(description="`hourly` up to 7 days and 1 hour, `daily` above, in the `tz` zone."),
+        msgspec.Meta(description="The bucket size used for this range. Daily buckets start at midnight in `tz`."),
     ]
     start_date: Annotated[str, msgspec.Meta(description="The range's resolved start, as ISO 8601.")]
     end_date: Annotated[
@@ -133,9 +144,10 @@ class ErrorLogTimeline(msgspec.Struct, kw_only=True, rename="camel"):
         list[ErrorTimelineBucket],
         msgspec.Meta(
             description=(
-                "Every bucket from the one holding the start through the last one that has begun, empty ones "
-                "with zeros. When the range starts before ANALYTICS_RAW_RETENTION_DAYS ago, they start at that "
-                "cutoff, or earlier at the first bucket with lines that retention has not removed yet."
+                "The first bucket covers the range start or the raw retention cutoff, whichever comes later. "
+                "Older lines still awaiting removal can move the first bucket back. The timeline includes zeros "
+                "for quiet periods through the last bucket that has begun. If the grid exceeds 10,000 buckets, "
+                "only buckets with matching lines appear."
             )
         ),
     ]
@@ -184,6 +196,9 @@ class ErrorLogStatus(msgspec.Struct, kw_only=True, rename="camel"):
         ),
     ]
     has_lines: Annotated[bool, msgspec.Meta(description="The database holds at least one error line.")]
+    attention_count: Annotated[
+        int, msgspec.Meta(description="Unacknowledged new or returned problems with a visible line in the last day.")
+    ]
     new_count: Annotated[
         int,
         msgspec.Meta(
@@ -246,7 +261,22 @@ class ProblemTop(msgspec.Struct, kw_only=True, rename="camel"):
     lines: Annotated[int, msgspec.Meta(description="The problem's lines in scope with this value.")]
 
 
-class ProblemSummary(msgspec.Struct, kw_only=True, rename="camel"):
+class SetAcknowledgement(msgspec.Struct, kw_only=True, rename="camel"):
+    """The requested state and the revision the operator saw."""
+
+    acknowledged: Annotated[bool, msgspec.Meta(description="True to acknowledge, false to undo.")]
+    ack_revision: Annotated[int, msgspec.Meta(ge=0, le=9223372036854775807, description="Current ackRevision.")]
+
+
+class ProblemAcknowledgement(msgspec.Struct, kw_only=True, rename="camel"):
+    """Shared alert state for one problem across all hosts and devices."""
+
+    acknowledged_at: Annotated[datetime | None, msgspec.Meta(description="When someone acknowledged this problem.")]
+    returned_at: Annotated[datetime | None, msgspec.Meta(description="Last return after 24 quiet hours, if any.")]
+    ack_revision: Annotated[int, msgspec.Meta(description="Changes on acknowledgement, undo or return.")]
+
+
+class ProblemSummary(ProblemAcknowledgement, kw_only=True, rename="camel"):
     """One problem with lines in scope, as the Problems table shows it."""
 
     key: Annotated[str, msgspec.Meta(description="The problem's key.")]
@@ -355,7 +385,7 @@ class AccessStatusMatch(msgspec.Struct, kw_only=True, rename="camel"):
     ]
 
 
-class ProblemDetail(msgspec.Struct, kw_only=True, rename="camel"):
+class ProblemDetail(ProblemAcknowledgement, kw_only=True, rename="camel"):
     """One problem under the list's scope, for its dock."""
 
     key: Annotated[str, msgspec.Meta(description="The problem's key.")]
@@ -366,6 +396,9 @@ class ProblemDetail(msgspec.Struct, kw_only=True, rename="camel"):
     first_seen: Annotated[
         datetime,
         msgspec.Meta(description="When the problem was first seen, in UTC. Retention never removes it."),
+    ]
+    alert_in_scope: Annotated[
+        bool, msgspec.Meta(description="A new or returned problem in its 24-hour alert window with a line in scope.")
     ]
     first_seen_in_scope: Annotated[
         datetime | None, msgspec.Meta(description="Its earliest line in scope, in UTC. Null without lines in scope.")

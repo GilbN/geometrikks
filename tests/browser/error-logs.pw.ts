@@ -130,15 +130,22 @@ const PROBLEM = {
   firstSeen: FIRST_SEEN,
   lastSeen: LINE_TIME,
   isNew: true,
+  acknowledgedAt: null,
+  returnedAt: null,
+  ackRevision: 0,
   counts: [4, 8, 0],
 }
 
 const PROBLEM_DETAIL = {
+  alertInScope: true,
   key: PROBLEM_KEY,
   level: "error",
   logFormat: "nginx",
   signature: SIGNATURE,
   isNew: true,
+  acknowledgedAt: null,
+  returnedAt: null,
+  ackRevision: 0,
   firstSeen: FIRST_SEEN,
   firstSeenInScope: FIRST_SEEN,
   lastSeenInScope: LINE_TIME,
@@ -308,7 +315,7 @@ async function routeAccessLogs(
   )
 }
 
-const VISIBLE: ErrorLogStatus = { enabled: true, hasLines: true, newCount: 1 }
+const VISIBLE: ErrorLogStatus = { enabled: true, hasLines: true, newCount: 1, attentionCount: 1 }
 const IP_HINT =
   "This IP comes from the error line. Check it against the matched access request before you ban or report it."
 const SCREENSHOT_DIR = process.env.LINE_DOCK_SCREENSHOT_DIR
@@ -388,13 +395,13 @@ test.describe("on a desktop", () => {
     page,
   }) => {
     await login(page)
-    await routeErrorLogs(page, { enabled: false, hasLines: false, newCount: 0 })
+    await routeErrorLogs(page, { enabled: false, hasLines: false, newCount: 0, attentionCount: 0 })
     await page.goto("/access-logs")
     await expect(sidebar(page).getByRole("link", { name: "Access Logs" })).toBeVisible()
     await expect(sidebar(page).getByRole("link", { name: /^Error Logs/ })).toHaveCount(0)
 
     await page.unrouteAll({ behavior: "ignoreErrors" })
-    await routeErrorLogs(page, { enabled: false, hasLines: true, newCount: 1 })
+    await routeErrorLogs(page, { enabled: false, hasLines: true, newCount: 1, attentionCount: 1 })
     await page.reload()
     await expect(sidebar(page).getByRole("link", { name: /^Error Logs/ })).toBeVisible()
   })
@@ -478,6 +485,33 @@ test.describe("on a desktop", () => {
     await page.goBack()
     await expect(page).toHaveURL(/\/error-logs\?/)
     await expect(recordDock(page)).toHaveAccessibleName("Error line #41")
+  })
+
+  test("an error line maps its client city even when another city has more hits", async ({
+    page,
+  }) => {
+    await login(page)
+    const line = { ...LINE, city: "Oslo", countryName: "Norway", countryCode: "NO" }
+    await routeErrorLogs(page, VISIBLE, { ...RECORD, line })
+    const oslo = {
+      ipAddress: CLIENT,
+      city: line.city,
+      countryCode: line.countryCode,
+      countryName: line.countryName,
+      locationId: 41,
+      latitude: 59.9,
+      longitude: 10.7,
+      eventCount: 1,
+    }
+    const items = [{ ...oslo, city: "Bergen", locationId: 42, eventCount: 20 }, oslo]
+    await page.route("**/api/v1/geo-events/logs?*", (route) =>
+      route.fulfill({ json: { items, total: items.length, offset: 0 } }),
+    )
+    await page.goto(`/error-logs?tab=lines&record=${line.id}&at=${line.timestamp}`)
+    const preview = recordDock(page).getByRole("link", {
+      name: /Show approximate location on map, Oslo/,
+    })
+    await expect(preview).toHaveAttribute("href", /[?&]focus=41(?:&|$)/)
   })
 
   test("a docked line with a client says its IP comes from the error line", async ({ page }) => {
@@ -576,9 +610,14 @@ test.describe("on a desktop", () => {
     await page.goto("/error-logs")
     await expect(tab(page, "Problems")).toHaveAttribute("aria-selected", "true")
     await expect(markerLabel).toHaveText(`New: ${SIGNATURE}`)
+    const timeline = page.locator('[data-slot="log-timeline"]')
+    await timeline.getByRole("button", { name: /^Chart options/ }).click()
+    await page.getByRole("menuitemradio", { name: "Stacked area" }).click()
+    await expect(timeline.locator(".recharts-area-area").first()).toBeVisible()
+    await expect(markerLabel).toBeVisible()
 
     await tab(page, "Lines").click()
-    await expect(page.locator('[data-slot="log-timeline"]')).toBeVisible()
+    await expect(timeline.locator(".recharts-area-area").first()).toBeVisible()
     await expect(markerLabel).toHaveCount(0)
   })
 
@@ -1028,6 +1067,83 @@ test.describe("on a phone", () => {
     await expect(tab(page, "Problems")).toHaveAttribute("aria-selected", "true")
   })
 
+  test("a phone tap opens the same filtered hour in both logs and Back restores the preview", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeAccessLogs(page)
+    const hour = Math.floor(Date.parse(ACCESS_TIME) / 3600000) * 3600000
+    const from = new Date(hour).toISOString()
+    const to = new Date(hour + 3600000).toISOString()
+    await page.route("**/analytics/time-series?*", (route) =>
+      route.fulfill({
+        json: {
+          startDate: from,
+          endDate: to,
+          granularity: "hourly",
+          data: [
+            {
+              timestamp: from,
+              totalRequests: 1,
+              status2xx: 0,
+              status3xx: 0,
+              status4xx: 0,
+              status5xx: 1,
+              totalBytesSent: 15,
+              timedRequests: 0,
+              avgRequestTime: null,
+              p50RequestTime: null,
+              p95RequestTime: null,
+              p99RequestTime: null,
+            },
+          ],
+        },
+      }),
+    )
+    await page.goto(
+      "/analytics?" +
+        new URLSearchParams({
+          host: JSON.stringify([ACCESS_ROW.host]),
+          countryx: JSON.stringify(["SE"]),
+        }),
+    )
+    const chart = page.getByRole("application", { name: /^Requests/ })
+    const grid = chart.locator(".recharts-cartesian-grid")
+    await expect(grid).toBeVisible()
+    await grid.tap({ force: true })
+    const show = page.getByRole("button", { name: "Show requests" })
+    const modes = page.getByRole("tablist", { name: "Request order and status" })
+    const errors = modes.getByRole("tab", { name: "5xx" })
+    await errors.tap()
+    await show.tap()
+    const all = sheet(page).getByRole("button", { name: /View all 1 in Access Logs/ })
+    await all.tap()
+    const search = () => new URL(page.url()).searchParams
+    await page.getByText("/api/upload").first().tap()
+    const bounds = search().get("logWindow")
+    expect(JSON.parse(bounds!)).toEqual({
+      from,
+      to: new Date(hour + 3599999).toISOString().replace("Z", "999Z"),
+    })
+    expect(search().get("host")).toBe(JSON.stringify([ACCESS_ROW.host]))
+    expect(search().get("countryx")).toBe('["SE"]')
+    expect(search().get("statusClass")).toBe("5")
+    await sheet(page).getByRole("button", { name: "Open error line" }).tap()
+    await expect(sheet(page)).toContainText("Probable access log match")
+    expect(search().get("logWindow")).toBe(bounds)
+    expect(search().has("statusClass")).toBe(false)
+    await page.goBack()
+    await expect(sheet(page)).toContainText("Request #7")
+    await page.goBack()
+    await expect(sheet(page)).toHaveCount(0)
+    await page.goBack()
+    await expect(all).toBeFocused()
+    await page.goBack()
+    await expect(show).toBeFocused()
+    await expect(errors).toHaveAttribute("aria-selected", "true")
+  })
+
   test("an error line opened from Access Logs closes to Lines, and Back returns to the request", async ({
     page,
   }) => {
@@ -1124,6 +1240,33 @@ test.describe("on a phone", () => {
     await drawer.getByRole("button", { name: `Problem: ${QUIET_SIGNATURE}` }).click()
     await expect(problemPage.getByRole("button", { name: SIGNATURE })).toBeVisible()
     await expect(problemPage.getByText("Showing 1 of 150. Type to search.")).toBeVisible()
+  })
+
+  test("the phone Exclude Problem row searches remotely and excludes the picked problem", async ({
+    page,
+  }) => {
+    await login(page)
+    await routeErrorLogs(page, VISIBLE)
+    await routeTruncatedProblemOptions(page)
+    await page.goto("/error-logs")
+
+    await page.getByRole("button", { name: /^Filters/ }).click()
+    const drawer = page.getByRole("dialog", { name: "Filters" })
+    await drawer.getByRole("button", { name: /^Exclude Problem:/ }).click()
+
+    const problemPage = page.getByRole("dialog", { name: "Exclude Problem" })
+    await problemPage.getByRole("textbox", { name: "Search problem" }).fill("timed out")
+    const quietButton = problemPage.getByRole("button", { name: QUIET_SIGNATURE })
+    await expect(quietButton).toBeVisible()
+    await quietButton.click()
+
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("problemx"))
+      .toContain(QUIET_PROBLEM_KEY)
+    await problemPage.getByRole("button", { name: "Filters" }).click()
+    await expect(
+      drawer.getByRole("button", { name: `Exclude Problem: ${QUIET_SIGNATURE}` }),
+    ).toBeVisible()
   })
 
   test.describe("with a phone browser's one-line system lists", () => {
@@ -1291,4 +1434,43 @@ test.describe("on a phone", () => {
       await page.keyboard.press("Escape")
     }
   })
+})
+
+test("acknowledging an Overview problem hides the alert and Undo restores it", async ({ page }) => {
+  await login(page)
+  await routeErrorLogs(page, VISIBLE)
+  let revision = 0
+  let acknowledgedAt: string | null = null
+  await page.route("**/error-logs/problems/**/acknowledgement", (route) => {
+    const body = route.request().postDataJSON()
+    expect(body).toEqual({ acknowledged: !acknowledgedAt, ackRevision: revision })
+    acknowledgedAt = body.acknowledged ? LINE_TIME : null
+    return route.fulfill({ json: { acknowledgedAt, returnedAt: null, ackRevision: ++revision } })
+  })
+  await page.route(
+    (url) => url.pathname === "/api/v1/error-logs/problems",
+    (route) => {
+      const hide = params(route).get("attentionOnly") === "true" && acknowledgedAt
+      const items = hide ? [] : [{ ...PROBLEM, ackRevision: revision, acknowledgedAt }]
+      return route.fulfill({
+        json: {
+          items,
+          totalProblems: items.length,
+          totalLines: hide ? 0 : 12,
+          granularity: "hourly",
+          buckets: BUCKETS,
+          limit: 1,
+          offset: 0,
+        },
+      })
+    },
+  )
+  await page.goto("/")
+  const acknowledge = page.getByRole("button", { name: "Acknowledge", exact: true })
+  await acknowledge.press("Enter")
+  await expect(acknowledge).toHaveCount(0)
+  await expect(page.getByText("Inspect problem")).toHaveCount(0)
+  await page.getByRole("button", { name: "Undo", exact: true }).click()
+  await expect(acknowledge).toBeVisible()
+  expect(revision).toBe(2)
 })

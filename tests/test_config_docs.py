@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from litestar_granian.cli import run_command
 
 from geometrikks.config import settings as settings_module
 
@@ -101,17 +102,20 @@ def test_container_variables_are_listed():
 
 
 def test_container_variables_exist_in_their_sources():
-    granian = importlib.util.find_spec("litestar_granian")
-    assert granian is not None and granian.submodule_search_locations
+    workers = next(param for param in run_command.params if "--workers" in param.opts)
+    assert workers.envvar == ["LITESTAR_WEB_CONCURRENCY", "WEB_CONCURRENCY", "GRANIAN_WORKERS"]
     sources = [
         Path("docker-compose.yml"),
         Path("docker/entrypoint.sh"),
         Path("Dockerfile"),
         Path(".env.example"),
-        Path(granian.submodule_search_locations[0]) / "cli.py",
     ]
     text = "\n".join(source.read_text(encoding="utf-8") for source in sources)
-    missing = [name for name, _, _ in gen.CONTAINER_VARIABLES if not re.search(rf"\b{name}\b", text)]
+    missing = [
+        name
+        for name, _, _ in gen.CONTAINER_VARIABLES
+        if name not in workers.envvar and not re.search(rf"\b{name}\b", text)
+    ]
     assert not missing, missing
 
 

@@ -2,6 +2,8 @@
  * Complete record for one grouped geo-events row (a location plus an IP),
  * opened by selecting the row.
  */
+import { recordFields } from "./copy-fields"
+import { recordCopies } from "@/components/data/record-copy-menu"
 import { CountryLabel } from "@/components/country-flag"
 import { DetailIpActions, DetailIpBlock } from "@/components/ip-actions/detail-ip"
 import {
@@ -12,7 +14,8 @@ import {
   useRecordWhileClosing,
 } from "@/components/data/detail-sheet"
 import type { GeoLogEntry } from "@/generated/api/types.gen"
-import { formatNumber } from "@/lib/api"
+import { formatNumber, type CustomTimeRange } from "@/lib/api"
+import { canPreview } from "@/lib/ip-locations"
 import type { IpRowValues } from "@/lib/ip-filter-targets"
 
 function ipValues(entry: GeoLogEntry): IpRowValues {
@@ -29,16 +32,20 @@ function ipValues(entry: GeoLogEntry): IpRowValues {
 export function GeoLogDetailSheet({
   open,
   entry: liveEntry,
+  recordWindow: liveWindow,
   status: liveStatus,
   onOpenChange,
 }: {
   open: boolean
   entry: GeoLogEntry | null
+  recordWindow: CustomTimeRange | null
   status: RecordStatus
   onOpenChange: (open: boolean) => void
 }) {
   const entry = useRecordWhileClosing(liveEntry, open)
   const status = useRecordWhileClosing(liveStatus, open)
+  const interval = useRecordWhileClosing(liveWindow, open)
+  const recordWindow = interval ? { from: interval.from, to: interval.to } : undefined
   const title = (entry && (entry.city || entry.countryName)) || "Location details"
   return (
     <DetailSheet
@@ -52,12 +59,24 @@ export function GeoLogDetailSheet({
       }
       footer={
         entry && (
-          <DetailIpActions values={ipValues(entry)} muteToggle locationId={entry.locationId} />
+          <DetailIpActions
+            leading={recordCopies(recordFields, entry)}
+            values={ipValues(entry)}
+            muteToggle
+            locationId={entry.locationId}
+            recordWindow={recordWindow}
+          />
         )
       }
     >
       {!entry && <RecordPending status={status} noun="location" />}
-      {entry && <DetailIpBlock values={ipValues(entry)} />}
+      {entry && (
+        <DetailIpBlock
+          values={ipValues(entry)}
+          place={canPreview(entry) ? entry : undefined}
+          recordWindow={recordWindow}
+        />
+      )}
       {entry && (
         <dl>
           <DetailField label="City" value={entry.city} />

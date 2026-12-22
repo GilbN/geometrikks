@@ -94,3 +94,18 @@ export function scenarioRow(scenario: string): ScenarioRow {
     return { manualType: name.slice("manual-".length), label: reason ?? "Set by hand" }
   return { manualType: null, label: name }
 }
+
+export function surgeCounts(
+  days: readonly { date: string; count: number }[],
+  today: string,
+  capped: boolean,
+) {
+  if (capped) return null
+  const [year, month, day] = today.split("-").map(Number)
+  const yesterday = localDateKey(new Date(year, month - 1, day - 1, 12))
+  const current = days.find((d) => d.date === today)?.count
+  const previous = days.find((d) => d.date === yesterday)?.count
+  return current != null && previous != null && current >= 10 && current >= previous * 2
+    ? { current, previous }
+    : null
+}

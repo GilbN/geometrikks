@@ -241,6 +241,15 @@ test.describe("desktop", () => {
       "true",
     )
     await expect(page.locator("#drop-networks")).toBeVisible()
+    const docs = page
+      .locator("header")
+      .first()
+      .getByRole("link", { name: / guide$/ })
+    await expect(docs).toHaveAccessibleName("DROP guide")
+    await expect(docs).toHaveAttribute("href", /#the-drop-networks-card$/)
+    await reportsTab(page).click()
+    await expect(docs).toHaveAccessibleName("Reports guide")
+    await expect(docs).toHaveAttribute("href", /#the-reports-tab$/)
   })
 
   test("a DROP link waits for the lists instead of opening Decisions first", async ({ page }) => {
@@ -275,6 +284,9 @@ test.describe("desktop", () => {
     await expect(reportRow(page, "3.5.140.2")).toBeVisible()
     await expect(decisionsTab(page)).toHaveCount(0)
     await expect(reportsTab(page)).toHaveCount(0)
+    await expect(
+      page.locator("header").first().getByRole("link", { name: "Reports guide" }),
+    ).toHaveAttribute("href", /#the-reports-tab$/)
     await expect(page.getByText("CrowdSec integration is not configured")).toHaveCount(0)
   })
 
