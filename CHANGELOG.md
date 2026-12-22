@@ -20,14 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The [Access Logs Status filter](https://geometrikks.dev/docs/features/app-tour#access-logs) includes or excludes entire HTTP status classes.
 - The [log pages and Analytics](https://geometrikks.dev/docs/features/app-tour#access-logs) support `is not` on more fields, with matching [API filters](https://geometrikks.dev/docs/reference/api).
 - [Log timelines](https://geometrikks.dev/docs/features/app-tour#timeline) add line and area charts, and the app and API support hourly or daily totals.
-- You can [copy selected log rows or a complete record](https://geometrikks.dev/docs/features/app-tour#copy-rows) as JSON or Markdown.
-- Request details and the [IP inspector](https://geometrikks.dev/docs/features/ip-inspector#what-it-shows) link directly to the IP's location on the map.
-- [Page numbers](https://geometrikks.dev/docs/features/app-tour#access-logs) let you jump straight to the first, last or nearby pages.
-- [Appearance](https://geometrikks.dev/docs/features/app-tour#appearance) adds a colorblind-friendly palette and optional chart patterns.
+- You can [copy log records](https://geometrikks.dev/docs/features/app-tour#copy-rows) as JSON or Markdown, with tab-separated text also available for selected rows.
+- Access Logs, Error Logs, Geo Logs and the [IP inspector](https://geometrikks.dev/docs/features/ip-inspector#what-it-shows) show location previews that open the map.
+- [Tables](https://geometrikks.dev/docs/features/app-tour#access-logs) show page numbers for quick jumps to the first, last or nearby pages.
+- [Charts](https://geometrikks.dev/docs/features/app-tour#appearance) support theme colors, a colorblind-friendly palette and optional patterns.
 - [Appearance](https://geometrikks.dev/docs/features/app-tour#typography) offers separate font choices for page titles, sidebar labels and host initials.
-- [Custom host icons](https://geometrikks.dev/docs/features/app-tour#host-icons) identify the same host across log pages and Analytics.
+- [Host icons](https://geometrikks.dev/docs/features/app-tour#host-icons) can be built-in logos, initials or your own images.
 - The desktop [Status page](https://geometrikks.dev/docs/features/app-tour#status) can expand or collapse all components at once.
-- The book icon opens the [guide for the current page](https://geometrikks.dev/docs/features/app-tour/).
+- The book icon and command palette both open the [guide for the current page](https://geometrikks.dev/docs/features/app-tour/).
 
 ### Changed
 
