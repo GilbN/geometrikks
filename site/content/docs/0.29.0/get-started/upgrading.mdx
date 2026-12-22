@@ -1,0 +1,185 @@
+---
+title: Upgrading
+description: Upgrade GeoMetrikks and its database extensions, update renamed settings and check whether older records need a backfill.
+---
+
+## Upgrade
+
+Before you skip several releases, check the [changelog](../reference/changelog.mdx). Entries marked **Breaking** tell you what to change.
+
+With the default `latest` tag, each pull can install a new release. To control when you upgrade, set the `image:` tag to a specific version such as `0.29.0`. Change the tag when you are ready to upgrade. The [Quickstart](./quickstart.mdx#docker-image-tags) lists the available tags.
+
+If you run [several instances](#several-instances), plan to upgrade them together. Check whether the release [rebuilds aggregates](#slow-first-start-after-some-upgrades). A rebuild can erase history older than the raw data retention period.
+
+Run these commands from the directory that contains `docker-compose.yml`.
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+The `pull` command downloads the images in the Compose file. The `up -d` command recreates containers that changed. By default, the full instance migrates the database on its first start.
+
+GeoMetrikks skips requests that your proxy logs while the app or an agent is offline. At startup, it reads each file from the end and each Loki source from the current time. To recover the missing requests, use [import-logs](../operate/cli/import-logs.mdx) for files or [import-loki](../operate/cli/import-loki.mdx) for Loki.
+
+## Database image updates
+
+The Compose file uses the `timescale/timescaledb-ha:pg18` tag. The image contains several versions of TimescaleDB and TimescaleDB Toolkit. After `docker compose pull`, existing databases keep their installed extension versions. To update them, use `ALTER EXTENSION timescaledb UPDATE;` and `ALTER EXTENSION timescaledb_toolkit UPDATE;`.
+
+At startup, GeoMetrikks checks `timescaledb` and `timescaledb_toolkit` against the versions the database server offers. If either extension is behind, Settings > Status shows `timescaledb-extension-outdated` and the SQL statements to run. The app logs `timescaledb_extension_outdated` for each outdated extension.
+
+PostgreSQL 18.7, 17.12, 16.16 and later minor releases are incompatible with older TimescaleDB versions. TimescaleDB 2.32.1 and its backports include the fix. Without the fix, each TimescaleDB background job can produce this error, often every minute.
+
+```text
+LOG:  job 1001 threw an error
+ERROR:  cannot drop portal "" while it is being set up
+```
+
+The database still commits the changes, so charts continue to work. The repeated errors can fill the database log.
+
+The image installs both extensions separately in `geometrikks` and `postgres`. Check both databases. TimescaleDB maintenance jobs in `postgres` continue to log the error until you update that database too.
+
+**Stop the app and all agents before you update the extensions.** An open connection fails on its next statement with `timescaledb already loaded with a different version`.
+
+1. If you changed `POSTGRES_USER` or `POSTGRES_DB`, substitute your values for `geouser` and `geometrikks` in the commands below.
+2. Stop any agents on other hosts.
+3. Stop the app and check the extension versions in both databases with these commands.
+
+```bash
+docker compose stop app
+docker compose exec timescale_db psql -X -U geouser -d geometrikks -c "SELECT name, installed_version, default_version FROM pg_available_extensions WHERE name LIKE 'timescaledb%' AND installed_version IS NOT NULL;"
+docker compose exec timescale_db psql -X -U geouser -d postgres -c "SELECT name, installed_version, default_version FROM pg_available_extensions WHERE name LIKE 'timescaledb%' AND installed_version IS NOT NULL;"
+```
+
+Compare `installed_version` with `default_version` for each row. `ALTER EXTENSION ... UPDATE` installs `default_version`. Keep only the `-c` clauses for extensions whose installed version is lower. Omit the clause for any missing extension.
+
+**Run `ALTER EXTENSION timescaledb UPDATE;` first in a new session.** Use `psql -X` to skip `.psqlrc`. If another statement loads TimescaleDB first, the update fails with `cannot be updated after the old version has already been loaded`. When both extensions need updates, update the toolkit second.
+
+Run the adjusted commands to update the extensions and start the app.
+
+```bash
+docker compose exec timescale_db psql -X -v ON_ERROR_STOP=1 -U geouser -d geometrikks -c "ALTER EXTENSION timescaledb UPDATE;" -c "ALTER EXTENSION timescaledb_toolkit UPDATE;"
+docker compose exec timescale_db psql -X -v ON_ERROR_STOP=1 -U geouser -d postgres -c "ALTER EXTENSION timescaledb UPDATE;" -c "ALTER EXTENSION timescaledb_toolkit UPDATE;"
+docker compose start app
+```
+
+Restart the agents after the full instance starts. Check Settings > Status. The warning clears on the first start after the update.
+
+New databases normally copy `template1`. If you plan to create more databases and `template1` has these extensions, check and update them there too.
+
+If you manage PostgreSQL separately, stop GeoMetrikks and all agents first. Connect to each affected database as the extension owner or a superuser. Update each outdated extension at the start of a new session in the order above. On a managed service, the provider may update extensions during maintenance.
+
+## Several instances
+
+If the full instance and agents share a database, upgrade all instances to the same release together. The full instance migrates the schema. Agents wait for the migration and never run it themselves.
+
+During a rolling upgrade, an older agent can encounter an unknown schema revision. The agent logs a warning and continues. If you leave the old agent running, every insert can fail. The [server rename](#hostname-became-server) is one example. See [Multiple sources](../sources/multiple-sources.mdx) for agent setup.
+
+## Renamed settings
+
+When GeoMetrikks changed "hostname" to "server", it renamed six settings. The old names work until 1.0.
+
+| Old name | New name |
+| --- | --- |
+| `LOGPARSER_HOST_NAME` | `LOGPARSER_SERVER_NAME` |
+| `MAP_HOME_LOCATIONS` | `MAP_SERVER_LOCATIONS` |
+| `MAP_HOME_LATITUDE` | `MAP_SERVER_LATITUDE` |
+| `MAP_HOME_LONGITUDE` | `MAP_SERVER_LONGITUDE` |
+| `MAP_AUTO_DETECT_HOME` | `MAP_AUTO_DETECT_SERVER_LOCATION` |
+| `MAP_HOME_REFRESH_HOURS` | `MAP_SERVER_LOCATION_REFRESH_HOURS` |
+
+If a process reads an old name, it logs `legacy_env_names_in_use` at startup. The `legacy-env-names` advisory in `/health` lists each replacement.
+
+1. Check Settings > Status for the full instance. For agents, check each row in Settings > Agents.
+2. Replace the old names in `.env`. If both names have different values, startup fails with an error that names both settings.
+3. Run `docker compose up -d`.
+
+Compose mounts the log directory from `ACCESS_LOG_DIR`. Existing installations with `NGINX_LOG_DIR` still work. Compose uses `NGINX_LOG_DIR` only when `ACCESS_LOG_DIR` is unset. See [Container and compose variables](../reference/configuration.mdx#container-and-compose-variables).
+
+## The positional nginx format
+
+If you use the older positional nginx `log_format` with `LOGPARSER_LOG_FORMATS=nginx`, you can keep it. Both live reading and `import-logs` accept this format, including existing archives.
+
+For new installations, use `geometrikks-json`. It rejects malformed lines that could otherwise put values in the wrong columns. See [nginx](../sources/nginx.mdx#the-positional-nginx-format) for both formats.
+
+## Hostname became server
+
+Release 0.21.0 changed "hostname" to "server" in the web interface, API, database and CLI. On the first start, the full instance renames the tables and columns without rewriting data.
+
+- In direct database queries, use the `server` columns, `server_locations` table and `server_daily_stats` aggregate.
+- In API filters, use `serverIn` and `serverNotIn`. Responses use `server` and `servers`.
+- Update bookmarks to use `?server=`. Old bookmarks open the page without the filter.
+- Replace `backfill-hostname` with `backfill-server` and `backfill-geo-hostnames` with `backfill-geo-servers`. For `import-logs` and `backfill-timings`, replace `--hostname` with `--server`.
+- Upgrade [agents from before 0.21.0](#agents-from-before-heartbeats). Every insert from an older agent fails after the rename.
+
+The [0.21.0 changelog entry](../reference/changelog.mdx#0210---2026-10-18) lists all renamed endpoints and advisory IDs.
+
+## Slow first start after some upgrades
+
+Charts use continuous aggregates, which are summaries that TimescaleDB updates regularly. If an upgrade adds columns or changes how an aggregate groups rows, the full instance updates the aggregate at startup.
+
+The full instance cannot answer requests, including `/health`, until the update finishes. With tens of millions of rows, this can take several minutes. If the container stops during the update, it resumes on the next start.
+
+`ANALYTICS_RAW_RETENTION_DAYS` determines how many days of raw data remain available. The default is 180 days. The type of change determines how much aggregate history survives.
+
+| Change | Effect on history |
+| --- | --- |
+| Add a column in place | All existing buckets remain. The app calculates values from available raw rows. Older buckets keep their previous figures. |
+| Change the grouping | The app drops the aggregate and rebuilds it from raw rows. It loses all history older than the raw retention period. This happened when Top URLs began grouping by host and path. |
+| Fail to add a column in place | The app normally drops and rebuilds the aggregate, with the same loss of older history. This can happen with TimescaleDB versions before 2.28 or another database error. |
+
+The Geo Logs server columns have two exceptions.
+
+- If the app adds the columns, earlier server data stays empty until you run [backfill-geo-servers](../operate/cli/backfills.mdx#backfill-geo-servers).
+- If the update fails, the app keeps the old aggregate and logs `server_cagg_columns_unavailable`. Geo Logs then shows no servers for ranges over 24 hours. Correct the database error, for example by upgrading TimescaleDB. Restart the app.
+
+Check the app log for these events.
+
+| Event | Meaning |
+| --- | --- |
+| `cagg_column_added` | The app added a column in place. |
+| `cagg_columns_refresh_done` | The app recalculated the affected aggregates. |
+| `cagg_columns_refresh_failed` | The refresh failed for the listed views. The next startup detects the gap and retries the refresh. |
+| `url_caggs_recreated` | The app recreated the URL aggregates to group Top URLs by host and path. |
+| `url_caggs_refresh_done` | The app populated the new URL aggregates. |
+| `url_caggs_refresh_failed` | The refresh failed for the listed URL views. The next startup detects the gap and retries the refresh. |
+
+A refresh cannot restore URL history after the raw rows expire. If the refresh of the recreated URL aggregates failed, correct the cause first. To populate both aggregates without a restart, run these commands.
+
+```bash
+docker compose exec timescale_db psql -U geouser -d geometrikks \
+  -c "CALL refresh_continuous_aggregate('url_hourly_stats', NULL, NULL);" \
+  -c "CALL refresh_continuous_aggregate('url_daily_stats', NULL, NULL);"
+```
+
+## One-off backfills
+
+Some upgrades leave older rows without data that new rows contain. Choose the command for your installation.
+
+**If the database contains requests from several servers, do not use `--consolidate`.** It permanently merges all server names. You cannot undo the merge.
+
+| Command | When you need it |
+| --- | --- |
+| `backfill-timings` | You imported nginx `combined` archives before 0.12.0. Placeholder times of `0.0` lower averages and percentiles. The command clears them on positional nginx rows without a host. Use `--server` and `--before` to limit the update. |
+| `backfill-server NAME` | The Server filter cannot find older Access Logs rows without a server name. The command assigns `NAME` only to those rows. |
+| `backfill-server NAME --consolidate` | One server has multiple names, often 12-character container IDs. This can happen when both `LOGPARSER_SERVER_NAME` and the Compose `hostname:` key are absent. After confirmation, the command changes every server name to `NAME`. |
+| `backfill-geo-servers` | For ranges over 24 hours, the Geo Logs Servers column is empty for traffic from before 0.15.0. The command uses the remaining raw events. It requires the new aggregate columns, which need TimescaleDB 2.28 or later. |
+| `backfill-asn --table access-logs\|geo-events\|all` | Top ASNs and ASN filters skip rows from before ASN support or periods without an ASN database. The command updates only rows with missing ASN data. |
+
+Allow extra disk space for `backfill-server`, `backfill-timings` and `backfill-asn`. These commands decompress historical chunks. Disk use stays higher until the compression policy compresses them again. Each backfill refreshes the affected aggregates. On a large database, this can take several minutes.
+
+Run each required command once inside the app container. Except for plain `backfill-server`, the commands ask for confirmation unless you pass `--yes`. This example clears placeholder response times.
+
+```bash
+docker compose exec -u geometrikks app litestar backfill-timings
+```
+
+See [Backfill commands](../operate/cli/backfills.mdx) for details.
+
+## Agents from before heartbeats
+
+Since 0.21.0, each agent sends a heartbeat every 30 seconds. Older agents never appear in Settings > Agents. Their inserts also fail because they predate the server rename.
+
+1. Upgrade each agent to the same release as the full instance.
+2. Set a unique `APP_INSTANCE_NAME` on each agent.
+3. Check that each agent has its own row in Settings > Agents.

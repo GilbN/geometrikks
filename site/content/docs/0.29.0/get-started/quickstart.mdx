@@ -1,0 +1,146 @@
+---
+title: Quickstart
+description: Run GeoMetrikks with Docker Compose and check that your first request appears in Access Logs.
+---
+
+## Before you start
+
+- Install Docker with the Compose plugin on an `amd64` or `arm64` machine.
+- Get your free [MaxMind and CARTO keys](./geolite2.mdx). GeoMetrikks uses MaxMind for IP lookups and CARTO for map tiles.
+- If you use log files, make sure the machine can read your proxy's log directory. If you already send logs to [Grafana Loki](../sources/loki.mdx), GeoMetrikks can read them there.
+
+## Download the Compose file and the settings
+
+Run these commands on the machine that will run GeoMetrikks.
+
+```bash
+mkdir geometrikks && cd geometrikks
+curl -LO https://raw.githubusercontent.com/GilbN/geometrikks/main/docker-compose.yml
+curl -Lo .env https://raw.githubusercontent.com/GilbN/geometrikks/main/.env.example
+```
+
+Run the remaining commands from the `geometrikks` directory.
+
+## Fill in .env
+
+Open `.env` in a text editor. Set these values before the first start.
+
+- Set `APP_ADMIN_PASSWORD` to a password for the web interface. The default username is `admin`.
+- In `DB_PASSWORD`, replace `geopass` with a new database password. Both containers use this password.
+- Set `MAXMINDDB_USER_ID` to your MaxMind account ID.
+- Set `MAXMINDDB_LICENSE_KEY` to your MaxMind license key.
+- Set `MAP_CARTO_API_KEY` to your CARTO basemap key.
+- In `LOGPARSER_SERVER_NAME`, replace `my-server` with a name you will recognize in Access Logs and Geo Logs.
+
+GeoMetrikks cannot start with an empty `APP_ADMIN_PASSWORD` unless you configure [OpenID Connect](../features/authentication/oidc.mdx) or [disable login](../features/authentication/index.mdx#turning-the-login-off) with `APP_AUTH_DISABLED=true`.
+
+## Point it at your logs
+
+### Log files
+
+If you use only Loki, skip to [Grafana Loki](#grafana-loki).
+
+Follow the guide for your proxy to set up its access log.
+
+- [nginx](../sources/nginx.mdx) can record hostnames and response times in the `geometrikks-json` format.
+- [Nginx Proxy Manager](../sources/nginx-proxy-manager.mdx) needs a second log for live traffic. You can import its rotated logs separately.
+- [Traefik](../sources/traefik.mdx) and [Caddy](../sources/caddy.mdx) need a JSON access log on disk.
+- For [Pangolin](../sources/traefik.mdx#pangolin), use the Traefik log on the Pangolin server.
+
+By default, GeoMetrikks reads `/var/log/nginx/access.log` on the host. If your proxy writes to a different file, change the paths in `.env`.
+
+1. If your log directory differs from `/var/log/nginx`, add `ACCESS_LOG_DIR` to `.env`. Use the directory path on the host.
+2. Set `LOGPARSER_LOG_PATHS` to the file path inside the app container. Compose mounts the log directory at `/var/log/access` with read-only access. Paths outside this directory do not point to the mounted files.
+
+For example, if your proxy writes to `/opt/swag/log/nginx/proxy.log`, use these settings.
+
+```dotenv
+ACCESS_LOG_DIR=/opt/swag/log/nginx
+LOGPARSER_LOG_PATHS=/var/log/access/proxy.log
+```
+
+### Grafana Loki
+
+If you use [Grafana Loki](../sources/loki.mdx#loki-only-or-loki-and-files), configure the following settings in `.env`.
+
+1. Set `LOKI_URL` to the Loki address that the app container can reach.
+2. Set `LOKI_QUERIES` to the stream selector for your access logs.
+3. If you use only Loki, remove `LOGPARSER_LOG_PATHS`. Keep it if you also want to read log files.
+
+## Start it
+
+Save `.env`. Run the following command to start the database (`timescale_db`) and GeoMetrikks (`app`).
+
+```bash
+docker compose up -d
+```
+
+1. Open `http://localhost:8000` in a browser. If you installed GeoMetrikks on another machine, use that machine's address with port `8000`.
+2. Log in with `APP_ADMIN_USER` and `APP_ADMIN_PASSWORD` from `.env`.
+
+If you see "Geo lookups disabled: no GeoLite2 database", GeoMetrikks cannot record traffic. The web interface and API still work.
+
+Check `MAXMINDDB_USER_ID` and `MAXMINDDB_LICENSE_KEY` in `.env` against your [MaxMind account details](./geolite2.mdx#maxmind-geolite2). If you change either value, run `docker compose up -d`.
+
+## Check your first request
+
+GeoMetrikks starts at the end of each log file. Use a new request for this check.
+
+1. Open [Settings > Status](../features/app-tour.mdx#status). Check that GeoMetrikks can read your log source.
+2. Visit a page through your proxy from a public IP address. For example, use a phone with mobile data. GeoMetrikks skips requests if the proxy logs a private client IP address.
+3. Open [Access Logs](../features/app-tour.mdx#access-logs). Look for the path you visited and the time of your request.
+
+If the request is missing, check [Debug Logs](../features/app-tour.mdx#debug-logs) for parse errors. Then follow the [empty map checklist](../operate/faq.mdx#the-map-is-empty).
+
+If you see a CDN or tunnel address, [configure your proxy to log the visitor's IP address](../sources/proxy-setup.mdx).
+
+To see earlier requests, [import rotated logs](../operate/cli/import-logs.mdx). Exclude requests that GeoMetrikks has already recorded.
+
+## Change settings after setup
+
+If you need to change `DB_PASSWORD`, follow [Change the database password](#change-the-database-password) first.
+
+For other settings, save your changes in `.env`. Run `docker compose up -d` to apply the changes. Compose recreates the app container with the new settings. The command `docker compose restart` keeps the old settings.
+
+### Change the database password
+
+The database reads `DB_PASSWORD` only when it creates its data volume. If you change only `.env`, GeoMetrikks cannot connect to the database.
+
+1. Run this command to change the password in the database.
+
+   ```bash
+   docker compose exec timescale_db psql -U geouser -d geometrikks -c '\password geouser'
+   ```
+
+2. Enter the new password when prompted.
+3. Set `DB_PASSWORD` in `.env` to the same password.
+4. Save `.env`.
+5. Run `docker compose up -d`.
+
+### Change the server name
+
+If you change `LOGPARSER_SERVER_NAME`, earlier requests keep their original server name.
+
+**You cannot undo a merge of server names.** If your database contains requests from several servers, do not merge the names.
+
+For a single server, `backfill-server NAME --consolidate` replaces all server names in Access Logs and Geo Logs with `NAME`. Read the [backfill instructions](../operate/cli/backfills.mdx#backfill-server) before you run the command.
+
+## Docker image tags
+
+The Compose file uses `ghcr.io/gilbn/geometrikks:latest` by default.
+
+| Tag | Example | Release |
+| --- | --- | --- |
+| `X.Y.Z` | `0.29.0` | One specific stable release. |
+| `X.Y` | `0.29` | The latest patch release in that series. |
+| `latest` | `latest` | The latest stable release. |
+| `develop` | `develop` | The latest development build or a stable release that includes the latest commit on `develop`. |
+| `X.Y.Z-dev.N` | `0.30.0-dev.1` | One specific development build for testing. |
+
+To use a fixed version, change the `image:` line for `app` in `docker-compose.yml`.
+
+```yaml
+image: ghcr.io/gilbn/geometrikks:0.29.0
+```
+
+To switch to a newer release, follow the [upgrade instructions](./upgrading.mdx).

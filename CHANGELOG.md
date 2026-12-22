@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-22
+
 ### Added
 
 - Open the [guide for the current page](https://geometrikks.dev/docs/features/app-tour/) from the book icon in the top bar or map controls.
@@ -29,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Stable releases now update the `develop` [image tag](https://geometrikks.dev/docs/get-started/quickstart#docker-image-tags) when they include the latest commit on `develop`.
 - [CrowdSec](https://geometrikks.dev/docs/features/crowdsec) now shows GeoMetrikks and its version in LAPI logs and `cscli bouncers list`.
 - The stacked area view of Requests in [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) now uses more transparent fills.
 - [Geo Logs](https://geometrikks.dev/docs/features/app-tour#geo-logs) charts now use the same colors for events, unique IPs and countries as Overview's All metrics view.
@@ -1479,7 +1482,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings endpoint no longer exposes the full settings tree (database credentials leaked via `model_dump()`); response is now an explicit whitelist.
 - Timestamps in `CALL refresh_continuous_aggregate` are bound as asyncpg parameters instead of interpolated into SQL.
 
-[Unreleased]: https://github.com/GilbN/geometrikks/compare/v0.28.0...develop
+[Unreleased]: https://github.com/GilbN/geometrikks/compare/v0.29.0...develop
+[0.29.0]: https://github.com/GilbN/geometrikks/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/GilbN/geometrikks/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/GilbN/geometrikks/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/GilbN/geometrikks/compare/v0.25.0...v0.26.0

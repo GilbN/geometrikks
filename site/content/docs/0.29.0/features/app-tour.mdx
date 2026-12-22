@@ -1,0 +1,571 @@
+---
+title: The app, page by page
+description: Find the controls for each page and learn how to filter traffic, compare time ranges and inspect requests.
+---
+
+This tour follows the order of the sidebar. On a phone, the first three tabs are Overview, Map and Access Logs. If you configure CrowdSec or enable AbuseIPDB reporting, the fourth tab is Security. Otherwise, it is Analytics. Open **More** for the remaining pages.
+
+After an instance runs for 5 minutes, **Live traffic** appears at the bottom of the sidebar and the top of **More**. It shows requests per minute over the last 5 minutes across all reporting instances. Select the card to open [Settings > Status](#status).
+
+Once each instance has reported 2 complete minutes, a chart of requests per minute appears below the rate. It grows to show the last 30 minutes. If you collapse the sidebar, move the pointer over the pulsing dot to see the rate. **Degraded**, **Attention** and **Offline** appear at the top of the sidebar or **More** instead.
+
+The top bar shows the page name. If the page has a description, hover over the name or tap it on a phone to read it.
+
+- On a desktop, the time range button shows the range and its dates or times. The split button controls manual and automatic refresh. Security and Settings have no range or refresh controls in the top bar.
+- Select the search field to open [search and commands](./keyboard-shortcuts.mdx#search-and-commands). In a narrow window, select the search icon. On a phone, the search button in the header opens a full-screen sheet.
+
+To open the current guide in a new tab, select the book icon beside Search. On the [Map](./map.mdx), look beside **Legend** instead. On a desktop, hover over the icon or focus it with the keyboard to see the guide's name. On a phone, the link says **Docs** or **Documentation** when space allows.
+
+Most pages use the time range in the top bar. Access Logs, Geo Logs, Analytics and Map keep filters in the URL. To share a filtered view, copy the page URL.
+
+In a table, the button beside an IP address opens the IP actions menu. See [IP inspector](./ip-inspector.mdx) for the available actions.
+
+## Overview
+
+**Summary** shows traffic for the selected range. Select **Requests**, **5xx** or **Avg time** to compare it with the previous period. The dashed line omits any time bucket that the two periods share.
+
+<Screenshot scene="dashboard" />
+
+A marker shows when a problem first appeared or returned. Select the problem to open it in [Error Logs](#error-logs). [Acknowledge](../sources/error-logs.mdx#acknowledge-a-problem) hides the banner and marker on all devices.
+
+After you mute an IP, the [Muted IPs](./muted-ips.mdx#the-switch) button appears beside the chart controls on both tabs. Use it to hide or show traffic from saved IPs and networks. Analytics and the log pages share this setting.
+
+**Read a traffic chart**
+
+On any Traffic tab, select a bucket to keep its values on screen. Select the same bucket again or choose **Clear** to release it. When the chart has focus, use the arrow keys to move between buckets. Press Escape to clear the selection.
+
+If [Error Logs](#error-logs) is available, select **Error log lines** under Requests or open the **Error logs** tab. Counts include all proxy log levels, including warnings and lines from acknowledged problems. One request can produce several lines. Some lines have no matching request. The client count includes each known client IP once. The muted IP switch applies to requests and error lines.
+
+On **Requests**, the red area shows the proxy error line count in each bucket. Both areas use the same scale. To read both counts, move the pointer over the chart, tap it or use the arrow keys. The **Error log lines** switch below the chart controls the red area. Your browser saves the setting.
+
+The **Error logs** tab stacks lines by level. The dashed line shows the previous period's total per bucket. If older lines may have expired, Overview omits the comparison.
+
+1. Select a bucket.
+2. Choose **Show lines** or press Enter to preview up to ten lines.
+3. Select a line or choose **View all** to open Error Logs for that interval.
+4. Use **Back** to return to the preview. Use it again to return to the selected bucket. The dashboard time range stays the same.
+
+API clients can request the same count from `GET /api/v1/error-logs/overview` with `fromTimestamp` and `toTimestamp`.
+
+- For problem and client counts, add `distinct=true`.
+- For counts by level, add `granularity=hourly` or `granularity=daily`.
+- For daily buckets, use `tz` to set the time zone.
+
+If several readings fail to load, open **Details** to see which ones failed. Select **Retry all** to reload only those readings. A single failure has its own **Retry** button.
+
+If a refresh fails, timestamps show when Overview last loaded traffic and location data for this range. Request previews and country links for those readings remain unavailable until the refresh succeeds.
+
+**Inspect requests**
+
+Select an hour or day on the chart. Use **Analytics** below the chart to inspect that interval there. To preview up to ten requests without changing the time range, choose **Show requests** or press Enter. To see one HTTP response class across the selected range, select the class.
+
+When muted IPs are visible, chart buckets can include traffic outside the range. The preview includes only requests inside the range. Older requests may have expired.
+
+Under **Avg time**, the **Slowest requests** preview hides status 0 and 101 by default. Status 0 means the proxy recorded no response. For status 101, the proxy can record the entire WebSocket connection as the request time. The switch above the preview includes both statuses in the list and its total. It leaves the chart unchanged and resets when you close the preview.
+
+- Choose **View all** to open [Access Logs](#access-logs) with the same interval, status filters and sort order.
+- Select a request to open its details. If a request links to a proxy error, **Open error line** opens Error Logs with the same interval.
+- Use **Back** to retrace your steps to the preview and chart.
+
+**CrowdSec**
+
+The [CrowdSec](./crowdsec.mdx) active decision count includes blocklists. The rows below the total show decision types, sources and how many decisions expire soon. Select the total or a scenario to open Decisions. If you have machine credentials, you can open Alerts for any of the last seven local days. The count beside a banned IP includes requests before the ban.
+
+On a phone, Summary checks today's alerts when you open it. CrowdSec moves above Traffic if the count is at least 10 and at least twice yesterday's count. A connected CrowdSec panel also moves up if Traffic has no readings.
+
+**Traffic origins**
+
+This section loads as you scroll toward it. The map shows up to 16 of the busiest locations. Each of the top four countries shows its share of all geo events in the selected range. Tap the map to open the full Map. Tap a country to open its Geo Logs.
+
+The time below the map tells you when GeoMetrikks took the snapshot. To update it, change the time range or choose **Refresh data**. Automatic refresh leaves the snapshot in place.
+
+**Flagged traffic**
+
+This panel appears if you enable [Spamhaus DROP networks](./drop-lists.mdx) or the [AbuseIPDB blacklist](./abuseipdb.mdx). It compares traffic in the selected range with the current local lists. A match means the address is on a list now. It does not tell you whether anyone blocked the request.
+
+If both lists are available, the bar separates requests that match only one list from those that match both. Stripes show the overlap. Each percentage shows a share of all matched requests. The combined total counts each request once.
+
+- Choose **Show busiest IPs** to see the five busiest addresses across both lists.
+- Select a segment or its label to see up to five IPs in that group. Choose **All** to clear the filter.
+- Use the sort arrow to reverse the visible rows. Expand a row for the matching network and a link to the IP inspector.
+
+<Screenshot scene="flagged-traffic" />
+
+An unavailable list shows no count. A zero means the list loaded but no stored requests matched. Refresh the page data to update the counts. Automatic refresh checks every five minutes or at your chosen interval if longer. These checks use no AbuseIPDB quota.
+
+API clients can request the same counts and IPs from `GET /api/v1/analytics/flagged-traffic` with `startDate` and `endDate`. When both lists are available, `groups` contains `dropOnly`, `both` and `abuseipdbOnly`.
+
+**All metrics**
+
+Open **All metrics** for traffic totals, HTTP status codes, timing, bandwidth and network statistics. Expand **Requests** to compare geo event and request trends. If the GeoLite2 City record lacks coordinates, the request can appear in Access Logs without a geo event.
+
+Use **Card charts** to show or hide trends in both views. In **Buckets**, select **Auto**, **Hourly** or **Daily** for all pages with charts. Auto uses hours for ranges up to seven days, including the extra hour when daylight saving time ends. Longer ranges use days. On a phone, tap **Charts** to open these controls in the time range drawer.
+
+A malformed line can lack a valid request timestamp. The red line beside **Malformed requests** counts lines by the time GeoMetrikks stored them. The total and chart include only lines still in Debug Logs. [Debug retention](../reference/configuration.mdx) defaults to 30 days.
+
+<Screenshot scene="all-metrics" />
+
+In **All metrics**, the **Traffic origin** group breaks down requests by network.
+
+- **Spamhaus DROP** shows the share of requests from networks on Spamhaus's ASN-DROP list. It also counts the listed ASNs that sent them. The share reads `n/a` until the [Spamhaus DROP lists](./drop-lists.mdx) finish downloading.
+- **Hosting traffic** shows the share from networks on a built-in community list of hosting, VPN and data center operators. See **Settings > About** for the list.
+- **Top network** identifies the AS that sent the most requests.
+
+Both shares count only requests with ASN data. Older requests can lack this data if they predate ASN lookups or you set `GEOIP_ASN_ENABLED=false`. The subtitle shows how much of the range the shares cover. If no requests have ASN data, the group indicates this.
+
+## Map
+
+Open [Map](./map.mdx) to see a heatmap, location markers or banned IPs. You can follow live routes to each server and inspect requests in the live rail.
+
+## Access Logs
+
+**History** lists stored requests, newest first. **Live tail** shows requests as they arrive.
+
+<Screenshot scene="access-logs" />
+
+On a desktop, one filter bar replaces the filter panel and table header. The History table fills the space below the bar. The pager and row count stay visible.
+
+- The bar starts with the **History** and **Live tail** tabs. The search field matches the URL, referrer and user agent.
+- Filter chips appear beside the search field and wrap to a second line. When a chip appears, `+ Filter` shortens to `+`. The quick filters follow this button.
+- **Clear** appears when you set at least two filters, including search. The [Muted IPs](./muted-ips.mdx) button appears if your list has entries.
+- On the right, you can also find [Timeline](#timeline), [Select](#copy-rows) and **View**. In a narrow window, a sort button replaces **View**.
+
+**Quick filters**
+
+Choose **5xx** for server errors or **4xx** for client errors. On a phone, open **Filters** to find these shortcuts. **All** clears the Status filter, including exclusions. Each shortcut keeps the host, time range and other filters.
+
+For individual codes, multiple classes or exclusions, use **Status**. A custom selection leaves all three shortcuts unselected.
+
+Turn on **Listed** to see requests from IPs in a [Spamhaus DROP](./drop-lists.mdx) network or on the local [AbuseIPDB blacklist](./abuseipdb.mdx). You can combine this filter with any status. A CrowdSec decision or a listed ASN alone does not qualify. GeoMetrikks checks the current lists, even for older requests. If neither list is available, no requests match. The Access Logs and timeline APIs accept `listed=true`.
+
+**Find a page or time**
+
+In any table with **Prev** and **Next**, select a page number between them to open that page. The pager shows the first and last pages and the pages near the current one. Narrow cards and phones show fewer numbers and omit the arrow labels.
+
+To find a date, select an hour or day on the [timeline](#timeline). On a phone, tap the interval. Select **Show these**.
+
+**Set a filter**
+
+1. Open **Filter**. Choose IP address, Host, Server, Method, Status, Source format, Country, City or ASN. A chip appears in the bar and the picker opens.
+2. Use the `is / is not` switch to include or exclude values.
+3. For a list, search the checklist. Select each value you need. Each selection updates the table immediately.
+4. To change a filter, select its chip. To remove it, select the chip's `x`.
+
+In **Status**, select a whole class (2xx, 3xx, 4xx or 5xx) or individual codes. Status 0 means the connection ended before a response.
+
+In **IP address**, enter addresses or CIDR ranges such as `198.51.100.0/24` or `2001:db8:1:2::/64`. Press Enter after each value. Use the remove button beside a value to delete it. Geo Logs, Analytics and Debug Logs also accept CIDR ranges. Each range must start at its network address.
+
+An `is not` chip is red with a ban icon. An exclusion keeps rows that have no value for that field. Each field can have both an `is` chip and an `is not` chip. Changing the switch moves that chip's values to the other side.
+
+Filters from the command palette, `F` on a row, the IP actions menu and shared links also appear as chips.
+
+**Find and pin fields**
+
+Search in **Filter** to find field names or values across countries, cities, hosts, servers and networks (ASN). The busiest matches appear first with their request counts. Select a match or press Enter to set an `is` filter. A city match adds only the city.
+
+To keep a field in the bar, select its pin button in **Filter**. A button with a chevron opens the picker in one click. Once you set a value, the button looks like a regular chip. Its `x` clears the value but keeps the button. Each browser saves pins separately for each page. Initially, no fields have pins.
+
+At the bottom of **Filter**, you can use two switches.
+
+- **Hide my IP** looks up your current address each time and displays it. If the app is behind an untrusted proxy, the switch shows `Needs APP_TRUSTED_PROXIES`.
+- **Hide muted IPs** shows the entry count. It turns off while an IP `is` filter is active.
+
+On a phone, the **Exclude your IP** button sits beside **Filters**. Open **Filters** to see the **Show only** and **Exclude** sections in the drawer.
+
+**Open and share records**
+
+Select a row to open the full record. Access Logs, Geo Logs, Debug Logs, the Decisions and Alerts tabs in Security, and Map keep the open record in the URL. You can reload the page, bookmark the record or share the link.
+
+Opening a record adds one history entry. Use **Back** to close it. At 1600 px or wider, records [dock beside the page](./ip-inspector.mdx#docked-beside-the-page) by default, like the IP inspector. You can still use the page. Selecting another row while docked replaces the history entry. Selecting another decision while an alert is open does the same. One press of **Back** still closes the record.
+
+- On **Decisions**, the URL initially identifies the decision. While GeoMetrikks looks up its alert, the record shows the scenario and placeholder rows. The URL then identifies the alert. If the alert is no longer available, for example after expiry, the record explains this. Use **Close** or **Back** to dismiss it.
+- On the map, select a decision's scenario in a location popup, a Banned layer popup or the live request panel. The same alert opens. The map keeps its filters and popup. It has no step arrows.
+- Geo Logs links preserve the time range in use when you opened the record. The recipient sees the same event count even with a different range selected.
+- A link to a muted IP's record still works. If the retention period has expired, the sheet says GeoMetrikks no longer stores the record.
+
+**Change the table view**
+
+On desktop Access Logs and Debug Logs, open **View** at the right of the filter bar. On Geo Logs, open it in the table header. **Settings > Logs** has only **Rows** and **Time**.
+
+- **Rows** sets the spacing. The default is **Compact** with a mouse and **Comfortable** on a touch screen. Your browser saves a separate choice for each table.
+- **Columns** defaults to **Combined**. Select **Separate** to give each field its own column.
+- **Time** defaults to 24-hour time, for example `Nov 14 16:41:40`. You can also choose your browser's format. All log tables and the live tail share the setting. On a phone, open the sort drawer to change it.
+- **Visible fields** lets you choose which fields appear. **Bytes** and **Req time** appear by default except on a phone. Other options include upstream response time, HTTP version, remote user, user agent, server, source format, ASN and AS organization.
+
+Select a combined header to sort by its main field.
+
+| Page | Combined columns | Main sort fields |
+| --- | --- | --- |
+| Access Logs | Request, Client and Location | Request sorts by path. |
+| Geo Logs | Location, Client and Coordinates | Location sorts by city. Coordinates sorts by latitude. |
+| Debug Logs | Result, Request and Client | Result sorts by malformed status. Request sorts by status. |
+
+Use the arrow beside a header to choose another visible sort field in that column. For example, the arrow on Debug Logs **Request** appears when both Status and Host are visible.
+
+<Screenshot scene="filter-drawer" />
+
+You can also use the IP actions menu to filter by or exclude the row's IP, host, server, country or ASN.
+
+### Copy rows
+
+Check copied text before sharing it. It can contain visitor IPs, hostnames and tokens in URLs. Debug Logs shows **Raw line** by default. Even if you hide the IP column, the copied line can still include the address. On GitHub, paste JSON in a code block to keep URLs as plain text.
+
+1. In History, either Error Logs tab, Geo Logs or Debug Logs, choose **Select** beside **View**.
+2. Select individual rows. To select a range, Shift-click. To select the whole page, use the header checkbox.
+3. Choose a copy format.
+
+| Format | Clipboard contents |
+| --- | --- |
+| **Copy JSON** | An array of records |
+| **Copy Markdown** | A table with column headings |
+| **Copy raw** | One line per row with tabs between fields and no header. Spaces replace tabs and line breaks within fields. |
+
+All formats use visible fields in table order, UTC timestamps and numeric values for bytes and seconds. A combined column such as Request gives you its visible fields separately. To copy the original log text, open a line in Error Logs or Debug Logs.
+
+While rows are selected, the copy buttons replace the pager. Automatic refresh pauses for the table and timeline. **Clear** restores the pager. Changing filters, sort order or time range also clears the selection. Select **Done** to open records again.
+
+To copy one complete record, open its details. Choose **Copy as JSON** or **Copy as Markdown** from the ⋮ menu. This works even when the table is too narrow for checkboxes, such as on a phone in portrait. You get one JSON object or a Field and Value table, including fields hidden in View. Linked records stay separate.
+
+<Screenshot scene="copy-rows" />
+
+### Timeline
+
+In History, the timeline appears between the filter bar and the rows. On a phone, it sits inside the table card above the rows. Live tail has no timeline.
+
+The timeline uses the [Analytics](#analytics) Requests chart colors for 2xx, 3xx, 4xx and 5xx responses. **Other** groups requests outside those classes. The timeline uses the page's time range and filters, including Hide my IP and [muted IPs](./muted-ips.mdx). Its total matches the table row count.
+
+GeoMetrikks keeps raw rows for `ANALYTICS_RAW_RETENTION_DAYS` days, by default 180. If the range starts earlier, the timeline starts at that limit.
+
+Open **Buckets** above the chart to select **Auto**, **Hourly** or **Daily**. On a phone, tap the time range. Look for **Chart buckets**. Access Logs, Error Logs, Analytics, Overview and Geo Logs share this choice. Auto uses hours for ranges up to 7 days and 1 hour. Longer ranges use days. Each day starts at local midnight.
+
+Open **Chart options** at the right of the timeline. **Stacked bars** and **Stacked area** show how each status class contributes to the total. Choose **Lines** to compare counts directly or **Area** to shade the space under each line. All four views show a single bar for a range of one hour or day. Your browser saves separate views for Access Logs and Error Logs.
+
+The header shows the total and counts by status class for the entire range.
+
+- On a desktop, move the pointer over an hour or day to read its counts. Click to zoom to that interval. Drag across the timeline to see totals for several hours. Release to zoom to those hours.
+- On a phone, tap an hour or day for counts or drag to mark a span. Use the two round handles to adjust the ends. Below the chart, check the span, total and counts by class. Select **Show these** to zoom or **Clear** to remove the selection.
+
+The top bar shows the new range and the table returns to page 1. A docked record stays open if its time falls inside the new range. Otherwise, it closes. Use **Zoom out** in the timeline header to go back one step. On a desktop, "Zoom out to …" names the previous range. The timeline and Analytics charts share the same zoom history.
+
+On a phone, tap the header arrow to collapse the timeline to its title. Tap again to expand it. On a desktop, use **Timeline** beside **Muted IPs** and **View** in the filter bar. The timeline starts visible. Your browser saves your choice.
+
+Press Tab to focus the timeline. Use the arrow keys, Home and End to read a bucket in the header and with a screen reader. Press Escape to clear the reading. Page shortcuts such as `J` and `K` still work.
+
+Automatic refresh updates the timeline and rows together. It waits while you drag or have a span selected.
+
+### Live tail
+
+Live tail shows new requests as your proxy logs them. It keeps the latest few hundred rows. History filters and the selected time range do not apply to Live tail.
+
+Move the pointer over the list to pause it. The pause button works on every device and is the only way to pause on a touch screen. When you resume, the list shows requests that arrived during the pause.
+
+<Screenshot scene="live-tail" />
+
+## Error Logs
+
+Use **Error Logs** to examine nginx, Caddy and Traefik errors. The page appears after Access Logs in the sidebar or under **More** on a phone. It appears when you configure error log sources, a connected agent reports them or the database contains an error line.
+
+- **Problems** groups repeated messages by shape and level. It shows a timeline, sparklines, hosts and upstreams. A `new` badge marks problems first seen in the last 24 hours.
+- **Lines** shows each line's original text, request or context fields and client location. For nginx and Caddy HTTP errors, it also shows the matching request in Access Logs.
+
+On a desktop, the page uses the [Access Logs](#access-logs) filter bar. Each field in **Filter** has an `is / is not` switch. The URL preserves the tab, filters and open record. See [Proxy error logs](../sources/error-logs.mdx) for setup, grouping rules and request matching.
+
+<Screenshot scene="error-logs" />
+
+## Geo Logs
+
+Geo Logs groups requests by location and IP. Use the map preview and event chart to see where traffic originates and how it changes over time. The cards count events, unique IPs, countries and cities.
+
+Check **Top IPs** for frequent clients. In **Top locations**, select **Countries**, **Cities** or **ASNs**. Each ASN row has an [abuse report](./abuse-reports.mdx) button.
+
+The table below the map and charts lists one row per location and IP. It has its own header and **View** menu. You can [copy rows](#copy-rows) from this table.
+
+On a desktop, Geo Logs uses the [Access Logs](#access-logs) filter bar without the search field. Press `/` to open **Filter**.
+
+- IP address, Country, City, Server and ASN each have an `is / is not` switch.
+- Search for countries, cities, servers and networks by name. Results appear in order of request count in Access Logs.
+- The menu includes **Hide my IP** and **Hide muted IPs**. The [Muted IPs](./muted-ips.mdx) button, **Buckets** menu and **Charts** switch appear at the right of the bar.
+
+<Screenshot scene="geo-logs" />
+
+## Debug Logs
+
+If a log file produces no events, check Debug Logs for lines that the parser could not read. This page also shows malformed requests. Examples include an unexpected log format, a TLS handshake or SSH probe on an HTTP port, and a request without a valid HTTP method.
+
+Select a row to see the raw line and any matching Access Logs row. Check the raw line before you [copy rows](#copy-rows) to share.
+
+On a desktop, the filter bar works like the one in [Access Logs](#access-logs). The rows fill the space under the statistics cards. The pager and row count stay visible. **View** appears at the right end of the bar.
+
+Press `/` to focus **Raw line or parse error**. Open **Filter** to choose a field.
+
+- **Country** and **City** have an `is / is not` switch. Search for a country or city by name.
+- **IP address** accepts one address or CIDR range. A new value replaces the previous one.
+- **Lines** accepts **Malformed** or **Well-formed**. Clear it to show all lines.
+
+IP address and Lines have no exclusion switch. Debug Logs has no **Hide my IP** or **Muted IPs** controls.
+
+Setting `LOGPARSER_STORE_DEBUG_LINES=true` adds a database row for every request, even if the parser reads it successfully. Enable it only while investigating a parsing problem.
+
+<Screenshot scene="debug-logs" />
+
+## Analytics
+
+All charts and top lists use the same time range and filters. IP address, Host, Country, City and ASN each have an `is / is not` switch. **Host** lists hosts from the logs and matches the logged Host value exactly.
+
+On a desktop, Analytics uses the [Access Logs](#access-logs) filter bar without the search field. Press `/` to open **Filter**. Search by country, city, host or network name. If you have [Muted IPs](./muted-ips.mdx), use **Hide muted IPs** in the menu or the button on the right. Analytics has no **Hide my IP** switch.
+
+**Choose a chart view**
+
+On a desktop, **Traffic** shows Requests above Bandwidth and Request latency. On a phone, all three charts stack vertically. Use each chart's options menu to set its view and scale.
+
+<Screenshot scene="analytics" />
+
+| Chart | Default view | Other views |
+| --- | --- | --- |
+| Requests | Stacked bars | Stacked area, Area, Lines |
+| Bandwidth | Area | Bars |
+| Request latency | Percentile band | Lines |
+
+For Requests, the stacked views show each status class's contribution to the total. To compare counts from the same baseline, choose **Area** for overlapping fills or **Lines** for curves alone.
+
+All four count views include 2xx, 3xx, 4xx and 5xx. **Other statuses** groups codes outside these classes, including WebSocket `101` upgrades, status 0 and other codes from imported logs.
+
+- **Share of responses** counts only 2xx through 5xx.
+- **Error rate** divides the combined 4xx and 5xx count by all requests, including Other statuses.
+- Request latency and other response times exclude status 101 and 0. For 101, nginx and Traefik log the entire WebSocket connection time. Status 0 means the connection ended before any response. Access Logs keeps both kinds of rows with the times the proxy recorded.
+
+Each chart starts with **Linear, clip spikes**. When the chart clips a spike, the header shows "y-axis clipped at" with the limit. Choose **Linear, full range** to see the entire spike. With **Log**, stacked views appear as lines.
+
+Your scale choice persists. Older versions could save Log when you changed only the view. GeoMetrikks resets that saved scale to **Linear, clip spikes** once.
+
+On a desktop, open **Buckets** on the right of the Traffic heading. Choose **Auto**, **Hourly** or **Daily** for all charts. Hourly charts label days at midnight and show empty hours as empty buckets. For ranges up to two days, they label every second or third hour and show the date at midnight.
+
+**Read the charts**
+
+When you have no selection, the headers show totals for the range. If older hourly data has expired, Requests and Bandwidth show the first day they cover, for example "since Sep 28". Request latency shows only legend labels because percentiles cannot be added together.
+
+All three charts share one cursor. Moving to a bucket marks it on all three charts. Each header shows the time and values for that bucket.
+
+- On a desktop, move the pointer over a bucket. Move away to return to the selected bucket or range totals.
+- On a phone, hold your finger on the chart or drag sideways. Swipe vertically to scroll the page. You cannot drag to zoom on a phone.
+- With a keyboard, press Tab to focus a chart. Use Left and Right to move one bucket at a time. The first arrow press selects the latest bucket. Home and End select the first and last buckets. Escape clears the selection. A screen reader announces keyboard steps only.
+
+**Preview requests**
+
+1. Select a bucket to keep its values on screen.
+2. Below the chart, choose **Requests**, **5xx** or **Slowest**.
+3. Choose **Show requests** or press Enter. The preview shows up to ten matches.
+4. Choose **View all** to open Access Logs with the same filters and interval.
+
+<Screenshot scene="request-preview" />
+
+The log link preserves the interval. Zooming within that interval leaves your dashboard range unchanged. To return to the dashboard range, remove the time filter. You can also select a new range in the toolbar.
+
+To edit the status, select the **Status** chip. On a phone, open **Filters**. Selecting 502 replaces 5xx but keeps other selected classes. Excluding 502 keeps the rest of 5xx.
+
+**Zoom on a desktop**
+
+Drag across a chart to select at least three hours. A shaded band shows the selection, for example "Nov 23, 12:00 AM to Nov 23, 10:00 AM · 10 hours". As you drag, the headers total the selected hours. Request latency shows only labels.
+
+To cancel, press Escape. To zoom, release the mouse button. The top bar shows the selected hours as a custom range. The top lists update to match.
+
+A drag of less than three hours has no effect. If the required data has expired, the selection label explains why you cannot zoom.
+
+| Selection | Data available for zoom |
+| --- | --- |
+| Up to 30 days without filters | Hourly summaries for `ANALYTICS_HOURLY_RETENTION_DAYS` days, by default 60 |
+| More than 30 days without filters | Daily summaries, which never expire |
+| With a filter or Muted IPs on | Raw Access Logs rows for `ANALYTICS_RAW_RETENTION_DAYS` days, by default 180 |
+
+Select **Zoom out** beside Traffic to return to the previous range. The button names the range, for example "Zoom out to Last 7 days". Each press reverses one zoom. Changing the range another way removes the button.
+
+**Top Lists**
+
+- **Top IPs** shows the total number of unique IPs after filtering, including addresses outside the list.
+- **Top Countries / Cities** includes error counts by country. Errors include every request with a status of 400 or higher.
+- **Top URLs** lists one row per host and path. Use the menu on a row with a host to include or exclude that host. If you include two or more hosts, the table combines counts for each path across those hosts and hides the Host column. Excluding hosts never combines paths.
+- **Top user agents** lists the busiest user agents.
+
+**Traffic Origin** shows the hosting and DROP shares and **Top ASNs**. Each ASN row has an abuse report button.
+
+### Traffic flow
+
+In Analytics, select **Traffic flow** to follow requests across three columns. Wider bands represent more requests.
+
+<Screenshot scene="traffic-flow" />
+
+1. Choose **Countries**, **Networks** or **Servers** as the starting layout.
+2. To change a column, select its heading. On a phone, tap the layout name to edit the columns. If you choose a dimension already on screen, the two columns swap places.
+3. If only two columns fit, use the tabs above the diagram to switch pairs. If shortened host names look alike, match the numbers to the full names below the diagram.
+
+Traffic flow and `GET /api/v1/analytics/traffic-flow` count retained access logs. Older chart totals can include requests that have expired from the logs.
+
+Each dimension shows the five busiest values in the filtered interval. **Other** includes missing values and values outside those five. Its contents can change on refresh. For status, **Other** includes codes outside 200 through 599, such as 0 and 101.
+
+Turn off **Show Other** to require a top-five match in every column. This also restricts the results to status codes 200 through 599. This clears **Other** selections and limits the totals, table and **Access Logs** to the remaining requests. A column can show fewer than five values if some have no requests left.
+
+- Select a label or band to narrow the flow. Dimmed labels show how many requests would match each alternative. Choose one to replace the selection in that column.
+- Your selections persist when you change columns. Remove a chip to undo one selection. Choose **Clear** to keep only the page filters.
+- Select a value in all three columns to see the latest matches below the diagram. Choose **Access Logs** to open matching requests for the exact interval shown.
+
+Choose **Trace 5xx** to see which requests returned server errors. If there were none, the shortcut follows the most common response class. The table compares that class with all requests in each group. Select a row to follow the group and class together.
+
+To stop the moving highlight, turn off **Waves**. This leaves the bands and filters unchanged. Your browser saves the setting. If you enable reduced motion on your device, waves stay off.
+
+## Security
+
+Compare CrowdSec decisions and alerts with recorded traffic to see whether banned IPs still send requests. Below the statistics cards, each tab shows one table. The URL preserves the open tab when you reload or share the page.
+
+- **Decisions** shows CrowdSec decisions.
+- **Alerts** requires CrowdSec machine credentials.
+- **DROP** appears after the DROP lists download.
+- **Reports** appears when you enable AbuseIPDB reporting. It lists reports that GeoMetrikks sent to AbuseIPDB.
+
+<Screenshot scene="security" />
+
+Without CrowdSec, Security shows only Reports if you enable AbuseIPDB reporting. If neither integration is active, the page explains how to connect CrowdSec.
+
+See [CrowdSec](./crowdsec.mdx#the-security-page) for setup, ban actions and tab details. For the DROP and Reports tabs, see [Spamhaus DROP lists](./drop-lists.mdx#the-drop-networks-card) and [AbuseIPDB](./abuseipdb.mdx#the-reports-tab).
+
+## Settings
+
+### Status
+
+The desktop status card shows the overall result, uptime and time of the last check. The result can be Healthy, Degraded, Attention or Unreachable. The page refreshes automatically. To read all component states from the server immediately, select **Check now**. The live feed keeps its own reconnect schedule.
+
+The card lists Ingestion, Database, GeoIP, CrowdSec, Scheduler, Live feed, Authentication and Recent errors. **Agents** appears when agents write to the database. **Server locations** appears when a server has a location. Each row shows its state, a summary and the next change, such as the next refresh time.
+
+When all components work, Ingestion starts open. Select a row or press Enter or Space to show or hide its counters and tables. On a desktop, select **Expand all** to open every row. The button then changes to **Collapse all**.
+
+A problem moves its row to the top, turns it amber or red and opens it automatically. If you close the row, it stays closed while the problem lasts.
+
+Two rows can move up and turn amber without opening or changing the overall result.
+
+- **Recent errors** indicates recent errors in the app log.
+- **Authentication** indicates that `APP_AUTH_DISABLED=true` has disabled built-in login.
+
+Advisories above the card identify issues such as a missing ASN database or a server location that GeoMetrikks could not detect. On a phone, the page shows the overall result, problems and a tile for each component. Tap a tile to open its drawer.
+
+<Screenshot scene="status" />
+
+### Agents
+
+This page lists every instance that writes to the database, starting with the full instance. Check the version, server names, recent line counts and last check-in for each instance. GeoMetrikks flags agents that stop checking in. See [Settings > Agents](../sources/multiple-sources.mdx#settings--agents).
+
+### Environment
+
+This page shows the settings that GeoMetrikks used at startup. It marks overrides from your environment and hides secret values. See the [configuration reference](../reference/configuration.mdx) for each setting.
+
+### API keys
+
+Use keys for scripts, monitors and dashboards. Browser logins do not use them. Choose **Read** or **Read/write**. A request to change data with a Read key returns 403. See [API keys](./authentication/api-keys.mdx) to create or revoke a key.
+
+### Scheduler
+
+Check recent runs and the next scheduled run for each background job. These jobs refresh the GeoLite2 databases, server location, DROP lists and AbuseIPDB blacklist.
+
+Select **Run now** to start a job immediately and reset its schedule. For example, an hourly job runs again in one hour.
+
+If a job fails, an advisory names it until a run succeeds. For jobs that run more often than every 10 minutes, the advisory appears after 10 minutes of failed runs.
+
+### Logs
+
+To see app activity as it happens, open **System log**. Filter by level, component or text. Open **Login log** to see sign-ins, failed attempts, sign-outs and API key activity.
+
+Open **Downloads** for the raw log files. **Rotate logs** archives the application and login logs. It leaves proxy access logs untouched.
+
+### Appearance
+
+Under **Color vision**, compare the same requests on charts and maps.
+
+- **Standard** uses green, blue, amber and red by default. Turn on **Use theme colors** to match the active theme. For example, redirects appear indigo in Dusk and sky blue in Storm. Aurora keeps the default colors.
+- **Colorblind friendly** uses blue, violet, gold and vermilion in all themes. It also gives host initials a wider range of light and dark backgrounds. Logos keep their original colors.
+
+**Standard** is the default palette. The **Use theme colors** switch is off by default. Your browser saves both choices across theme changes.
+
+In charts, match the shapes in the key to the response classes. Circles indicate 2xx, diamonds 3xx, triangles 4xx and squares 5xx. Crosshatching marks Other, a recorded code outside 200 through 599.
+
+**Show patterns** adds diagonal stripes for 3xx, dots for 4xx and vertical stripes for 5xx. It also changes the line styles in request charts and the fills in Error Logs. It starts off for **Standard** and on for **Colorblind friendly**. Your browser saves your choice for each palette.
+
+<Screenshot scene="color-vision" />
+
+You can choose light and dark themes separately. Aurora, Moss, Forge, Night, Glacier, Dusk, Lyng and Storm each have a light and a dark palette. Appearance also has the switch for single-key [keyboard shortcuts](./keyboard-shortcuts.mdx).
+
+<Screenshot scene="settings" />
+
+#### Typography
+
+Page titles and sidebar labels use Inter by default. Host initials use Runr by default. Use each switch to turn Runr on or off in this browser. Characters outside the Runr alphabet always use Inter.
+
+The sample beside each switch shows the selected font. **Sidebar labels** appears on desktop and changes only the main navigation. The Settings menu stays in Inter.
+
+#### Host icons
+
+1. Open **Settings > Appearance > Host icons**.
+2. Choose **Manage icons**.
+3. Select a host from Access Logs. To find `example.org` without its subdomains, enable **Exact match** in **Search hosts**. Host names ignore case and include the port if present.
+
+Open **App logos** to browse the built-in [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) collection. If a logo has light and dark versions, GeoMetrikks switches between them to match each viewer's theme. If the app also has a separate full-color logo, choose **Adaptive** to follow the theme. Uploaded images stay the same.
+
+<Screenshot scene="host-icons" />
+
+Everyone on this instance can see the filename and image. For a custom icon, use a PNG, JPEG, WebP or SVG. The file limits are 2 MiB and 4096 pixels per side. Use a self-contained SVG because linked fonts and images may be missing. If the SVG embeds HTML, export it as a PNG first.
+
+- For a file, choose **Upload**. The file keeps its original name.
+- For a direct image link, choose **From URL**. The image site can see your IP address and the address of your GeoMetrikks instance. Choose **Import** to download the image once in your browser. If the site blocks downloads or requires a login, save the file. Then choose **Upload**.
+
+GeoMetrikks names imported images after the selected host, for example `media.example.png`. It saves the image without the URL. Your browser converts uploads to PNGs that fit within 96 pixels. GeoMetrikks stores the choices and resized images in PostgreSQL, so database backups include them. The built-in icons ship with GeoMetrikks.
+
+**Search logos** filters both tabs. Each tab shows its match count. To reuse an upload, select another host. Choose the image under **Custom uploads**.
+
+To use a letter (A-Z, Æ, Ø or Å) or digit (0-9), select **Initial**. Select **Generated initial** to use the first letter or digit in the host name. Everyone sees the same initial. Your browser saves a different color for each of the first 12 hosts that show initials. Later hosts reuse those colors.
+
+You can see the icon beside the host in History, Live tail, request details and the Top URLs table in Analytics. The **Host** filters in Access Logs, Error Logs and Analytics also show it. On a desktop, a filter chip shows the icon when it names one host.
+
+Select **Undo** to restore the last choice. Changing an icon leaves the previous upload in **Custom uploads**.
+
+**Deleting an icon removes it for everyone. You cannot undo this action.**
+
+1. Select the trash button on the icon.
+2. Review the affected hosts.
+3. Choose **Delete icon**. Those hosts return to generated initials.
+
+### Changelog
+
+The changelog lists changes by release and identifies the installed release. A dot beside Changelog and beside Settings in the sidebar indicates unread changes.
+
+### About
+
+**About** shows the running version, uptime, runtime and database. It also lists the GeoIP databases, hosting network list, DROP lists and the AbuseIPDB blacklist if enabled.
+
+By default, `APP_UPDATE_CHECK=true`. GeoMetrikks asks GitHub every 12 hours whether a newer release exists. If so, **About** shows it beside the running version. A dot appears beside the version at the bottom of the sidebar and beside About in Settings until you open About.
+
+To prevent these requests to GitHub, set `APP_UPDATE_CHECK=false`. GeoMetrikks will no longer show newer releases.
+
+## Install as an app
+
+If GeoMetrikks already runs as an installed app, you will see no install notice. The notice also stays hidden while "GeoMetrikks was updated" appears. Firefox and iPad show no notice. On iPhone, only Safari shows it.
+
+Chrome requires HTTPS or `localhost` for installation. On other hosts, a plain `http://` address shows no notice.
+
+- In Chrome or Edge on a desktop, find **Install GeoMetrikks as an app** at the bottom of the sidebar. Select **Install** to open the browser's installation dialog.
+- In Chrome on Android, select **Install** in the one-time "Install GeoMetrikks" notification. You can also find the card at the top of **More**.
+- In Safari 26 or later on a Mac, the sidebar card says **Show me how**. In Safari's menu bar, choose **File › Add to Dock**. Keep the name. Select **Add**.
+
+In Safari on an iPhone with iOS 26 or later, tap **Show me** in the notification or **More** card.
+
+1. Tap the page menu button at the left end of the address bar.
+2. Tap **Share**.
+3. Tap **View More** at the end of the round buttons.
+4. Tap **Add to Home Screen**.
+5. Leave **Open as Web App** on.
+6. Tap **Add** at the top right.
+
+If prompted, sign in again.
+
+To hide the notice permanently in one browser, select **Not now** in the sidebar or **Later** on the More card. In the iPhone steps, select **Don't show again**. The Android notification also offers **Later**.
+
+To install later on a desktop, choose **Install app** in the sidebar's user menu. You can also use the [command palette](./keyboard-shortcuts.mdx#search-and-commands).
+
+1. On a desktop, press `Ctrl+K` (`Cmd+K` on a Mac). On a phone, tap the search button in the header.
+2. Choose **Install GeoMetrikks as an app**.
