@@ -37,7 +37,12 @@ export type PlannedTake = {
 export type CapturePlan = {
   baseUrl: string
   pngDir: string
-  abuseipdb: { status: unknown; blacklist: unknown; checks: Record<string, unknown> }
+  abuseipdb: {
+    status: unknown
+    blacklist: unknown
+    checks: Record<string, unknown>
+    flaggedTraffic: unknown
+  }
   shots: PlannedShot[]
   clips: PlannedTake[]
 }
@@ -47,6 +52,7 @@ export type Stage = (page: Page, shot: PlannedShot) => Promise<void>
 /** localStorage a scene needs before its first load, on top of what prepareContext sets. */
 export const SCENE_STORAGE: Record<string, Record<string, string>> = {
   map: { "geometrikks-map-layer": "markers", "geometrikks-map-live": "false" },
+  "banned-inspector": { "geometrikks-map-layer": "banned", "geometrikks-map-live": "false" },
   "ip-inspector": { "geometrikks-map-layer": "markers", "geometrikks-map-live": "false" },
   "abuse-report": { "geometrikks-map-layer": "markers", "geometrikks-map-live": "false" },
   "banned-map": { "geometrikks-map-layer": "banned", "geometrikks-map-live": "false" },
@@ -116,7 +122,7 @@ const MUTED_ENTRIES = MUTED_NOTES.length
 async function mutedSwitch(page: Page, shot: PlannedShot, urlFilters?: number): Promise<void> {
   const count = urlFilters === undefined ? "\\d+" : String(urlFilters + 1)
   const control =
-    shot.viewport.name === "desktop" || shot.scene === "dashboard"
+    shot.viewport.name === "desktop" || shot.path === "/"
       ? page
           .getByRole("button", { name: "Hide muted IPs", pressed: true })
           .filter({ hasText: String(MUTED_ENTRIES) })
@@ -159,6 +165,17 @@ async function recordSheet(page: Page, text: string | RegExp): Promise<Locator> 
 /** The inspector beside the page, from 1600 px wide. */
 const inspectorDock = (page: Page) => page.locator('[data-slot="inspector-dock"]')
 
+async function locatedInspector(page: Page): Promise<Locator> {
+  const sheet = inspectorSheet(page)
+  await expect(sheet.getByRole("link", { name: /^Show approximate location on map/ })).toBeVisible({
+    timeout: LOAD_TIMEOUT,
+  })
+  await expect(sheet.getByRole("application", { name: /^Requests by time/ })).toBeVisible({
+    timeout: LOAD_TIMEOUT,
+  })
+  return sheet
+}
+
 /** The inspector for the documentation visitor, with its ban, DROP, AbuseIPDB blacklist and score badges, its ASN and every block loaded. */
 async function inspector(page: Page, sheet: Locator = inspectorSheet(page)): Promise<Locator> {
   await expect(sheet).toBeVisible({ timeout: LOAD_TIMEOUT })
@@ -166,9 +183,13 @@ async function inspector(page: Page, sheet: Locator = inspectorSheet(page)): Pro
     timeout: LOAD_TIMEOUT,
   })
   await expect(sheet.getByText(/^Banned · /)).toBeVisible({ timeout: LOAD_TIMEOUT })
+  const more = sheet.getByRole("button", { name: /^Show .+ more badges? and full details/ })
+  const score = badge(sheet, /AbuseIPDB 100% · 412 reports$/)
+  await expect(more.or(score).first()).toBeVisible({ timeout: LOAD_TIMEOUT })
+  if (await more.isVisible()) await more.click()
   await expect(badge(sheet, /^DROP\W*SBL/)).toBeVisible({ timeout: LOAD_TIMEOUT })
   await expect(badge(sheet, /^AbuseIPDB blacklist$/)).toBeVisible({ timeout: LOAD_TIMEOUT })
-  await expect(badge(sheet, /^AbuseIPDB 100% · 412 reports$/)).toBeVisible({
+  await expect(score).toBeVisible({
     timeout: LOAD_TIMEOUT,
   })
   await noSkeletons(sheet)
@@ -332,10 +353,47 @@ export const STAGES: Record<string, Stage> = {
     await page.locator(".overview").evaluate((overview) => overview.closest("main")?.scrollTo(0, 0))
     await noSkeletons(page)
   },
+  "flagged-traffic": async (page, shot) => {
+    await STAGES.dashboard(page, shot)
+    const panel = page.locator('[data-slot="card"]').filter({ hasText: "Flagged traffic" })
+    await panel.getByRole("button", { name: "Show busiest IPs" }).click()
+    if (shot.viewport.isMobile) {
+      await panel.getByRole("tab", { name: "DROP only" }).click()
+    }
+    await expect(panel.getByRole("tabpanel")).toBeVisible()
+    await animationsDone(panel)
+    await panel.evaluate((card) => card.scrollIntoView({ block: "center" }))
+  },
+  "all-metrics": async (page, shot) => {
+    await mutedSwitch(page, shot)
+    await page.getByRole("tab", { name: "All metrics" }).click()
+    await page.getByRole("button", { name: "Requests and geo events" }).click()
+    await expect(page.getByText("Geo events", { exact: true }).first()).toBeVisible()
+    await noSkeletons(page)
+  },
   map: mapDetail,
   "access-logs": async (page, shot) => {
     await mutedSwitch(page, shot)
     await tableRows(page)
+  },
+  "copy-rows": async (page, shot) => {
+    await tableRows(page)
+    if (shot.viewport.isMobile) {
+      await page.locator("tr[data-index]").first().click()
+      const sheet = await recordSheet(page, /^Request #/)
+      await sheet.getByRole("button", { name: /^Actions for / }).click()
+      const drawer = page.locator('[data-slot="drawer-content"]')
+      await expect(drawer.getByRole("button", { name: "Copy as Markdown" })).toBeVisible()
+      await animationsDone(drawer)
+      return
+    }
+    await page.getByRole("button", { name: "Select", exact: true }).click()
+    const rows = page.locator("tr[data-index]").getByRole("checkbox")
+    await rows.first().click()
+    await rows.nth(2).click({ modifiers: ["Shift"] })
+    await expect(
+      page.locator("footer").getByText("3 selected", { exact: true }).last(),
+    ).toBeVisible()
   },
   "filter-drawer": async (page, shot) => {
     await mutedSwitch(page, shot)
@@ -381,7 +439,7 @@ export const STAGES: Record<string, Stage> = {
       has: page.getByRole("heading", { name: "Request in Access Logs" }),
     })
     await expect(match.getByText(/^502$/)).toBeVisible({ timeout: LOAD_TIMEOUT })
-    await match.evaluate((section) => section.scrollIntoView({ block: "end" }))
+    await match.evaluate((section) => section.scrollIntoView({ block: "center" }))
     await expect(match).toBeInViewport({ ratio: 1 })
     await animationsDone(sheet)
   },
@@ -396,8 +454,41 @@ export const STAGES: Record<string, Stage> = {
     await mutedSwitch(page, shot)
     await charts(page)
   },
+  "request-preview": async (page, shot) => {
+    await mutedSwitch(page, shot)
+    await charts(page)
+    const chart = page.getByRole("application", { name: /^Requests/ })
+    await chart.press("End")
+    await chart.press("ArrowLeft")
+    await page.getByRole("button", { name: "Show requests" }).click()
+    await recordSheet(page, /View all .+ in Access Logs/)
+  },
+  "traffic-flow": async (page, shot) => {
+    await mutedSwitch(page, shot)
+    await page.getByRole("tab", { name: "Traffic flow" }).click()
+    const diagram = page.getByRole("group", { name: "Request flow" })
+    await expect(diagram.getByRole("button", { name: /^Host / }).first()).toBeVisible({
+      timeout: LOAD_TIMEOUT,
+    })
+    await noSkeletons(page)
+  },
   "ip-inspector": async (page) => {
     await inspector(page)
+  },
+  "inspector-location": async (page) => {
+    const sheet = await locatedInspector(page)
+    const badges = sheet.getByRole("group", { name: "IP badges" })
+    for (const label of [/^DROP/, /^AbuseIPDB blacklist$/, /AbuseIPDB 100%/]) {
+      await expect(badges.getByText(label)).toBeVisible({ timeout: LOAD_TIMEOUT })
+    }
+    await tableRows(page)
+    await animationsDone(sheet)
+  },
+  "banned-inspector": async (page) => {
+    const sheet = await locatedInspector(page)
+    await expect(sheet.getByText(/^Banned · /)).toBeVisible({ timeout: LOAD_TIMEOUT })
+    await noSkeletons(sheet)
+    await animationsDone(sheet)
   },
   "abuse-report": async (page) => {
     const sheet = await inspector(page)
@@ -461,7 +552,7 @@ export const STAGES: Record<string, Stage> = {
     await expect(dialog.getByText("not a public address")).toHaveCount(0)
     // The browser answers Check from the plan. Send is never pressed.
     await dialog.getByRole("button", { name: "Check (uses 1 check)" }).click()
-    await expect(dialog.getByText("confidence", { exact: true })).toBeVisible({
+    await expect(dialog.getByText("confidence · High risk", { exact: true })).toBeVisible({
       timeout: LOAD_TIMEOUT,
     })
     await dialog
@@ -558,6 +649,22 @@ export const STAGES: Record<string, Stage> = {
       timeout: LOAD_TIMEOUT,
     })
   },
+  "color-vision": async (page) => {
+    const section = page.getByRole("region", { name: "Color vision" })
+    await section.getByRole("radio", { name: "Colorblind friendly" }).click()
+    await expect(section.getByRole("switch", { name: "Show patterns" })).toBeChecked()
+    await section.evaluate((panel) => panel.scrollIntoView({ block: "start" }))
+  },
+  "host-icons": async (page) => {
+    await page.getByRole("button", { name: /^media\.example\.com\s/ }).click()
+    const logos = page.getByRole("group", { name: "App logos" })
+    await expect(logos.getByRole("button").last()).toBeEnabled({ timeout: LOAD_TIMEOUT })
+    await logos
+      .locator("img")
+      .evaluateAll((images) =>
+        Promise.all(images.map((image) => (image as HTMLImageElement).decode())),
+      )
+  },
   "muted-ips": async (page) => {
     const list = page.locator('[aria-label="Muted IPs"]')
     await expect(list.getByText(`${MUTED_ENTRIES} of 20`, { exact: true })).toBeVisible({
@@ -569,7 +676,7 @@ export const STAGES: Record<string, Stage> = {
     await noSkeletons(page)
   },
   palette: async (page, shot) => {
-    await charts(page)
+    await STAGES.dashboard(page, shot)
     if (shot.viewport.isMobile) {
       await page
         .getByRole("button", { name: "Search and commands", exact: true })

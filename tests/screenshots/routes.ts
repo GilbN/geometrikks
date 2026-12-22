@@ -166,6 +166,8 @@ async function answerAbuseIpdb(
 export type RouteOptions = {
   /** Lets the browser load Esri imagery; the satellite scene and the clips. */
   esri?: boolean
+  /** The demo server has no AbuseIPDB key. Use its status for bans outside the check fixtures. */
+  crowdsecOnly?: boolean
   /** Accept AbuseIPDB reports in the browser and remember them, for the attack clip. */
   sent?: SentReports
 }
@@ -200,10 +202,23 @@ export async function installRoutes(
   await context.route(
     (url) => url.origin === appOrigin && url.pathname.startsWith(ABUSEIPDB_API),
     async (route) => {
-      if (await answerAbuseIpdb(route, plan, appOrigin, opts.sent)) return
+      const request = route.request()
+      if (
+        opts.crowdsecOnly &&
+        request.method() === "GET" &&
+        new URL(request.url()).pathname === `${ABUSEIPDB_API}status`
+      ) {
+        await route.continue()
+        return
+      }
+      if (!opts.crowdsecOnly && (await answerAbuseIpdb(route, plan, appOrigin, opts.sent))) return
       refused.push(`${route.request().method()} ${route.request().url()}`)
       await route.abort("blockedbyclient")
     },
+  )
+  await context.route(
+    (url) => url.origin === appOrigin && url.pathname === "/api/v1/analytics/flagged-traffic",
+    (route) => route.fulfill({ json: plan.abuseipdb.flaggedTraffic }),
   )
   await context.route(
     (url) => url.origin === appOrigin && url.pathname === "/api/v1/instances",

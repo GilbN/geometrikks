@@ -14,7 +14,7 @@ function desktopDark(id: string) {
   return { src: shotSrc(shot), width: shot.width, height: shot.height, alt: entry.alt };
 }
 
-const inspector = desktopDark("ip-inspector");
+const inspector = desktopDark("banned-inspector");
 
 const connect = (
   <>
@@ -55,7 +55,7 @@ export function Security() {
         <h2 className="section-title">Watch hostile traffic fuck around and find out.</h2>
         <p className="sub">
           Connect the Local API and the map's Banned IPs view shows where the bans come from. Open any of them in the
-          IP inspector to see what that address did to earn it.
+          IP inspector to see what that address did to earn it. The examples use simulated traffic and security data.
         </p>
         <ClipPair desktop="attack-desktop" phone="attack-phone" path="map" chapters />
         <div className={styles.detail}>
@@ -64,7 +64,7 @@ export function Security() {
             href={inspector.src}
             data-zoom=""
             data-zoom-alt={inspector.alt}
-            data-zoom-caption="IP inspector over the map for a banned address, with its DROP and AbuseIPDB blacklist marks and its AbuseIPDB score."
+            data-zoom-caption="The IP inspector shows the approximate location, time left on the simulated CrowdSec ban and recent requests."
             aria-label="View the IP inspector larger"
           >
             <img

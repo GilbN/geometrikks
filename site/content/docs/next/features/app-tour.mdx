@@ -24,6 +24,8 @@ In a table, the button beside an IP address opens the IP actions menu. See [IP i
 
 **Summary** shows traffic for the selected range. Select **Requests**, **5xx** or **Avg time** to compare it with the previous period. The dashed line omits any time bucket that the two periods share.
 
+<Screenshot scene="dashboard" />
+
 A marker shows when a problem first appeared or returned. Select the problem to open it in [Error Logs](#error-logs). [Acknowledge](../sources/error-logs.mdx#acknowledge-a-problem) hides the banner and marker on all devices.
 
 After you mute an IP, the [Muted IPs](./muted-ips.mdx#the-switch) button appears beside the chart controls on both tabs. Use it to hide or show traffic from saved IPs and networks. Analytics and the log pages share this setting.
@@ -87,6 +89,8 @@ If both lists are available, the bar separates requests that match only one list
 - Select a segment or its label to see up to five IPs in that group. Choose **All** to clear the filter.
 - Use the sort arrow to reverse the visible rows. Expand a row for the matching network and a link to the IP inspector.
 
+<Screenshot scene="flagged-traffic" />
+
 An unavailable list shows no count. A zero means the list loaded but no stored requests matched. Refresh the page data to update the counts. Automatic refresh checks every five minutes or at your chosen interval if longer. These checks use no AbuseIPDB quota.
 
 API clients can request the same counts and IPs from `GET /api/v1/analytics/flagged-traffic` with `startDate` and `endDate`. When both lists are available, `groups` contains `dropOnly`, `both` and `abuseipdbOnly`.
@@ -99,7 +103,7 @@ Use **Card charts** to show or hide trends in both views. In **Buckets**, select
 
 A malformed line can lack a valid request timestamp. The red line beside **Malformed requests** counts lines by the time GeoMetrikks stored them. The total and chart include only lines still in Debug Logs. [Debug retention](../reference/configuration.mdx) defaults to 30 days.
 
-<Screenshot scene="dashboard" />
+<Screenshot scene="all-metrics" />
 
 In **All metrics**, the **Traffic origin** group breaks down requests by network.
 
@@ -222,6 +226,8 @@ While rows are selected, the copy buttons replace the pager. Automatic refresh p
 
 To copy one complete record, open its details. Choose **Copy as JSON** or **Copy as Markdown** from the ⋮ menu. This works even when the table is too narrow for checkboxes, such as on a phone in portrait. You get one JSON object or a Field and Value table, including fields hidden in View. Linked records stay separate.
 
+<Screenshot scene="copy-rows" />
+
 ### Timeline
 
 In History, the timeline appears between the filter bar and the rows. On a phone, it sits inside the table card above the rows. Live tail has no timeline.
@@ -312,6 +318,8 @@ On a desktop, Analytics uses the [Access Logs](#access-logs) filter bar without 
 
 On a desktop, **Traffic** shows Requests above Bandwidth and Request latency. On a phone, all three charts stack vertically. Use each chart's options menu to set its view and scale.
 
+<Screenshot scene="analytics" />
+
 | Chart | Default view | Other views |
 | --- | --- | --- |
 | Requests | Stacked bars | Stacked area, Area, Lines |
@@ -349,6 +357,8 @@ All three charts share one cursor. Moving to a bucket marks it on all three char
 3. Choose **Show requests** or press Enter. The preview shows up to ten matches.
 4. Choose **View all** to open Access Logs with the same filters and interval.
 
+<Screenshot scene="request-preview" />
+
 The log link preserves the interval. Zooming within that interval leaves your dashboard range unchanged. To return to the dashboard range, remove the time filter. You can also select a new range in the toolbar.
 
 To edit the status, select the **Status** chip. On a phone, open **Filters**. Selecting 502 replaces 5xx but keeps other selected classes. Excluding 502 keeps the rest of 5xx.
@@ -378,11 +388,11 @@ Select **Zoom out** beside Traffic to return to the previous range. The button n
 
 **Traffic Origin** shows the hosting and DROP shares and **Top ASNs**. Each ASN row has an abuse report button.
 
-<Screenshot scene="analytics" />
-
 ### Traffic flow
 
 In Analytics, select **Traffic flow** to follow requests across three columns. Wider bands represent more requests.
+
+<Screenshot scene="traffic-flow" />
 
 1. Choose **Countries**, **Networks** or **Servers** as the starting layout.
 2. To change a column, select its heading. On a phone, tap the layout name to edit the columns. If you choose a dimension already on screen, the two columns swap places.
@@ -477,6 +487,8 @@ In charts, match the shapes in the key to the response classes. Circles indicate
 
 **Show patterns** adds diagonal stripes for 3xx, dots for 4xx and vertical stripes for 5xx. It also changes the line styles in request charts and the fills in Error Logs. It starts off for **Standard** and on for **Colorblind friendly**. Your browser saves your choice for each palette.
 
+<Screenshot scene="color-vision" />
+
 You can choose light and dark themes separately. Aurora, Moss, Forge, Night, Glacier, Dusk, Lyng and Storm each have a light and a dark palette. Appearance also has the switch for single-key [keyboard shortcuts](./keyboard-shortcuts.mdx).
 
 <Screenshot scene="settings" />
@@ -494,6 +506,8 @@ The sample beside each switch shows the selected font. **Sidebar labels** appear
 3. Select a host from Access Logs. To find `example.org` without its subdomains, enable **Exact match** in **Search hosts**. Host names ignore case and include the port if present.
 
 Open **App logos** to browse the built-in [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) collection. If a logo has light and dark versions, GeoMetrikks switches between them to match each viewer's theme. If the app also has a separate full-color logo, choose **Adaptive** to follow the theme. Uploaded images stay the same.
+
+<Screenshot scene="host-icons" />
 
 Everyone on this instance can see the filename and image. For a custom icon, use a PNG, JPEG, WebP or SVG. The file limits are 2 MiB and 4096 pixels per side. Use a self-contained SVG because linked fonts and images may be missing. If the SVG embeds HTML, export it as a PNG first.
 

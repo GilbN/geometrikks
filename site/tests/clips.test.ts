@@ -26,8 +26,11 @@ describe("clips.json", () => {
   });
 
   test("the tour and attack clips carry their chapters in order", () => {
-    for (const stem of ["tour-desktop", "attack-desktop"]) {
-      const starts = clipEntry(stem, manifest).chapters.map((chapter) => chapter.start);
+    for (const stem of LANDING_STEMS) {
+      const { chapters } = clipEntry(stem, manifest);
+      const expected = stem.startsWith("tour-") ? ["Flagged traffic", "Traffic flow", "IP inspector"] : ["Request spike"];
+      expect(chapters.map((chapter) => chapter.label)).toEqual(expect.arrayContaining(expected));
+      const starts = chapters.map((chapter) => chapter.start);
       expect(starts.length).toBeGreaterThanOrEqual(6);
       expect([...starts].sort((a, b) => a - b)).toEqual(starts);
     }

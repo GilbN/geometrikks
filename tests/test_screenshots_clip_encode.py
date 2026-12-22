@@ -118,16 +118,16 @@ def test_encoded_clips_are_limited_range_bt709_with_square_pixels(tmp_path: Path
     # Browsers play web video as limited-range BT.709; a full-range or BT.601 tag plays darker and harsher.
     take = Take(clip=TOUR, cut=cut)
     frames_dir = tmp_path / "frames" / take.name
-    _grey_frames(frames_dir, [30, 128, 220])
+    _grey_frames(frames_dir, [8, 16, 30, 128, 220])
     out = tmp_path / "out"
     out.mkdir()
     encoded = encode_take(take, frames_dir, out, ffmpeg=ffmpeg_exe())
     for name in encoded.files[:2]:
         line = _stream_line(out / name)
-        assert "yuv420p(tv, bt709" in line, line
+        assert "yuv420p(tv, bt709" in line and "bt709/" not in line, line
         assert "SAR 1:1" in line or "SAR" not in line, line
         # Decoded as tagged, each grey comes back as the grey the screencast captured.
-        for at, level in ((0.25, 30), (0.75, 128), (1.25, 220)):
+        for at, level in ((0.25, 8), (0.75, 16), (1.25, 30), (1.75, 128), (2.25, 220)):
             rgb = subprocess.run(
                 [ffmpeg_exe(), "-v", "error", "-ss", str(at), "-i", str(out / name), "-frames:v", "1",
                  "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],

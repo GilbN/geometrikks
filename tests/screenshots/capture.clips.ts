@@ -81,11 +81,19 @@ for (const take of plan.clips) {
         },
       })
       if (!cast) throw new Error(`${take.name} never started recording`)
+      const chapters = director.chapters()
       const recorded = await (cast as Screencast).stop({
-        chapters: director.chapters(),
+        chapters,
         poster: posterAt,
       })
       cast = null
+      const labels = chapters.map((chapter) => chapter.label)
+      // Phone cuts omit desktop actions. The shared chapter buttons match the cuts by label.
+      const expected =
+        take.cut === "phone"
+          ? take.chapters.filter((label) => labels.includes(label))
+          : take.chapters
+      expect(labels).toEqual(expected)
       console.log(`${take.name}: ${recorded.frames} frames over ${recorded.end.toFixed(1)} s`)
       expect(refused, "requests to hosts other than the app, CARTO and Esri").toEqual([])
     } finally {

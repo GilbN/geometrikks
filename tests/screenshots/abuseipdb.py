@@ -21,13 +21,16 @@ from typing import Final, Literal
 
 import asyncpg
 import msgspec
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from geometrikks.domain.abuseipdb.repositories import AbuseIpdbBlacklistRepository
 from geometrikks.domain.abuseipdb.schemas import (
     AbuseIpdbBlacklistResponse,
     AbuseIpdbStatusResponse,
     CheckResponse,
     RateLimitDTO,
 )
+from geometrikks.domain.security.repositories import DropTrafficRepository
 from tests.screenshots.doc_traffic import DOC_AS_NAME, DOC_INSPECT_IP, DOC_VISITORS
 
 
@@ -86,7 +89,7 @@ FIXTURE_REPORTS: Final[tuple[FixtureReport, ...]] = (
         age=timedelta(days=6, hours=7),
     ),
 )
-BLACKLISTED_IPS: Final[tuple[str, ...]] = (DOC_INSPECT_IP,)
+BLACKLISTED_IPS: Final[tuple[str, ...]] = (DOC_INSPECT_IP, "198.51.100.200")
 REPORTS_PER_DAY: Final = 1000
 CHECKS_PER_DAY: Final = 1000
 
@@ -173,7 +176,7 @@ def _scanner_check(ip: str, *, now: datetime) -> CheckResponse:
     spread = int(ipaddress.ip_address(ip))
     return CheckResponse(
         ip_address=ip,
-        abuse_confidence_score=40 + spread % 61,
+        abuse_confidence_score=100 if ip in BLACKLISTED_IPS else 40 + spread % 61,
         total_reports=10 + spread % 190,
         num_distinct_users=4 + spread % 40,
         last_reported_at=now - timedelta(hours=1 + spread % 20),
@@ -201,6 +204,20 @@ def _attacker_check(ip: str, isp: str, *, now: datetime) -> CheckResponse:
         is_whitelisted=False,
         country_code=None,
     )
+
+
+async def flagged_traffic(
+    sessions: async_sessionmaker[AsyncSession], *, now: datetime, attackers: Sequence[str]
+) -> object:
+    # Closing this session rolls back the browser's blacklist before the app starts.
+    async with sessions() as session:
+        await AbuseIpdbBlacklistRepository(session=session).replace(
+            [*BLACKLISTED_IPS, *attackers], generated_at=now, refreshed_at=now
+        )
+        traffic = await DropTrafficRepository(session).flagged_traffic(
+            now - timedelta(days=7), now, drop=True, abuseipdb=True
+        )
+        return msgspec.to_builtins(traffic)
 
 
 def browser_answers(*, now: datetime, attackers: Mapping[str, str] | None = None) -> dict[str, object]:
