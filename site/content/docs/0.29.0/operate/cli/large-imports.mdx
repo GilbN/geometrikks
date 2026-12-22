@@ -1,0 +1,66 @@
+---
+title: Large imports and backfills
+description: Adjust PostgreSQL checkpoint settings to prevent slowdowns during large imports and backfills.
+---
+
+A long `import-logs`, `import-loki` or backfill run writes to the PostgreSQL write-ahead log (WAL) faster than live traffic does. With the default `max_wal_size` of 1GB, PostgreSQL can run a checkpoint every few seconds. Look for this message in the database log.
+
+```text
+LOG:  checkpoints are occurring too frequently (21 seconds apart)
+HINT: Consider increasing the configuration parameter "max_wal_size".
+```
+
+Frequent checkpoints slow down the run. After each checkpoint, the first change to a page writes the entire page to WAL again. The message does not indicate data loss.
+
+## Raise the settings for one run
+
+Check the free space on the database volume first. Allow about `max_wal_size` for extra WAL, plus space for any chunks the backfill decompresses. Leave additional space because WAL can exceed this limit during heavy writes.
+
+You can change both settings during a run. Neither requires a restart. The examples use the default Compose service `timescale_db`, user `geouser` and database `geometrikks`.
+
+Increase `max_wal_size` and `checkpoint_timeout`.
+
+```bash
+docker compose exec timescale_db psql -U geouser -d geometrikks \
+  -c "ALTER SYSTEM SET max_wal_size = '4GB';" \
+  -c "ALTER SYSTEM SET checkpoint_timeout = '15min';" \
+  -c "SELECT pg_reload_conf();"
+```
+
+Wait for the import or backfill to finish. The `ALTER SYSTEM` settings persist on the database volume.
+
+To restore the defaults, reset both settings.
+
+```bash
+docker compose exec timescale_db psql -U geouser -d geometrikks \
+  -c "ALTER SYSTEM RESET max_wal_size;" \
+  -c "ALTER SYSTEM RESET checkpoint_timeout;" \
+  -c "SELECT pg_reload_conf();"
+```
+
+## Keep them in the compose file
+
+Add the two WAL settings to the `command:` block for `timescale_db`. Keep `timescaledb.max_background_workers=40`, `max_parallel_workers=8` and `max_worker_processes=51` in that block.
+
+With fewer workers, simultaneous refresh jobs can fail with `out of background workers`. See [TimescaleDB background workers](../timescaledb-workers.mdx).
+
+```yaml
+services:
+  timescale_db:
+    command:
+      - -c
+      - timescaledb.max_background_workers=40
+      - -c
+      - max_parallel_workers=8
+      - -c
+      - max_worker_processes=51
+      - -c
+      - max_wal_size=4GB
+      - -c
+      - checkpoint_timeout=15min
+```
+
+1. Run `docker compose up -d` to recreate the database container with the new command.
+2. If you used `ALTER SYSTEM`, run the `ALTER SYSTEM RESET` commands above once.
+
+Command-line flags override `ALTER SYSTEM` values. If you remove a flag later, PostgreSQL uses any remaining `ALTER SYSTEM` value again.

@@ -1,0 +1,198 @@
+---
+title: Grafana Loki
+description: Send access and error logs to Grafana Loki and configure GeoMetrikks to read them.
+---
+
+If Alloy, Promtail or another shipper sends logs to [Grafana Loki](https://grafana.com/oss/loki/), GeoMetrikks can read them without a file mount. Each LogQL stream selector defines one source. GeoMetrikks parses the lines in the same way as lines from a file.
+
+## Setup
+
+1. Check that the app container can reach `LOKI_URL`. The example uses `http://loki:3100` on a shared Docker network.
+2. Add the Loki address and one selector per proxy to `.env`.
+3. If you use only Loki, [remove the access log file setting](#loki-only-or-loki-and-files).
+
+```dotenv
+LOKI_URL=http://loki:3100
+LOKI_QUERIES=["{job=\"nginx\"}", "{job=\"traefik\"}"]
+LOKI_SERVER_NAMES=["edge-01", "edge-02"]
+```
+
+Run `docker compose up -d` to apply the settings.
+
+| Setting | What it does |
+| --- | --- |
+| `LOKI_URL` | Base URL of Loki. Use `http` or `https`. GeoMetrikks keeps any path prefix. |
+| `LOKI_QUERIES` | One LogQL stream selector or a JSON list of selectors for access logs. |
+| `LOKI_SERVER_NAMES` | Server name for requests from each access selector. |
+| `LOKI_FORMATS` | Access log format for each selector. Accepts the same values as `LOGPARSER_LOG_FORMATS`. Defaults to `auto`. |
+| `LOKI_ERROR_LOG_QUERIES` | One LogQL stream selector or a JSON list of selectors for proxy error logs. |
+| `LOKI_ERROR_LOG_FORMATS` | Error log format for each selector. Use `nginx` (default), `traefik-json` or `caddy-json`. |
+| `LOKI_ERROR_LOG_TIMEZONES` | IANA time zone for each `nginx` error selector. Defaults to `TZ` or, if unset, UTC. GeoMetrikks ignores this setting for `traefik-json` and `caddy-json`. |
+| `LOKI_ERROR_LOG_SERVER_NAMES` | Server name for lines from each error selector. |
+| `LOKI_TENANT_ID` | Tenant identifier for a multi-tenant Loki instance. GeoMetrikks sends it in `X-Scope-OrgID` for access and error queries. |
+| `LOKI_USERNAME`, `LOKI_PASSWORD` | Basic authentication for access and error queries. Set both or neither. |
+| `LOKI_POLL_INTERVAL` | Seconds between reads of each selector. Defaults to 5. |
+| `LOKI_LOOKBACK` | Seconds to look back on each read for lines that arrived late. Defaults to 60. GeoMetrikks limits values above 3600 to 3600. |
+
+GeoMetrikks cannot start if the settings violate any of these rules.
+
+- Set `LOKI_URL` together with at least one entry in `LOKI_QUERIES` or `LOKI_ERROR_LOG_QUERIES`. You can use either list or both.
+- For `LOKI_SERVER_NAMES` and `LOKI_FORMATS`, specify one value for all selectors or one per entry in `LOKI_QUERIES`. Keep the same order.
+- For `LOKI_ERROR_LOG_FORMATS`, `LOKI_ERROR_LOG_TIMEZONES` and `LOKI_ERROR_LOG_SERVER_NAMES`, use one value or one per entry in `LOKI_ERROR_LOG_QUERIES`. Keep the same order.
+- Use each error selector only once. GeoMetrikks ignores leading and trailing whitespace when it checks for duplicates.
+- For basic authentication, supply both `LOKI_USERNAME` and `LOKI_PASSWORD`. Keep credentials out of the URL. For example, `http://user:pass@loki:3100` gives the error `LOKI_URL must not contain credentials; set LOKI_USERNAME and LOKI_PASSWORD`.
+
+If you omit `LOKI_SERVER_NAMES`, all access selectors use the first `LOGPARSER_SERVER_NAME`. This name defaults to the machine's hostname and is independent of nginx's `server_name`. Give each proxy a distinct name so you can distinguish them in Access Logs, Geo Logs and on the map.
+
+If you omit `LOKI_ERROR_LOG_SERVER_NAMES`, GeoMetrikks checks the access selectors. With `LOKI_QUERIES` set and one `LOKI_SERVER_NAMES` value, all error selectors use that name. Otherwise, they use the first `LOGPARSER_SERVER_NAME`. For multiple servers, match each error selector's name to the corresponding access selector so GeoMetrikks can link requests to errors.
+
+### Loki only, or Loki and files
+
+Choose which access logs to read.
+
+- For Loki only, set `LOKI_QUERIES`. Comment out `LOGPARSER_LOG_PATHS` in `.env` and remove it from any Compose `environment:` block.
+- For Loki and files, set both `LOKI_QUERIES` and `LOGPARSER_LOG_PATHS`.
+- For Loki error logs only, set `LOKI_ERROR_LOG_QUERIES` without `LOKI_QUERIES`. This leaves access log files active. To stop reading access logs, set `LOGPARSER_ENABLED=false`.
+
+The supplied `.env.example` sets `LOGPARSER_LOG_PATHS` to the default file. If you keep this line, GeoMetrikks waits for `/var/log/access/access.log`. Settings > Status reports the missing file until it appears.
+
+The [configuration reference](../reference/configuration.mdx#loki) lists every Loki setting with its default.
+
+## Error logs
+
+Set `LOKI_ERROR_LOG_QUERIES` and `LOKI_URL` to read `nginx`, `caddy-json` or `traefik-json` error logs. Error queries and `LOKI_QUERIES` share `LOKI_URL`, `LOKI_TENANT_ID`, `LOKI_USERNAME`, `LOKI_PASSWORD`, `LOKI_POLL_INTERVAL` and `LOKI_LOOKBACK`.
+
+GeoMetrikks reads errors from the time the process starts. The `import-loki` command cannot import older errors. See [Proxy error logs](./error-logs.mdx) for the events each proxy logs and how they match Access Logs rows.
+
+### nginx
+
+Set `LOKI_ERROR_LOG_QUERIES` to the nginx error stream. For the official Docker image, use `stream="stderr"` to exclude access lines on `stdout`. Set `TZ` or `LOKI_ERROR_LOG_TIMEZONES` to the proxy's IANA time zone. [nginx error timestamps](./error-logs.mdx#time-zones) do not include an offset.
+
+```dotenv
+LOKI_URL=http://loki:3100
+LOKI_QUERIES={job="nginx", stream="stdout"}
+LOKI_SERVER_NAMES=edge-01
+LOKI_ERROR_LOG_QUERIES={job="nginx", stream="stderr"}
+LOKI_ERROR_LOG_FORMATS=nginx
+TZ=Europe/Oslo
+```
+
+GeoMetrikks treats each Loki entry as one error record. It cannot attach separate entries to an earlier record. For multiline errors such as Lua tracebacks, merge continuation lines in the shipper. For example, use Alloy `stage.multiline` with `firstline = "^\\d{4}/\\d{2}/\\d{2} "`.
+
+### Caddy
+
+Enable [JSON error logging in Caddy](./error-logs.mdx#caddy). Set `LOKI_ERROR_LOG_FORMATS=caddy-json`.
+
+If Caddy sends access and error logs to one stream, add `!= "http.log.access"` to the error selector. Loki then excludes access lines before GeoMetrikks reads them. This keeps those lines out of the Skipped count.
+
+```dotenv
+LOKI_URL=http://loki:3100
+LOKI_QUERIES={job="caddy"}
+LOKI_SERVER_NAMES=edge-01
+LOKI_ERROR_LOG_QUERIES={job="caddy"} != "http.log.access"
+LOKI_ERROR_LOG_FORMATS=caddy-json
+```
+
+For a separate error stream, use its selector without a line filter, such as `{job="caddy-error"}`. Caddy uses Unix timestamps or explicit UTC offsets. GeoMetrikks ignores `TZ` and `LOKI_ERROR_LOG_TIMEZONES` for Caddy.
+
+### Traefik
+
+Enable [JSON operational logging in Traefik](./error-logs.mdx#traefik). Use `log.format: json` in `traefik.yml` or the `--log.format=json` flag. Set `LOKI_ERROR_LOG_FORMATS=traefik-json` in GeoMetrikks.
+
+If Traefik sends both logs to one stream, add `!= "RequestMethod"` to the error selector to exclude access lines.
+
+```dotenv
+LOKI_URL=http://loki:3100
+LOKI_QUERIES={job="traefik"}
+LOKI_SERVER_NAMES=edge-01
+LOKI_ERROR_LOG_QUERIES={job="traefik"} != "RequestMethod"
+LOKI_ERROR_LOG_FORMATS=traefik-json
+```
+
+If `log.filePath` has its own stream, use its selector without a line filter, such as `{job="traefik-error"}`. Traefik uses UTC or explicit offsets. GeoMetrikks ignores `TZ` and `LOKI_ERROR_LOG_TIMEZONES` for Traefik.
+
+### Multiple proxies
+
+Use JSON lists for `LOKI_ERROR_LOG_QUERIES`, `LOKI_ERROR_LOG_FORMATS` and `LOKI_ERROR_LOG_SERVER_NAMES`. Keep the proxies in the same order in each list. If any nginx proxy uses a different zone from `TZ`, include `LOKI_ERROR_LOG_TIMEZONES` in that order too.
+
+```dotenv
+LOKI_URL=http://loki:3100
+LOKI_QUERIES=["{job=\"nginx\", stream=\"stdout\"}", "{job=\"caddy\"}", "{job=\"traefik\"}"]
+LOKI_SERVER_NAMES=["edge-01", "edge-02", "edge-03"]
+LOKI_ERROR_LOG_QUERIES=["{job=\"nginx\", stream=\"stderr\"}", "{job=\"caddy\"} != \"http.log.access\"", "{job=\"traefik\"} != \"RequestMethod\""]
+LOKI_ERROR_LOG_FORMATS=["nginx", "caddy-json", "traefik-json"]
+LOKI_ERROR_LOG_SERVER_NAMES=["edge-01", "edge-02", "edge-03"]
+LOKI_ERROR_LOG_TIMEZONES=["Europe/Oslo", "UTC", "UTC"]
+```
+
+## Shipping requirements
+
+Keep each log line exactly as the proxy wrote it. If a pipeline stage rewrites the line as logfmt, GeoMetrikks cannot parse it. GeoMetrikks reads the line and ignores labels and structured metadata.
+
+For Traefik, omit Alloy's `stage.timestamp` block or Promtail's `timestamp` stage if it uses the request start time. Traefik's `StartUTC` records when the request started. The proxy writes the line only when the request ends. A WebSocket connection or long download can leave the timestamp minutes or hours behind.
+
+GeoMetrikks reads back `LOKI_LOOKBACK` seconds from the newest line it has seen. It skips older lines. Without a timestamp stage, the shipper timestamps each line as it reads it. The lookback then needs to cover only the shipping delay. nginx and Caddy timestamp lines when they write them, so either method works for these proxies.
+
+If you keep the Traefik timestamp stage, set `LOKI_LOOKBACK` above your longest request duration, up to 3600 seconds. Every poll reads the entire window again. Longer windows increase the load on Loki.
+
+This Alloy configuration sends a Traefik access log to Loki.
+
+```hcl
+loki.source.file "traefik" {
+  targets = [{
+    __path__     = "/var/log/traefik/access.log",
+    job          = "traefik",
+    service_name = "traefik",
+  }]
+  tail_from_end = true
+  forward_to    = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+```
+
+The matching selector is `{job="traefik"}`. The [Traefik](./traefik.mdx) page has the access log settings the file needs.
+
+## Limits
+
+GeoMetrikks starts reading when the app starts. It skips lines that arrived in Loki during downtime. To recover access logs for a time range, run [`import-loki`](../operate/cli/import-loki.mdx) for `LOKI_QUERIES`. Error queries have no backfill.
+
+Each selector can match several streams, one per label set. GeoMetrikks merges their lines in timestamp order under the selector's server name.
+
+GeoMetrikks requests 1000 lines per selector at a time. It starts each new page at the last timestamp. Loki cannot page within a timestamp. With second-precision timestamps, a selector that returns over 1000 lines in one second loses the remaining lines for that second. GeoMetrikks logs one warning per affected timestamp. Shipper timestamps avoid this problem.
+
+Use one selector per log format.
+
+- For `LOKI_QUERIES`, `auto` detects the format from the newest lines in the last 24 hours. To specify a format, set `LOKI_FORMATS`. Once GeoMetrikks selects a format, lines in other formats appear in Debug Logs.
+- For `LOKI_ERROR_LOG_QUERIES`, the default format is `nginx`. For `caddy-json` or `traefik-json`, set `LOKI_ERROR_LOG_FORMATS`. Lines that fail to parse increase the Skipped count and stay out of Debug Logs.
+
+## Troubleshooting
+
+Open Settings > Status. Each access selector shows the server name, format and line count. Under **Error log sources**, each error selector shows its state, lines read and skipped lines.
+
+If Loki is unreachable or rejects an access query, check `ingestion.unavailableSources` in `/health`. The labels `loki:1`, `loki:2` and so on correspond to positions in `LOKI_QUERIES`. They hide the selectors because anyone can read `/health` without credentials.
+
+Error queries use `loki-error:1`, `loki-error:2` and so on in the app log. They never change `/health` status.
+
+| Reason | What it means | Log event |
+| --- | --- | --- |
+| `unreachable` | A connection failed, Loki did not respond within 10 seconds, or it returned 5xx or 429. GeoMetrikks keeps polling and recovers when Loki responds. | `loki_source_unreachable` |
+| `rejected` | Loki returned another error or a response without a list of streams. Check the URL, selector, credentials and tenant. A metric query cannot return log streams. | `loki_source_rejected` |
+
+When the source reads again, GeoMetrikks logs `loki_source_available`.
+
+GeoMetrikks rejects redirects to prevent a basic authentication header from reaching another host. If `LOKI_URL` redirects from `http` to `https`, use the destination URL.
+
+A selector that returns no lines is valid. Run the selector in Grafana's Explore view. If Explore shows no lines, GeoMetrikks has nothing to read.
+
+If lines arrive but requests do not appear in Access Logs, check the following.
+
+1. Check Debug Logs for a parse failure and its reason. Only parse failures appear there as failures.
+2. Check `LOGPARSER_SEND_LOGS`. With `LOGPARSER_SEND_LOGS=false`, GeoMetrikks stores only map events.
+3. Check `LOGPARSER_IGNORE_IPS`. GeoMetrikks discards matching lines.
+4. Check that the address is public. Private, loopback and CGNAT addresses produce no Access Logs rows.
+5. Check whether GeoIP found a record for the address.

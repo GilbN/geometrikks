@@ -1,0 +1,86 @@
+---
+title: API keys
+description: Create and test an API key for a script or dashboard. Check what each scope permits and why a request failed.
+---
+
+An API key lets a script or dashboard call the API without logging in. To manage keys, log in through a browser.
+
+With `APP_AUTH_DISABLED=true`, anyone who can reach the API can use it. GeoMetrikks ignores keys in this mode and you cannot create them.
+
+GeoMetrikks shows the full key only once, immediately after you create it.
+
+1. Open Settings > API keys.
+2. Select Create key.
+3. Enter a name for the key.
+4. Choose a [scope](#scopes), Read or Read/write.
+5. Under Expires, select Never, 30 days, 90 days, 1 year or Custom date. If you select Custom date, pick the last day the key should work.
+6. Select Create.
+7. Copy the key before you close the dialog.
+
+If you lose a key, revoke it in Settings > API keys. Then create a new one.
+
+## Using a key
+
+Keys start with `gmk_`. Send the full key as a bearer token in the `Authorization` header.
+
+```bash
+curl -H "Authorization: Bearer gmk_..." https://geo.example.com/api/v1/stats
+```
+
+To test a key, call `GET /api/v1/auth/connection`. For an invalid key, the server returns 401. For a valid key, the response shows the key's name, scope and expiry. It also lists the app and API versions and the server's configured features, such as CrowdSec and ASN data.
+
+You can also test any endpoint in the interactive API reference.
+
+1. Open `/schema`.
+2. In the Authentication box at the top, select `apiKey` as the auth type.
+3. Paste the key.
+4. Select Test Request on the endpoint.
+
+If you are logged in, your browser also sends its session cookie. A request without a key can still succeed. To test a request without credentials, log out or use a private window.
+
+Scripts can use the same header to open the WebSocket feeds at `/ws/live`, `/ws/crowdsec` and `/ws/logs`. Browsers cannot set this header on a WebSocket, so the web app uses its session cookie.
+
+## Scopes
+
+- **Read** permits `GET` and `HEAD` requests and access to the WebSocket feeds. Other methods return 403.
+- **Read/write** also lets a script ban and unban IPs, ban DROP networks and send reports to AbuseIPDB. It can run a scheduler job immediately, rotate log files and delete a server location or a retired agent instance.
+
+Some endpoints require a browser session. They return 403 for either scope. You cannot use a key to list, create or revoke keys. You also cannot use it to log out, check who is logged in or read the OpenID Connect status.
+
+GeoMetrikks skips key checks for login endpoints and `OPTIONS` requests.
+
+## When a key fails
+
+GeoMetrikks returns 401 for the following errors.
+
+| Error code | Cause |
+| --- | --- |
+| `api_key_invalid` | GeoMetrikks does not recognize the key. Revoking a key deletes it. |
+| `api_key_invalid` | A `gmk_` token has the wrong length or invalid characters, or the request contains more than one `gmk_` token. |
+| `api_key_expired` | The key has expired. It stays in the list until you revoke it. |
+
+If a bearer token lacks the `gmk_` prefix, GeoMetrikks ignores it. For example, a JWT from your proxy does not prevent the session cookie from working.
+
+## Last used
+
+Open Settings > API keys to see each key's scope, expiry, last use time and last client IP address. While the address stays the same, GeoMetrikks updates the time at most once every 60 seconds.
+
+GeoMetrikks uses `APP_TRUSTED_PROXIES` to identify the client. If your reverse proxy is missing from this list, every key shows the proxy's address. See [Real client IP behind a proxy](../../sources/proxy-setup.mdx).
+
+## Before you hand a key to a script
+
+An authenticating proxy such as Authelia checks requests before they reach GeoMetrikks. The proxy blocks the script's bearer request unless a rule allows it. For example, the proxy can bypass authentication for the script's network. GeoMetrikks still requires a key or a login.
+
+Changing the admin username, password or OpenID Connect access rules ends all sessions at the next startup. API keys stay valid. If a key might have leaked, revoke it in Settings > API keys.
+
+## Log lines
+
+GeoMetrikks writes `api_key_created` to `login.log` when you create a key and `api_key_revoked` when you revoke one. For rejected keys, it logs `api_key_rejected`. Each combination of key prefix and IP address produces at most one such line per minute.
+
+```text
+2026-11-02T14:03:11Z api_key_rejected user="gmk_Ab12" ip=203.0.113.7
+```
+
+The `user` field contains only the first eight characters of the key. For an expired key, the line ends with the key's name in `key="..."`. The IP address follows `APP_TRUSTED_PROXIES`.
+
+CrowdSec and fail2ban filters that match only `login_failed` ignore these events. To ban IPs for attempts to guess keys, add `api_key_rejected` to your filter. See [Login and sessions](./index.mdx#the-login-log) for the log location and format.

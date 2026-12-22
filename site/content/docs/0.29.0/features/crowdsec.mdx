@@ -1,0 +1,214 @@
+---
+title: CrowdSec
+description: Connect GeoMetrikks to the CrowdSec Local API to see decisions alongside your traffic and manage IP bans.
+---
+
+GeoMetrikks reads active decisions from the [CrowdSec](https://www.crowdsec.net/) Local API (LAPI). For each banned IP, it shows the country, city and request count from your access logs. With machine credentials, you can also ban and unban IPs and view alert history.
+
+<Callout type="warn">
+A ban has no effect on the client until a bouncer enforces it. CrowdSec makes the decision. GeoMetrikks displays and manages it. To block traffic, configure a bouncer such as the firewall bouncer, nginx bouncer or Traefik plugin.
+</Callout>
+
+## Read access
+
+Check that GeoMetrikks can reach the LAPI. For Docker and Pangolin, see [Networking](#networking).
+
+Give GeoMetrikks its own bouncer key. The LAPI tracks which changes each key has read. If another bouncer shares the key, GeoMetrikks misses the changes that bouncer reads. The list can stay incorrect until GeoMetrikks reloads all decisions, which it does every 10 minutes.
+
+Register GeoMetrikks as a bouncer in CrowdSec. This command prints the API key.
+
+```bash
+docker exec crowdsec cscli bouncers add geometrikks
+```
+
+In `.env`, set the LAPI address. Paste the key from the command into `CROWDSEC_BOUNCER_API_KEY`.
+
+```dotenv
+CROWDSEC_LAPI_URL=http://crowdsec:8080
+CROWDSEC_BOUNCER_API_KEY=<key from cscli bouncers add>
+```
+
+Run `docker compose up -d` to apply the settings. If either setting is missing, the integration stays off. The rest of the app still works.
+
+Open the [Security page](#the-security-page). You should see ban statistics and active decisions alongside your traffic. You can also check decisions in tables and on the map.
+
+- In tables, a slashed circle marks a ban. A shield with a question mark indicates a captcha. A plain shield marks any other decision.
+- On the [map](./map.mdx), select Banned. Each numbered shield counts IPs with active decisions. The count includes only IPs seen at that location during the selected time range. Open the popup for the banned IPs and their current decisions. The map controls show banned traffic totals and the five banned IPs with the most requests.
+
+GeoMetrikks polls the LAPI decision stream every `CROWDSEC_STREAM_POLL_INTERVAL` seconds, 15 by default. It sends changes to the browser over the `/ws/crowdsec` WebSocket. Fills and badges update within seconds, even for bans and unbans made outside GeoMetrikks.
+
+GeoMetrikks keeps all active decisions from the stream in memory. The stream includes only Ip, Range, Country and AS scopes. Decisions in other scopes, such as `username`, do not appear in the list or counts.
+
+Opening a page or an IP's details does not fetch every decision from the LAPI. These views and counts use the copy in memory.
+
+- IP fills and badges, the Banned map view and bans on DROP networks
+- The decision list, search and counts on Security
+- The decision count in `GET /api/v1/integration/summary`
+
+## Ban and unban
+
+Set up read access first. Keep `CROWDSEC_LAPI_URL` and `CROWDSEC_BOUNCER_API_KEY` in `.env`.
+
+Use `-f -` to print the machine credentials. Without it, the command can overwrite the CrowdSec container's own `/etc/crowdsec/local_api_credentials.yaml`.
+
+```bash
+docker exec crowdsec cscli machines add geometrikks --auto -f -
+```
+
+Add both settings to `.env`. If you set only one, GeoMetrikks cannot start. The error says you must set them together.
+
+```dotenv
+CROWDSEC_MACHINE_ID=geometrikks
+CROWDSEC_MACHINE_PASSWORD=<password from cscli machines add>
+```
+
+Run `docker compose up -d`. Check that the Decisions tab on Security has a Ban IP button. Machine credentials also enable Unban IP and the Alerts tab's history.
+
+**Unban removes every active decision for that exact IP or range, regardless of origin.** If a range decision also covers the IP, it remains active. To remove that decision, unban the range.
+
+| Where | How to ban or unban |
+| --- | --- |
+| Access Logs and the top IP tables on Analytics and Geo Logs | Open the IP actions menu after the IP. Under Ban IP for, choose 1 hour, 4 hours, 24 hours, 7 days or Forever. For a banned IP, select Unban IP. See the [IP inspector page](./ip-inspector.mdx#the-ip-actions-menu) for the other actions. |
+| Map popup | Select the shield next to the IP for the same choices. On a phone, tap Ban in the map detail panel to open the drawer. |
+| IP inspector | Use the ban or unban button next to the address. |
+
+For a direct menu or button action, GeoMetrikks waits 5 seconds before it sends the ban or unban to CrowdSec. To cancel, select Undo in the notification or the IP's menu. Closing the notification only hides it. Undo remains in the menu until the 5 seconds expire.
+
+If [AbuseIPDB reporting](./abuseipdb.mdx#report-an-ip) is on, a confirmed ban on one public IP shows a Report to AbuseIPDB button. The confirmation stays visible for 10 seconds.
+
+**The ban dialog sends the decision immediately. There is no Undo.**
+
+1. Select "More options…" in the IP actions menu or Ban IP on Security > Decisions.
+2. Enter an IP or a CIDR range.
+3. Choose a ban or a captcha. A captcha requires a bouncer configured for captchas.
+4. Choose a preset duration or select "Custom…". Forever lasts 10 years. If you selected "Custom…", enter a duration such as `90m`, `12h` or `3d`.
+5. If you want to record a reason, enter it in Reason (optional).
+6. Click Ban or Require captcha.
+
+The dialog always starts at 4 hours. For API requests without a duration, GeoMetrikks uses `CROWDSEC_DEFAULT_BAN_DURATION`, which defaults to `4h`.
+
+Every manual decision has the origin `geometrikks`.
+
+| Decision | Scenario | Default reason |
+| --- | --- | --- |
+| Ban | `geometrikks/manual-ban` | `manual ban from GeoMetrikks` |
+| Captcha | `geometrikks/manual-captcha` | `manual captcha from GeoMetrikks` |
+
+The app log records each ban and unban with the username or `api-key:<name>` for an API key.
+
+In `cscli machines list` or the CrowdSec console, the `geometrikks` machine can have an old "last seen" time. GeoMetrikks logs in once and reuses its token until it expires.
+
+## The Security page
+
+When you set `CROWDSEC_LAPI_URL` and `CROWDSEC_BOUNCER_API_KEY`, Security appears in the sidebar. The top of the page shows the [summary](#the-summary) and LAPI status. Select a tab to see its table.
+
+| Tab | What you can see |
+| --- | --- |
+| Decisions | Active decisions. Local shows `crowdsec`, `cscli` and `geometrikks`. All origins also includes the community blocklist (CAPI) and your subscribed lists. Crowd (CAPI) shows only the community blocklist and subscribed lists. |
+| Alerts | The [alert history](#alert-history). If machine credentials are missing, the tab asks for `CROWDSEC_MACHINE_ID` and `CROWDSEC_MACHINE_PASSWORD`. |
+| DROP | [DROP networks in your traffic](./drop-lists.mdx#the-drop-networks-card) after the first network feed download. |
+| Reports | Reports sent to AbuseIPDB when [AbuseIPDB reporting](./abuseipdb.mdx#the-reports-tab) is on. |
+
+Decisions defaults to Local because the community blocklist can contain tens of thousands of decisions.
+
+The URL keeps the selected tab when you reload or share the page. For example, `/security?tab=alerts` opens Alerts. Decisions needs no `tab` parameter. The link `/security#drop-networks` opens DROP. If a tab is unavailable, the link opens the first tab.
+
+If you enable AbuseIPDB reporting without CrowdSec, Security shows only the Reports table. There is no summary, LAPI status or tab bar.
+
+### The summary
+
+Check the "LAPI connected" indicator beside the page title or on the decisions card on a phone. It tells you whether you can ban and unban. If the LAPI is unreachable, a red banner replaces the indicator and warns that the page shows the last known data.
+
+The **Active decisions** total includes all origins, including blocklists. The three lines below the total show how the decisions break down.
+
+1. Bans, ranges, captchas and other types. Every decision on a range counts as a range, regardless of type.
+2. Decisions that expire within 4 hours.
+3. Decisions by origin. CrowdSec detections include `crowdsec` and `appsec`. Blocklists include `CAPI` and `lists`. All other origins count as manual, including `geometrikks`, `cscli`, `console` and `cscli-import`.
+
+The **Alerts, last 7 days** chart requires machine credentials. The chart refreshes every 5 minutes and shows one column per day in your browser's time zone. Select a column to open that day on the Alerts tab. The highlighted column selects Today.
+
+The chart and the Alerts filter use the date of the first event. Table rows show when the LAPI stored the alert. If the alert arrived late, the row can show a different date.
+
+Each refresh reads up to 2,000 alerts. If there are more, the total shows a plus sign, such as "2,000+". Some daily counts can be too low, especially for the oldest days.
+
+The **Top scenarios** list ranks scenarios by active decision count. It shows 4 on desktop and 3 on a phone. It works without machine credentials. For a GeoMetrikks decision, the row shows a ban or captcha tag and your reason in place of "manual-ban".
+
+Hover over a row for the full scenario name. Select the row to open Decisions with All origins selected and the scenario in the search box.
+
+Scripts can read `split` and `expiringSoon` from `GET /api/v1/crowdsec/stats`. For daily alert counts, use `GET /api/v1/crowdsec/alerts/daily?days=7&tz=Europe/Oslo`. See the [API reference](../reference/api/index.mdx).
+
+### Alert history
+
+With machine credentials, open Security > Alerts. Select an alert to see its context, events and decisions. The URL includes the open alert. You can share the link even if the alert falls outside the loaded list.
+
+In the Banned map popup, select a decision's scenario name to open its alert. CrowdSec imports blocklist decisions in bulk, so they have no individual alerts.
+
+Choose Last 24h, Last 7 days, Last 30 days or Today. Today starts at midnight in your browser's time zone and ends now. The LAPI's retention period limits how far back you can go.
+
+To see one day, use the calendar.
+
+1. On desktop, select the calendar button after Today. On a phone, open the Alerts Filters drawer. Tap Day.
+2. Select a date from 2000 through today. The calendar disables earlier dates and future dates. Selecting the current date activates Today.
+
+If you selected a past date, a chip shows the date. To return to your previous time range, select × on the chip.
+
+The URL includes `?tab=alerts&day=YYYY-MM-DD`, so Back and shared links keep the day. As in "Alerts, last 7 days", the first event determines the alert's local day. If there are no alerts, the table says "No alerts on this day."
+
+Today and individual calendar days load automatically, up to 1,000 alerts. There is no Load older button. Check the message below the table.
+
+| Message | Meaning |
+| --- | --- |
+| Showing N alerts. | All alerts for the day have loaded. |
+| Showing the newest 1,000 alerts of the day. Filter by scenario or IP to see the rest. | The day has more than 1,000 alerts. |
+| Showing N alerts. More of this day may be missing; filter by scenario or IP. | GeoMetrikks cannot tell whether more alerts remain. |
+
+If Today has more than one page of alerts, automatic refresh stops. Select Refresh to update the table.
+
+For scripts, `GET /api/v1/crowdsec/alerts` and `GET /api/v1/crowdsec/alerts/scenarios` accept `fromTimestamp` and `toTimestamp`. Use ISO 8601 timestamps. A timestamp without a time zone counts as UTC. Both endpoints select alerts whose first event falls in `[fromTimestamp, toTimestamp)`.
+
+Do not combine either parameter with `since`. If you supply `toTimestamp`, include an earlier `fromTimestamp`. The server returns 400 for either error.
+
+### Bot detection
+
+To filter alert history by kind, use CrowdSec 1.7 or later. An older LAPI rejects the filter and GeoMetrikks tells you that it requires 1.7.
+
+Bot detection alerts require CrowdSec 1.8 or later. The browser challenge requires the AppSec component and a compatible bouncer. Follow the [CrowdSec setup instructions](https://docs.crowdsec.net/docs/appsec/bot_detection/intro/).
+
+The CrowdSec WAF challenge rejects clients whose fingerprint score indicates automation. Each rejection creates a `bot-detection` alert without a decision. With machine credentials, open the alert on Security to see the challenge outcome, score and signals.
+
+Repeated failures can still lead to a ban through either of these hub scenarios. GeoMetrikks shows those bans like any other ban.
+
+- `crowdsecurity/appsec-bot-challenge-too-many-requests`
+- `crowdsecurity/appsec-bot-challenge-too-many-submissions`
+
+## Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `CROWDSEC_LAPI_URL` | none | The LAPI base URL, such as `http://crowdsec:8080`. |
+| `CROWDSEC_BOUNCER_API_KEY` | none | The bouncer key. Set it with the URL to enable read access. |
+| `CROWDSEC_MACHINE_ID` | none | The machine name. Set it with the password to enable bans, unbans and alert history. |
+| `CROWDSEC_MACHINE_PASSWORD` | none | The machine password. Without the matching ID, startup fails. |
+| `CROWDSEC_DEFAULT_BAN_DURATION` | `4h` | Duration of a manual ban if the API request omits it. |
+| `CROWDSEC_VERIFY_TLS` | `true` | Checks the LAPI certificate for HTTPS connections. |
+| `CROWDSEC_REQUEST_TIMEOUT` | `10` | Seconds to wait for a LAPI response. |
+| `CROWDSEC_STREAM_POLL_INTERVAL` | `15` | Seconds between polls of the decision stream. |
+
+The [configuration reference](../reference/configuration.mdx#crowdsec) lists the first six settings under CrowdSec. See [Advanced tuning](../reference/configuration.mdx#advanced-tuning) for `CROWDSEC_REQUEST_TIMEOUT` and `CROWDSEC_STREAM_POLL_INTERVAL`.
+
+## Networking
+
+GeoMetrikks must be able to reach `CROWDSEC_LAPI_URL`. If CrowdSec runs in Docker, choose one of these options.
+
+- Connect GeoMetrikks to the same Docker network as CrowdSec. Use the CrowdSec container name in the URL.
+- Publish the LAPI port. Use the host's address in the URL.
+
+[Pangolin](../sources/traefik.mdx#pangolin) does not publish the CrowdSec container's LAPI port. Publish port 8080 or connect GeoMetrikks to the same Docker network.
+
+With [multiple sources](../sources/multiple-sources.mdx#crowdsec), only the head contacts CrowdSec. Agents ignore all `CROWDSEC_*` settings.
+
+## Screenshots
+
+<Screenshot scene="security" />
+
+<Screenshot scene="banned-map" />

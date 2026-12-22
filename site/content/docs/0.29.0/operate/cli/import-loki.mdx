@@ -1,0 +1,79 @@
+---
+title: import-loki
+description: Import earlier requests from Grafana Loki and resume an interrupted import.
+---
+
+## What it does
+
+GeoMetrikks starts reading [Grafana Loki](../../sources/loki.mdx) when the app starts. Use `import-loki` to read older requests for each selector in `LOKI_QUERIES`. The import processes requests in the same way as live reading.
+
+Before you start, check the following requirements.
+
+- Set `LOKI_URL` and `LOKI_QUERIES`. The command stops with an error if either is missing.
+- Check that GeoLite2 City is available, as for [`import-logs`](./import-logs.mdx#files). If the ASN database is missing, use [`backfill-asn`](./backfills.mdx#backfill-asn) later to fill in ASN data.
+- Check the [time range and overlap limits](#gotchas). If a live file shares the server name, specify `--before` to avoid an incorrect cutoff.
+
+```bash
+docker compose exec -u geometrikks app litestar import-loki --since 2026-09-01
+```
+
+The command uses the app's Loki tenant and credentials. For each selector, it uses the format in `LOKI_FORMATS` and the server name in `LOKI_SERVER_NAMES`. If a selector has no server name, the command uses the first `LOGPARSER_SERVER_NAME`.
+
+Each row keeps the timestamp from its log line. The command reads one hour at a time and reports progress once per day of the range. At the end, it refreshes the continuous aggregates for that range.
+
+## Flags
+
+| Flag | Default | What it does |
+| --- | --- | --- |
+| `--since` | Required | Includes entries at or after this time. |
+| `--before` | Start of stored data | Excludes entries at or after this time. |
+| `--query N` | Every selector | Reads only selector N in `LOKI_QUERIES`, counting from 1. If N exceeds the selector count, the error gives the count. |
+| `--force` | Off | Skips the overlap check. This can duplicate rows. |
+| `--batch-size` | 500 | Sets the number of records per database commit. |
+
+Use a date such as `2026-09-01` or a datetime such as `2026-10-01T14:03:12+02:00`. Without an offset, the command uses UTC. The command rejects a `--since` value equal to or later than `--before`.
+
+Without `--before`, the command chooses an end time for each selector before any import starts.
+
+- On the first run, it uses the oldest Access Logs row for the selector's server.
+- After a completed import, it normally uses the start of the earliest import for that selector. If the server has rows older than the imported rows, it uses the earlier of the two boundaries.
+
+The output shows the chosen end time and the `--since` and `--before` values for the same range.
+
+If the server has no Access Logs rows or previous imports, specify `--before`. Otherwise the command cannot determine an end time. It skips selectors without an end time and those whose range starts at or after the end. It prints the reason, imports the other selectors and lists the skipped selectors before it exits with an error.
+
+## How resume works
+
+Before the import starts, the command saves each selector's range in the database. It marks each hour as complete after the rows for that hour commit.
+
+**A repeat run duplicates any rows that already committed in the interrupted hour.** It skips completed hours.
+
+1. If Loki or a database write failed, correct the problem.
+2. After a failure or manual stop, repeat the command with the same `--since` and `--before`. You can omit `--before` because the interrupted run keeps its end time.
+3. Check the summary. If the previous run completed at least one hour, `resumed from` shows the start of the interrupted hour.
+
+A failure in one selector does not stop the others. The command lists all failed selectors at the end and exits with an error.
+
+## Gotchas
+
+**Time differences.** The oldest Access Logs row uses the timestamp in the log line. Loki uses the timestamp that the shipper gave the entry. A delay between these times can cause missing or duplicate lines near the cutoff. An earlier import's start time and an explicit `--before` both use Loki time.
+
+If a live file shares the server name, the oldest row can come from that file. In this case, set `--before` explicitly.
+
+**Shared server names.** If selectors share a server name, import them together without `--query`. The command selects all end times before it writes any rows. With separate runs, the second import can stop where the first import starts.
+
+**Overlapping ranges.** The command rejects a range that overlaps an earlier `import-loki` range for the same selector. The error identifies that range. Choose `--since` and `--before` to exclude these other sources of duplicates.
+
+- Live requests
+- Files from `import-logs`
+- Other selectors that match the same streams
+
+`--force` skips the overlap check. A completed range imports again, so existing rows appear twice. An unfinished run of the same range still [resumes at the interrupted hour](#how-resume-works).
+
+**Timestamp precision.** Loki cannot split entries with the same timestamp across pages. If the shipper uses whole seconds, the import reads at most 1000 lines per second. It drops the remaining lines and logs a warning. Live reading has the same limit. See [Shipping requirements](../../sources/loki.mdx#shipping-requirements) to remove the pipeline stage that sets the timestamp from the log line.
+
+**Format detection.** The command detects the format from the first lines or uses the format in `LOKI_FORMATS`. If those lines match no format or fail the specified format check, it rejects the selector before writing any rows.
+
+**Retention.** Loki can supply only entries it still holds. The GeoMetrikks retention policy removes imported rows older than `ANALYTICS_RAW_RETENTION_DAYS` from Access Logs. Daily aggregates keep their counts.
+
+If you need older rows, increase `ANALYTICS_RAW_RETENTION_DAYS` in `.env` first. Run `docker compose up -d` before the import. The app applies the setting only at startup.

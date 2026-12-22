@@ -1,0 +1,106 @@
+---
+title: TimescaleDB background workers
+description: Size the PostgreSQL and TimescaleDB worker pools so scheduled jobs can run on time.
+---
+
+GeoMetrikks uses continuous aggregates to calculate chart totals in advance. TimescaleDB schedules jobs to refresh these aggregates, remove old rows and compress old chunks. Each job occupies one background worker for the duration of the run.
+
+## What GeoMetrikks registers
+
+At startup, GeoMetrikks creates the following jobs and updates any that have changed.
+
+| Task | Jobs | Schedule |
+| --- | --- | --- |
+| Refresh each continuous aggregate | 20 | Every `ANALYTICS_CAGG_REFRESH_INTERVAL_MINUTES` minutes, 5 by default |
+| Apply retention policies to raw tables, hourly aggregates and error log facets | 13 | Once a day |
+| Compress raw tables (`Columnstore Policy` in the log) | 4 | Every 12 hours |
+
+TimescaleDB also schedules telemetry and job history cleanup. The image installs TimescaleDB in both `postgres` and `geometrikks`, so each database runs both jobs.
+
+GeoMetrikks creates the 20 refresh jobs together. They start within a few seconds of each other. The default `timescaledb-ha` pool has only 16 workers. If the pool fills up, PostgreSQL logs a warning like this one.
+
+```text
+WARNING:  failed to launch job 1015 "Refresh Continuous Aggregate Policy [1015]": out of background workers
+```
+
+TimescaleDB retries a skipped job one second later. Charts include recent traffic because queries combine aggregate data with raw rows that still need a refresh. The more rows the query must read, the slower the chart loads.
+
+## What the compose file sets
+
+The `timescale_db` service in [`docker-compose.yml`](https://github.com/GilbN/geometrikks/blob/main/docker-compose.yml) sets three limits.
+
+```yaml
+services:
+  timescale_db:
+    command:
+      - -c
+      - timescaledb.max_background_workers=40
+      - -c
+      - max_parallel_workers=8
+      - -c
+      - max_worker_processes=51
+```
+
+| Setting | Value | What it limits |
+| --- | --- | --- |
+| `timescaledb.max_background_workers` | `40` | TimescaleDB processes, including the launcher, one scheduler per database with TimescaleDB and all active jobs. |
+| `max_parallel_workers` | `8` | Workers for parallel queries, index builds and other parallel operations across the PostgreSQL server. |
+| `max_worker_processes` | `51` | All PostgreSQL background workers, including both pools and internal processes such as the logical replication launcher. |
+
+The 20 refreshes, one launcher and two schedulers use 23 of the 40 TimescaleDB slots. The 13 retention jobs, 4 compression jobs and 4 TimescaleDB maintenance jobs share the remaining 17 slots. These jobs usually finish in seconds and run only once or twice a day.
+
+When it creates a database, the image sets `max_parallel_workers` to the number of CPUs visible to the container. It sets `max_worker_processes` to 16 plus the CPU count plus 3. On an 8-core host, that gives 27 slots.
+
+Compose fixes the parallel pool at 8 even on larger hosts. The total of 51 allows 40 TimescaleDB workers, 8 parallel workers and 3 slots for PostgreSQL.
+
+If you increase either pool, increase `max_worker_processes` by the same amount. Use the database log to identify the limit.
+
+| Message | Cause |
+| --- | --- |
+| `failed to launch job ... failed to start a background worker` | PostgreSQL has no worker slot for the job. |
+| `no available background worker slots` | PostgreSQL has no worker slot for a scheduler. |
+| `TimescaleDB background worker limit of ... exceeded` | The TimescaleDB pool has no slot for a scheduler. |
+
+PostgreSQL reads `timescaledb.max_background_workers` and `max_worker_processes` only at startup. After you edit the `command:` block, run `docker compose up -d` to recreate the database container.
+
+## Installs from before 0.9.0
+
+Compose files from before 0.9.0 omit the database service's `command:` block.
+
+1. If `timescale_db` has no `command:` block, copy the block above into that service. If you already have a list, for example for TLS, append the three `-c` pairs.
+2. Run `docker compose up -d`.
+
+## Your own PostgreSQL server
+
+If PostgreSQL also runs other workloads, keep any higher limits already in use. Allow space for the other workloads before you apply the settings.
+
+1. For each additional TimescaleDB database, add a scheduler slot and enough workers for its simultaneous jobs to `timescaledb.max_background_workers`.
+2. Keep `max_parallel_workers` at 8 or its current value, whichever is higher.
+3. Set `max_worker_processes` to at least `timescaledb.max_background_workers` + `max_parallel_workers` + 3. Add any extra slots for replication and other extensions.
+
+If the server runs only GeoMetrikks, use the Compose values below. Set the limits in `postgresql.conf` or use `ALTER SYSTEM`.
+
+```sql
+ALTER SYSTEM SET timescaledb.max_background_workers = 40;
+ALTER SYSTEM SET max_parallel_workers = 8;
+ALTER SYSTEM SET max_worker_processes = 51;
+```
+
+Restart PostgreSQL to apply the settings.
+
+## Check the settings
+
+Check the three limits against your configuration. This example uses the default Compose service `timescale_db`, user `geouser` and database `geometrikks`.
+
+```bash
+docker compose exec timescale_db psql -U geouser -d geometrikks \
+  -c "SHOW timescaledb.max_background_workers;" \
+  -c "SHOW max_parallel_workers;" \
+  -c "SHOW max_worker_processes;"
+```
+
+A job skipped because of `out of background workers` leaves no record in `timescaledb_information.job_stats`. Check the database log 15 minutes after you recreate the container. This command should print nothing.
+
+```bash
+docker compose logs timescale_db | grep -E "out of background workers|failed to start a background worker|no available background worker slots|background worker limit"
+```

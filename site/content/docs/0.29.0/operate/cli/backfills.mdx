@@ -1,0 +1,137 @@
+---
+title: Backfill commands
+description: Add missing server names and ASN data to older records, update Geo Logs aggregates or remove placeholder response times.
+---
+
+Use [Upgrading](../../get-started/upgrading.mdx#one-off-backfills) to identify the backfill you need. You can repeat each command. It changes only the records that still match its criteria.
+
+Before a large backfill, check the [PostgreSQL settings](./large-imports.mdx) and available disk space. `backfill-server`, `backfill-asn` and `backfill-timings` decompress historical chunks in the affected tables before they write. Disk use increases until the compression policy compresses those chunks again.
+
+Run the command inside the [app container](./index.mdx#run-a-command). This example removes placeholder response times.
+
+```bash
+docker compose exec -u geometrikks app litestar backfill-timings
+```
+
+Except for plain `backfill-server`, each command lists the proposed changes and asks for confirmation. Use `--yes` to skip the prompt. If no records match, the command prints `Nothing to do` and exits.
+
+Each command refreshes the affected aggregates so the charts and filters reflect the changes. On a large database this can take several minutes.
+
+## backfill-server
+
+Older Access Logs rows can lack a server name. The Server filter cannot find these rows. To assign them the name `myhost`, run the following command.
+
+```bash
+docker compose exec -u geometrikks app litestar backfill-server myhost
+```
+
+This command runs without a prompt. It preserves all existing server names.
+
+**If the database contains requests from several servers, do not use `--consolidate`.** This option permanently merges all server names in Access Logs and Geo Logs. You cannot separate them again.
+
+If a single server has several names, use `--consolidate` to replace them with one name. For example, older installations could record 12-character container IDs when both `LOGPARSER_SERVER_NAME` and the Compose `hostname:` key were absent.
+
+```bash
+docker compose exec -u geometrikks app litestar backfill-server myhost --consolidate
+```
+
+Before you confirm, check the list of server names and row counts. The list comes from Geo Logs only. The command also replaces names that appear only in Access Logs, even though the list omits them.
+
+Both commands refresh `server_daily_stats` and `log_source_daily_stats` for the Server filters. After consolidation, the per-IP aggregates for the Geo Logs Servers column can still contain the old names.
+
+The refresh policies cover only the last 3 hours of the hourly aggregate and the last 3 days of the daily aggregate. `backfill-geo-servers` fills only buckets without server data. For ranges over 24 hours, Geo Logs can therefore show old names for earlier traffic.
+
+## backfill-geo-servers
+
+For ranges over 24 hours, the Servers column in Geo Logs can be empty for older traffic. Use this command to fill it from the raw events that remain in the database.
+
+The app adds the server columns to existing aggregates at startup. This requires TimescaleDB 2.28 or later. If the update fails, the app keeps the old aggregate and logs `server_cagg_columns_unavailable`. The backfill then stops with an error that names the aggregate.
+
+If you see this error, correct the database problem first. For example, you might need to upgrade TimescaleDB. Run `docker compose restart app` to retry the update.
+
+```bash
+docker compose exec -u geometrikks app litestar backfill-geo-servers
+```
+
+1. Check the time range that the command prints for each aggregate.
+2. Confirm the backfill. You can leave the app running, but the refresh uses database CPU and I/O.
+3. If the command stops or a batch fails, run it again. It processes one day at a time and resumes with the missing buckets.
+
+A database advisory lock prevents simultaneous runs. A second run stops with `Another Geo Logs server backfill is already running.`
+
+The command refreshes only complete buckets with available raw events. It leaves the raw rows and existing server names unchanged.
+
+- The hourly range uses the shorter of `ANALYTICS_RAW_RETENTION_DAYS` and `ANALYTICS_HOURLY_RETENTION_DAYS`.
+- The daily range uses `ANALYTICS_RAW_RETENTION_DAYS`.
+
+After the raw events expire, the counts remain but the command cannot recover the server names.
+
+## backfill-asn
+
+Top ASNs and the ASN filters skip rows without ASN data. These rows can predate ASN support or come from a period when the GeoLite2 ASN database was missing.
+
+The command needs the local ASN database. If the file is missing, the command stops with an error. Start the app with [MaxMind credentials](../../get-started/geolite2.mdx) to download it.
+
+The lookup uses current network ownership. Results for older traffic are approximate.
+
+Choose the tables to update with `--table`.
+
+- `--table access-logs` updates only Access Logs.
+- `--table geo-events` updates only Geo Logs.
+- `--table all` updates both.
+
+```bash
+docker compose exec -u geometrikks app litestar backfill-asn --table access-logs
+```
+
+Before you confirm, check the number of rows and distinct IPs without ASN data. The command preserves existing ASN values. If the database cannot resolve an IP, its ASN fields stay empty.
+
+If an aggregate refresh fails, the updated rows remain. Top ASNs and Geo Logs can still lack the new data for that range. The command names the affected aggregates and exits with an error. Follow [When an aggregate refresh fails](#when-an-aggregate-refresh-fails) to update them.
+
+## backfill-timings
+
+The nginx `combined` format omits response times. Some older imports stored `0.0` for missing times, which lowers averages and percentiles.
+
+The command clears a response time only if the row meets all three conditions.
+
+- The parser used the positional `nginx` format.
+- The row has no host.
+- The response time is exactly 0.
+
+The custom nginx format always logs `$host`, so the command preserves real sub-millisecond times on rows with a host. The `geometrikks-json` format already leaves missing times empty.
+
+To limit the update, add either of these options.
+
+- `--server NAME` selects rows for that server.
+- `--before` selects rows older than a date or datetime, such as `2026-08-20`. Without an offset, the command uses UTC.
+
+```bash
+docker compose exec -u geometrikks app litestar backfill-timings
+```
+
+Check the row count and time range before you confirm. After the update, averages and percentiles exclude those rows.
+
+If an aggregate refresh fails, the response times remain empty. The command names the affected aggregates and exits with an error. See [When an aggregate refresh fails](#when-an-aggregate-refresh-fails).
+
+## When an aggregate refresh fails
+
+Repeating `backfill-asn` or `backfill-timings` does not retry a failed refresh. The changed rows no longer match the filter, so the command skips the refresh. Automatic refreshes cover only the last 3 hours of hourly data and the last 3 days of daily data.
+
+**Use only the time range in the warning.** If the raw rows have expired, a refresh erases the aggregate data for that period.
+
+1. Find each `CAGG refresh failed:` warning above the error. It gives the aggregate name, start time, end time and cause.
+2. Correct the cause of the failure.
+3. Replace the aggregate name and both times in the example with the values from the warning.
+4. For `backfill-timings`, add `force => true` after the end time, as in `'2026-11-11 00:00:00+00', force => true`.
+5. Run the command for each affected aggregate.
+
+```bash
+docker compose exec timescale_db psql -U geouser -d geometrikks \
+  -c "CALL refresh_continuous_aggregate('asn_daily_stats', '2026-05-01 00:00:00+00', '2026-11-11 00:00:00+00');"
+```
+
+| Command | Aggregates |
+| --- | --- |
+| `backfill-asn` for Access Logs | `asn_hourly_stats` and `asn_daily_stats` |
+| `backfill-asn` for Geo Logs | `ip_location_hourly_stats` and `ip_location_daily_stats` |
+| `backfill-timings` | `summary_hourly_stats`, `summary_daily_stats`, `url_hourly_stats` and `url_daily_stats` |

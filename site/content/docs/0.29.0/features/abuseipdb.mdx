@@ -1,0 +1,275 @@
+---
+title: AbuseIPDB
+description: Check an IP's AbuseIPDB score, send a public report or mark IPs on the AbuseIPDB blacklist.
+---
+
+AbuseIPDB is a public database of IPs that people have reported for abuse. Choose which features to enable in GeoMetrikks.
+
+- To see scores in the [IP inspector](./ip-inspector.mdx), add an AbuseIPDB API key.
+- Public reports require an API key and `ABUSEIPDB_REPORTING_ENABLED=true`.
+- To mark listed IPs, enable the blacklist. Use a key to download the list or [use a blacklist file](#use-a-blacklist-you-already-download).
+
+Without a key, you can still use a blacklist file and open an IP's page on abuseipdb.com from the inspector.
+
+## Set it up
+
+If you only need a local blacklist file, skip to [Use a blacklist you already download](#use-a-blacklist-you-already-download).
+
+**If you enable reporting with `APP_AUTH_DISABLED=true`, anyone who can reach the app can publish reports with your key.**
+
+1. Sign up at abuseipdb.com.
+2. Open the API tab on your account page.
+3. Create an API key.
+4. Add the key to `.env`. Include only the features you want to enable.
+
+```bash
+ABUSEIPDB_API_KEY=your-key
+ABUSEIPDB_REPORTING_ENABLED=true
+ABUSEIPDB_BLACKLIST_ENABLED=true
+```
+
+Run `docker compose up -d` to apply the settings.
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `ABUSEIPDB_API_KEY` | none | Enables the score in the IP inspector and the Check button in a report. |
+| `ABUSEIPDB_REPORTING_ENABLED` | `false` | Enables reporting in the IP actions menu, IP inspector, command palette and ban notification. Also enables the Reports tab on Security and the report API. |
+| `ABUSEIPDB_BLACKLIST_ENABLED` | `false` | Enables blacklist downloads or file reads and marks listed IPs. |
+| `ABUSEIPDB_BLACKLIST_FILE` | none | Reads the blacklist from this file instead of downloading it. |
+| `ABUSEIPDB_BLACKLIST_REFRESH_HOURS` | `24` | Hours between downloads. Choose a value from 6 to 36. |
+| `ABUSEIPDB_REQUEST_TIMEOUT` | `10` | Seconds to wait for a response from AbuseIPDB. |
+
+An empty `ABUSEIPDB_API_KEY=` or `ABUSEIPDB_BLACKLIST_FILE=` counts as unset. If startup fails, check the error message.
+
+- `ABUSEIPDB_REPORTING_ENABLED requires ABUSEIPDB_API_KEY` means you need a key for reporting.
+- `ABUSEIPDB_BLACKLIST_ENABLED requires ABUSEIPDB_API_KEY or ABUSEIPDB_BLACKLIST_FILE` means you need a key or a file for the blacklist.
+
+The [configuration reference](../reference/configuration.mdx#abuseipdb) lists the first four settings under AbuseIPDB and the last two under Advanced tuning.
+
+## The score in the IP inspector
+
+The inspector header always links to the IP's page on abuseipdb.com. Only your browser opens this link, and only when you select it.
+
+If you set `ABUSEIPDB_API_KEY`, opening a public IP in the inspector also requests its score from AbuseIPDB. Each new lookup uses one daily check. The free plan includes 1,000 checks per day.
+
+The header badge shows the confidence score and report count. If AbuseIPDB identifies an IP as Tor or whitelisted, the badge includes that information.
+
+| Confidence score | Badge |
+| --- | --- |
+| Below 25% | Low risk |
+| 25% to below 75% | Medium risk |
+| 75% or higher | High risk |
+
+Hover over the badge or tap it on a phone. You can see how many users reported the IP, when they last reported it and its usage type.
+
+GeoMetrikks caches results for 15 minutes. Opening the same IP again uses no check while the result remains in the cache. The cache holds the 512 most recently checked IPs. If you check 512 other IPs or restart the server, the next lookup of the original IP uses another check.
+
+Private and reserved IPs, such as addresses in `192.168.0.0/16`, get no lookup or badge. If a lookup fails, the badge changes to Retry AbuseIPDB check and shows the error beside it.
+
+## Report an IP
+
+**AbuseIPDB publishes the categories, comment and attack time on the IP's page.** Read the comment before you send the report.
+
+With `ABUSEIPDB_REPORTING_ENABLED=true`, use any of these options to start a report. On a phone, the form opens in a drawer.
+
+| Where | How to open the report |
+| --- | --- |
+| [IP actions menu](./ip-inspector.mdx#the-ip-actions-menu) | Open the menu after the IP in a table. Select "Report abuse > Report to AbuseIPDB…". In a record sheet, the footer shows the Report abuse options directly. |
+| IP inspector | Click Report to AbuseIPDB in the footer. |
+| [Command palette](./keyboard-shortcuts.mdx#ip-search) | Type an IP or the start of one. Under Actions, select "Report … to AbuseIPDB…". |
+| Ban notification | After the 5-second Undo period, click Report to AbuseIPDB in the `Banned <ip> for <duration>` notification. It stays visible for 10 seconds. |
+
+In the inspector, command palette and ban notification, the action appears only for public IPs. Range bans and unbans have no report button.
+
+To see previous reports for the IP, select Report abuse > AbuseIPDB reports in the IP actions menu. This opens Security > Reports for that IP.
+
+<Screenshot scene="abuseipdb-report" />
+
+### What the report starts with
+
+Choose the time range next to What GeoMetrikks saw before you edit the report. The form starts with the page's time range. If you change it later, GeoMetrikks asks before it discards your edits.
+
+Check the request count, percentage of 4xx responses, first request and CrowdSec alerts for that period. GeoMetrikks fills in three fields. You can edit all three.
+
+**Categories** come from the CrowdSec scenarios behind the IP's alerts and decisions.
+
+- An SQL injection scenario selects SQL Injection and Web App Attack.
+- An SSH scenario selects SSH and Brute-Force.
+- If no scenario matches, GeoMetrikks selects Bad Web Bot and Web App Attack.
+
+Selected categories appear first, followed by the rest of the eight common categories. Selected categories outside those eight, such as SSH, also appear. To see every category, click "All 23…".
+
+**Comment** includes the request count, time span, 4xx count, paths that returned errors, busiest user agent and CrowdSec scenario names. GeoMetrikks shortens the comment to fit AbuseIPDB's 1,024-character limit.
+
+The comment uses the same evidence as an [abuse report](./abuse-reports.mdx). GeoMetrikks tries to remove your hostnames and server address. The line below the comment counts the values it removed. Check the [redaction rules](../reference/api-guides/abuse-report-redaction.mdx) for details it can miss.
+
+**Attack time** starts at the IP's first request in the selected period. If there were no requests, GeoMetrikks uses the first CrowdSec alert.
+
+To change the attack time, select a date on the calendar. Enter the time in your browser's time zone. Check the UTC time below the fields. GeoMetrikks sends that time to AbuseIPDB and rejects future times.
+
+Below the form, earlier reports for this IP show the time, categories and sender. Select All reports to open Security > Reports filtered to this IP. The footer shows your remaining reports for the day. This count appears after the first report response from AbuseIPDB since server startup.
+
+### Check
+
+Opening the form sends nothing to AbuseIPDB. To see the current score before you report the IP, click Check. This uses one daily check unless the result is still in the 15-minute cache.
+
+Under On AbuseIPDB now, four tiles show the confidence score, report count, number of reporters and time since the last report. The bar fills to the score and uses the same colors as the inspector badge. The line below the tiles shows usage type, Tor and whitelisted when applicable.
+
+Remove any details in the comment that could identify you. To publish the report, click Send report.
+
+### One report per IP every 15 minutes
+
+AbuseIPDB accepts one report per IP every 15 minutes. GeoMetrikks applies this limit across all users and API keys together.
+
+During the wait, the menu option and Send report button are unavailable. The menu shows the remaining time, for example "again in 12 min".
+
+After the wait, the menu shows the latest report for that IP from the past 90 days. For example, it says "reported 2 h ago" or, for an unconfirmed report, "may have been sent 2 h ago". For a nonpublic IP, the option stays disabled and says "not a public address".
+
+### Who can report
+
+GeoMetrikks has no separate user roles. Anyone signed in with a password or [OpenID Connect](./authentication/oidc.mdx) can report. Scripts need a Read/write [API key](./authentication/api-keys.mdx). A Read key gets a 403 response.
+
+With `APP_AUTH_DISABLED=true`, anyone who can reach the app can report. The Reports tab shows "auth disabled" as the sender.
+
+### What GeoMetrikks keeps
+
+Before it sends the request, GeoMetrikks records the IP, categories, comment, attack time, submission time and sender in its database. The sender is the username or API key name.
+
+| Result | What happens to the record |
+| --- | --- |
+| AbuseIPDB accepts the report. | GeoMetrikks marks it Sent and stores the confidence score from AbuseIPDB. |
+| AbuseIPDB rejects the report or the server cannot connect. | GeoMetrikks deletes the record because AbuseIPDB did not publish the report. |
+| The outcome is uncertain, for example after a timeout during submission. | The record stays Unconfirmed. AbuseIPDB may have received the report, so the 15-minute limit still applies. |
+
+Open Settings > Logs to check the result. Each `abuseipdb_report_sent` entry includes the IP, categories, score, sender type and comment length. Each `abuseipdb_report_failed` entry gives the reason for the failure.
+
+## The blacklist
+
+AbuseIPDB's blacklist contains IPs with a 100% confidence score. AbuseIPDB prohibits republication and commercial use of free plans. Keep the list for your own use.
+
+With `ABUSEIPDB_BLACKLIST_ENABLED=true`, GeoMetrikks downloads up to 10,000 IPs and keeps the public addresses. The download interval is `ABUSEIPDB_BLACKLIST_REFRESH_HOURS` hours, 24 by default.
+
+A dashed outline marks listed IPs in tables, map popups and other IP labels. An IP on a [Spamhaus DROP list](./drop-lists.mdx) has the same outline. If both lists include the IP, one outline appears and the tooltip names both lists. A CrowdSec decision adds an icon and a fill inside the outline.
+
+Look for the AbuseIPDB blacklist badge with a shield icon in these places.
+
+- The IP inspector header
+- The IP actions menu header and the ban drawer it opens on a phone
+- Record sheets, such as the details of an access log row
+- Map popups for one IP, such as the details of a banned IP or a live request
+
+Hover over the badge or tap it for an explanation. In a map location's top IPs, the line under a listed address starts with On AbuseIPDB blacklist. Select the IP for an explanation and a link to its page on abuseipdb.com.
+
+The [abuse report](./abuse-reports.mdx) dialog shows whether the IP appears on the blacklist. For an AS report, it counts the listed addresses in the report. The text and CSV omit this information.
+
+Only the full instance downloads the list. An [agent](../sources/multiple-sources.mdx) never downloads it. Downloads require `SCHEDULER_ENABLED=true`, the default.
+
+The scheduler checks the list one minute after startup. It skips the download if the stored list is newer than the refresh interval. Free plans allow 5 blacklist calls per day. GeoMetrikks waits at least 5 hours after each attempt, even if you select Run now in Settings > Scheduler.
+
+If a download fails, GeoMetrikks keeps the previous list. Settings > Scheduler shows that the AbuseIPDB blacklist refresh job failed. The `abuseipdb_blacklist_refresh_failed` log entry gives the reason.
+
+AbuseIPDB requires you to keep the list current or stop using it. If the newest list is more than 72 hours old, GeoMetrikks hides the marks and logs `abuseipdb_blacklist_expired`. The next successful download restores the marks.
+
+To check the list, open Settings > About. The AbuseIPDB blacklist card shows the IP count, generation time, last update and source, either the API or a file. After a failed download, the light turns amber and the card names the `abuseipdb_blacklist_refresh_failed` log entry. When the list is more than 72 hours old, the light turns red.
+
+### Use a blacklist you already download
+
+If a script or cron job already downloads the list, GeoMetrikks can read that file. This requires no API key and uses none of your daily blacklist calls. Keep the scheduler on with `SCHEDULER_ENABLED=true`.
+
+Save the list in one of the two formats AbuseIPDB provides.
+
+- For JSON, save the response from `GET /api/v2/blacklist` unchanged, on one line or many.
+- For plain text, use the `plaintext` parameter or the `Accept: text/plain` header. Save one IP per line. GeoMetrikks skips blank lines and ignores everything after `#`.
+
+**Do not overwrite the file in place with a command such as `curl -o`.** GeoMetrikks might read a partial list or fail to parse it until the next check.
+
+Have your job write a temporary file in the same directory. Use `mv` to replace the old file.
+
+Mount the directory in the `app` container. A read-only mount works because GeoMetrikks never writes to the file.
+
+```yaml
+services:
+  app:
+    volumes:
+      - /srv/abuseipdb:/app/data/abuseipdb:ro
+```
+
+In `.env`, set `ABUSEIPDB_BLACKLIST_ENABLED=true`. Set `ABUSEIPDB_BLACKLIST_FILE` to the path inside the container.
+
+```bash
+ABUSEIPDB_BLACKLIST_ENABLED=true
+ABUSEIPDB_BLACKLIST_FILE=/app/data/abuseipdb/blacklist.json
+```
+
+Run `docker compose up -d`. Check that the AbuseIPDB blacklist card in Settings > About shows the file as the source.
+
+GeoMetrikks checks the file every 5 minutes and reads it again if its modification time changes. Neither `ABUSEIPDB_BLACKLIST_REFRESH_HOURS` nor the 5-hour wait between download attempts applies.
+
+The 72-hour limit starts at the earlier of `generatedAt` and the file's last modification time. Plain text has no `generatedAt`, so only the modification time counts. If your job stops, the marks disappear when the last good list expires. GeoMetrikks rejects modification times more than 5 minutes in the future to prevent a file from staying current indefinitely.
+
+GeoMetrikks keeps the previous list if the file is missing, unreadable, larger than 16 MB or contains no public IPs. It also keeps the previous list if your job saves an AbuseIPDB error response. Each failure logs `abuseipdb_blacklist_refresh_failed` with the reason and path. Settings > Scheduler marks the job as failed.
+
+GeoMetrikks checks the 16 MB limit first. If a file within that limit contains more than 100,000 IPs, GeoMetrikks keeps the first 100,000 and logs `abuseipdb_blacklist_file_truncated`. JSON uses about 110 bytes per IP. For lists longer than about 150,000 IPs, use plain text or download with `limit=100000`.
+
+## The Reports tab
+
+With reporting on, open Security > Reports. The table shows the newest reports first. If you reported the same IP twice, it appears twice.
+
+Each row shows the IP and its actions menu, categories, confidence score from AbuseIPDB, submission time and sender. An Unconfirmed badge marks reports that AbuseIPDB did not confirm. Select a row to read the comment and attack time.
+
+<Screenshot scene="abuseipdb-reports" />
+
+Search for the start of an IP or any part of a comment or sender's name. Search ignores case. Category and Status each match any of the values you select for that filter. On a phone, open the Filters drawer beside the search box for both filters.
+
+## What leaves your server
+
+GeoMetrikks sends each AbuseIPDB API request to `api.abuseipdb.com` with your key.
+
+| Feature | What it sends | When |
+| --- | --- | --- |
+| Score | The IP | When you open a public IP in the inspector, click Check in a report or call the check API. GeoMetrikks skips the request if the result is still in the 15-minute cache. |
+| Report | The IP, categories, comment and attack time | When you send a report. AbuseIPDB publishes all four. |
+| Blacklist | Only the key | Every `ABUSEIPDB_BLACKLIST_REFRESH_HOURS` hours. With `ABUSEIPDB_BLACKLIST_FILE`, GeoMetrikks sends nothing. |
+
+Only your browser opens links to IP pages on abuseipdb.com. The [outbound traffic table](../index.mdx#outbound-traffic) lists these API requests and the other services your server contacts.
+
+## API
+
+Find the endpoints under AbuseIPDB in the [API reference](../reference/api/index.mdx). Use a session or an API key. Only `check` and `POST reports` contact AbuseIPDB. The other endpoints read the local database.
+
+| Endpoint | What it does |
+| --- | --- |
+| [`GET /api/v1/abuseipdb/status`](../reference/api/abuseipdb/ApiV1AbuseipdbStatusGetAbuseipdbStatus.mdx) | Shows whether checks, reports and the blacklist are on. Includes the quotas from the latest check and report responses. |
+| [`GET /api/v1/abuseipdb/check`](../reference/api/abuseipdb/ApiV1AbuseipdbCheckCheckIp.mdx) | Returns the score for `ipAddress`. Even a Read key can use daily checks. The inspector's cache rules apply. |
+| [`POST /api/v1/abuseipdb/reports`](../reference/api/abuseipdb/ApiV1AbuseipdbReportsCreateReports.mdx) | Sends one report. For API key access, use a Read/write key. |
+| [`GET /api/v1/abuseipdb/reports`](../reference/api/abuseipdb/ApiV1AbuseipdbReportsListReports.mdx) | Lists reports for `ipAddress`. |
+| [`GET /api/v1/abuseipdb/reports/history`](../reference/api/abuseipdb/ApiV1AbuseipdbReportsHistoryListReportHistory.mdx) | Returns all reports in pages. Use `q`, `categoryIn` and `statusIn` to filter them. |
+| [`GET /api/v1/abuseipdb/reported-ips`](../reference/api/abuseipdb/ApiV1AbuseipdbReportedIpsListReportedIps.mdx) | Lists IPs reported in the last 90 days and the latest report for each IP. |
+| [`GET /api/v1/abuseipdb/blacklist`](../reference/api/abuseipdb/ApiV1AbuseipdbBlacklistGetBlacklist.mdx) | Returns the stored blacklist. The result is empty before the first download, when the blacklist is off or when the list is more than 72 hours old. |
+
+Include exactly one report in the request body. The example uses a documentation address, so the endpoint returns 400. For a real report, use a public IP. Check the comment before you submit it.
+
+```bash
+curl -X POST https://geometrikks.example.com/api/v1/abuseipdb/reports \
+  -H "Authorization: Bearer gmk_..." \
+  -H "Content-Type: application/json" \
+  -d '{"reports": [{"ipAddress": "203.0.113.7", "categories": [19, 21], "comment": "Probed /wp-login.php and /.env.", "attackTime": "2026-11-12T08:30:00Z"}]}'
+```
+
+## Errors and limits
+
+| What you see | Why | What to do |
+| --- | --- | --- |
+| No Report to AbuseIPDB… in the menu, no Report to AbuseIPDB button, no Reports tab | Reporting is off or the container still has the old settings. | Set `ABUSEIPDB_REPORTING_ENABLED=true`. Run `docker compose up -d`. |
+| No score badge in the inspector | The key is missing or the IP is not public. | Set `ABUSEIPDB_API_KEY`. Private IPs never get scores. |
+| AbuseIPDB's daily check limit is used up, followed by the reset time in UTC | You used all of today's checks. | Wait until the reset time. The API returns 429 and forwards `Retry-After` if AbuseIPDB supplied it. |
+| AbuseIPDB's daily report limit is used up, followed by the reset time | You used all of today's reports. | Wait until the reset time. The API returns 429 and forwards `Retry-After` if AbuseIPDB supplied it. |
+| AbuseIPDB rejected ABUSEIPDB_API_KEY | AbuseIPDB refused the key. | Check the key on your AbuseIPDB account page. The API returns 502. |
+| Reported less than 15 minutes ago | Someone reported the IP through GeoMetrikks in the last 15 minutes. | Wait for the limit to expire. The API returns 429 with `Retry-After` in seconds. |
+| AbuseIPDB did not confirm the report. It may have been sent, and GeoMetrikks recorded it as unconfirmed. | The request may have reached AbuseIPDB without a clear response. | Look up the IP on abuseipdb.com before you send another report. The API returns 502 with code `abuseipdb_unconfirmed`. |
+| Could not reach AbuseIPDB, or AbuseIPDB request failed | The server could not connect to `api.abuseipdb.com` or the request timed out. | Check the server's outbound connection. The API returns 502 with code `abuseipdb_failed`. |
+| AbuseIPDB's own error text | AbuseIPDB refused the request. A 422 indicates an invalid report field. | Edit the report. For a 422, the API returns 400 with code `abuseipdb_rejected`. For other refusals, it returns 502 with code `abuseipdb_failed`. |
+| Reporting requires ABUSEIPDB_REPORTING_ENABLED=true and ABUSEIPDB_API_KEY | The server received a report while reporting was off. | Enable reporting. The API returns 403 with code `abuseipdb_reporting_disabled`. |
+| AbuseIPDB requires ABUSEIPDB_API_KEY | The server received a check without a configured key. | Set the key. The API returns 404 with code `abuseipdb_disabled`. |
+
+If `ipAddress` is private or malformed, the API returns 400 with code `invalid_ip`. GeoMetrikks never sends that address to AbuseIPDB.

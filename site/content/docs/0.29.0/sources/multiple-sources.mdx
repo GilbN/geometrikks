@@ -1,0 +1,460 @@
+---
+title: Multiple sources
+description: Collect logs from several reverse proxies in one database with local files, Loki or agents.
+---
+
+Choose how to collect logs from your proxies.
+
+- If one machine can read all the files, use [one instance with several files](#one-instance-several-files). The files can come from a shared mount, rsyslog or another log shipper.
+- If your proxies send logs to Grafana Loki, use [one instance to read them from Loki](#loki-as-the-alternative).
+- If the files stay on separate machines, run an agent on each proxy host. This guide shows how to connect them to one full instance and a shared database.
+
+## How it works
+
+Settings > Agents calls the full instance the **head**. The head serves the UI and API and runs [database migrations](../operate/deployment.mdx#migrations) and background jobs. Only the head communicates with CrowdSec, AbuseIPDB and Spamhaus.
+
+An agent runs the same image with `APP_MODE=agent` on the proxy's host or Docker network. It reads local logs, parses requests, looks up locations and writes to the same TimescaleDB database as the head.
+
+Each process publishes live requests through PostgreSQL LISTEN/NOTIFY. The head relays them to the map through `/ws/live`, regardless of which process recorded them.
+
+Each agent has these requirements and limits.
+
+- By default, `LOGPARSER_ENABLED=true` enables access log ingestion. If you set `LOGPARSER_ENABLED=false`, configure `LOGPARSER_ERROR_LOG_PATHS` or `LOKI_ERROR_LOG_QUERIES`. Otherwise, startup fails because the agent has no sources. An [error-only agent](./error-logs.mdx) adds no location to the map.
+- Agents expose only `/health` and `/health/ready`. They have no UI, API, OpenAPI schema, WebSocket feeds or session authentication. They need no `APP_ADMIN_PASSWORD`.
+- Each agent downloads and refreshes its own GeoLite2 databases. Give it MaxMind credentials and a separate GeoIP volume.
+- Agents never migrate the database or create TimescaleDB objects. At startup, each agent [waits up to 120 seconds](#health-during-the-schema-wait) for the head to install the schema revision it expects.
+- An agent writes only its events, its own `server_locations` row when applicable and a heartbeat every 30 seconds.
+
+## Deploy an agent
+
+**An agent can read and write the entire shared database.** Review the [trust model](#trust-model) before you give an agent credentials.
+
+1. Use the same image tag as the head.
+2. Set `APP_MODE=agent` and give the agent a unique `APP_INSTANCE_NAME`.
+3. Supply credentials for the shared database and MaxMind.
+4. Mount the agent's log directory and GeoIP volume.
+
+The example configures an agent named `edge-01`.
+
+```yaml
+services:
+  agent:
+    image: ghcr.io/gilbn/geometrikks:0.29.0   # the same tag as the head
+    restart: unless-stopped
+    stop_grace_period: 20s
+    environment:
+      APP_MODE: agent
+      APP_INSTANCE_NAME: edge-01
+      DB_HOST: timescale.example.internal
+      DB_PORT: "5432"
+      DB_USER: geouser
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_DATABASE: geometrikks
+      MAXMINDDB_USER_ID: ${MAXMINDDB_USER_ID}
+      MAXMINDDB_LICENSE_KEY: ${MAXMINDDB_LICENSE_KEY}
+      LOGPARSER_LOG_PATHS: '["/var/log/access/access.log"]'
+      LOGPARSER_SERVER_NAME: edge-01
+    volumes:
+      - geoip_data:/app/data/geoip
+      - /var/log/nginx:/var/log/access:ro
+    healthcheck:
+      # Nothing answers during the GeoLite2 download or the schema wait,
+      # so start_period covers both.
+      # After a timed-out wait, /health answers 200 and /health/ready 503.
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=5).read()\" || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 150s
+
+volumes:
+  geoip_data:
+```
+
+The supplied Compose file publishes no port for `timescale_db`. If an agent runs on another host, publish port 5432 on the head's VPN or tailnet address. A bare `5432:5432` would expose the database on every interface, including public interfaces.
+
+Add this `ports:` entry on the head.
+
+```yaml
+services:
+  timescale_db:
+    ports:
+      - "100.64.0.10:5432:5432"
+```
+
+Upgrade the head and all agents to the same release together. See [Upgrading](../get-started/upgrading.mdx#several-instances) for what happens when the head uses a newer schema.
+
+### Health during the schema wait
+
+During startup, nothing answers on port 8000, including `/health`. The agent goes through two stages.
+
+1. If the GeoLite2 files are missing or need a refresh, the agent downloads them. It also looks up its public IP address for the map. The heartbeat has not started yet. Downloads usually take seconds but can take minutes on a slow connection.
+2. The agent waits up to 120 seconds for the schema. It writes heartbeats during this wait, so Settings > Agents on the head shows the agent as waiting.
+
+| Result | What happens next |
+| --- | --- |
+| The schema reaches the expected revision. | The agent starts ingestion. Both health routes return 200. |
+| The database has an unknown revision, for example during an upgrade to a newer head. | The agent logs a warning and starts anyway. |
+| The wait reaches 120 seconds. | The agent stays up without ingesting. `/health` returns 200 and `/health/ready` returns 503 until you restart the agent. It does not retry. |
+
+The image checks `/health`, so it reports a timed-out agent as healthy. The Compose example checks `/health/ready`. See [Health checks](../operate/deployment.mdx#health-checks) for both routes.
+
+The `start_period` of 150 seconds allows for a typical download and the schema wait. Failed checks during this period do not count. On a slow connection, increase `start_period` to avoid an `unhealthy` status during the first download.
+
+On plain Docker with the example health check, `docker ps` shows a timed-out agent as `unhealthy`. Services that depend on the agent through `depends_on: condition: service_healthy` keep waiting. Compose does not restart the agent. The `restart: unless-stopped` policy applies only when the container exits.
+
+After the head finishes migrating, run `docker compose restart agent`. For automatic restarts, use Docker Swarm, an autoheal sidecar or a Kubernetes liveness probe on `/health/ready`.
+
+## Settings > Agents
+
+The head and each agent write a heartbeat to the shared database every 30 seconds. Open Settings > Agents on the head. The head appears first. Each row shows the version, server names, lines and failures in the last 5 minutes, and last check-in time.
+
+Select a row to see ingestion counters, GeoIP databases, scheduled jobs, server locations and the last error. Each access and error log source has its own status indicator. The [lock and the Connection row](#the-lock-and-the-connection-row) show whether the database connection uses encryption.
+
+After 180 seconds without a heartbeat, the agent's status changes to "not checking in". Only then does **Remove** appear. If the agent is still running, its next heartbeat restores the row.
+
+On Settings > Status, each agent that needs attention has a card that links to its row. The most severe problem determines whether the card is red or amber. The Agents row summarizes the problems in order of severity. For example, it might show "3 agents, 1 not checking in, 1 out of date". The sidebar status dot turns amber. Without agents, the page omits the cards and the Agents row.
+
+### Instance names
+
+Set a unique `APP_INSTANCE_NAME` for each agent. The name identifies the process in the heartbeat table. The head defaults to `head` and each agent defaults to `agent`. Two unnamed agents overwrite the same row, so you see only the status of the last one to write. The head flags default agent names and names that multiple processes share.
+
+The `LOGPARSER_SERVER_NAME` setting identifies the server on each request. One agent can read logs for two servers and still occupy one row.
+
+## Server names and locations
+
+Set `LOGPARSER_SERVER_NAME` for each server. Access Logs, Geo Logs and the map use this name in the Server filter. You choose the name independently of the nginx `server_name` directive.
+
+If you omit the setting, GeoMetrikks uses the machine's hostname. In Docker, this is the container's hostname. The supplied Compose file sets `hostname: geometrikks`, but `.env.example` sets `LOGPARSER_SERVER_NAME=my-server`. A default installation therefore records `my-server`.
+
+The live map shows one beacon per server. Each route ends at the server that recorded the request. At startup, each process that reads traffic locates its public IP address. It checks again every `MAP_SERVER_LOCATION_REFRESH_HOURS` hours, by default every 24 hours.
+
+CGNAT, a VPN exit or logs from another machine can give the wrong location. To override detection, set `MAP_SERVER_LOCATIONS` on the head. Use a JSON object with server names as keys.
+
+```dotenv
+MAP_SERVER_LOCATIONS={"edge-01": [60.39, 5.32]}
+```
+
+An override takes precedence over automatic detection, including detection by an agent. If you remove an entry, the head deletes its row at the next startup. The server restores the detected location at its next check.
+
+On Settings > Status, open Server locations. Each entry shows its location and whether it came from detection or an override. See [Map settings](../reference/configuration.mdx#map).
+
+### CDN advisories
+
+By default, `APP_PROXY_ADVISORY` enables CDN checks. Every 5 minutes, the head checks the last hour of Access Logs rows for CDN addresses. Settings > Status shows these advisories for agent sources with `LOGPARSER_SEND_LOGS=true`.
+
+GeoMetrikks never stores private peer lines. Each agent checks them locally and sends advisories in its heartbeat. See [Real client IP behind a proxy](./proxy-setup.mdx#limits).
+
+## A head that tails nothing
+
+If agents handle all access logs, disable access log ingestion on the head. Leave error sources unset there if agents also handle all error logs.
+
+```dotenv
+LOGPARSER_ENABLED=false
+```
+
+The head still serves the UI and API and runs its other tasks. After an agent has run for 5 minutes, the sidebar shows the Live traffic card. Even with `LOGPARSER_ENABLED=false`, it totals requests per minute across all reporting instances. The chart covers up to 30 minutes.
+
+On Settings > Status, the Ingestion row shows the agents' ingestion state, line counters and access and error log sources. Agent ingestion problems give the head an Attention status, consistent with the Agents row and sidebar. They do not change the head's status to Degraded.
+
+## CrowdSec
+
+On the head, set `CROWDSEC_LAPI_URL` and the credentials for the central CrowdSec LAPI. Only the head manages bans. GeoMetrikks agents ignore all `CROWDSEC_*` settings. CrowdSec's own agents continue to report to the central LAPI. See [CrowdSec](../features/crowdsec.mdx) for setup.
+
+## Encrypt the database link
+
+The supplied database has TLS off. Connections use plain text unless a VPN or tailnet encrypts the traffic. You can also enable TLS on the database connection itself.
+
+The database driver reads the standard PostgreSQL environment variables `PGSSLMODE`, `PGSSLROOTCERT`, `PGSSLCERT` and `PGSSLKEY`. GeoMetrikks has no separate TLS settings. Without these variables, an instance uses TLS when the database offers it but does not verify the database's certificate.
+
+These instructions use the supplied `docker-compose.yml` on the head.
+
+### Make the certificates
+
+1. Create a `certs` directory next to the head's `docker-compose.yml`.
+2. List every `DB_HOST` value your agents use in `subjectAltName`, separated by commas. Use `DNS:` for a hostname and `IP:` for an address. An IP address in a `DNS:` entry causes `verify-full` to fail with `IP address mismatch`.
+3. In `certs`, run these commands with your names and addresses. They create a certificate authority (CA) and a server certificate signed by that CA.
+
+The example uses `timescale.example.internal` from [Deploy an agent](#deploy-an-agent) and `100.64.0.10`, the address where the head publishes the database port.
+
+```bash
+openssl req -x509 -new -nodes -newkey rsa:4096 -days 3650 \
+  -keyout ca.key -out ca.crt -subj "/CN=GeoMetrikks database CA"
+openssl req -new -nodes -newkey rsa:2048 \
+  -keyout server.key -out server.csr -subj "/CN=timescale.example.internal"
+printf 'subjectAltName=DNS:timescale.example.internal,IP:100.64.0.10\n' > server.ext
+openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
+  -days 825 -extfile server.ext -out server.crt
+```
+
+Keep the signing key `ca.key` in this directory. Do not mount it. Copy only the CA certificate `ca.crt` to each agent.
+
+The server certificate expires after 825 days. After expiry, agents that verify the certificate cannot connect. To renew it, run the last signing command again. Then run `docker compose restart timescale_db`.
+
+### Turn TLS on in the database
+
+Before startup, the database checks the owner and permissions of `server.key`. In the `timescale/timescaledb-ha` image, the `postgres` user has UID 1000. Give that user ownership of the key and set mode 600.
+
+```bash
+chmod 600 server.key
+sudo chown 1000:1000 server.key
+```
+
+If other users can read the key, the database cannot start. Its log shows `private key file "/certs/server.key" has group or world access`.
+
+Keep the existing `command:` entries in the head's `docker-compose.yml`. They configure the [TimescaleDB background workers](../operate/timescaledb-workers.mdx). Without them, TimescaleDB can log `out of background workers` when jobs run together.
+
+1. Append the three SSL options below to the `command:` list for `timescale_db`.
+2. Mount the server certificate and key.
+
+```yaml
+services:
+  timescale_db:
+    command:
+      - -c
+      - timescaledb.max_background_workers=40
+      - -c
+      - max_parallel_workers=8
+      - -c
+      - max_worker_processes=51
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/server.crt
+      - -c
+      - ssl_key_file=/certs/server.key
+    volumes:
+      - timescale_data:/home/postgres/pgdata/data
+      - ./certs/server.crt:/certs/server.crt:ro
+      - ./certs/server.key:/certs/server.key:ro
+```
+
+Recreate the container. Then check the TLS setting.
+
+```bash
+docker compose up -d timescale_db
+docker compose exec timescale_db psql -U geouser -d geometrikks -c 'SHOW ssl'
+```
+
+Check that the result is `on`.
+
+### Point each agent at the CA
+
+1. Copy `ca.crt` next to the agent's `docker-compose.yml`.
+2. Check that the app user can read the certificate. Its `PUID` defaults to 1000. The certificate contains no secret, so mode 644 is sufficient.
+3. Add the following settings and mount to the agent from [Deploy an agent](#deploy-an-agent). Keep the existing entries.
+
+```yaml
+services:
+  agent:
+    environment:
+      DB_HOST: timescale.example.internal
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /certs/ca.crt
+    volumes:
+      - ./ca.crt:/certs/ca.crt:ro
+```
+
+With `verify-full`, the driver checks that your CA signed the database certificate and that the certificate names `DB_HOST`. If the CA does not match, the agent cannot connect. It logs `certificate verify failed`.
+
+Pass `PGSSL*` variables to the driver through `environment:` or a file listed in `env_file:`. A `.env` file that Compose uses only for `${...}` substitution does not set the driver's environment. Neither does a file that only the app reads. Omit unused settings. An empty `PGSSLMODE` causes every connection to fail.
+
+Run `docker compose up -d agent` to apply the changes.
+
+### Refuse connections without TLS
+
+Even with TLS enabled, the database accepts plain connections from clients such as agents with `PGSSLMODE=disable`. To require TLS, change the last rule in `pg_hba.conf` from `host` to `hostssl`. Then reload the database configuration.
+
+```bash
+docker compose exec timescale_db sed -i 's/^host all all all scram-sha-256$/hostssl all all all scram-sha-256/' /home/postgres/pgdata/data/pg_hba.conf
+docker compose exec timescale_db psql -U geouser -d geometrikks -c 'SELECT pg_reload_conf()'
+```
+
+Check that the rule changed. The `sed` command only matches the image's exact default line. The reload returns `t` even when the command changes nothing.
+
+```bash
+docker compose exec timescale_db psql -U geouser -d geometrikks -Atc "SELECT type, options, error FROM pg_hba_file_rules ORDER BY rule_number DESC LIMIT 1"
+```
+
+Check for `hostssl||`. A nonempty third field indicates an error. The database keeps its old rules until you correct the file.
+
+The `timescale_data` volume preserves `pg_hba.conf` across restarts and container replacements. A client without TLS now gets `no pg_hba.conf entry for host ..., no encryption`. The head needs no change. Without `PGSSL*` variables, it tries TLS first and connects.
+
+### Restart after a change
+
+Restart every instance after a TLS change on the database or any instance. Pooled connections keep their original TLS state for up to `DB_POOL_RECYCLE`, one hour by default. Until then, the lock on Settings > Agents can change between heartbeats.
+
+After a database change, run `docker compose restart app` on the head. Run `docker compose restart agent` on each agent.
+
+### Client certificates
+
+You can require a client certificate in addition to the password. Once you enable this rule, every instance, including the head, needs a valid certificate signed by your CA. A password alone cannot establish a connection.
+
+In the `certs` directory, sign one certificate for each instance. Set the common name (CN) to the database user, `geouser` in the supplied Compose file.
+
+```bash
+openssl req -new -nodes -newkey rsa:2048 \
+  -keyout edge-01.key -out edge-01.csr -subj "/CN=geouser"
+openssl x509 -req -in edge-01.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
+  -days 825 -out edge-01.crt
+```
+
+For the head, repeat the commands with `head` in place of `edge-01`. Client certificates also expire after 825 days. Once the rule is active, an expired certificate prevents the instance from connecting.
+
+Configure the database to check client certificates before you require them. Add `ssl_ca_file` to the `command:` list for `timescale_db`. Mount `ca.crt` in that container.
+
+```yaml
+services:
+  timescale_db:
+    command:
+      - -c
+      - timescaledb.max_background_workers=40
+      - -c
+      - max_parallel_workers=8
+      - -c
+      - max_worker_processes=51
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/server.crt
+      - -c
+      - ssl_key_file=/certs/server.key
+      - -c
+      - ssl_ca_file=/certs/ca.crt
+    volumes:
+      - timescale_data:/home/postgres/pgdata/data
+      - ./certs/server.crt:/certs/server.crt:ro
+      - ./certs/server.key:/certs/server.key:ro
+      - ./certs/ca.crt:/certs/ca.crt:ro
+```
+
+Run `docker compose up -d timescale_db`.
+
+Copy each agent's certificate and key next to its `docker-compose.yml`. Give the app user ownership of the key. Set mode 600 so only that user can read it. If you changed `PUID`, replace 1000 with your value.
+
+```bash
+chmod 600 edge-01.key
+sudo chown 1000:1000 edge-01.key
+```
+
+Repeat the permission changes for `head.key` on the head.
+
+Mount each instance's certificate and key. Set `PGSSLCERT` and `PGSSLKEY` to their paths in the container. For an agent, use the following entries.
+
+```yaml
+services:
+  agent:
+    environment:
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /certs/ca.crt
+      PGSSLCERT: /certs/edge-01.crt
+      PGSSLKEY: /certs/edge-01.key
+    volumes:
+      - ./ca.crt:/certs/ca.crt:ro
+      - ./edge-01.crt:/certs/edge-01.crt:ro
+      - ./edge-01.key:/certs/edge-01.key:ro
+```
+
+On the head, add these entries to the existing `app` service.
+
+```yaml
+services:
+  app:
+    environment:
+      PGSSLCERT: /certs/head.crt
+      PGSSLKEY: /certs/head.key
+    volumes:
+      - ./certs/head.crt:/certs/head.crt:ro
+      - ./certs/head.key:/certs/head.key:ro
+```
+
+A restart alone cannot apply new variables or mounts.
+
+1. Run `docker compose up -d agent` on each agent.
+2. Run `docker compose up -d app` on the head.
+3. Check that every instance is running. Stopped instances do not appear in the results. Several instances can share an address behind Docker or NAT.
+4. Check that every connection sends a certificate.
+
+```bash
+docker compose exec timescale_db psql -U geouser -d geometrikks -Atc "SELECT client_addr, client_dn FROM pg_stat_ssl JOIN pg_stat_activity USING (pid) WHERE client_addr IS NOT NULL"
+```
+
+Each line shows one open connection's address and certificate name. Every line should end in `/CN=geouser`. If a line ends immediately after `|`, the instance has no certificate. Fix that instance before you continue.
+
+**Enabling the `clientcert` rule too early can block all connections.** Without `ssl_ca_file`, the database rejects connections with `client certificates can only be checked if a root certificate store is available`. With the CA in place, the database still rejects any instance without a valid certificate.
+
+Add `clientcert=verify-full` to the `hostssl` rule from [Refuse connections without TLS](#refuse-connections-without-tls). Reload the configuration.
+
+```bash
+docker compose exec timescale_db sed -i 's/^hostssl all all all scram-sha-256$/hostssl all all all scram-sha-256 clientcert=verify-full/' /home/postgres/pgdata/data/pg_hba.conf
+docker compose exec timescale_db psql -U geouser -d geometrikks -c 'SELECT pg_reload_conf()'
+```
+
+Repeat the [rule check](#refuse-connections-without-tls). Check that the result is `hostssl|{clientcert=verify-full}|`.
+
+To remove the certificate requirement, reverse the change with the following commands.
+
+```bash
+docker compose exec timescale_db sed -i 's/^hostssl all all all scram-sha-256 clientcert=verify-full$/hostssl all all all scram-sha-256/' /home/postgres/pgdata/data/pg_hba.conf
+docker compose exec timescale_db psql -U geouser -d geometrikks -c 'SELECT pg_reload_conf()'
+```
+
+Repeat the [rule check](#refuse-connections-without-tls). The result should be `hostssl||`. The `docker compose exec` command still works because it connects inside the container.
+
+If an instance cannot connect, check its log.
+
+- With `verify-full`, a missing client certificate produces `connection requires a valid client certificate`.
+- Without `PGSSLMODE`, as on the head, the instance retries without TLS. It logs `no pg_hba.conf entry ... no encryption`.
+- If the CN differs from the database user, the instance logs `password authentication failed`. The database log shows `CN mismatch`.
+
+### The lock and the Connection row
+
+Each instance reports the connection to `DB_HOST`. If you use a connection pooler such as PgBouncer, the lock describes the connection to the pooler.
+
+| Lock | Connection row | When |
+|---|---|---|
+| Closed, green | `encrypted, server verified` | `PGSSLMODE=verify-full` |
+| Closed, in the normal text color | `encrypted` | TLS without server name verification. Examples include no `PGSSL*` variables, `require` or `verify-ca`. |
+| Open, gray | `not encrypted` | `PGSSLMODE=disable`, or a database with TLS off |
+
+The `verify-ca` mode checks the CA signature but skips the name check. The connection therefore shows `encrypted`. The same label applies to `require` with `PGSSLROOTCERT`.
+
+On Settings > Agents, look for the lock after the instance name. On narrow rows, it moves to the start of the second line.
+
+- On a desktop, select the row. Look for Connection under Database.
+- On a phone, tap the row. Open Instance and look under Database. The drawer also shows the lock after the name in its title. The next line describes the state, such as `database connection encrypted, server verified`.
+
+Older releases send no connection report, so their rows have no lock. The `/health` endpoint omits the connection state. Each instance logs `database_link_state` at info level when it first detects the state and whenever it changes. The event includes `encrypted` and `server_verified`.
+
+### Errors that name no file
+
+A `heartbeat_write_failed` warning can include `[Errno 2] No such file or directory`, `[Errno 13] Permission denied` or `[Errno 21] Is a directory`. These errors do not identify the file.
+
+Check the startup log for `database_tls_file_unusable`. Its `variable`, `path` and `reason` fields identify the problem. Check each `PGSSL*` path and the app user's read permissions.
+
+If a file is missing at `docker compose up`, Compose creates a directory in its place. The driver then reports Errno 21.
+
+1. Remove the directory that Compose created for the missing file.
+2. Copy the file to the correct path.
+3. Run `docker compose up -d --force-recreate agent` on the agent. On the head, use `app` in place of `agent`.
+
+## Trust model
+
+Agents use shared database credentials. Anyone who can run an agent can read and write every server's traffic history. GeoMetrikks accepts all data that reaches the database. There is no per-agent database identity or tenant separation.
+
+Share a database only when all parties can share all the data. To revoke one agent's access, change the shared password on every remaining instance. Use a VPN or tailnet for agent connections. Keep the database off the public internet. To encrypt the connection and verify the database's identity, see [Encrypt the database link](#encrypt-the-database-link).
+
+## One instance, several files
+
+If one machine can read all the log files, a single full instance can keep their traffic separate. Set `LOGPARSER_SERVER_NAME` to a JSON list in the same order as `LOGPARSER_LOG_PATHS`.
+
+```dotenv
+LOGPARSER_LOG_PATHS=["/var/log/access/edge-01.log", "/var/log/access/edge-02.log"]
+LOGPARSER_SERVER_NAME=["edge-01", "edge-02"]
+```
+
+Each file now has a separate entry in the Server filters and its own server location on the map.
+
+## Loki as the alternative
+
+If the proxies already send logs to [Grafana Loki](./loki.mdx), one full instance can read all their access and error logs. Use a separate LogQL selector for each proxy and log type. Assign each proxy a server name. You need no agents and can leave the database port closed to other hosts.
