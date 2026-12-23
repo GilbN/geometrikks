@@ -60,6 +60,8 @@ TZ=Europe/Oslo
 
 #### Nginx Proxy Manager
 
+If you use [NPMplus](#npmplus), skip to its log paths.
+
 Use a single combined error log for proxy hosts. If you also read `proxy-host-*_error.log` files, GeoMetrikks stores each line twice.
 
 Add this directive to `/data/nginx/custom/server_proxy.conf`. This file also configures the [NPM access log](./nginx-proxy-manager.mdx).
@@ -83,6 +85,18 @@ TZ=Europe/Oslo
 ```
 
 Read only `geometrikks_error.log`. NPM's logrotate rule covers `/data/logs/*_error.log`. To include redirection hosts, add the same `error_log` directive to `server_redirect.conf`. For 404 hosts, add it to `server_dead.conf`.
+
+#### NPMplus
+
+Use the directory from the [NPMplus access log setup](./nginx-proxy-manager.mdx#npmplus). This directive replaces the inherited error log for proxy, redirection and 404 hosts.
+
+Add it to `/opt/npmplus/custom_nginx/server_http.conf` on the host.
+
+```nginx
+error_log /data/geometrikks/error.log warn;
+```
+
+[Check the configuration and restart NPMplus](./nginx-proxy-manager.mdx#restart-npmplus). In the GeoMetrikks `.env` file, set `LOGPARSER_ERROR_LOG_PATHS=/var/log/access/error.log`. Set `TZ` to the same value as in NPMplus. Run `docker compose up -d` in the GeoMetrikks directory.
 
 ### Caddy
 

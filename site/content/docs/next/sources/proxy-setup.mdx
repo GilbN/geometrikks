@@ -91,6 +91,8 @@ For a Cloudflare Tunnel, check whether the file covers the network that `cloudfl
 
 ## Nginx Proxy Manager
 
+If you use NPMplus, skip to the [NPMplus settings](#npmplus).
+
 Append the realip directives to `/data/nginx/custom/http_top.conf` inside the NPM container. Keep the existing `geometrikks_json` format from the [Nginx Proxy Manager guide](./nginx-proxy-manager.mdx#set-up-the-json-log). NPM includes the file at the start of the `http` block, so the directives apply to all hosts.
 
 ```nginx
@@ -105,6 +107,17 @@ Run this command to check the configuration. If the check succeeds, the command 
 ```bash
 docker exec <npm-container> sh -c 'nginx -t && nginx -s reload'
 ```
+
+## NPMplus
+
+NPMplus already sets `real_ip_header`. If you add it again, nginx reports `"real_ip_header" directive is duplicate`.
+
+In the NPMplus Compose file, set the environment variable for the proxy that connects to NPMplus.
+
+- For Cloudflare, set `TRUST_CLOUDFLARE=true`.
+- For another proxy, set `TRUST_IP` to its addresses or subnets. Separate entries with spaces, as in `TRUST_IP=192.0.2.10 192.0.2.11`.
+
+Run `docker compose up -d` in the NPMplus directory. Check that `client_ip` in the [JSON access log](./nginx-proxy-manager.mdx#npmplus) shows the visitor's address.
 
 ## Traefik
 

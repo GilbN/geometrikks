@@ -87,6 +87,9 @@
   margin: 0 0.19em 0 0.06em;
 }
 
+.prose code {
+  overflow-wrap: break-word;
+}
 /* Setting names like ABUSEIPDB_BLACKLIST_REFRESH_HOURS have no break points, so two of them in one row overflow a narrow column. */
 .prose td code {
   overflow-wrap: anywhere;
