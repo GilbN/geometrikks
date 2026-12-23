@@ -43,6 +43,14 @@ export const docsMetadata = new Map<string, DocsMetadata>([
     },
   ],
   [
+    "sources/zoraxy",
+    {
+      title: "Zoraxy access log dashboard and live map",
+      description:
+        "Turn on Zoraxy's JSON access log and map its requests live. Record response times, bytes and user names, and keep the client IP behind Cloudflare.",
+    },
+  ],
+  [
     "sources/loki",
     {
       title: "Read reverse proxy logs from Grafana Loki",

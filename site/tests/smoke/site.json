@@ -141,6 +141,12 @@
     "absent": ["loses request times"]
   },
   {
+    "path": "/docs/next/sources/zoraxy/",
+    "status": 200,
+    "scope": "article",
+    "contains": ["geometrikks-json", "Trusted Proxy"]
+  },
+  {
     "path": "/docs/next/sources/loki/",
     "status": 200,
     "scope": "article",

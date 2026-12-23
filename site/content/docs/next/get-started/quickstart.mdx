@@ -46,6 +46,7 @@ Follow the guide for your proxy to set up its access log.
 - [Nginx Proxy Manager](../sources/nginx-proxy-manager.mdx) needs a second log for live traffic. You can import its rotated logs separately.
 - [NPMplus](../sources/nginx-proxy-manager.mdx#npmplus) needs a separate JSON log in its own directory.
 - [Traefik](../sources/traefik.mdx) and [Caddy](../sources/caddy.mdx) need a JSON access log on disk.
+- [Zoraxy](../sources/zoraxy.mdx) needs its JSON access log turned on in the settings.
 - For [Pangolin](../sources/traefik.mdx#pangolin), use the Traefik log on the Pangolin server.
 
 By default, GeoMetrikks reads `/var/log/nginx/access.log` on the host. If your proxy writes to a different file, change the paths in `.env`.

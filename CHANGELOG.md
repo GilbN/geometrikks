@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- [Zoraxy](https://geometrikks.dev/docs/sources/zoraxy/) can be a log source through the JSON access log in Zoraxy 3.3.6 and later.
+
 ## [0.29.0] - 2026-12-22
 
 ### Added

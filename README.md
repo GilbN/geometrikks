@@ -39,7 +39,7 @@ The [Quickstart](https://geometrikks.dev/docs/get-started/quickstart/) covers th
 
 ## Integrations
 
-- **Reverse proxies.** Tails the access logs of [nginx](https://geometrikks.dev/docs/sources/nginx/), [Nginx Proxy Manager](https://geometrikks.dev/docs/sources/nginx-proxy-manager/), [Traefik](https://geometrikks.dev/docs/sources/traefik/) (Pangolin included) and [Caddy](https://geometrikks.dev/docs/sources/caddy/).
+- **Reverse proxies.** Tails the access logs of [nginx](https://geometrikks.dev/docs/sources/nginx/), [Nginx Proxy Manager](https://geometrikks.dev/docs/sources/nginx-proxy-manager/), [Traefik](https://geometrikks.dev/docs/sources/traefik/) (Pangolin included), [Caddy](https://geometrikks.dev/docs/sources/caddy/) and [Zoraxy](https://geometrikks.dev/docs/sources/zoraxy/).
 - **[Grafana Loki](https://geometrikks.dev/docs/sources/loki/).** Reads proxy logs your Loki already collects, instead of or next to log files.
 - **[CrowdSec](https://geometrikks.dev/docs/features/crowdsec/).** Shows decisions and alerts from your Local API next to the traffic behind them, and bans or unbans an IP from the map, the tables or the IP inspector.
 - **[Spamhaus DROP](https://geometrikks.dev/docs/features/drop-lists/).** Marks traffic from networks on the DROP and ASN-DROP lists, ready to ban through CrowdSec.

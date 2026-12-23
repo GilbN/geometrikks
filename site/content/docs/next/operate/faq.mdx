@@ -49,7 +49,7 @@ Use the advisory to choose a fix.
 
 - If the configured format is wrong, set `LOGPARSER_LOG_FORMATS` or `LOKI_FORMATS` to the format your proxy writes. If the advisory offers `auto`, you can use it instead.
 - For multiple sources, list the formats in JSON in the same order as `LOGPARSER_LOG_PATHS` or `LOKI_QUERIES`. Loki numbering starts at `loki:1`, then `loki:2`. See the [Log parser](../reference/configuration.mdx#log-parser) and [Loki](../reference/configuration.mdx#loki) settings.
-- If the lines lack required fields, configure your proxy to include them. Check the fields for [nginx](../sources/nginx.mdx#rules-for-the-format), [Traefik](../sources/traefik.mdx#fields-geometrikks-reads), [Caddy](../sources/caddy.mdx) or [Nginx Proxy Manager](../sources/nginx-proxy-manager.mdx).
+- If the lines lack required fields, configure your proxy to include them. Check the fields for [nginx](../sources/nginx.mdx#rules-for-the-format), [Traefik](../sources/traefik.mdx#fields-geometrikks-reads), [Caddy](../sources/caddy.mdx), [Zoraxy](../sources/zoraxy.mdx) or [Nginx Proxy Manager](../sources/nginx-proxy-manager.mdx).
 - If you need only the map, set `LOGPARSER_SEND_LOGS=false`. This disables Access Logs rows for **every source on the instance**. It suppresses the warning for sources that lack only the extra fields.
 
 Restart GeoMetrikks after the fix. If you changed `.env`, run `docker compose up -d` to apply the changes. A running process keeps its original rejection even after the proxy writes valid lines.

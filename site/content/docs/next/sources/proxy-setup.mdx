@@ -5,7 +5,7 @@ description: Configure your proxy to log the visitor's IP address behind a CDN, 
 
 GeoMetrikks uses the IP address in your reverse proxy's access log for the map and analytics. If the log contains a CDN address, the map shows the CDN's data center. A private or loopback address such as 10.x, 192.168.x or 127.x has no map location.
 
-Configure each proxy in the chain to pass on the visitor's address. Configure nginx, Traefik or Caddy to record that address in the access log.
+Configure each proxy in the chain to pass on the visitor's address. Configure nginx, Traefik, Caddy or Zoraxy to record that address in the access log.
 
 ## How to tell
 
@@ -169,6 +169,18 @@ If clients can reach Caddy directly from the internet, use a firewall or equival
 Put `CF-Connecting-IP` first in `client_ip_headers` so Caddy uses Cloudflare's single address. If another trusted proxy can appear in the chain, keep `X-Forwarded-For` as a fallback. Otherwise, remove it.
 
 Check that `client_ip` in the access log contains the visitor's address. The nginx and Traefik settings above do not apply to Caddy.
+
+## Zoraxy
+
+By default, Zoraxy logs the address that connects to it. With Cloudflare in front, follow these steps to log the visitor's address.
+
+1. Open **Access Control** and select **Access Rule Editor**, then the **Edit** tab.
+2. Select each access rule that your proxy hosts use and turn on **Enable Trusted Proxy Gating**. Hosts without their own rule use the default rule.
+3. Open **Trusted Proxy** and check that the list contains Cloudflare's published IPv4 and IPv6 ranges. Zoraxy adds them by default.
+
+If the advisory on Settings > Status names an nginx directive, follow these steps instead. Zoraxy writes the same log format as the nginx setup.
+
+Check that `client_ip` in the [JSON access log](./zoraxy.mdx) shows the visitor's address.
 
 ## Tailscale-only
 

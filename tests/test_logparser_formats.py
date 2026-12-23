@@ -1228,6 +1228,69 @@ def test_sniff_format_gjson() -> None:
     assert sniffed.geo_only is False
 
 
+# Lines written by Zoraxy's JSON access log.
+ZORAXY_LOGIN = (
+    r'{"client_ip":"81.2.69.142","timestamp":"2026-12-23T13:28:53.897+01:00","method":"GET",'
+    r'"path":"/hello?in=1","protocol":"HTTP/1.1","status":"200","bytes":"11","host":"auth.example.com",'
+    r'"referrer":"https://www.example.com/from","user_agent":"tab\there \"quoted\" \\ back",'
+    r'"remote_user":"alice","request_time":"0.701","upstream_time":"0.700"}'
+)
+ZORAXY_DENIED = (
+    '{"client_ip":"2.125.160.216","timestamp":"2026-12-23T13:28:53.904+01:00","method":"GET",'
+    '"path":"/hello","protocol":"HTTP/2.0","status":"403","bytes":"2181","host":"app.example.com",'
+    '"referrer":"","user_agent":"","remote_user":"","request_time":"0.000","upstream_time":""}'
+)
+ZORAXY_WEBSOCKET = (
+    '{"client_ip":"2001:218::1","timestamp":"2026-12-23T13:28:59.568+01:00","method":"GET",'
+    '"path":"/ws?room=1","protocol":"HTTP/1.1","status":"101","bytes":"1345","host":"app.example.com",'
+    '"referrer":"","user_agent":"example-ws","remote_user":"","request_time":"3.006","upstream_time":""}'
+)
+ZORAXY_TEXT = (
+    "[2026-12-23 13:28:51.222195] [router:host-http] [origin:app.example.com] [client: 81.2.69.142] "
+    "[useragent: Mozilla/5.0] GET /hello?q=1 200"
+)
+
+
+def test_zoraxy_access_log_fills_every_field() -> None:
+    norm = GeometrikksJsonFormat().parse(ZORAXY_LOGIN)
+    assert norm is not None
+    assert norm.ip_address == "81.2.69.142"
+    assert norm.timestamp == datetime(
+        2026, 12, 23, 13, 28, 53, 897000, tzinfo=timezone(timedelta(hours=1))
+    )
+    assert norm.method == "GET"
+    assert norm.path == "/hello?in=1"
+    assert norm.http_version == "HTTP/1.1"
+    assert norm.status_code == 200
+    assert norm.bytes_sent == 11
+    assert norm.host == "auth.example.com"
+    assert norm.referrer == "https://www.example.com/from"
+    assert norm.user_agent == 'tab\there "quoted" \\ back'
+    assert norm.remote_user == "alice"
+    assert norm.request_time == pytest.approx(0.701)
+    assert norm.upstream_response_time == pytest.approx(0.700)
+
+
+@pytest.mark.parametrize("line, status", [(ZORAXY_DENIED, 403), (ZORAXY_WEBSOCKET, 101)])
+def test_zoraxy_request_without_upstream_time(line: str, status: int) -> None:
+    fmt = GeometrikksJsonFormat()
+    norm = fmt.parse(line)
+    assert norm is not None
+    assert norm.status_code == status
+    assert norm.upstream_response_time is None
+    assert norm.remote_user is None
+    assert fmt.detect_malformed(norm) == (False, None)
+
+
+def test_sniff_format_zoraxy() -> None:
+    sniffed = sniff_format([ZORAXY_DENIED, ZORAXY_LOGIN])
+    assert sniffed is not None
+    assert sniffed.format.name == "geometrikks-json"
+    assert sniffed.geo_only is False
+    # Zoraxy's text log sits in the same directory and has no bytes or offset.
+    assert sniff_format([ZORAXY_TEXT]) is None
+
+
 def test_json_adapters_decline_each_others_lines() -> None:
     for foreign in (TRAEFIK_FULL, CADDY_FULL):
         assert GeometrikksJsonFormat().parse(foreign) is None

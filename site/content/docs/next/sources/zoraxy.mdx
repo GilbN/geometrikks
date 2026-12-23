@@ -1,0 +1,57 @@
+---
+title: Zoraxy
+description: Turn on Zoraxy's JSON access log and read it in GeoMetrikks with response times, bytes and user names.
+---
+
+Zoraxy 3.3.6 and later can write a JSON access log next to its own text log. GeoMetrikks reads the JSON file in `geometrikks-json` format. It cannot read the text log, `zr_<year>-<month>.log`, which has no bytes, response times or UTC offset.
+
+If Zoraxy runs behind Cloudflare, [check the client address](#client-address) first.
+
+## Turn on the JSON access log
+
+1. In Zoraxy, open **Utilities** and select the **Logger** tab.
+2. Select **Enable JSON Access Log**.
+3. Turn on **Enable Log Rotation** and set **Maximum Log File Size**, for example `200M`. Without rotation the file keeps growing.
+4. Select **Save Settings**.
+
+Zoraxy starts writing at once. It adds one line to `access.log` in its log folder when a request ends.
+
+```json
+{"client_ip":"203.0.113.7","timestamp":"2026-12-23T14:02:31.482+02:00","method":"GET","path":"/library?page=2","protocol":"HTTP/2.0","status":"200","bytes":"20580","host":"app.example.com","referrer":"https://app.example.com/","user_agent":"Mozilla/5.0","remote_user":"","request_time":"0.187","upstream_time":"0.121"}
+```
+
+## Point GeoMetrikks at the file
+
+The Zoraxy container keeps its logs in `/opt/zoraxy/config/log`. In GeoMetrikks' `.env`, set `ACCESS_LOG_DIR` to that directory on the host. Compose mounts it at `/var/log/access` with read-only access. Set `LOGPARSER_LOG_PATHS` to the file path inside the container.
+
+```dotenv
+ACCESS_LOG_DIR=/path/to/zoraxy/config/log
+LOGPARSER_LOG_PATHS=/var/log/access/access.log
+```
+
+GeoMetrikks detects the log format from the lines in the file. To specify the format yourself, set `LOGPARSER_LOG_FORMATS=geometrikks-json`.
+
+Run `docker compose up -d` to recreate the container with the new mount.
+
+Zoraxy renames a full `access.log` to `access.<date>-<time>.log` and starts a new one. GeoMetrikks continues to read the new file after each rotation.
+
+## Client address
+
+GeoMetrikks reads `client_ip` from the log. By default, Zoraxy logs the address that connects to it. If Cloudflare sits in front of Zoraxy, that is Cloudflare's address and the map shows its data center.
+
+To log the visitor's address, turn on **Enable Trusted Proxy Gating** in Zoraxy's access rules. See [Real client IP behind a proxy](./proxy-setup.mdx#zoraxy).
+
+## Response times
+
+`request_time` covers the whole request, including the time it takes to send the response body to the client. `upstream_time` ends when the upstream sends its response headers. For a large download, it stays short while `request_time` grows. nginx's `$upstream_response_time` also includes the response body.
+
+A WebSocket is one line, written when the connection closes. Its `request_time` is the time the connection was open. It has no `upstream_time`.
+
+To show upstream response times in Access Logs, open the Columns menu and select "Upstream res time".
+
+## What the log leaves out
+
+- **Requests that Zoraxy does not log.** The JSON log follows the text log. In a proxy rule, **Disable Requests Logging** and the error and success options below it apply to both.
+- **Successful requests over plain HTTP** to a host with **Allow plain HTTP access**, and Zoraxy's page for a host it does not know. The text log does not have them either.
+- **User names from forward auth and OAuth2.** `remote_user` contains users of Zoraxy's basic auth and its own single sign-on.
+- **Referrer query strings.** Zoraxy removes them. The request path keeps its query string.
