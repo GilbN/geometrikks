@@ -25,6 +25,9 @@ const EXTRA_ENV_NAMES = new Set([
   "SMOKE_ADMIN_PASSWORD",
   // linuxserver image variable; proxy-setup's SWAG real-ip mod (`DOCKER_MODS=linuxserver/mods:swag-cloudflare-real-ip`).
   "DOCKER_MODS",
+  // NPMplus reads these settings to get the visitor's address from a proxy.
+  "TRUST_CLOUDFLARE",
+  "TRUST_IP",
   // Legacy names: the fields carrying LEGACY_FIELD_MARKER in geometrikks/config/settings.py.
   "LOGPARSER_HOST_NAME",
   "MAP_HOME_LOCATIONS",
