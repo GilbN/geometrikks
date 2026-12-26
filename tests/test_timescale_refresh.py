@@ -31,6 +31,7 @@ def make_engine(recorder: list, chunks: Sequence[tuple[datetime, datetime]] = ((
 
     conn = MagicMock()
     conn.execute = AsyncMock(return_value=chunks)
+    conn.rollback = AsyncMock()
     conn.get_raw_connection = AsyncMock(return_value=raw)
     conn.__aenter__ = AsyncMock(return_value=conn)
     conn.__aexit__ = AsyncMock(return_value=False)
@@ -232,3 +233,22 @@ async def test_a_failed_window_is_named_and_does_not_stop_the_others(monkeypatch
     assert attempts == [days[0], days[0], days[1], days[2]]
     [warning] = [entry for entry in logs if entry["log_level"] == "warning"]
     assert warning["positional_args"][1:3] == (days[1], days[1] + timedelta(days=1))
+
+
+async def test_a_retry_leaves_out_a_day_dropped_while_it_waited(monkeypatch) -> None:
+    dropped, kept = START, START + timedelta(days=1)
+    chunks = [(dropped, kept), (kept, END)]
+    calls: list = []
+    engine = make_engine(calls, chunks=chunks)
+    record_execute = engine.driver.execute
+
+    async def retention_runs(_seconds: float) -> None:
+        chunks.pop(0)
+        engine.driver.execute = record_execute
+
+    monkeypatch.setattr(timescale.asyncio, "sleep", retention_runs)
+    engine.driver.execute = AsyncMock(side_effect=RuntimeError("concurrent refresh"))
+
+    assert await refresh_caggs_range(engine, start=START, end=END, caggs=["summary_daily_stats"]) == []
+
+    assert [args for _, args in calls] == [(kept, END)]

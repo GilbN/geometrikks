@@ -282,6 +282,8 @@ There are no pre-commit hooks. Run the checks above before you push.
   `UNBOUNDED_GROUP_COLUMNS`. Otherwise one value over the btree's 2704-byte
   limit fails the refresh window.
 - Refresh through `refresh_caggs_range`, up to `open_bucket_start()`.
+  Never call `refresh_continuous_aggregate` directly because it deletes
+  buckets for days without raw rows, which `refresh_caggs_range` skips.
   `refresh_continuous_aggregate` materializes only buckets wholly inside its
   window, and refreshing the bucket still filling hides its later rows from
   real-time reads. Startup runs `backfill_cagg_gaps`.

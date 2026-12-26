@@ -117,20 +117,11 @@ If an aggregate refresh fails, the response times remain empty. The command name
 
 Repeating `backfill-asn` or `backfill-timings` does not retry a failed refresh. The changed rows no longer match the filter, so the command skips the refresh.
 
-Every 6 hours, a job retries the refresh for days that still have raw rows. It stops one day short of the raw retention limit. If the raw rows expire within a day, refresh the aggregate manually before they expire. Otherwise, use the command below only if you don't want to wait.
+Find each `CAGG refresh failed:` warning above the error. It gives the aggregate name and the cause. One aggregate can have several warnings. Correct the cause of each failure.
 
-**Use only the time range in the warning.** Each range covers days that still had raw rows when the refresh ran. If the raw rows have since expired, a refresh erases the aggregate data for that period.
+With `SCHEDULER_ENABLED=true` (the default), a job refreshes all aggregates every 6 hours. It skips days whose raw rows have expired and stops one day short of the raw retention limit.
 
-1. Find each `CAGG refresh failed:` warning above the error. It gives the aggregate name, start time, end time and cause. One aggregate can have several warnings, one per time range.
-2. Correct the cause of the failure.
-3. Replace the aggregate name and both times in the example with the values from the warning.
-4. For `backfill-timings`, add `force => true` after the end time, as in `'2026-11-11 00:00:00+00', force => true`.
-5. Run the command once per warning.
-
-```bash
-docker compose exec timescale_db psql -U geouser -d geometrikks \
-  -c "CALL refresh_continuous_aggregate('asn_daily_stats', '2026-05-01 00:00:00+00', '2026-11-11 00:00:00+00');"
-```
+To refresh the aggregates now, open [**Settings > Scheduler**](../../features/app-tour.mdx#scheduler). Select **Run now** for **Full refresh of all CAGGs**.
 
 | Command | Aggregates |
 | --- | --- |

@@ -111,3 +111,7 @@ After each import, search the output for `ingestion_batch_failed`. A failed writ
 The summary still counts the batch as written. The command records the file as imported, so later runs skip the missing lines. If you see `ingestion_batch_failed`, correct the cause. A forced import duplicates the rows that committed successfully. To recover the missing lines, repeat the import with `--force`.
 
 If an aggregate refresh fails, the imported rows remain in the database. Analytics cannot yet show the imported range for that aggregate. The command names the affected aggregates and exits with an error. Check the warnings above the error for the cause.
+
+With `SCHEDULER_ENABLED=true` (the default), a job refreshes the aggregates every 6 hours. To run it immediately, see [When an aggregate refresh fails](./backfills.mdx#when-an-aggregate-refresh-fails).
+
+The job covers only lines within `ANALYTICS_RAW_RETENTION_DAYS`. For older lines, increase the setting past the age of the oldest imported line. [Restart the app](#retention) before the next retention run deletes the raw rows. Then select **Run now**.

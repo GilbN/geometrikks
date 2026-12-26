@@ -1426,7 +1426,10 @@ async def _cagg_columns_need_upgrade(
             continue
         null_counts = " OR ".join(f"{generation.count} IS NULL" for generation in generations)
         now = datetime.now(UTC)
-        for start, end in await _raw_covered_ranges(conn, view, now - timedelta(days=raw_retention_days), now):
+        ranges = await _raw_covered_ranges(
+            conn, view, now - timedelta(days=raw_retention_days), open_bucket_start(view, now)
+        )
+        for start, end in ranges:
             has_null = (await conn.execute(
                 text(f"SELECT 1 FROM {view} WHERE ({null_counts}) AND bucket >= :start AND bucket < :end LIMIT 1"),
                 {"start": start, "end": end},
@@ -1825,9 +1828,8 @@ async def setup_timescaledb(
             caggs=URL_CAGGS,
         )
         if failed:
-            # The views exist with every column but no history; the next
-            # start's gap probe (backfill_cagg_gaps) sees the empty
-            # materialization and refreshes it from the raw rows.
+            # The views exist with every column but miss history. The next
+            # 6-hourly refresh fills it from the raw rows.
             logger.warning("url_caggs_refresh_failed", views=failed)
         logger.info(
             "url_caggs_refresh_done",
@@ -1922,6 +1924,14 @@ async def _refresh_window(
     for attempt in range(5):
         try:
             async with engine.connect() as conn:
+                # The retention policy can drop the oldest chunks while earlier
+                # windows refresh or a retry waits.
+                covered = await _raw_covered_ranges(conn, cagg, start, end)
+                if not covered:
+                    return True
+                start = covered[0][0]
+                # CALL cannot run in the transaction the query opened.
+                await conn.rollback()
                 raw_conn = await conn.get_raw_connection()
                 driver_conn = raw_conn.driver_connection
                 if driver_conn is None:
@@ -1932,7 +1942,7 @@ async def _refresh_window(
                     start,
                     end,
                 )
-            logger.info("CAGG refreshed: %s (%s → %s)", cagg, start, end)
+            logger.debug("CAGG refreshed: %s (%s → %s)", cagg, start, end)
             return True
         except Exception as e:
             if "concurrent refresh" in str(e) and attempt < 4:
@@ -2012,7 +2022,9 @@ async def refresh_caggs_range(
             failed.append(cagg)
             continue
         refreshed = [await _refresh_window(engine, cagg, *window, force=force) for window in windows]
-        if not all(refreshed):
+        if all(refreshed):
+            logger.info("CAGG refreshed: %s (%d ranges)", cagg, len(refreshed))
+        else:
             failed.append(cagg)
     return failed
 
