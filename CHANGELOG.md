@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Analytics keeps daily totals after the [raw logs expire](https://geometrikks.dev/docs/operate/cli/import-logs#retention).
 - GeoMetrikks now records requests from newer public IPv6 ranges and IPv4 clients that proxies log as IPv4-mapped IPv6 addresses.
+- GeoMetrikks no longer loses a batch of access log entries when one request contains a NUL byte.
 
 ## [0.29.0] - 2026-12-22
 
