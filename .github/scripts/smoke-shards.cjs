@@ -17,9 +17,11 @@
 //     quirks the plan can't rule out, so CI falls back to --shard when this
 //     exits with 3.
 //
+//   node smoke-shards.cjs verify-results <total> <dir>
+//     Checks all shards against the full list of smoke test IDs.
+//
 //   node smoke-shards.cjs durations <results.json>...
-//     Prints a durations file from Playwright JSON reports, such as the
-//     results.json in each shard's container-smoke artifact.
+//     Use results.json from all smoke-results-* artifacts in each clean run.
 const fs = require("node:fs")
 const path = require("node:path")
 
@@ -52,7 +54,8 @@ function collectTests(report) {
 function median(values) {
   if (values.length === 0) return 1
   const sorted = [...values].sort((a, b) => a - b)
-  return sorted[Math.floor(sorted.length / 2)]
+  const middle = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
 }
 
 // A line for "a › b" also selects "a › b › c", so tests whose paths are
@@ -112,9 +115,11 @@ function writePlan(plan, dir) {
 
 // Returns the tests that would not run exactly once, by Playwright test id.
 function unevenTests(allReport, selectedReports) {
-  const runs = new Map(
-    collectTests(allReport).map((test) => [test.spec.id, { key: test.key, count: 0 }]),
-  )
+  const runs = new Map()
+  for (const { key, spec } of collectTests(allReport)) {
+    if (!spec.id || runs.has(spec.id)) throw new Error(`Missing or duplicate ID for ${key}`)
+    runs.set(spec.id, { key, count: 0 })
+  }
   const uneven = []
   for (const report of selectedReports) {
     for (const test of collectTests(report)) {
@@ -128,17 +133,47 @@ function unevenTests(allReport, selectedReports) {
   return uneven
 }
 
+// Retried tests would hide flakes and distort the timing samples.
+function passedTests(report) {
+  if (report.errors?.length) throw new Error("Playwright reported errors")
+  const tests = collectTests(report)
+  if (!tests.length) throw new Error("Empty smoke report")
+  return tests.map(({ key, spec }) => {
+    if (!spec.id) throw new Error(`Missing test ID for ${key}`)
+    const smoke = spec.tests.filter((test) => test.projectName === PROJECT)
+    const results = smoke[0].results ?? []
+    if (
+      spec.ok === false ||
+      smoke.length !== 1 ||
+      results.length !== 1 ||
+      results[0].status !== "passed"
+    ) {
+      throw new Error(`Expected one pass for ${key}`)
+    }
+    return { key, duration: results[0].duration }
+  })
+}
+
+function verifyResults(all, reports) {
+  const uneven = unevenTests(all, reports)
+  if (uneven.length) throw new Error(uneven.join("\n"))
+  for (const report of reports) passedTests(report)
+}
+
 function durationsFromReports(reports) {
-  const durations = {}
+  const timings = new Map()
   for (const report of reports) {
-    for (const { key, spec } of collectTests(report)) {
-      const results = spec.tests.flatMap((test) => test.results ?? [])
-      if (results.length === 0) continue
-      const seconds = results.reduce((sum, result) => sum + result.duration, 0) / 1000
-      durations[key] = Math.round(seconds * 10) / 10
+    for (const { key, duration } of passedTests(report)) {
+      if (!Number.isFinite(duration) || duration < 0) throw new Error(`Invalid duration for ${key}`)
+      if (!timings.has(key)) timings.set(key, [])
+      timings.get(key).push(duration)
     }
   }
-  return Object.fromEntries(Object.entries(durations).sort(([a], [b]) => a.localeCompare(b)))
+  return Object.fromEntries(
+    [...timings]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, ms]) => [key, Math.round(median(ms) / 100) / 10]),
+  )
 }
 
 function main(argv) {
@@ -169,6 +204,19 @@ function main(argv) {
     }
     return
   }
+  if (command === "verify-results") {
+    const [total, dir] = rest
+    const names = fs.readdirSync(dir)
+    if (!names.length || names.length !== Number(total))
+      throw new Error(`Expected ${total} reports`)
+    const all = readJson(path.join(dir, "smoke-results-1", "all.json"))
+    const reports = names.map((_, index) =>
+      readJson(path.join(dir, `smoke-results-${index + 1}`, "results.json")),
+    )
+    verifyResults(all, reports)
+    console.log(`All ${collectTests(all).length} smoke tests passed once across ${total} shards`)
+    return
+  }
   if (command === "durations") {
     process.stdout.write(JSON.stringify(durationsFromReports(rest.map(readJson)), null, 2) + "\n")
     return
@@ -185,5 +233,6 @@ module.exports = {
   planShards,
   testListLines,
   unevenTests,
+  verifyResults,
   writePlan,
 }

@@ -8,6 +8,7 @@ const shards = require("./smoke-shards.cjs")
 
 const spec = (title, file, results) => ({
   title,
+  id: title,
   file,
   tests: [{ projectName: "smoke", results }],
 })
@@ -17,12 +18,12 @@ const report = {
     {
       title: "map.pw.ts",
       file: "map.pw.ts",
-      specs: [spec("pans", "map.pw.ts", [{ duration: 4000 }])],
+      specs: [spec("pans", "map.pw.ts", [{ status: "passed", duration: 4000 }])],
       suites: [
         {
           title: "landscape phone",
           file: "map.pw.ts",
-          specs: [spec("keeps the panel", "map.pw.ts", [{ duration: 12340 }])],
+          specs: [spec("keeps the panel", "map.pw.ts", [{ status: "passed", duration: 12340 }])],
         },
       ],
     },
@@ -47,10 +48,16 @@ test("collectTests keys smoke tests by file and title path", () => {
   )
 })
 
-test("durationsFromReports records seconds per test", () => {
-  assert.deepEqual(shards.durationsFromReports([report]), {
-    "map.pw.ts › landscape phone › keeps the panel": 12.3,
-    "map.pw.ts › pans": 4,
+test("timings use the median across runs and ignore other projects", () => {
+  const second = structuredClone(report)
+  second.suites[0].specs[0].tests[0].results[0].duration = 6000
+  const third = structuredClone(report)
+  third.suites[0].specs[0].tests[0].results[0].duration = 60000
+  third.suites[0].suites = []
+  second.suites[0].suites[0].specs[0].tests[0].results[0].duration = 10000
+  assert.deepEqual(shards.durationsFromReports([report, second, third]), {
+    "map.pw.ts › landscape phone › keeps the panel": 11.2,
+    "map.pw.ts › pans": 6,
   })
 })
 
@@ -66,9 +73,8 @@ test("planShards assigns every test once and balances by duration", () => {
 test("planShards weighs an unrecorded test at the median and starts shard 1 behind", () => {
   const plan = shards.planShards(["slow", "new", "quick"], { slow: 50, quick: 10 }, 2)
 
-  // "new" counts as 50s and goes first, to shard 2, since shard 1 starts
-  // 15s behind; "slow" then fills shard 1 and "quick" tops up shard 2.
-  assert.deepEqual(plan, [["slow"], ["new", "quick"]])
+  // The cache writer takes 30s for "new" and 10s for "quick".
+  assert.deepEqual(plan, [["new", "quick"], ["slow"]])
 })
 
 test("the last shard runs whatever the other lists do not claim", () => {
@@ -100,10 +106,17 @@ const listed = (...specs) => ({
   ],
 })
 
-test("unevenTests accepts a plan that runs every test once", () => {
+test("each smoke test must pass exactly once across all shards", () => {
   const all = listed(["1", "one"], ["2", "two"])
-
-  assert.deepEqual(shards.unevenTests(all, [listed(["1", "one"]), listed(["2", "two"])]), [])
+  const reports = [listed(["1", "one"]), listed(["2", "two"])]
+  for (const report of reports) {
+    report.suites[0].specs[0].tests[0].results = [{ status: "passed", duration: 1000 }]
+  }
+  shards.verifyResults(all, reports)
+  assert.throws(() => shards.verifyResults(all, [...reports, listed()]), /Empty/)
+  const second = reports[1].suites[0].specs[0].tests[0]
+  second.results[0].status = "skipped"
+  assert.throws(() => shards.verifyResults(all, reports), /two/)
 })
 
 test("unevenTests reports tests that run twice or not at all", () => {
