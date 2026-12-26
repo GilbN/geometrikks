@@ -19,6 +19,9 @@ function accessRow(index: number): AccessLog {
 test.beforeEach(async ({ page }) => {
   ipOf = ipFor
   await loginWithRange(page)
+  // The first muted list response can replace the row while its menu is open.
+  await page.addInitScript(() => localStorage.setItem("mutedIpsVersion", "empty"))
+  await page.route("**/api/v1/muted-ips", (route) => route.fulfill({ json: [] }))
   await page.route(
     (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-logs",
     async (route) => {
@@ -37,7 +40,6 @@ test.beforeEach(async ({ page }) => {
 async function openAccessLogs(page: Page, search = "") {
   await page.goto(`/access-logs${search}`)
   await expect(page.locator("table[data-density] tr[data-index]").first()).toBeVisible()
-  await page.waitForLoadState("networkidle")
 }
 
 async function inspectRow(page: Page, index: number) {

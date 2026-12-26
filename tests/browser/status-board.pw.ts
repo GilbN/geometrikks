@@ -170,15 +170,24 @@ test("Check now reads the state again and the recovered row goes back in place",
 
 test("a check that never answers does not hide the board", async ({ page }) => {
   await login(page)
-  // Never answered: the board must still show after its wait.
+  await page.clock.install()
   await page.route("**/api/v1/instances", () => {})
-  await page.goto("/settings/status")
-  await expect(page.getByTestId("status-board")).toBeVisible({ timeout: 10_000 })
+  // The sidebar can request instances before the Status page starts its timer.
+  const [instances] = await Promise.all([
+    page.waitForRequest("**/api/v1/instances"),
+    page.waitForRequest("**/api/v1/logs/tail**"),
+    page.goto("/settings/status"),
+  ])
+  await page.clock.fastForward(3_000)
+  await expect(page.getByTestId("status-board")).toBeVisible({ timeout: 7_000 })
   // Check now stops waiting on the hung request and becomes usable again.
   const checkNow = page.getByRole("button", { name: "Check now" })
   await checkNow.click()
   await expect(checkNow).toHaveAttribute("aria-disabled", "true")
-  await expect(checkNow).not.toHaveAttribute("aria-disabled", "true", { timeout: 15_000 })
+  await page.clock.fastForward(10_000)
+  await expect(checkNow).not.toHaveAttribute("aria-disabled", "true", { timeout: 5_000 })
+  expect(instances.existingResponse()).toBeNull()
+  expect(instances.failure()).toBeNull()
 })
 
 test("a UI-only head shows agent ingestion counters and sources on the Ingestion row", async ({

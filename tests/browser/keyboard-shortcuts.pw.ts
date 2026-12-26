@@ -14,6 +14,9 @@ function accessRow(index: number): AccessLog {
 
 /** Access Logs with 120 rows over three pages, whatever the database holds. */
 async function mockAccessLogs(page: Page, nextPage?: Promise<void>) {
+  // The first muted list response can replace the focused row.
+  await page.addInitScript(() => localStorage.setItem("mutedIpsVersion", "empty"))
+  await page.route("**/api/v1/muted-ips", (route) => route.fulfill({ json: [] }))
   await page.route(
     (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-logs",
     async (route) => {
@@ -33,7 +36,6 @@ async function mockAccessLogs(page: Page, nextPage?: Promise<void>) {
 /** The wide table, measured, with rows: the first layout pass can mount a narrow one. */
 async function tableReady(page: Page) {
   await expect(page.locator("table[data-density] tr[data-index]").first()).toBeVisible()
-  await page.waitForLoadState("networkidle")
 }
 
 const focusedIndex = (page: Page) =>
