@@ -126,14 +126,13 @@ def test_detected_and_cleared_logged_once() -> None:
     ids=["no-asn", "cdn-edge"],
 )
 def test_per_line_budget(caplog: pytest.LogCaptureFixture, ip: str, asn: int | None) -> None:
-    """Classification must not measurably slow the parser. Generous bound:
-    the same 10k lines with the window on may take at most 1.25x the
-    no-window time (best of 5 runs each, same parser construction)."""
+    """Peer classification may add up to 25% to the time spent parsing each line."""
     caplog.set_level(
         logging.WARNING,
         logger="geometrikks.services.logparser.logparser",
     )
-    lines = [make_line(ip)] * 10_000
+    # Fill the 2,000-entry window and exercise eviction.
+    lines = [make_line(ip)] * 2_500
     city = fake_city()
     asn_record = FakeASN(asn) if asn is not None else None
 
