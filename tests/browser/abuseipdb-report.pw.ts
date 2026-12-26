@@ -975,9 +975,13 @@ test.describe("desktop", () => {
   test("the inspector runs no check for a private address or without a key", async ({ page }) => {
     const { recorded: privateAddress } = await setup(page)
     await page.goto("/access-logs?inspect=10.0.0.5")
-    await expect(openSheet(page).getByRole("link", { name: "AbuseIPDB" })).toBeVisible()
+    const sheet = openSheet(page)
+    await expect(sheet.getByRole("link", { name: "AbuseIPDB" })).toBeVisible()
     await page.waitForTimeout(500)
     expect(privateAddress.checks).toBe(0)
+    await expect(sheet.getByRole("button", { name: "Abuse report" })).toBeVisible()
+    await expect(sheet.getByRole("button", { name: "Report to AbuseIPDB" })).toHaveCount(0)
+
     const { recorded: noKey } = await setup(page, {
       status: {
         enabled: false,
@@ -988,9 +992,17 @@ test.describe("desktop", () => {
       },
     })
     await page.goto(`/access-logs?inspect=${IP}`)
-    await expect(openSheet(page).getByRole("link", { name: "AbuseIPDB" })).toBeVisible()
+    const link = sheet.getByRole("link", { name: "AbuseIPDB" })
+    await expect(link).toBeVisible()
     await page.waitForTimeout(500)
     expect(noKey.checks).toBe(0)
+    await expect(link).toHaveAttribute("href", `https://www.abuseipdb.com/check/${IP}`)
+    await page.keyboard.press("Escape")
+    await ipActions(page).click()
+    const menu = page.getByRole("menu")
+    await expect(menu.getByRole("menuitem", { name: "Report to network owner…" })).toBeVisible()
+    await expect(menu.getByRole("menuitem", { name: "Report abuse" })).toHaveCount(0)
+    await expect(reportItem(page)).toHaveCount(0)
   })
 
   test("the inspector's AbuseIPDB button opens the report for its IP", async ({ page }) => {
@@ -1012,39 +1024,12 @@ test.describe("desktop", () => {
     await expect(button).toBeFocused()
   })
 
-  test("the inspector shows no AbuseIPDB button for a private address", async ({ page }) => {
-    await setup(page)
-    await page.goto("/access-logs?inspect=10.0.0.5")
-    const sheet = openSheet(page)
-    await expect(sheet.getByRole("button", { name: "Abuse report" })).toBeVisible()
-    await expect(sheet.getByRole("button", { name: "Report to AbuseIPDB" })).toHaveCount(0)
-  })
-
   test("the inspector shows no AbuseIPDB button without reporting", async ({ page }) => {
     await setup(page, { status: { ...defaultFixture().status, reportingEnabled: false } })
     await page.goto(`/access-logs?inspect=${IP}`)
     const sheet = openSheet(page)
     await expect(sheet.getByRole("button", { name: "Abuse report" })).toBeVisible()
     await expect(sheet.getByRole("button", { name: "Report to AbuseIPDB" })).toHaveCount(0)
-  })
-
-  test("inspector shows the AbuseIPDB link without a key", async ({ page }) => {
-    await setup(page, {
-      status: {
-        enabled: false,
-        reportingEnabled: false,
-        blacklistEnabled: false,
-        reports: null,
-        checks: null,
-      },
-    })
-    await page.goto(`/access-logs?inspect=${IP}`)
-    const link = openSheet(page).getByRole("link", { name: "AbuseIPDB" })
-    await expect(link).toHaveAttribute("href", `https://www.abuseipdb.com/check/${IP}`)
-    await page.keyboard.press("Escape")
-    await ipActions(page).click()
-    await expect(page.getByRole("menu")).toBeVisible()
-    await expect(reportItem(page)).toHaveCount(0)
   })
 })
 

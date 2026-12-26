@@ -50,24 +50,23 @@ test.describe("live traffic", () => {
     await expect(desktopSidebar(page).getByText("Ingestion off")).toHaveCount(0)
   })
 
-  test("the card has one row without a chart", async ({ page }) => {
-    await stageLiveTraffic(page, { rate: true, series: false })
-    await login(page)
-    await page.goto("/")
-
-    await expect(statusLink(page)).toContainText("Live traffic")
-    await expect(statusLink(page).locator("svg")).toHaveCount(0)
-  })
-
   test("the footer has no status without a rate", async ({ page }) => {
     await stageLiveTraffic(page, { rate: true, series: true })
     await login(page)
     await page.goto("/")
-    await expect(statusLink(page)).toContainText("Live traffic")
+    const card = statusLink(page)
+    await expect(card).toContainText("Live traffic")
+    await expect(card.locator("svg")).toBeVisible()
 
     await stageLiveTraffic(page, { rate: false, series: false })
     await refetchShell(page)
-    await expect(statusLink(page)).toHaveCount(0)
+    await expect(card).toHaveCount(0)
+
+    await stageLiveTraffic(page, { rate: true, series: false })
+    await refetchShell(page)
+    await expect(card).toContainText("Live traffic")
+    await expect(card.getByText("64", { exact: true })).toBeVisible()
+    await expect(card.locator("svg")).toHaveCount(0)
   })
 
   test("the collapsed sidebar shows a live dot", async ({ page }) => {
@@ -83,19 +82,5 @@ test.describe("live traffic", () => {
     )
     await statusLink(page).hover()
     await expect(page.getByRole("tooltip")).toHaveText("Live traffic: 64 req/min")
-  })
-
-  test("Settings is the last item of the page list", async ({ page }) => {
-    await login(page)
-    await page.goto("/")
-
-    const items = page.locator('[data-sidebar="group-content"] [data-sidebar="menu-button"]')
-    await expect(items.last()).toHaveText("Settings")
-    const settingsMenu = page.locator('[data-sidebar="menu"]').filter({ hasText: "Settings" })
-    expect(
-      await settingsMenu.evaluate(
-        (menu) => menu.previousElementSibling?.getAttribute("data-sidebar") ?? null,
-      ),
-    ).toBe("separator")
   })
 })

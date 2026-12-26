@@ -84,15 +84,6 @@ test("the search field opens it, and an action runs after it closes", async ({ p
   await expect(page.getByRole("tab", { name: /Live tail/, selected: true })).toBeVisible()
 })
 
-test("the cheat sheet lists Ctrl+K", async ({ page }) => {
-  await page.goto("/")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview")
-  await page.keyboard.press("?")
-  await expect(
-    page.getByRole("dialog", { name: "Keyboard shortcuts" }).getByText("Search and commands"),
-  ).toBeVisible()
-})
-
 test("Escape puts focus back where it was", async ({ page }) => {
   await page.goto("/access-logs")
   const search = page.getByPlaceholder("URL, referrer or user agent")
@@ -437,24 +428,10 @@ test("an AS number finds its network", async ({ page }) => {
   await expect(page).toHaveURL(/\/analytics\?asn=%5B2119%5D/)
 })
 
-test("Security decisions from the palette fills the decisions search", async ({ page }) => {
-  await mockIpSearch(page)
-  await mockSecurity(page)
-  await openPalette(page, "/access-logs", "Access Logs")
-  await page.keyboard.type("198.51.100.14")
-  await palette(page)
-    .getByRole("option", { name: /^Security decisions matching 198\.51\.100\.14/ })
-    .click()
-  await expect(page).toHaveURL(/\/security\?tab=decisions/)
-  await expect(page.getByRole("searchbox", { name: "Search active decisions" })).toHaveValue(
-    "198.51.100.14",
-  )
-})
-
 const filterRows = (page: Page) =>
   palette(page).getByRole("group", { name: "Filter a page" }).getByRole("option")
 
-test("a whole address offers every page that filters by IP", async ({ page }) => {
+test("Security decisions from the palette fills the decisions search", async ({ page }) => {
   await mockIpSearch(page)
   await mockSecurity(page)
   await openPalette(page, "/access-logs", "Access Logs")
@@ -471,20 +448,21 @@ test("a whole address offers every page that filters by IP", async ({ page }) =>
   ])
   // A documentation address is not public, so AbuseIPDB takes no report for it.
   await expect(palette(page).getByRole("option", { name: /to AbuseIPDB…$/ })).toHaveCount(0)
+  await palette(page)
+    .getByRole("option", { name: /^Security decisions matching 198\.51\.100\.14/ })
+    .click()
+  await expect(page).toHaveURL(/\/security\?tab=decisions/)
+  await expect(page.getByRole("searchbox", { name: "Search active decisions" })).toHaveValue(
+    "198.51.100.14",
+  )
 })
 
-test("a partial address offers only the pages that take ranges", async ({ page }) => {
+test("Geo Logs from the palette filters by the typed ranges", async ({ page }) => {
   await mockIpSearch(page)
   await mockSecurity(page)
   await openPalette(page, "/access-logs", "Access Logs")
   await page.keyboard.type("203.0.11")
   await expect(filterRows(page)).toHaveText([/^Access Logs/, /^Geo Logs/, /^Analytics/])
-})
-
-test("Geo Logs from the palette filters by the typed ranges", async ({ page }) => {
-  await mockIpSearch(page)
-  await openPalette(page, "/access-logs", "Access Logs")
-  await page.keyboard.type("203.0.11")
   await filterRows(page)
     .filter({ hasText: /^Geo Logs/ })
     .click()

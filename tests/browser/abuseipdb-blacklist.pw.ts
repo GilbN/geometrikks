@@ -152,13 +152,6 @@ const hint = (page: Page) => page.locator('[data-slot="popover-content"]')
 test.describe("desktop", () => {
   test.use({ viewport: { width: 1360, height: 900 } })
 
-  test("a record sheet marks a listed IP", async ({ page }) => {
-    await setup(page)
-    await page.goto("/access-logs")
-    await page.getByText("/.env").first().click()
-    await expect(badgeIn(openSheet(page))).toBeVisible()
-  })
-
   test("the inspector marks a listed IP until the blacklist turns off", async ({ page }) => {
     await page.clock.install()
     const recorded = await setup(page)
@@ -214,6 +207,9 @@ test.describe("desktop", () => {
     await expect(mark).toHaveCSS("outline-style", "dashed")
     await page.waitForTimeout(SETTLE_MS)
     await expect(page.getByText(UNLISTED_IP, { exact: true })).not.toHaveAttribute("title")
+
+    await page.locator("tr").filter({ has: mark }).getByText("/.env").click()
+    await expect(badgeIn(openSheet(page))).toBeVisible()
   })
 
   test("a banned IP on both lists keeps the fill, one outline and every name", async ({ page }) => {

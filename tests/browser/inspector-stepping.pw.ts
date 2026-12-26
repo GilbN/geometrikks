@@ -177,15 +177,6 @@ test("without a row to step from, J and K move row focus as usual", async ({ pag
   await expect(dock(page)).toHaveAccessibleName(startsWith(ipFor(5)))
 })
 
-test("Inspect IP in a row's record marks that row", async ({ page }) => {
-  await openAccessLogs(page)
-  await page.locator('table[data-density] tr[data-index="4"]').click()
-  await recordDock(page).getByRole("button", { name: "Inspect IP" }).click()
-  await expect(dock(page)).toHaveAccessibleName(startsWith(ipFor(4)))
-  await expect(recordDock(page)).toHaveCount(0)
-  await expect(marked(page)).toHaveAttribute("data-index", "4")
-})
-
 test("closing the dock after steps puts focus on the marked row", async ({ page }) => {
   await openAccessLogs(page)
   await inspectRow(page, 2)
@@ -321,6 +312,7 @@ test("Inspect IP after record steps marks the row the record reached", async ({ 
   await expect(recordDock(page)).toHaveAccessibleName("Request #5")
   await recordDock(page).getByRole("button", { name: "Inspect IP" }).click()
   await expect(dock(page)).toHaveAccessibleName(startsWith(ipFor(4)))
+  await expect(recordDock(page)).toHaveCount(0)
   await expect(marked(page)).toHaveAttribute("data-index", "4")
 })
 
