@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, timezone
+from itertools import pairwise
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -251,3 +252,22 @@ async def test_a_retry_leaves_out_a_day_dropped_while_it_waited(monkeypatch) -> 
     assert await refresh_caggs_range(engine, start=START, end=END, caggs=["summary_daily_stats"]) == []
 
     assert [args for _, args in calls] == [(kept, END)]
+
+
+async def test_a_retry_leaves_out_a_gap_that_opened_inside_the_window(monkeypatch) -> None:
+    days = [START + timedelta(days=n) for n in range(5)]
+    chunks = list(pairwise(days))
+    calls: list = []
+    engine = make_engine(calls, chunks=chunks)
+    record_execute = engine.driver.execute
+
+    async def middle_days_drop(_seconds: float) -> None:
+        del chunks[1:3]
+        engine.driver.execute = record_execute
+
+    monkeypatch.setattr(timescale.asyncio, "sleep", middle_days_drop)
+    engine.driver.execute = AsyncMock(side_effect=RuntimeError("concurrent refresh"))
+
+    assert await refresh_caggs_range(engine, start=START, end=days[4], caggs=["summary_daily_stats"]) == []
+
+    assert [args for _, args in calls] == [(days[0], days[1]), (days[3], days[4])]

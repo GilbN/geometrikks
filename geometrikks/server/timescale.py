@@ -1924,12 +1924,9 @@ async def _refresh_window(
     for attempt in range(5):
         try:
             async with engine.connect() as conn:
-                # The retention policy can drop the oldest chunks while earlier
-                # windows refresh or a retry waits.
+                # Raw chunks can be dropped while earlier windows refresh or a
+                # retry waits.
                 covered = await _raw_covered_ranges(conn, cagg, start, end)
-                if not covered:
-                    return True
-                start = covered[0][0]
                 # CALL cannot run in the transaction the query opened.
                 await conn.rollback()
                 raw_conn = await conn.get_raw_connection()
@@ -1937,12 +1934,13 @@ async def _refresh_window(
                 if driver_conn is None:
                     raise RuntimeError("No driver connection available for CALL statement")
                 force_arg = ", force => true" if force else ""
-                await driver_conn.execute(
-                    f"CALL refresh_continuous_aggregate('{cagg}', $1::timestamptz, $2::timestamptz{force_arg})",
-                    start,
-                    end,
-                )
-            logger.debug("CAGG refreshed: %s (%s → %s)", cagg, start, end)
+                for covered_start, covered_end in covered:
+                    await driver_conn.execute(
+                        f"CALL refresh_continuous_aggregate('{cagg}', $1::timestamptz, $2::timestamptz{force_arg})",
+                        covered_start,
+                        covered_end,
+                    )
+                    logger.debug("CAGG refreshed: %s (%s → %s)", cagg, covered_start, covered_end)
             return True
         except Exception as e:
             if "concurrent refresh" in str(e) and attempt < 4:
@@ -2025,7 +2023,7 @@ async def refresh_caggs_range(
         if not all(refreshed):
             failed.append(cagg)
         elif refreshed:
-            logger.info("CAGG refreshed: %s (%d ranges)", cagg, len(refreshed))
+            logger.info("CAGG refreshed: %s", cagg)
     return failed
 
 
