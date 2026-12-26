@@ -42,6 +42,8 @@ export const mainScrollTop = (page: Page) => pageScroller(page).evaluate((main) 
 export const firstRow = (page: Page) => page.locator("table tr[data-index='0']")
 
 export async function openAccessLogs(page: Page) {
+  // A late empty muted list would reload the table after the test scrolls.
+  await page.addInitScript(() => localStorage.setItem("mutedIpsVersion", "empty"))
   await setupPage(page)
   await page.route(
     (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-logs",
