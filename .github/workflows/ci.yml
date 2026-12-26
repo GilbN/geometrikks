@@ -121,11 +121,13 @@ jobs:
     name: smoke ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      shard-count: ${{ strategy.job-total }}
     strategy:
       # Keep the other shards running so one failure doesn't hide the rest.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     env:
       SMOKE_IMAGE: geometrikks:ci
       SMOKE_BASE_URL: http://127.0.0.1:8000
@@ -175,34 +177,44 @@ jobs:
             echo "${status}" > "${background}/playwright.exit.tmp"
             mv "${background}/playwright.exit.tmp" "${background}/playwright.exit"
           ) < /dev/null > "${background}/playwright.log" 2>&1 &
-          # Every shard checks all six lists the same way, so they all keep the
+          # Every shard checks all lists the same way, so they all keep the
           # plan or all fall back to --shard. Any other error fails the shard,
           # since one shard falling back alone would break the split.
           total="${{ strategy.job-total }}"
           this_shard="${{ matrix.shard }}"
           list_tests() {
-            npx playwright test --config=playwright.config.ts --project=smoke --list --reporter=json "$@"
+            node_modules/.bin/playwright test --config=playwright.config.ts --project=smoke --list --reporter=json "$@"
           }
-          plan_shards() {
-            local dir="${background}/plan" shard verified pid pids=()
-            mkdir -p "${dir}"
-            list_tests > "${dir}/all.json" || return 1
-            node .github/scripts/smoke-shards.cjs plan "${dir}/all.json" \
-              tests/browser/smoke-durations.json "${total}" "${dir}" || return 1
+          verify_lists() {
+            local dir="$1" shard pid pids=() failed=0
             for shard in $(seq 1 "${total}"); do
               list_tests "$(cat "${dir}/${shard}.args")" > "${dir}/selected-${shard}.json" &
               pids+=("$!")
+              # Leave memory for the image build and browser install.
+              if (( ${#pids[@]} == 4 || shard == total )); then
+                for pid in "${pids[@]}"; do
+                  wait "${pid}" || failed=1
+                done
+                (( failed == 0 )) || return 1
+                pids=()
+              fi
             done
-            for pid in "${pids[@]}"; do
-              wait "${pid}" || return 1
-            done
-            node .github/scripts/smoke-shards.cjs verify "${dir}/all.json" "${dir}"/selected-*.json \
-              && verified=0 || verified=$?
-            case "${verified}" in
-              0) cp "${dir}/${this_shard}.args" "${background}/shard-args" ;;
-              3) echo "--shard=${this_shard}/${total}" > "${background}/shard-args" ;;
-              *) return 1 ;;
-            esac
+            node .github/scripts/smoke-shards.cjs verify "${dir}/all.json" "${dir}"/selected-*.json
+          }
+          plan_shards() {
+            local dir="${background}/plan" shard
+            mkdir -p "${dir}" || return 1
+            list_tests > "${dir}/all.json" || return 1
+            node .github/scripts/smoke-shards.cjs plan "${dir}/all.json" \
+              tests/browser/smoke-durations.json "${total}" "${dir}" || return 1
+            verify_lists "${dir}" || {
+              [[ $? == 3 ]] || return 1
+              for shard in $(seq 1 "${total}"); do
+                echo "--shard=${shard}/${total}" > "${dir}/${shard}.args" || return 1
+              done
+              verify_lists "${dir}" || return 1
+            }
+            cp "${dir}/${this_shard}.args" "${background}/shard-args"
           }
           (
             plan_shards && status=0 || status=$?
@@ -358,7 +370,12 @@ jobs:
             exit 1
           fi
       - name: Run browser smoke test
-        run: npm run test:smoke -- ${SMOKE_SHARD_ARGS}
+        run: |
+          npm run test:smoke -- "${SMOKE_SHARD_ARGS}"
+          test -s smoke-artifacts/results.json
+          if [[ "${{ matrix.shard }}" == 1 ]]; then
+            cp "${SMOKE_BACKGROUND}/plan/all.json" smoke-artifacts/all.json
+          fi
       - name: Verify graceful shutdown
         shell: bash
         run: |
@@ -384,6 +401,17 @@ jobs:
               exit 1
             fi
           done
+      # A rerun replaces only its own report. Keep traces out of the final job.
+      - name: Upload smoke results
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-results-${{ matrix.shard }}
+          path: |
+            smoke-artifacts/results.json
+            smoke-artifacts/all.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
       - name: Write smoke-test summary
         if: always()
         shell: bash
@@ -428,6 +456,27 @@ jobs:
       - name: Stop production image
         if: always()
         run: docker rm --force geometrikks-smoke 2>/dev/null || true
+
+  browser-smoke:
+    name: browser smoke
+    needs: smoke
+    # A cancelled shard must fail the check, even if its last report passed.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all smoke jobs to pass
+        run: test "${{ needs.smoke.result }}" = success
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: smoke-results-*
+          path: reports
+      - name: Check each smoke test passed once
+        run: node .github/scripts/smoke-shards.cjs verify-results "${{ needs.smoke.outputs.shard-count }}" reports
 
   site:
     # geometrikks.dev is built from site/, CHANGELOG.md, SECURITY.md, the
