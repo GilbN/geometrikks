@@ -142,11 +142,11 @@ Check the app log for these events.
 | `cagg_columns_refresh_failed` | The refresh failed for the listed views. The next startup detects the gap and retries the refresh. |
 | `url_caggs_recreated` | The app recreated the URL aggregates to group Top URLs by host and path. |
 | `url_caggs_refresh_done` | The app populated the new URL aggregates. |
-| `url_caggs_refresh_failed` | The refresh failed for the listed URL views. The next startup detects the gap and retries the refresh. |
+| `url_caggs_refresh_failed` | The refresh failed for the listed URL views. A restart can miss gaps in part of the time range. |
 
-A refresh cannot restore URL history after the raw rows expire. If the refresh of the recreated URL aggregates failed, correct the cause first. Restart the app to retry the refresh.
+A refresh cannot restore URL history after the raw rows expire. If the refresh of the recreated URL aggregates failed, correct the cause first.
 
-With `SCHEDULER_ENABLED=true` (the default), you can populate both aggregates without a restart. Open [**Settings > Scheduler**](../features/app-tour.mdx#scheduler). Select **Run now** for **Full refresh of all CAGGs**.
+With `SCHEDULER_ENABLED=true` (the default), a job refreshes all aggregates every 6 hours. To retry the refresh immediately, open [**Settings > Scheduler**](../features/app-tour.mdx#scheduler). Select **Run now** for **Full refresh of all CAGGs**.
 
 ## One-off backfills
 

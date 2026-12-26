@@ -2022,10 +2022,10 @@ async def refresh_caggs_range(
             failed.append(cagg)
             continue
         refreshed = [await _refresh_window(engine, cagg, *window, force=force) for window in windows]
-        if all(refreshed):
-            logger.info("CAGG refreshed: %s (%d ranges)", cagg, len(refreshed))
-        else:
+        if not all(refreshed):
             failed.append(cagg)
+        elif refreshed:
+            logger.info("CAGG refreshed: %s (%d ranges)", cagg, len(refreshed))
     return failed
 
 

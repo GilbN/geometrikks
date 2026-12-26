@@ -114,4 +114,4 @@ If an aggregate refresh fails, the imported rows remain in the database. Analyti
 
 With `SCHEDULER_ENABLED=true` (the default), a job refreshes the aggregates every 6 hours. To run it immediately, see [When an aggregate refresh fails](./backfills.mdx#when-an-aggregate-refresh-fails).
 
-The job covers only lines within `ANALYTICS_RAW_RETENTION_DAYS`. For older lines, increase the setting past the age of the oldest imported line. [Restart the app](#retention) before the next retention run deletes the raw rows. Then select **Run now**.
+The job covers only lines within `ANALYTICS_RAW_RETENTION_DAYS`. The job refreshes whole UTC days and stops one day short of the retention limit. Set the limit to at least 2 days more than the age of the oldest imported line. [Restart the app](#retention) before the next retention run deletes the raw rows. Then select **Run now**.

@@ -212,7 +212,6 @@ async def test_refresh_skips_a_view_with_no_complete_bucket() -> None:
 
 
 async def test_a_failed_window_is_named_and_does_not_stop_the_others(monkeypatch) -> None:
-    """Operators copy the logged range into a manual refresh, so it must hold no expired day."""
     monkeypatch.setattr(timescale.asyncio, "sleep", AsyncMock())
     days = [START + timedelta(days=offset) for offset in (0, 10, 20)]
     attempts: list[datetime] = []
