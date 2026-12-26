@@ -29,9 +29,35 @@ jobs:
       - name: Test the integration planner
         run: uv run --frozen pytest -q .github/scripts/test_integration_shards.py
       - name: Run unit tests
-        run: uv run pytest -v --ignore=tests/integration
+        run: |
+          screenshots=(tests/test_screenshots_*.py)
+          uv run pytest -v --ignore=tests/integration "${screenshots[@]/#/--ignore=}"
       - name: Config docs freshness
         run: uv run python scripts/generate_config_docs.py --check
+
+  test-tooling:
+    name: test tooling
+    outputs:
+      inventory: ${{ steps.inventory.outputs.artifact-id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Collect integration tests independently of the shards
+        run: uv run --frozen python .github/scripts/integration_pytest.py collect
+      - uses: actions/upload-artifact@v7
+        id: inventory
+        with:
+          name: integration-inventory
+          path: inventory.json
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 30
+      - name: Test screenshot tools
+        run: uv run --frozen pytest -v tests/test_screenshots_*.py
 
   integration-shard:
     name: integration ${{ matrix.shard }}/${{ strategy.job-total }}
@@ -84,7 +110,7 @@ jobs:
           echo "$GITHUB_SHA" > "$RUNNER_TEMP/second/COMMIT"
           run_shard() {
             PYTHONPATH="$PWD" IT_DB_NAME="geometrikks_it_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}_$1" \
-              "$GITHUB_WORKSPACE/.venv/bin/python" -u .github/scripts/integration_shards.py run "$1" "$total" \
+              "$GITHUB_WORKSPACE/.venv/bin/python" -u .github/scripts/integration_pytest.py run "$1" "$total" \
               2>&1 | sed -u "s/^/[shard $1] /"
           }
           run_shard "$first" &
@@ -108,23 +134,31 @@ jobs:
 
   backend-integration:
     name: backend integration
-    needs: integration-shard
+    needs: [integration-shard, test-tooling]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every shard to succeed
-        run: test "${{ needs.integration-shard.result }}" = success
+      - name: Require the inventory and every shard to succeed
+        env:
+          INVENTORY: ${{ needs.test-tooling.outputs.inventory }}
+        run: |
+          test -n "$INVENTORY"
+          test "${{ needs.integration-shard.result }}" = success
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
         with:
-          enable-cache: true
+          sparse-checkout: |
+            .github/scripts
+            tests/integration
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           pattern: integration-*
           path: reports
-      - name: Check all integration results against a fresh collection
-        run: uv run --frozen python .github/scripts/integration_shards.py verify "${{ needs.integration-shard.outputs.shard-count }}" reports/*/integration-*.json
+      - name: Check all integration results against the independent inventory
+        run: |
+          python3 .github/scripts/integration_shards.py verify "${{ needs.integration-shard.outputs.shard-count }}" \
+            reports/integration-inventory/inventory.json reports/*/integration-*.json
 
   contracts:
     # The committed generated client (resources/generated/) must be exactly

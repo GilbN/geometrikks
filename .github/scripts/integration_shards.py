@@ -1,4 +1,4 @@
-"""Run and verify integration shards.
+"""Plan integration shards and verify their results without loading pytest.
 
 To refresh file times, use reports from complete runs with the same timings file.
 uv run python .github/scripts/integration_shards.py durations reports/*/integration-*.json
@@ -12,9 +12,6 @@ from collections import defaultdict
 from itertools import product
 from pathlib import Path
 from statistics import median
-from time import perf_counter
-
-import pytest
 
 TIMINGS = Path("tests/integration/integration-durations.json")
 TOOLKIT = "tests/integration/test_timescale_extensions_pg.py::test_an_older_toolkit_is_reported"
@@ -44,54 +41,6 @@ def plan(ids, weights, total):
     for nodeid in ids:
         shards[owner[file_of(nodeid)]].append(nodeid)
     return shards
-
-
-class Reporter:
-    def __init__(self, shard, total):
-        self.shard = shard
-        self.total = total
-        self.ids = []
-        self.phases = []
-        self.session_seconds = 0.0
-        self.setup_seconds = 0.0
-        self.timing_session = False
-
-    def pytest_collectreport(self, report):
-        if report.skipped:
-            raise pytest.UsageError(f"Collection skipped {report.nodeid}")
-
-    @pytest.hookimpl(tryfirst=True)
-    def pytest_collection_modifyitems(self, config, items):
-        self.ids = [test.nodeid for test in items]
-        if not 1 <= self.shard <= self.total:
-            raise pytest.UsageError("Invalid integration shard")
-        selected = set(self.selection())
-        config.hook.pytest_deselected(items=[test for test in items if test.nodeid not in selected])
-        items[:] = [test for test in items if test.nodeid in selected]
-
-    def selection(self):
-        return plan(self.ids, json.loads(TIMINGS.read_text()), self.total)[self.shard - 1]
-
-    @pytest.hookimpl(wrapper=True)
-    def pytest_fixture_setup(self, fixturedef):
-        # A session fixture can request another one. Count their time only once.
-        if fixturedef.scope != "session" or self.timing_session:
-            return (yield)
-        self.timing_session = True
-        start = perf_counter()
-        try:
-            return (yield)
-        finally:
-            self.setup_seconds += perf_counter() - start
-            self.timing_session = False
-
-    def pytest_runtest_logreport(self, report):
-        # Migrations run once per shard. Their time would inflate the first file's weight.
-        seconds = max(0.0, report.duration - self.setup_seconds)
-        self.session_seconds += self.setup_seconds
-        self.setup_seconds = 0.0
-        reason = report.longrepr[2] if report.skipped and isinstance(report.longrepr, tuple) else None
-        self.phases.append([report.nodeid, report.when, report.outcome, seconds, reason])
 
 
 def valid_seconds(seconds):
@@ -160,34 +109,22 @@ def durations(reports):
 
 
 def main(command, *args):
-    if command == "run":
-        shard, total = map(int, args)
-        reporter = Reporter(shard, total)
-        status = pytest.main(["-v", "tests/integration"], plugins=[reporter])
-        run, sha = run_key()
-        report = {
-            "shard": shard, "total": total, "run": run, "sha": sha, "attempt": attempt(),
-            "status": int(status), "ids": reporter.ids, "phases": reporter.phases,
-            "session_seconds": reporter.session_seconds,
-        }
-        Path(f"integration-{shard}.json").write_text(json.dumps(report))
-        if status:
-            return status
-        check_results(report, reporter.selection())
-    elif command == "verify":
-        total, *paths = args
-        inventory = Reporter(1, 1)
-        status = pytest.main(["--collect-only", "-qq", "tests/integration"], plugins=[inventory])
-        if status:
-            return status
+    if command == "verify":
+        total, inventory_path, *paths = args
+        inventory = json.loads(Path(inventory_path).read_text())
+        if (inventory["run"], inventory["sha"]) != run_key():
+            raise ValueError("Integration inventory belongs to a different run or commit")
+        if type(inventory["attempt"]) is not int or not 1 <= inventory["attempt"] <= attempt():
+            raise ValueError("Invalid integration inventory attempt")
         reports = [json.loads(Path(path).read_text()) for path in paths]
-        verify(reports, inventory.ids, int(total), run_key(), attempt())
-        print(f"Verified {len(inventory.ids)} integration tests across {total} shards")
+        ids = inventory["ids"]
+        verify(reports, ids, int(total), run_key(), attempt())
+        print(f"Verified {len(ids)} integration tests across {total} shards")
     elif command == "durations" and args:
         reports = [json.loads(Path(path).read_text()) for path in args]
         print(json.dumps(durations(reports), indent=2, sort_keys=True))
     else:
-        raise SystemExit("Use run SHARD TOTAL, verify TOTAL REPORTS... or durations REPORTS...")
+        raise SystemExit("Use verify TOTAL INVENTORY REPORTS... or durations REPORTS...")
 
 
 if __name__ == "__main__":
