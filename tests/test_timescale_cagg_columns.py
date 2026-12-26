@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import inspect
 import re
+from datetime import UTC, datetime
 from types import SimpleNamespace, TracebackType
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
@@ -282,7 +283,14 @@ def _all_columns() -> list[SimpleNamespace]:
     ]
 
 
-async def test_probe_scopes_the_null_check_to_the_raw_window() -> None:
+@pytest.fixture
+def raw_covers_last_week(monkeypatch: pytest.MonkeyPatch) -> tuple[datetime, datetime]:
+    covered = (datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 8, tzinfo=UTC))
+    monkeypatch.setattr(timescale, "_raw_covered_ranges", AsyncMock(return_value=[covered]))
+    return covered
+
+
+async def test_probe_scopes_the_null_check_to_raw_chunks(raw_covers_last_week) -> None:
     calls: list[tuple[str, Any]] = []
 
     class ProbeConn:
@@ -301,16 +309,15 @@ async def test_probe_scopes_the_null_check_to_the_raw_window() -> None:
     null_probes = [(sql, params) for sql, params in calls if "IS NULL" in sql]
     assert len(null_probes) == len(timescale.CAGG_COLUMNS)
     for sql, params in null_probes:
-        assert "make_interval(days => :days)" in sql
-        assert "bucket >=" in sql
-        assert params == {"days": 180}
+        assert "bucket >= :start AND bucket < :end" in sql
+        assert (params["start"], params["end"]) == raw_covers_last_week
     summary_probe = next(sql for sql, _ in null_probes if "FROM summary_hourly_stats" in sql)
     assert "(timed_requests IS NULL OR latency_requests IS NULL)" in summary_probe
     url_probe = next(sql for sql, _ in null_probes if "FROM url_daily_stats" in sql)
     assert "(timed_hits IS NULL OR latency_hits IS NULL)" in url_probe
 
 
-async def test_probe_reports_a_view_with_a_null_count_inside_the_window() -> None:
+async def test_probe_reports_a_view_with_a_null_count_inside_the_window(raw_covers_last_week) -> None:
     class ProbeConn:
         async def execute(self, statement: Any, params: Any = None) -> Any:
             sql = str(statement)
@@ -325,7 +332,7 @@ async def test_probe_reports_a_view_with_a_null_count_inside_the_window() -> Non
     assert pending == ["summary_daily_stats"]
 
 
-async def test_probe_reports_a_view_missing_any_column() -> None:
+async def test_probe_reports_a_view_missing_any_column(raw_covers_last_week) -> None:
     """A pre-latency database has timed_requests but no latency columns."""
 
     class ProbeConn:
@@ -522,7 +529,7 @@ async def test_server_column_only_upgrade_does_not_refresh_on_startup(monkeypatc
     cast("Any", timescale.refresh_caggs_range).assert_not_awaited()
 
 
-async def test_automatic_probe_ignores_unfilled_server_generation():
+async def test_automatic_probe_ignores_unfilled_server_generation(raw_covers_last_week):
     class ProbeConn:
         async def execute(self, statement, params=None):
             sql = str(statement)

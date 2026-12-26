@@ -39,7 +39,7 @@ Before you confirm, check the list of server names and row counts. The list come
 
 Both commands refresh `server_daily_stats` and `log_source_daily_stats` for the Server filters. After consolidation, the per-IP aggregates for the Geo Logs Servers column can still contain the old names.
 
-The refresh policies cover only the last 3 hours of the hourly aggregate and the last 3 days of the daily aggregate. `backfill-geo-servers` fills only buckets without server data. For ranges over 24 hours, Geo Logs can therefore show old names for earlier traffic.
+The refresh policies cover the last 3 hours of the hourly aggregate and the last 3 days of the daily aggregate. Every 6 hours, a separate job refreshes all aggregates for days that still have raw rows. It stops one day short of the raw retention limit. For ranges over 24 hours, Geo Logs can show old names until that job runs. Where the raw rows have expired, the old names stay permanently. `backfill-geo-servers` fills only buckets without server data.
 
 ## backfill-geo-servers
 
@@ -115,20 +115,13 @@ If an aggregate refresh fails, the response times remain empty. The command name
 
 ## When an aggregate refresh fails
 
-Repeating `backfill-asn` or `backfill-timings` does not retry a failed refresh. The changed rows no longer match the filter, so the command skips the refresh. Automatic refreshes cover only the last 3 hours of hourly data and the last 3 days of daily data.
+Repeating `backfill-asn` or `backfill-timings` does not retry a failed refresh. The changed rows no longer match the filter, so the command skips the refresh.
 
-**Use only the time range in the warning.** If the raw rows have expired, a refresh erases the aggregate data for that period.
+Find each `CAGG refresh failed:` warning above the error. It gives the aggregate name and the cause. One aggregate can have several warnings. Correct the cause of each failure.
 
-1. Find each `CAGG refresh failed:` warning above the error. It gives the aggregate name, start time, end time and cause.
-2. Correct the cause of the failure.
-3. Replace the aggregate name and both times in the example with the values from the warning.
-4. For `backfill-timings`, add `force => true` after the end time, as in `'2026-11-11 00:00:00+00', force => true`.
-5. Run the command for each affected aggregate.
+With `SCHEDULER_ENABLED=true` (the default), a job refreshes all aggregates every 6 hours. It skips days whose raw rows have expired and stops one day short of the raw retention limit.
 
-```bash
-docker compose exec timescale_db psql -U geouser -d geometrikks \
-  -c "CALL refresh_continuous_aggregate('asn_daily_stats', '2026-05-01 00:00:00+00', '2026-11-11 00:00:00+00');"
-```
+To refresh the aggregates now, open [**Settings > Scheduler**](../../features/app-tour.mdx#scheduler). Select **Run now** for **Full refresh of all CAGGs**.
 
 | Command | Aggregates |
 | --- | --- |

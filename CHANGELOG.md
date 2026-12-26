@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Analytics keeps daily totals after the [raw logs expire](https://geometrikks.dev/docs/operate/cli/import-logs#retention).
+
 ## [0.29.0] - 2026-12-22
 
 ### Added
