@@ -1,5 +1,6 @@
 import type { IpProfileResponse } from "../../resources/generated/api/types.gen"
-import { crowdsecStatus, ipProfile, dropListing } from "./api-stubs"
+import { ipProfile, dropListing } from "./api-stubs"
+import { routeDecisions } from "./decision-alerts-fixtures"
 import { expect, test, type Page } from "@playwright/test"
 import { login } from "./login"
 
@@ -39,53 +40,17 @@ test("a tap on a signal badge shows its explanation and a tap outside hides it",
 })
 
 test("a tap on a decision badge in an expandable row leaves the row closed", async ({ page }) => {
-  await login(page)
-  await crowdsecStatus(page)
-  await page.route("**/api/v1/crowdsec/decisions?*", (route) =>
-    route.fulfill({
-      json: {
-        items: [
-          {
-            city: null,
-            countryCode: "NO",
-            countryName: "Norway",
-            decisionCount: 2,
-            duration: "3h",
-            ip: IP,
-            origins: ["crowdsec"],
-            requestCount24h: 0,
-            scope: "Ip",
-            type: "ban",
-            decisions: [
-              {
-                duration: "3h",
-                id: 1,
-                origin: "crowdsec",
-                scenario: "crowdsecurity/ssh-bf",
-                type: "ban",
-              },
-              {
-                duration: "2h",
-                id: 2,
-                origin: "crowdsec",
-                scenario: "crowdsecurity/http-probing",
-                type: "ban",
-              },
-            ],
-          },
-        ],
-        total: 1,
-        limit: 10,
-        offset: 0,
-        totalDecisions: 2,
-      },
-    }),
-  )
+  const fixture = await routeDecisions(page, 375, 812)
+  const [, ban, captcha] = fixture.pages[1]
+  captcha.type = "captcha"
+  captcha.decisions[0].type = "captcha"
   await page.goto("/security")
-  const row = page.getByRole("button", { expanded: false }).filter({ hasText: IP })
+  const row = page.getByRole("button", { expanded: false }).filter({ hasText: ban.ip })
+  await expect(row.getByText("Banned", { exact: true })).toBeVisible()
+  await expect(page.getByText("Captcha", { exact: true })).toBeVisible()
   await row.locator("[data-badge-hint]").tap()
   await expect(hint(page)).toHaveText(DECISION_HINT)
-  await expect(page.getByText("crowdsecurity/ssh-bf")).toHaveCount(0)
+  await expect(page.getByText(ban.decisions[0].scenario)).toHaveCount(0)
   // A real tap focuses a button in Chromium, and that closes the hint. iOS moves no focus on a tap.
   await row
     .locator("span", { has: page.getByRole("button", { name: /copy/i }) })

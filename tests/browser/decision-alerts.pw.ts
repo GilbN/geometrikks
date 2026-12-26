@@ -42,19 +42,9 @@ test.describe("Active decisions, docked", () => {
     page,
   }) => {
     const fixture = await routeDecisions(page)
-    const captcha = group("198.51.100.6", [{ id: 6, origin: "crowdsec" }])
-    captcha.type = "captcha"
-    captcha.decisions[0].type = "captcha"
-    fixture.pages[1].push(captcha)
     const held = gate()
     fixture.hold.set(1, held)
     await page.goto("/security")
-    await expect(
-      decisionRow(page, 1, "198.51.100.1").getByText("Banned", { exact: true }),
-    ).toBeVisible()
-    await expect(
-      decisionRow(page, 6, captcha.ip).getByText("Captcha", { exact: true }),
-    ).toBeVisible()
     await pick(page, 1, "198.51.100.1")
 
     await expect(page).toHaveURL(/decisionIp=/)

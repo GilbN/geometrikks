@@ -138,13 +138,6 @@ test.describe("portrait", () => {
       }),
     )
     await setup(page)
-    const live = pill(page).getByRole("button", { name: "Live", exact: true })
-    await expect(live).toHaveAttribute("aria-pressed", "false")
-    await live.click()
-    await expect(live).toHaveAttribute("aria-pressed", "true")
-    await live.click()
-    await expect(live).toHaveAttribute("aria-pressed", "false")
-
     await pill(page)
       .getByRole("button", { name: /^Layers and filters/ })
       .click()
@@ -208,6 +201,13 @@ test.describe("phone held sideways", () => {
     await page.setViewportSize({ width: 780, height: 280 })
     await setup(page, { serverLocation: false })
     await expect(pill(page).getByRole("button")).toHaveCount(2)
+    const live = pill(page).getByRole("button", { name: "Live", exact: true })
+    await expect(live).toHaveAttribute("aria-pressed", "false")
+    await live.click()
+    await expect(live).toHaveAttribute("aria-pressed", "true")
+    await live.click()
+    await expect(live).toHaveAttribute("aria-pressed", "false")
+
     await pill(page)
       .getByRole("button", { name: /^Layers and filters/ })
       .click()
