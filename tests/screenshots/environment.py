@@ -33,7 +33,6 @@ SCRUB_NAMES: frozenset[str] = frozenset(
     {
         "MAXMINDDB_USER_ID",
         "MAXMINDDB_LICENSE_KEY",
-        "DISABLE_ROTATION_CHECK",
         "DISABLE_WAIT",
         "HTTP_PROXY",
         "HTTPS_PROXY",

@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 
 import aiofiles
-import aiofiles.os
 import pytest
 from structlog.testing import capture_logs
 
@@ -217,23 +216,16 @@ async def test_generation_skips_failed_opens(tmp_path: Path, monkeypatch) -> Non
     await gen.aclose()
 
 
-async def test_is_rotated_disabled(tmp_path: Path, monkeypatch) -> None:
-    """Rotation check can be disabled via env."""
-    monkeypatch.setenv("DISABLE_ROTATION_CHECK", "true")
+async def test_rotation_requires_at_least_a_99_percent_size_drop(tmp_path: Path) -> None:
     log = tmp_path / "access.log"
-    log.write_bytes(b"x" * 1_000_000)
-    prev = os.stat(log)
+    log.write_bytes(b"x" * 100)
+    previous = log.stat()
+    source = make_source(log)
 
-    # Even with drastic change, returns False when disabled
-    class Curr:
-        st_size = 100
-        st_ino = prev.st_ino + 100
-
-    async def fake_stat(_path):
-        return Curr()
-
-    monkeypatch.setattr(aiofiles.os, "stat", fake_stat)
-    assert await make_source(log)._is_rotated(prev) is False
+    log.write_bytes(b"xx")
+    assert not await source._is_rotated(previous)
+    log.write_bytes(b"x")
+    assert await source._is_rotated(previous)
 
 
 async def test_wait_ready_reports_missing_then_recovers(tmp_path: Path) -> None:
