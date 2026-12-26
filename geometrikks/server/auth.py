@@ -12,6 +12,7 @@ import copy
 import re
 import time
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -83,6 +84,10 @@ class AdminUser:
 
 _hasher = PasswordHash.recommended()  # argon2id
 
+# Each argon2 check holds 64 MiB, and nothing limits the rate of login attempts.
+# A semaphore would free its slot when a request is cancelled mid-check.
+_password_checks = ThreadPoolExecutor(max_workers=2, thread_name_prefix="password-check")
+
 
 @dataclass(frozen=True)
 class AuthState:
@@ -90,6 +95,11 @@ class AuthState:
 
     username: str
     password_hash: str
+
+    async def verify_off_loop(self, username: str, password: str) -> bool:
+        """Run verify() in a worker thread so requests and feeds keep running."""
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(_password_checks, self.verify, username, password)
 
     def verify(self, username: str, password: str) -> bool:
         """Constant-time-ish credential check (argon2 verify dominates)."""

@@ -114,7 +114,7 @@ class AuthController(Controller):
                 ip=client_ip,
             )
             raise NotAuthorizedException(detail="Password login is not enabled")
-        if not auth_state.verify(data.username, data.password):
+        if not await auth_state.verify_off_loop(data.username, data.password):
             login_logger.warning("login_failed", provider="password", user=data.username, ip=client_ip)
             raise NotAuthorizedException(detail="Invalid credentials")
         rotate_session(request)
