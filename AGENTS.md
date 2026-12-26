@@ -491,6 +491,7 @@ The version comes from hatch-vcs, so never bump `pyproject.toml`. A
 links, updates the example version in `quickstart.mdx`, `upgrading.mdx` and
 `multiple-sources.mdx`, and runs `bun run docs:release X.Y.Z` in `site/`. A
 maintainer pushes the tag. `release.yml` rejects a `vX.Y.Z-dev.N` tag that
-isn't at the develop head or a `vX.Y.Z` tag that isn't at the main head, then
-publishes the image (`develop` or `latest`). A stable tag also rebuilds the
-docs.
+isn't at the develop head or a `vX.Y.Z` tag that isn't at the main head. A
+`vX.Y.Z` tag also needs a `vX.Y.Z-dev.N` tag with the same files, so tag the
+release commit on develop first and try that build. The workflow then publishes
+the image (`develop` or `latest`). A stable tag also rebuilds the docs.
