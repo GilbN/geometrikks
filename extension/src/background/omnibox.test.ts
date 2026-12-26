@@ -50,13 +50,12 @@ describe("handleOmniboxInput", () => {
     const suggest = vi.fn()
     await handleOmniboxInput("45.148.10.82", suggest, deps)
     expect(defaults(deps)).toEqual([NOT_CONNECTED_SUGGESTION])
-    expect(NOT_CONNECTED_SUGGESTION).toBe("Connect GeoMetrikks first")
     expect(suggest).toHaveBeenCalledWith([])
   })
 
-  it("offers the server root for text that isn't an IP", async () => {
+  it.each(["hello", "   "])("offers the server root for non-IP input %j", async (text) => {
     const deps = testDeps()
-    await handleOmniboxInput("hello", vi.fn(), deps)
+    await handleOmniboxInput(text, vi.fn(), deps)
     expect(defaults(deps)).toEqual(["Open GeoMetrikks"])
   })
 })

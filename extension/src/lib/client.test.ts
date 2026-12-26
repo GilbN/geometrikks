@@ -1,15 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { apiV1AnalyticsTimeSeriesGetTimeSeries } from "@/generated/api/sdk.gen"
+import { json } from "../../tests/response"
 import { createExtensionClient, fetchConnection, unwrap } from "./client"
 
 const target = { origin: "https://geo.example.net", key: "gmk_secret" }
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  })
-}
 
 function recordingFetch(answer: (request: Request) => Response | Promise<Response>) {
   const requests: Request[] = []

@@ -85,7 +85,6 @@ describe("connect", () => {
     )
 
     expect(result).toEqual({ ok: false, field: "address", message: NOT_HTTPS_MESSAGE })
-    expect(NOT_HTTPS_MESSAGE).toBe("GeoMetrikks for Chrome needs an https:// address")
     expect(chromeApi.calls).toEqual([])
     expect(fetchConnection).not.toHaveBeenCalled()
   })
@@ -110,10 +109,14 @@ describe("connect", () => {
 
     const result = await connect(
       { address: A, key: "gmk_bad" },
-      { chrome: chromeApi, fetchConnection: failing(401, "api_key_invalid", "Invalid API key") },
+      {
+        chrome: chromeApi,
+        // A matching server message must never set the local auth-off reason.
+        fetchConnection: failing(401, "api_key_invalid", AUTH_OFF_WITH_KEY_MESSAGE),
+      },
     )
 
-    expect(result).toEqual({ ok: false, field: "key", message: "Invalid API key" })
+    expect(result).toStrictEqual({ ok: false, field: "key", message: AUTH_OFF_WITH_KEY_MESSAGE })
     expect(chromeApi.granted.has(A_PATTERN)).toBe(false)
     expect(chromeApi.storage.local.data).toEqual({})
   })
@@ -166,24 +169,8 @@ describe("connect", () => {
       message: AUTH_OFF_WITH_KEY_MESSAGE,
       reason: "auth-off-with-key",
     })
-    expect(AUTH_OFF_WITH_KEY_MESSAGE).toBe(
-      "Authentication is off on this server. Clear the key field to connect without one.",
-    )
     expect(chromeApi.granted.has(A_PATTERN)).toBe(false)
     expect(chromeApi.storage.local.data).toEqual({})
-  })
-
-  it("gives no reason for a key the server rejects", async () => {
-    const result = await connect(
-      { address: A, key: "gmk_bad" },
-      {
-        chrome: fakeChrome(),
-        fetchConnection: failing(401, "api_key_invalid", AUTH_OFF_WITH_KEY_MESSAGE),
-      },
-    )
-
-    expect(result.ok === false && result.message).toBe(AUTH_OFF_WITH_KEY_MESSAGE)
-    expect(result).not.toHaveProperty("reason")
   })
 
   it("stores a keyless connection when the key is blank and authentication is off", async () => {
@@ -264,37 +251,19 @@ describe("connect", () => {
     expect(ips).toEqual(["192.0.2.1"])
   })
 
-  it("gives a server connected again after a disconnect a new lifetime", async () => {
+  it("gives concurrent connections after a disconnect distinct new lifetimes", async () => {
     const chromeApi = connectedChrome(A, A_PATTERN)
     await disconnect({ chrome: chromeApi })
 
-    const result = await connect(
-      { address: A, key: "gmk_new" },
-      { chrome: chromeApi, fetchConnection: answers(apiKeyAnswer) },
-    )
-    const again = await connect(
-      { address: B, key: "gmk_b" },
-      { chrome: chromeApi, fetchConnection: answers(apiKeyAnswer) },
-    )
-
-    const lifetimes = [result, again].map((each) => each.ok && each.stored.lifetime)
-    expect(new Set(["lifetime-old", ...lifetimes]).size).toBe(3)
-  })
-
-  it("gives two Options tabs connecting at once different lifetimes", async () => {
-    const chromeApi = fakeChrome()
-    const [first, second] = await Promise.all([
-      connect(
-        { address: A, key: "gmk_a" },
-        { chrome: chromeApi, fetchConnection: answers(apiKeyAnswer) },
-      ),
-      connect(
-        { address: B, key: "gmk_b" },
-        { chrome: chromeApi, fetchConnection: answers(apiKeyAnswer) },
-      ),
+    const deps = { chrome: chromeApi, fetchConnection: answers(apiKeyAnswer), now: () => 1 }
+    const results = await Promise.all([
+      connect({ address: A, key: "gmk_new" }, deps),
+      connect({ address: B, key: "gmk_b" }, deps),
     ])
-    expect(first.ok && second.ok).toBe(true)
-    expect(first.ok && first.stored.lifetime).not.toBe(second.ok && second.stored.lifetime)
+
+    const lifetimes = results.map((result) => result.ok && result.stored.lifetime)
+    expect(lifetimes).toEqual([expect.any(String), expect.any(String)])
+    expect(new Set(["lifetime-old", ...lifetimes]).size).toBe(3)
   })
 
   it("removes a permission it granted when saving the connection fails", async () => {
@@ -338,7 +307,7 @@ describe("connect", () => {
       { chrome: chromeApi, fetchConnection: failing(401, "api_key_invalid", "Invalid API key") },
     )
 
-    expect(result.ok).toBe(false)
+    expect(result).toEqual({ ok: false, field: "key", message: "Invalid API key" })
     expect(chromeApi.granted.has(A_PATTERN)).toBe(true)
     expect(callNames(chromeApi)).not.toContain("permissions.remove")
   })

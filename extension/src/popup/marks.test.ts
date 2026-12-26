@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import type { DropListsResponse } from "@/generated/api/types.gen"
 import { fakeChrome } from "../../tests/fake-chrome"
+import { json } from "../../tests/response"
 import { createExtensionClient } from "../lib/client"
 import type { Access } from "../lib/connection"
 import {
@@ -42,13 +43,6 @@ async function identityOf(chromeApi: ReturnType<typeof fakeChrome>) {
   const stored = await getConnection(chromeApi)
   if (!stored) throw new Error("no stored connection")
   return { origin: stored.origin, savedAt: stored.savedAt }
-}
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  })
 }
 
 function lists(cidr: string, sblId: string): DropListsResponse {

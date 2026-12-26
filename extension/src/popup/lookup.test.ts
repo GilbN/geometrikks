@@ -5,6 +5,7 @@ import type { CheckResponse, DecisionView, IpProfileResponse } from "@/generated
 import { BAN_DURATIONS } from "@/lib/crowdsec"
 import { buildDropIndex } from "@/lib/drop-lists"
 import { fakeChrome } from "../../tests/fake-chrome"
+import { json } from "../../tests/response"
 import { createExtensionClient } from "../lib/client"
 import { deriveAccess, type Access } from "../lib/connection"
 import { ABUSE_CACHE_MS, getRecent, type StoredConnection } from "../lib/storage"
@@ -31,13 +32,6 @@ const ORIGIN = "https://geo.example.net"
 const identity = { origin: ORIGIN, savedAt: 1 }
 const access: Access = { write: true, crowdsec: true, drop: true, asn: true, hostFilter: true }
 const NOW = new Date("2026-11-18T12:00:00Z")
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  })
-}
 
 function server(answer: (url: URL, request: Request) => Response | Promise<Response>) {
   const requests: { url: URL; method: string; body: string }[] = []
