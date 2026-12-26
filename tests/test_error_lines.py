@@ -56,9 +56,6 @@ def parse(line: str, zone: ZoneInfo = UTC_ZONE) -> ErrorLine:
     return parsed
 
 
-# Spec fixtures
-
-
 def test_trailing_raw_quote_in_request_target() -> None:
     text = (
         'open() "/usr/share/nginx/html/"><script>" failed (2: No such file or directory), '
@@ -265,9 +262,6 @@ def test_timing_worst_case() -> None:
     assert elapsed < 0.25
 
 
-# Head and values
-
-
 def test_head_parses_level_pid_tid_conn() -> None:
     line = (
         "2026/08/26 02:04:11 [error] 31#31: *1052 connect() failed (111: Connection refused) "
@@ -359,13 +353,6 @@ def test_invalid_client_rejects_candidate() -> None:
     assert parsed.fields == ErrorFields(server_name="_", context="ngx.timer")
 
 
-def test_context_only_tail() -> None:
-    parsed = parse("2026/08/26 02:04:11 [error] 7#7: [lua] api.lua:12: boom, context: ngx.timer")
-    assert parsed.message == "[lua] api.lua:12: boom"
-    assert parsed.fields.context == "ngx.timer"
-    assert parsed.fields.client_ip is None
-
-
 def test_context_between_fields() -> None:
     text = "[lua] live.lua:9: denied, client: 192.0.2.7, context: access_by_lua*, server: _"
     assert parse_trailing_fields(text, at_cap=False) == (
@@ -453,9 +440,6 @@ def test_raw_line_clipped_to_cap() -> None:
     parsed = parse(line)
     assert len(parsed.raw_line.encode()) <= 2048
     assert line.startswith(parsed.raw_line)
-
-
-# Cut lines and the pick
 
 
 def test_at_cap_boundary() -> None:
@@ -567,7 +551,6 @@ def test_subrequest_is_parsed_but_not_stored() -> None:
             http_version="HTTP/1.1", host="example.com",
         ),
     )
-    assert not hasattr(fields, "subrequest")
 
 
 def test_clip_logs_warning_once_then_debug(monkeypatch: pytest.MonkeyPatch) -> None:

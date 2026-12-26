@@ -72,34 +72,16 @@ async def test_defaults_to_all_caggs():
 
 
 def test_every_cagg_is_registered_everywhere():
-    """A new CAGG must be added to all four registries, not just some.
-
-    Missing CAGG_SOURCE_TABLES is the dangerous one: the CAGG is created WITH
-    NO DATA, the refresh policy advances the watermark past its empty history,
-    and backfill_cagg_gaps never repairs it — so queries silently return a
-    fraction of the real counts instead of failing.
-    """
-    from geometrikks.server.timescale import (
-        ALL_CAGGS,
-        CAGG_REFRESH_CONFIG,
-        CAGG_SOURCE_TABLES,
-        HOURLY_CAGGS,
-        UNBOUNDED_GROUP_COLUMNS,
-    )
-
-    assert set(CAGG_SOURCE_TABLES) == set(ALL_CAGGS)
-    assert {c for c, _, _ in CAGG_REFRESH_CONFIG} == set(ALL_CAGGS)
-    assert CAGG_SOURCE_TABLES["error_log_facets_daily_stats"] == "error_logs"
-    assert "error_log_facets_daily_stats" not in HOURLY_CAGGS
-    assert "error_log_facets_daily_stats" not in {view for view, _ in UNBOUNDED_GROUP_COLUMNS}
-    assert CAGG_SOURCE_TABLES["error_log_client_facets_daily_stats"] == "error_logs"
-    assert "error_log_client_facets_daily_stats" not in HOURLY_CAGGS
-    assert "error_log_client_facets_daily_stats" not in {view for view, _ in UNBOUNDED_GROUP_COLUMNS}
+    # Without a source table, gap repair skips a view even after its watermark advances.
+    assert set(timescale.CAGG_SOURCE_TABLES) == set(timescale.ALL_CAGGS)
+    assert {view for view, _, _ in timescale.CAGG_REFRESH_CONFIG} == set(timescale.ALL_CAGGS)
+    for view in ("error_log_facets_daily_stats", "error_log_client_facets_daily_stats"):
+        assert timescale.CAGG_SOURCE_TABLES[view] == "error_logs"
+        assert view not in timescale.HOURLY_CAGGS
+        assert view not in {name for name, _ in timescale.UNBOUNDED_GROUP_COLUMNS}
 
 
 async def test_cagg_summary_returned_when_only_geo_events_exist():
-    """analytics/repositories.py: zero access logs but nonzero geo events
-    must still produce a SummaryStats (was: returned None)."""
     from types import SimpleNamespace
 
     from geometrikks.domain.analytics.repositories import (

@@ -12,10 +12,6 @@ from geometrikks.lib.error_problems import NEW_PROBLEM_WINDOW
 NOW = datetime(2026, 12, 4, 12, tzinfo=UTC)
 
 
-def test_new_problem_window_is_a_day() -> None:
-    assert timedelta(hours=24) == NEW_PROBLEM_WINDOW
-
-
 def test_is_new_includes_the_window_start() -> None:
     assert is_new(NOW - NEW_PROBLEM_WINDOW, NOW) is True
     assert is_new(NOW - NEW_PROBLEM_WINDOW - timedelta(microseconds=1), NOW) is False

@@ -214,7 +214,6 @@ async def test_walking_every_page_survives_lapi_clock_skew(skew_seconds):
     lapi = SimulatedLapi(alerts, clock_skew=timedelta(seconds=skew_seconds))
     walked = await walk_pages(lapi)
     assert walked == newest_first(alerts)
-    assert len(set(walked)) == 230
 
 
 async def test_flood_inside_margin_refetches():
@@ -269,7 +268,6 @@ async def test_walking_with_a_lapi_clock_far_behind_returns_every_alert(older_sp
     lapi = SimulatedLapi(alerts, clock_skew=LAPI_FAR_BEHIND)
     walked = await walk_pages(lapi)
     assert walked == newest_first(alerts)
-    assert len(set(walked)) == len(alerts)
 
 
 def spaced_alerts(count: int) -> list[Alert]:
@@ -367,13 +365,12 @@ async def test_walk_through_a_flood_with_several_alerts_in_the_cursor_second(mon
     lapi = SimulatedLapi(alerts, now=SUBSECOND_NOW)
     walked = await walk_pages(lapi, now=SUBSECOND_NOW)
     assert walked == newest_first(alerts)
-    assert len(set(walked)) == len(alerts)
     age_with_slack = int((SUBSECOND_NOW - T0 - alert_history.EXACT_AGE_SLACK).total_seconds())
     assert (lapi.calls[-1]["limit"], lapi.calls[-1]["created_before"]) == (100, f"{age_with_slack}s")
 
 
 async def test_exact_age_pass_keeps_the_cursor_whole_second_inside_the_cutoff(monkeypatch):
-    # The re-review probe: the cursor sits at T0 + 800 ms and a cutoff at
+    # The cursor sits at T0 + 800 ms and a cutoff at
     # the floored age would land at T0 + 300 ms, dropping the cursor and
     # ids 13 to 15 while keeping id 11. The slack moves the cutoff to
     # T0 + 1.3 s, so the whole second comes back and nothing is skipped.
@@ -436,7 +433,6 @@ async def test_margin_cutoff_inside_the_cursor_second_takes_the_clock_free_pass(
     lapi = SimulatedLapi(alerts, now=SUBSECOND_NOW, clock_skew=-alert_history.CURSOR_MARGIN)
     walked = await walk_pages(lapi, now=SUBSECOND_NOW)
     assert walked == newest_first(alerts)
-    assert len(set(walked)) == len(alerts)
     age_with_margin = int((SUBSECOND_NOW - T0 - alert_history.CURSOR_MARGIN).total_seconds())
     assert [(call["limit"], call["created_before"]) for call in lapi.calls] == [
         (50, None), (50, f"{age_with_margin}s"), (50, None), (200, None),
@@ -587,7 +583,6 @@ async def test_two_scenarios_walk_every_page_once():
     lapi = SimulatedLapi(alerts)
     walked = await walk_pages(lapi, filters=AlertFilters(scenarios=picked))
     assert walked == newest_first(matching)
-    assert len(walked) == len(set(walked)) == 200
 
 
 def ip_decision(id: int, value: str, scope: str = "Ip") -> Decision:
@@ -640,7 +635,6 @@ async def test_ip_filter_walks_every_page_once():
     lapi = SimulatedLapi(alerts)
     walked = await walk_pages(lapi, filters=AlertFilters(ip="5.6.7.8"))
     assert walked == newest_first(matching)
-    assert len(walked) == len(set(walked)) == 200
 
 
 REJECTED_SUBMISSION = "crowdsecurity/rejected-browser-submission"
@@ -766,20 +760,9 @@ def bot_day() -> tuple[list[Alert], list[Alert]]:
 async def test_bot_group_walks_every_page_in_order():
     bot_alerts, alerts = bot_day()
     lapi = SimulatedLapi(alerts)
-    walked: list[int | None] = []
-    cursor: str | None = None
     with capture_logs() as logs:
-        for _ in range(10):
-            before = None if cursor is None else decode_cursor(cursor)
-            page = await fetch_alert_page(lapi, BOT_GROUP, limit=50, before=before, now=NOW)
-            walked.extend(alert.id for alert in page.alerts)
-            cursor = page.next_cursor
-            if len(walked) < len(bot_alerts):
-                assert cursor is not None, f"no cursor after {len(walked)} of {len(bot_alerts)}"
-            if cursor is None:
-                break
+        walked = await walk_pages(lapi, filters=BOT_GROUP)
     assert walked == newest_first(bot_alerts)
-    assert len(walked) == 147
     assert [log for log in logs if log["event"] == "alert_page_clock_free_fallback"] == []
 
 

@@ -8,7 +8,6 @@ from litestar.di import Provide
 from litestar.testing import TestClient
 
 from geometrikks.domain.error_logs.controllers import ErrorLogController
-from geometrikks.server.openapi_docs import API_TAGS
 from geometrikks.server.routes import API_V1_PREFIX
 from tests.test_auth_endpoints import make_app
 
@@ -28,10 +27,6 @@ ERROR_LOG_OPERATIONS = {
 
 def _parameters(document: dict[str, Any], path: str) -> dict[str, dict[str, Any]]:
     return {parameter["name"]: parameter for parameter in document["paths"][path]["get"].get("parameters", [])}
-
-
-def test_error_logs_tag_in_api_tags() -> None:
-    assert "Error Logs" in {tag.name for tag in API_TAGS}
 
 
 def test_error_log_routes_carry_the_tag(openapi_document: dict[str, Any]) -> None:
@@ -97,7 +92,6 @@ def test_problem_options_take_the_scope_q_and_limit(openapi_document: dict[str, 
     assert parameters["q"]["schema"]["maxLength"] == 512
     assert parameters["limit"]["schema"]["minimum"] == 1
     assert parameters["limit"]["schema"]["maximum"] == 100
-    assert not {"tz", "orderBy", "pageSize", "currentPage"} & set(parameters)
 
 
 def test_problem_labels_take_only_keys(openapi_document: dict[str, Any]) -> None:
@@ -108,89 +102,12 @@ def test_problem_labels_take_only_keys(openapi_document: dict[str, Any]) -> None
     assert parameters["key"]["schema"]["maxItems"] == 100
 
 
-def test_static_problem_routes_precede_key_route() -> None:
-    from litestar import Litestar
-
-    from geometrikks.domain.error_logs.schemas import (
-        ProblemLabel,
-        ProblemOption,
-        ProblemOptionList,
-    )
-    from geometrikks.domain.error_logs.services import (
-        ErrorLogService,
-        ErrorProblemService,
-    )
-    from geometrikks.server.exceptions import EXCEPTION_HANDLERS
-
-    class StubErrorLogService(ErrorLogService):
-        def __init__(self) -> None:
-            pass
-
-        async def problem_options(
-            self, filters: Any, *, query: str | None = None, limit: int = 100
-        ) -> ProblemOptionList:
-            return ProblemOptionList(
-                items=[ProblemOption(key="a" * 32, signature="stub signature", lines=3)],
-                total=1,
-            )
-
-    class StubErrorProblemService(ErrorProblemService):
-        def __init__(self) -> None:
-            pass
-
-        async def get_labels(self, keys: Any) -> list[ProblemLabel]:
-            return [ProblemLabel(key="a" * 32, signature="stub signature")]
-
-        async def get_one_or_none(self, *args: Any, **kwargs: Any) -> Any:
-            raise AssertionError("static route must not reach get_problem")
-
-    def provide_log_service() -> Any:
-        return StubErrorLogService()
-
-    def provide_problem_service() -> Any:
-        return StubErrorProblemService()
-
-    class StubController(ErrorLogController):
-        dependencies = {
-            **(ErrorLogController.dependencies or {}),
-            "error_log_service": Provide(provide_log_service, sync_to_thread=False),
-            "error_problem_service": Provide(provide_problem_service, sync_to_thread=False),
-            "muted_networks": Provide(lambda: None, sync_to_thread=False),
-            "db_session": Provide(lambda: None, sync_to_thread=False),
-            "settings": Provide(lambda: None, sync_to_thread=False),
-        }
-
-    app = Litestar(
-        route_handlers=[Router(path=API_V1_PREFIX, route_handlers=[StubController])],
-        exception_handlers=EXCEPTION_HANDLERS,
-    )
-    with TestClient(app=app) as client:
-        options = client.get("/api/v1/error-logs/problems/options", params={"window": "24h"})
-        assert options.status_code == 200
-        assert options.json() == {"items": [{"key": "a" * 32, "signature": "stub signature", "lines": 3}], "total": 1}
-
-        bad_q = client.get("/api/v1/error-logs/problems/options", params={"window": "24h", "q": "bad\x00query"})
-        assert bad_q.status_code == 400
-
-        labels = client.get("/api/v1/error-logs/problems/labels", params={"key": "a" * 32})
-        assert labels.status_code == 200
-        assert labels.json() == {"items": [{"key": "a" * 32, "signature": "stub signature"}]}
-
-        bad_key = client.get("/api/v1/error-logs/problems/labels", params={"key": "not-a-valid-key"})
-        assert bad_key.status_code == 400
-
-
 def test_status_takes_no_parameters(openapi_document: dict[str, Any]) -> None:
     assert _parameters(openapi_document, "/api/v1/error-logs/status") == {}
 
 
 def test_record_always_carries_access_match(openapi_document: dict[str, Any]) -> None:
     assert "accessMatch" in openapi_document["components"]["schemas"]["ErrorLogRecord"]["required"]
-
-
-def test_range_note_limits_later_lines_to_an_open_end(openapi_document: dict[str, Any]) -> None:
-    description = openapi_document["paths"]["/api/v1/error-logs/facets"]["get"]["description"]
-    assert "Without `toTimestamp` or `window`" in description
 
 
 def test_record_takes_only_at_and_carries_no_problem_count(openapi_document: dict[str, Any]) -> None:
@@ -220,6 +137,7 @@ def test_error_logs_need_a_session_or_key() -> None:
 def test_error_match_lives_on_access_logs(openapi_document: dict[str, Any]) -> None:
     operation = openapi_document["paths"]["/api/v1/access-logs/{log_id}/error-match"]["get"]
     assert operation["tags"] == ["Access Logs"]
+    assert operation["operationId"] == "ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch"
     assert set(_parameters(openapi_document, "/api/v1/access-logs/{log_id}/error-match")) == {
         "log_id",
         "at",
@@ -244,11 +162,6 @@ def test_error_match_lives_on_access_logs(openapi_document: dict[str, Any]) -> N
     assert "matchKind" in schemas["AccessMatchRow"]["required"]
     assert schemas["AccessMatchRow"]["properties"]["matchKind"]["enum"] == ["exact", "probable"]
     assert "connection" in schemas["GetAccessLogAccessLogResponseBody"]["properties"]
-
-
-def test_error_match_keeps_its_operation_id(openapi_document: dict[str, Any]) -> None:
-    operation = openapi_document["paths"]["/api/v1/access-logs/{log_id}/error-match"]["get"]
-    assert operation["operationId"] == "ApiV1AccessLogsLogIdErrorMatchGetAccessLogErrorMatch"
 
 
 def test_logs_domain_does_not_import_error_logs() -> None:

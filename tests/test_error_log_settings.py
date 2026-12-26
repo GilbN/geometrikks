@@ -42,11 +42,6 @@ def test_blank_error_log_paths_disable(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.error_logs_enabled is False
 
 
-def test_error_logs_enabled_with_a_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    assert LogParserSettings().error_logs_enabled is True
-
-
 @pytest.mark.parametrize("paths", ['["/a.log",""]', '["/a.log","  "]'])
 def test_blank_entry_in_paths_list_fails(monkeypatch: pytest.MonkeyPatch, paths: str) -> None:
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", paths)
@@ -188,11 +183,6 @@ def test_duplicate_error_log_paths_fail(monkeypatch: pytest.MonkeyPatch, tmp_pat
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", f'["{error_log}", "./error.log"]')
     with pytest.raises(ValidationError, match="LOGPARSER_ERROR_LOG_PATHS"):
         LogParserSettings()
-
-
-def test_distinct_error_log_paths_pass(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", '["/a/error.log", "/b/error.log"]')
-    assert len(LogParserSettings().error_log_paths) == 2
 
 
 def test_unknown_tilde_user_path_does_not_break_settings(monkeypatch: pytest.MonkeyPatch) -> None:

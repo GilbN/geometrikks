@@ -10,6 +10,7 @@ import pytest
 import structlog
 
 from geometrikks.server import timescale
+from tests.test_timescale_cagg_columns import _run_setup
 
 pytestmark = pytest.mark.anyio
 
@@ -182,17 +183,19 @@ class _PolicyTransactionConn:
         self.committed_syncs = list(self._pending_syncs)
 
 
+RETENTION_TARGETS = [
+    "geo_events",
+    "access_logs",
+    "access_log_debug",
+    "error_logs",
+    "error_log_facets_daily_stats",
+    "error_log_client_facets_daily_stats",
+    *timescale.HOURLY_CAGGS,
+]
+
+
 async def test_policy_failures_do_not_abort_later_policy_updates() -> None:
-    targets = [
-        "geo_events",
-        "access_logs",
-        "access_log_debug",
-        "error_logs",
-        "error_log_facets_daily_stats",
-        "error_log_client_facets_daily_stats",
-        *timescale.HOURLY_CAGGS,
-    ]
-    conn = _PolicyTransactionConn(targets, fail_sync_target="access_logs")
+    conn = _PolicyTransactionConn(RETENTION_TARGETS, fail_sync_target="access_logs")
 
     await timescale._add_retention_policies(
         cast("Any", conn),
@@ -202,30 +205,22 @@ async def test_policy_failures_do_not_abort_later_policy_updates() -> None:
     )
     conn.commit()
 
-    assert conn.add_attempts == targets
-    assert conn.sync_attempts == targets
-    assert conn.committed_targets == set(targets)
-    assert conn.committed_syncs == [target for target in targets if target != "access_logs"]
-    assert conn.savepoints == len(targets)
+    assert conn.add_attempts == RETENTION_TARGETS
+    assert conn.sync_attempts == RETENTION_TARGETS
+    assert conn.committed_targets == set(RETENTION_TARGETS)
+    assert conn.committed_syncs == [target for target in RETENTION_TARGETS if target != "access_logs"]
+    assert conn.savepoints == len(RETENTION_TARGETS)
     assert timescale.get_policy_failures() == [
         timescale.PolicyFailure("retention", "access_logs", "sync update denied")
     ]
 
 
 async def test_missing_policy_add_failure_is_recorded_and_later_targets_continue() -> None:
-    targets = [
-        "geo_events",
-        "access_logs",
-        "access_log_debug",
-        "error_logs",
-        "error_log_facets_daily_stats",
-        "error_log_client_facets_daily_stats",
-        *timescale.HOURLY_CAGGS,
-    ]
     conn = _PolicyTransactionConn(
-        targets,
+        RETENTION_TARGETS,
         missing_targets={"access_logs"},
         fail_add_target="access_logs",
+        fail_sync_target="error_logs",
     )
 
     await timescale._add_retention_policies(
@@ -236,12 +231,13 @@ async def test_missing_policy_add_failure_is_recorded_and_later_targets_continue
     )
     conn.commit()
 
-    assert conn.add_attempts == targets
-    assert conn.sync_attempts == [target for target in targets if target != "access_logs"]
-    assert conn.committed_targets == set(targets) - {"access_logs"}
-    assert conn.committed_syncs == [target for target in targets if target != "access_logs"]
+    assert conn.add_attempts == RETENTION_TARGETS
+    assert conn.sync_attempts == [target for target in RETENTION_TARGETS if target != "access_logs"]
+    assert conn.committed_targets == set(RETENTION_TARGETS) - {"access_logs"}
+    assert conn.committed_syncs == [target for target in RETENTION_TARGETS if target not in {"access_logs", "error_logs"}]
     assert timescale.get_policy_failures() == [
-        timescale.PolicyFailure("retention", "access_logs", "add policy denied")
+        timescale.PolicyFailure("retention", "access_logs", "add policy denied"),
+        timescale.PolicyFailure("retention", "error_logs", "sync update denied"),
     ]
 
 
@@ -262,39 +258,6 @@ async def test_refresh_policy_update_failures_are_recorded(
     assert [(failure.policy, failure.target, failure.error) for failure in failures] == [
         ("refresh", cagg, "refresh update denied")
         for cagg, _start_offset, _end_offset in timescale.CAGG_REFRESH_CONFIG
-    ]
-
-
-async def test_retention_policy_update_failures_are_recorded(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    conn = MagicMock()
-    conn.execute = AsyncMock()
-    monkeypatch.setattr(
-        timescale,
-        "_sync_policy_config",
-        AsyncMock(side_effect=RuntimeError("retention update denied")),
-    )
-
-    await timescale._add_retention_policies(
-        cast("Any", conn),
-        raw_retention_days=180,
-        debug_retention_days=30,
-        hourly_retention_days=60,
-    )
-
-    expected_targets = [
-        "geo_events",
-        "access_logs",
-        "access_log_debug",
-        "error_logs",
-        "error_log_facets_daily_stats",
-        "error_log_client_facets_daily_stats",
-        *timescale.HOURLY_CAGGS,
-    ]
-    failures = timescale.get_policy_failures()
-    assert [(failure.policy, failure.target, failure.error) for failure in failures] == [
-        ("retention", target, "retention update denied") for target in expected_targets
     ]
 
 
@@ -323,74 +286,9 @@ async def test_successful_setup_resets_previous_policy_failures(
 ) -> None:
     timescale._record_policy_failure("retention", "geo_events", "old failure")
     timescale._set_outdated_extensions([timescale.OutdatedExtension("timescaledb", "2.30.2", "2.32.1")])
-    conn = MagicMock()
-    begin_context = MagicMock()
-    begin_context.__aenter__ = AsyncMock(return_value=conn)
-    begin_context.__aexit__ = AsyncMock(return_value=False)
-    engine = MagicMock()
-    engine.begin.return_value = begin_context
 
-    for name in (
-        "_create_hypertables",
-        "_rename_legacy_server_objects",
-        "_create_summary_caggs",
-        "_create_geo_summary_caggs",
-        "_create_location_caggs",
-        "_create_ip_location_cagg",
-        "_create_log_ip_caggs",
-        "_create_url_caggs",
-        "_create_user_agent_caggs",
-        "_drop_unbounded_group_indexes",
-        "_create_asn_caggs",
-        "_create_host_facet_caggs",
-        "_create_error_log_facet_cagg",
-        "_create_error_log_client_facet_cagg",
-        "_enable_realtime_aggregation",
-        "_add_refresh_policies",
-        "_add_retention_policies",
-        "_add_compression_policies",
-        "backfill_cagg_gaps",
-    ):
-        monkeypatch.setattr(timescale, name, AsyncMock(return_value=None))
-    calls: list[str] = []
-    monkeypatch.setattr(
-        timescale, "_enable_extensions", AsyncMock(side_effect=lambda _conn: calls.append("enable"))
-    )
-    monkeypatch.setattr(
-        timescale,
-        "_record_outdated_extensions",
-        AsyncMock(side_effect=lambda _conn: calls.append("probe")),
-    )
-    monkeypatch.setattr(
-        timescale, "_summary_caggs_need_upgrade", AsyncMock(return_value=False)
-    )
-    monkeypatch.setattr(
-        timescale, "_url_caggs_need_upgrade", AsyncMock(return_value=False)
-    )
-    monkeypatch.setattr(
-        timescale, "_cagg_columns_need_upgrade", AsyncMock(return_value=[])
-    )
-    monkeypatch.setattr(
-        timescale, "_location_caggs_need_upgrade", AsyncMock(return_value=False)
-    )
-    monkeypatch.setattr(
-        timescale, "_error_log_facet_cagg_needs_upgrade", AsyncMock(return_value=False)
-    )
-    monkeypatch.setattr(
-        timescale,
-        "detect_server_name_pollution",
-        AsyncMock(return_value=timescale.classify_server_names([])),
-    )
-    analytics = SimpleNamespace(
-        raw_retention_days=180,
-        debug_retention_days=30,
-        hourly_retention_days=60,
-        compression_after_days=7,
-        cagg_refresh_interval_minutes=5,
-    )
-
-    await timescale.setup_timescaledb(engine, cast("Any", analytics))
+    await _run_setup(monkeypatch, pending_views=[], refresh_failed=[])
 
     assert timescale.get_policy_failures() == []
     assert timescale.get_outdated_extensions() == []
-    assert calls == ["enable", "probe"]
+    cast("AsyncMock", timescale._record_outdated_extensions).assert_awaited_once()

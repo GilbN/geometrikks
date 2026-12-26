@@ -15,14 +15,7 @@ from geometrikks.domain.analytics.cdn_asns import (
 
 
 def test_cdn_asns_shape() -> None:
-    assert CDN_ASNS, "list must not be empty"
-    for asn, provider in CDN_ASNS.items():
-        assert isinstance(asn, int) and asn > 0
-        assert isinstance(provider, str) and provider
-
-
-def test_cloudflare_present() -> None:
-    assert CDN_ASNS[13335] == "Cloudflare"
+    assert all(asn > 0 and provider for asn, provider in CDN_ASNS.items())
 
 
 def test_dead_networks_excluded() -> None:

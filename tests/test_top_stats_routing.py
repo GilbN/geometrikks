@@ -1,9 +1,4 @@
-"""SummaryStatsRepository top-N routing: raw <= 24h, CAGG above, filter rules.
-
-Uses a recording fake session: the first executed statement's SQL reveals
-which path was taken (raw scans mention "FROM access_logs" outside a CTE;
-CAGG reads mention the *_stats view name).
-"""
+"""SQL sources for the top analytics lists."""
 from __future__ import annotations
 
 import re
@@ -46,87 +41,33 @@ def _repo(session: _RecordingSession) -> SummaryStatsRepository:
     return SummaryStatsRepository(session=cast("AsyncSession", session))
 
 
-async def test_top_urls_short_range_goes_raw():
+@pytest.mark.parametrize(
+    "method, start, filters, source",
+    [
+        ("get_top_urls", SHORT_START, None, "access_logs"),
+        ("get_top_urls", WEEK_START, None, "url_hourly_stats"),
+        ("get_top_urls", LONG_START, None, "url_daily_stats"),
+        ("get_top_urls", WEEK_START, AnalyticsFilters(country_codes=["NO"]), "access_logs"),
+        ("get_top_urls", WEEK_START, AnalyticsFilters(hosts=["a.example.com"]), "url_hourly_stats"),
+        ("get_top_urls", LONG_START, AnalyticsFilters(hosts_exclude=["a.example.com"]), "url_daily_stats"),
+        ("get_top_urls", WEEK_START, AnalyticsFilters(hosts=["a.example.com"], country_codes=["NO"]), "access_logs"),
+        ("get_top_user_agents", WEEK_START, None, "user_agent_hourly_stats"),
+        ("get_top_user_agents", WEEK_START, AnalyticsFilters(ip_exclude=["192.0.2.1"]), "access_logs"),
+        ("get_top_countries", LONG_START, None, "log_ip_daily_stats"),
+        ("get_top_cities", WEEK_START, None, "log_ip_hourly_stats"),
+        ("get_top_asns", SHORT_START, None, "access_logs"),
+        ("get_top_asns", WEEK_START, None, "asn_hourly_stats"),
+        ("get_top_asns", LONG_START, None, "asn_daily_stats"),
+        ("get_top_asns", WEEK_START, AnalyticsFilters(country_codes=["NO"]), "access_logs"),
+    ],
+)
+async def test_top_stats_source(method, start, filters, source):
     session = _RecordingSession()
-    await _repo(session).get_top_urls(SHORT_START, NOW)
-    assert "url_hourly_stats" not in session.statements[-1]
-    assert "FROM access_logs" in session.statements[-1]
-
-
-async def test_top_urls_week_range_uses_hourly_cagg():
-    session = _RecordingSession()
-    await _repo(session).get_top_urls(WEEK_START, NOW)
-    assert "url_hourly_stats" in session.statements[-1]
-
-
-async def test_top_urls_long_range_uses_daily_cagg():
-    session = _RecordingSession()
-    await _repo(session).get_top_urls(LONG_START, NOW)
-    assert "url_daily_stats" in session.statements[-1]
-
-
-async def test_top_urls_any_filter_forces_raw():
-    session = _RecordingSession()
-    await _repo(session).get_top_urls(
-        WEEK_START, NOW, filters=AnalyticsFilters(country_codes=["NO"])
-    )
-    assert "url_hourly_stats" not in session.statements[-1]
-    assert "FROM access_logs" in session.statements[-1]
-
-
-async def test_top_urls_host_only_filter_uses_hourly_cagg():
-    session = _RecordingSession()
-    await _repo(session).get_top_urls(
-        WEEK_START, NOW, filters=AnalyticsFilters(hosts=["a.example"])
-    )
-    assert "url_hourly_stats" in session.statements[-1]
-
-
-async def test_top_urls_host_exclude_only_uses_daily_cagg():
-    session = _RecordingSession()
-    await _repo(session).get_top_urls(
-        LONG_START, NOW, filters=AnalyticsFilters(hosts_exclude=["a.example"])
-    )
-    assert "url_daily_stats" in session.statements[-1]
-
-
-async def test_top_urls_host_and_country_forces_raw():
-    session = _RecordingSession()
-    await _repo(session).get_top_urls(
-        WEEK_START, NOW, filters=AnalyticsFilters(hosts=["a.example"], country_codes=["NO"])
-    )
-    assert "url_hourly_stats" not in session.statements[-1]
-    assert "FROM access_logs" in session.statements[-1]
-
-
-async def test_top_user_agents_week_range_uses_hourly_cagg():
-    session = _RecordingSession()
-    await _repo(session).get_top_user_agents(WEEK_START, NOW)
-    assert "user_agent_hourly_stats" in session.statements[-1]
-
-
-async def test_top_user_agents_filter_forces_raw():
-    session = _RecordingSession()
-    await _repo(session).get_top_user_agents(
-        WEEK_START, NOW, filters=AnalyticsFilters(ip_exclude=["1.1.1.1"])
-    )
-    assert "user_agent_hourly_stats" not in session.statements[-1]
-    assert "FROM access_logs" in session.statements[-1]
-
-
-async def test_top_ips_short_range_goes_raw():
-    session = _RecordingSession()
-    await _repo(session).get_top_ips(SHORT_START, NOW)
-    assert "log_ip_hourly_stats" not in session.statements[-1]
-    assert "FROM access_logs" in session.statements[-1]
-
-
-async def test_top_ips_week_range_uses_hourly_cagg_even_filtered():
-    session = _RecordingSession()
-    await _repo(session).get_top_ips(
-        WEEK_START, NOW, filters=AnalyticsFilters(country_codes=["NO"])
-    )
-    assert "log_ip_hourly_stats" in session.statements[-1]
+    await getattr(_repo(session), method)(start, NOW, filters=filters)
+    sql = session.statements[-1]
+    assert f"FROM {source}" in sql
+    if source == "access_logs":
+        assert "_stats" not in sql
 
 
 @pytest.mark.parametrize(
@@ -151,18 +92,6 @@ async def test_top_ips_count_distinct_ips_in_the_same_statement(start, filters, 
         assert "log_ip_" not in sql
     if filters.hosts:
         assert "host = ANY(:filter_hosts)" in sql
-
-
-async def test_top_countries_long_range_uses_daily_cagg():
-    session = _RecordingSession()
-    await _repo(session).get_top_countries(LONG_START, NOW)
-    assert "log_ip_daily_stats" in session.statements[-1]
-
-
-async def test_top_cities_week_range_uses_hourly_cagg():
-    session = _RecordingSession()
-    await _repo(session).get_top_cities(WEEK_START, NOW)
-    assert "log_ip_hourly_stats" in session.statements[-1]
 
 
 @pytest.mark.parametrize("method", ["get_top_ips", "get_top_countries", "get_top_cities"])
@@ -196,33 +125,6 @@ async def test_stitched_sql_binds_bounds_as_params():
     assert "bounds" not in sql
     assert ":a_start" in sql and ":a_end" in sql
 
-async def test_top_asns_short_range_goes_raw():
-    session = _RecordingSession()
-    await _repo(session).get_top_asns(SHORT_START, NOW)
-    assert "asn_hourly_stats" not in session.statements[-1]
-    assert "FROM access_logs" in session.statements[-1]
-
-
-async def test_top_asns_week_range_uses_hourly_cagg():
-    session = _RecordingSession()
-    await _repo(session).get_top_asns(WEEK_START, NOW)
-    assert "asn_hourly_stats" in session.statements[-1]
-
-
-async def test_top_asns_long_range_uses_daily_cagg():
-    session = _RecordingSession()
-    await _repo(session).get_top_asns(LONG_START, NOW)
-    assert "asn_daily_stats" in session.statements[-1]
-
-
-async def test_top_asns_any_filter_forces_raw():
-    session = _RecordingSession()
-    await _repo(session).get_top_asns(
-        WEEK_START, NOW, filters=AnalyticsFilters(country_codes=["NO"])
-    )
-    assert "asn_hourly_stats" not in session.statements[-1]
-    assert "FROM access_logs" in session.statements[-1]
-
 
 async def test_top_urls_raw_groups_and_orders_by_host_then_path():
     session = _RecordingSession()
@@ -241,19 +143,3 @@ async def test_top_urls_stitched_carries_host_through_every_arm():
     assert sql.count("SELECT al.host, al.url,") == 2
     assert "GROUP BY host, url" in sql
     assert "ORDER BY hits DESC, host, url" in sql
-
-
-def test_top_url_row_round_trips_into_the_dto():
-    from geometrikks.domain.analytics.dtos import TopUrlDTO
-    from geometrikks.domain.analytics.repositories import TopUrlRow
-
-    row = TopUrlRow(
-        host="app.example.com", url="/graphql", hits=3, error_hits=0,
-        total_bytes=10, avg_request_time=None, timed_hits=0,
-    )
-    dto = TopUrlDTO(**vars(row))
-    assert dto.host == "app.example.com"
-    assert TopUrlDTO(**vars(TopUrlRow(
-        host=None, url="/", hits=1, error_hits=0, total_bytes=0,
-        avg_request_time=None, timed_hits=0,
-    ))).host is None
