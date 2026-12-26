@@ -5,8 +5,7 @@ function outsideApp(file) {
     file === "AGENTS.md" ||
     /^(docs|site|extension|data\/screenshots)\//.test(file) ||
     /^tests\/(integration|extension|screenshots|seed)\//.test(file) ||
-    /^tests\/[^/]+\.py$/.test(file) ||
-    /^resources\/(components|lib)\/.+\.test\.ts$/.test(file)
+    /^tests\/[^/]+\.py$/.test(file)
   )
 }
 
@@ -14,7 +13,10 @@ function changedFiles(base, head) {
   const git = (...args) => execFileSync("git", args, { encoding: "utf8" })
   // Compare the merge CI will test with its actual base. A rename out of
   // the app must still show up as a deletion on the app side.
-  if (git("rev-parse", "HEAD^1", "HEAD^2").trim() !== base + "\n" + head) return []
+  if (git("rev-parse", "HEAD^1", "HEAD^2").trim() !== base + "\n" + head) {
+    console.warn("The checkout does not match the PR parents. Running all browser tests.")
+    return []
+  }
   return git("diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD")
     .split("\0")
     .filter(Boolean)

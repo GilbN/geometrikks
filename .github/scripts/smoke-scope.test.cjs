@@ -7,12 +7,7 @@ const docs = () => ["site/content/page.mdx"]
 
 test("only PRs to develop with a known, unrelated diff use the short suite", () => {
   assert.equal(
-    smokeScope(pr, () => [
-      ...docs(),
-      "extension/popup.ts",
-      "tests/test_logs.py",
-      "resources/lib/ip.test.ts",
-    ]),
+    smokeScope(pr, () => [...docs(), "extension/popup.ts", "tests/test_logs.py"]),
     "essential",
   )
   assert.equal(smokeScope({ ...pr, event: "push" }, docs), "full")
@@ -27,6 +22,7 @@ test("one application, browser, fixture or unknown path requires all tests", () 
   for (const file of [
     "geometrikks/server/auth.py",
     "resources/routes/map.tsx",
+    "resources/lib/ip.test.ts",
     "tests/browser/login.ts",
     "tests/GeoLite2-City-Test.mmdb",
     "CHANGELOG.md",
