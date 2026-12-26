@@ -139,69 +139,29 @@ test("a saved legacy accent paints its theme before React loads", async ({ page 
   await expect(page.locator("#app")).toBeEmpty()
 })
 
-test("the provider keeps a legacy accent's theme without saving it", async ({ page }) => {
-  await page.addInitScript(
-    (key) => localStorage.setItem(key, "green"),
-    THEME_STORAGE_KEYS.legacyAccent,
-  )
-  await page.goto("/static/resources/dev/themes.html")
-  await expect(page.getByRole("heading", { name: "Theme component preview" })).toBeVisible()
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "moss")
-  await expect(
-    galleryPalette(page).getByRole("button", { name: "Moss", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true")
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
-    "content",
-    themeColor("dark", "moss"),
-  )
-  for (const key of [THEME_STORAGE_KEYS.lightTheme, THEME_STORAGE_KEYS.darkTheme]) {
-    expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBeNull()
-  }
-})
-
 const storedSides = (page: Page) =>
   page.evaluate(
     (keys) => [localStorage.getItem(keys.lightTheme), localStorage.getItem(keys.darkTheme)],
     THEME_STORAGE_KEYS,
   )
 
-const settingsThemes = (page: Page) =>
-  page.getByTestId("settings-preview").getByRole("group", { name: "Themes" })
-
-test("the provider falls back to a legacy accent on the light side", async ({ page }) => {
+test("a legacy accent fills only the missing theme", async ({ page }) => {
   await page.addInitScript((keys) => {
-    localStorage.setItem(keys.mode, "light")
-    localStorage.setItem(keys.legacyAccent, "green")
-  }, THEME_STORAGE_KEYS)
-  await page.goto("/static/resources/dev/themes.html")
-  await expect(page.getByRole("heading", { name: "Theme component preview" })).toBeVisible()
-  await expect(page.locator("html")).toHaveClass("light")
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "moss")
-  await expect(
-    settingsThemes(page).getByRole("button", { name: "Moss light theme", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true")
-  expect(await storedSides(page)).toEqual([null, null])
-})
-
-test("a saved side wins over the legacy accent, which still fills the other side", async ({
-  page,
-}) => {
-  await page.addInitScript((keys) => {
-    localStorage.setItem(keys.mode, "light")
     localStorage.setItem(keys.lightTheme, "forge")
     localStorage.setItem(keys.legacyAccent, "green")
   }, THEME_STORAGE_KEYS)
   await page.goto("/static/resources/dev/themes.html")
-  await expect(page.getByRole("heading", { name: "Theme component preview" })).toBeVisible()
-  await expect(page.locator("html")).toHaveClass("light")
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "forge")
-  await page.getByRole("button", { name: "Dark", exact: true }).click()
-  await expect(page.locator("html")).toHaveClass("dark")
+  await expect.poll(() => storedSides(page)).toEqual(["forge", "moss"])
   await expect(page.locator("html")).toHaveAttribute("data-theme", "moss")
-  await expect(
-    settingsThemes(page).getByRole("button", { name: "Moss dark theme", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true")
-  expect(await storedSides(page)).toEqual(["forge", null])
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
+    "content",
+    themeColor("dark", "moss"),
+  )
+  await page.getByRole("button", { name: "Light", exact: true }).click()
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "forge")
+  expect(
+    await page.evaluate((key) => localStorage.getItem(key), THEME_STORAGE_KEYS.legacyAccent),
+  ).toBe("green")
 })
 
 for (const width of [1280, 390]) {

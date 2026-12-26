@@ -24,13 +24,15 @@ dark, System swaps between them as the OS does. `data-theme` on `<html>` always 
 the active side's theme. Settings > Appearance sets both sides from a theme card's
 name, or one side from its sun or moon.
 
-Browsers that saved an accent before themes existed have only
-`geometrikks-accent`. It is read, never written: `teal` becomes `aurora`, `green`
-becomes `moss` and `copper` becomes `forge`. Each side resolves on its own: a valid
-saved value for that side wins, then the legacy accent's theme, then Aurora. So a
-saved dark theme with no light theme leaves light mode on the accent's theme.
-`geometrikks-dark-appearance` is no longer read. The rule lives in `parseColorTheme`
-in `resources/lib/theme.ts`, and the startup script repeats it for the side it paints.
+Older versions stored the accent in `geometrikks-accent`. The provider maps
+`teal` to `aurora`, `green` to `moss` and `copper` to `forge`. Light and dark
+mode each use their saved theme if valid, then the mapped accent, then Aurora.
+When the provider mounts, it saves the mapped theme for each missing key.
+It leaves the accent in place so older versions can still read it.
+The startup script follows the same order as `parseColorTheme` in
+`resources/lib/theme.ts` for the side it paints.
+
+The app no longer reads `geometrikks-dark-appearance`.
 
 ## Adding a theme
 
@@ -155,14 +157,15 @@ bun run build
 
 The first-paint and control-contrast tests loop over every scheme of every registered
 theme, the latter at desktop and phone widths. The gallery probes check a light Moss
-preview inside a dark Night page and a dark Forge preview inside a light Aurora page;
-they are fixed to Moss and Forge in `resources/dev/themes.tsx`. Four tests cover a
-saved legacy accent: first paint, the provider keeping its theme without saving it,
-the light side falling back to it, and a saved light side winning over it while the
-dark side falls back. One checks that System switches palettes live while Night stays
-selected, one that it swaps between a Moss light side and a Forge dark side, one that
-the theme menu only changes the color mode, and one that the settings page mixes light
-and dark themes through the sun and moon toggles and the theme name buttons. The tests
+preview inside a dark Night page and a dark Forge preview inside a light Aurora page.
+The previews use fixed themes in `resources/dev/themes.tsx`. Two tests cover
+legacy accents. One checks the first paint. The other checks that the provider
+saves the missing theme and preserves the saved one.
+
+The System tests check that Night stays selected when the palette changes and
+that System can switch between Moss for light mode and Forge for dark mode.
+The menu test checks that only the color mode changes. The settings test mixes
+light and dark themes with the sun, moon and theme name buttons. The tests
 save drawer screenshots under `smoke-artifacts/test-results`. The preview needs the
 Vite development server; the unit tests and production build do not. Playwright runs
 under Node via `npx`, matching CI. Its `themes` project contains the development
