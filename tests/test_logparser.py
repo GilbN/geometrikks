@@ -15,6 +15,7 @@ from geometrikks.services.logparser.formats import IMPORT_FORMATS
 from geometrikks.services.logparser.logparser import (
     LogParser,
     check_ip_type,
+    make_cached_asn_lookup,
     make_cached_city_lookup,
     make_cached_ignore_check,
 )
@@ -22,8 +23,8 @@ from geometrikks.services.logparser.schemas import (
     ACCESS_LOG_COLUMN_WIDTHS,
     PARSE_ERROR_WIDTH,
     ParsedAccessLog,
-    ParsedGeoData,
 )
+from tests.support import fake_city
 
 pytestmark = pytest.mark.anyio
 
@@ -117,13 +118,7 @@ def test_regex_tester_invalid(load_unparseable_logs: list[str], ipv4_log_pattern
         assert bool(ipv6_log_pattern.match(line)) is False
 
 def test_user_agent_fully_captured(ipv4_log_pattern: re.Pattern[str]) -> None:
-    """Regression: the user_agent group must capture the whole UA string.
-
-    The non-greedy ``(.+?)`` had no required trailing token (request_time and
-    upstream groups are optional, no ``$`` anchor), so it matched a single
-    character -- e.g. "Mozilla/5.0 ..." collapsed to "M". Anchoring the group
-    with the closing quote forces it to consume the full UA.
-    """
+    """Without the closing quote, the optional timing fields let a one-character match pass."""
     combined = (
         '4.255.101.233 - - [28/Jul/2024:02:00:50 +0200] '
         '"GET /manager/html HTTP/1.1" 301 162 "-" "Mozilla/5.0 zgrab/0.x"'
@@ -144,13 +139,7 @@ def test_user_agent_fully_captured(ipv4_log_pattern: re.Pattern[str]) -> None:
 
 
 def test_non_dash_referrer_does_not_swallow_following_fields(ipv4_log_pattern: re.Pattern[str]) -> None:
-    """Regression: the referrer/url field must not cross quotes.
-
-    ``URL_PATTERN`` used a greedy ``.+`` anchored only by a later ``"``. When the
-    quoted field held a real value (not ``-``), it swallowed host, user_agent and
-    the trailing fields, so user_agent ended up as the country code. Fixtures all
-    use ``"-"`` there, which matched the ``\\-`` alternative and hid the bug.
-    """
+    """A dash takes a different regex branch and hides greedy matches across quotes."""
     line = (
         '1.2.3.4 - - [03/Aug/2024:13:14:17 +0200]"GET /p?a=1 HTTP/2.0" 200 1024'
         '"http://ref.example/x" host.tld "curl/8.0""0.002" "0.001""City" "CC"'
@@ -234,31 +223,6 @@ def test_lock_format_from_false(log_parser: LogParser) -> None:
     assert log_parser.lock_format_from([]) is False
 
 
-def test_parse_line_unmatched(log_parser: LogParser, geoip_reader: Reader) -> None:
-    """An invalid line yields a record with no IP and increments skipped."""
-    record = log_parser.parse_line("not-a-valid-access-log-line\n", make_cached_city_lookup(geoip_reader))
-
-    assert record is not None
-    assert record.ip_address is None
-    assert record.geo_data is None
-    assert record.access_log is None
-    assert isinstance(record.raw_line, str)
-    assert log_parser.skipped_lines_count() >= 1
-
-
-def test_parse_line_matched(log_parser: LogParser, geoip_reader: Reader) -> None:
-    """A valid line yields a parsed record; access_log when send_logs=True."""
-    valid_line = Path("tests/valid_ipv4_log.txt").read_text(encoding="utf-8").splitlines()[0]
-
-    record = log_parser.parse_line(valid_line + "\n", make_cached_city_lookup(geoip_reader))
-
-    assert record is not None
-    assert record.ip_address is not None
-    assert record.geo_data is not None
-    assert record.access_log is not None
-    assert log_parser.parsed_lines_count() >= 1
-
-
 def test_parse_line_geometrikks_json_survives_undecodable_bytes(geoip_reader: Reader) -> None:
     """The decoded line still classifies as the raw-bytes TLS probe."""
     parser = LogParser(source_label="/dev/null", send_logs=True, log_format="geometrikks-json")
@@ -289,24 +253,6 @@ def test_binary_probe_flagged_malformed(log_parser: LogParser, load_nonstandard_
     assert record.is_malformed is True
     assert record.parse_error == "No HTTP method in request"
 
-def test_create_access_log_sqlalchemy_success(log_parser: LogParser, geoip_reader: Reader) -> None:
-    """Successfully create AccessLog from a valid normalized line and GeoIP lookup."""
-    # Use a valid line from the IPv4 log
-    line = Path("tests/valid_ipv4_log.txt").read_text(encoding="utf-8").splitlines()[0]
-    log_parser.send_logs = True
-    norm = log_parser.validate_log_line(line)
-    assert norm is not None
-
-    ip = norm.ip_address
-    lookup = make_cached_city_lookup(geoip_reader)
-    access_log = log_parser._parse_access_log(norm, ip, lookup)
-
-    assert isinstance(access_log, ParsedAccessLog)
-    assert access_log.country_code is not None
-    assert access_log.bytes_sent >= 0
-    assert access_log.request_time is not None and access_log.request_time >= 0.0
-
-
 def test_create_access_log_sqlalchemy_geoip_failure(log_parser: LogParser, monkeypatch) -> None:
     """Return None when GeoIP lookup fails."""
     line = Path("tests/valid_ipv4_log.txt").read_text(encoding="utf-8").splitlines()[0]
@@ -326,28 +272,6 @@ def test_create_access_log_sqlalchemy_geoip_failure(log_parser: LogParser, monke
     assert result is None
 
 
-def test_parse_geo_data(log_parser: LogParser, geoip_reader: Reader) -> None:
-    """_parse_geo_data builds a ParsedGeoData object with expected fields."""
-    # Use a valid log line to get the normalized line
-    valid_line = (
-        Path("tests/valid_ipv4_log.txt").read_text(encoding="utf-8").splitlines()[0]
-    )
-    log_parser.send_logs = True
-    norm = log_parser.validate_log_line(valid_line)
-    assert norm is not None
-
-    ip = norm.ip_address
-    lookup = make_cached_city_lookup(geoip_reader)
-    parsed = log_parser._parse_geo_data(ip, norm, lookup)
-
-    # The IP should resolve to a location (test with real GeoIP DB)
-    assert parsed is not None
-    assert parsed.country_code is not None
-    assert parsed.latitude is not None
-    assert parsed.longitude is not None
-    assert parsed.geohash is not None
-
-
 class TestParseLine:
     def test_parse_line_tags_source_label(self, geoip_reader):
         """Every record carries the label of the source it was read from."""
@@ -360,19 +284,7 @@ class TestParseLine:
         assert matched is not None and matched.source == "/logs/a.log"
         assert unmatched is not None and unmatched.source == "/logs/a.log"
 
-    def test_parser_has_no_file_state(self):
-        parser = LogParser(source_label="x")
-        for gone in (
-            "log_path", "poll_interval", "file_missing", "set_stop_event",
-            "validate_log_format", "await_valid_log_format", "iter_parsed_records",
-        ):
-            assert not hasattr(parser, gone), gone
-
     def test_parse_line_valid(self, geoip_reader):
-        from geometrikks.services.logparser.logparser import (
-            LogParser,
-            make_cached_city_lookup,
-        )
         parser = LogParser(source_label="/dev/null", send_logs=True)
         lookup = make_cached_city_lookup(geoip_reader)
         line = make_log_line("2.125.160.216")
@@ -381,26 +293,26 @@ class TestParseLine:
         assert record.ip_address == "2.125.160.216"
         assert record.geo_data is not None
         assert record.access_log is not None
-        assert parser.parsed_lines == 1
+        assert parser.parsed_lines_count() == 1
+        assert parser.ignored_lines == 0
+        assert record.geo_data.autonomous_system_number is None
+        assert record.geo_data.autonomous_system_organization is None
+        assert record.access_log.autonomous_system_number is None
+        assert record.access_log.autonomous_system_organization is None
 
     def test_parse_line_garbage_is_malformed(self, geoip_reader):
-        from geometrikks.services.logparser.logparser import (
-            LogParser,
-            make_cached_city_lookup,
-        )
         parser = LogParser(source_label="/dev/null", send_logs=True)
         lookup = make_cached_city_lookup(geoip_reader)
         record = parser.parse_line("total garbage\n", lookup)
         assert record is not None
         assert record.is_malformed is True
         assert record.ip_address is None
-        assert parser.skipped_lines == 1
+        assert record.geo_data is None
+        assert record.access_log is None
+        assert record.raw_line == "total garbage"
+        assert parser.skipped_lines_count() == 1
 
     def test_parse_line_ignored_exact_ip(self, geoip_reader):
-        from geometrikks.services.logparser.logparser import (
-            LogParser,
-            make_cached_city_lookup,
-        )
         parser = LogParser(
             source_label="/dev/null", send_logs=True, ignore_ips=["2.125.160.216"]
         )
@@ -412,10 +324,6 @@ class TestParseLine:
         assert parser.parsed_lines == 0
 
     def test_parse_line_ignored_cidr(self, geoip_reader):
-        from geometrikks.services.logparser.logparser import (
-            LogParser,
-            make_cached_city_lookup,
-        )
         parser = LogParser(
             source_label="/dev/null", send_logs=True, ignore_ips=["2.125.160.0/24"]
         )
@@ -425,10 +333,6 @@ class TestParseLine:
         assert parser.ignored_lines == 1
 
     def test_parse_line_ignored_ipv6_cidr(self, geoip_reader):
-        from geometrikks.services.logparser.logparser import (
-            LogParser,
-            make_cached_city_lookup,
-        )
         parser = LogParser(
             source_label="/dev/null", send_logs=True, ignore_ips=["2001:db8::/32"]
         )
@@ -438,10 +342,6 @@ class TestParseLine:
         assert parser.ignored_lines == 1
 
     def test_parse_line_non_matching_ip_passes(self, geoip_reader):
-        from geometrikks.services.logparser.logparser import (
-            LogParser,
-            make_cached_city_lookup,
-        )
         parser = LogParser(
             source_label="/dev/null", send_logs=True, ignore_ips=["203.0.113.0/24"]
         )
@@ -452,22 +352,7 @@ class TestParseLine:
         assert parser.ignored_lines == 0
         assert parser.parsed_lines == 1
 
-    def test_parse_line_empty_ignore_list_noop(self, geoip_reader):
-        from geometrikks.services.logparser.logparser import (
-            LogParser,
-            make_cached_city_lookup,
-        )
-        parser = LogParser(source_label="/dev/null", send_logs=True)
-        lookup = make_cached_city_lookup(geoip_reader)
-        record = parser.parse_line(make_log_line("2.125.160.216"), lookup)
-        assert record is not None
-        assert parser.ignored_lines == 0
-
     def test_parse_line_leaves_the_server_to_the_caller(self, geoip_reader):
-        from geometrikks.services.logparser.logparser import (
-            LogParser,
-            make_cached_city_lookup,
-        )
         parser = LogParser(source_label="/dev/null", send_logs=True)
         lookup = make_cached_city_lookup(geoip_reader)
         matched = parser.parse_line(make_log_line("2.125.160.216"), lookup)
@@ -552,18 +437,6 @@ class TestAutoFormatSniffing:
         assert record.log_format == "traefik-json"
 
 
-def _fake_city_au():
-    from types import SimpleNamespace
-
-    return SimpleNamespace(
-        country=SimpleNamespace(iso_code="AU", name="Australia"),
-        city=SimpleNamespace(name=None),
-        location=SimpleNamespace(latitude=-33.5, longitude=143.2, time_zone="Australia/Sydney"),
-        subdivisions=SimpleNamespace(most_specific=SimpleNamespace(name=None, iso_code=None)),
-        postal=SimpleNamespace(code=None),
-    )
-
-
 ASN_TEST_LINE = (
     '1.128.0.0 - - [07/Aug/2026:10:34:56 +0000] "GET / HTTP/1.1" 200 42 '
     '"-" example.com "curl/8.0" "0.001" "-"'
@@ -572,8 +445,6 @@ ASN_TEST_LINE = (
 
 class TestAsnEnrichment:
     def test_make_cached_asn_lookup_returns_asn(self):
-        from geometrikks.services.logparser.logparser import make_cached_asn_lookup
-
         with Reader("tests/GeoLite2-ASN-Test.mmdb") as reader:
             lookup = make_cached_asn_lookup(reader)
             result = lookup("1.128.0.0")
@@ -582,30 +453,15 @@ class TestAsnEnrichment:
             assert result.autonomous_system_organization == "Telstra Pty Ltd"
             assert lookup("203.0.113.7") is None  # not in the test db, never raises
 
-    def test_parsed_access_log_asn_fields_default_none(self):
-        from datetime import datetime
-
-        parsed = ParsedAccessLog(
-            timestamp=datetime.now(UTC), ip_address="1.2.3.4",
-            remote_user=None, method="GET", url="/", http_version="HTTP/1.1",
-            status_code=200, bytes_sent=0, referrer=None, user_agent=None,
-            request_time=0.0, upstream_response_time=None, host=None,
-            country_code=None, country_name=None, city=None,
-        )
-        assert parsed.autonomous_system_number is None
-        assert parsed.autonomous_system_organization is None
-
     def test_parse_line_attaches_asn_to_access_log(self):
         """1.128.0.0 is only in the ASN test db, so the City side is faked:
         access-log rows require a City hit, and the assertion must not turn
         vacuous on a City-test-db miss."""
-        from geometrikks.services.logparser.logparser import make_cached_asn_lookup
-
         parser = LogParser(source_label="/dev/null", send_logs=True, log_format="nginx")
         with Reader("tests/GeoLite2-ASN-Test.mmdb") as asn_reader:
             asn_lookup = make_cached_asn_lookup(asn_reader)
             record = parser.parse_line(
-                ASN_TEST_LINE, cast(Any, lambda ip: _fake_city_au()), asn_lookup
+                ASN_TEST_LINE, cast(Any, lambda ip: fake_city()), asn_lookup
             )
 
         assert record is not None
@@ -616,12 +472,10 @@ class TestAsnEnrichment:
     def test_parse_line_attaches_asn_to_geo_data_in_geo_only_mode(self):
         """send_logs=False writes no access log, so the geo record must carry
         the ASN itself or geo-only installs never get one."""
-        from geometrikks.services.logparser.logparser import make_cached_asn_lookup
-
         parser = LogParser(source_label="/dev/null", send_logs=False, log_format="nginx")
         with Reader("tests/GeoLite2-ASN-Test.mmdb") as asn_reader:
             record = parser.parse_line(
-                ASN_TEST_LINE, cast(Any, lambda ip: _fake_city_au()),
+                ASN_TEST_LINE, cast(Any, lambda ip: fake_city()),
                 make_cached_asn_lookup(asn_reader),
             )
 
@@ -641,7 +495,7 @@ class TestAsnEnrichment:
 
         parser = LogParser(source_label="/dev/null", send_logs=True, log_format="nginx")
         record = parser.parse_line(
-            ASN_TEST_LINE, cast(Any, lambda ip: _fake_city_au()), cast(Any, counting_lookup)
+            ASN_TEST_LINE, cast(Any, lambda ip: fake_city()), cast(Any, counting_lookup)
         )
 
         assert record is not None
@@ -649,17 +503,6 @@ class TestAsnEnrichment:
         assert record.geo_data.autonomous_system_number == 1221
         assert record.access_log.autonomous_system_number == 1221
         assert calls == ["1.128.0.0"]
-
-    def test_parsed_geo_data_asn_fields_default_none(self):
-        from datetime import datetime
-
-        geo = ParsedGeoData(
-            latitude=1.0, longitude=2.0, geohash="s00", country_code="AU",
-            country_name="Australia", timestamp=datetime.now(UTC),
-        )
-        assert geo.autonomous_system_number is None
-        assert geo.autonomous_system_organization is None
-
 
 def make_gjson_line(ip: str, *, connection: str | None = "8563") -> str:
     """One geometrikks-json line (the recommended nginx log_format, escape=json)."""
@@ -688,7 +531,12 @@ def test_parse_line_geometrikks_json_end_to_end(tmp_path: Path, geoip_reader: Re
     assert record.is_malformed is False
     assert record.geo_data is not None
     assert record.geo_data.country_code == "GB"
+    assert record.geo_data.latitude == 51.75
+    assert record.geo_data.longitude == -1.25
+    assert record.geo_data.geohash == "gcpn7scc8ghq"
     assert record.access_log is not None
+    assert record.access_log.country_code == "GB"
+    assert record.access_log.bytes_sent == 1024
     assert record.access_log.url == "/index.php"
     assert record.access_log.host == "example.com"
     assert record.access_log.status_code == 200

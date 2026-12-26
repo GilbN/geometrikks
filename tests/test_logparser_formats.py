@@ -98,8 +98,8 @@ def test_nginx_parse_full_line_corrected_semantics() -> None:
     assert norm is not None
     assert norm.ip_address == "203.0.113.7"
     assert norm.method == "GET"
-    assert norm.path == "/admin"                      # was group 'referrer'
-    assert norm.referrer == "https://google.com/"     # was group 'url'
+    assert norm.path == "/admin"
+    assert norm.referrer == "https://google.com/"
     assert norm.host == "example.com"                 # stripped, no spaces
     assert norm.http_version == "HTTP/2.0"
     assert norm.status_code == 200
@@ -271,13 +271,6 @@ def test_nginx_connection_statuses_are_well_formed() -> None:
         assert fmt.detect_malformed(norm) == (False, None), f"status {status} should not be malformed"
 
 
-def test_nginx_detect_malformed_ok_line() -> None:
-    fmt = NginxFormat()
-    norm = fmt.parse(NGINX_LINE)
-    assert norm is not None
-    assert fmt.detect_malformed(norm) == (False, None)
-
-
 @pytest.mark.parametrize("method", IANA_HTTP_METHODS)
 def test_nginx_iana_http_methods_are_well_formed(method: str) -> None:
     fmt = NginxFormat()
@@ -295,11 +288,6 @@ def test_nginx_unknown_token_method_is_identified() -> None:
     assert norm is not None
     assert norm.method == "BOGUS-METHOD"
     assert fmt.detect_malformed(norm) == (True, "Invalid HTTP method: BOGUS-METHOD")
-
-
-def test_registry_contains_nginx() -> None:
-    assert "nginx" in FORMATS
-    assert FORMATS["nginx"].name == "nginx"
 
 
 def test_sniff_format_nginx() -> None:
@@ -482,13 +470,6 @@ def test_npm_geo_only_tolerates_brackets_before_client(line: str) -> None:
 )
 def test_npm_parse_rejections(line: str) -> None:
     assert NpmFormat().parse(line) is None
-
-
-def test_npm_detect_malformed_ok_line() -> None:
-    fmt = NpmFormat()
-    norm = fmt.parse(NPM_PROXY_LINE)
-    assert norm is not None
-    assert fmt.detect_malformed(norm) == (False, None)
 
 
 def test_npm_detect_malformed_no_method() -> None:
@@ -1302,6 +1283,8 @@ def test_sniff_format_caddy() -> None:
 )
 def test_parse_seconds(raw: str | None, expected: float | None) -> None:
     assert parse_seconds(raw) == expected
+    norm = GeometrikksJsonFormat().parse(gjson(request_time=raw))
+    assert norm is not None and norm.request_time == expected
 
 
 @pytest.mark.parametrize(
@@ -1316,20 +1299,6 @@ def test_parse_seconds(raw: str | None, expected: float | None) -> None:
 )
 def test_host_from_addr(addr: str, expected: str) -> None:
     assert host_from_addr(addr) == expected
-
-
-def test_gjson_request_time_absent_is_none() -> None:
-    fmt = GeometrikksJsonFormat()
-    for line in (gjson(request_time=None), gjson(request_time=""), gjson(request_time="-"), gjson(request_time="nan")):
-        norm = fmt.parse(line)
-        assert norm is not None
-        assert norm.request_time is None
-
-
-def test_gjson_request_time_zero_is_a_measurement() -> None:
-    norm = GeometrikksJsonFormat().parse(gjson(request_time="0.000"))
-    assert norm is not None
-    assert norm.request_time == 0.0
 
 
 def test_nginx_combined_line_has_no_request_time() -> None:

@@ -120,6 +120,8 @@ class TestTailLogin:
         assert record["user"] == "a"
         assert record["level"] == "info"
         assert record["logger"] == "geometrikks.auth.login"
+        assert "key" not in record
+        assert "ip" not in record
 
     def test_login_failed_gets_warning_level(self, service, tmp_path):
         login = tmp_path / "logs" / "login.log"
@@ -129,27 +131,18 @@ class TestTailLogin:
         records = service.tail_login(lines=10)
         assert records[0]["level"] == "warning"
         assert records[0]["event"] == "login_failed"
-
-    def test_ip_dash_omits_ip_key(self, service):
-        records = service.tail_login(lines=10)
-        assert "ip" not in records[0]
-
-    def test_ip_present_when_valid(self, service, tmp_path):
-        login = tmp_path / "logs" / "login.log"
-        login.write_text(
-            '2026-07-23T00:01:00Z login_success user="bob" ip=1.2.3.4\n', encoding="utf-8"
-        )
-        records = service.tail_login(lines=10)
-        assert records[0]["ip"] == "1.2.3.4"
+        assert "key" not in records[0]
 
     def test_skips_malformed_lines(self, service, tmp_path):
         login = tmp_path / "logs" / "login.log"
         login.write_text(
-            '2026-07-23T00:01:00Z login_success user="ok" ip=-\nnot a valid line\n',
+            '2026-07-23T00:01:00Z login_success user="ok" ip=192.0.2.15\nnot a valid line\n',
             encoding="utf-8",
         )
         records = service.tail_login(lines=10)
         assert [r["event"] for r in records] == ["login_success"]
+        assert records[0]["ip"] == "192.0.2.15"
+        assert "key" not in records[0]
 
     def test_tail_login_parses_key_and_marks_rejections_as_warnings(self, service, tmp_path):
         login = tmp_path / "logs" / "login.log"
@@ -172,20 +165,6 @@ class TestTailLogin:
         assert [login_record["ip"] for login_record in records] == [
             "192.168.1.5", "192.168.1.20", "192.168.1.20",
         ]
-
-    def test_old_lines_parse_without_key(self, service, tmp_path):
-        login = tmp_path / "logs" / "login.log"
-        login.write_text(
-            '2026-07-23T00:01:00Z login_success user="bob" ip=1.2.3.4\n'
-            '2026-07-23T00:02:00Z login_failed user="eve" ip=-\n'
-            '2026-07-23T00:03:00Z logout user="bob" ip=1.2.3.4\n',
-            encoding="utf-8",
-        )
-        records = service.tail_login(lines=10)
-        assert [login_record["event"] for login_record in records] == [
-            "login_success", "login_failed", "logout",
-        ]
-        assert all("key" not in login_record for login_record in records)
 
     def test_missing_file_returns_empty(self, tmp_path):
         from geometrikks.services.logfiles import LogFilesService

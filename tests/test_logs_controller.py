@@ -7,6 +7,7 @@ import pytest
 from litestar import Litestar
 from litestar.testing import TestClient
 
+from geometrikks.domain.system.controllers import logs
 from geometrikks.domain.system.controllers.logs import LogsController
 from geometrikks.server.routes import create_api_v1_router
 from tests.support import ambient_settings_dependency
@@ -62,9 +63,12 @@ class TestTailEndpoint:
         assert record["request_id"] == "abc"
         assert record["status_code"] == 200
 
-    def test_lines_clamped_to_2000(self, client):
-        assert client.get("/api/v1/logs/tail", params={"lines": 999999}).status_code == 200
-        assert client.get("/api/v1/logs/tail", params={"lines": 0}).status_code == 200
+    @pytest.mark.parametrize(("lines", "expected"), [(999999, 3), (0, 1), (-5, 1)])
+    def test_lines_are_clamped(self, client, monkeypatch, lines, expected):
+        monkeypatch.setattr(logs, "MAX_TAIL_LINES", 3)
+        response = client.get("/api/v1/logs/tail", params={"lines": lines})
+        assert response.status_code == 200
+        assert len(response.json()["records"]) == expected
 
     def test_source_login_returns_login_records(self, client):
         resp = client.get("/api/v1/logs/tail", params={"source": "login"})

@@ -7,6 +7,7 @@ import httpx2
 import pytest
 import structlog.testing
 from packaging.version import Version
+from structlog.typing import EventDict
 
 from geometrikks.lib.outbound import USER_AGENT
 from geometrikks.services.release_check import (
@@ -177,30 +178,25 @@ def test_newer_count_is_a_lower_bound_when_a_full_page_stops_above_the_running_v
     assert not newer_count_is_exact(github_releases, "0.19.0", page_full=True)
 
 
-def test_parse_skips_drafts_unparseable_tags_and_foreign_urls() -> None:
-    def entry(
-        tag: str,
-        *,
-        draft: bool = False,
-        url: str | None = None,
-        published_at: str | None = "2026-10-25T08:00:00Z",
-    ) -> dict:
-        return {
-            "tag_name": tag,
-            "draft": draft,
-            "prerelease": False,
-            "html_url": url or f"https://github.com/GilbN/geometrikks/releases/tag/{tag}",
-            "published_at": published_at,
-            "name": tag,
-        }
+def release_entry(tag: str, **overrides: object) -> dict[str, object]:
+    return {
+        "tag_name": tag,
+        "draft": False,
+        "prerelease": False,
+        "html_url": f"https://github.com/GilbN/geometrikks/releases/tag/{tag}",
+        "published_at": HOURS_AGO_2.isoformat().replace("+00:00", "Z"),
+        **overrides,
+    }
 
+
+def test_parse_skips_drafts_unparseable_tags_and_foreign_urls() -> None:
     body = json.dumps(
         [
-            entry("v0.24.0", draft=True),
-            entry("nightly"),
-            entry("v0.23.1", url="https://example.com/x"),
-            entry("v0.23.2", published_at=None),
-            entry("v0.23.0"),
+            release_entry("v0.24.0", draft=True),
+            release_entry("nightly"),
+            release_entry("v0.23.1", html_url="https://example.com/x"),
+            release_entry("v0.23.2", published_at=None),
+            release_entry("v0.23.0", name="v0.23.0"),
         ]
     ).encode()
 
@@ -219,17 +215,8 @@ def test_parse_rejects_a_body_that_is_not_a_release_list(body: bytes) -> None:
 
 
 def test_parse_skips_a_release_published_without_a_timezone() -> None:
-    def entry(tag: str, published_at: str) -> dict:
-        return {
-            "tag_name": tag,
-            "draft": False,
-            "prerelease": False,
-            "html_url": f"https://github.com/GilbN/geometrikks/releases/tag/{tag}",
-            "published_at": published_at,
-        }
-
     body = json.dumps(
-        [entry("v0.23.1", "2026-10-25T08:00:00"), entry("v0.23.0", "2026-10-25T08:00:00Z")]
+        [release_entry("v0.23.1", published_at="2026-10-25T08:00:00"), release_entry("v0.23.0")]
     ).encode()
 
     github_releases = parse_releases(body)
@@ -241,13 +228,7 @@ def test_parse_skips_a_release_published_without_a_timezone() -> None:
 
 
 def test_parse_fails_the_whole_response_when_one_entry_is_malformed() -> None:
-    valid_entry = {
-        "tag_name": "v0.23.0",
-        "draft": False,
-        "prerelease": False,
-        "html_url": "https://github.com/GilbN/geometrikks/releases/tag/v0.23.0",
-        "published_at": "2026-10-25T08:00:00Z",
-    }
+    valid_entry = release_entry("v0.23.0")
     missing_tag_entry = {key: value for key, value in valid_entry.items() if key != "tag_name"}
 
     with pytest.raises(ReleaseCheckError) as error:
@@ -255,18 +236,8 @@ def test_parse_fails_the_whole_response_when_one_entry_is_malformed() -> None:
     assert str(error.value) == "invalid response"
 
 
-def release_body(tag: str = "v0.23.0", *, published_at: datetime = HOURS_AGO_2) -> bytes:
-    return json.dumps(
-        [
-            {
-                "tag_name": tag,
-                "draft": False,
-                "prerelease": False,
-                "html_url": f"https://github.com/GilbN/geometrikks/releases/tag/{tag}",
-                "published_at": published_at.isoformat().replace("+00:00", "Z"),
-            }
-        ]
-    ).encode()
+def failure_reasons(logs: list[EventDict]) -> list[str]:
+    return [log["reason"] for log in logs if log["event"] == "release_check_failed"]
 
 
 class FakeGithub:
@@ -295,7 +266,8 @@ def releases_response(
     tag: str = "v0.23.0", *, etag: str | None = None, published_at: datetime = HOURS_AGO_2
 ) -> httpx2.Response:
     headers = {"ETag": etag} if etag else {}
-    return httpx2.Response(200, content=release_body(tag, published_at=published_at), headers=headers)
+    entry = release_entry(tag, published_at=published_at.isoformat().replace("+00:00", "Z"))
+    return httpx2.Response(200, json=[entry], headers=headers)
 
 
 class MutableClock:
@@ -406,15 +378,13 @@ async def test_repeated_failure_logs_nothing_new() -> None:
     with structlog.testing.capture_logs() as logs:
         await release_checker.run()
         await release_checker.run()
-        reasons_after_two_timeouts = [
-            log["reason"] for log in logs if log["event"] == "release_check_failed"
-        ]
+        reasons_after_two_timeouts = failure_reasons(logs)
         await release_checker.run()
         await release_checker.run()
         await release_checker.run()
 
     assert reasons_after_two_timeouts == ["timeout"]
-    assert [log["reason"] for log in logs if log["event"] == "release_check_failed"] == [
+    assert failure_reasons(logs) == [
         "timeout",
         "HTTP 500",
         "timeout",
@@ -429,9 +399,7 @@ async def test_other_transport_errors_are_logged_by_class_name() -> None:
     with structlog.testing.capture_logs() as logs:
         await release_checker.run()
 
-    assert [log["reason"] for log in logs if log["event"] == "release_check_failed"] == [
-        "ConnectError"
-    ]
+    assert failure_reasons(logs) == ["ConnectError"]
 
 
 @pytest.mark.anyio
@@ -451,7 +419,7 @@ async def test_rate_limited_answer_is_one_quiet_failure() -> None:
             await release_checker.run()
 
     assert release_checker.latest == first_latest
-    assert [log["reason"] for log in logs if log["event"] == "release_check_failed"] == [
+    assert failure_reasons(logs) == [
         "HTTP 403",
         "HTTP 429",
     ]
@@ -476,41 +444,26 @@ async def test_body_over_the_cap_fails_without_reading_past_it() -> None:
     with structlog.testing.capture_logs() as logs:
         await release_checker.run()
 
-    assert [log["reason"] for log in logs if log["event"] == "release_check_failed"] == [
-        "response too large"
-    ]
+    assert failure_reasons(logs) == ["response too large"]
     assert chunks_sent <= MAX_RESPONSE_BYTES // chunk_size + 1
     assert release_checker.latest is None
     assert release_checker.checked_at is None
 
 
 @pytest.mark.anyio
-async def test_body_that_is_not_a_release_list_fails() -> None:
-    fake_github = FakeGithub(httpx2.Response(200, content=b'{"message": "nope"}'))
+@pytest.mark.parametrize(("response", "reason"), [
+    (httpx2.Response(302, headers={"Location": "https://api.github.com/elsewhere"}), "HTTP 302"),
+    (httpx2.Response(200, json={"message": "nope"}), "invalid response"),
+])
+async def test_redirect_or_non_list_body_fails(response: httpx2.Response, reason: str) -> None:
+    fake_github = FakeGithub(response)
     release_checker = fake_github.checker()
 
     with structlog.testing.capture_logs() as logs:
         await release_checker.run()
 
-    assert [log["reason"] for log in logs if log["event"] == "release_check_failed"] == [
-        "invalid response"
-    ]
+    assert failure_reasons(logs) == [reason]
     assert release_checker.checked_at is None
-
-
-@pytest.mark.anyio
-async def test_redirect_is_a_failure() -> None:
-    fake_github = FakeGithub(
-        httpx2.Response(302, headers={"Location": "https://api.github.com/elsewhere"})
-    )
-    release_checker = fake_github.checker()
-
-    with structlog.testing.capture_logs() as logs:
-        await release_checker.run()
-
-    assert [log["reason"] for log in logs if log["event"] == "release_check_failed"] == [
-        "HTTP 302"
-    ]
     assert len(fake_github.requests) == 1
 
 
@@ -550,8 +503,7 @@ async def test_found_logs_again_when_a_newer_release_appears() -> None:
 
 @pytest.mark.anyio
 async def test_checker_counts_the_newer_releases() -> None:
-    body = json.loads(release_body("v0.23.0")) + json.loads(release_body("v0.22.1"))
-    fake_github = FakeGithub(httpx2.Response(200, content=json.dumps(body).encode()))
+    fake_github = FakeGithub(release_page("v0.23.0", "v0.22.1"))
     release_checker = fake_github.checker()
 
     assert release_checker.newer_release_count == 0
@@ -564,9 +516,9 @@ async def test_checker_counts_the_newer_releases() -> None:
 
 
 def release_page(*tags: str, etag: str | None = None) -> httpx2.Response:
-    body = [json.loads(release_body(tag))[0] for tag in tags]
+    body = [release_entry(tag) for tag in tags]
     headers = {"ETag": etag} if etag else {}
-    return httpx2.Response(200, content=json.dumps(body).encode(), headers=headers)
+    return httpx2.Response(200, json=body, headers=headers)
 
 
 def full_page_tags(page_index: int = 0) -> list[str]:
@@ -657,9 +609,7 @@ async def test_failed_later_page_keeps_the_last_good_answer() -> None:
     with structlog.testing.capture_logs() as logs:
         await release_checker.run()
 
-    assert [log["reason"] for log in logs if log["event"] == "release_check_failed"] == [
-        "HTTP 502"
-    ]
+    assert failure_reasons(logs) == ["HTTP 502"]
     assert release_checker.etag == '"one"'
     assert release_checker.newer_release_count == 1
     assert release_checker.newer_release_count_exact
@@ -712,18 +662,8 @@ async def test_a_tag_with_thousands_of_digits_is_skipped() -> None:
     huge_tag = "v" + "9" * 5000
     assert tag_version(huge_tag) is None
 
-    body = json.dumps(
-        [
-            {
-                "tag_name": huge_tag,
-                "draft": False,
-                "prerelease": False,
-                "html_url": "https://github.com/GilbN/geometrikks/releases/tag/huge",
-                "published_at": "2026-10-25T08:00:00Z",
-            }
-        ]
-    ).encode()
-    fake_github = FakeGithub(httpx2.Response(200, content=body))
+    entry = release_entry(huge_tag, html_url="https://github.com/GilbN/geometrikks/releases/tag/huge")
+    fake_github = FakeGithub(httpx2.Response(200, json=[entry]))
     release_checker = fake_github.checker()
 
     await release_checker.run()
