@@ -4,7 +4,6 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator, Iterator
 from logging.handlers import QueueHandler
-from queue import Queue
 from typing import Any
 from unittest.mock import patch
 
@@ -101,6 +100,7 @@ def anyio_backend() -> str:
 
 @pytest.fixture(scope="module")
 def list_app() -> Iterator[tuple[Litestar, dict[str, Any]]]:
+    previous_config = structlog.get_config()
     app = create_app(
         settings=Settings(auth_disabled=True, database=DatabaseSettings(host="127.0.0.1", port=59999))
     )
@@ -108,17 +108,23 @@ def list_app() -> Iterator[tuple[Litestar, dict[str, Any]]]:
     yield app, structlog.get_config()
     # Flush request logs before pytest closes its capture stream.
     for handler in handlers:
-        if handler.listener is not None and isinstance(handler.queue, Queue):
-            handler.queue.join()
+        if handler.listener is not None:
+            logging.getLogger().removeHandler(handler)
+            logging.getLogger("litestar").removeHandler(handler)
+            handler.listener.stop()
+    structlog.configure(**previous_config)
 
 
 @pytest.fixture(scope="module")
-async def running_client(list_app, anyio_backend: str) -> AsyncIterator[AsyncTestClient[Litestar]]:
+async def running_client(list_app) -> AsyncIterator[AsyncTestClient[Litestar]]:
     # These GETs use no sessions. The module starts before the per-test heartbeat patch.
-    app, _ = list_app
+    app, log_config = list_app
+    structlog.configure(**log_config)
     with patch.object(HeartbeatWriter, "start"), patch.object(HeartbeatWriter, "beat", return_value=True):
         async with AsyncTestClient(app=app) as list_client:
             yield list_client
+            # The last test resets structlog before the app shuts down.
+            structlog.configure(**log_config)
 
 
 @pytest.fixture
@@ -126,7 +132,6 @@ def client(list_app, running_client: AsyncTestClient[Litestar]) -> AsyncTestClie
     # reset_structlog restores the default traceback renderer after each test.
     _, log_config = list_app
     structlog.configure(**log_config)
-    running_client.cookies.clear()
     return running_client
 
 

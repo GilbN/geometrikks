@@ -467,8 +467,10 @@ def test_the_sweep_throttle_is_shared_across_routes(advance_store_time):
 
         client.get("/api/v1/seed")
 
-        portal.call(store.set, "stale-after-sweep", b"{}", 0.01)
-        advance_store_time(0.05)
+        portal.call(store.set, "stale-after-sweep", b"{}", 1)
+        advance_store_time(3)
+        remaining = portal.call(store.expires_in, "stale-after-sweep")
+        assert remaining is not None and remaining < 0
         assert client.post("/api/v1/auth/login", json=CREDS).status_code == 200
 
         assert portal.call(store.exists, "stale-after-sweep") is True

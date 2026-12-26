@@ -5,7 +5,7 @@ import asyncio
 import gc
 import os
 import shutil
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -47,11 +47,11 @@ TRACEBACK = "stack traceback:"
 LUA_TAIL = "\t[C]: in function 'error', client: 192.0.2.9, server: _, request: \"GET / HTTP/1.1\""
 
 
-@pytest.fixture(scope="module", autouse=True)
-def short_status_interval() -> Iterator[None]:
+@pytest.fixture(autouse=True)
+def short_status_interval(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     # An idle consumer waits for the next status check before it sees that all tails have stopped.
-    with patch.object(error_service, "_STATUS_CHECK_INTERVAL", 0.05):
-        yield
+    if request.function is not test_unavailable_source_is_reported_once:
+        monkeypatch.setattr(error_service, "_STATUS_CHECK_INTERVAL", 0.05)
 
 
 def head_line(client: str = "198.51.100.7", message: str = "upstream timed out") -> str:
@@ -614,9 +614,12 @@ async def test_unavailable_source_is_reported_once() -> None:
 
     with patch.object(source, "status", wraps=source.status) as status, capture_logs() as logs:
         await service.start()
-        await wait_until(lambda: status.call_count >= 2)
-        stats = service.source_stats()
-        await service.stop(timeout=5.0)
+        try:
+            await wait_until(lambda: status.call_count >= 1, timeout=0.6)
+            await wait_until(lambda: status.call_count >= 2, timeout=1.0)
+            stats = service.source_stats()
+        finally:
+            await service.stop(timeout=5.0)
 
     events = [log for log in logs if log["event"] == "error_log_source_unavailable"]
     assert len(events) == 1
