@@ -506,7 +506,7 @@ test.describe("desktop", () => {
     await expect(openDrawer(page)).toHaveCount(0)
     await page.keyboard.press("Escape")
 
-    await page.goto("/security")
+    await page.getByRole("link", { name: "Security", exact: true }).click()
     await page.getByRole("button", { name: "Ban IP" }).click()
     await expect(
       page
@@ -525,7 +525,8 @@ test.describe("phone held sideways at 844x390", () => {
   }) => {
     await login(page)
     await routeGeoLogsPoint(page)
-    await page.goto("/")
+    // Back needs a previous page. The health response avoids loading the dashboard.
+    await page.goto("/health")
     await page.goto("/geo-logs")
     const card = await openGeoLogsCard(page)
     // The card stays in the page under the map.
