@@ -884,17 +884,6 @@ class LogIngestionService:
             if record.geo_data:
                 self._location_cache.pop(record.geo_data.geohash, None)
 
-    def _sanitize_for_postgres(self, value: str | None) -> str | None:
-        """Remove null bytes from strings for PostgreSQL compatibility.
-
-        PostgreSQL text/varchar columns cannot contain null bytes (0x00).
-        This sanitizes strings that may contain binary garbage from attack probes.
-        """
-        if value is None:
-            return None
-        # Replace null bytes with unicode replacement character for visibility
-        return value.replace('\x00', '\ufffd')
-
     async def _create_debug_entry(self, record: ParsedLogRecord, access_log: AccessLog | None, repos: IngestionRepos) -> bool:
         """Create AccessLogDebug entry for debugging/malformed requests; False when there is no raw line."""
         if not record.raw_line:
@@ -904,15 +893,11 @@ class LogIngestionService:
         if access_log:
             await repos.access_log.session.flush()
 
-        # Sanitize raw_line - PostgreSQL cannot store null bytes in text columns
-        sanitized_line = self._sanitize_for_postgres(record.raw_line)
-        sanitized_error = self._sanitize_for_postgres(record.parse_error)
-
         debug_entry = AccessLogDebug(
             access_log_id=access_log.id if access_log else None,
-            raw_line=sanitized_line,
+            raw_line=record.raw_line,
             is_malformed=record.is_malformed,
-            parse_error=sanitized_error,
+            parse_error=record.parse_error,
             log_format=record.log_format,
             # Denormalized so the debug list never joins the access_logs
             # hypertable. Every value is already on the object we were handed.

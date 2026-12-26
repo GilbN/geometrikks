@@ -8,6 +8,7 @@ Covers the three design-mandated scenarios:
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -157,6 +158,33 @@ async def test_oversized_values_keep_their_batch(tmp_path: Path, pg_session_make
     assert max(len(row.host) for row in rows) == 255
     assert max(len(row.method) for row in rows) == 32
     assert [len(error) for error in parse_errors] == [255]
+
+
+async def test_a_nul_byte_keeps_its_batch(tmp_path: Path, pg_session_maker, clean_tables):
+    """nginx logs a NUL from a Basic auth user name as \\u0000, and Postgres text cannot hold it."""
+    log_file = tmp_path / "access.log"
+    log_file.write_text("")
+    line = json.dumps({
+        "client_ip": TEST_IP, "timestamp": LOGGED_AT.isoformat(), "method": "GET", "path": "/",
+        "protocol": "HTTP/1.1", "status": "200", "bytes": "1", "host": "example.com", "remote_user": "",
+    })
+
+    service = make_service(log_file, pg_session_maker)
+    await start_tailing(service)
+    try:
+        with log_file.open("a") as f:
+            f.write(line + "\n")
+            f.write(line.replace('"remote_user": ""', '"remote_user": "a\\u0000b"') + "\n")
+            f.write(line + "\n")
+
+        await wait_for(lambda: _rows_landed(pg_session_maker, 3))
+    finally:
+        await service.stop(timeout=30.0)
+
+    async with pg_session_maker() as session:
+        users = (await session.execute(text("SELECT remote_user FROM access_logs WHERE remote_user IS NOT NULL"))).scalars()
+        assert list(users) == ["a\ufffdb"]
+    assert service.failed_records == 0
 
 
 async def test_rotation_is_survived(tmp_path: Path, pg_session_maker, clean_tables):
