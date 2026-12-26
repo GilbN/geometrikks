@@ -330,6 +330,7 @@ export function RequestsChart({ className }: { className?: string }) {
       title={TITLE}
       className={className}
       state={state}
+      refreshFailed={isError}
       error={error?.message ?? "Failed to load request volume."}
       onRetry={() => void refetch()}
       bodyClassName="min-h-[232px] max-md:min-h-[170px]"

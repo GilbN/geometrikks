@@ -18,6 +18,7 @@ import type { FeatureCollection, Point } from "geojson"
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl"
 
 import { FRAME_SURFACE } from "@/components/data/frame"
+import { RefreshFailedBanner } from "@/components/data/refresh-failed-banner"
 import { SignalPanel } from "@/components/data/signal-panel"
 import { dataState } from "@/components/data/types"
 import { useMapStartFailure } from "@/components/map/hooks/useMapStartFailure"
@@ -213,6 +214,10 @@ export default function GeoLogsMap() {
             )}
           </Map>
         </div>
+        {isError && (
+          // Stops short of the zoom buttons.
+          <RefreshFailedBanner className="absolute top-3 right-14 left-3 z-10 bg-card" />
+        )}
         {mapFailure && <MapStartFailureNotice failure={mapFailure} />}
       </section>
       {popup && phone && (

@@ -551,6 +551,7 @@ export function GeoLogsTable({
             )
           }
           state={state}
+          refreshFailed={isError}
           error="Failed to load geo logs."
           empty="No geo events match these filters."
           footer={

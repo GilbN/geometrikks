@@ -495,6 +495,7 @@ export function ProblemsTable({
             )
           }
           state={state}
+          refreshFailed={isError}
           error="Failed to load problems."
           empty="No error lines match these filters in this range."
           beforeBody={

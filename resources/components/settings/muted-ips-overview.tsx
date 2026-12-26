@@ -11,6 +11,7 @@ import {
   mutedIpsCountLine,
   runUnmute,
 } from "@/lib/muted-ips"
+import { RefreshFailedBanner } from "@/components/data/refresh-failed-banner"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -276,11 +277,16 @@ export function MutedIpsOverview({ narrow }: { narrow: boolean }) {
         </CardContent>
       </Card>
       <Card ref={cardRef} tabIndex={-1} aria-label="Muted IPs" className="gap-0 py-0 outline-none">
+        {isError && data && (
+          <div className="px-4 pt-3 md:px-2">
+            <RefreshFailedBanner />
+          </div>
+        )}
         {isPending ? (
           <CardContent className="py-4">
             <Skeleton className="h-24 w-full" />
           </CardContent>
-        ) : isError || !data ? (
+        ) : !data ? (
           <CardContent className="py-4 text-sm text-muted-foreground">
             Couldn&apos;t load the muted IPs. Try again shortly.
           </CardContent>

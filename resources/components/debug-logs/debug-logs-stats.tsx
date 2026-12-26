@@ -5,6 +5,7 @@
  */
 import { AlertTriangle, Bug, ScrollText } from "lucide-react"
 import { StatCard, StatCardSkeleton, StatGrid } from "@/components/dashboard/statcard"
+import { RefreshFailedBanner } from "@/components/data/refresh-failed-banner"
 import { ErrorBanner } from "@/components/error-banner"
 import { formatNumber } from "@/lib/api"
 import { useAccessLogDebugStats } from "@/lib/queries"
@@ -13,15 +14,12 @@ import { rangeSubtitle } from "@/lib/time-range-labels"
 
 export function DebugLogsStats() {
   const { range } = useTimeRange()
-  const { data, isLoading, isError } = useAccessLogDebugStats()
+  const { data, isError } = useAccessLogDebugStats()
 
   const subtitle = rangeSubtitle(range)
 
-  if (isError) {
-    return <ErrorBanner title="Failed to load debug log stats." />
-  }
-
-  if (isLoading || !data) {
+  if (!data) {
+    if (isError) return <ErrorBanner title="Failed to load debug log stats." />
     return (
       <StatGrid className="md:grid-cols-3">
         <StatCardSkeleton />
@@ -35,27 +33,32 @@ export function DebugLogsStats() {
     data.total > 0 ? `${((data.malformed / data.total) * 100).toFixed(1)}%` : null
 
   return (
-    <StatGrid className="md:grid-cols-3">
-      <StatCard
-        title="Debug Lines"
-        value={formatNumber(data.total)}
-        subtitle={subtitle}
-        icon={ScrollText}
-      />
-      <StatCard
-        title="Malformed"
-        value={formatNumber(data.malformed)}
-        subtitle={malformedShare ? `${malformedShare} of total` : subtitle}
-        icon={AlertTriangle}
-        iconClassName="text-amber-500"
-      />
-      <StatCard
-        title="Top Parse Error"
-        value={data.topParseError?.error ?? "None"}
-        valueClassName="truncate text-lg"
-        subtitle={data.topParseError ? `${formatNumber(data.topParseError.count)} lines` : subtitle}
-        icon={Bug}
-      />
-    </StatGrid>
+    <>
+      {isError && <RefreshFailedBanner />}
+      <StatGrid className="md:grid-cols-3">
+        <StatCard
+          title="Debug Lines"
+          value={formatNumber(data.total)}
+          subtitle={subtitle}
+          icon={ScrollText}
+        />
+        <StatCard
+          title="Malformed"
+          value={formatNumber(data.malformed)}
+          subtitle={malformedShare ? `${malformedShare} of total` : subtitle}
+          icon={AlertTriangle}
+          iconClassName="text-amber-500"
+        />
+        <StatCard
+          title="Top Parse Error"
+          value={data.topParseError?.error ?? "None"}
+          valueClassName="truncate text-lg"
+          subtitle={
+            data.topParseError ? `${formatNumber(data.topParseError.count)} lines` : subtitle
+          }
+          icon={Bug}
+        />
+      </StatGrid>
+    </>
   )
 }

@@ -79,6 +79,7 @@ export function GeoTopCountriesCities() {
           description="Countries, cities and networks ranked by geo event count."
           count={active.data?.items.length}
           state={state}
+          refreshFailed={active.isError}
           error="Failed to load top locations."
           empty="No geo events match these filters."
           tools={
