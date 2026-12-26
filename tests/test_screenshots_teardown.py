@@ -501,15 +501,30 @@ def test_run_child_splits_stdout_from_the_log(tmp_path: Path) -> None:
     assert (tmp_path / "child.log").read_text() == "err\n"
 
 
-def test_a_running_child_is_in_the_ledger_with_its_start_time(tmp_path: Path) -> None:
-    ledger = Ledger(tmp_path / "ledger.json")
+def start_ready_child(ledger: Ledger, label: str, setup: str = "", *args: str) -> subprocess.Popen[bytes]:
+    # The wrapper can still be in exec when start_child returns. Then /proc/PID/environ can be empty.
+    ready = ledger.path.with_name("child.out")
+    log = ledger.path.with_name("child.log")
     child = start_child(
-        [sys.executable, "-c", "import time; time.sleep(30)"],
+        [sys.executable, "-c", f"{setup}\nimport time; print('ready', flush=True); time.sleep(60)", *args],
         env=CHILD_ENV,
-        log_path=tmp_path / "child.log",
-        label="sleeper",
+        log_path=log,
+        stdout_path=ready,
+        label=label,
         ledger=ledger,
     )
+    deadline = time.monotonic() + 5
+    while ready.read_text() != "ready\n":
+        if teardown._child_exited(child.pid) is not False or time.monotonic() >= deadline:
+            stop_child(child, ledger=ledger)
+            pytest.fail(f"{label} did not finish setup (exit {child.returncode})\n{log.read_text(errors='replace')}")
+        time.sleep(0.01)
+    return child
+
+
+def test_a_running_child_is_in_the_ledger_with_its_start_time(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path / "ledger.json")
+    child = start_ready_child(ledger, "sleeper")
     try:
         [entry] = ledger.load()
         assert entry.ident == str(child.pid)
@@ -535,22 +550,14 @@ def group_alive(pgid: int) -> bool:
 
 
 SPAWN_GRANDCHILD = (
-    "import subprocess, sys, time; "
-    "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
-    "time.sleep(float(sys.argv[1]))"
+    "import subprocess, sys; "
+    "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])"
 )
 
 
 def test_stop_child_stops_the_whole_group(tmp_path: Path) -> None:
     ledger = Ledger(tmp_path / "ledger.json")
-    child = start_child(
-        [sys.executable, "-c", SPAWN_GRANDCHILD, "30"],
-        env=CHILD_ENV,
-        log_path=tmp_path / "child.log",
-        label="parent",
-        ledger=ledger,
-    )
-    time.sleep(0.5)
+    child = start_ready_child(ledger, "parent", SPAWN_GRANDCHILD)
     stop_child(child, ledger=ledger)
     assert not group_alive(child.pid)
 
@@ -558,7 +565,7 @@ def test_stop_child_stops_the_whole_group(tmp_path: Path) -> None:
 def test_wait_child_kills_what_the_leader_left_behind(tmp_path: Path) -> None:
     ledger = Ledger(tmp_path / "ledger.json")
     child = start_child(
-        [sys.executable, "-c", SPAWN_GRANDCHILD, "0.3"],
+        [sys.executable, "-c", SPAWN_GRANDCHILD],
         env=CHILD_ENV,
         log_path=tmp_path / "child.log",
         label="parent",
@@ -664,7 +671,7 @@ def test_wait_child_signals_the_group_before_reaping_the_leader(
 ) -> None:
     ledger = Ledger(tmp_path / "ledger.json")
     child = start_child(
-        [sys.executable, "-c", SPAWN_GRANDCHILD, "0.3"],
+        [sys.executable, "-c", SPAWN_GRANDCHILD],
         env=CHILD_ENV,
         log_path=tmp_path / "child.log",
         label="parent",
@@ -867,14 +874,7 @@ def test_system_actions_remove_containers_with_their_volumes(system_actions: tup
 def test_system_actions_stop_a_process_group(tmp_path: Path, system_actions: tuple[SystemActions, Path]) -> None:
     actions, _ = system_actions
     ledger = Ledger(tmp_path / "child-ledger.json")
-    child = start_child(
-        [sys.executable, "-c", SPAWN_GRANDCHILD, "30"],
-        env=CHILD_ENV,
-        log_path=tmp_path / "child.log",
-        label="parent",
-        ledger=ledger,
-    )
-    time.sleep(0.5)
+    child = start_ready_child(ledger, "parent", SPAWN_GRANDCHILD)
     assert actions.group_alive(child.pid)
     assert actions.process_start_time(child.pid) == dict(ledger.load()[0].meta)["start_time"]
     actions.stop_process(child.pid)
@@ -900,24 +900,16 @@ def test_system_actions_refuse_other_databases_and_symlinks(
 
 # atexit runs only when the interpreter finalizes, which is what drains the app's log queue.
 ATEXIT_MARKER = (
-    "import atexit, pathlib, sys, time; "
-    "atexit.register(lambda: pathlib.Path(sys.argv[1]).write_text('drained')); "
-    "time.sleep(60)"
+    "import atexit, pathlib, sys; "
+    "atexit.register(lambda: pathlib.Path(sys.argv[1]).write_text('drained'))"
 )
-IGNORES_SIGINT = "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); time.sleep(60)"
+IGNORES_SIGINT = "import signal; signal.signal(signal.SIGINT, signal.SIG_IGN)"
 
 
 def test_stop_child_gracefully_lets_the_child_run_its_exit_handlers(tmp_path: Path) -> None:
     ledger = Ledger(tmp_path / "ledger.json")
     marker = tmp_path / "marker"
-    child = start_child(
-        [sys.executable, "-c", ATEXIT_MARKER, str(marker)],
-        env=CHILD_ENV,
-        log_path=tmp_path / "child.log",
-        label="app",
-        ledger=ledger,
-    )
-    time.sleep(0.5)
+    child = start_ready_child(ledger, "app", ATEXIT_MARKER, str(marker))
     assert stop_child_gracefully(child, ledger=ledger, timeout=10) is not None
     assert marker.read_text() == "drained"
     assert not group_alive(child.pid) and ledger.load() == []
@@ -925,13 +917,6 @@ def test_stop_child_gracefully_lets_the_child_run_its_exit_handlers(tmp_path: Pa
 
 def test_stop_child_gracefully_kills_a_child_that_ignores_the_signal(tmp_path: Path) -> None:
     ledger = Ledger(tmp_path / "ledger.json")
-    child = start_child(
-        [sys.executable, "-c", IGNORES_SIGINT],
-        env=CHILD_ENV,
-        log_path=tmp_path / "child.log",
-        label="app",
-        ledger=ledger,
-    )
-    time.sleep(0.5)
+    child = start_ready_child(ledger, "app", IGNORES_SIGINT)
     assert stop_child_gracefully(child, ledger=ledger, timeout=0.5) is None
     assert not group_alive(child.pid) and ledger.load() == []
