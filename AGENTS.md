@@ -394,7 +394,9 @@ There are no pre-commit hooks. Run the checks above before you push.
   `themes` project and the extension e2e suite never run in CI, so run them
   yourself after touching themes or the extension. Leave broad runs to CI.
 - A spec that renders the map needs a top-level
-  `test.use({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } })`.
+  `test.use` with SwiftShader. In smoke specs, import `mapLaunchOptions` from
+  `./map-fixtures` and use `test.use({ launchOptions: mapLaunchOptions })`
+  so Playwright can reuse the worker.
   `--use-gl=swiftshader` gives no WebGL2.
 - Prefer behavior checks to bounding boxes. Specs that measure a panel, sheet
   or toast wait for `getAnimations()` to finish. For Radix sheets, assert

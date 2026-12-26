@@ -3,11 +3,10 @@ import { expect, test, type Page } from "@playwright/test"
 import { login } from "./login"
 import { stageLiveTraffic } from "./live-traffic"
 import { emulateSafeAreas, IPHONE_LANDSCAPE_INSETS } from "./safe-areas"
+import { mapLaunchOptions } from "./map-fixtures"
 
 // The scrim test needs the map, and the map needs WebGL.
-test.use({
-  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-})
+test.use({ launchOptions: mapLaunchOptions })
 
 const tabBar = (page: Page) => page.locator("[data-tab-bar]")
 const barCells = (page: Page) => tabBar(page).locator("a, button")

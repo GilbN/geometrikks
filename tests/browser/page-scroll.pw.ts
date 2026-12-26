@@ -1,14 +1,12 @@
 import { accessLog, crowdsecStatus } from "./api-stubs"
-import { blankMapStyle } from "./map-fixtures"
+import { blankMapStyle, mapLaunchOptions } from "./map-fixtures"
 import { expect, test, type Page } from "@playwright/test"
 import { login } from "./login"
 import type { AccessLog } from "../../resources/lib/api"
 import type { InstanceView, InstancesResponse } from "../../resources/generated/api/types.gen"
 
 // WebGL for the map, which one test opens.
-test.use({
-  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-})
+test.use({ launchOptions: mapLaunchOptions })
 
 const accessRows: AccessLog[] = Array.from({ length: 20 }, (_, index) =>
   accessLog({ id: index + 1, ipAddress: `192.0.2.${index + 1}`, url: `/request/${index}` }),
