@@ -2,6 +2,7 @@ import { accessLog, crowdsecStatus } from "./api-stubs"
 import { blankMapStyle } from "./map-fixtures"
 import { expect, test, type Page } from "@playwright/test"
 import { login } from "./login"
+import { pageScroller, settledScrollTop } from "./scroll"
 import type { AccessLog } from "../../resources/lib/api"
 import type { InstanceView, InstancesResponse } from "../../resources/generated/api/types.gen"
 
@@ -73,8 +74,6 @@ async function routeMap(page: Page) {
   await blankMapStyle(page)
 }
 
-// The shell nests the scrolling <main> inside the sidebar inset's <main>.
-const pageScroller = (page: Page) => page.locator('main:not([data-slot="sidebar-inset"])')
 const mainScrollTop = (page: Page) => pageScroller(page).evaluate((main) => main.scrollTop)
 const firstRow = (page: Page) => page.locator("table tr[data-index='0']")
 
@@ -120,25 +119,6 @@ async function scrollAboveFirstRow(page: Page): Promise<number> {
     )
   })
   return scrollMain(page, Math.min(400, firstRowTop - 10))
-}
-
-/** <main>'s scrollTop once its scroll and height have held still for a few frames. */
-async function settledScrollTop(page: Page): Promise<number> {
-  return pageScroller(page).evaluate(
-    (main) =>
-      new Promise<number>((resolve) => {
-        let last = ""
-        let stillFrames = 0
-        const check = () => {
-          const now = `${main.scrollTop} ${main.scrollHeight} ${main.clientHeight}`
-          stillFrames = now === last ? stillFrames + 1 : 0
-          last = now
-          if (stillFrames >= 10) resolve(main.scrollTop)
-          else requestAnimationFrame(check)
-        }
-        requestAnimationFrame(check)
-      }),
-  )
 }
 
 /** A row's actions button in view and on top at its centre. click() scrolls

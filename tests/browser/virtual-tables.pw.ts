@@ -1,6 +1,7 @@
 import { accessLog } from "./api-stubs"
 import { expect, test, type Page } from "@playwright/test"
 import { login } from "./login"
+import { settledScrollTop } from "./scroll"
 import type { AccessLog } from "../../resources/lib/api"
 import type { AccessLogDebugEntry, GeoLogEntry } from "../../resources/generated/api/types.gen"
 
@@ -391,7 +392,10 @@ for (const fixture of [
         return Number(row.dataset.index)
       })
       await table.locator(`tr[data-index="${covered + 1}"]`).focus()
+      // Both focus() and Shift+Tab can scroll the table and trigger row measurements.
+      await settledScrollTop(page, 3)
       await page.keyboard.press("Shift+Tab")
+      const scrolled = await settledScrollTop(page, 3)
       const focused = await page.evaluate(() => {
         const control = document.activeElement!
         const header = control
@@ -406,24 +410,15 @@ for (const fixture of [
       expect(focused.gap).toBeGreaterThanOrEqual(-1)
 
       // Opening and closing the Sort drawer leaves the page where it is.
-      const main = table.locator("xpath=ancestor::main[1]")
-      const settledScrollTop = () =>
-        main.evaluate(
-          (element) =>
-            new Promise<number>((resolve) =>
-              requestAnimationFrame(() => requestAnimationFrame(() => resolve(element.scrollTop))),
-            ),
-        )
-      const scrolled = await settledScrollTop()
       expect(scrolled).toBeGreaterThan(0)
       for (const close of ["Escape", "overlay"]) {
         await page.getByRole("button", { name: /^Sort by/ }).click()
         await expect(page.getByRole("radiogroup", { name: "Sort by" })).toBeVisible()
-        expect(await settledScrollTop()).toBe(scrolled)
+        expect(await settledScrollTop(page, 3)).toBe(scrolled)
         if (close === "Escape") await page.keyboard.press("Escape")
         else await page.locator('[data-slot="drawer-overlay"]').click({ position: { x: 5, y: 5 } })
         await expect(page.getByRole("radiogroup", { name: "Sort by" })).toHaveCount(0)
-        expect(await settledScrollTop()).toBe(scrolled)
+        expect(await settledScrollTop(page, 3)).toBe(scrolled)
       }
       // Only <main> scrolls, so the app bar never slides away.
       expect(
