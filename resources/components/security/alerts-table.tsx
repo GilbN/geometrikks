@@ -13,7 +13,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react"
-import { useNavigate, useSearch } from "@tanstack/react-router"
+import { useNavigate, useRouter, useSearch } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import { CalendarDays, Loader2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -193,6 +193,7 @@ export function AlertHistoryUnavailable() {
 }
 
 export function AlertsTable({ active }: { active: boolean }) {
+  const router = useRouter()
   const todayKey = useLocalDateKey()
   const daySearch = useSearch({ from: "/security", select: (search) => search.day })
   const navigate = useNavigate({ from: "/security" })
@@ -466,6 +467,14 @@ export function AlertsTable({ active }: { active: boolean }) {
             // Closed, another alert opened or the filters changed while the older ones loaded.
             if (at === -1 || !target || shownId.current !== fromId) return
             if (generation.current !== fromGeneration) return
+            // The URL changes before the next route loads and this table unmounts.
+            const { pathname, search } = router.latestLocation
+            if (
+              pathname !== "/security" ||
+              search.tab !== "alerts" ||
+              parseAlertRecord(search) !== fromId
+            )
+              return
             // Focus moves along only if it is still on a row.
             if (rowFocused()) focusLanding.current = target.id
             stepTo(target, all)

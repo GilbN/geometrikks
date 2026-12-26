@@ -731,6 +731,7 @@ test("older alerts that arrive after the dock closed or the page changed open no
   let older = gate()
   await routeAlerts(page, () => older.opened)
   const alert24 = page.getByRole("button", { name: /^Alert 24,/ })
+  const alert25 = page.getByRole("button", { name: /^Alert 25,/ })
   await page.goto("/security?tab=alerts")
   await alert24.getByRole("cell").first().click()
   await expect(recordDock(page)).toContainText("Alert #24")
@@ -740,13 +741,11 @@ test("older alerts that arrive after the dock closed or the page changed open no
     await page.keyboard.press("j")
     await pending
   }
-  let loaded = page.waitForResponse(olderPage)
   await loadOlder()
   await recordDock(page).getByRole("button", { name: "Close" }).click()
   await expect(recordDock(page)).toHaveCount(0)
   older.release()
-  await loaded
-  await page.waitForTimeout(300)
+  await expect(alert25).toBeVisible()
   await expect(recordDock(page)).toHaveCount(0)
   await expect(page).not.toHaveURL(/record=/)
 
@@ -754,13 +753,22 @@ test("older alerts that arrive after the dock closed or the page changed open no
   await alert24.getByRole("cell").first().click()
   await expect(recordDock(page)).toContainText("Alert #24")
   older = gate()
-  loaded = page.waitForResponse(olderPage)
   await loadOlder()
-  await page.getByRole("link", { name: "Access Logs" }).first().click()
-  await expect(page).toHaveURL(/\/access-logs/)
-  older.release()
-  await loaded
-  await page.waitForTimeout(300)
+  // Keep the old table mounted after the URL changes, until it renders the late response.
+  const nextPage = gate()
+  await page.route(/\/access-logs(?:-[\w-]+\.js|\.tsx)(?:\?|$)/, async (route) => {
+    await nextPage.opened
+    await route.continue()
+  })
+  try {
+    await page.getByRole("link", { name: "Access Logs" }).first().click()
+    await expect(page).toHaveURL(/\/access-logs/)
+    older.release()
+    await expect(alert25).toBeVisible()
+  } finally {
+    nextPage.release()
+  }
+  await expect(page.getByRole("tab", { name: "History" })).toBeVisible()
   await expect(page).not.toHaveURL(/record=|tab=alerts/)
 })
 
