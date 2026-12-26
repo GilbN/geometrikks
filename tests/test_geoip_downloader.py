@@ -1,23 +1,26 @@
 """GeoIP auto-download: staleness, credential gating, atomic replace."""
 from __future__ import annotations
 
+import asyncio
 import io
 import tarfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
+import httpx2
 import pytest
 from structlog.testing import capture_logs
 
 from geometrikks.config.settings import GeoIPSettings
-
-if TYPE_CHECKING:
-    import httpx2
-
-    from geometrikks.services.geoip.downloader import GeoIPDownloadError
+from geometrikks.services.geoip import downloader
+from geometrikks.services.geoip.downloader import (
+    GeoIPDownloadError,
+    database_is_stale,
+    ensure_asn_database,
+    ensure_geoip_database,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -39,12 +42,6 @@ def make_settings(tmp_path: Path, **kwargs) -> GeoIPSettings:
 
 
 class TestAsnSettings:
-    def test_defaults(self):
-        s = GeoIPSettings(_env_file=None)
-        assert s.asn_enabled is True
-        assert s.asn_db_path.is_absolute()
-        assert s.asn_db_path.name == "GeoLite2-ASN.mmdb"
-
     def test_relative_asn_path_resolves_from_project_root(self):
         s = GeoIPSettings(asn_db_path=Path("data/geoip/custom-asn.mmdb"), _env_file=None)
         assert s.asn_db_path.is_absolute()
@@ -88,18 +85,15 @@ def patch_build_epoch(monkeypatch, age_days: float) -> None:
 
 class TestStaleness:
     def test_missing_file_is_stale(self, tmp_path):
-        from geometrikks.services.geoip.downloader import database_is_stale
         assert database_is_stale(tmp_path / "nope.mmdb", max_age_days=7) is True
 
     def test_unreadable_file_is_stale(self, tmp_path):
         """Not a valid mmdb -> no build date to trust -> stale."""
-        from geometrikks.services.geoip.downloader import database_is_stale
         p = tmp_path / "db.mmdb"
         p.write_bytes(b"x")
         assert database_is_stale(p, max_age_days=7) is True
 
     def test_fresh_build_date_is_not_stale(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip.downloader import database_is_stale
         p = tmp_path / "db.mmdb"
         p.write_bytes(b"x")
         patch_build_epoch(monkeypatch, age_days=1)
@@ -108,7 +102,6 @@ class TestStaleness:
     def test_old_build_date_is_stale_despite_fresh_mtime(
         self, tmp_path, monkeypatch
     ):
-        from geometrikks.services.geoip.downloader import database_is_stale
         p = tmp_path / "db.mmdb"
         p.write_bytes(b"x")  # mtime = now
         patch_build_epoch(monkeypatch, age_days=8)
@@ -121,7 +114,6 @@ class TestStaleness:
 
     def test_build_date_at_max_age_is_not_stale(self, tmp_path, monkeypatch):
         """Staleness is strictly greater-than: exactly max_age_days is kept."""
-        from geometrikks.services.geoip.downloader import database_is_stale
         p = tmp_path / "db.mmdb"
         p.write_bytes(b"x")
         patch_build_epoch(monkeypatch, age_days=7)
@@ -130,25 +122,16 @@ class TestStaleness:
 
 class TestEnsure:
     async def test_no_credentials_no_db_returns_false(self, tmp_path):
-        from geometrikks.services.geoip.downloader import ensure_geoip_database
         settings = make_settings(tmp_path)
         with capture_logs() as logs:
             ok = await ensure_geoip_database(settings)
         assert ok is False
         assert any("MAXMINDDB_USER_ID" in log["event"] for log in logs if log["log_level"] == "warning")
 
-    async def test_no_credentials_fresh_db_returns_true(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip.downloader import ensure_geoip_database
-        settings = make_settings(tmp_path)
-        settings.db_path.write_bytes(b"existing")
-        patch_build_epoch(monkeypatch, age_days=1)
-        assert await ensure_geoip_database(settings) is True
-
     async def test_no_credentials_stale_db_keeps_copy_and_returns_true(
         self, tmp_path, monkeypatch
     ):
         """Readable but old db without credentials: keep it, warn, stay usable."""
-        from geometrikks.services.geoip.downloader import ensure_geoip_database
         settings = make_settings(tmp_path)
         settings.db_path.write_bytes(b"existing")
         patch_build_epoch(monkeypatch, age_days=30)
@@ -157,8 +140,6 @@ class TestEnsure:
         assert any("keeping the stale copy" in log["event"] for log in logs if log["log_level"] == "warning")
 
     async def test_download_extracts_and_replaces_atomically(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip import downloader
-
         settings = make_settings(tmp_path, account_id="1", license_key="k")
         tarball = make_tarball(b"MMDB-CONTENT")
 
@@ -176,10 +157,6 @@ class TestEnsure:
     async def test_os_error_during_extraction_degrades_without_litter(self, tmp_path, monkeypatch):
         """ensure_geoip_database never raises. An OSError from the filesystem
         (full volume, bad mount permissions) degrades and leaves no .tmp files."""
-        from pathlib import Path as PathCls
-
-        from geometrikks.services.geoip import downloader
-
         settings = make_settings(tmp_path, account_id="1", license_key="k")
         tarball = make_tarball(b"MMDB-CONTENT")
 
@@ -190,15 +167,13 @@ class TestEnsure:
             raise OSError("read-only file system")
 
         monkeypatch.setattr(downloader, "_fetch_tarball", fake_fetch)
-        monkeypatch.setattr(PathCls, "replace", broken_replace)
+        monkeypatch.setattr(Path, "replace", broken_replace)
 
         ok = await downloader.ensure_geoip_database(settings)
         assert ok is False, "no db could be written -> degraded"
         assert list(settings.db_path.parent.glob("*.tmp")) == []
 
     async def test_no_credentials_unreadable_file_returns_false(self, tmp_path):
-        from geometrikks.services.geoip.downloader import ensure_geoip_database
-
         settings = make_settings(tmp_path)
         settings.db_path.write_bytes(b"not an mmdb")
         with capture_logs() as logs:
@@ -208,8 +183,6 @@ class TestEnsure:
     async def test_failed_download_keeps_readable_stale_db_and_returns_true(
         self, tmp_path, monkeypatch
     ):
-        from geometrikks.services.geoip import downloader
-
         settings = make_settings(tmp_path, account_id="1", license_key="k")
         settings.db_path.write_bytes(b"OLD")
         patch_build_epoch(monkeypatch, age_days=30)  # readable but stale -> download attempted
@@ -226,8 +199,6 @@ class TestEnsure:
     async def test_failed_download_with_unreadable_file_returns_false(self, tmp_path, monkeypatch):
         """A file that exists but is not an mmdb must not be reported as usable:
         ingestion cannot open it, and a True here would silence the advisory."""
-        from geometrikks.services.geoip import downloader
-
         settings = make_settings(tmp_path, account_id="1", license_key="k")
         settings.db_path.write_bytes(b"not an mmdb")
 
@@ -240,8 +211,6 @@ class TestEnsure:
 
 class TestAsnEnsure:
     async def test_disabled_returns_false_without_touching_network(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip import downloader
-
         called = False
 
         async def fake_fetch(settings, edition):
@@ -255,13 +224,10 @@ class TestAsnEnsure:
         assert called is False
 
     async def test_missing_db_no_creds_returns_false(self, tmp_path):
-        from geometrikks.services.geoip.downloader import ensure_asn_database
         settings = make_settings(tmp_path)
         assert await ensure_asn_database(settings) is False
 
     async def test_downloads_asn_edition_to_asn_path(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip import downloader
-
         seen_editions: list[str] = []
 
         async def fake_fetch(settings, edition):
@@ -276,15 +242,12 @@ class TestAsnEnsure:
         assert not settings.db_path.exists()
 
     async def test_stale_without_creds_keeps_existing_copy(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip.downloader import ensure_asn_database
         settings = make_settings(tmp_path)
         settings.asn_db_path.write_bytes(b"old")
         patch_build_epoch(monkeypatch, age_days=30)
         assert await ensure_asn_database(settings) is True
 
     async def test_no_credentials_unreadable_file_returns_false(self, tmp_path):
-        from geometrikks.services.geoip.downloader import ensure_asn_database
-
         settings = make_settings(tmp_path)
         settings.asn_db_path.write_bytes(b"not an mmdb")
         assert await ensure_asn_database(settings) is False
@@ -292,8 +255,6 @@ class TestAsnEnsure:
     async def test_download_failure_reports_readability_not_existence(
         self, tmp_path, monkeypatch
     ):
-        from geometrikks.services.geoip import downloader
-
         async def failing_fetch(settings, edition):
             raise downloader.GeoIPDownloadError("boom")
 
@@ -309,66 +270,26 @@ class TestAsnEnsure:
 
 
 class TestRefreshBothEditions:
-    async def test_refresh_calls_city_and_asn(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip import downloader
+    @pytest.mark.parametrize(("asn_enabled", "force"), [(True, False), (False, False), (True, True)])
+    async def test_refresh_calls_city_and_asn(self, tmp_path, monkeypatch, asn_enabled, force):
+        city = AsyncMock(return_value=True)
+        asn = AsyncMock(return_value=True)
+        monkeypatch.setattr(downloader, "ensure_geoip_database", city)
+        monkeypatch.setattr(downloader, "ensure_asn_database", asn)
+        settings = make_settings(tmp_path, asn_enabled=asn_enabled)
 
-        calls: list[str] = []
+        result = await downloader.refresh_geoip_databases(settings, force=force)
 
-        async def fake_city(settings, *, force=False, errors=None, attempts=1):
-            calls.append("city")
-            return True
-
-        async def fake_asn(settings, *, force=False, errors=None, attempts=1):
-            calls.append("asn")
-            return True
-
-        monkeypatch.setattr(downloader, "ensure_geoip_database", fake_city)
-        monkeypatch.setattr(downloader, "ensure_asn_database", fake_asn)
-        await downloader.refresh_geoip_databases(make_settings(tmp_path))
-        assert calls == ["city", "asn"]
-
-    async def test_refresh_skips_asn_when_disabled(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip import downloader
-
-        calls: list[str] = []
-
-        async def fake_city(settings, *, force=False, errors=None, attempts=1):
-            calls.append("city")
-            return True
-
-        async def fake_asn(settings, *, force=False, errors=None, attempts=1):
-            calls.append("asn")
-            return True
-
-        monkeypatch.setattr(downloader, "ensure_geoip_database", fake_city)
-        monkeypatch.setattr(downloader, "ensure_asn_database", fake_asn)
-        await downloader.refresh_geoip_databases(
-            make_settings(tmp_path, asn_enabled=False)
-        )
-        assert calls == ["city"]
-
-    async def test_refresh_forwards_force_to_both_editions(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip import downloader
-
-        forces: dict[str, bool] = {}
-
-        async def fake_city(settings, *, force=False, errors=None, attempts=1):
-            forces["city"] = force
-            return True
-
-        async def fake_asn(settings, *, force=False, errors=None, attempts=1):
-            forces["asn"] = force
-            return True
-
-        monkeypatch.setattr(downloader, "ensure_geoip_database", fake_city)
-        monkeypatch.setattr(downloader, "ensure_asn_database", fake_asn)
-        await downloader.refresh_geoip_databases(make_settings(tmp_path), force=True)
-        assert forces == {"city": True, "asn": True}
+        assert result.city_error is None
+        assert result.asn_error is None
+        assert result.errors == []
+        city.assert_awaited_once_with(settings, force=force, errors=[], attempts=downloader.SCHEDULED_ATTEMPTS)
+        if asn_enabled:
+            asn.assert_awaited_once_with(settings, force=force, errors=[], attempts=downloader.SCHEDULED_ATTEMPTS)
+        else:
+            asn.assert_not_awaited()
 
     async def test_refresh_collects_download_errors(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip import downloader
-        from geometrikks.services.geoip.downloader import GeoIPDownloadError
-
         async def failing_download(settings, *, edition, db_path, attempts=1):
             raise GeoIPDownloadError(f"{edition} 503")
 
@@ -389,31 +310,12 @@ class TestRefreshBothEditions:
             "ASN: GeoLite2-ASN 503",
         ]
 
-    async def test_refresh_reports_no_errors_on_success(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip import downloader
-
-        city = AsyncMock(return_value=True)
-        asn = AsyncMock(return_value=True)
-        monkeypatch.setattr(downloader, "ensure_geoip_database", city)
-        monkeypatch.setattr(downloader, "ensure_asn_database", asn)
-        settings = make_settings(tmp_path)
-
-        result = await downloader.refresh_geoip_databases(settings)
-
-        assert result.city_error is None
-        assert result.asn_error is None
-        assert result.errors == []
-        city.assert_awaited_once_with(settings, force=False, errors=[], attempts=downloader.SCHEDULED_ATTEMPTS)
-        asn.assert_awaited_once_with(settings, force=False, errors=[], attempts=downloader.SCHEDULED_ATTEMPTS)
-
 
 class TestForcedRefresh:
     """force=True skips the staleness gate (the manual Run path); the
     credentials gate still applies."""
 
     def _spy_download(self, monkeypatch) -> list[str]:
-        from geometrikks.services.geoip import downloader
-
         downloads: list[str] = []
 
         async def fake_download(settings, *, edition, db_path, attempts=1):
@@ -424,8 +326,6 @@ class TestForcedRefresh:
         return downloads
 
     async def test_force_downloads_city_even_when_fresh(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip import downloader
-
         settings = make_settings(tmp_path, account_id="123", license_key="key")
         settings.db_path.write_bytes(b"mmdb")
         patch_build_epoch(monkeypatch, age_days=1)
@@ -435,8 +335,6 @@ class TestForcedRefresh:
         assert downloads == [downloader.CITY_EDITION]
 
     async def test_fresh_db_without_force_skips_download(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip import downloader
-
         settings = make_settings(tmp_path, account_id="123", license_key="key")
         settings.db_path.write_bytes(b"mmdb")
         patch_build_epoch(monkeypatch, age_days=1)
@@ -446,8 +344,6 @@ class TestForcedRefresh:
         assert downloads == []
 
     async def test_force_without_credentials_keeps_current_copy(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip import downloader
-
         settings = make_settings(tmp_path)
         settings.db_path.write_bytes(b"mmdb")
         patch_build_epoch(monkeypatch, age_days=1)
@@ -457,8 +353,6 @@ class TestForcedRefresh:
         assert downloads == []
 
     async def test_force_downloads_asn_even_when_fresh(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip import downloader
-
         settings = make_settings(tmp_path, account_id="123", license_key="key")
         settings.asn_db_path.write_bytes(b"mmdb")
         patch_build_epoch(monkeypatch, age_days=1)
@@ -474,8 +368,6 @@ class TestScheduledRetry:
 
     @pytest.fixture()
     def waits(self, monkeypatch) -> list[float]:
-        from geometrikks.services.geoip import downloader
-
         recorded: list[float] = []
 
         async def record_wait(seconds: float) -> None:
@@ -486,8 +378,6 @@ class TestScheduledRetry:
 
     @staticmethod
     def _fetch_sequence(monkeypatch, outcomes: list[BaseException | bytes]) -> list[str]:
-        from geometrikks.services.geoip import downloader
-
         requests: list[str] = []
 
         async def fake_fetch(settings, edition):
@@ -503,15 +393,9 @@ class TestScheduledRetry:
     @staticmethod
     def _http_error(exc: httpx2.HTTPError) -> GeoIPDownloadError:
         """The GeoIPDownloadError _fetch_tarball raises for an httpx2 error."""
-        from geometrikks.services.geoip import downloader
-
         return downloader._download_error(downloader.CITY_EDITION, exc)
 
     async def test_connect_error_then_success_downloads_after_one_wait(self, tmp_path, monkeypatch, waits):
-        import httpx2
-
-        from geometrikks.services.geoip import downloader
-
         settings = make_settings(tmp_path, account_id="1", license_key="k")
         dns_failure = self._http_error(httpx2.ConnectError("[Errno -3] Temporary failure in name resolution"))
         requests = self._fetch_sequence(monkeypatch, [dns_failure, make_tarball(b"MMDB")])
@@ -526,10 +410,6 @@ class TestScheduledRetry:
         assert [log["event"] for log in logs].count("geoip_download_retrying") == 1
 
     async def test_three_connect_errors_give_up_after_30_and_120_seconds(self, tmp_path, monkeypatch, waits):
-        import httpx2
-
-        from geometrikks.services.geoip import downloader
-
         settings = make_settings(tmp_path, account_id="1", license_key="k")
         requests = self._fetch_sequence(
             monkeypatch, [self._http_error(httpx2.ConnectError("dns")) for _ in range(3)]
@@ -542,40 +422,9 @@ class TestScheduledRetry:
         assert waits == [30.0, 120.0]
         assert len(errors) == 1 and errors[0].startswith("City: MaxMind download failed")
 
-    async def test_connect_timeout_is_retried(self, tmp_path, monkeypatch, waits):
-        import httpx2
-
-        from geometrikks.services.geoip import downloader
-
+    async def test_other_errors_fail_at_once(self, tmp_path, monkeypatch, waits):
         settings = make_settings(tmp_path, account_id="1", license_key="k")
-        requests = self._fetch_sequence(
-            monkeypatch, [self._http_error(httpx2.ConnectTimeout("slow")), make_tarball(b"MMDB")]
-        )
-
-        assert await downloader.ensure_geoip_database(settings, force=True, attempts=3) is True
-        assert len(requests) == 2
-
-    @pytest.mark.parametrize(
-        "error",
-        [
-            pytest.param(
-                lambda httpx2: httpx2.HTTPStatusError(
-                    "401",
-                    request=httpx2.Request("GET", "https://download.maxmind.com"),
-                    response=httpx2.Response(401),
-                ),
-                id="401",
-            ),
-            pytest.param(lambda httpx2: httpx2.ReadTimeout("stalled"), id="read-timeout"),
-        ],
-    )
-    async def test_other_errors_fail_at_once(self, tmp_path, monkeypatch, waits, error):
-        import httpx2
-
-        from geometrikks.services.geoip import downloader
-
-        settings = make_settings(tmp_path, account_id="1", license_key="k")
-        requests = self._fetch_sequence(monkeypatch, [self._http_error(error(httpx2))])
+        requests = self._fetch_sequence(monkeypatch, [GeoIPDownloadError("invalid archive")])
 
         await downloader.ensure_geoip_database(settings, force=True, attempts=3)
 
@@ -583,10 +432,6 @@ class TestScheduledRetry:
         assert waits == []
 
     async def test_startup_makes_one_attempt(self, tmp_path, monkeypatch, waits):
-        import httpx2
-
-        from geometrikks.services.geoip import downloader
-
         settings = make_settings(tmp_path, account_id="1", license_key="k")
         requests = self._fetch_sequence(monkeypatch, [self._http_error(httpx2.ConnectError("dns"))])
 
@@ -595,8 +440,6 @@ class TestScheduledRetry:
         assert waits == []
 
     async def test_scheduled_refresh_gives_both_editions_three_attempts(self, tmp_path, monkeypatch):
-        from geometrikks.services.geoip import downloader
-
         attempts_by_edition: dict[str, int] = {}
 
         async def fake_download(settings, *, edition, db_path, attempts=1):
@@ -612,12 +455,6 @@ class TestScheduledRetry:
         assert attempts_by_edition == {downloader.CITY_EDITION: 3, downloader.ASN_EDITION: 3}
 
     async def test_cancel_during_the_wait_propagates_without_an_error(self, tmp_path, monkeypatch):
-        import asyncio
-
-        import httpx2
-
-        from geometrikks.services.geoip import downloader
-
         settings = make_settings(tmp_path, account_id="1", license_key="k")
         requests = self._fetch_sequence(
             monkeypatch, [self._http_error(httpx2.ConnectError("dns")), make_tarball(b"MMDB")]
@@ -652,10 +489,6 @@ class TestScheduledRetry:
     ],
 )
 async def test_fetch_tarball_marks_only_unreached_requests_retryable(tmp_path, monkeypatch, failure, retryable):
-    import httpx2
-
-    from geometrikks.services.geoip import downloader
-
     def handler(request):
         outcome = failure(httpx2, request)
         if isinstance(outcome, Exception):

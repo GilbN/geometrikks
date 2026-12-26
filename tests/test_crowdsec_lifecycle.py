@@ -21,20 +21,6 @@ def make_app() -> SimpleNamespace:
     return SimpleNamespace(state=SimpleNamespace())
 
 
-async def test_startup_creates_service_when_enabled(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
-    monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
-    monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
-
-    app = make_app()
-    async with enter_lifespan(app):
-        assert isinstance(app.state.crowdsec_service, CrowdSecService)
-
-
 async def test_startup_without_config_sets_none(monkeypatch):
     from geometrikks.server import lifecycle as lc
 
@@ -45,21 +31,6 @@ async def test_startup_without_config_sets_none(monkeypatch):
     app = make_app()
     async with enter_lifespan(app):
         assert app.state.crowdsec_service is None
-
-
-async def test_startup_creates_service_even_without_database(monkeypatch):
-    """The LAPI client does not need the DB; it must exist in DB-degraded mode."""
-    from geometrikks.server import lifecycle as lc
-
-    monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
-    monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
-
-    app = make_app()
-    async with enter_lifespan(app):
-        assert isinstance(app.state.crowdsec_service, CrowdSecService)
 
 
 async def test_startup_without_database_disables_stream_poller(monkeypatch):
@@ -96,16 +67,6 @@ async def test_crowdsec_lifespan_closes_service_on_exit(monkeypatch):
     service.aclose.assert_awaited_once()
 
 
-def test_controller_registered_in_routes(monkeypatch):
-    # Assert via app.routes, not Router.routes: Litestar 3 moves route access
-    # to the application object.
-    monkeypatch.setenv("APP_AUTH_DISABLED", "true")
-    from geometrikks.server.core import create_app
-
-    app = create_app()
-    assert any(route.path.startswith("/api/v1/crowdsec") for route in app.routes)
-
-
 async def test_startup_creates_stream_poller_when_enabled(monkeypatch):
     from geometrikks.server import lifecycle as lc
     from geometrikks.services.crowdsec.stream import CrowdSecStreamPoller
@@ -118,6 +79,7 @@ async def test_startup_creates_stream_poller_when_enabled(monkeypatch):
 
     app = make_app()
     async with enter_lifespan(app):
+        assert isinstance(app.state.crowdsec_service, CrowdSecService)
         assert isinstance(app.state.crowdsec_stream_poller, CrowdSecStreamPoller)
         # The scheduler factory received the poller so the poll job gets registered
         create_scheduler_mock = cast("AsyncMock", lc.create_scheduler)

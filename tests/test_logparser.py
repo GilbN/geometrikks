@@ -57,13 +57,11 @@ GJSON_TLS_PROBE_LINE_BYTES = (
 
 @pytest.fixture
 def load_valid_ipv4_log() -> list[str]:
-    """Load the contents of the valid IPv4 log file."""
     with open("tests/valid_ipv4_log.txt", "r", encoding="utf-8") as f:
         return f.readlines()
 
 @pytest.fixture
 def load_valid_ipv6_log() -> list[str]:
-    """Load the contents of the valid IPv6 log file."""
     with open("tests/valid_ipv6_log.txt", "r", encoding="utf-8") as f:
         return f.readlines()
 
@@ -81,32 +79,26 @@ def load_nonstandard_logs() -> list[str]:
 
 @pytest.fixture
 def ipv4_log_pattern() -> re.Pattern[str]:
-    """Return the regular expression pattern for an IPv4 log line."""
     return ipv4_pattern()
 
 @pytest.fixture
 def ipv6_log_pattern() -> re.Pattern[str]:
-    """Return the regular expression pattern for an IPv6 log line."""
     return ipv6_pattern()
 
 @pytest.fixture
 def geoip_reader() -> Reader:
-    """Return a GeoIP2 Reader instance for testing."""
     return Reader(GEOIP_DB_PATH)
 
 @pytest.fixture
 def log_parser() -> LogParser:
-    """Return an instance of the LogParser class."""
     return LogParser(source_label=VALID_LOG_PATH, send_logs=True)
 
 
 def test_regex_tester_ipv4(load_valid_ipv4_log: list[str], ipv4_log_pattern: re.Pattern[str]) -> None:
-    """Test the regex tester for IPv4 log lines."""
     for line in load_valid_ipv4_log:
         assert bool(ipv4_log_pattern.match(line)) is True
 
 def test_regex_tester_ipv6(load_valid_ipv6_log: list[str], ipv6_log_pattern: re.Pattern[str]) -> None:
-    """Test the regex tester for IPv6 log lines."""
     for line in load_valid_ipv6_log:
         assert bool(ipv6_log_pattern.match(line)) is True
 
@@ -163,7 +155,6 @@ def test_non_dash_referrer_does_not_swallow_following_fields(ipv4_log_pattern: r
     assert m.group("upstream_response_time") == "0.001"
 
 def test_check_ip_type_module_level_cached() -> None:
-    """check_ip_type is a module-level lru_cache keyed on ip only."""
     check_ip_type.cache_clear()
     assert check_ip_type("52.53.54.55") is True   # PUBLIC
     assert check_ip_type("10.10.10.1") is False   # PRIVATE
@@ -189,45 +180,36 @@ def test_cached_city_lookup_calls_reader_once_per_ip() -> None:
 
 
 def test_validate_log_line_send_logs_true(log_parser: LogParser, load_valid_ipv4_log: list[str]) -> None:
-    """When send_logs is True, full access-log regex should match valid lines."""
     log_parser.send_logs = True
-    # Pick a typical valid line
     line = load_valid_ipv4_log[0]
     matched = log_parser.validate_log_line(line)
     assert matched is not None
-    assert matched.ip_address  # IP captured
+    assert matched.ip_address
 
 
 def test_validate_log_line_send_logs_false_geo_only(log_parser: LogParser) -> None:
     """When send_logs is False, geo-only pattern should match (IP + timestamp prefix)."""
     log_parser.send_logs = False
-    # Geo pattern expects: IP - user [timestamp]
-    # Use a valid line and verify only IP and timestamp are required
     valid_line = (
         Path("tests/valid_ipv4_log.txt").read_text(encoding="utf-8").splitlines()[0]
     )
     matched = log_parser.validate_log_line(valid_line)
     assert matched is not None
-    # Should capture IP address
     assert matched.ip_address is not None
-    # Should capture the timestamp
     assert matched.timestamp is not None
 
 def test_validate_log_line_unmatched(log_parser: LogParser, load_unparseable_logs: list[str]) -> None:
-    """Unparseable lines should not match when expecting full access-log format."""
     log_parser.send_logs = True
     for line in load_unparseable_logs:
         assert log_parser.validate_log_line(line) is None
 
 def test_lock_format_from_true(log_parser: LogParser) -> None:
-    """lock_format_from returns True when the sample lines contain valid format."""
     lines = Path("tests/valid_ipv4_log.txt").read_text(encoding="utf-8").splitlines()
 
     assert log_parser.lock_format_from(lines[-3:]) is True
 
 
 def test_lock_format_from_false(log_parser: LogParser) -> None:
-    """lock_format_from returns False when the sample lines are unparseable."""
     lines = Path(UNPARSEABLE_LOG_PATH).read_text(encoding="utf-8").splitlines()
 
     assert log_parser.lock_format_from(lines[-3:]) is False
@@ -247,7 +229,6 @@ def test_parse_line_unmatched(log_parser: LogParser, geoip_reader: Reader) -> No
 
 
 def test_parse_line_matched(log_parser: LogParser, geoip_reader: Reader) -> None:
-    """A valid line yields a parsed record; access_log when send_logs=True."""
     valid_line = Path("tests/valid_ipv4_log.txt").read_text(encoding="utf-8").splitlines()[0]
 
     record = log_parser.parse_line(valid_line + "\n", make_cached_city_lookup(geoip_reader))
@@ -290,8 +271,6 @@ def test_binary_probe_flagged_malformed(log_parser: LogParser, load_nonstandard_
     assert record.parse_error == "No HTTP method in request"
 
 def test_create_access_log_sqlalchemy_success(log_parser: LogParser, geoip_reader: Reader) -> None:
-    """Successfully create AccessLog from a valid normalized line and GeoIP lookup."""
-    # Use a valid line from the IPv4 log
     line = Path("tests/valid_ipv4_log.txt").read_text(encoding="utf-8").splitlines()[0]
     log_parser.send_logs = True
     norm = log_parser.validate_log_line(line)
@@ -308,13 +287,11 @@ def test_create_access_log_sqlalchemy_success(log_parser: LogParser, geoip_reade
 
 
 def test_create_access_log_sqlalchemy_geoip_failure(log_parser: LogParser, monkeypatch) -> None:
-    """Return None when GeoIP lookup fails."""
     line = Path("tests/valid_ipv4_log.txt").read_text(encoding="utf-8").splitlines()[0]
     log_parser.send_logs = True
     norm = log_parser.validate_log_line(line)
     assert norm is not None
 
-    # Create a mock reader that raises an exception
     class MockReader:
         def city(self, ip):
             raise RuntimeError("geo lookup error")
@@ -327,8 +304,6 @@ def test_create_access_log_sqlalchemy_geoip_failure(log_parser: LogParser, monke
 
 
 def test_parse_geo_data(log_parser: LogParser, geoip_reader: Reader) -> None:
-    """_parse_geo_data builds a ParsedGeoData object with expected fields."""
-    # Use a valid log line to get the normalized line
     valid_line = (
         Path("tests/valid_ipv4_log.txt").read_text(encoding="utf-8").splitlines()[0]
     )

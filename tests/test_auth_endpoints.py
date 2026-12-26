@@ -10,6 +10,7 @@ from typing import Any, cast
 
 import httpx2
 import pytest
+import structlog
 from litestar import Litestar, get
 from litestar.channels import ChannelsPlugin
 from litestar.channels.backends.memory import MemoryChannelsBackend
@@ -33,11 +34,15 @@ from geometrikks.server.auth import (
     build_auth_state,
     create_session_auth,
 )
+from geometrikks.server.core import create_app
 from geometrikks.server.dependencies import create_settings_provider
 from geometrikks.server.exceptions import EXCEPTION_HANDLERS
 from geometrikks.server.routes import create_api_v1_router
 from geometrikks.server.session_store import install_session_store
 from tests.api_key_support import MemoryApiKeyRepository
+
+CREDS = {"username": "admin", "password": "bestpasswordintheworldnojoke"}
+AUTH_ROUTE_PATHS = {"/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/me"}
 
 
 @get("/api/v1/protected")
@@ -162,11 +167,6 @@ def test_auth_exclude_patterns_do_not_warn_greedy_match():
     assert greedy[1].startswith(f"Middleware 'SessionMiddleware' exclude pattern '{NON_API_PATTERN}|^/.*'")
 
 
-def test_excluded_paths_do_not_require_auth():
-    with TestClient(app=make_app()) as client:
-        assert client.get("/health").status_code == 200
-
-
 def test_login_wrong_password_is_401():
     with TestClient(app=make_app()) as client:
         res = client.post(
@@ -178,10 +178,7 @@ def test_login_wrong_password_is_401():
 
 def test_login_logout_flow():
     with TestClient(app=make_app()) as client:
-        res = client.post(
-            "/api/v1/auth/login",
-            json={"username": "admin", "password": "bestpasswordintheworldnojoke"},
-        )
+        res = client.post("/api/v1/auth/login", json=CREDS)
         assert res.status_code == 200
         assert res.json() == {"mode": "session", "username": "admin", "provider": "password"}
 
@@ -213,10 +210,7 @@ def test_ws_live_streams_after_login():
     from tests.test_live_ws import publish_once_subscribed
 
     with TestClient(app=make_app()) as client:
-        res = client.post(
-            "/api/v1/auth/login",
-            json={"username": "admin", "password": "bestpasswordintheworldnojoke"},
-        )
+        res = client.post("/api/v1/auth/login", json=CREDS)
         assert res.status_code == 200
         # Same client -> the session cookie persists onto the WS handshake.
         channels = client.app.plugins.get(ChannelsPlugin)
@@ -234,37 +228,16 @@ def _ws_event():
     return record_to_event(make_record())
 
 
-def test_create_app_requires_password_when_auth_enabled(monkeypatch):
-    monkeypatch.setenv("APP_AUTH_DISABLED", "false")
-    # Empty string (falsy) rather than delenv: real env vars beat .env, so this
-    # holds even when a local .env sets APP_ADMIN_PASSWORD for dev.
-    monkeypatch.setenv("APP_ADMIN_PASSWORD", "")
-    from geometrikks.server.core import create_app
+def test_create_app_requires_password_when_auth_enabled():
     with pytest.raises(RuntimeError, match="APP_ADMIN_PASSWORD"):
         create_app()
 
 
 def test_create_app_auth_disabled_builds_without_password(monkeypatch):
     monkeypatch.setenv("APP_AUTH_DISABLED", "true")
-    monkeypatch.delenv("APP_ADMIN_PASSWORD", raising=False)
-    from geometrikks.server.core import create_app
     app = create_app()
     assert app.state.auth_state is None
-
-
-AUTH_ROUTE_PATHS = {"/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/me"}
-
-
-def test_auth_routes_registered_when_auth_disabled(monkeypatch):
-    # The SPA calls /auth/me on every load. Leaving the routes unregistered
-    # made every load raise NotFoundException and log an error-level
-    # traceback, which is the whole point of this change.
-    monkeypatch.setenv("APP_AUTH_DISABLED", "true")
-    monkeypatch.delenv("APP_ADMIN_PASSWORD", raising=False)
-    from geometrikks.server.core import create_app
-    app = create_app()
-    paths = {route.path for route in app.routes}
-    assert AUTH_ROUTE_PATHS <= paths
+    assert AUTH_ROUTE_PATHS <= {route.path for route in app.routes}
 
 
 def test_me_reports_disabled_mode():
@@ -304,8 +277,6 @@ def test_logout_is_a_no_op_when_auth_disabled():
 def test_disabled_login_writes_no_audit_event():
     # Nobody logged in, so the login.log contract must stay silent. A
     # login_success here would be a false audit record.
-    import structlog
-
     with structlog.testing.capture_logs() as captured:
         with TestClient(app=make_disabled_app()) as client:
             client.post(
@@ -325,61 +296,34 @@ def test_me_is_401_for_an_anonymous_caller_when_auth_enabled():
         assert client.get("/api/v1/auth/me").status_code == 401
 
 
-def test_auth_routes_registered_when_auth_enabled(monkeypatch):
-    monkeypatch.setenv("APP_AUTH_DISABLED", "false")
-    monkeypatch.setenv("APP_ADMIN_PASSWORD", "bestpasswordintheworldnojoke")
-    from geometrikks.server.core import create_app
-    app = create_app()
-    paths = {route.path for route in app.routes}
-    assert AUTH_ROUTE_PATHS <= paths
-
-
 def test_session_cookie_secure_flag_follows_setting():
     with TestClient(app=make_app(session_secure=True)) as client:
-        res = client.post(
-            "/api/v1/auth/login",
-            json={"username": "admin", "password": "bestpasswordintheworldnojoke"},
-        )
+        res = client.post("/api/v1/auth/login", json=CREDS)
         assert res.status_code == 200
         assert "secure" in res.headers["set-cookie"].lower()
 
     with TestClient(app=make_app()) as client:
-        res = client.post(
-            "/api/v1/auth/login",
-            json={"username": "admin", "password": "bestpasswordintheworldnojoke"},
-        )
+        res = client.post("/api/v1/auth/login", json=CREDS)
         assert "secure" not in res.headers["set-cookie"].lower()
 
 
 def test_non_api_responses_never_touch_the_session():
-    """The session middleware must not run outside /api and /ws.
-
-    When it runs on the SPA shell and static assets, every such response
-    writes the session it loaded at request start back to the store. A slow
-    asset response that started before login then overwrites the fresh
-    authenticated session with stale pre-login data, and the next API call
-    401s: login bounces straight back to the login page.
-    """
-    with TestClient(app=make_app()) as client:
+    app = make_app()
+    with TestClient(app=app) as client:
+        anonymous = client.get("/health")
+        assert anonymous.status_code == 200
+        assert "set-cookie" not in anonymous.headers
+        assert client.post("/api/v1/auth/login", json=CREDS).status_code == 200
+        # A session cookie makes an accidental store read visible during an outage.
+        app.state.session_store_ready = False
         res = client.get("/health")
         assert res.status_code == 200
         assert "set-cookie" not in res.headers
-
-
-def test_session_survives_non_api_requests_after_login():
-    with TestClient(app=make_app()) as client:
-        res = client.post(
-            "/api/v1/auth/login",
-            json={"username": "admin", "password": "bestpasswordintheworldnojoke"},
-        )
-        assert res.status_code == 200
-        client.get("/health")
+        app.state.session_store_ready = True
         assert client.get("/api/v1/auth/me").status_code == 200
 
 
 def test_login_attempts_are_logged_with_client_ip():
-    import structlog
-
     app = make_app()
     with structlog.testing.capture_logs() as captured:
         with TestClient(app=app) as client:
@@ -387,10 +331,7 @@ def test_login_attempts_are_logged_with_client_ip():
                 "/api/v1/auth/login",
                 json={"username": "admin", "password": "wrong"},
             )
-            client.post(
-                "/api/v1/auth/login",
-                json={"username": "admin", "password": "bestpasswordintheworldnojoke"},
-            )
+            client.post("/api/v1/auth/login", json=CREDS)
     failed = [e for e in captured if e["event"] == "login_failed"]
     succeeded = [e for e in captured if e["event"] == "login_success"]
     assert len(failed) == 1 and failed[0]["log_level"] == "warning"
@@ -415,10 +356,7 @@ class TestLoginLogFile:
 
         with TestClient(app=make_app()) as client:
             client.post("/api/v1/auth/login", json={"username": "admin", "password": "wrong"})
-            client.post(
-                "/api/v1/auth/login",
-                json={"username": "admin", "password": "bestpasswordintheworldnojoke"},
-            )
+            client.post("/api/v1/auth/login", json=CREDS)
             client.post("/api/v1/auth/logout")
 
         login_file = tmp_path / "logs" / "login.log"
@@ -441,10 +379,7 @@ def test_password_login_is_401_when_no_password_and_oidc_enabled():
         allowed_groups=["admins"],
     )
     with TestClient(app=make_app(admin_password=None, oidc=oidc)) as client:
-        res = client.post(
-            "/api/v1/auth/login",
-            json={"username": "admin", "password": "bestpasswordintheworldnojoke"},
-        )
+        res = client.post("/api/v1/auth/login", json=CREDS)
         assert res.status_code == 401
         assert "set-cookie" not in res.headers
 
@@ -460,7 +395,6 @@ def _set_oidc_env(monkeypatch):
 def test_create_app_builds_the_oidc_client_without_a_password(monkeypatch):
     _set_oidc_env(monkeypatch)
     monkeypatch.setenv("APP_ADMIN_PASSWORD", "")
-    from geometrikks.server.core import create_app
     from geometrikks.services.oidc import OidcClient
 
     app = create_app()
@@ -470,16 +404,14 @@ def test_create_app_builds_the_oidc_client_without_a_password(monkeypatch):
 
 def test_create_app_leaves_the_oidc_client_unset_without_config(monkeypatch):
     monkeypatch.setenv("APP_ADMIN_PASSWORD", "bestpasswordintheworldnojoke")
-    from geometrikks.server.core import create_app
-
-    assert create_app().state.oidc_client is None
+    app = create_app()
+    assert app.state.oidc_client is None
+    assert AUTH_ROUTE_PATHS <= {route.path for route in app.routes}
 
 
 def test_create_app_in_agent_mode_ignores_oidc(monkeypatch):
     _set_oidc_env(monkeypatch)
     monkeypatch.setenv("APP_MODE", "agent")
-    from geometrikks.server.core import create_app
-
     assert create_app().state.oidc_client is None
 
 
@@ -501,10 +433,7 @@ def test_login_works_when_recovery_left_db_bound_services_down():
     app.state.db_available = False
     app.state.session_store_ready = True
     with TestClient(app=app) as client:
-        response = client.post(
-            "/api/v1/auth/login",
-            json={"username": "admin", "password": "bestpasswordintheworldnojoke"},
-        )
+        response = client.post("/api/v1/auth/login", json=CREDS)
         assert response.status_code == 200
         assert client.get("/api/v1/auth/me").status_code == 200
 

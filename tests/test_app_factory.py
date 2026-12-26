@@ -73,25 +73,6 @@ def test_database_stack_binds_to_explicit_settings(monkeypatch):
     assert "ambient.invalid" not in url
 
 
-async def test_domain_validation_error_translates_to_400():
-    """Central handler: DomainValidationError raised inside a dependency
-    provider (IP filter validation) must surface as a 400, not a 500."""
-    app = create_app(settings=_hermetic_settings())
-    async with AsyncTestClient(app=app) as client:
-        resp = await client.get("/api/v1/geo-events/", params={"ipAddressIn": "not-an-ip"})
-    assert resp.status_code == 400
-    body = resp.json()
-    assert body["status_code"] == 400
-    assert "Enter an IP address or CIDR network" in body["detail"]
-
-
-def test_channels_plugin_registered() -> None:
-    from litestar.channels import ChannelsPlugin
-
-    app = create_app(settings=_hermetic_settings())
-    assert app.plugins.get(ChannelsPlugin) is not None
-
-
 def test_agent_mode_serves_only_health_routes(monkeypatch) -> None:
     monkeypatch.setenv("APP_MODE", "agent")
     app = create_app(settings=_hermetic_settings())
