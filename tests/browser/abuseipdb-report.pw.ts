@@ -1,5 +1,6 @@
 import { accessLog, crowdsecStatus, emptyDecisionStats } from "./api-stubs"
 import { expect, test, type Locator, type Page } from "@playwright/test"
+import { expectRightFullHeight, openDrawer } from "./drawers"
 import { login } from "./login"
 import type {
   AbuseIpdbStatusResponse,
@@ -242,7 +243,6 @@ const abuseReportDialog = (page: Page, ip = IP) =>
   page.getByRole("dialog", { name: `Abuse report: ${ip}` })
 const reportButton = (drawer: Locator) =>
   drawer.getByRole("button", { name: /^Report to AbuseIPDB…/ })
-const openDrawer = (page: Page) => page.locator('[data-slot="drawer-content"][data-state="open"]')
 const openSheet = (page: Page) => page.locator('[data-slot="sheet-content"][data-state="open"]')
 const inspectorFooter = (page: Page) =>
   page.locator("footer").filter({ has: page.getByRole("button", { name: "Abuse report" }) })
@@ -384,23 +384,6 @@ async function nextFrames(page: Page) {
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   )
-}
-
-async function expectRightFullHeight(page: Page, drawer: Locator) {
-  const { width, height } = page.viewportSize()!
-  await expect(drawer).toHaveAttribute("data-vaul-drawer-direction", "right")
-  await expect
-    .poll(async () => {
-      const box = await drawer.boundingBox()
-      return (
-        box && {
-          top: Math.round(box.y),
-          bottom: Math.round(box.y + box.height),
-          right: Math.round(box.x + box.width),
-        }
-      )
-    })
-    .toEqual({ top: 0, bottom: height, right: width })
 }
 
 test.describe("desktop", () => {

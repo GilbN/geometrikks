@@ -433,7 +433,7 @@ jobs:
           fi
       - name: Run browser smoke test
         run: |
-          npm run test:smoke -- --workers=2 "${SMOKE_SHARD_ARGS}"
+          npm run test:smoke -- "${SMOKE_SHARD_ARGS}"
           test -s smoke-artifacts/results.json
           if [[ "${{ matrix.shard }}" == 1 ]]; then
             cp "${SMOKE_BACKGROUND}/plan/all.json" smoke-artifacts/all.json
