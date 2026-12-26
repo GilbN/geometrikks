@@ -9,12 +9,14 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import httpx2
 import pytest
 from structlog.testing import capture_logs
 
+from geometrikks.services.ingestion import error_service
 from geometrikks.services.ingestion import service as ingestion_service
 from geometrikks.services.ingestion.error_service import (
     ErrorLineSource,
@@ -43,6 +45,13 @@ HEAD = "2026/12/04 10:00:00 [error] 12#12: *5 "
 LUA_HEAD = HEAD + "lua entry thread aborted: runtime error: /etc/nginx/lua/check.lua:3: boom"
 TRACEBACK = "stack traceback:"
 LUA_TAIL = "\t[C]: in function 'error', client: 192.0.2.9, server: _, request: \"GET / HTTP/1.1\""
+
+
+@pytest.fixture(autouse=True)
+def short_status_interval(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    # An idle consumer waits for the next status check before it sees that all tails have stopped.
+    if request.function not in (test_unavailable_source_is_reported_once, test_stop_flushes_queued_lines):
+        monkeypatch.setattr(error_service, "_STATUS_CHECK_INTERVAL", 0.05)
 
 
 def head_line(client: str = "198.51.100.7", message: str = "upstream timed out") -> str:
@@ -603,11 +612,14 @@ async def test_unavailable_source_is_reported_once() -> None:
     source.available = False
     service, _flushed = make_service([memory_input(source)])
 
-    with capture_logs() as logs:
+    with patch.object(source, "status", wraps=source.status) as status, capture_logs() as logs:
         await service.start()
-        await asyncio.sleep(0.6)
-        stats = service.source_stats()
-        await service.stop(timeout=5.0)
+        try:
+            await wait_until(lambda: status.call_count >= 1, timeout=0.6)
+            await wait_until(lambda: status.call_count >= 2, timeout=1.0)
+            stats = service.source_stats()
+        finally:
+            await service.stop(timeout=5.0)
 
     events = [log for log in logs if log["event"] == "error_log_source_unavailable"]
     assert len(events) == 1

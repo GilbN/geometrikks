@@ -8,15 +8,15 @@ from __future__ import annotations
 import asyncio
 import re
 import threading
-import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-import anyio
 import pytest
 import structlog
 from litestar import Request, get
 from litestar.exceptions import ServiceUnavailableException
+from litestar.stores import base as store_base
 from litestar.stores.memory import MemoryStore
 from litestar.testing import AsyncTestClient, TestClient
 
@@ -28,6 +28,24 @@ from tests.test_auth_endpoints import make_app
 pytestmark = pytest.mark.anyio
 
 CREDS = {"username": "admin", "password": "bestpasswordintheworldnojoke"}
+
+
+@pytest.fixture
+def advance_store_time(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
+    # The cookie jar uses the system clock. Only the session store sees this clock.
+    current = datetime(2026, 1, 1, tzinfo=UTC)
+
+    class StoreDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return current.astimezone(tz) if tz else current.replace(tzinfo=None)
+
+    def advance(seconds: float) -> None:
+        nonlocal current
+        current += timedelta(seconds=seconds)
+
+    monkeypatch.setattr(store_base, "datetime", StoreDateTime)
+    return advance
 
 
 @get("/api/v1/seed", exclude_from_auth=True)
@@ -67,20 +85,20 @@ async def test_anonymous_requests_get_no_cookie():
         assert "set-cookie" not in res.headers
 
 
-async def test_untouched_session_is_not_rewritten_and_does_not_renew():
+async def test_untouched_session_is_not_rewritten_and_does_not_renew(advance_store_time):
     app = make_app(session_max_age=100)
     async with AsyncTestClient(app=app) as client:
         sid = (await client.post("/api/v1/auth/login", json=CREDS)).cookies["session"]
         store = app.stores.get("sessions")
-        await anyio.sleep(1.1)
+        advance_store_time(2)
         res = await client.get("/api/v1/protected")
         assert res.status_code == 200
         assert "set-cookie" not in res.headers
         remaining = await store.expires_in(sid)
-        assert remaining is not None and remaining <= 99
+        assert remaining == 98
 
 
-async def test_session_expires_absolutely():
+async def test_session_expires_absolutely(advance_store_time):
     app = make_app(session_max_age=1)
     async with AsyncTestClient(app=app) as client:
         sid = (await client.post("/api/v1/auth/login", json=CREDS)).cookies["session"]
@@ -89,7 +107,7 @@ async def test_session_expires_absolutely():
         # from the store's expiry, not from a request without a cookie.
         cookie = {"Cookie": f"session={sid}"}
         assert (await client.get("/api/v1/protected", headers=cookie)).status_code == 200
-        await anyio.sleep(1.2)
+        advance_store_time(1.2)
         assert (await client.get("/api/v1/protected", headers=cookie)).status_code == 401
         assert await app.stores.get("sessions").get(sid) is None
 
@@ -104,7 +122,7 @@ async def touch_session(request: Request) -> dict[str, bool]:
     return {"ok": True}
 
 
-async def test_writing_a_loaded_session_does_not_renew_its_absolute_expiry():
+async def test_writing_a_loaded_session_does_not_renew_its_absolute_expiry(advance_store_time):
     """A write of a loaded session keeps the store's remaining lifetime.
 
     Otherwise every /oidc/start from a logged-in caller would extend the
@@ -116,25 +134,24 @@ async def test_writing_a_loaded_session_does_not_renew_its_absolute_expiry():
         store = app.stores.get("sessions")
         login_remaining = await store.expires_in(sid)
         # The rotation path (a fresh login) still gets the full max_age.
-        assert login_remaining is not None and login_remaining > 95
+        assert login_remaining == 100
 
-        await anyio.sleep(2.2)
+        advance_store_time(3)
         remaining_before = await store.expires_in(sid)
         res = await client.get("/api/v1/touch-session")
         assert res.status_code == 200
         assert res.cookies["session"] == sid  # no rotation, same store entry
 
         remaining = await store.expires_in(sid)
-        assert remaining is not None and remaining <= 98
+        assert remaining == 97
 
         # The cookie must not outlive or undercut the store entry it names.
         match = re.search(r"Max-Age=(\d+)", res.headers["set-cookie"])
         assert match is not None
-        assert remaining_before is not None
-        assert remaining <= int(match.group(1)) <= remaining_before
+        assert remaining == int(match.group(1)) == remaining_before
 
 
-async def test_final_second_session_write_clears_rather_than_renews():
+async def test_final_second_session_write_clears_rather_than_renews(advance_store_time):
     """A session with under a second left is cleared, not revived.
 
     MemoryStore.expires_in truncates to whole seconds, so 0.4 s left reads
@@ -145,13 +162,9 @@ async def test_final_second_session_write_clears_rather_than_renews():
     async with AsyncTestClient(app=app) as client:
         sid = (await client.post("/api/v1/auth/login", json=CREDS)).cookies["session"]
         store = app.stores.get("sessions")
-        for _ in range(100):
-            remaining = await store.expires_in(sid)
-            if remaining is not None and remaining <= 0:
-                break
-            await anyio.sleep(0.05)
-        else:
-            pytest.fail("session never reached its final second")
+        advance_store_time(1.6)
+        assert await store.expires_in(sid) == 0
+        assert await store.get(sid) is not None
 
         # http.cookiejar floors the Max-Age expiry to a whole second, so the
         # jar can drop the cookie up to a second before the store entry
@@ -412,7 +425,7 @@ def test_login_lifetime_follows_the_session_max_age_days_setting():
         assert thirty_days - 60 < login_remaining <= thirty_days
 
 
-def test_a_pending_write_sweeps_expired_entries_once_the_throttle_allows_it():
+def test_a_pending_write_sweeps_expired_entries_once_the_throttle_allows_it(advance_store_time):
     """MemoryStore only drops an expired row when something reads it; nothing
     else sweeps it on a schedule. The very first pending write is always due
     (the sweep throttle starts at zero), so it must clear out rows that
@@ -422,7 +435,7 @@ def test_a_pending_write_sweeps_expired_entries_once_the_throttle_allows_it():
     with TestClient(app=app) as client, client.portal() as portal:
         store = app.stores.get("sessions")
         portal.call(store.set, "stale-pending", b"{}", 0.01)
-        time.sleep(0.05)
+        advance_store_time(0.05)
         # Not swept yet: exists() doesn't check expiry, only get() and delete_expired() do.
         assert portal.call(store.exists, "stale-pending") is True
 
@@ -431,12 +444,12 @@ def test_a_pending_write_sweeps_expired_entries_once_the_throttle_allows_it():
         assert portal.call(store.exists, "stale-pending") is False
 
 
-def test_a_login_sweeps_expired_entries():
+def test_a_login_sweeps_expired_entries(advance_store_time):
     app = make_app()
     with TestClient(app=app) as client, client.portal() as portal:
         store = app.stores.get("sessions")
         portal.call(store.set, "stale-login", b"{}", 0.01)
-        time.sleep(0.05)
+        advance_store_time(0.05)
         assert portal.call(store.exists, "stale-login") is True
 
         assert client.post("/api/v1/auth/login", json=CREDS).status_code == 200
@@ -444,7 +457,7 @@ def test_a_login_sweeps_expired_entries():
         assert portal.call(store.exists, "stale-login") is False
 
 
-def test_the_sweep_throttle_is_shared_across_routes():
+def test_the_sweep_throttle_is_shared_across_routes(advance_store_time):
     """Each route handler gets its own backend instance, so a throttle kept on
     the backend would let the login sweep right after the seed route's sweep.
     """
@@ -454,8 +467,10 @@ def test_the_sweep_throttle_is_shared_across_routes():
 
         client.get("/api/v1/seed")
 
-        portal.call(store.set, "stale-after-sweep", b"{}", 0.01)
-        time.sleep(0.05)
+        portal.call(store.set, "stale-after-sweep", b"{}", 1)
+        advance_store_time(3)
+        remaining = portal.call(store.expires_in, "stale-after-sweep")
+        assert remaining is not None and remaining < 0
         assert client.post("/api/v1/auth/login", json=CREDS).status_code == 200
 
         assert portal.call(store.exists, "stale-after-sweep") is True
