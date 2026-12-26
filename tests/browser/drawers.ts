@@ -3,6 +3,9 @@ import { expect, type Locator, type Page } from "@playwright/test"
 export const openDrawer = (page: Page) =>
   page.locator('[data-slot="drawer-content"][data-state="open"]')
 export const tabBar = (page: Page) => page.locator("[data-tab-bar]")
+// CSS, not a role: the open drawer hides the page, the bar included, from the accessibility tree.
+export const moreCell = (page: Page) => tabBar(page).locator("button")
+export const moreMenu = (page: Page) => page.getByRole("dialog", { name: "More" })
 
 export async function expectRightFullHeight(page: Page, drawer: Locator) {
   const { width, height } = page.viewportSize()!
