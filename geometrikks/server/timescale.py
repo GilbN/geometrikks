@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import bindparam, text
 
+from geometrikks.lib.cagg_coverage import covered_bucket_ranges
 from geometrikks.server.logging import get_logger
 
 if TYPE_CHECKING:
@@ -1901,7 +1902,13 @@ async def refresh_caggs_range(
     force: bool = False,
     now: datetime | None = None,
 ) -> list[str]:
-    """Refresh CAGGs for a specific time range (used after historical imports).
+    """Refresh CAGGs for a specific time range, where raw rows still exist.
+
+    A refresh recomputes its whole window from the raw hypertable and deletes
+    the buckets it finds no rows for. Raw retention drops whole chunks, so
+    only the parts of the range that raw chunks still cover are refreshed.
+    The chunks decide, not the retention setting: after the setting is
+    raised, or old logs are imported, dropped days lie inside the range.
 
     Timestamps are bound as asyncpg parameters. CAGG names cannot be bound
     (identifiers), so they are validated against the ALL_CAGGS allowlist.
@@ -1958,12 +1965,24 @@ async def refresh_caggs_range(
                     driver_conn = raw_conn.driver_connection
                     if driver_conn is None:
                         raise RuntimeError("No driver connection available for CALL statement")
-                    force_arg = ", force => true" if force else ""
-                    await driver_conn.execute(
-                        f"CALL refresh_continuous_aggregate('{cagg}', $1::timestamptz, $2::timestamptz{force_arg})",
+                    raw_chunks = await driver_conn.fetch(
+                        "SELECT range_start, range_end FROM timescaledb_information.chunks "
+                        "WHERE hypertable_name = $1",
+                        CAGG_SOURCE_TABLES[cagg],
+                    )
+                    windows = covered_bucket_ranges(
                         start,
                         cagg_end,
+                        timedelta(hours=1) if cagg in HOURLY_CAGGS else timedelta(days=1),
+                        [(chunk["range_start"], chunk["range_end"]) for chunk in raw_chunks],
                     )
+                    force_arg = ", force => true" if force else ""
+                    for window_start, window_end in windows:
+                        await driver_conn.execute(
+                            f"CALL refresh_continuous_aggregate('{cagg}', $1::timestamptz, $2::timestamptz{force_arg})",
+                            window_start,
+                            window_end,
+                        )
                 logger.info("CAGG refreshed: %s (%s → %s)", cagg, start, cagg_end)
                 break
             except Exception as e:

@@ -20,7 +20,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from geometrikks.server.logging import get_logger
-from geometrikks.server.timescale import ALL_CAGGS, open_bucket_start
+from geometrikks.server.timescale import ALL_CAGGS, refresh_caggs_range
 
 if TYPE_CHECKING:
     from litestar import Litestar
@@ -60,93 +60,42 @@ async def refresh_location_last_hits_job(
             logger.info("Refreshed last_hit for %d locations", updated)
 
 
-async def _execute_call_outside_transaction(
-    session_factory: Callable[[], AsyncSession], sql: str, *args: object
-) -> None:
-    """Execute a CALL statement outside of any transaction.
-
-    PostgreSQL CALL statements (like refresh_continuous_aggregate) cannot
-    run inside a transaction block. Positional args are bound by asyncpg.
-    The engine comes from the job's session factory so scheduled work runs
-    against the same database the app was composed with.
-    """
+async def _session_engine(session_factory: Callable[[], AsyncSession]) -> AsyncEngine:
+    """The engine behind a job's session factory, for CALLs that cannot run in a session."""
     session = session_factory()
     try:
         engine = session.bind
     finally:
         await session.close()
     if not isinstance(engine, AsyncEngine):
-        raise RuntimeError("Session factory has no bound engine for CALL statement")
-    async with engine.connect() as conn:
-        raw_conn = await conn.get_raw_connection()
-        driver_conn = raw_conn.driver_connection
-        if driver_conn is None:
-            raise RuntimeError("No driver connection available for CALL statement")
-        await driver_conn.execute(sql, *args)
-
-
-async def refresh_continuous_aggregate_job(
-    session_factory: Callable[[], AsyncSession],
-    cagg_name: str,
-    start: datetime | None = None,
-    end: datetime | None = None,
-) -> None:
-    """Manually refresh a TimescaleDB continuous aggregate.
-
-    Timestamps are bound as asyncpg parameters; the CAGG name is validated
-    against the ALL_CAGGS allowlist (identifiers cannot be parameters).
-
-    Args:
-        session_factory: SQLAlchemy async session factory; supplies the engine.
-        cagg_name: Name of the continuous aggregate to refresh.
-        start: Start of refresh window (None = beginning of time).
-        end: End of refresh window (None = now).
-    """
-    if cagg_name not in ALL_CAGGS:
-        raise ValueError(f"Unknown CAGG name: {cagg_name}")
-
-    await _execute_call_outside_transaction(
-        session_factory,
-        f"CALL refresh_continuous_aggregate('{cagg_name}', $1::timestamptz, $2::timestamptz)",
-        start,
-        end,
-    )
-    logger.info("Refreshed continuous aggregate: %s", cagg_name)
+        raise RuntimeError("Session factory has no bound engine")
+    return engine
 
 
 async def refresh_all_caggs_job(
     session_factory: Callable[[], AsyncSession],
+    raw_retention_days: int,
     now: datetime | None = None,
 ) -> None:
-    """Refresh all continuous aggregates up to the bucket still filling.
+    """Refresh all continuous aggregates over the raw rows that are still kept.
 
-    Useful for catching up any data that might have been missed or
-    after bulk data imports.
-
-    Note: CALL statements must run outside transactions.
+    Picks up rows that arrived too late for the refresh policies, such as an
+    agent catching up after days offline.
 
     Args:
-        session_factory: SQLAlchemy async session factory.
+        session_factory: SQLAlchemy async session factory; supplies the engine.
+        raw_retention_days: Days of raw rows the retention policies keep.
         now: The current time; defaults to the clock.
     """
     now = now or datetime.now(UTC)
-    failed: list[str] = []
-    for cagg_name in ALL_CAGGS:
-        try:
-            # Materializing the open bucket moves the watermark past it, and
-            # real-time queries then miss its later rows until the next refresh.
-            await _execute_call_outside_transaction(
-                session_factory,
-                f"CALL refresh_continuous_aggregate('{cagg_name}', NULL, $1::timestamptz)",
-                open_bucket_start(cagg_name, now),
-            )
-            logger.info("cagg_refreshed", cagg_name=cagg_name)
-        except Exception as exc:
-            logger.warning(
-                "cagg_refresh_failed", cagg_name=cagg_name, error=str(exc)
-            )
-            failed.append(cagg_name)
-
+    failed = await refresh_caggs_range(
+        await _session_engine(session_factory),
+        # One day inside the retention window: the retention policy can drop
+        # the oldest day while this runs.
+        start=now - timedelta(days=raw_retention_days - 1),
+        end=now,
+        now=now,
+    )
     if failed:
         raise RuntimeError(
             f"{len(failed)} of {len(ALL_CAGGS)} aggregates failed to refresh: "
@@ -418,7 +367,7 @@ async def create_scheduler(
             IntervalTrigger(hours=6),
             id="cagg-full-refresh",
             name="Full refresh of all CAGGs",
-            args=[session_factory],
+            args=[session_factory, settings.analytics.raw_retention_days],
             replace_existing=True,
         )
         logger.info("Scheduled full CAGG refresh every 6 hours")

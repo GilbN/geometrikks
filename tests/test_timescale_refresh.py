@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta, timezone
-from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -15,9 +14,13 @@ START = datetime(2026, 1, 1, tzinfo=UTC)
 END = datetime(2026, 2, 1, tzinfo=UTC)
 
 
+RAW_CHUNKS = [{"range_start": START, "range_end": END}]
+
+
 def make_engine(recorder: list) -> MagicMock:
     """Engine whose raw asyncpg connection records execute(sql, *args) calls."""
     driver = MagicMock()
+    driver.fetch = AsyncMock(return_value=RAW_CHUNKS)
 
     async def record_execute(sql, *args):
         recorder.append((sql, args))
@@ -91,27 +94,6 @@ def test_every_cagg_is_registered_everywhere():
     assert "error_log_client_facets_daily_stats" not in {view for view, _ in UNBOUNDED_GROUP_COLUMNS}
 
 
-async def test_scheduler_job_binds_timestamps(monkeypatch):
-    from geometrikks.server import scheduler as sched
-
-    calls: list = []
-
-    async def fake_exec(session_factory, sql, *args):
-        calls.append((sql, args))
-
-    monkeypatch.setattr(sched, "_execute_call_outside_transaction", fake_exec)
-
-    await sched.refresh_continuous_aggregate_job(cast("Any", None), "summary_hourly_stats", START, END)
-    sql, args = calls[0]
-    assert "$1" in sql and args == (START, END)
-
-
-async def test_scheduler_job_rejects_unknown_cagg(monkeypatch):
-    from geometrikks.server import scheduler as sched
-    with pytest.raises(ValueError, match="Unknown CAGG"):
-        await sched.refresh_continuous_aggregate_job(cast("Any", None), "not_a_cagg")
-
-
 async def test_cagg_summary_returned_when_only_geo_events_exist():
     """analytics/repositories.py: zero access logs but nonzero geo events
     must still produce a SummaryStats (was: returned None)."""
@@ -149,6 +131,7 @@ async def test_refresh_caggs_range_force_flag_adds_force_argument() -> None:
 
     driver = MagicMock()
     driver.execute = AsyncMock()
+    driver.fetch = AsyncMock(return_value=RAW_CHUNKS)
     raw = MagicMock()
     raw.driver_connection = driver
     conn = MagicMock()

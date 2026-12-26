@@ -22,54 +22,27 @@ def _session_factory(session: Any):
     return lambda: _ctx()
 
 
-async def test_refresh_all_caggs_tries_every_cagg_then_raises(monkeypatch):
-    called: list[str] = []
+async def test_refresh_all_caggs_raises_when_any_view_failed(monkeypatch):
+    failing = ALL_CAGGS[1]
+    monkeypatch.setattr(sched, "_session_engine", AsyncMock())
+    monkeypatch.setattr(sched, "refresh_caggs_range", AsyncMock(return_value=[failing]))
 
-    async def fake_call(session_factory, sql: str, *args):
-        name = sql.split("'")[1]
-        called.append(name)
-        if name == ALL_CAGGS[1]:
-            raise RuntimeError("lock timeout")
-
-    monkeypatch.setattr(sched, "_execute_call_outside_transaction", fake_call)
-
-    message = (
-        rf"1 of {len(ALL_CAGGS)} aggregates failed to refresh: {ALL_CAGGS[1]}"
-    )
+    message = rf"1 of {len(ALL_CAGGS)} aggregates failed to refresh: {failing}"
     with pytest.raises(RuntimeError, match=message):
-        await sched.refresh_all_caggs_job(cast("Any", object()))
-
-    assert called == list(ALL_CAGGS)
+        await sched.refresh_all_caggs_job(cast("Any", object()), raw_retention_days=180)
 
 
-async def test_refresh_all_caggs_succeeds_quietly(monkeypatch):
-    called: list[str] = []
-
-    async def fake_call(session_factory, sql: str, *args):
-        called.append(sql.split("'")[1])
-
-    monkeypatch.setattr(sched, "_execute_call_outside_transaction", fake_call)
-
-    await sched.refresh_all_caggs_job(cast("Any", object()))
-
-    assert called == list(ALL_CAGGS)
-
-
-async def test_full_refresh_stops_at_the_bucket_still_filling(monkeypatch):
-    bounds: dict[str, tuple[object, ...]] = {}
-
-    async def fake_call(session_factory, sql: str, *args):
-        assert "NULL, $1::timestamptz" in sql
-        bounds[sql.split("'")[1]] = args
-
-    monkeypatch.setattr(sched, "_execute_call_outside_transaction", fake_call)
+async def test_full_refresh_stays_a_day_inside_raw_retention(monkeypatch):
+    refresh = AsyncMock(return_value=[])
+    monkeypatch.setattr(sched, "_session_engine", AsyncMock())
+    monkeypatch.setattr(sched, "refresh_caggs_range", refresh)
     now = datetime(2026, 1, 7, 15, 20, tzinfo=UTC)
 
-    await sched.refresh_all_caggs_job(cast("Any", object()), now=now)
+    await sched.refresh_all_caggs_job(cast("Any", object()), raw_retention_days=5, now=now)
 
-    assert bounds["summary_hourly_stats"] == (datetime(2026, 1, 7, 15, tzinfo=UTC),)
-    assert bounds["summary_daily_stats"] == (datetime(2026, 1, 7, tzinfo=UTC),)
-    assert set(bounds) == set(ALL_CAGGS)
+    assert refresh.await_args is not None
+    assert refresh.await_args.kwargs["start"] == datetime(2026, 1, 3, 15, 20, tzinfo=UTC)
+    assert refresh.await_args.kwargs["end"] == now
 
 
 async def test_location_refresh_job_propagates_service_failure(monkeypatch):
