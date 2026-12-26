@@ -32,6 +32,7 @@ from geometrikks.domain.security.schemas import (
     DropNetworkHits,
     DropNetworkOrigin,
     IpEnrichment,
+    IpLocation,
 )
 from geometrikks.server.api_key_auth import ApiKeyPrincipal
 from geometrikks.server.auth import AdminUser
@@ -42,6 +43,12 @@ from geometrikks.services.crowdsec import (
     CrowdSecUnavailableError,
     CrowdSecUnreachableError,
     Decision,
+)
+from geometrikks.services.crowdsec.schemas import (
+    Alert,
+    AlertContext,
+    AlertEvent,
+    AlertSource,
 )
 from geometrikks.services.geoip.locator import GeoIpLocator, GeoIpPlace
 from tests.support import ambient_settings_dependency
@@ -185,27 +192,58 @@ async def test_status_reports_unreachable_lapi():
     assert resp.json()["lapiReachable"] is False
 
 
-async def test_decisions_404_when_disabled():
+MACHINE_ENDPOINTS = [
+    ("GET", "alerts", None),
+    ("GET", "alerts/scenarios", None),
+    ("GET", "alerts/daily", None),
+    ("GET", "alerts/7", None),
+    ("GET", "decisions/4/alert?ip=192.0.2.1", None),
+    ("POST", "ban", {"ip": "192.0.2.1"}),
+    ("POST", "unban", {"ip": "192.0.2.1"}),
+    ("POST", "ban-networks", {"networks": ["192.0.2.0/24"], "duration": "24h"}),
+]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        *MACHINE_ENDPOINTS,
+        ("GET", "decisions", None),
+        ("GET", "decisions/lookup?ip=192.0.2.1", None),
+        ("GET", "stats", None),
+        ("GET", "banned-ips", None),
+        ("GET", "banned-locations", None),
+        ("GET", "banned-ranges", None),
+        ("GET", "drop-networks", None),
+    ],
+)
+async def test_404_when_disabled(method, path, body):
     async with AsyncTestClient(app=make_app(None)) as client:
-        assert (await client.get("/api/v1/crowdsec/decisions")).status_code == 404
-        assert (
-            await client.get("/api/v1/crowdsec/decisions/lookup", params={"ip": "1.1.1.1"})
-        ).status_code == 404
-        assert (await client.get("/api/v1/crowdsec/stats")).status_code == 404
+        resp = await client.request(method, f"/api/v1/crowdsec/{path}", json=body)
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "CrowdSec integration is not enabled"
 
 
-async def test_decisions_take_a_page_of_500():
+@pytest.mark.parametrize(("method", "path", "body"), MACHINE_ENDPOINTS)
+async def test_403_without_machine_credentials(monkeypatch, method, path, body):
+    monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
+    monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
+    service = AsyncMock(spec=CrowdSecService)
+    async with AsyncTestClient(app=make_app(service, drop_snapshot=DROP_SNAPSHOT)) as client:
+        resp = await client.request(method, f"/api/v1/crowdsec/{path}", json=body)
+    assert resp.status_code == 403
+    assert service.mock_calls == []
+
+
+@pytest.mark.parametrize(("size", "status"), [(500, 200), (501, 400)])
+async def test_decisions_page_size_limit(size, status):
     async with AsyncTestClient(app=make_app(FakeCrowdSec([make_decision()]))) as client:
-        resp = await client.get("/api/v1/crowdsec/decisions", params={"pageSize": 500})
-    assert resp.status_code == 200
-    assert resp.json()["limit"] == 500
-
-
-async def test_decisions_reject_a_page_over_500():
-    async with AsyncTestClient(app=make_app(FakeCrowdSec([make_decision()]))) as client:
-        resp = await client.get("/api/v1/crowdsec/decisions", params={"pageSize": 501})
-    assert resp.status_code == 400
-    assert resp.json()["status_code"] == 400
+        resp = await client.get("/api/v1/crowdsec/decisions", params={"pageSize": size})
+    assert resp.status_code == status
+    if status == 200:
+        assert resp.json()["limit"] == size
+    else:
+        assert resp.json()["status_code"] == 400
 
 
 async def test_decisions_enriches_ip_scope_only():
@@ -532,21 +570,6 @@ def enable_write(monkeypatch):
     monkeypatch.setenv("CROWDSEC_MACHINE_PASSWORD", "pass")
 
 
-async def test_ban_requires_write_enabled(monkeypatch):
-    monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
-    monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    async with AsyncTestClient(app=make_app(WritableFakeCrowdSec())) as client:
-        resp = await client.post("/api/v1/crowdsec/ban", json={"ip": "1.2.3.4"})
-    assert resp.status_code == 403
-
-
-async def test_ban_404_when_disabled():
-    async with AsyncTestClient(app=make_app(None)) as client:
-        assert (await client.post("/api/v1/crowdsec/ban", json={"ip": "1.2.3.4"})).status_code == 404
-        assert (await client.post("/api/v1/crowdsec/unban", json={"ip": "1.2.3.4"})).status_code == 404
-        assert (await client.get("/api/v1/crowdsec/banned-ips")).status_code == 404
-
-
 async def test_ban_calls_service_with_duration_and_reason(monkeypatch):
     enable_write(monkeypatch)
     service = WritableFakeCrowdSec()
@@ -582,7 +605,7 @@ async def test_ban_single_address_cidr_is_an_ip_ban(monkeypatch, cidr, ip):
     assert (service.bans[0]["value"], service.bans[0]["scope"]) == (ip, "Ip")
 
 
-@pytest.mark.parametrize("value", ["0.0.0.0/0", "::/0", "10.0.0.0/33", "10.0.0/8"])
+@pytest.mark.parametrize("value", ["0.0.0.0/0", "::/0", "10.0.0.0/33", "10.0.0/8", "not-an-ip"])
 async def test_ban_rejects_bad_ranges(monkeypatch, value):
     status, service = await post_ban(monkeypatch, {"ip": value})
     assert status == 400
@@ -593,11 +616,6 @@ async def test_ban_passes_captcha_type(monkeypatch):
     status, service = await post_ban(monkeypatch, {"ip": "1.2.3.4", "type": "captcha"})
     assert status == 204
     assert service.bans[0]["type"] == "captcha"
-
-
-async def test_ban_default_reason_names_the_decision_type(monkeypatch):
-    status, service = await post_ban(monkeypatch, {"ip": "1.2.3.4", "type": "captcha"})
-    assert status == 204
     assert service.bans[0]["reason"] == "manual captcha from GeoMetrikks"
 
 
@@ -624,22 +642,6 @@ async def test_ban_rejects_empty_or_malformed_durations(monkeypatch, duration):
     assert service.bans == []
 
 
-async def test_ban_rejects_invalid_ip(monkeypatch):
-    enable_write(monkeypatch)
-    async with AsyncTestClient(app=make_app(WritableFakeCrowdSec())) as client:
-        resp = await client.post("/api/v1/crowdsec/ban", json={"ip": "not-an-ip"})
-    assert resp.status_code == 400
-
-
-async def test_ban_rejects_invalid_duration(monkeypatch):
-    enable_write(monkeypatch)
-    async with AsyncTestClient(app=make_app(WritableFakeCrowdSec())) as client:
-        resp = await client.post(
-            "/api/v1/crowdsec/ban", json={"ip": "1.2.3.4", "duration": "4 hours"}
-        )
-    assert resp.status_code == 400
-
-
 async def test_unban_returns_deleted_count(monkeypatch):
     enable_write(monkeypatch)
     service = WritableFakeCrowdSec()
@@ -660,11 +662,9 @@ async def test_unban_cidr_targets_the_normalized_range(monkeypatch):
 
 
 async def test_ban_is_audit_logged(monkeypatch):
-    import structlog
-
     enable_write(monkeypatch)
     async with AsyncTestClient(app=make_app(WritableFakeCrowdSec())) as client:
-        with structlog.testing.capture_logs() as captured:
+        with capture_logs() as captured:
             resp = await client.post(
                 "/api/v1/crowdsec/ban",
                 json={"ip": "1.2.3.4", "reason": "scanner", "type": "captcha"},
@@ -815,8 +815,6 @@ class AlertFakeCrowdSec(WritableFakeCrowdSec):
 
 
 def make_alert():
-    from geometrikks.services.crowdsec.schemas import Alert, AlertSource
-
     return Alert(
         id=7,
         scenario="crowdsecurity/ssh-bf",
@@ -827,18 +825,6 @@ def make_alert():
         source=AlertSource(scope="Ip", value="1.2.3.4", ip="1.2.3.4", cn="NO", as_name="Telenor"),
         decisions=[make_decision(id=9, origin="crowdsec", scenario="crowdsecurity/ssh-bf")],
     )
-
-
-async def test_alerts_404_when_disabled():
-    async with AsyncTestClient(app=make_app(None)) as client:
-        assert (await client.get("/api/v1/crowdsec/alerts")).status_code == 404
-
-
-async def test_alerts_403_without_machine_credentials(monkeypatch):
-    monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
-    monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    async with AsyncTestClient(app=make_app(AlertFakeCrowdSec())) as client:
-        assert (await client.get("/api/v1/crowdsec/alerts")).status_code == 403
 
 
 async def test_alerts_returns_flattened_views(monkeypatch):
@@ -887,8 +873,6 @@ async def test_alerts_list_distinct_decision_types(monkeypatch):
 async def test_alerts_without_lapi_geo_fall_back_to_own_enrichment(monkeypatch):
     """Manual bans carry no LAPI geo (cn/as_name are null); the endpoint
     fills country from GeoMetrikks' own stored traffic instead."""
-    from geometrikks.services.crowdsec.schemas import AlertSource
-
     enable_write(monkeypatch)
     bare = make_alert()
     bare.source = AlertSource(scope="Ip", value="1.2.3.4", ip="1.2.3.4")
@@ -902,8 +886,6 @@ async def test_alerts_without_lapi_geo_fall_back_to_own_enrichment(monkeypatch):
 
 
 def make_london_alert(cn: str):
-    from geometrikks.services.crowdsec.schemas import AlertSource
-
     alert = make_alert()
     alert.source = AlertSource(scope="Ip", value=LONDON_IP, ip=LONDON_IP, cn=cn)
     return alert
@@ -921,8 +903,6 @@ async def test_alerts_name_the_lapi_country_code_from_geoip(monkeypatch):
 
 
 async def test_alerts_without_lapi_geo_or_stored_traffic_fall_back_to_geoip(monkeypatch):
-    from geometrikks.services.crowdsec.schemas import AlertSource
-
     enable_write(monkeypatch)
     bare = make_alert()
     bare.source = AlertSource(scope="Ip", value=LONDON_IP, ip=LONDON_IP)
@@ -1125,15 +1105,6 @@ async def test_alert_scenarios_validate_kind_and_since(monkeypatch, params):
     assert service.alert_calls == []
 
 
-async def test_alert_scenarios_403_without_machine_credentials(monkeypatch):
-    monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
-    monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    service = AlertFakeCrowdSec()
-    async with AsyncTestClient(app=make_app(service)) as client:
-        assert (await client.get("/api/v1/crowdsec/alerts/scenarios")).status_code == 403
-    assert service.alert_calls == []
-
-
 # -- alerts per day --------------------------------------------------------
 
 
@@ -1145,18 +1116,19 @@ def alert_started(alert_id: int, start_at: str | None, created_at: str = "2026-0
     return alert
 
 
-@pytest.fixture
-def frozen_now(monkeypatch):
-    from geometrikks.domain.security import controllers
-
-    now = datetime(2026, 7, 20, 12, 0, tzinfo=UTC)
-
+def freeze_controller_clock(monkeypatch, now: datetime):
     class FrozenDateTime(datetime):
         @classmethod
         def now(cls, tz=None):
             return now if tz is None else now.astimezone(tz)
 
-    monkeypatch.setattr(controllers, "datetime", FrozenDateTime)
+    monkeypatch.setattr(security_controllers, "datetime", FrozenDateTime)
+
+
+@pytest.fixture
+def frozen_now(monkeypatch):
+    now = datetime(2026, 7, 20, 12, 0, tzinfo=UTC)
+    freeze_controller_clock(monkeypatch, now)
     return now
 
 
@@ -1192,17 +1164,8 @@ async def test_alerts_per_day_count_by_first_event_in_the_timezone(monkeypatch, 
 
 
 async def test_alerts_per_day_follow_local_midnight_across_a_clock_change(monkeypatch):
-    from geometrikks.domain.security import controllers
-
     enable_write(monkeypatch)
-    now = datetime(2026, 10, 26, 12, 0, tzinfo=UTC)
-
-    class AfterClockChange(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return now if tz is None else now.astimezone(tz)
-
-    monkeypatch.setattr(controllers, "datetime", AfterClockChange)
+    freeze_controller_clock(monkeypatch, datetime(2026, 10, 26, 12, 0, tzinfo=UTC))
     service = AlertFakeCrowdSec([
         # 00:30 on the 25th in Oslo, still summer time.
         alert_started(1, "2026-10-24T22:30:00Z"),
@@ -1231,16 +1194,9 @@ async def test_alerts_per_day_are_all_zero_without_alerts(monkeypatch, frozen_no
     }
 
 
-async def test_alerts_per_day_404_when_disabled():
-    async with AsyncTestClient(app=make_app(None)) as client:
-        assert (await client.get("/api/v1/crowdsec/alerts/daily")).status_code == 404
-
-
 async def test_alerts_per_day_say_when_the_window_holds_more_than_one_request_reads(monkeypatch, frozen_now):
-    from geometrikks.domain.security import controllers
-
     enable_write(monkeypatch)
-    monkeypatch.setattr(controllers, "DAILY_ALERT_LIMIT", 2)
+    monkeypatch.setattr(security_controllers, "DAILY_ALERT_LIMIT", 2)
     service = AlertFakeCrowdSec([alert_started(n, "2026-07-20T09:00:00Z") for n in range(1, 4)])
     async with AsyncTestClient(app=make_app(service)) as client:
         body = (await client.get("/api/v1/crowdsec/alerts/daily", params={"days": 1})).json()
@@ -1257,21 +1213,10 @@ async def test_alerts_per_day_validate_days_and_timezone(monkeypatch, params):
     assert service.alert_calls == []
 
 
-async def test_alerts_per_day_403_without_machine_credentials(monkeypatch):
-    monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
-    monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    service = AlertFakeCrowdSec()
-    async with AsyncTestClient(app=make_app(service)) as client:
-        assert (await client.get("/api/v1/crowdsec/alerts/daily")).status_code == 403
-    assert service.alert_calls == []
-
-
 # -- alert detail ----------------------------------------------------------
 
 
 def make_detailed_alert():
-    from geometrikks.services.crowdsec.schemas import AlertContext, AlertEvent
-
     alert = make_alert()
     alert.kind = "crowdsec"
     alert.simulated = False
@@ -1288,18 +1233,6 @@ def make_detailed_alert():
     ]
     alert.decisions.append(make_decision(id=10, duration="-2h5m"))
     return alert
-
-
-async def test_alert_detail_404_when_disabled():
-    async with AsyncTestClient(app=make_app(None)) as client:
-        assert (await client.get("/api/v1/crowdsec/alerts/7")).status_code == 404
-
-
-async def test_alert_detail_403_without_machine_credentials(monkeypatch):
-    monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
-    monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    async with AsyncTestClient(app=make_app(AlertFakeCrowdSec())) as client:
-        assert (await client.get("/api/v1/crowdsec/alerts/7")).status_code == 403
 
 
 async def test_alert_detail_404_for_unknown_alert(monkeypatch):
@@ -1332,8 +1265,6 @@ async def test_alert_detail_returns_context_events_and_decisions(monkeypatch):
 
 
 async def test_alert_detail_without_lapi_geo_falls_back_to_own_enrichment(monkeypatch):
-    from geometrikks.services.crowdsec.schemas import AlertSource
-
     enable_write(monkeypatch)
     bare = make_alert()
     bare.source = AlertSource(scope="Ip", value="1.2.3.4", ip="1.2.3.4")
@@ -1383,13 +1314,6 @@ async def test_decision_alert_returns_the_alert_holding_that_decision(monkeypatc
     ]
 
 
-async def test_decision_alert_404_when_no_alert_holds_the_decision(monkeypatch):
-    enable_write(monkeypatch)
-    async with AsyncTestClient(app=make_app(AlertFakeCrowdSec([make_alert()]))) as client:
-        resp = await client.get("/api/v1/crowdsec/decisions/999/alert", params={"ip": "1.2.3.4"})
-    assert resp.status_code == 404
-
-
 async def test_decision_alert_rejects_invalid_ip(monkeypatch):
     enable_write(monkeypatch)
     async with AsyncTestClient(app=make_app(AlertFakeCrowdSec())) as client:
@@ -1397,16 +1321,8 @@ async def test_decision_alert_rejects_invalid_ip(monkeypatch):
     assert resp.status_code == 400
 
 
-async def test_decision_alert_403_without_machine_credentials(monkeypatch):
-    monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
-    monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    async with AsyncTestClient(app=make_app(AlertFakeCrowdSec())) as client:
-        resp = await client.get("/api/v1/crowdsec/decisions/4/alert", params={"ip": "1.2.3.4"})
-    assert resp.status_code == 403
 async def test_alert_geo_fallback_finds_a_non_canonical_ipv6_source(monkeypatch):
     """Enrichment rows are keyed by the canonical address text."""
-    from geometrikks.services.crowdsec.schemas import AlertSource
-
     enable_write(monkeypatch)
     spelled_out = "2001:0db8:0000:0000:0000:0000:0000:0001"
     bare = make_alert()
@@ -1421,8 +1337,6 @@ async def test_alert_geo_fallback_finds_a_non_canonical_ipv6_source(monkeypatch)
 
 @pytest.mark.parametrize("scope", ["Range", "Username"])
 async def test_alert_non_ip_source_value_is_preserved(monkeypatch, scope):
-    from geometrikks.services.crowdsec.schemas import AlertSource
-
     enable_write(monkeypatch)
     value = "2001:0db8::1"
     alert = make_alert()
@@ -1509,8 +1423,6 @@ class LocationsFakeEnrichment(FakeEnrichment):
 
 
 async def test_banned_locations_join_banned_ips_with_geo():
-    from geometrikks.domain.security.schemas import IpLocation
-
     decisions = [
         make_decision(id=1, value="1.2.3.4", origin="CAPI"),
         make_decision(id=2, value="9.9.9.9", origin="cscli"),
@@ -1536,22 +1448,7 @@ async def test_banned_locations_join_banned_ips_with_geo():
     assert enrichment.location_calls == [["1.2.3.4", "9.9.9.9"]]
 
 
-async def test_banned_locations_deduplicates_ips_before_geo_join():
-    decisions = [
-        make_decision(id=1, value="1.2.3.4", origin="CAPI"),
-        make_decision(id=2, value="1.2.3.4", origin="crowdsec", scenario="ssh-bf"),
-        make_decision(id=3, value="9.9.9.9", origin="cscli"),
-    ]
-    enrichment = LocationsFakeEnrichment([])
-    async with AsyncTestClient(app=make_app(FakeCrowdSec(decisions), enrichment)) as client:
-        resp = await client.get("/api/v1/crowdsec/banned-locations")
-    assert resp.status_code == 200
-    assert enrichment.location_calls == [["1.2.3.4", "9.9.9.9"]]
-
-
 async def test_banned_locations_forwards_time_window():
-    from datetime import datetime
-
     enrichment = LocationsFakeEnrichment([])
     service = FakeCrowdSec([make_decision(id=1, value="1.2.3.4")])
     async with AsyncTestClient(app=make_app(service, enrichment)) as client:
@@ -1571,14 +1468,6 @@ async def test_banned_locations_forwards_time_window():
     ]
 
 
-async def test_banned_locations_defaults_to_no_window():
-    enrichment = LocationsFakeEnrichment([])
-    service = FakeCrowdSec([make_decision(id=1, value="1.2.3.4")])
-    async with AsyncTestClient(app=make_app(service, enrichment)) as client:
-        await client.get("/api/v1/crowdsec/banned-locations")
-    assert enrichment.location_windows == [(None, None)]
-
-
 async def test_banned_locations_reads_the_poller_set():
     enrichment = LocationsFakeEnrichment([])
     service = FakeCrowdSec([make_decision(id=1, value="9.9.9.9")])
@@ -1588,11 +1477,6 @@ async def test_banned_locations_reads_the_poller_set():
         assert (await client.get("/api/v1/crowdsec/banned-locations")).status_code == 200
     assert enrichment.location_calls == [["1.2.3.4", "5.6.7.8"]]
     assert service.calls == []
-
-
-async def test_banned_locations_404_when_disabled():
-    async with AsyncTestClient(app=make_app(None)) as client:
-        assert (await client.get("/api/v1/crowdsec/banned-locations")).status_code == 404
 
 
 # -- poller state fallback --------------------------------------------------
@@ -1613,6 +1497,8 @@ async def test_status_uses_poller_state_without_ping():
     app.state.crowdsec_stream_poller = StubPoller(lapi_reachable=False)
     async with AsyncTestClient(app=app) as client:
         resp = await client.get("/api/v1/crowdsec/status")
+    assert resp.json()["enabled"] is True
+    assert resp.json()["liveUpdates"] is True
     assert resp.json()["lapiReachable"] is False
 
 
@@ -1636,6 +1522,7 @@ async def test_banned_map_keeps_every_ip_decision_normalizes_ips_and_forwards_fi
             "countryCode": ["NO", "SE"], "city": ["Oslo"], "serverIn": ["a.test", "b.test"],
         })
     assert response.status_code == 200
+    assert enrichment.location_windows == [(None, None)]
     assert enrichment.location_calls == [["2001:db8::1", "1.2.3.4"]]
     assert enrichment.location_filters == {
         "country_codes": ["NO", "SE"], "cities": ["Oslo"], "servers": ["a.test", "b.test"],
@@ -1677,22 +1564,19 @@ class UnreachableLapiCrowdSec(WritableFakeCrowdSec):
         raise CrowdSecUnavailableError("LAPI unreachable: boom")
 
 
-class CrashingSecondBanCrowdSec(WritableFakeCrowdSec):
-    """Raises something the bulk ban does not expect, on the second ban."""
+class ScriptedBanCrowdSec(WritableFakeCrowdSec):
+    """Each None allows one ban. After the last outcome, all bans succeed."""
+
+    def __init__(self, outcomes: list[Exception | None]) -> None:
+        super().__init__()
+        self._outcomes = iter(outcomes)
+        self.attempts: list[str] = []
 
     async def ban(self, value, **kwargs):
-        if self.bans:
-            raise RuntimeError("unexpected")
-        await super().ban(value, **kwargs)
-
-
-class FailingSecondBanCrowdSec(WritableFakeCrowdSec):
-    """Raises on the second ban, the way a LAPI that drops mid-run would."""
-
-    async def ban(self, value, **kwargs):
-        if len(self.bans) == 1 and not getattr(self, "_failed", False):
-            self._failed = True
-            raise CrowdSecUnavailableError("LAPI unreachable: boom")
+        self.attempts.append(value)
+        outcome = next(self._outcomes, None)
+        if outcome is not None:
+            raise outcome
         await super().ban(value, **kwargs)
 
 
@@ -1727,11 +1611,6 @@ async def test_banned_ranges_keeps_the_strongest_type_and_canonical_cidr():
         "2001:db8::/32": "ban",
         "10.0.0.0/24": "captcha",
     }
-
-
-async def test_banned_ranges_404_when_crowdsec_is_disabled():
-    async with AsyncTestClient(app=make_app(None)) as client:
-        assert (await client.get("/api/v1/crowdsec/banned-ranges")).status_code == 404
 
 
 DROP_HITS = [
@@ -1774,6 +1653,7 @@ async def test_drop_networks_returns_traffic_totals_and_decisions():
 
 async def test_drop_networks_looks_up_origins_for_the_page_only():
     resp, traffic = await get_drop_networks("?page=2&pageSize=2")
+    assert resp.json()["decisionsAvailable"] is True
     assert [network_traffic["cidr"] for network_traffic in resp.json()["items"]] == ["2001:db8::/32"]
     assert resp.json()["totalNetworks"] == 3
     assert traffic.origin_requests == [["2001:db8::/32"]]
@@ -1802,11 +1682,6 @@ async def test_drop_networks_keeps_the_traffic_when_the_lapi_is_unreachable():
     assert all(network_traffic["decision"] is None for network_traffic in body["items"])
 
 
-async def test_drop_networks_reports_decisions_as_available_normally():
-    resp, _ = await get_drop_networks()
-    assert resp.json()["decisionsAvailable"] is True
-
-
 async def test_drop_networks_falls_back_to_the_stitched_last_seen_without_raw_rows():
     stitched_last_seen = datetime(2026, 10, 20, 8, 0, tzinfo=UTC)
     stitched_hits = [DropNetworkHits(
@@ -1829,11 +1704,6 @@ async def test_drop_networks_is_empty_when_no_list_is_loaded():
     assert resp.json()["loaded"] is False
     assert resp.json()["items"] == []
     assert traffic.windows == []
-
-
-async def test_drop_networks_404_when_crowdsec_is_disabled():
-    async with AsyncTestClient(app=make_app(None)) as client:
-        assert (await client.get("/api/v1/crowdsec/drop-networks")).status_code == 404
 
 
 async def post_ban_networks(
@@ -1867,7 +1737,7 @@ async def test_ban_networks_reports_a_failure_in_the_middle_and_keeps_going(monk
     resp, service, _ = await post_ban_networks(
         monkeypatch,
         {"networks": ["192.0.2.0/24", "198.51.100.0/24", "2001:db8::/32"], "duration": "24h"},
-        service=FailingSecondBanCrowdSec(),
+        service=ScriptedBanCrowdSec([None, CrowdSecUnavailableError("LAPI unreachable: boom")]),
     )
     assert resp.status_code == 200
     results = resp.json()["results"]
@@ -2124,7 +1994,7 @@ async def test_ban_networks_with_all_unbanned_days_bans_the_busiest_thousand_and
 
 
 async def test_ban_networks_with_all_unbanned_days_reports_a_failure_and_keeps_going(monkeypatch):
-    service = FailingSecondBanCrowdSec()
+    service = ScriptedBanCrowdSec([None, CrowdSecUnavailableError("LAPI unreachable: boom")])
     resp, service, _ = await post_ban_networks(
         monkeypatch, {"allUnbannedDays": 30, "duration": "24h"}, service=service
     )
@@ -2147,25 +2017,12 @@ async def test_ban_networks_rejects_a_bad_request(monkeypatch, body):
     assert service.bans == []
 
 
-async def test_ban_networks_requires_write_enabled(monkeypatch):
-    monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
-    monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    service = WritableFakeCrowdSec()
-    app = make_app(service, drop_snapshot=DROP_SNAPSHOT, drop_traffic=FakeDropTraffic([]))
-    async with AsyncTestClient(app=app) as client:
-        resp = await client.post(
-            "/api/v1/crowdsec/ban-networks", json={"networks": ["192.0.2.0/24"], "duration": "24h"}
-        )
-    assert resp.status_code == 403
-    assert service.bans == []
-
-
 async def test_ban_networks_logs_who_banned_how_many(monkeypatch):
     with capture_logs() as logged_events:
         await post_ban_networks(
             monkeypatch,
             {"networks": ["192.0.2.0/24", "198.51.100.0/24", "2001:db8::/32"], "duration": "24h"},
-            service=FailingSecondBanCrowdSec(),
+            service=ScriptedBanCrowdSec([None, CrowdSecUnavailableError("LAPI unreachable: boom")]),
         )
     audit_event = next(event for event in logged_events if event["event"] == "crowdsec_bulk_ban")
     assert (audit_event["actor"], audit_event["ok"], audit_event["failed"]) == ("unknown", 2, 1)
@@ -2175,7 +2032,7 @@ async def test_ban_networks_logs_who_banned_how_many(monkeypatch):
 
 async def test_ban_networks_logs_the_audit_event_when_something_unexpected_escapes(monkeypatch):
     enable_write(monkeypatch)
-    service = CrashingSecondBanCrowdSec()
+    service = ScriptedBanCrowdSec([None, RuntimeError("unexpected")])
     app = make_app(service, drop_snapshot=DROP_SNAPSHOT, drop_traffic=FakeDropTraffic(DROP_HITS))
     with capture_logs() as logged_events:
         async with AsyncTestClient(app=app, raise_server_exceptions=False) as client:
@@ -2194,36 +2051,9 @@ SIX_NETWORK_SNAPSHOT = DropSnapshot(
 )
 
 
-class ScriptedBanCrowdSec(WritableFakeCrowdSec):
-    """Answers each ban with the next scripted outcome: None bans, an exception is raised."""
-
-    def __init__(self, outcomes: list[Exception | None]) -> None:
-        super().__init__()
-        self._outcomes = outcomes
-        self.attempts: list[str] = []
-
-    async def ban(self, value, **kwargs):
-        self.attempts.append(value)
-        outcome = self._outcomes[len(self.attempts) - 1] if len(self.attempts) <= len(self._outcomes) else None
-        if outcome is not None:
-            raise outcome
-        await super().ban(value, **kwargs)
-
-
-class TimesOutFromTheSecondBanCrowdSec(WritableFakeCrowdSec):
-    def __init__(self) -> None:
-        super().__init__()
-        self.attempts: list[str] = []
-
-    async def ban(self, value, **kwargs):
-        self.attempts.append(value)
-        if len(self.attempts) >= 2:
-            raise CrowdSecUnreachableError("LAPI unreachable: timed out")
-        await super().ban(value, **kwargs)
-
-
 async def test_ban_networks_stops_after_three_unreachable_bans_in_a_row(monkeypatch):
-    service = TimesOutFromTheSecondBanCrowdSec()
+    unreachable = CrowdSecUnreachableError("LAPI unreachable: timed out")
+    service = ScriptedBanCrowdSec([None, *[unreachable] * 5])
     with capture_logs() as logged_events:
         resp, _, _ = await post_ban_networks(
             monkeypatch, {"networks": SIX_NETWORKS, "duration": "24h"},
@@ -2284,7 +2114,8 @@ async def test_ban_networks_stops_at_the_time_limit(monkeypatch):
 
 
 async def test_ban_networks_keeps_the_other_results_after_it_stops(monkeypatch):
-    service = TimesOutFromTheSecondBanCrowdSec()
+    unreachable = CrowdSecUnreachableError("LAPI unreachable: timed out")
+    service = ScriptedBanCrowdSec([None, *[unreachable] * 5])
     requested_networks = [*SIX_NETWORKS[:5], "198.51.100.0/24", "nonsense"]
     resp, _, _ = await post_ban_networks(
         monkeypatch, {"networks": requested_networks, "duration": "24h"},

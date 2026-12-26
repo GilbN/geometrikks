@@ -23,11 +23,10 @@ from geometrikks.server import runtime
 from geometrikks.server.api_key_store import ApiKeyStore
 from geometrikks.server.routes import API_V1_PREFIX
 from tests.api_key_support import MemoryApiKeyRepository
-from tests.test_auth_endpoints import _ws_event, make_app, make_disabled_app
+from tests.test_auth_endpoints import CREDS, _ws_event, make_app, make_disabled_app
 
 pytestmark = pytest.mark.anyio
 
-CREDS = {"username": "admin", "password": "bestpasswordintheworldnojoke"}
 UNKNOWN_KEY = "gmk_" + "A" * 43
 
 
@@ -149,6 +148,7 @@ async def test_expired_key_is_401_and_logs_its_name():
     assert res.status_code == 401
     assert res.json()["detail"] == "API key expired"
     assert res.json()["code"] == "api_key_expired"
+    assert "name" not in res.json()
     [rejection] = rejections(captured_logs)
     assert rejection["user"] == api_key[:8]
     assert rejection["key"] == "test-curl"

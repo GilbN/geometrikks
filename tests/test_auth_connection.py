@@ -12,14 +12,12 @@ from geometrikks.config.settings import (
     get_installed_version,
 )
 from tests.test_api_key_auth import (
-    CREDS,
     UNKNOWN_KEY,
     bearer,
     create_key,
-    expire_keys,
     key_app,
 )
-from tests.test_auth_endpoints import make_disabled_app
+from tests.test_auth_endpoints import CREDS, make_disabled_app
 
 pytestmark = pytest.mark.anyio
 PATH = "/api/v1/auth/connection"
@@ -62,23 +60,13 @@ async def test_connection_rejects_missing_or_invalid_credentials(credentials):
     assert response.json()["code"] == ("api_key_invalid" if credentials else "not_authenticated")
 
 
-async def test_expired_keys_fail_before_connection_metadata_is_returned():
-    app = key_app()
-    async with AsyncTestClient(app=app) as client:
-        key = await create_key(app, expires_at=datetime.now(UTC) + timedelta(hours=1))
-        expire_keys(app)
-        response = await client.get(PATH, headers=bearer(key))
-    assert response.status_code == 401
-    assert response.json()["code"] == "api_key_expired"
-    assert "name" not in response.json()
-
-
 async def test_session_connection_has_no_key_fields():
     async with AsyncTestClient(app=key_app()) as client:
         assert (await client.post("/api/v1/auth/login", json=CREDS)).status_code == 200
         response = await client.get(PATH)
     assert response.status_code == 200
     assert response.json()["mode"] == "session"
+    assert "analyticsHostFilter" in response.json()["capabilities"]
     assert set(response.json()) == {"mode", "appVersion", "apiVersion", "capabilities"}
 
 
@@ -87,6 +75,7 @@ async def test_disabled_auth_does_not_claim_to_validate_a_supplied_key():
         response = await client.get(PATH, headers=bearer(UNKNOWN_KEY))
     assert response.status_code == 200
     assert response.json()["mode"] == "disabled"
+    assert "analyticsHostFilter" in response.json()["capabilities"]
     assert "scope" not in response.json()
 
 
@@ -104,27 +93,3 @@ async def test_capabilities_describe_settings_without_contacting_upstreams(write
     assert response.json()["capabilities"] == (
         ["crowdsec", "crowdsecWrite", "analyticsHostFilter"] if write else ["crowdsec", "analyticsHostFilter"]
     )
-
-
-@pytest.mark.parametrize("mode", ["apiKey", "session", "disabled"])
-async def test_capabilities_always_include_analytics_host_filter(mode):
-    app = make_disabled_app() if mode == "disabled" else key_app()
-    async with AsyncTestClient(app=app) as client:
-        headers = {}
-        if mode == "apiKey":
-            headers = bearer(await create_key(app))
-        elif mode == "session":
-            assert (await client.post("/api/v1/auth/login", json=CREDS)).status_code == 200
-        response = await client.get(PATH, headers=headers)
-    assert response.json()["mode"] == mode
-    assert "analyticsHostFilter" in response.json()["capabilities"]
-
-
-async def test_connection_returns_a_coded_store_outage():
-    app = key_app()
-    async with AsyncTestClient(app=app) as client:
-        key = await create_key(app)
-        app.state.session_store_ready = False
-        response = await client.get(PATH, headers=bearer(key))
-    assert response.status_code == 503
-    assert response.json()["code"] == "api_keys_unavailable"

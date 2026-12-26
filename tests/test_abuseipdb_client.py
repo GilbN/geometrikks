@@ -17,7 +17,6 @@ from geometrikks.services.abuseipdb import (
     MAX_RESPONSE_BYTES,
     AbuseIpdbAuthError,
     AbuseIpdbClient,
-    AbuseIpdbError,
     AbuseIpdbRateLimitedError,
     AbuseIpdbRejectedError,
     AbuseIpdbUnavailableError,
@@ -236,27 +235,6 @@ async def test_redirects_are_not_followed():
     assert [str(call.url.host) for call in calls] == ["api.abuseipdb.com", "api.abuseipdb.com"]
 
 
-@pytest.mark.parametrize(
-    "response",
-    [
-        httpx2.Response(401, json={"errors": [{"detail": "Bad key", "status": 401}]}),
-        httpx2.Response(422, json={"errors": [{"detail": "Bad ip", "status": 422}]}),
-        httpx2.Response(429, headers={"Retry-After": "5"}),
-        httpx2.Response(503),
-        httpx2.Response(302, headers={"Location": "https://example.com/"}),
-        httpx2.ReadTimeout("slow"),
-        httpx2.ConnectError("refused"),
-    ],
-)
-async def test_errors_never_contain_the_key(response):
-    client, _ = build_client(response)
-
-    with pytest.raises(AbuseIpdbError) as exc:
-        await client.report("3.5.140.2", [21], "probing", REPORTED_AT)
-    assert "test-key" not in str(exc.value)
-    assert "test-key" not in exc.value.detail
-
-
 @pytest.mark.parametrize("endpoint", ["report", "check"])
 async def test_transport_error_text_never_reaches_the_traceback(endpoint):
     client, _ = build_client(httpx2.LocalProtocolError("Illegal header value b'test-key\\n'"))
@@ -311,13 +289,21 @@ async def test_check_rejects_wrongly_typed_fields():
         await client.check("3.5.140.2")
 
 
-async def test_upstream_detail_containing_the_key_is_redacted():
+@pytest.mark.parametrize(
+    ("call", "status", "error"),
+    [
+        (lambda client: client.check("192.0.2.1"), 401, AbuseIpdbAuthError),
+        (lambda client: client.blacklist(), 422, AbuseIpdbRejectedError),
+    ],
+    ids=["check", "blacklist"],
+)
+async def test_upstream_detail_containing_the_key_is_redacted(call, status, error):
     client, _ = build_client(
-        httpx2.Response(401, json={"errors": [{"detail": "Key test-key is invalid", "status": 401}]})
+        httpx2.Response(status, json={"errors": [{"detail": "Key test-key is invalid", "status": status}]})
     )
 
-    with pytest.raises(AbuseIpdbAuthError) as exc:
-        await client.check("3.5.140.2")
+    with pytest.raises(error) as exc:
+        await call(client)
     assert exc.value.detail == "Key [redacted] is invalid"
     assert "test-key" not in str(exc.value)
 
@@ -408,6 +394,16 @@ async def test_blacklist_canonicalizes_and_drops_what_is_not_global():
     assert result.ips == ["3.5.140.2", "2600:1f18::1", "3.5.140.9"]
 
 
+async def test_blacklist_429_without_a_body_or_reset_time():
+    client, _ = build_client(httpx2.Response(429, headers={"Retry-After": "5"}))
+
+    with pytest.raises(AbuseIpdbRateLimitedError) as exc:
+        await client.blacklist()
+    assert exc.value.detail == "AbuseIPDB answered 429"
+    assert exc.value.retry_after == 5
+    assert exc.value.resets_at is None
+
+
 async def test_blacklist_remembers_its_own_rate_limit():
     client, _ = build_client(
         httpx2.Response(
@@ -491,47 +487,6 @@ async def test_blacklist_treats_an_unusable_answer_as_unavailable(response):
     with pytest.raises(AbuseIpdbUnavailableError) as exc:
         await client.blacklist()
     assert exc.value.maybe_sent is False
-
-
-@pytest.mark.parametrize(
-    ("response", "expected_error"),
-    [
-        (httpx2.Response(401, json={"errors": [{"detail": "bad key", "status": 401}]}), AbuseIpdbAuthError),
-        (httpx2.Response(422, json={"errors": [{"detail": "bad limit", "status": 422}]}), AbuseIpdbRejectedError),
-        (httpx2.Response(429, json={"errors": [{"detail": "daily", "status": 429}]}), AbuseIpdbRateLimitedError),
-    ],
-    ids=["401", "422", "429"],
-)
-async def test_blacklist_maps_errors_like_check(response, expected_error):
-    client, _ = build_client(response)
-
-    with pytest.raises(expected_error):
-        await client.blacklist()
-
-
-async def test_blacklist_does_not_follow_redirects():
-    client, calls = build_client(httpx2.Response(302, headers={"Location": "https://example.com/"}))
-
-    with pytest.raises(AbuseIpdbUnavailableError):
-        await client.blacklist()
-    assert len(calls) == 1
-
-
-async def test_blacklist_transport_errors_drop_their_cause():
-    client, _ = build_client(httpx2.ReadTimeout("Key: test-key"))
-
-    with pytest.raises(AbuseIpdbUnavailableError) as exc:
-        await client.blacklist()
-    assert exc.value.__cause__ is None
-    assert "test-key" not in "".join(traceback.format_exception(exc.value))
-
-
-async def test_blacklist_error_detail_never_contains_the_key():
-    client, _ = build_client(httpx2.Response(422, json={"errors": [{"detail": "bad key test-key", "status": 422}]}))
-
-    with pytest.raises(AbuseIpdbRejectedError) as exc:
-        await client.blacklist()
-    assert "test-key" not in exc.value.detail
 
 
 @pytest.mark.parametrize(

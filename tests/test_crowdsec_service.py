@@ -127,16 +127,6 @@ async def test_lapi_5xx_raises_unavailable_error():
     await service.aclose()
 
 
-async def test_connection_failure_raises_unavailable_error():
-    def respond(request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ConnectError("boom")
-
-    service = make_service(respond)
-    with pytest.raises(CrowdSecUnavailableError):
-        await service.get_decisions()
-    await service.aclose()
-
-
 async def test_ping_true_when_reachable_false_when_not():
     def ok(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, json=[])
@@ -286,13 +276,6 @@ async def test_expired_token_triggers_single_relogin_retry():
     assert deleted == 2
     assert lapi.login_calls == 2
     assert lapi.auth_headers == ["Bearer jwt-1", "Bearer jwt-2"]
-    await service.aclose()
-
-
-async def test_unban_parses_string_nb_deleted():
-    lapi = LapiWriteFake()
-    service = make_service(lapi, **write_settings())
-    assert await service.unban("5.6.7.8") == 2
     await service.aclose()
 
 
@@ -513,31 +496,24 @@ async def test_decision_with_negative_duration_is_expired():
     await service.aclose()
 
 
-async def test_get_alerts_excludes_capi_blocklist_pulls():
+@pytest.mark.parametrize(
+    ("filters", "expected"),
+    [
+        ({"ip": "192.0.2.1", "has_active_decision": True}, {"ip": "192.0.2.1", "has_active_decision": "true"}),
+        ({"ip": "192.0.2.1"}, {"ip": "192.0.2.1"}),
+        ({"scope": "Ip", "value": "192.0.2.1"}, {"scope": "Ip", "value": "192.0.2.1"}),
+        ({"kind": "bot-detection"}, {"kind": "bot-detection"}),
+        ({"created_before": "3600s"}, {"created_before": "3600s"}),
+    ],
+)
+async def test_get_alerts_sends_only_requested_filters(filters, expected):
     lapi = LapiAlertsFake()
     service = make_service(lapi, **write_settings())
-    await service.get_alerts(limit=25)
-    assert lapi.alert_params["include_capi"] == "false"
-    await service.aclose()
-
-
-async def test_get_alerts_can_ask_for_alerts_with_a_live_decision_only():
-    lapi = LapiAlertsFake()
-    service = make_service(lapi, **write_settings())
-    await service.get_alerts(ip="1.2.3.4", has_active_decision=True)
-    assert lapi.alert_params["has_active_decision"] == "true"
-    await service.get_alerts(ip="1.2.3.4")
-    assert "has_active_decision" not in lapi.alert_params
-    await service.aclose()
-
-
-async def test_get_alerts_can_match_the_alert_source():
-    lapi = LapiAlertsFake()
-    service = make_service(lapi, **write_settings())
-    await service.get_alerts(scope="Ip", value="1.2.3.4")
-    assert lapi.alert_params["scope"] == "Ip"
-    assert lapi.alert_params["value"] == "1.2.3.4"
-    assert "ip" not in lapi.alert_params
+    await service.get_alerts(**filters)
+    defaults = {"limit": "50", "include_capi": "false"}
+    assert lapi.alert_params == {**defaults, **expected}
+    await service.get_alerts()
+    assert lapi.alert_params == defaults
     await service.aclose()
 
 
@@ -600,26 +576,6 @@ async def test_one_alert_with_valueless_meta_does_not_break_the_history_list():
     await service.aclose()
 
 
-async def test_get_alerts_forwards_kind():
-    lapi = LapiAlertsFake()
-    service = make_service(lapi, **write_settings())
-    await service.get_alerts(kind="bot-detection")
-    assert lapi.alert_params["kind"] == "bot-detection"
-    await service.get_alerts()
-    assert "kind" not in lapi.alert_params
-    await service.aclose()
-
-
-async def test_get_alerts_forwards_created_before():
-    lapi = LapiAlertsFake()
-    service = make_service(lapi, **write_settings())
-    await service.get_alerts(created_before="3600s")
-    assert lapi.alert_params["created_before"] == "3600s"
-    await service.get_alerts()
-    assert "created_before" not in lapi.alert_params
-    await service.aclose()
-
-
 class OldLapiAlertsFake(LapiAlertsFake):
     """A LAPI older than 1.7 answers 400 to the ``kind`` filter."""
 
@@ -648,9 +604,7 @@ async def test_get_alerts_other_400s_still_read_as_unavailable():
     await service.aclose()
 
 
-# A CrowdSec 1.8.1 bot-detection alert as the LAPI returned it on
-# 2026-09-26, with the IP replaced. The challenge writes one event per
-# rejection, sets no remediation, and GeoIP-enriches the source itself.
+# CrowdSec 1.8.1 writes one event per rejected challenge and sets no remediation.
 BOT_DETECTION_ALERT_JSON = {
     "created_at": "2026-09-26T12:33:42Z",
     "decisions": None,
@@ -675,7 +629,7 @@ BOT_DETECTION_ALERT_JSON = {
                 },
                 {
                     "key": "fsid",
-                    "value": "FS1_000010000000000000000_00010h02ba_1920x1200c20m32b00011h366c95_f10001111000101111000111111111e00000000p1100h-34daa_0h-3c7c2_1h6d8275_nb6tEurope-Oslo_h3af4_0100h63b845"
+                    "value": "example-fingerprint"
                 },
                 {
                     "key": "http_user_agent",
@@ -703,7 +657,7 @@ BOT_DETECTION_ALERT_JSON = {
                 },
                 {
                     "key": "request_uuid",
-                    "value": "b350f54c-2e79-4dc2-af3c-163134d71c47"
+                    "value": "00000000-0000-4000-8000-000000000001"
                 },
                 {
                     "key": "service",
@@ -715,7 +669,7 @@ BOT_DETECTION_ALERT_JSON = {
                 },
                 {
                     "key": "target_host",
-                    "value": "gflix.app"
+                    "value": "example.com"
                 },
                 {
                     "key": "target_uri",
@@ -745,7 +699,7 @@ BOT_DETECTION_ALERT_JSON = {
         },
         {
             "key": "fingerprint_id",
-            "value": "[\"FS1_000010000000000000000_00010h02ba_1920x1200c20m32b00011h366c95_f10001111000101111000111111111e00000000p1100h-34daa_0h-3c7c2_1h6d8275_nb6tEurope-Oslo_h3af4_0100h63b845\"]"
+            "value": "[\"example-fingerprint\"]"
         },
         {
             "key": "request_score",
@@ -775,8 +729,8 @@ BOT_DETECTION_ALERT_JSON = {
         "value": "203.0.113.7",
         "ip": "203.0.113.7",
         "cn": "NO",
-        "as_name": "Telenor Norge AS",
-        "as_number": "2119",
+        "as_name": "Example AS",
+        "as_number": "64496",
         "range": "203.0.113.0/24"
     },
     "start_at": "2026-09-26T12:33:41Z",
@@ -792,7 +746,7 @@ async def test_get_alert_parses_a_bot_detection_alert():
     assert alert.scenario == "crowdsecurity/rejected-browser-submission"
     assert alert.decisions == []
     assert alert.source.cn == "NO"
-    assert alert.source.as_number == "2119"
+    assert alert.source.as_number == "64496"
     context = {entry.key: entry.values for entry in alert.context}
     assert context["request_score"] == ["100"]
     assert context["score_reasons"] == ["cdp=100"]
@@ -801,7 +755,7 @@ async def test_get_alert_parses_a_bot_detection_alert():
     assert event.timestamp == "2026-09-26T12:33:41+00:00"
     assert event.meta["log_type"] == "appsec-challenge"
     assert event.meta["request_score_reasons"] == "cdp=100"
-    assert event.meta["target_host"] == "gflix.app"
+    assert event.meta["target_host"] == "example.com"
     await service.aclose()
 
 

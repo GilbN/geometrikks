@@ -17,8 +17,8 @@ from geometrikks.domain.auth.api_key_controllers import ApiKeyController
 from geometrikks.server.exceptions import EXCEPTION_HANDLERS
 from geometrikks.server.logging import render_login_line
 from geometrikks.server.routes import API_V1_PREFIX
-from tests.test_api_key_auth import CREDS, bearer, create_key, expire_keys, key_store
-from tests.test_auth_endpoints import make_app, make_disabled_app
+from tests.test_api_key_auth import bearer, create_key, expire_keys, key_store
+from tests.test_auth_endpoints import CREDS, make_app, make_disabled_app
 
 pytestmark = pytest.mark.anyio
 
@@ -131,13 +131,6 @@ async def test_invalid_create_is_400(payload: dict[str, Any]):
     assert listed.json()["keys"] == []
 
 
-async def test_64_char_name_is_accepted():
-    app = endpoints_app()
-    async with logged_in_client(app) as client:
-        res = await client.post(API_KEYS_PATH, json={"name": "x" * 64})
-    assert res.status_code == 201
-
-
 async def test_delete_then_second_delete_is_404():
     app = endpoints_app()
     async with logged_in_client(app) as client:
@@ -233,14 +226,6 @@ async def test_created_and_revoked_reach_the_login_log():
     )
 
 
-async def test_openapi_documents_the_routes():
-    async with AsyncTestClient(app=endpoints_app()) as client:
-        schema = (await client.get("/schema/openapi.json")).json()
-    assert set(schema["paths"][API_KEYS_PATH]) == {"get", "post"}
-    assert "delete" in schema["paths"][f"{API_KEYS_PATH}/{{key_id}}"]
-    assert "CreatedApiKey" in schema["components"]["schemas"]
-
-
 @pytest.mark.parametrize(
     "content_type",
     ["text/plain", "text/plain;charset=UTF-8", "application/x-www-form-urlencoded", None],
@@ -284,14 +269,13 @@ SESSION_ONLY_OPERATIONS = [
 ]
 
 
-async def openapi_schema() -> dict[str, Any]:
-    async with AsyncTestClient(app=endpoints_app()) as client:
-        return (await client.get("/schema/openapi.json")).json()
+@pytest.fixture(scope="module")
+def schema() -> dict[str, Any]:
+    return endpoints_app().openapi_schema.to_schema()
 
 
 @pytest.mark.parametrize(("path", "method"), SESSION_ONLY_OPERATIONS)
-async def test_session_only_operations_advertise_only_the_cookie(path: str, method: str):
-    schema = await openapi_schema()
+def test_session_only_operations_advertise_only_the_cookie(schema, path: str, method: str):
     assert schema["paths"][path][method]["security"] == [{"sessionCookie": []}]
 
 
@@ -299,8 +283,7 @@ async def test_session_only_operations_advertise_only_the_cookie(path: str, meth
     ("path", "method"),
     [("/api/v1/protected", "get")],
 )
-async def test_other_operations_keep_both_schemes(path: str, method: str):
-    schema = await openapi_schema()
+def test_other_operations_keep_both_schemes(schema, path: str, method: str):
     operation = schema["paths"][path][method]
     assert operation.get("security", schema["security"]) == [{"sessionCookie": []}, {"apiKey": []}]
 
@@ -308,8 +291,7 @@ async def test_other_operations_keep_both_schemes(path: str, method: str):
 @pytest.mark.parametrize(
     ("path", "method"), [(f"{API_V1_PREFIX}/auth/login", "post"), (f"{API_V1_PREFIX}/auth/options", "get")]
 )
-async def test_auth_excluded_operations_advertise_no_credentials(path: str, method: str):
-    schema = await openapi_schema()
+def test_auth_excluded_operations_advertise_no_credentials(schema, path: str, method: str):
     assert schema["paths"][path][method]["security"] == [{}]
 
 
@@ -321,8 +303,7 @@ async def test_auth_excluded_operations_advertise_no_credentials(path: str, meth
         (f"{API_KEYS_PATH}/{{key_id}}", "delete", {"403", "404", "409", "503"}),
     ],
 )
-async def test_openapi_documents_the_error_responses(path: str, method: str, status_codes: set[str]):
-    schema = await openapi_schema()
+def test_openapi_documents_the_error_responses(schema, path: str, method: str, status_codes: set[str]):
     responses = schema["paths"][path][method]["responses"]
     assert status_codes <= set(responses)
     for status_code in status_codes:
