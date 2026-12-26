@@ -1,13 +1,11 @@
 import { gate } from "./gate"
 import { crowdsecStatus, dropListing } from "./api-stubs"
-import { blankMapStyle } from "./map-fixtures"
+import { blankMapStyle, mapLaunchOptions } from "./map-fixtures"
 import { expect, test, type Page, type Route } from "@playwright/test"
 import { login } from "./login"
 
 // The map test needs WebGL, and a launch option can only be set for the whole file.
-test.use({
-  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-})
+test.use({ launchOptions: mapLaunchOptions })
 
 const sheet = (page: Page) => page.locator('[data-slot="sheet-content"][data-state="open"]')
 const inspectorDock = (page: Page) => page.locator('[data-slot="inspector-dock"]')

@@ -1,13 +1,11 @@
 import { accessLog, apiKey, crowdsecStatus } from "./api-stubs"
-import { blankMapStyle } from "./map-fixtures"
+import { blankMapStyle, mapLaunchOptions } from "./map-fixtures"
 import { findMap } from "./find-map"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import { login } from "./login"
 
 // The Geo Logs map needs WebGL to draw a point to tap.
-test.use({
-  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-})
+test.use({ launchOptions: mapLaunchOptions })
 
 const IP = "203.0.113.7"
 const OSLO: [number, number] = [10.75, 59.91]

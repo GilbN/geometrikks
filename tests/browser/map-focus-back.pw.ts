@@ -1,11 +1,9 @@
-import { blankMapStyle } from "./map-fixtures"
+import { blankMapStyle, mapLaunchOptions } from "./map-fixtures"
 import { expect, test, type Page, type Route } from "@playwright/test"
 import { login } from "./login"
 import type { GeoLogEntry, TopGeoIp } from "../../resources/generated/api/types.gen"
 
-test.use({
-  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-})
+test.use({ launchOptions: mapLaunchOptions })
 
 const LOGGED_IP = "198.51.100.7"
 const TOP_IP = "203.0.113.9"

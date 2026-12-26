@@ -1,10 +1,10 @@
 import { accessLog, apiKey, crowdsecStatus } from "./api-stubs"
-import { blankMapStyle } from "./map-fixtures"
+import { blankMapStyle, mapLaunchOptions } from "./map-fixtures"
 import { expect, test, type Page } from "@playwright/test"
 import { login } from "./login"
 
 test.use({
-  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
+  launchOptions: mapLaunchOptions,
   viewport: { width: 393, height: 852 },
   hasTouch: true,
   isMobile: true,

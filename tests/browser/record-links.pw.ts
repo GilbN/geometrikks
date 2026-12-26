@@ -8,11 +8,10 @@ import { abuseIpdbStatus, accessLog, crowdsecStatus } from "./api-stubs"
 import { expect, test, type Page, type Route } from "@playwright/test"
 import { loginWithRange } from "./login"
 import type { AccessLog, AccessLogDebugEntry } from "../../resources/lib/api"
+import { mapLaunchOptions } from "./map-fixtures"
 
-test.use({
-  // The phone test lands on the map, which needs WebGL.
-  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-})
+// The phone test lands on the map, which needs WebGL.
+test.use({ launchOptions: mapLaunchOptions })
 
 const path = (route: Route) => new URL(route.request().url()).pathname.replace(/\/$/, "")
 const sheet = (page: Page) => page.locator('[data-slot="sheet-content"][data-state="open"]')

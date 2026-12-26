@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test"
 import { mapCenter, settledCenter } from "./map-center"
+import { mapLaunchOptions } from "./map-fixtures"
 
 test.use({
-  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
+  launchOptions: mapLaunchOptions,
   serviceWorkers: "block",
 })
 
