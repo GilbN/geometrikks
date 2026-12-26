@@ -22,10 +22,7 @@ describe("access-logs search codec", () => {
     expect(decodeUrl(defaultStringifySearch({ serverx: ["c"] })).serversExclude).toEqual(["c"])
   })
 
-  it("ignores the retired hostname params", () => {
-    expect(decodeUrl(defaultStringifySearch({ hostname: ["a"], hostnamex: ["b"] }))).toEqual(
-      EMPTY_ACCESS_LOG_FILTERS,
-    )
+  it("ignores old hostname filters in bookmarks", () => {
     expect(decodeUrl("?hostname=a&hostname=b&hostnamex=c&hostnamex=d")).toEqual(
       EMPTY_ACCESS_LOG_FILTERS,
     )

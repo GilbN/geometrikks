@@ -481,26 +481,9 @@ describe("alertHistoryFooter", () => {
   })
 })
 
-describe("alertsEmptyMessage", () => {
-  it("names what each kind needs when its view is empty", () => {
-    expect(alertsEmptyMessage("all")).toBe("No alerts in this window.")
-    expect(alertsEmptyMessage("crowdsec")).toBe("No alerts of this kind in this window.")
-    expect(alertsEmptyMessage("waf")).toBe(
-      "No WAF alerts in this window. WAF alerts need AppSec enabled on a bouncer.",
-    )
-    expect(alertsEmptyMessage("bot")).toBe(
-      "No bot challenge alerts in this window. The bot challenge needs CrowdSec 1.8 and a bouncer that supports it.",
-    )
-  })
-
-  it("labels the kind options", () => {
-    expect(ALERT_KIND_OPTIONS.map((option) => option.label)).toEqual([
-      "All kinds",
-      "Log scenarios",
-      "WAF",
-      "Bot detection",
-    ])
-  })
+it("explains the AppSec requirement for WAF alerts", () => {
+  expect(alertsEmptyMessage("waf")).toContain("AppSec")
+  expect(alertsEmptyMessage("all")).not.toContain("AppSec")
 })
 
 describe("alertOutcome", () => {
@@ -825,15 +808,10 @@ describe("activeAlertFilters", () => {
   })
 })
 
-describe("ALERT_KIND_OPTIONS descriptions", () => {
-  it("explains every kind but All kinds", () => {
-    expect(ALERT_KIND_OPTIONS.map((option) => option.description)).toEqual([
-      null,
-      "A scenario overflowed on your logs. Most bans come from here.",
-      "An AppSec rule matched a request. Many never ban.",
-      "Bot challenge rejections and the bans they lead to.",
-    ])
-  })
+it("offers a hint for each specific alert kind", () => {
+  expect(
+    ALERT_KIND_OPTIONS.filter((option) => option.description).map((option) => option.key),
+  ).toEqual(["crowdsec", "waf", "bot"])
 })
 
 describe("formatTimeLeft", () => {

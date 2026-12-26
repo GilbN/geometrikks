@@ -134,12 +134,13 @@ describe("unclusteredZoom", () => {
   })
 })
 
+const at = (id: number, longitude: number, latitude: number): Feature<Point> => ({
+  type: "Feature",
+  geometry: { type: "Point", coordinates: [longitude, latitude] },
+  properties: { id },
+})
+
 describe("nearestFirst", () => {
-  const at = (id: number, longitude: number, latitude: number): Feature => ({
-    type: "Feature",
-    geometry: { type: "Point", coordinates: [longitude, latitude] },
-    properties: { id },
-  })
   // At zoom 8 a degree of longitude is 512 * 256 / 360, about 364 pixels.
   const ids = (features: Feature[]) => features.map((feature) => feature.properties?.id)
 
@@ -165,16 +166,10 @@ describe("nearestFirst", () => {
 })
 
 describe("predictUnclusteredZoom", () => {
-  const at = (id: number, longitude: number, latitude: number): Feature<Point> => ({
-    type: "Feature",
-    geometry: { type: "Point", coordinates: [longitude, latitude] },
-    properties: { id },
-  })
   // 0.01 degrees apart at the equator: 0.01 * 512 * 2^z / 360 pixels, which
   // passes the 50 px radius at zoom 12.
   const pair = [at(1, 10, 0), at(2, 10.01, 0), at(3, 40, 20)]
   const index = clusterIndex(pair, 50, 14)
-  const matching = (id: number) => (properties: Feature["properties"]) => properties?.id === id
 
   it("finds the zoom where the point leaves its cluster", () => {
     expect(predictUnclusteredZoom(index, [10, 0], matching(1), 7, 15)).toBe(12)

@@ -77,7 +77,8 @@ describe("toLiveRequests", () => {
     expect(requests[0].city).toBe("Oslo")
   })
 
-  it("skips an empty envelope", () => {
+  it("skips empty frames and empty envelopes", () => {
+    expect(toLiveRequests([], new Map(), 1000)).toEqual([])
     expect(toLiveRequests([envelope(null, null)], new Map(), 1000)).toEqual([])
   })
 
@@ -125,35 +126,22 @@ describe("toLiveRequests", () => {
     expect(requests[0].threat).toBe(true)
   })
 
-  it("marks a 5xx as an error but not a threat", () => {
-    const requests = toLiveRequests(
-      [envelope(geoData("1.1.1.1"), logData("1.1.1.1", 502))],
-      new Map(),
-      1000,
-    )
-
-    expect(requests[0].statusClass).toBe("5xx")
-    expect(requests[0].threat).toBe(false)
-  })
-
-  it("marks a refused request as a threat but leaves a 404 alone", () => {
+  it("marks a 403 as a threat and leaves 404 and 502 unmarked", () => {
     const requests = toLiveRequests(
       [
-        envelope(geoData("1.1.1.1"), logData("1.1.1.1", 403)),
-        envelope(geoData("2.2.2.2"), logData("2.2.2.2", 404)),
+        envelope(geoData("192.0.2.1"), logData("192.0.2.1", 403)),
+        envelope(geoData("192.0.2.2"), logData("192.0.2.2", 404)),
+        envelope(geoData("192.0.2.3"), logData("192.0.2.3", 502)),
       ],
       new Map(),
       1000,
     )
 
-    expect(requests[0].threat).toBe(true)
-    // Both are 4xx on the map and in the response mix; only one is a threat.
-    expect(requests[1].statusClass).toBe("4xx")
-    expect(requests[1].threat).toBe(false)
-  })
-
-  it("returns nothing for an empty heartbeat frame", () => {
-    expect(toLiveRequests([], new Map(), 1000)).toEqual([])
+    expect(requests).toMatchObject([
+      { statusClass: "4xx", threat: true },
+      { statusClass: "4xx", threat: false },
+      { statusClass: "5xx", threat: false },
+    ])
   })
 
   it("carries the server from either side of the envelope", () => {

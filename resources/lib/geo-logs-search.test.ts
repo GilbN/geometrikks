@@ -1,4 +1,4 @@
-import { defaultParseSearch, defaultStringifySearch } from "@tanstack/react-router"
+import { defaultParseSearch } from "@tanstack/react-router"
 import { describe, expect, it } from "vite-plus/test"
 
 import { addToPair } from "./filter-pairs"
@@ -46,15 +46,8 @@ describe("geo-logs search codec", () => {
   })
 
   it("decodes repeated server params into the server filter", () => {
-    const search = geoLogsSearchSchema.parse(defaultParseSearch("?server=a&server=b"))
+    const search = geoLogsSearchSchema.parse(defaultParseSearch("?server=a&server=b&host=old"))
     expect(decodeGeoLogsSearch(search).servers).toEqual(["a", "b"])
-  })
-
-  it("ignores the retired host param", () => {
-    for (const query of [defaultStringifySearch({ host: ["a"] }), "?host=a&host=b"]) {
-      const search = geoLogsSearchSchema.parse(defaultParseSearch(query))
-      expect(decodeGeoLogsSearch(search)).toEqual(EMPTY_GEO_LOG_FILTERS)
-    }
   })
 
   it("round-trips server filters through the URL shape", () => {

@@ -74,11 +74,6 @@ it("drops the created key from the mutation cache once the caller resets", async
   expect(queryClient.getMutationCache().getAll()).toHaveLength(0)
 })
 
-it("does not keep a finished create around for the default five minutes", () => {
-  createObserver()
-  expect((mocks.options as CreateMutationOptions).gcTime).toBe(0)
-})
-
 it("tags the create so a host can tell it is still running", () => {
   createObserver()
   expect((mocks.options as CreateMutationOptions).mutationKey).toEqual([

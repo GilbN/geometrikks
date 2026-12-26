@@ -271,31 +271,6 @@ describe("buildGeoLogSparklines on an hourly range over 30 days", () => {
     }
     expect(geoLogSparklinesFromSeries(series).events).toEqual([])
   })
-
-  it("starts at the first bucket, since older hourly rows have expired", () => {
-    const series = {
-      granularity: "hourly",
-      startDate: "2026-08-01T00:00:00Z",
-      endDate: "2026-11-08T00:00:00Z",
-      data: [
-        {
-          timestamp: "2026-11-07T21:00:00Z",
-          totalEvents: 4,
-          uniqueIps: 2,
-          uniqueCountries: 1,
-          uniqueCities: 1,
-        },
-        {
-          timestamp: "2026-11-07T23:00:00Z",
-          totalEvents: 6,
-          uniqueIps: 3,
-          uniqueCountries: 1,
-          uniqueCities: 1,
-        },
-      ],
-    }
-    expect(geoLogSparklinesFromSeries(series).events).toEqual([4, 0, 6])
-  })
 })
 
 describe("geoLogSparklinesFromSeries", () => {

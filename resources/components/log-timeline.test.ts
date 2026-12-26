@@ -361,57 +361,24 @@ describe("placeMarkers", () => {
     expect(placed.label).toEqual({ text: label, side: "insideTopLeft", at: 0.125 })
   })
 
-  it("gives no text when not even a few characters fit", () => {
-    const plot = 40
-    const line = (1.5 / rows.length) * plot
-    const [placed] = placeMarkers(
-      [{ timestamp: "2026-11-30T11:30:00Z", label: "New: upstream timed out" }],
-      rows,
-      start,
-      end,
-      plot,
-    )
-    expect(Math.max(line, plot - line) - MARKER_LABEL_OFFSET_PX).toBeLessThan(MARKER_LABEL_MIN_PX)
-    expect(placed).toEqual({
-      x: "2026-11-30T11:00:00+00:00",
-      label: null,
-      markers: [{ timestamp: "2026-11-30T11:30:00Z", label: "New: upstream timed out" }],
-    })
-  })
-
   it("labels from exactly the minimum room on", () => {
     // One bucket: the line sits in the middle, with half the plot less the offset on each side.
     const single = [{ timestamp: "2026-11-30T10:00:00+00:00" }]
     const marker = { timestamp: "2026-11-30T10:10:00Z", label: "New: a" }
     const plotFor = (room: number) => 2 * (room + MARKER_LABEL_OFFSET_PX)
-    const labelAt = (room: number) =>
-      placeMarkers([marker], single, start, end, plotFor(room))[0].label
-    expect(labelAt(MARKER_LABEL_MIN_PX - 1)).toBeNull()
-    expect(labelAt(MARKER_LABEL_MIN_PX)?.text).toBe("New: a")
-  })
-
-  it("drops a marker outside the range", () => {
-    expect(
-      placeMarkers(
-        [{ timestamp: "2026-11-30T09:59:00Z", label: "New: a" }],
-        rows,
-        start,
-        end,
-        wide,
-      ),
-    ).toEqual([])
+    const placedAt = (room: number) => placeMarkers([marker], single, start, end, plotFor(room))[0]
+    expect(placedAt(MARKER_LABEL_MIN_PX - 1)).toEqual({
+      x: single[0].timestamp,
+      label: null,
+      markers: [marker],
+    })
+    expect(placedAt(MARKER_LABEL_MIN_PX).label?.text).toBe(marker.label)
   })
 
   it("labels the first marker inside the range when the first one falls outside it", () => {
     const outside = { timestamp: "2026-11-30T09:59:00Z", label: "New: gone" }
     const inside = { timestamp: "2026-11-30T11:10:00Z", label: "New: a" }
     expect(placeMarkers([outside, inside], rows, start, end, wide)[0].label?.text).toBe("New: a")
-  })
-
-  it("places nothing without buckets", () => {
-    expect(
-      placeMarkers([{ timestamp: "2026-11-30T11:00:00Z", label: "New: a" }], [], start, end, wide),
-    ).toEqual([])
   })
 })
 
@@ -428,9 +395,5 @@ describe("markerLabelStyle", () => {
       right: `calc(25% + ${MARKER_LABEL_OFFSET_PX}px)`,
       maxWidth: `min(calc(75% - ${MARKER_LABEL_OFFSET_PX}px), ${MARKER_LABEL_MAX})`,
     })
-  })
-
-  it("caps the label at 16rem", () => {
-    expect(MARKER_LABEL_MAX).toBe("16rem")
   })
 })

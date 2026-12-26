@@ -4,7 +4,6 @@ import {
   IDLE_RELOAD_MS,
   INPUT_EVENTS,
   RELOAD_GUARD_STORAGE_KEY,
-  autoReloadAllowed,
   autoReloadPage,
   clearReloadGuard,
   createIdleReloader,
@@ -285,32 +284,18 @@ describe("isTextEntryElement", () => {
   })
 })
 
-describe("autoReloadAllowed", () => {
-  it("refuses the build that already reloaded once", () => {
-    expect(autoReloadAllowed("0.22.0", "0.22.0")).toBe(false)
+function stubStorage(storedKey?: string) {
+  const store = new Map<string, string>()
+  if (storedKey !== undefined) store.set(RELOAD_GUARD_STORAGE_KEY, storedKey)
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => void store.set(key, value),
+    removeItem: (key: string) => void store.delete(key),
   })
-
-  it("allows a build with no guard or a different one", () => {
-    expect(autoReloadAllowed("0.22.0", null)).toBe(true)
-    expect(autoReloadAllowed("0.23.0", "0.22.0")).toBe(true)
-  })
-
-  it("refuses when the page build is unknown", () => {
-    expect(autoReloadAllowed(null, null)).toBe(false)
-  })
-})
+  return store
+}
 
 describe("reload guard storage", () => {
-  function stubStorage() {
-    const store = new Map<string, string>()
-    vi.stubGlobal("sessionStorage", {
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => void store.set(key, value),
-      removeItem: (key: string) => void store.delete(key),
-    })
-    return store
-  }
-
   it("reloadPage stores the key and reloads", () => {
     const store = stubStorage()
     const reload = vi.fn()
@@ -363,17 +348,6 @@ describe("loadPage", () => {
 })
 
 describe("createReloadGuard", () => {
-  function stubStorage(storedKey: string | null) {
-    const store = new Map<string, string>()
-    if (storedKey !== null) store.set(RELOAD_GUARD_STORAGE_KEY, storedKey)
-    vi.stubGlobal("sessionStorage", {
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => void store.set(key, value),
-      removeItem: (key: string) => void store.delete(key),
-    })
-    return store
-  }
-
   it("blocks the page that reloaded for its own build and keeps the stored guard", () => {
     const store = stubStorage("0.23.0")
     const reloadGuard = createReloadGuard()
@@ -400,7 +374,7 @@ describe("createReloadGuard", () => {
   })
 
   it("refuses while the page build is unknown", () => {
-    stubStorage(null)
+    stubStorage()
     expect(createReloadGuard().allows(null)).toBe(false)
   })
 })

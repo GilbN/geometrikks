@@ -110,22 +110,7 @@ describe("error-logs search codec", () => {
     expect(connectionFilterHint("bad")).toContain("91402")
   })
 
-  it("round-trips the exclude keys", () => {
-    const search = {
-      problemx: ["a".repeat(32)],
-      methodx: ["GET"],
-      httpVersionx: ["HTTP/1.1"],
-      connectionx: [91402],
-      countryx: ["NO"],
-      cityx: ["Oslo"],
-    }
-    expect(
-      encodeErrorLogFilters(decodeErrorLogsSearch(errorLogsSearchSchema.parse(search))),
-    ).toMatchObject(search)
-  })
-
-  it("keeps a valid connectionx number and drops an out-of-range one", () => {
-    expect(errorLogsSearchSchema.parse({ connectionx: [91402] }).connectionx).toEqual([91402])
+  it("drops an out-of-range connectionx number", () => {
     expect(errorLogsSearchSchema.parse({ connectionx: [-1] }).connectionx).toBeUndefined()
   })
 

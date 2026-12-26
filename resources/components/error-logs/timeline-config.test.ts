@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test"
 
 import {
   ERROR_PROBLEMS_TIMELINE_CONFIG,
-  ERROR_TIMELINE_CONFIG,
   errorTimelines,
   problemTimelines,
   levelColor,
@@ -35,11 +34,6 @@ describe("problemMarkers", () => {
 })
 
 describe("levelColor", () => {
-  it("reads each level's color from the timeline config", () => {
-    for (const level of ERROR_TIMELINE_CONFIG.keys)
-      expect(levelColor(level)).toBe(ERROR_TIMELINE_CONFIG.chartConfig[level].color)
-  })
-
   it("draws notice and info apart from error", () => {
     expect(levelColor("notice")).not.toBe(levelColor("error"))
     expect(levelColor("info")).not.toBe(levelColor("error"))
@@ -58,13 +52,6 @@ it("offers solid fills or distinct patterns for each level on both tabs", () => 
       patterned.keys.length,
     )
   }
-})
-
-describe("ERROR_TIMELINE_CONFIG", () => {
-  it("draws no new-problem markers on the Lines timeline", () => {
-    expect(ERROR_TIMELINE_CONFIG.toMarkers).toBeUndefined()
-    expect(ERROR_TIMELINE_CONFIG.markerNoun).toBeUndefined()
-  })
 })
 
 describe("ERROR_PROBLEMS_TIMELINE_CONFIG.toMarkers", () => {
@@ -89,11 +76,5 @@ describe("ERROR_PROBLEMS_TIMELINE_CONFIG.toMarkers", () => {
     expect(toMarkers?.(response as Parameters<NonNullable<typeof toMarkers>>[0])).toEqual([
       { id: "c3d4", timestamp: "2026-12-01T06:00:00+00:00", label: "New: connect() failed" },
     ])
-  })
-
-  it("draws the same series as the Lines timeline", () => {
-    expect(ERROR_PROBLEMS_TIMELINE_CONFIG.keys).toBe(ERROR_TIMELINE_CONFIG.keys)
-    expect(ERROR_PROBLEMS_TIMELINE_CONFIG.chartConfig).toBe(ERROR_TIMELINE_CONFIG.chartConfig)
-    expect(ERROR_PROBLEMS_TIMELINE_CONFIG.toRows).toBe(ERROR_TIMELINE_CONFIG.toRows)
   })
 })

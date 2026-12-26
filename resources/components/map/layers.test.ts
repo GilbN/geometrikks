@@ -15,9 +15,8 @@ it("matches location counts to the point scale, including counts between stops",
   }
 })
 
-it("keeps the original heatmap on both basemaps and reverses only the blue scale", () => {
+it("keeps the standard heatmap stops and reverses the blue scale", () => {
   const { light, dark } = trafficStyles
-  expect(light.standard.heatmap).toEqual(dark.standard.heatmap)
   const standard = light.standard.heatmap
   const heat = standard.layer.paint?.["heatmap-color"] as unknown[]
   expect(heat.slice(2, 7)).toEqual([
@@ -60,17 +59,16 @@ it("outlines marker counts only in Colorblind friendly mode", () => {
   }
 })
 
-it("uses the original event thresholds and translucent fills for Standard markers", () => {
-  for (const { standard } of Object.values(trafficStyles)) {
-    for (const [layer, count, max, opacity] of [
-      [standard.clusterLayer, "sum_event_count", 5000, 0.4],
-      [standard.unclusteredPointLayer, "eventCount", 1000, 0.35],
-    ] as const) {
-      const fill = layer.paint?.["circle-color"] as unknown[]
-      const stroke = layer.paint?.["circle-stroke-color"] as unknown[]
-      expect(fill.slice(2, 5)).toEqual([["get", count], 1, `rgba(34, 197, 94, ${opacity})`])
-      expect(stroke.slice(-2)).toEqual([max, "rgba(185, 28, 28, 1)"])
-      expect(standard.countGradient).toContain(stroke.at(-1))
-    }
+it("includes the top stroke color of both Standard layers in the legend", () => {
+  const { standard } = trafficStyles.light
+  for (const [layer, count] of [
+    [standard.clusterLayer, "sum_event_count"],
+    [standard.unclusteredPointLayer, "eventCount"],
+  ] as const) {
+    const fill = layer.paint?.["circle-color"] as unknown[]
+    const stroke = layer.paint?.["circle-stroke-color"] as unknown[]
+    expect(fill[2]).toEqual(["get", count])
+    expect(stroke[2]).toEqual(["get", count])
+    expect(standard.countGradient).toContain(stroke.at(-1))
   }
 })

@@ -31,8 +31,10 @@ describe("card charts preference", () => {
     const data = stubStorage({ "geometrikks-overview-charts": "false" })
     expect(loadCardChartsPreference("overview")).toBe(false)
     expect(loadCardChartsPreference("geo-logs")).toBe(true)
-    saveCardChartsPreference("geo-logs", false)
+    setCardCharts("geo-logs", false)
     expect(data.get("geometrikks-geo-logs-charts")).toBe("false")
+    setCardCharts("geo-logs", true)
+    expect(data.get("geometrikks-geo-logs-charts")).toBe("true")
     expect(data.get("geometrikks-overview-charts")).toBe("false")
   })
 
@@ -60,14 +62,5 @@ describe("card charts preference", () => {
     })
     expect(loadCardChartsPreference("geo-logs")).toBe(true)
     expect(() => saveCardChartsPreference("geo-logs", false)).not.toThrow()
-  })
-
-  it("saves a choice made through the shared setter", () => {
-    const data = stubStorage()
-    setCardCharts("geo-logs", false)
-    expect(data.get("geometrikks-geo-logs-charts")).toBe("false")
-    setCardCharts("geo-logs", true)
-    expect(data.get("geometrikks-geo-logs-charts")).toBe("true")
-    expect(data.has("geometrikks-overview-charts")).toBe(false)
   })
 })

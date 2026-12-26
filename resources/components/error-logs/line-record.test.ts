@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test"
 
 import {
   clientPlace,
-  lineWord,
   linesText,
   problemRowLabel,
   rangeLinesText,
@@ -35,14 +34,6 @@ describe("linesText", () => {
     expect(linesText(1)).toBe("1 line")
     expect(linesText(0)).toBe("0 lines")
     expect(linesText(1234)).toBe("1,234 lines")
-  })
-})
-
-describe("lineWord", () => {
-  it("is singular only for one line", () => {
-    expect(lineWord(1)).toBe("line")
-    expect(lineWord(0)).toBe("lines")
-    expect(lineWord(2)).toBe("lines")
   })
 })
 

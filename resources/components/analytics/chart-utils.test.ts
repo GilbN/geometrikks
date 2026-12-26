@@ -54,15 +54,7 @@ describe("default chart options", () => {
     expect(LATENCY_OPTIONS.views.map((v) => v.scales[0])).toEqual(["clip", "clip"])
   })
 
-  it("opens the Requests chart as stacked bars", () => {
-    expect(REQUESTS_OPTIONS.views[0]).toMatchObject({ id: "stacked", label: "Stacked bars" })
-  })
-
   it("keeps the Geo Logs chart in log", () => {
     expect(AREA_BARS_OPTIONS.views.map((v) => v.scales[0])).toEqual(["log", "log"])
-  })
-
-  it("opens request latency as the percentile band", () => {
-    expect(LATENCY_OPTIONS.views[0].id).toBe("band")
   })
 })

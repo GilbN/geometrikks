@@ -45,10 +45,6 @@ function linesMatching(pattern: RegExp) {
 }
 
 describe("tokens", () => {
-  it("has no retired geo-cyan aliases anywhere", () => {
-    expect(linesMatching(/geo-cyan|geo-glow/)).toEqual([])
-  })
-
   it("boots the stored theme before first paint with the keys the provider uses", () => {
     const html = themeHead()
     const provider = read("components/theme-provider.tsx")
@@ -75,8 +71,8 @@ describe("tokens", () => {
       expect(read(file)).not.toContain('defaultTheme="dark"')
   })
 
-  it("has no retired accent or dark appearance attributes", () => {
-    expect(linesMatching(/data-accent|data-dark-appearance/)).toEqual([])
+  it("keeps retired theme tokens and attributes out of the app", () => {
+    expect(linesMatching(/geo-cyan|geo-glow|data-accent|data-dark-appearance/)).toEqual([])
   })
 })
 

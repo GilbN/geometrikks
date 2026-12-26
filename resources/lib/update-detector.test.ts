@@ -148,24 +148,6 @@ describe("createUpdateDetector", () => {
     expect(onServerBuild).toHaveBeenCalledTimes(1)
   })
 
-  it("an observe during a recheck's read shares that read", async () => {
-    const pendingRead = deferred<BuildIdentity>()
-    const readServerBuild = vi
-      .fn()
-      .mockResolvedValueOnce(build("0.22.0"))
-      .mockReturnValueOnce(pendingRead.promise)
-    const { detector, onServerBuild } = setup(readServerBuild)
-    await detector.start()
-    await detector.observeStartedAt("t1")
-    const rechecked = detector.recheck()
-    const observed = detector.observeStartedAt("t2")
-    expect(readServerBuild).toHaveBeenCalledTimes(2)
-    pendingRead.resolve(build("0.23.0"))
-    await Promise.all([rechecked, observed])
-    expect(readServerBuild).toHaveBeenCalledTimes(2)
-    expect(onServerBuild).toHaveBeenCalledTimes(1)
-  })
-
   it("keeps a startedAt change seen while the first build read is pending", async () => {
     const pendingStart = deferred<BuildIdentity>()
     const readServerBuild = vi

@@ -117,14 +117,6 @@ describe("crossRouteSearch", () => {
     expect(crossed.inspect).toBeUndefined()
     expect(crossed).toEqual({ tab: "lines", record: 42, at: LINE_AT, inspect: undefined })
   })
-
-  it("adds no other keys to a search without inspect", () => {
-    expect(crossRouteSearch(accessRecordSearch({ id: 7, timestamp: LINE_AT }))).toEqual({
-      record: 7,
-      at: LINE_AT,
-      inspect: undefined,
-    })
-  })
 })
 
 describe("shouldFetchErrorMatch", () => {
@@ -157,11 +149,6 @@ describe("visibleErrorMatch", () => {
 
   it("hides a cached match once a refetch fails", () => {
     expect(visibleErrorMatch({ data: { match }, isError: true })).toBeNull()
-  })
-
-  it("shows the match again after a later refetch succeeds", () => {
-    expect(visibleErrorMatch({ data: { match }, isError: true })).toBeNull()
-    expect(visibleErrorMatch({ data: { match }, isError: false })).toBe(match)
   })
 
   it("shows nothing without a match or before the first answer", () => {

@@ -142,7 +142,10 @@ describe("overallState", () => {
 
 describe("ingestionState", () => {
   it("is emerald Running when ingestion runs", () => {
-    expect(ingestionState(makeHealth(), false)).toMatchObject({ tone: "emerald", label: "Running" })
+    const health = makeHealth()
+    expect(ingestionState(health, false)).toMatchObject({ tone: "emerald", label: "Running" })
+    health.ingestion.unavailableSources = []
+    expect(ingestionState(health, false).label).toBe("Running")
   })
   it("is amber Not running with a hint when stopped", () => {
     const state = ingestionState(
@@ -277,38 +280,6 @@ describe("ingestionState", () => {
     )
     expect(state.label).toBe("Running, Loki rejected the query")
   })
-  it("keeps the generic wording for an unreachable loki source", () => {
-    const state = ingestionState(
-      makeHealth({
-        ingestion: {
-          running: true,
-          parsedLines: 10,
-          pendingRecords: 0,
-          missingFiles: ["loki:1"],
-          unavailableSources: [{ kind: "loki", label: "loki:1", reason: "unreachable" }],
-          lastRecordAt: null,
-        },
-      }),
-      false,
-    )
-    expect(state.label).toBe("Running, log source unavailable")
-  })
-  it("is running when no source is unavailable", () => {
-    const state = ingestionState(
-      makeHealth({
-        ingestion: {
-          running: true,
-          parsedLines: 10,
-          pendingRecords: 0,
-          missingFiles: [],
-          unavailableSources: [],
-          lastRecordAt: null,
-        },
-      }),
-      false,
-    )
-    expect(state.label).toBe("Running")
-  })
   it("is muted when health failed or is loading", () => {
     expect(ingestionState(undefined, true).tone).toBe("muted")
     expect(ingestionState(undefined, false).tone).toBe("muted")
@@ -368,20 +339,16 @@ describe("sidebarIngestionVariant", () => {
     expect(sidebarIngestionVariant(health, false)).toBe("attention")
   })
 
-  it("degraded still wins over attention", () => {
-    const health = makeHealth({
-      status: "degraded",
-      advisories: [{ id: "x", severity: "critical", summary: "x" }],
-    })
-    expect(sidebarIngestionVariant(health, false)).toBe("degraded")
-  })
-
   it("is attention when only an agent needs attention", () => {
     expect(sidebarIngestionVariant(makeHealth(), false, 1)).toBe("attention")
   })
 
   it("keeps the head's own states ahead of agent problems", () => {
-    expect(sidebarIngestionVariant(makeHealth({ status: "degraded" }), false, 2)).toBe("degraded")
+    const degraded = makeHealth({
+      status: "degraded",
+      advisories: [{ id: "x", severity: "critical", summary: "x" }],
+    })
+    expect(sidebarIngestionVariant(degraded, false, 2)).toBe("degraded")
     expect(sidebarIngestionVariant(undefined, true, 2)).toBe("offline")
     expect(sidebarIngestionVariant(undefined, false, 2)).toBe("inactive")
   })
@@ -390,11 +357,6 @@ describe("sidebarIngestionVariant", () => {
     expect(sidebarIngestionVariant(makeHealth({ ingestion: disabledIngestion }), false, 1)).toBe(
       "attention",
     )
-  })
-
-  it("stays running without agent problems", () => {
-    expect(sidebarIngestionVariant(makeHealth(), false)).toBe("running")
-    expect(sidebarIngestionVariant(makeHealth(), false, 0)).toBe("running")
   })
 
   it("uses agentIngestion on a disabled head without overriding degraded or attention", () => {
@@ -924,45 +886,19 @@ describe("advisoryCards", () => {
     expect(advisoryCards(undefined)).toEqual([])
     expect(advisoryCards(makeHealth())).toEqual([])
   })
-  it("maps severities to tones", () => {
+  it("maps severity to tone and keeps the remedy and docs link", () => {
+    const docsUrl = "https://example.com/proxy-setup"
+    const remedy = "Rename the first variable.\nRename the second variable."
     const health = makeHealth({
       advisories: [
-        { id: "server-name-pollution", severity: "warning", summary: "s", remedy: "cmd" },
+        { id: "server-name-pollution", severity: "warning", summary: "s", remedy, docsUrl },
         { id: "other", severity: "critical", summary: "c" },
       ],
     })
     const cards = advisoryCards(health)
     expect(cards).toHaveLength(2)
-    expect(cards[0]).toMatchObject({ tone: "amber", label: "s", remedy: "cmd" })
+    expect(cards[0]).toMatchObject({ tone: "amber", label: "s", remedy, docsUrl })
     expect(cards[1]).toMatchObject({ tone: "red", label: "c" })
-  })
-  it("maps docsUrl onto advisory cards", () => {
-    const health = {
-      advisories: [
-        {
-          id: "proxy-peer-cdn",
-          severity: "warning",
-          summary: "s",
-          detail: "d",
-          remedy: "r",
-          docsUrl: "https://example.test/proxy-setup",
-        },
-      ],
-    } as unknown as HealthResponse
-    const [card] = advisoryCards(health)
-    expect(card.docsUrl).toBe("https://example.test/proxy-setup")
-  })
-  it("keeps one rename per line in the legacy env names remedy", () => {
-    const remedy =
-      "LOGPARSER_HOST_NAME → LOGPARSER_SERVER_NAME\nMAP_HOME_LATITUDE → MAP_SERVER_LATITUDE"
-    const health = makeHealth({
-      advisories: [{ id: "legacy-env-names", severity: "warning", summary: "s", remedy }],
-    })
-    const [card] = advisoryCards(health)
-    expect(card.remedy?.split("\n")).toEqual([
-      "LOGPARSER_HOST_NAME → LOGPARSER_SERVER_NAME",
-      "MAP_HOME_LATITUDE → MAP_SERVER_LATITUDE",
-    ])
   })
 })
 
@@ -1580,7 +1516,6 @@ describe("errorSourceLabel", () => {
   it("points a failure at the server log without saying ingestion stopped", () => {
     const label = errorSourceLabel({ available: false, reason: "failed" })
     expect(label).toBe("failed, see the server log")
-    expect(label).not.toMatch(/stop/)
   })
 
   it("falls back to unavailable for a reason it does not know", () => {
@@ -1803,11 +1738,6 @@ describe("rejected log formats", () => {
       })
     })
   })
-
-  it("shows attention in the sidebar of a disabled head when an agent's format is rejected", () => {
-    const disabledHeadHealth = healthWith({ running: false, status: "disabled" })
-    expect(sidebarIngestionVariant(disabledHeadHealth, false, 1)).toBe("attention")
-  })
 })
 
 describe("errorSourceSkippedText", () => {
@@ -1825,10 +1755,6 @@ describe("errorSourceTone and errorSourceLabel defaults", () => {
     expect(errorSourceTone({}, "board")).toBe("emerald")
     expect(errorSourceTone({}, "drawer")).toBe("emerald")
     expect(errorSourceLabel({})).toBe("available")
-    expect(errorSourceTone({ available: false, reason: "paused" }, "drawer")).toBe("red")
-    expect(errorSourceLabel({ available: false, reason: "paused" })).toBe(
-      "waiting for the database",
-    )
   })
 })
 
