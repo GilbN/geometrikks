@@ -1,11 +1,14 @@
 """refresh_caggs_range must bind timestamps as query args, never interpolate."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from structlog.testing import capture_logs
 
+from geometrikks.server import timescale
 from geometrikks.server.timescale import refresh_caggs_range, whole_day_window
 
 pytestmark = pytest.mark.anyio
@@ -14,13 +17,9 @@ START = datetime(2026, 1, 1, tzinfo=UTC)
 END = datetime(2026, 2, 1, tzinfo=UTC)
 
 
-RAW_CHUNKS = [{"range_start": START, "range_end": END}]
-
-
-def make_engine(recorder: list) -> MagicMock:
+def make_engine(recorder: list, chunks: Sequence[tuple[datetime, datetime]] = ((START, END),)) -> MagicMock:
     """Engine whose raw asyncpg connection records execute(sql, *args) calls."""
     driver = MagicMock()
-    driver.fetch = AsyncMock(return_value=RAW_CHUNKS)
 
     async def record_execute(sql, *args):
         recorder.append((sql, args))
@@ -31,12 +30,14 @@ def make_engine(recorder: list) -> MagicMock:
     raw.driver_connection = driver
 
     conn = MagicMock()
+    conn.execute = AsyncMock(return_value=chunks)
     conn.get_raw_connection = AsyncMock(return_value=raw)
     conn.__aenter__ = AsyncMock(return_value=conn)
     conn.__aexit__ = AsyncMock(return_value=False)
 
     engine = MagicMock()
     engine.connect = MagicMock(return_value=conn)
+    engine.driver = driver
     return engine
 
 
@@ -124,38 +125,15 @@ async def test_cagg_summary_returned_when_only_geo_events_exist():
 
 
 async def test_refresh_caggs_range_force_flag_adds_force_argument() -> None:
-    from datetime import datetime
-    from unittest.mock import AsyncMock, MagicMock
+    calls: list = []
+    engine = make_engine(calls)
 
-    from geometrikks.server import timescale
+    await refresh_caggs_range(engine, start=START, end=END, caggs=["summary_hourly_stats"], force=True)
+    await refresh_caggs_range(engine, start=START, end=END, caggs=["summary_hourly_stats"])
 
-    driver = MagicMock()
-    driver.execute = AsyncMock()
-    driver.fetch = AsyncMock(return_value=RAW_CHUNKS)
-    raw = MagicMock()
-    raw.driver_connection = driver
-    conn = MagicMock()
-    conn.get_raw_connection = AsyncMock(return_value=raw)
-    conn.__aenter__ = AsyncMock(return_value=conn)
-    conn.__aexit__ = AsyncMock(return_value=False)
-    engine = MagicMock()
-    engine.connect = MagicMock(return_value=conn)
-
-    start = datetime(2026, 1, 1, tzinfo=UTC)
-    end = datetime(2026, 1, 2, tzinfo=UTC)
-    failed = await timescale.refresh_caggs_range(
-        engine, start=start, end=end, caggs=["summary_hourly_stats"], force=True
-    )
-    assert failed == []
-    assert driver.execute.await_args is not None
-    sql = driver.execute.await_args.args[0]
-    assert "force => true" in sql
-    assert "summary_hourly_stats" in sql
-
-    driver.execute.reset_mock()
-    await timescale.refresh_caggs_range(engine, start=start, end=end, caggs=["summary_hourly_stats"])
-    assert driver.execute.await_args is not None
-    assert "force" not in driver.execute.await_args.args[0]
+    [(forced, _), (plain, _)] = calls
+    assert "force => true" in forced
+    assert "force" not in plain
 
 
 @pytest.mark.parametrize(
@@ -230,3 +208,27 @@ async def test_refresh_skips_a_view_with_no_complete_bucket() -> None:
     )
     assert calls == []
     assert failed == []
+
+
+async def test_a_failed_window_is_named_and_does_not_stop_the_others(monkeypatch) -> None:
+    """Operators copy the logged range into a manual refresh, so it must hold no expired day."""
+    monkeypatch.setattr(timescale.asyncio, "sleep", AsyncMock())
+    days = [START + timedelta(days=offset) for offset in (0, 10, 20)]
+    attempts: list[datetime] = []
+    errors = {days[0]: ["concurrent refresh"], days[1]: ["lock timeout"]}
+
+    async def execute(sql: str, start: datetime, end: datetime) -> None:
+        attempts.append(start)
+        if errors.get(start):
+            raise RuntimeError(errors[start].pop())
+
+    engine = make_engine([], chunks=[(day, day + timedelta(days=1)) for day in days])
+    engine.driver.execute = execute
+
+    with capture_logs() as logs:
+        failed = await refresh_caggs_range(engine, start=START, end=END, caggs=["summary_daily_stats"])
+
+    assert failed == ["summary_daily_stats"]
+    assert attempts == [days[0], days[0], days[1], days[2]]
+    [warning] = [entry for entry in logs if entry["log_level"] == "warning"]
+    assert warning["positional_args"][1:3] == (days[1], days[1] + timedelta(days=1))

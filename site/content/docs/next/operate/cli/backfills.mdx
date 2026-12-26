@@ -39,7 +39,7 @@ Before you confirm, check the list of server names and row counts. The list come
 
 Both commands refresh `server_daily_stats` and `log_source_daily_stats` for the Server filters. After consolidation, the per-IP aggregates for the Geo Logs Servers column can still contain the old names.
 
-The refresh policies cover only the last 3 hours of the hourly aggregate and the last 3 days of the daily aggregate. `backfill-geo-servers` fills only buckets without server data. For ranges over 24 hours, Geo Logs can therefore show old names for earlier traffic.
+The refresh policies cover the last 3 hours of the hourly aggregate and the last 3 days of the daily aggregate. Every 6 hours, a separate job refreshes all aggregates for days that still have raw rows. It stops one day short of the raw retention limit. For ranges over 24 hours, Geo Logs can show old names until that job runs. Where the raw rows have expired, the old names stay permanently. `backfill-geo-servers` fills only buckets without server data.
 
 ## backfill-geo-servers
 
@@ -115,15 +115,17 @@ If an aggregate refresh fails, the response times remain empty. The command name
 
 ## When an aggregate refresh fails
 
-Repeating `backfill-asn` or `backfill-timings` does not retry a failed refresh. The changed rows no longer match the filter, so the command skips the refresh. Automatic refreshes cover only the last 3 hours of hourly data and the last 3 days of daily data.
+Repeating `backfill-asn` or `backfill-timings` does not retry a failed refresh. The changed rows no longer match the filter, so the command skips the refresh.
 
-**Use only the time range in the warning.** If the raw rows have expired, a refresh erases the aggregate data for that period.
+Every 6 hours, a job retries the refresh for days that still have raw rows. It stops one day short of the raw retention limit. If the raw rows expire within a day, refresh the aggregate manually before they expire. Otherwise, use the command below only if you don't want to wait.
 
-1. Find each `CAGG refresh failed:` warning above the error. It gives the aggregate name, start time, end time and cause.
+**Use only the time range in the warning.** Each range covers days that still had raw rows when the refresh ran. If the raw rows have since expired, a refresh erases the aggregate data for that period.
+
+1. Find each `CAGG refresh failed:` warning above the error. It gives the aggregate name, start time, end time and cause. One aggregate can have several warnings, one per time range.
 2. Correct the cause of the failure.
 3. Replace the aggregate name and both times in the example with the values from the warning.
 4. For `backfill-timings`, add `force => true` after the end time, as in `'2026-11-11 00:00:00+00', force => true`.
-5. Run the command for each affected aggregate.
+5. Run the command once per warning.
 
 ```bash
 docker compose exec timescale_db psql -U geouser -d geometrikks \

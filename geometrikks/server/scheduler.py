@@ -6,7 +6,7 @@ CAGG Refresh Strategy:
 
 - The scheduler handles supplementary tasks:
   1. GeoLocation.last_hit refresh (updates regular table from hypertable data)
-  2. Manual CAGG refresh for backfilling or forcing updates
+  2. A 6-hourly refresh of every CAGG, for rows the policies are too late for
 """
 
 from __future__ import annotations
@@ -305,7 +305,7 @@ async def create_scheduler(
 
     Scheduled Jobs (mode="full"):
     - Location last_hit refresh: every 10 minutes by default (SCHEDULER_LOCATION_REFRESH_INTERVAL_MINUTES)
-    - Full CAGG refresh: Every 6 hours (catches up any missed data)
+    - Full CAGG refresh: Every 6 hours (rows that arrived too late for the refresh policies)
     - GeoLite2 refresh: weekly by default
     - Proxy peer scan: every 5 minutes, when APP_PROXY_ADVISORY is on
     - Agent health check: every minute, logs agent state changes
@@ -359,9 +359,6 @@ async def create_scheduler(
             settings.scheduler.location_refresh_interval_minutes,
         )
 
-        # Full CAGG refresh (every 6 hours)
-        # This ensures all continuous aggregates are in sync
-        # Useful for catching up any data that might have been missed
         scheduler.add_job(
             refresh_all_caggs_job,
             IntervalTrigger(hours=6),
