@@ -46,6 +46,20 @@ jobs:
               echo "Stable releases must be tagged at the current main HEAD."
               exit 1
             }
+            # Compare files, not commits: main gets a merge commit that no dev tag points to.
+            tag_tree="$(git rev-parse "${tag_commit}^{tree}")"
+            dev_build=""
+            while read -r dev_tag; do
+              if [[ "$(git rev-parse "${dev_tag}^{tree}")" == "${tag_tree}" ]]; then
+                dev_build="${dev_tag}"
+              fi
+            done < <(git tag --list "${tag}-dev.*")
+            [[ -n "${dev_build}" ]] || {
+              echo "No ${tag}-dev.N tag has the same files as ${tag}."
+              echo "Tag the release commit on develop as ${tag}-dev.N and try that build first."
+              exit 1
+            }
+            echo "Matching dev build: ${dev_build}"
             if git merge-base --is-ancestor origin/develop "${tag_commit}"; then
               move_develop="true"
             fi
