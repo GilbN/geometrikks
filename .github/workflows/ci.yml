@@ -36,7 +36,7 @@ jobs:
   integration-shard:
     name: integration ${{ matrix.shard }}/${{ strategy.job-total }}
     outputs:
-      shard-count: ${{ strategy.job-total }}
+      shard-count: ${{ steps.tests.outputs.total }}
     strategy:
       fail-fast: false
       matrix:
@@ -65,18 +65,40 @@ jobs:
       - name: Sync dependencies
         run: uv sync --frozen
       - name: Run integration tests
+        id: tests
         env:
           IT_DB_HOST: localhost
           IT_DB_PORT: "5432"
           IT_DB_USER: geouser
           IT_DB_PASSWORD: geopass
-          IT_DB_NAME: geometrikks_it_${{ github.run_id }}_${{ github.run_attempt }}_${{ matrix.shard }}
-        run: uv run --frozen python .github/scripts/integration_shards.py run ${{ matrix.shard }} ${{ strategy.job-total }}
+        run: |
+          first=${{ matrix.shard }}
+          runners=${{ strategy.job-total }}
+          second=$((first + runners))
+          total=$((2 * runners))
+          echo "total=$total" >> "$GITHUB_OUTPUT"
+
+          # App startup writes logs and .litestar.json in the working directory.
+          git checkout-index --all --prefix="$RUNNER_TEMP/second/"
+          run_shard() {
+            IT_DB_NAME="geometrikks_it_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}_$1" \
+              "$GITHUB_WORKSPACE/.venv/bin/python" .github/scripts/integration_shards.py run "$1" "$total"
+          }
+          run_shard "$first" > "$RUNNER_TEMP/first.log" 2>&1 &
+          pid=$!
+          first_status=0
+          second_status=0
+          (cd "$RUNNER_TEMP/second" && run_shard "$second") || second_status=$?
+          wait "$pid" || first_status=$?
+          cat "$RUNNER_TEMP/first.log"
+          echo "Shard $first exited with $first_status. Shard $second exited with $second_status."
+          mv "$RUNNER_TEMP/second/integration-$second.json" .
+          (( first_status == 0 && second_status == 0 ))
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: integration-${{ matrix.shard }}
-          path: integration-${{ matrix.shard }}.json
+          path: integration-*.json
           # A partial rerun replaces only the reports for the shards that ran again.
           overwrite: true
           if-no-files-found: error
