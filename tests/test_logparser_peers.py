@@ -101,10 +101,11 @@ def test_reserved_is_not_private_and_not_recorded() -> None:
     assert window.summary().lines == 0
 
 
-def test_private_line_recorded() -> None:
+@pytest.mark.parametrize("ip", ["172.18.0.1", "::ffff:172.18.0.1", "0.0.0.0"])
+def test_private_line_recorded(ip: str) -> None:
     window = PeerWindow(size=100)
     parser = make_parser(window=window)
-    parse(parser, "172.18.0.1")
+    parse(parser, ip)
     s = window.summary()
     assert s.lines == 1 and s.private_share == 1.0
 

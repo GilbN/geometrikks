@@ -63,10 +63,10 @@ def validate_ip_filter(values: Iterable[str] | None) -> None:
 def client_ip_sql(column: str) -> str:
     """SQL for ``column`` with an IPv4-mapped address (::ffff:192.0.2.10) in its IPv4 form.
 
-    PostgreSQL never matches a mapped address against an IPv4 network, and
-    ingest stores client addresses as logged. Matching the unwrapped form
-    against ``drop_networks.cidr`` keeps the join on its GiST index, and
-    counting it makes the two forms of one client a single IP.
+    PostgreSQL never matches a mapped address against an IPv4 network.
+    Matching the unwrapped form against ``drop_networks.cidr`` keeps the join
+    on its GiST index, and counting it makes the two forms of one client a
+    single IP.
     """
     return (
         f"CASE WHEN {column} <<= '::ffff:0:0/96'::inet "

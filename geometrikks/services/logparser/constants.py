@@ -1,7 +1,5 @@
 import re
 
-MONITORED_IP_TYPES: list[str] = ['PUBLIC', 'ALLOCATED APNIC', 'ALLOCATED ARIN', 'ALLOCATED RIPE NCC', 'ALLOCATED LACNIC', 'ALLOCATED AFRINIC']
-
 
 class Rgx:
     """Regular expression patterns for the log file."""

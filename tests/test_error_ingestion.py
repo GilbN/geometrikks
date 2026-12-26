@@ -388,6 +388,19 @@ async def test_ignored_ip_dropped_at_seal(tmp_path: Path) -> None:
     assert service.ignored_lines == 1
 
 
+async def test_a_mapped_client_is_stored_as_ipv4(tmp_path: Path) -> None:
+    path = tmp_path / "error.log"
+    write_lines(path, head_line(client="::ffff:198.51.100.7"))
+    error_input = file_input(path)
+    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
+
+    await service.start()
+    await wait_until(lambda: error_input.lines_read == 1)
+    await service.stop(timeout=5.0)
+
+    assert [record.fields.client_ip for record in all_lines(flushed)] == ["198.51.100.7"]
+
+
 async def test_private_clients_kept(tmp_path: Path) -> None:
     path = tmp_path / "error.log"
     write_lines(path, head_line(client="10.0.0.5"))

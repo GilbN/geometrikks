@@ -178,3 +178,13 @@ async def test_report_shows_no_listing_with_drop_disabled(migrated_database_url,
 
     assert ip_report["target"]["asnDrop"] is False
     assert (ip_report["ips"][0]["dropNetwork"], ip_report["ips"][0]["asnDrop"]) == (None, False)
+
+
+async def test_report_finds_the_requests_of_a_mapped_address(migrated_database_url, pg_session_maker, clean_tables):
+    async with pg_session_maker() as session:
+        await _insert_log(session, ts=NOW - timedelta(hours=1))
+        await session.commit()
+
+    report = await _fetch_report(build_settings(migrated_database_url), {"ipAddress": f"::ffff:{SCANNER}"})
+
+    assert (report["target"]["ipAddress"], report["ips"][0]["totalRequests"]) == (SCANNER, 1)

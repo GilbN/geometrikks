@@ -15,8 +15,8 @@ from geometrikks.services.logparser.formats import IMPORT_FORMATS
 from geometrikks.services.logparser.logparser import (
     LogParser,
     check_ip_type,
-    get_ip_type,
     make_cached_city_lookup,
+    make_cached_ignore_check,
 )
 from geometrikks.services.logparser.schemas import (
     ACCESS_LOG_COLUMN_WIDTHS,
@@ -161,16 +161,6 @@ def test_non_dash_referrer_does_not_swallow_following_fields(ipv4_log_pattern: r
     assert m.group("user_agent") == "curl/8.0"
     assert m.group("request_time") == "0.002"
     assert m.group("upstream_response_time") == "0.001"
-
-def test_get_ip_type(log_parser: LogParser) -> None:
-    """Test the module-level get_ip_type function."""
-    assert get_ip_type("10.10.10.1") == "PRIVATE"
-    assert get_ip_type("52.53.54.55") == "PUBLIC"
-
-def test_get_ip_type_invalid(log_parser: LogParser) -> None:
-    """Test the get_ip_type function with an invalid IP address."""
-    assert get_ip_type("10.10.10.256") == ""
-
 
 def test_check_ip_type_module_level_cached() -> None:
     """check_ip_type is a module-level lru_cache keyed on ip only."""
@@ -925,3 +915,46 @@ class TestColumnWidths:
 
         assert record is not None and record.access_log is not None
         assert record.access_log.http_version == "P" * 10
+
+
+@pytest.mark.parametrize(
+    ("logged", "stored"),
+    [
+        ("2001:db8::7", "2001:db8::7"),
+        ("2a10::7", "2a10::7"),
+        ("2001:3c00::7", "2001:3c00::7"),
+        ("::ffff:198.51.100.7", "198.51.100.7"),
+        ("::ffff:c633:6407", "198.51.100.7"),
+    ],
+)
+def test_public_visitors_are_kept_under_one_address(geoip_reader: Reader, logged: str, stored: str) -> None:
+    parser = LogParser(source_label="/dev/null", send_logs=True)
+    city = geoip_reader.city("2.125.160.216")
+
+    record = parser.parse_line(make_log_line(logged), lambda _ip: city)
+
+    assert record is not None and record.access_log is not None and record.geo_data is not None
+    assert (record.ip_address, record.access_log.ip_address) == (stored, stored)
+
+
+@pytest.mark.parametrize("ip", ["::ffff:10.0.0.1", "::8.8.8.8", "fd00::1", "ff0e::1"])
+def test_other_addresses_are_still_skipped(geoip_reader: Reader, ip: str) -> None:
+    """GeoLite2 places ::8.8.8.8 like 8.8.8.8, so the type check has to refuse it."""
+    parser = LogParser(source_label="/dev/null", send_logs=True)
+    city = geoip_reader.city("2.125.160.216")
+
+    record = parser.parse_line(make_log_line(ip), lambda _ip: city)
+
+    assert record is not None and record.access_log is None and record.geo_data is None
+
+
+def test_a_zone_index_is_refused() -> None:
+    """Postgres INET rejects it, which would fail the whole batch."""
+    assert not check_ip_type("2a10::7%eth0")
+
+
+@pytest.mark.parametrize("ignored", ["198.51.100.7", "::ffff:198.51.100.0/120"])
+@pytest.mark.parametrize("logged", ["198.51.100.7", "::ffff:198.51.100.7"])
+def test_ignore_ips_matches_either_form_of_an_ipv4_address(ignored: str, logged: str) -> None:
+    is_ignored = make_cached_ignore_check([ignored])
+    assert is_ignored(logged)

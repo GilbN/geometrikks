@@ -256,3 +256,21 @@ async def test_ip_profile_error_only_address_over_http(error_logs_client, seed_e
     body = response.json()
     assert (body["totalRequests"], body["totalErrorLines"]) == (0, 2)
     assert [(problem["lines"], problem["hosts"]) for problem in body["proxyErrors"]] == [(2, ["example.com"])]
+
+
+async def test_ip_profile_finds_the_requests_of_a_mapped_address(error_logs_client, pg_session_maker, clean_tables):
+    async with pg_session_maker() as session:
+        await _insert_log(session, ts=NOW - timedelta(hours=1))
+        await session.commit()
+
+    response = await error_logs_client.get(
+        "/api/v1/analytics/ip-profile",
+        params={
+            "ipAddress": f"::ffff:{IP}",
+            "startDate": (NOW - timedelta(hours=6)).isoformat(),
+            "endDate": NOW.isoformat(),
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["totalRequests"] == 1

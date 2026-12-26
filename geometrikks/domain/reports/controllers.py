@@ -52,6 +52,7 @@ from geometrikks.domain.reports.schemas import (
 )
 from geometrikks.domain.security.dependencies import provide_crowdsec_service
 from geometrikks.lib.parameters import EndDate, StartDate
+from geometrikks.lib.validation import unwrap_mapped_ip
 from geometrikks.server.exceptions import ErrorEnvelope
 from geometrikks.server.logging import get_logger
 from geometrikks.services.crowdsec import Alert, CrowdSecService, Decision
@@ -81,9 +82,9 @@ AsnParam = Annotated[
 
 
 def _canonical_ip(value: str) -> str:
-    """The form Postgres ``host()`` prints, so result rows match the request."""
+    """The form the log tables store and Postgres ``host()`` prints, so result rows match the request."""
     try:
-        return str(ipaddress.ip_address(value))
+        return unwrap_mapped_ip(str(ipaddress.ip_address(value)))
     except ValueError as exc:
         raise DomainValidationError(f"Invalid IP address: {value!r}") from exc
 
@@ -374,5 +375,5 @@ class ReportsController(Controller):
         if asn is not None:
             contact = await rdap.lookup_asn(asn)
         else:
-            contact = await rdap.lookup_ip(ip_address or "")
+            contact = await rdap.lookup_ip(_canonical_ip(ip_address or ""))
         return _to_contact_response(contact)

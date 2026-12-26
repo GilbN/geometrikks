@@ -584,6 +584,7 @@ describe("reportIsFor", () => {
 
   it("matches the same IP whatever the other options", () => {
     expect(reportIsFor(report(), { kind: "ip", ip: "198.51.100.7" })).toBe(true)
+    expect(reportIsFor(report(), { kind: "ip", ip: "::ffff:198.51.100.7" })).toBe(true)
     expect(reportIsFor(report(), { kind: "ip", ip: "198.51.100.8" })).toBe(false)
   })
 
