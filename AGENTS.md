@@ -386,10 +386,10 @@ There are no pre-commit hooks. Run the checks above before you push.
   sessions.
 - Unit tests import from `vite-plus/test`, never `vitest`. Vitest picks up
   `resources/**/*.test.ts` and `tests/screenshots/**/*.test.ts`.
-- Browser specs are `tests/browser/*.pw.ts`. Playwright runs with
-  `workers: 1`, because the map renders WebGL on the CPU and can hold every
-  core. CI runs only the `smoke` project, against the production image, in
-  10 shards balanced by `tests/browser/smoke-durations.json`. To refresh the
+- Browser specs are `tests/browser/*.pw.ts`. Keep one worker locally because
+  software WebGL can use every CPU core. CI runs only the `smoke` project
+  against the production image. It uses two workers per shard and balances
+  10 shards with `tests/browser/smoke-durations.json`. To refresh the
   medians, run `node .github/scripts/smoke-shards.cjs durations <results.json>...`
   with all shards from several successful runs. The `themes` project and the
   extension e2e suite never run in CI, so run them yourself after touching
