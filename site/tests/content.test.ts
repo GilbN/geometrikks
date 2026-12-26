@@ -17,7 +17,6 @@ const EXTRA_ENV_NAMES = new Set([
   "IT_DB_USER",
   "IT_DB_PASSWORD",
   "IT_DB_NAME",
-  "DISABLE_ROTATION_CHECK",
   "DISABLE_WAIT",
   // Playwright smoke suite settings, read by playwright.config.ts and tests/browser/.
   "SMOKE_BASE_URL",

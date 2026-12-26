@@ -94,9 +94,7 @@ class FileSource:
 
     def _record_stat(self, stat_result: os.stat_result) -> None:
         self.size_bytes = stat_result.st_size
-        # Minimal stat stubs in tests may omit st_mtime.
-        mtime = getattr(stat_result, "st_mtime", None)
-        self._mtime = float(mtime) if mtime is not None else None
+        self._mtime = stat_result.st_mtime
 
     def _clear_stat(self) -> None:
         self.size_bytes = None
@@ -244,8 +242,6 @@ class FileSource:
         - Inode change (file replaced)
         - Size decrease of >=99% (file truncated)
         """
-        if os.getenv("DISABLE_ROTATION_CHECK", "false").lower() == "true":
-            return False
         try:
             new_stat = await aiofiles.os.stat(self.path)
         except OSError as e:

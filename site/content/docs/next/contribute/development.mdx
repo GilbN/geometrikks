@@ -180,12 +180,9 @@ docker rm -f geometrikks-it-db
 
 If Postgres is still starting, the last `pg_isready` reports `no response` and pytest does not run.
 
-**Test settings**
+**Test setting**
 
-Never set these two variables on a running app.
-
-- `DISABLE_WAIT=true` makes the app check once for the database, a log file and a line in a known format. If the database is unavailable, the app starts in degraded mode and retries in the background. It skips the grace period for a missing log file and the wait for a line in a known format. The test session sets this variable to `true`. Tests that check the waits reset it to `false`.
-- `DISABLE_ROTATION_CHECK=true` stops the file source from detecting log rotation. After rotation, the app keeps reading the old file and never opens the new one. Normally, the file source detects an inode change or a file size decrease of at least 99%. Only the test for this setting enables it.
+Never set `DISABLE_WAIT=true` on a running app. It makes the app check once for the database, a log file and a line in a known format. If the database is unavailable, the app starts in degraded mode and retries in the background. It skips the grace period for a missing log file and the wait for a line in a known format. The test session sets this variable to `true`. Tests that check the waits reset it to `false`.
 
 ### Frontend
 

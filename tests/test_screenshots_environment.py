@@ -197,7 +197,7 @@ def test_scrub_covers_direct_environment_reads_and_proxies() -> None:
             ):
                 reads.add(node.args[0].value)
     reads.discard("GEOMETRIKKS_ENV_FILE")
-    assert {"DISABLE_ROTATION_CHECK", "DISABLE_WAIT"} <= reads
+    assert "DISABLE_WAIT" in reads
     covered = {*reads, *PROXY_NAMES, *(name.lower() for name in PROXY_NAMES)}
     assert all(name.upper().startswith(SCRUB_PREFIXES) or name.upper() in SCRUB_NAMES for name in covered)
 
