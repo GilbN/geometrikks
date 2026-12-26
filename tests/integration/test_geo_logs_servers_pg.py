@@ -87,11 +87,21 @@ async def _old_view(conn, view, interval):
     """))
 
 
+@pytest.fixture()
+async def compressed_view(pg_engine, clean_backfill_history, suffix):
+    view = f"ip_location_{suffix}_stats"
+    yield view
+    # TRUNCATE removes compressed chunks but leaves compression enabled.
+    async with pg_engine.begin() as conn:
+        await drop_view(conn, view)
+    await timescale.setup_timescaledb(pg_engine, get_settings().analytics)
+
+
 @pytest.mark.parametrize("suffix, interval", [("hourly", "1 hour"), ("daily", "1 day")])
 async def test_server_upgrade_resumes_after_interrupted_refresh(
-    pg_engine, pg_session_maker, clean_tables, suffix, interval, monkeypatch,
+    pg_engine, pg_session_maker, compressed_view, interval, monkeypatch,
 ):
-    view = f"ip_location_{suffix}_stats"
+    view = compressed_view
     retention = get_settings().analytics.raw_retention_days
     async with pg_session_maker() as session:
         locs = await _seed_locations(session)
@@ -261,7 +271,7 @@ async def test_cli_failure_resumes_and_completed_run_is_noop(
 
 
 async def test_cli_decline_and_concurrent_run_do_not_refresh(
-    pg_engine, pg_session_maker, clean_tables, monkeypatch,
+    pg_engine, pg_session_maker, clean_backfill_history, monkeypatch,
 ):
     from unittest.mock import AsyncMock
 

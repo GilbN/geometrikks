@@ -341,7 +341,7 @@ async def test_ip_profile_reports_the_drop_category(app_settings, pg_session_mak
     await import_fixture_lists(pg_session_maker)
 
     async with AsyncTestClient(app=create_app(settings=app_settings)) as client:
-        response = await client.get("/api/v1/analytics/ip-profile", params={**WINDOW, "ipAddress": "10.0.0.1"})
+        response = await client.get("/api/v1/analytics/ip-profile", params={**WINDOW, "ipAddress": "192.0.2.1"})
 
     assert response.status_code == 200
     assert response.json()["asnCategory"] == "drop"

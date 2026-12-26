@@ -13,7 +13,7 @@ _INSERT_LOG_SQL = text(
 
 def _log_params(
     *, ts, url="/", user_agent=None, status=200, bytes_sent=100, rt=0.01,
-    ip="10.0.0.1", country=None, country_name=None, city=None, asn=None, asn_org=None, host=None
+    ip="192.0.2.1", country=None, country_name=None, city=None, asn=None, asn_org=None, host=None
 ):
     return {
         "ts": ts, "url": url, "status": status, "bytes": bytes_sent, "rt": rt, "ua": user_agent,

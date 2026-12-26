@@ -157,7 +157,7 @@ async def _insert(session_maker, ts: datetime, request_time: float | None) -> No
 
 
 async def test_present_columns_with_null_counts_trigger_the_refresh_only(
-    pg_engine, pg_session_maker, clean_tables
+    pg_engine, pg_session_maker, clean_backfill_history
 ) -> None:
     """A start killed mid-refresh leaves the columns in place and history NULL.
 
@@ -202,9 +202,8 @@ async def test_present_columns_with_null_counts_trigger_the_refresh_only(
     assert needs_after == []
 
 
-
 async def test_buckets_beyond_the_raw_window_keep_their_pre_upgrade_figures(
-    pg_engine, pg_session_maker, clean_tables
+    pg_engine, pg_session_maker, clean_backfill_history
 ) -> None:
     """Daily buckets whose raw rows are gone stay uncounted, and stay quiet.
 

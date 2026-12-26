@@ -285,7 +285,7 @@ async def test_top_asns_ordering_and_org(pg_session_maker, clean_tables):
 async def test_apply_asn_mapping_fills_only_null_rows(pg_engine, pg_session_maker, clean_tables):
     ts = NOW - timedelta(hours=1)
     async with pg_session_maker() as session:
-        # Two NULL-ASN rows for 10.0.0.1, one already-stamped row that must
+        # Two NULL-ASN rows for 192.0.2.1, one already-stamped row that must
         # not be overwritten, and one NULL row whose IP is not in the mapping.
         await insert_log(session, ts=ts, url="/a", user_agent="x")
         await insert_log(session, ts=ts, url="/b", user_agent="x")
@@ -294,7 +294,7 @@ async def test_apply_asn_mapping_fills_only_null_rows(pg_engine, pg_session_make
         await session.commit()
 
     updated = await _apply_asn_mapping(pg_engine, [
-        {"ip": "10.0.0.1", "asn": 24940, "org": "Hetzner Online GmbH"},
+        {"ip": "192.0.2.1", "asn": 24940, "org": "Hetzner Online GmbH"},
     ])
     assert updated == 2
 
@@ -305,8 +305,8 @@ async def test_apply_asn_mapping_fills_only_null_rows(pg_engine, pg_session_make
         ))).all()
 
     by_row = {(r[0], r[1], r[2]) for r in rows}
-    assert ("10.0.0.1", 24940, "Hetzner Online GmbH") in by_row
-    assert ("10.0.0.1", 999, "Stamped Org") in by_row
+    assert ("192.0.2.1", 24940, "Hetzner Online GmbH") in by_row
+    assert ("192.0.2.1", 999, "Stamped Org") in by_row
     assert ("10.9.9.9", None, None) in by_row
 
 async def test_request_totals_count_unenriched_rows(pg_session_maker, clean_tables):

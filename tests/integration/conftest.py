@@ -132,12 +132,13 @@ def it_asyncpg_dsn(it_database_url: str) -> str:
 
 
 @pytest.fixture(scope="session")
-def migrated_database_url(it_database_url: str) -> Iterator[str]:
+def migrated_database_url(it_database_url: str, request: pytest.FixtureRequest) -> Iterator[str]:
     """Scratch DB migrated to head with timescale objects set up."""
     from geometrikks.config.settings import get_settings
     from geometrikks.server.migrations import upgrade_to_head
     from geometrikks.server.timescale import setup_timescaledb
 
+    request.addfinalizer(get_settings.cache_clear)
     # DB_NAME would leave Alembic pointed at the dev database.
     with pytest.MonkeyPatch.context() as env:
         env.setenv("DB_HOST", PG_HOST)
@@ -159,7 +160,6 @@ def migrated_database_url(it_database_url: str) -> Iterator[str]:
 
         asyncio.run(_setup())
         yield it_database_url
-        get_settings.cache_clear()
 
 
 @pytest.fixture()
@@ -208,6 +208,13 @@ async def clean_tables(pg_engine: AsyncEngine):
     """Clear data tables before each test that requests this fixture."""
     await clear_data_tables(pg_engine)
     yield
+
+
+@pytest.fixture()
+async def clean_backfill_history(pg_engine: AsyncEngine, clean_tables):
+    # App startup can read unfinished backfills before the next clean_tables.
+    yield
+    await clear_data_tables(pg_engine)
 
 
 def _cleared(*tables: str):

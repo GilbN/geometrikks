@@ -1,4 +1,4 @@
-"""api_keys against Postgres: the migration matches the model, and SqlApiKeyRepository round-trips."""
+"""Store and retrieve API keys through SqlApiKeyRepository."""
 
 from __future__ import annotations
 

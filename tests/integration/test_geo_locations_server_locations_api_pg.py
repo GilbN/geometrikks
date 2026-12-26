@@ -12,6 +12,7 @@ from litestar.testing import AsyncTestClient
 
 from geometrikks.config.settings import (
     LogParserSettings,
+    MapSettings,
     Settings,
 )
 from geometrikks.server.core import create_app
@@ -27,7 +28,7 @@ def _make_settings(migrated_database_url: str, **map_kwargs) -> Settings:
     settings = build_settings(migrated_database_url)
     return settings.model_copy(update={
         "logparser": LogParserSettings(enabled=False),
-        "map": settings.map.model_copy(update=map_kwargs),
+        "map": MapSettings.model_validate({**settings.map.model_dump(), **map_kwargs}),
     })
 
 

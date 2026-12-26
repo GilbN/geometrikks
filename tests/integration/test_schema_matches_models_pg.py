@@ -34,9 +34,14 @@ def _include_object(schema_object, name, type_, reflected, compare_to) -> bool:
 @pytest.mark.anyio
 async def test_migrated_schema_matches_models(pg_engine):
     async with pg_engine.connect() as connection:
-        # Alembic does not compare primary keys.
+        # Alembic skips primary keys and partial index predicates.
         primary_key = await connection.run_sync(lambda conn: inspect(conn).get_pk_constraint("api_keys"))
         assert primary_key["constrained_columns"] == ["id"]
+        indexes = await connection.run_sync(lambda conn: inspect(conn).get_indexes("api_keys"))
+        assert {"ix_api_keys_key_hash", "ix_api_keys_lower_name"} <= {
+            index["name"] for index in indexes
+            if index["unique"] and "postgresql_where" not in index.get("dialect_options", {})
+        }
         diffs = await connection.run_sync(
             lambda conn: compare_metadata(
                 MigrationContext.configure(conn, opts={"compare_type": True, "include_object": _include_object}),
