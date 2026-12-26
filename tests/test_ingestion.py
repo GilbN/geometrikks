@@ -18,6 +18,7 @@ from geometrikks.services.ingestion.minute_counter import MinuteCounter
 from geometrikks.services.ingestion.service import (
     ASN_DATABASE_TYPE,
     CITY_DATABASE_TYPE,
+    FlushResult,
     FormatValidation,
     LogIngestionService,
     LogInput,
@@ -1841,6 +1842,22 @@ async def test_commit_failure_counts_lost_records_once_and_success_does_not_incr
 
     assert service.failed_batches == 1
     assert service.failed_records == 2
+
+
+async def test_flush_records_returns_only_stored_records() -> None:
+    service, repos, _sessions = make_service([])
+    records = [_geo_record(TEST_DB_IPS[index % 2], -0.09 - index / 10) for index in range(3)]
+    private = ParsedLogRecord(ip_address="192.168.1.5", geo_data=None, access_log=None, raw_line="x")
+
+    repos.fail_next_commits = 1
+    assert await service.flush_records([private, *records]) == FlushResult(stored=[], lost=3)
+
+    repos.fail_flush_calls = {repos.flush_calls + 2}
+    assert await service.flush_records([private, *records, private]) == FlushResult(stored=[records[2]], lost=2)
+
+    repos.fail_flush_calls = {repos.flush_calls + 2}
+    repos.fail_next_rollbacks = 1
+    assert await service.flush_records(records) == FlushResult(stored=[], lost=3)
 
 
 async def test_successful_commit_counts_written_records() -> None:

@@ -892,9 +892,9 @@ def test_import_logs_exits_nonzero_when_cagg_refresh_fails(tmp_path, monkeypatch
     monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", lambda: config)
     monkeypatch.setattr(ingestion_module, "create_reader", _fake_create_reader)
     monkeypatch.setattr(ingestion_module, "LogIngestionService", MagicMock())
-    monkeypatch.setattr(importer_module, "import_file", AsyncMock(return_value=SimpleNamespace(
+    monkeypatch.setattr(importer_module, "import_file", AsyncMock(return_value=importer_module.ImportResult(
         file_path=Path(log), skipped=False, lines_total=1, lines_skipped=0,
-        records_written=1, lines_after_cutoff=0, lines_already_imported=0,
+        records_written=1, records_lost=0, lines_after_cutoff=0, lines_already_imported=0,
         time_start=datetime(2026, 1, 5, 12, tzinfo=UTC),
         time_end=datetime(2026, 1, 5, 12, tzinfo=UTC),
         duration_seconds=1.0,
@@ -912,6 +912,37 @@ def test_import_logs_exits_nonzero_when_cagg_refresh_fails(tmp_path, monkeypatch
     assert result.exit_code != 0
     assert "summary_daily_stats" in result.output
     assert "CAGGs refreshed." not in result.output
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+def test_import_logs_exits_nonzero_when_records_are_lost(tmp_path, monkeypatch, recorded: bool) -> None:
+    import geometrikks.cli as cli_module
+    import geometrikks.config.settings as settings_module
+    import geometrikks.server.plugins as plugins_module
+    import geometrikks.services.importer as importer_module
+
+    log = tmp_path / "a.log"
+    log.write_text("", encoding="utf-8")
+
+    settings = MagicMock()
+    settings.access_server_names.return_value = ["vps-1"]
+    monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli_module, "_open_import_readers", lambda geoip: (MagicMock(), None))
+    config = MagicMock()
+    config.get_engine.return_value.dispose = AsyncMock()
+    monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", lambda: config)
+    monkeypatch.setattr(importer_module, "import_file", AsyncMock(return_value=importer_module.ImportResult(
+        file_path=log, skipped=False, lines_total=1200, lines_skipped=0,
+        records_written=700 if recorded else 0, records_lost=500,
+        lines_after_cutoff=0, lines_already_imported=0, time_start=None, time_end=None,
+        duration_seconds=1.0, recorded=recorded,
+    )))
+
+    result = CliRunner().invoke(_loki_cli(), ["import-logs", str(log)])
+
+    assert result.exit_code == 1
+    assert "500" in result.output.split("Error")[1]
+    assert ("--force" in result.output) is recorded
 
 
 def _loki_cli():
@@ -1417,12 +1448,13 @@ def test_import_logs_warns_and_drops_asn_on_wrong_asn_database_type(tmp_path, mo
     monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", lambda: config)
     monkeypatch.setattr(ingestion_module, "LogIngestionService", MagicMock())
     import_file_mock = AsyncMock(
-        return_value=SimpleNamespace(
+        return_value=importer_module.ImportResult(
             file_path=Path(log),
             skipped=False,
             lines_total=1,
             lines_skipped=0,
             records_written=1,
+            records_lost=0,
             lines_after_cutoff=0,
             lines_already_imported=0,
             time_start=datetime(2026, 1, 5, 12, tzinfo=UTC),
