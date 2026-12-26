@@ -502,13 +502,12 @@ async def test_overlapping_polls_run_one_at_a_time():
 # -- scheduler + websocket wiring ------------------------------------------
 
 
-async def test_scheduler_registers_stream_poll_job(monkeypatch, tmp_path):
+async def test_scheduler_registers_stream_poll_job():
     from unittest.mock import MagicMock
 
     from geometrikks.config.settings import Settings
     from geometrikks.server.scheduler import create_scheduler
 
-    monkeypatch.chdir(tmp_path)  # keep a local .env out of Settings()
     poller = object.__new__(__import__("geometrikks.services.crowdsec.stream", fromlist=["CrowdSecStreamPoller"]).CrowdSecStreamPoller)
 
     with_poller = await create_scheduler(MagicMock(), Settings(_env_file=None), crowdsec_poller=poller)

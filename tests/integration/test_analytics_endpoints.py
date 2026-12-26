@@ -8,7 +8,6 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-import structlog
 from litestar.testing import AsyncTestClient
 from sqlalchemy import text
 
@@ -1044,18 +1043,8 @@ async def test_top_urls_host_only_filter_reads_the_rollup(pg_engine, pg_session_
     assert {(r.host, r.url): r.hits for r in raw_only} == {("a.example", "/a"): 4, ("a.example", "/shared"): 4}
 
 
-@pytest.fixture()
-def _reset_structlog_after_app():
-    """Undo the StructlogPlugin's global configuration (see test_app_factory)."""
-    from geometrikks.server.logging import ensure_default_configuration
-
-    yield
-    structlog.reset_defaults()
-    ensure_default_configuration()
-
-
 async def test_distinct_ips_over_http_count_across_the_rollup_seam(
-    migrated_database_url, pg_engine, pg_session_maker, clean_tables, _reset_structlog_after_app
+    migrated_database_url, pg_engine, pg_session_maker, clean_tables
 ):
     from geometrikks.server.timescale import refresh_caggs_range
     from tests.integration.test_drop_snapshot_pg import build_settings
@@ -1102,7 +1091,7 @@ async def test_distinct_ips_over_http_count_across_the_rollup_seam(
 
 @pytest.mark.parametrize("window", ["24h", "7d"])
 async def test_host_in_over_http(
-    migrated_database_url, pg_session_maker, clean_tables, _reset_structlog_after_app, window
+    migrated_database_url, pg_session_maker, clean_tables, window
 ):
     # Imported here: test_drop_snapshot_pg imports this module at load time.
     from tests.integration.test_drop_snapshot_pg import build_settings
@@ -1145,7 +1134,7 @@ def _summarize_analytics(bodies: dict[str, dict]) -> dict:
 
 @pytest.mark.parametrize("window", ["24h", "7d"])
 async def test_host_filters_reach_every_analytics_endpoint(
-    migrated_database_url, pg_session_maker, clean_tables, _reset_structlog_after_app, window
+    migrated_database_url, pg_session_maker, clean_tables, window
 ):
     from tests.integration.test_drop_snapshot_pg import build_settings
 
@@ -1252,7 +1241,7 @@ async def test_excludes_read_raw_rows_on_a_long_range(pg_session_maker, clean_ta
 
 @pytest.mark.parametrize("window", ["24h", "7d"])
 async def test_location_excludes_reach_every_analytics_endpoint(
-    migrated_database_url, pg_engine, pg_session_maker, clean_tables, _reset_structlog_after_app, window
+    migrated_database_url, pg_engine, pg_session_maker, clean_tables, window
 ):
     from geometrikks.server.timescale import refresh_caggs_range
     from tests.integration.test_drop_snapshot_pg import build_settings
@@ -1313,7 +1302,7 @@ async def test_top_lists_match_between_raw_and_log_ip_paths_under_excludes(pg_en
 
 
 async def test_malformed_series_and_summaries_use_storage_time(
-    migrated_database_url, pg_session_maker, clean_tables, _reset_structlog_after_app
+    migrated_database_url, pg_session_maker, clean_tables
 ):
     from tests.integration.test_drop_snapshot_pg import build_settings
 

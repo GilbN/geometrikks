@@ -4,7 +4,6 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-import structlog
 from litestar.testing import AsyncTestClient
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
@@ -51,16 +50,6 @@ def fake_clock(monkeypatch) -> FakeClock:
     clock = FakeClock()
     monkeypatch.setattr(snapshot_module, "_clock", clock)
     return clock
-
-
-@pytest.fixture(autouse=True)
-def _reset_structlog_config():
-    """Undo the StructlogPlugin's cache_logger_on_first_use configuration (see test_geo_locations_api_pg)."""
-    from geometrikks.server.logging import ensure_default_configuration
-
-    yield
-    structlog.reset_defaults()
-    ensure_default_configuration()
 
 
 def build_settings(migrated_database_url: str, *, drop_enabled: bool = True) -> Settings:

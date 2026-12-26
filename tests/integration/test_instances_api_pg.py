@@ -30,17 +30,6 @@ from geometrikks.services.geoip.server_locations import upsert_auto_server_locat
 pytestmark = pytest.mark.anyio
 
 
-@pytest.fixture(autouse=True)
-def _reset_structlog_config():
-    """See test_geo_locations_api_pg.py: undo StructlogPlugin's global config
-    so later capture_logs() calls in other modules are not bypassed."""
-    from geometrikks.server.logging import ensure_default_configuration
-
-    yield
-    structlog.reset_defaults()
-    ensure_default_configuration()
-
-
 def _make_settings(migrated_database_url: str) -> Settings:
     url = make_url(migrated_database_url)
     assert url.host is not None and url.username is not None

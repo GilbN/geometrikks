@@ -4,12 +4,10 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-import structlog
 from litestar.testing import AsyncTestClient
 from sqlalchemy import text
 
 from geometrikks.server.core import create_app
-from geometrikks.server.logging import ensure_default_configuration
 from geometrikks.server.timescale import refresh_caggs_range
 from tests.integration.test_drop_snapshot_pg import build_settings
 
@@ -32,15 +30,7 @@ TRAFFIC = [
 
 
 @pytest.fixture()
-def _reset_structlog_after_app():
-    """Undo the StructlogPlugin's global configuration (see test_app_factory)."""
-    yield
-    structlog.reset_defaults()
-    ensure_default_configuration()
-
-
-@pytest.fixture()
-async def client(migrated_database_url: str, _reset_structlog_after_app):
+async def client(migrated_database_url: str):
     async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as test_client:
         yield test_client
 

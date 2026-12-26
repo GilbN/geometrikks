@@ -501,7 +501,7 @@ async def test_facets_in_range(error_logs_client, seed_error_lines) -> None:
 
 
 async def test_status_enabled_from_local_settings(
-    migrated_database_url, clean_tables, _reset_structlog_after_app, tmp_path: Path
+    migrated_database_url, clean_tables, tmp_path: Path
 ) -> None:
     error_log = tmp_path / "error.log"
     error_log.touch()

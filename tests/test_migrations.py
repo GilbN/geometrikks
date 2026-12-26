@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from structlog.testing import capture_logs
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -293,17 +294,17 @@ async def test_drop_gate_runs_in_development(migration_mocks) -> None:
 
 @pytest.mark.parametrize("environment", ["staging", "production"])
 async def test_drop_gate_refused_outside_development(
-    migration_mocks, caplog, environment
+    migration_mocks, environment
 ) -> None:
     from geometrikks.server.migrations import migrate_database
 
     engine = _FakeEngine()
-    with caplog.at_level("ERROR", logger="geometrikks.server.migrations"):
+    with capture_logs() as logs:
         await migrate_database(cast("AsyncEngine", engine), _settings(environment, drop=True))
 
     assert engine.begin_count == 0, "drop must not run outside development"
     assert migration_mocks == ["upgrade"], "upgrade still runs after the refusal"
-    assert any("drop_on_startup ignored" in r.message for r in caplog.records)
+    assert any("drop_on_startup ignored" in log["event"] for log in logs if log["log_level"] == "error")
 
 
 async def test_no_drop_flag_goes_straight_to_upgrade(migration_mocks) -> None:

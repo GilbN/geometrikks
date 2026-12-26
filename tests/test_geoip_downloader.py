@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
 import pytest
+from structlog.testing import capture_logs
 
 from geometrikks.config.settings import GeoIPSettings
 
@@ -107,15 +108,6 @@ class TestStaleness:
     def test_old_build_date_is_stale_despite_fresh_mtime(
         self, tmp_path, monkeypatch
     ):
-        """The bug this check replaced: mtime is fresh (file just written) but
-        the database itself was built 8 days ago -> stale, with a warning.
-
-        capture_logs, not caplog: the rendered record only carries the
-        interpolated message once something has configured the structlog
-        pipeline, so a caplog substring check fails when this file runs alone.
-        """
-        from structlog.testing import capture_logs
-
         from geometrikks.services.geoip.downloader import database_is_stale
         p = tmp_path / "db.mmdb"
         p.write_bytes(b"x")  # mtime = now
@@ -137,13 +129,13 @@ class TestStaleness:
 
 
 class TestEnsure:
-    async def test_no_credentials_no_db_returns_false(self, tmp_path, caplog):
+    async def test_no_credentials_no_db_returns_false(self, tmp_path):
         from geometrikks.services.geoip.downloader import ensure_geoip_database
         settings = make_settings(tmp_path)
-        with caplog.at_level("WARNING"):
+        with capture_logs() as logs:
             ok = await ensure_geoip_database(settings)
         assert ok is False
-        assert any("MAXMINDDB_USER_ID" in r.message for r in caplog.records)
+        assert any("MAXMINDDB_USER_ID" in log["event"] for log in logs if log["log_level"] == "warning")
 
     async def test_no_credentials_fresh_db_returns_true(self, tmp_path, monkeypatch):
         from geometrikks.services.geoip.downloader import ensure_geoip_database
@@ -153,16 +145,16 @@ class TestEnsure:
         assert await ensure_geoip_database(settings) is True
 
     async def test_no_credentials_stale_db_keeps_copy_and_returns_true(
-        self, tmp_path, caplog, monkeypatch
+        self, tmp_path, monkeypatch
     ):
         """Readable but old db without credentials: keep it, warn, stay usable."""
         from geometrikks.services.geoip.downloader import ensure_geoip_database
         settings = make_settings(tmp_path)
         settings.db_path.write_bytes(b"existing")
         patch_build_epoch(monkeypatch, age_days=30)
-        with caplog.at_level("WARNING"):
+        with capture_logs() as logs:
             assert await ensure_geoip_database(settings) is True
-        assert any("keeping the stale copy" in r.message for r in caplog.records)
+        assert any("keeping the stale copy" in log["event"] for log in logs if log["log_level"] == "warning")
 
     async def test_download_extracts_and_replaces_atomically(self, tmp_path, monkeypatch):
         from geometrikks.services.geoip import downloader
@@ -204,14 +196,14 @@ class TestEnsure:
         assert ok is False, "no db could be written -> degraded"
         assert list(settings.db_path.parent.glob("*.tmp")) == []
 
-    async def test_no_credentials_unreadable_file_returns_false(self, tmp_path, caplog):
+    async def test_no_credentials_unreadable_file_returns_false(self, tmp_path):
         from geometrikks.services.geoip.downloader import ensure_geoip_database
 
         settings = make_settings(tmp_path)
         settings.db_path.write_bytes(b"not an mmdb")
-        with caplog.at_level("WARNING"):
+        with capture_logs() as logs:
             assert await ensure_geoip_database(settings) is False
-        assert any("No usable GeoLite2 database" in r.message for r in caplog.records)
+        assert any("No usable GeoLite2 database" in log["event"] for log in logs if log["log_level"] == "warning")
 
     async def test_failed_download_keeps_readable_stale_db_and_returns_true(
         self, tmp_path, monkeypatch
@@ -517,7 +509,6 @@ class TestScheduledRetry:
 
     async def test_connect_error_then_success_downloads_after_one_wait(self, tmp_path, monkeypatch, waits):
         import httpx2
-        from structlog.testing import capture_logs
 
         from geometrikks.services.geoip import downloader
 

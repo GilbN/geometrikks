@@ -302,7 +302,7 @@ async def test_country_and_city_excludes_keep_lines_without_geo(pg_session_maker
 
 
 @pytest.fixture()
-async def client(migrated_database_url: str, _reset_structlog_after_app):
+async def client(migrated_database_url: str):
     async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as test_client:
         yield test_client
 
