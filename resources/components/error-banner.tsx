@@ -5,15 +5,17 @@ import { cn } from "@/lib/utils"
 export function ErrorBanner({
   title,
   detail,
+  role = "alert",
   className,
 }: {
   title: string
   detail?: string
+  role?: "alert" | "status"
   className?: string
 }) {
   return (
     <div
-      role="alert"
+      role={role}
       className={cn(
         "rounded-xl border border-destructive/50 bg-destructive/10 p-4 text-sm",
         className,

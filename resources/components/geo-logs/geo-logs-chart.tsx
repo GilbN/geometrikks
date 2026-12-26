@@ -184,6 +184,7 @@ export function GeoLogsChart() {
       title="Geo events over time"
       description="Event volume and unique clients across the selected range."
       state={state}
+      refreshFailed={isError}
       error={error?.message ?? "Failed to load geo event history."}
       onRetry={() => void refetch()}
       bodyClassName="min-h-[280px]"

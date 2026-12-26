@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Password checks during login no longer block other requests or live updates.
 - GeoMetrikks now records requests from newer public IPv6 ranges and IPv4 clients that proxies log as IPv4-mapped IPv6 addresses.
 - The public `/health` endpoint no longer exposes database error messages when the scheduled proxy scan fails.
+- Data no longer disappears from the log pages or Analytics when an automatic refresh fails.
 - GeoMetrikks no longer loses a batch of access log entries when one request contains a NUL byte.
 - If [`import-logs`](https://geometrikks.dev/docs/operate/cli/import-logs#when-a-file-fails) cannot store one or more records, it reports how many and exits with an error.
 

@@ -638,6 +638,7 @@ export function LinesTable({
             )
           }
           state={state}
+          refreshFailed={isError}
           error="Failed to load error lines."
           empty="No error lines match these filters in this range."
           beforeBody={

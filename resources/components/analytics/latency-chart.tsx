@@ -118,6 +118,7 @@ export function LatencyChart() {
     <SignalPanel
       title={TITLE}
       state={state}
+      refreshFailed={isError}
       error={error?.message ?? "Failed to load request latency."}
       empty={noTimings ? `No timing data in this range. ${TIMING_HINT}` : undefined}
       onRetry={() => void refetch()}
