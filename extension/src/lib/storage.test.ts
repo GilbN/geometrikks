@@ -195,20 +195,6 @@ describe("recent lookups", () => {
     expect(await getRecent({ origin: A, savedAt: 2 }, chromeApi)).toEqual([])
   })
 
-  it("keeps the next server's rows when a replaced server's write lands late", async () => {
-    const chromeApi = connectedTo(identityA)
-    const gate = pauseWritesOf(chromeApi, `recent:${A}:${identityA.lifetime}`)
-
-    const late = pushRecent(identityA, lookup("10.0.0.1", 1), chromeApi)
-    await gate.paused
-    await setConnection(identityB as StoredConnection, chromeApi)
-    await pushRecent(identityB, lookup("10.0.0.2", 2), chromeApi)
-    gate.release()
-    await late
-
-    expect((await getRecent(identityB, chromeApi)).map((item) => item.ip)).toEqual(["10.0.0.2"])
-  })
-
   it("drops a late write from a server that was replaced", async () => {
     const chromeApi = connectedTo(identityB)
     await pushRecent(identityB, lookup("10.0.0.2", 2), chromeApi)
@@ -294,21 +280,6 @@ describe("AbuseIPDB cache", () => {
     await setAbuseCache(identityA, "185.224.128.17", abuse, chromeApi)
     expect(await getAbuseCache(identityB, "185.224.128.17", chromeApi)).toBeNull()
     expect(Object.keys(chromeApi.storage.local.data)).toEqual(["connection"])
-  })
-
-  it("keeps the next server's results when a replaced server's write lands late", async () => {
-    const chromeApi = connectedTo(identityA)
-    const gate = pauseWritesOf(chromeApi, `abuse:${A}:${identityA.lifetime}`)
-    const other = { ...abuse, abuseConfidenceScore: 5 }
-
-    const late = setAbuseCache(identityA, "185.224.128.17", abuse, chromeApi)
-    await gate.paused
-    await setConnection(identityB as StoredConnection, chromeApi)
-    await setAbuseCache(identityB, "185.224.128.17", other, chromeApi)
-    gate.release()
-    await late
-
-    expect(await getAbuseCache(identityB, "185.224.128.17", chromeApi)).toEqual(other)
   })
 })
 

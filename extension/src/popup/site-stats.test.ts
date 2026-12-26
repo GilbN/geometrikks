@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 import type { TimeSeriesDataPoint } from "@/generated/api/types.gen"
+import { json } from "../../tests/response"
 import { createExtensionClient } from "../lib/client"
 import type { Access } from "../lib/connection"
 import type { PendingItem, Settings } from "../lib/storage"
@@ -13,13 +14,6 @@ const on: Settings = { showSiteStats: true }
 const web = "https://photos.example.net/albums/summer"
 const now = new Date("2026-11-18T10:20:00Z")
 const WEEK_START = "2026-11-11T10:20:00.000Z"
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  })
-}
 
 function point(timestamp: string, totalRequests: number, errors = 0): TimeSeriesDataPoint {
   return {

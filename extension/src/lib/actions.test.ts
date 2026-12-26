@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 import { BAN_DURATIONS } from "@/lib/crowdsec"
+import { json } from "../../tests/response"
 import { banIp, unbanIp } from "./actions"
 import { createExtensionClient } from "./client"
 
@@ -12,13 +13,6 @@ function clientAnswering(answer: () => Response) {
     return answer()
   }
   return { requests, client: createExtensionClient(target, { fetch: fetchImpl as typeof fetch }) }
-}
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  })
 }
 
 const day = BAN_DURATIONS.find((duration) => duration.value === "24h")!
