@@ -127,6 +127,14 @@ class TestTraefik:
         assert fields["RequestHost"].stored_as == "Host"
         assert fields["RequestAddr"].stored_as is None
 
+    def test_odd_values_are_not_stored(self) -> None:
+        odd_fields = {"ClientHost": "-", "RequestPath": ["/"], "Duration": True, "OriginDuration": 10**400}
+        result = raw_line_fields(json.dumps(TRAEFIK_RECORD | odd_fields), linked=True)
+        assert result is not None
+        fields = by_key(result.fields)
+        assert fields["ClientAddr"].stored_as == "IP address"
+        assert [fields[key].stored_as for key in odd_fields] == [None] * 4
+
     def test_dash_values_are_not_stored(self) -> None:
         result = raw_line_fields(TRAEFIK_LINE, linked=True)
         assert result is not None

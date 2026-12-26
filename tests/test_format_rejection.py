@@ -84,6 +84,19 @@ def test_raising_adapter_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
     assert rejection.adapter_raised is True
 
 
+@pytest.fixture
+def traefik_raises_on_numeric_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_parse = FORMATS["traefik-json"].parse
+
+    def parse(line: str, *, geo_only: bool = False) -> NormalizedLine | None:
+        if line == TRAEFIK_NUMERIC_CLIENT_HOST:
+            raise TypeError("boom")
+        return real_parse(line, geo_only=geo_only)
+
+    monkeypatch.setattr(FORMATS["traefik-json"], "parse", parse)
+
+
+@pytest.mark.usefixtures("traefik_raises_on_numeric_host")
 def test_raising_rejected_format_records_no_match() -> None:
     parser = LogParser("f.log", send_logs=True, log_format="traefik-json")
 
@@ -112,6 +125,7 @@ def test_large_sample_is_capped(monkeypatch: pytest.MonkeyPatch) -> None:
     assert len(calls) == REJECTION_SAMPLE_LINES
 
 
+@pytest.mark.usefixtures("traefik_raises_on_numeric_host")
 def test_adapter_raised_does_not_depend_on_order() -> None:
     parser = LogParser("f.log", send_logs=True, log_format="nginx")
 
@@ -122,6 +136,7 @@ def test_adapter_raised_does_not_depend_on_order() -> None:
     assert rejection.adapter_raised is True
 
 
+@pytest.mark.usefixtures("traefik_raises_on_numeric_host")
 @pytest.mark.parametrize(
     "sample",
     [[TRAEFIK_NUMERIC_CLIENT_HOST, TRAEFIK_FULL], [TRAEFIK_FULL, TRAEFIK_NUMERIC_CLIENT_HOST]],

@@ -106,7 +106,7 @@ class TraefikJsonErrorFormat:
             return SkipReason.WRONG_SHAPE
         try:
             entry = _decoder.decode(stripped)
-        except msgspec.DecodeError:
+        except (msgspec.DecodeError, RecursionError):
             return SkipReason.INVALID
 
         if _has_access_marker(entry):

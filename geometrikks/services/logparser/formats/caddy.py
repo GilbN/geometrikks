@@ -155,7 +155,7 @@ class CaddyJsonFormat:
             return None
         try:
             data = _decoder.decode(stripped)
-        except msgspec.DecodeError:
+        except (msgspec.DecodeError, RecursionError):
             # ValidationError (wrong type for a field) is a DecodeError subclass.
             return None
         req = data.request

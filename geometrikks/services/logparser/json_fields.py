@@ -92,8 +92,7 @@ def accepting_json_format(line: str) -> JsonLogLineFormat | None:
         try:
             accepted = line_format.parse(line) is not None
         except Exception:
-            # Each parser trusts its own format's value types. Traefik's raises
-            # on a Caddy line that carries a numeric ClientHost.
+            # A parser that raises must not stop the check of the other formats.
             accepted = False
         if accepted:
             return line_format
