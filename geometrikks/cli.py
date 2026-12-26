@@ -180,6 +180,7 @@ async def _run_import(
     overall_start: datetime | None = None
     overall_end: datetime | None = None
     failed: list[Path] = []
+    lost_records: list[str] = []
     refresh_failed: list[str] = []
     async with AsyncExitStack() as stack:
         stack.callback(reader.close)
@@ -242,6 +243,21 @@ async def _run_import(
                 f"in {result.duration_seconds:,.1f}s "
                 f"({result.lines_total / result.duration_seconds:,.0f} lines/s)"
             )
+            if not result.recorded:
+                lost_records.append(
+                    f"{path}: no records stored ({result.records_lost:,} lost). "
+                    "Check ingestion_batch_failed above for the cause. "
+                    "After you fix it, repeat the import. "
+                    "If one bad line caused the failure, retry with --batch-size 1 to import the rest."
+                )
+            elif result.records_lost:
+                lost_records.append(
+                    f"{path}: partial import ({result.records_lost:,} lost, "
+                    f"{result.records_written:,} stored outside Debug Logs). "
+                    "Check ingestion_batch_failed above for the cause. "
+                    "The file is marked as imported. "
+                    "--force reads it from the start and duplicates the rows already stored."
+                )
             if result.lines_after_cutoff:
                 click.echo(f"  {result.lines_after_cutoff:,} lines at or after --before left out")
             if result.lines_already_imported:
@@ -272,6 +288,7 @@ async def _run_import(
         problems.append(
             f"{len(failed)} file(s) not imported: " + ", ".join(str(p) for p in failed)
         )
+    problems.extend(lost_records)
     if refresh_failed:
         problems.append(
             f"Rows were imported, but refreshing {', '.join(refresh_failed)} failed, so "

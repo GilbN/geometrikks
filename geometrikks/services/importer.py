@@ -65,11 +65,15 @@ class ImportResult:
     lines_total: int
     lines_skipped: int
     records_written: int
+    records_lost: int
     lines_after_cutoff: int
     lines_already_imported: int
     time_start: datetime | None
     time_end: datetime | None
     duration_seconds: float
+    # False when every write failed and no row was stored. The same import can
+    # then run again without duplicating anything.
+    recorded: bool = True
 
 
 def sha256_file(path: Path, chunk_size: int = 1 << 20) -> str:
@@ -167,7 +171,7 @@ async def import_file(
             logger.info("Skipping %s: checksum already imported", path)
             return ImportResult(
                 file_path=path, skipped=True, lines_total=0, lines_skipped=0,
-                records_written=0, lines_after_cutoff=0, lines_already_imported=0,
+                records_written=0, records_lost=0, lines_after_cutoff=0, lines_already_imported=0,
                 time_start=None, time_end=None,
                 duration_seconds=time.monotonic() - started,
             )
@@ -181,10 +185,25 @@ async def import_file(
     lines_total = 0
     lines_skipped = 0
     records_written = 0
+    records_lost = 0
+    any_row_stored = False
     lines_after_cutoff = 0
     lines_already_imported = 0
     time_start: datetime | None = None
     time_end: datetime | None = None
+
+    async def flush() -> None:
+        nonlocal batch, records_written, records_lost, any_row_stored, time_start, time_end
+        flushed = await service.flush_records(batch)
+        batch = []
+        records_lost += flushed.lost
+        for record in flushed.stored:
+            any_row_stored = True
+            if record.access_log or record.geo_data:  # else only its Debug Logs row was stored
+                records_written += 1
+            timestamp = _record_timestamp(record)
+            time_start = _earliest(time_start, timestamp)
+            time_end = _latest(time_end, timestamp)
 
     for line in iter_lines(path):
         lines_total += 1
@@ -206,18 +225,26 @@ async def import_file(
         if record.ip_address is None:  # line didn't match the format
             lines_skipped += 1
 
-        if ts := _record_timestamp(record):
-            time_start = ts if time_start is None or ts < time_start else time_start
-            time_end = ts if time_end is None or ts > time_end else time_end
-
         if len(batch) >= batch_size:
-            await service.flush_records(batch)
-            records_written += sum(1 for r in batch if r.ip_address is not None)
-            batch = []
+            await flush()
 
     if batch:
-        await service.flush_records(batch)
-        records_written += sum(1 for r in batch if r.ip_address is not None)
+        await flush()
+
+    result = ImportResult(
+        file_path=path, skipped=False, lines_total=lines_total,
+        lines_skipped=lines_skipped, records_written=records_written,
+        records_lost=records_lost,
+        lines_after_cutoff=lines_after_cutoff,
+        lines_already_imported=lines_already_imported,
+        time_start=time_start, time_end=time_end,
+        duration_seconds=time.monotonic() - started,
+        recorded=any_row_stored or records_lost == 0,
+    )
+    if not result.recorded:
+        # Left out of import_jobs so the next run isn't skipped as a duplicate.
+        logger.error("import_stored_nothing", file=str(path), lines=lines_total, records_lost=records_lost)
+        return result
 
     async with session_maker() as session:
         repo = ImportJobRepository(session=session)
@@ -257,21 +284,16 @@ async def import_file(
                 auto_commit=True,
             )
 
-    logger.success(  # ty: ignore[missing-attribute]
+    log_completed = logger.warning if records_lost else logger.success  # ty: ignore[missing-attribute]
+    log_completed(
         "import_completed",
         file=str(path),
         lines=lines_total,
         records=records_written,
+        records_lost=records_lost,
         lines_after_cutoff=lines_after_cutoff,
         lines_already_imported=lines_already_imported,
         before=before.isoformat() if before else None,
         resumed_from=since.isoformat() if since else None,
     )
-    return ImportResult(
-        file_path=path, skipped=False, lines_total=lines_total,
-        lines_skipped=lines_skipped, records_written=records_written,
-        lines_after_cutoff=lines_after_cutoff,
-        lines_already_imported=lines_already_imported,
-        time_start=time_start, time_end=time_end,
-        duration_seconds=time.monotonic() - started,
-    )
+    return result
