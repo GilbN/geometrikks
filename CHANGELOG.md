@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Leaving [CrowdSec alerts](https://geometrikks.dev/docs/features/crowdsec#alert-history) while older alerts load no longer adds an alert ID to the next page's URL.
 - [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) and Geo Logs charts show large axis labels on one line without cutting off digits.
 
 ## [0.29.1] - 2026-12-26
