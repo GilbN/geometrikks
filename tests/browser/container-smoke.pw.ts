@@ -73,7 +73,21 @@ test("production theme menu marks the saved mode and keeps Settings selection co
   })
   expect(login.ok()).toBe(true)
   await page.setViewportSize({ width: 1280, height: 900 })
+  await page.addInitScript((keys) => {
+    localStorage.setItem(keys.mode, "light")
+    localStorage.setItem(keys.legacyAccent, "green")
+  }, THEME_STORAGE_KEYS)
   await page.goto("/settings/appearance")
+  await expect(page.getByRole("button", { name: "Moss", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  )
+  expect(
+    await page.evaluate(
+      (keys) => [localStorage.getItem(keys.lightTheme), localStorage.getItem(keys.darkTheme)],
+      THEME_STORAGE_KEYS,
+    ),
+  ).toEqual(["moss", "moss"])
   // The color scheme lives in the sidebar's user menu, under Appearance.
   const openSchemes = async () => {
     await page

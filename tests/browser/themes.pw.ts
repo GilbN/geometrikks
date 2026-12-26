@@ -153,6 +153,10 @@ test("a legacy accent fills only the missing theme", async ({ page }) => {
   await page.goto("/static/resources/dev/themes.html")
   await expect.poll(() => storedSides(page)).toEqual(["forge", "moss"])
   await expect(page.locator("html")).toHaveAttribute("data-theme", "moss")
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
+    "content",
+    themeColor("dark", "moss"),
+  )
   await page.getByRole("button", { name: "Light", exact: true }).click()
   await expect(page.locator("html")).toHaveAttribute("data-theme", "forge")
   expect(
