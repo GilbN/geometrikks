@@ -5,6 +5,7 @@ import {
   openableDecisions,
   resolveMark,
   stepFrom,
+  WALK_MAX_PAGES,
   walkPages,
   type OpenableDecision,
 } from "@/lib/decision-steps"
@@ -128,7 +129,7 @@ describe("walkPages", () => {
       step,
       pageSize: 10,
       total: pageCount * 10,
-      maxPages: 5,
+      maxPages: WALK_MAX_PAGES,
       fetchPage,
       stillOwned,
     })
