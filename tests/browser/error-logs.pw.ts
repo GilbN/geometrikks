@@ -388,6 +388,11 @@ async function routeTimelineWithMarker(page: Page) {
   )
 }
 
+test.afterEach(async ({ page }) => {
+  // A health or stats poll still in route.fetch() when a test ends fails the run.
+  await page.unrouteAll({ behavior: "ignoreErrors" })
+})
+
 test.describe("on a desktop", () => {
   test.use({ viewport: { width: 1920, height: 1080 } })
 
