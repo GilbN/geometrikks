@@ -1,102 +1,15 @@
-import { accessLog, crowdsecStatus } from "./api-stubs"
-import { blankMapStyle, mapLaunchOptions } from "./map-fixtures"
 import { expect, test, type Page } from "@playwright/test"
-import { login } from "./login"
+import {
+  DESKTOP,
+  firstRow,
+  inViewActionsButton,
+  mainScrollTop,
+  openAccessLogs,
+  scrollMain,
+  setupPage,
+} from "./page-scroll-fixtures"
 import { pageScroller, settledScrollTop } from "./scroll"
-import type { AccessLog } from "../../resources/lib/api"
 import type { InstanceView, InstancesResponse } from "../../resources/generated/api/types.gen"
-
-// WebGL for the map, which one test opens.
-test.use({ launchOptions: mapLaunchOptions })
-
-const accessRows: AccessLog[] = Array.from({ length: 20 }, (_, index) =>
-  accessLog({ id: index + 1, ipAddress: `192.0.2.${index + 1}`, url: `/request/${index}` }),
-)
-
-/** Logs in and pins the server state that sizes the shell, so every server
- *  gives the pages the same heights. */
-async function setupPage(page: Page) {
-  await login(page)
-  // A missing GeoIP database adds a banner over the header, which shortens <main>.
-  await page.route("**/health", async (route) => {
-    const health = await (await route.fetch()).json()
-    health.geoip.available = true
-    return route.fulfill({ json: health })
-  })
-  await crowdsecStatus(page, { enabled: false, lapiReachable: false })
-  // The IP's locations, which the inspector and the map's ?focusIp lookup read.
-  await page.route(
-    (url) => url.pathname.replace(/\/$/, "") === "/api/v1/geo-events/logs",
-    (route) =>
-      route.fulfill({
-        json: {
-          items: [],
-          total: 0,
-          limit: 50,
-          offset: 0,
-        },
-      }),
-  )
-}
-
-async function routeMap(page: Page) {
-  await page.addInitScript(() => {
-    localStorage.setItem("geometrikks-map-layer", "markers")
-    localStorage.setItem("geometrikks-map-live", "false")
-    localStorage.setItem("geometrikks-server-markers-enabled", "false")
-  })
-  await page.route("**/api/v1/geo-locations/geojson?*", (route) =>
-    route.fulfill({
-      json: {
-        type: "FeatureCollection",
-        stats: { events: 0, countries: 0, cities: 0, locations: 0 },
-        features: [],
-      },
-    }),
-  )
-  await page.route("**/api/v1/geo-locations/top-ips?*", (route) =>
-    route.fulfill({ json: { topIps: [] } }),
-  )
-  await page.route("**/api/v1/geo-locations/server-locations*", (route) =>
-    route.fulfill({ json: { locations: [] } }),
-  )
-  await page.route("**/api/v1/geo-events/facets**", (route) =>
-    route.fulfill({
-      json: {
-        servers: ["example.test"],
-        countries: [{ code: "NO", name: "Norway" }],
-        cities: ["Oslo"],
-      },
-    }),
-  )
-  await blankMapStyle(page)
-}
-
-const mainScrollTop = (page: Page) => pageScroller(page).evaluate((main) => main.scrollTop)
-const firstRow = (page: Page) => page.locator("table tr[data-index='0']")
-
-async function openAccessLogs(page: Page) {
-  await setupPage(page)
-  await page.route(
-    (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-logs",
-    (route) =>
-      route.fulfill({
-        json: { items: accessRows, total: accessRows.length, limit: 20, offset: 0 },
-      }),
-  )
-  await page.goto("/access-logs")
-  await expect(firstRow(page)).toBeVisible()
-}
-
-/** Scrolls <main> to `top`, or to the most it can, and returns where it landed. */
-async function scrollMain(page: Page, top: number): Promise<number> {
-  await expect
-    .poll(() => pageScroller(page).evaluate((main) => main.scrollHeight - main.clientHeight))
-    .toBeGreaterThan(100)
-  await pageScroller(page).evaluate((main, wanted) => main.scrollTo({ top: wanted }), top)
-  await expect.poll(() => mainScrollTop(page)).toBeGreaterThan(50)
-  return mainScrollTop(page)
-}
 
 /** On a phone the table scrolls with the page. A filter change moves <main>
  *  back up to the table's first row, less the bars stuck to its top, so this
@@ -119,26 +32,6 @@ async function scrollAboveFirstRow(page: Page): Promise<number> {
   return scrollMain(page, Math.min(400, firstRowTop - 10))
 }
 
-/** A row's actions button in view and on top at its centre. click() scrolls
- *  <main> to uncover a button that a sticky bar covers. */
-async function inViewActionsButton(page: Page) {
-  const height = page.viewportSize()!.height
-  const buttons = page.locator("table").getByRole("button", { name: /^Actions for / })
-  for (const button of await buttons.all()) {
-    const box = await button.boundingBox()
-    // Clear of the sticky bars at the top too: focus there scrolls the row out from under them.
-    if (!box || box.y < 160 || box.y + box.height > height - 160) continue
-    const onTop = await button.evaluate((element) => {
-      const rect = element.getBoundingClientRect()
-      return element.contains(
-        document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
-      )
-    })
-    if (onTop) return button
-  }
-  throw new Error("No row's actions button is in view")
-}
-
 /** A client-side navigation, as a bar tab or sidebar link makes. */
 async function clickVisibleLink(page: Page, href: string) {
   await page.evaluate((wanted) => {
@@ -148,10 +41,6 @@ async function clickVisibleLink(page: Page, href: string) {
     link!.click()
   }, href)
 }
-
-// A wide Access Logs table scrolls inside its card under the filter bar, so
-// the desktop cases use a window narrow enough for rows that scroll the page.
-const DESKTOP = { width: 1024, height: 768 }
 
 const viewports = [
   { name: "desktop", use: { viewport: DESKTOP } },
@@ -226,106 +115,6 @@ for (const viewport of viewports) {
     })
   })
 }
-
-test.describe("desktop", () => {
-  test.use({ viewport: DESKTOP })
-
-  test("Back restores the scroll after the next page replaces its URL on mount", async ({
-    page,
-  }) => {
-    test.slow()
-    await routeMap(page)
-    await openAccessLogs(page)
-    const scrolled = await scrollMain(page, 400)
-    const actions = await inViewActionsButton(page)
-    const flyToMap = async () => {
-      await actions.click()
-      await page.getByText("Fly to on the map", { exact: true }).filter({ visible: true }).click()
-      // The IP has no locations, so the map replaces ?focusIp with no focus.
-      // A Back before that replace lands would have it replace the Access
-      // Logs entry instead. Starting WebGL in swiftshader can hold the page's
-      // main thread for seconds on a busy machine.
-      await expect(page).toHaveURL(/\/map$/, { timeout: 30_000 })
-    }
-    const backToAccessLogs = async () => {
-      await page.goBack()
-      await expect(page).toHaveURL(/\/access-logs$/)
-      await expect(firstRow(page)).toBeVisible()
-      await expect
-        .poll(async () => Math.abs((await mainScrollTop(page)) - scrolled))
-        .toBeLessThanOrEqual(10)
-    }
-
-    // The map waits for the IP's locations before it replaces ?focusIp. On
-    // the second visit they are cached, so it replaces the URL as it mounts.
-    await flyToMap()
-    await backToAccessLogs()
-    await flyToMap()
-    await backToAccessLogs()
-  })
-})
-
-test.describe("portrait phone", () => {
-  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true })
-
-  test("Back from Show on map reopens the record and restores the scroll once the rows load", async ({
-    page,
-  }) => {
-    test.slow()
-    await routeMap(page)
-    await setupPage(page)
-    let rowsGate: Promise<void> | undefined
-    let releaseRows = () => {}
-    await page.route(
-      (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-logs",
-      async (route) => {
-        await rowsGate
-        return route.fulfill({
-          json: { items: accessRows, total: accessRows.length, limit: 20, offset: 0 },
-        })
-      },
-    )
-    await page.goto("/access-logs")
-    await expect(firstRow(page)).toBeVisible()
-    await scrollMain(page, 400)
-
-    const height = page.viewportSize()!.height
-    let opened = false
-    for (const url of await page
-      .locator("table tr[data-index]")
-      .getByText(/^\/request\//)
-      .all()) {
-      const box = await url.boundingBox()
-      if (!box || box.y < 200 || box.y + box.height > height - 160) continue
-      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-      opened = true
-      break
-    }
-    expect(opened).toBe(true)
-    const sheet = page.locator('[data-slot="sheet-content"][data-state="open"]')
-    await expect(sheet).toBeVisible()
-    const scrolled = await mainScrollTop(page)
-    expect(scrolled).toBeGreaterThan(50)
-
-    await sheet.getByRole("button", { name: "Show on map" }).click()
-    await expect(page).toHaveURL(/\/map$/, { timeout: 30_000 })
-    // A new refresh time misses the cached rows, so Access Logs loads them again.
-    rowsGate = new Promise<void>((resolve) => {
-      releaseRows = resolve
-    })
-    await page.getByRole("button", { name: "Refresh data" }).filter({ visible: true }).click()
-
-    await page.goBack()
-    // The record lives in the URL, so Back returns to it.
-    await expect(page).toHaveURL(/\/access-logs\?.*record=/)
-    await expect(sheet).toBeVisible()
-    releaseRows()
-    await expect(firstRow(page)).toBeVisible()
-    await expect
-      .poll(async () => Math.abs((await mainScrollTop(page)) - scrolled))
-      .toBeLessThanOrEqual(10)
-  })
-})
 
 function agent(instanceName: string, overrides: Partial<InstanceView> = {}): InstanceView {
   const now = new Date().toISOString()

@@ -28,6 +28,19 @@ function location(id: number, longitude: number, latitude: number) {
   }
 }
 
+// Geo Logs mounts its WebGL preview only when the response has locations.
+export async function emptyMapLocations(page: Page) {
+  await page.route("**/api/v1/geo-locations/geojson?*", (route) =>
+    route.fulfill({
+      json: {
+        type: "FeatureCollection",
+        stats: { events: 0, countries: 0, cities: 0, locations: 0 },
+        features: [],
+      },
+    }),
+  )
+}
+
 export async function mockMapLocations(page: Page, live = false) {
   await page.addInitScript((liveOn) => {
     localStorage.setItem("geometrikks-map-layer", "markers")

@@ -1,18 +1,12 @@
 import { accessLog } from "./api-stubs"
 import { expect, test, type Page } from "@playwright/test"
+import { moreCell, moreMenu, tabBar } from "./drawers"
 import { login } from "./login"
 import { stageLiveTraffic } from "./live-traffic"
 import { emulateSafeAreas, IPHONE_LANDSCAPE_INSETS } from "./safe-areas"
-import { mapLaunchOptions } from "./map-fixtures"
+import { emptyMapLocations } from "./map-fixtures"
 
-// The scrim test needs the map, and the map needs WebGL.
-test.use({ launchOptions: mapLaunchOptions })
-
-const tabBar = (page: Page) => page.locator("[data-tab-bar]")
 const barCells = (page: Page) => tabBar(page).locator("a, button")
-// CSS, not a role: the open drawer hides the page, the bar included, from the accessibility tree.
-const moreCell = (page: Page) => tabBar(page).locator("button")
-const moreMenu = (page: Page) => page.getByRole("dialog", { name: "More" })
 
 async function emulateInstalledApp(page: Page) {
   // Chromium accepts a display-mode emulation request and ignores it.
@@ -145,6 +139,7 @@ test.describe("portrait phone", () => {
   })
 
   test("opens More in a drawer without moving the current tab", async ({ page }) => {
+    await emptyMapLocations(page)
     await login(page)
     await page.goto("/")
     await moreCell(page).click()
@@ -350,39 +345,5 @@ test.describe("More on a phone held sideways", () => {
     await moreCell(page).tap()
     await expect(menu).toBeHidden()
     await expect(moreCell(page)).toHaveAttribute("aria-expanded", "false")
-  })
-
-  test("closes on a scrim tap that never reaches the map", async ({ page }) => {
-    await emulateSafeAreas(page, insets)
-    await login(page)
-    await page.goto("/map")
-    const canvas = page.locator(".maplibregl-canvas")
-    await expect(canvas).toBeVisible()
-    await canvas.evaluate((el) => {
-      const counts = { pointerdown: 0, click: 0 }
-      Object.assign(window, { mapHits: counts })
-      el.addEventListener("pointerdown", () => counts.pointerdown++)
-      el.addEventListener("click", () => counts.click++)
-    })
-
-    await moreCell(page).tap()
-    const menu = moreMenu(page)
-    await expect(menu).toBeVisible()
-    const box = (await menu.boundingBox())!
-    const x = box.x > insets.left + 40 ? box.x - 20 : box.x + box.width + 20
-    await page.touchscreen.tap(x, box.y + box.height / 2)
-
-    await expect(menu).toBeHidden()
-    await expect(moreCell(page)).toBeFocused()
-    await expect(page).toHaveURL(/\/map$/)
-    expect(await page.evaluate(() => (window as unknown as { mapHits: unknown }).mapHits)).toEqual({
-      pointerdown: 0,
-      click: 0,
-    })
-    expect(
-      await page
-        .locator('[data-slot="sidebar-inset"] main')
-        .evaluate((el) => el.closest("[inert]") === null),
-    ).toBe(true)
   })
 })

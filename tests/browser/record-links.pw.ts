@@ -4,60 +4,21 @@ import type {
   AlertDetailView,
   GeoLogEntry,
 } from "../../resources/generated/api/types.gen"
-import { abuseIpdbStatus, accessLog, crowdsecStatus } from "./api-stubs"
-import { expect, test, type Page, type Route } from "@playwright/test"
+import { abuseIpdbStatus, crowdsecStatus } from "./api-stubs"
+import { expect, test, type Page } from "@playwright/test"
 import { loginWithRange } from "./login"
-import type { AccessLog, AccessLogDebugEntry } from "../../resources/lib/api"
-import { mapLaunchOptions } from "./map-fixtures"
+import { emptyMapLocations } from "./map-fixtures"
+import {
+  ACCESS_LOGS,
+  openAccessLogRecord,
+  path,
+  routeAccessLogs,
+  sheet,
+} from "./record-links-fixtures"
+import type { AccessLogDebugEntry } from "../../resources/lib/api"
 
-// The phone test lands on the map, which needs WebGL.
-test.use({ launchOptions: mapLaunchOptions })
-
-const path = (route: Route) => new URL(route.request().url()).pathname.replace(/\/$/, "")
-const sheet = (page: Page) => page.locator('[data-slot="sheet-content"][data-state="open"]')
 const dock = (page: Page) => page.locator('[data-slot="inspector-dock"]')
 const recordDock = (page: Page) => page.locator('[data-slot="record-dock"]')
-
-// Microseconds on purpose: the link carries the time exactly as the list gave it.
-const linkedRequest = (id: number): AccessLog =>
-  accessLog({
-    id,
-    timestamp: `2026-11-28T11:4${id}:11.123456Z`,
-    ipAddress: `198.51.100.${id}`,
-    url: `/request/${id}`,
-    requestTime: 0.01,
-    server: "edge",
-    logFormat: "nginx",
-  })
-const ACCESS_LOGS = [1, 2, 3].map(linkedRequest)
-
-async function routeAccessLogs(page: Page) {
-  await page.route(
-    (url) => url.pathname.replace(/\/$/, "").startsWith("/api/v1/access-logs"),
-    async (route) => {
-      const where = path(route)
-      if (where === "/api/v1/access-logs") {
-        return route.fulfill({ json: { items: ACCESS_LOGS, total: 3, limit: 50, offset: 0 } })
-      }
-      const lookup = where.match(/^\/api\/v1\/access-logs\/(\d+)$/)
-      if (!lookup) return route.fallback()
-      const at = new URL(route.request().url()).searchParams.get("at")
-      const line = ACCESS_LOGS.find((log) => log.id === Number(lookup[1]) && log.timestamp === at)
-      return line
-        ? route.fulfill({ json: line })
-        : route.fulfill({ status: 404, json: { detail: "No access log line" } })
-    },
-  )
-}
-
-async function openAccessLogRecord(page: Page, index: number) {
-  await page.goto("/access-logs")
-  await page
-    .locator(`table tr[data-index='${index}']`)
-    .getByText(`/request/${index + 1}`)
-    .click()
-  await expect(sheet(page)).toContainText(`Request #${index + 1}`)
-}
 
 test.describe("Access Logs", () => {
   test.use({ viewport: { width: 1280, height: 900 } })
@@ -290,19 +251,6 @@ test.describe("on a phone", () => {
     await expect(page).not.toHaveURL(/inspect=/)
   })
 
-  test("Back from the map returns to the record", async ({ page }) => {
-    await loginWithRange(page)
-    await routeAccessLogs(page)
-    await openAccessLogRecord(page, 1)
-    await sheet(page).getByRole("button", { name: "Show on map" }).click()
-    await expect(page).toHaveURL(/\/map/)
-    await expect(page).not.toHaveURL(/record=/)
-
-    await page.goBack()
-    await expect(page).toHaveURL(/\/access-logs\?.*record=2/)
-    await expect(sheet(page)).toContainText("Request #2")
-  })
-
   test("a filter from the record's actions drawer closes the record, and Back leaves the page", async ({
     page,
   }) => {
@@ -369,6 +317,7 @@ function geoRow(
 
 test("a Geo Logs record keeps its location, IP and range in the link", async ({ page }) => {
   await loginWithRange(page)
+  await emptyMapLocations(page)
   const row = geoRow(41, "2001:db8::9f", {
     eventCount: 528,
     city: "Moscow",
@@ -604,6 +553,7 @@ test("an alert opens from its link, with or without its row", async ({ page }) =
 
 test("a Geo Logs link opens its own location and IP, or says it is gone", async ({ page }) => {
   await loginWithRange(page)
+  await emptyMapLocations(page)
   const at = "2026-11-21T00:00:00.000Z/2026-11-28T00:00:00.000Z"
   // The IPv4 filter also matches the ::ffff: twin, and the IP has a second location.
   const items = [
@@ -773,6 +723,7 @@ test("older alerts that arrive after the dock closed or the page changed open no
 
 test("a docked Geo Logs record keeps its mark and steps through a refresh", async ({ page }) => {
   await loginWithRange(page)
+  await emptyMapLocations(page)
   await page.setViewportSize({ width: 1920, height: 1080 })
   const hosting = { asn: 64496, asOrganization: "Example Hosting" }
   const rows = [
