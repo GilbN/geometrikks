@@ -1,0 +1,51 @@
+---
+title: CLI
+description: Run maintenance commands in the GeoMetrikks container or from a source checkout.
+---
+
+Use the `litestar` CLI to import archived logs, fill gaps in older records or migrate the database. Each command accepts `--help`.
+
+## Run a command
+
+Use file paths inside the container, such as `/var/log/access/access.log.1.gz`. Replace `<command>` with a [command](#commands) and its arguments.
+
+If the `app` service is running, use `-u geometrikks`. `exec` always skips the entrypoint. Without `-u`, the command runs as root in the default container. The app cannot write to files that root creates, such as a rotated log in `./logs`.
+
+```bash
+docker compose exec -u geometrikks app litestar <command>
+```
+
+The command runs as the same user as the app. The entrypoint sets the user and group IDs from `PUID` and `PGID`. Both default to 1000.
+
+If the stack is stopped, start a temporary container.
+
+```bash
+docker compose run --rm app litestar <command>
+```
+
+Compose starts the database first. The `run` command uses the entrypoint, which switches to the `geometrikks` user automatically.
+
+The image sets `LITESTAR_APP` so the CLI can find the app. If you run a command from a source checkout, specify the app with `--app`.
+
+```bash
+uv run litestar --app geometrikks.server.core:create_app <command>
+```
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| [`import-logs`](./import-logs.mdx) | Imports rotated or archived access logs in plain text or gzip format. |
+| [`import-loki`](./import-loki.mdx) | Imports a time range from Loki for each selector in `LOKI_QUERIES`. |
+| [`backfill-server`](./backfills.mdx#backfill-server) | Fills in missing server names in Access Logs. With `--consolidate`, it permanently merges all server names in Access Logs and Geo Logs. |
+| [`backfill-geo-servers`](./backfills.mdx#backfill-geo-servers) | Fills in the Servers column in Geo Logs aggregates from the remaining raw events. |
+| [`backfill-asn`](./backfills.mdx#backfill-asn) | Fills in missing ASN data from the local GeoLite2 ASN database. |
+| [`backfill-timings`](./backfills.mdx#backfill-timings) | Clears the placeholder response time of `0.0` in rows from nginx `combined` archives. |
+
+See [Upgrading](../../get-started/upgrading.mdx#one-off-backfills) to find out which backfills you need. Large imports and backfills can slow down as the database writes more data. Before a long run, check the [PostgreSQL settings](./large-imports.mdx).
+
+## Database migrations
+
+The `database` commands manage schema migrations. To apply all pending migrations without a confirmation prompt, run `litestar database upgrade --no-prompt`. The full instance runs the same migration at startup unless you set `DB_MIGRATE_ON_STARTUP=false`.
+
+See [Migrations](../deployment.mdx#migrations) to run this step separately during deployment.

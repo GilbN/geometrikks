@@ -1,0 +1,139 @@
+---
+title: Traefik
+description: Collect Traefik access logs in JSON and check which hosts, paths and status codes appear in GeoMetrikks.
+---
+
+GeoMetrikks reads `traefik-json` from a file. It cannot read Traefik's stdout directly. For a local file, set `accessLog.filePath` in Traefik's static configuration.
+
+If you use Pangolin, check the [Pangolin settings](#pangolin) before you add an `accessLog` block. Pangolin's installer adds this block when you install CrowdSec.
+
+## Write the log to a file
+
+Add this block to Traefik's static configuration.
+
+```yaml
+accessLog:
+  filePath: "/var/log/traefik/access.log"
+  format: json
+  fields:
+    headers:
+      names:
+        User-Agent: keep
+        Referer: keep
+```
+
+By default, Traefik omits request headers from the log. The two `keep` lines preserve `request_User-Agent` and `request_Referer`. Without them, GeoMetrikks shows an empty user agent and referrer for every request.
+
+## Fields GeoMetrikks reads
+
+Traefik's default JSON log includes all these fields except the two headers. If you use `fields.names` or `fields.defaultMode`, keep the required fields and any optional fields you need.
+
+| Field | Use in GeoMetrikks |
+| --- | --- |
+| `ClientHost`, or `ClientAddr` if `ClientHost` is empty | Client IP address. Required. |
+| `StartUTC`, `StartLocal` or `time` | Request timestamp. Required. |
+| `DownstreamStatus` | Status code. GeoMetrikks skips lines without this field. |
+| `RequestMethod`, `RequestPath`, `RequestProtocol` | Method, URL and HTTP version. |
+| `DownstreamContentSize` | Bytes sent. |
+| `Duration` | Request time. |
+| `OriginDuration` | Upstream response time. |
+| `RequestHost`, or `RequestAddr` if `RequestHost` is empty | Host filter. |
+| `ClientUsername` | Remote user. |
+| `request_User-Agent`, `request_Referer` | User agent and referrer, from the kept headers. |
+
+## Point GeoMetrikks at the file
+
+To read logs without mounting a directory, send the file to [Grafana Loki](./loki.mdx).
+
+For a local file, set `ACCESS_LOG_DIR` in `.env` to Traefik's log directory on the host. Compose mounts the directory at `/var/log/access` with read-only access. Set `LOGPARSER_LOG_PATHS` to the file path inside the container.
+
+```dotenv
+ACCESS_LOG_DIR=/path/to/traefik/logs
+LOGPARSER_LOG_PATHS=/var/log/access/access.log
+```
+
+GeoMetrikks detects the log format from the lines in the file. To specify the format yourself, set `LOGPARSER_LOG_FORMATS=traefik-json`.
+
+Run `docker compose up -d` to recreate the container with the new mount.
+
+Use logrotate to rotate the file. After each rotation, run `docker kill --signal=USR1 traefik` to signal Traefik. GeoMetrikks follows the rotation.
+
+## Behind a CDN or load balancer
+
+Traefik removes `X-Forwarded-For` from requests that come from untrusted peers. Without `trustedIPs`, Traefik logs the proxy's address and the map shows the proxy's location.
+
+Do not set `forwardedHeaders.insecure`. It allows any client to supply a false address.
+
+Add the CDN or load balancer address ranges to `entryPoints.<name>.forwardedHeaders.trustedIPs`. Traefik then logs the chain it received. GeoMetrikks reads the rightmost address, which your proxy added. For chains with several proxies, see [Real client IP behind a proxy](./proxy-setup.mdx#traefik).
+
+## Pangolin
+
+To follow one request from a public resource to the live map, see [Map Pangolin traffic with Traefik access logs](/guides/pangolin-access-logs/).
+
+[Pangolin](https://github.com/fosrl/pangolin) uses Traefik in front of its tunnels. GeoMetrikks reads the Traefik log on the Pangolin server. Run GeoMetrikks there or send the file to [Loki](./loki.mdx).
+
+Pangolin's Compose file mounts `config/traefik/logs` at `/var/log/traefik`. The installer enables access logging only if you install CrowdSec. The `filePath` setting points to the mounted directory. On the host, the log is `config/traefik/logs/access.log` under the Pangolin directory.
+
+Open `config/traefik/traefik_config.yml`.
+
+- **Without CrowdSec**, add the `accessLog` block from [Write the log to a file](#write-the-log-to-a-file).
+- **With CrowdSec**, edit the existing `accessLog` block as described below.
+
+The CrowdSec configuration drops unlisted fields. GeoMetrikks can read the remaining fields, but requests lack a host, referrer and upstream time. Traefik logs a request if any filter matches. With the installed `filters`, it omits 3xx responses that took less than 100 ms.
+
+1. Delete the `filters` block to include fast redirects.
+2. Add the following names to the existing lists. Keep the names already there.
+
+```yaml
+accessLog:
+  fields:
+    names:
+      RequestHost: keep
+      OriginDuration: keep
+    headers:
+      names:
+        Referer: keep
+```
+
+The `RequestHost` field supplies the host and `OriginDuration` supplies the upstream time. Traefik records the `Referer` header in `request_Referer`.
+
+After you configure the log, run `docker compose restart traefik` in the Pangolin directory. Set the log paths in the GeoMetrikks `.env` file.
+
+```dotenv
+ACCESS_LOG_DIR=/path/to/pangolin/config/traefik/logs
+LOGPARSER_LOG_PATHS=/var/log/access/access.log
+```
+
+Check which address Traefik records.
+
+- By default, visitors connect directly to Traefik. The log contains the visitor's address.
+- Behind Cloudflare's proxy, add Cloudflare's address ranges to `forwardedHeaders.trustedIPs` on the `websecure` entry point. See [Real client IP behind a proxy](./proxy-setup.mdx#traefik).
+- If Gerbil's SNI proxy maps port 443 to 8443, configure the entry point to accept PROXY protocol from Gerbil. Otherwise, Traefik logs the proxy's address.
+
+Follow Pangolin's [Traefik log rotation guide](https://docs.pangolin.net/self-host/advanced/traefik-log-rotation) to configure logrotate. GeoMetrikks follows the rotation.
+
+## GeoMetrikks behind Traefik
+
+If Traefik also serves GeoMetrikks, set `APP_TRUSTED_PROXIES` to Traefik's Docker network. GeoMetrikks uses `X-Forwarded-For` only from peers in this list. If the list is empty, the app records Traefik's address.
+
+GeoMetrikks uses the resolved address in these places.
+
+- The login log, including OpenID Connect logins
+- The "Last used" address for an API key
+- The `api_key_rejected`, `api_key_created` and `api_key_revoked` log entries
+- The Exclude your IP filter on the log pages
+
+If Cloudflare connects directly to Traefik, add Cloudflare's ranges to `APP_TRUSTED_PROXIES` alongside Traefik's network. Traefik leaves the connecting Cloudflare node at the end of the forwarded chain. Without these ranges, GeoMetrikks stops there and records the node's address.
+
+If you use [Cloudflare Tunnel](./proxy-setup.mdx#cloudflare-tunnel), `cloudflared` connects to Traefik. The Cloudflare edge adds the visitor's address to `X-Forwarded-For`. The tunnel passes this header to Traefik.
+
+1. Add the address that `cloudflared` connects from to `forwardedHeaders.trustedIPs` on Traefik's entry point. Otherwise, Traefik removes the header. Neither its log nor GeoMetrikks receives the visitor's address.
+2. Add the same address to `APP_TRUSTED_PROXIES` alongside Traefik's network.
+
+GeoMetrikks reads the chain from the right, skips Traefik and `cloudflared`, and records the visitor's address.
+
+The `APP_TRUSTED_PROXIES` setting has no effect on how GeoMetrikks parses Traefik's access log. See the [configuration reference](../reference/configuration.mdx#application) for the value format.
+
+## Error logs
+
+To see Traefik's operational log in Error Logs, configure `log.filePath` with `format: json`. Set `LOGPARSER_ERROR_LOG_FORMATS=traefik-json`. See [Proxy error logs](./error-logs.mdx#traefik) for the setup and the events Traefik records.

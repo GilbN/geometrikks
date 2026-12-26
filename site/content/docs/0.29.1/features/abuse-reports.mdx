@@ -1,0 +1,61 @@
+---
+title: Abuse reports
+description: Find a network's abuse contact and prepare a private report about one IP or the network's busiest IPs.
+---
+
+GeoMetrikks prepares a report for the network's abuse desk. You can look up the contact through RDAP, preview the report and copy or download it. You send the email yourself.
+
+[Reporting to AbuseIPDB](./abuseipdb.mdx#report-an-ip) is a separate option in the IP actions menu and the IP inspector. Both reports use the same redacted evidence. AbuseIPDB publishes the short report on the IP's page.
+
+## Where to start one
+
+Select the time range in the app. The report uses raw access logs for that period and shows all times in UTC. GeoMetrikks keeps these logs for `ANALYTICS_RAW_RETENTION_DAYS` days, 180 by default. Reports cannot include older requests.
+
+- For one IP, open the [IP inspector](./ip-inspector.mdx). Click Abuse report in the footer.
+- Open the [IP actions menu](./ip-inspector.mdx#the-ip-actions-menu) for an IP. If AbuseIPDB reporting is on, open the Report abuse submenu. Select "Report to network owner…".
+- For an autonomous system (AS), find the network in Top ASNs on Analytics. You can also use Top locations > ASNs on Geo Logs. Click the abuse report button in the network's row.
+
+If GeoMetrikks knows the IP's AS, use Report on to switch between This IP and All of AS. The second option shows the AS number.
+
+<Screenshot scene="abuse-report" />
+
+## Choices in the dialog
+
+The preview shows request counts, the busiest hour or day, top paths and user agents, the newest log lines and CrowdSec data.
+
+| Setting | Choices |
+| --- | --- |
+| Addresses | For an AS, select the busiest 10, 25, 50 or 100 IPs, default 25. |
+| Log lines per IP | Include the newest lines for each IP, up to 200. Choose 10, 20, 50, 100 or 200, default 50 for one IP and 20 for an AS. Changing Report on restores the default for the new selection. |
+| Format | Choose Text for an email with a subject line. Choose CSV for a spreadsheet or ticket system. |
+
+To expand the preview, click Full screen. To return to the dialog, press Escape.
+
+## The abuse contact
+
+If the IP or AS appears on a [Spamhaus DROP list](./drop-lists.mdx), the dialog warns you before you contact the network. The people responsible for the traffic may also receive the report. The dialog links to the SBL records. If you have CrowdSec write access, you can ban the DROP network here.
+
+1. Click Find abuse contact. The RDAP lookup starts only when you click this button. GeoMetrikks sends only the IP or AS number to the regional registry. It follows redirects to a national registry.
+2. Check the holder and address ranges. The dialog links to the RDAP record and lists each abuse email address with a copy button. If the record has no abuse email address, the dialog tells you.
+
+When GeoMetrikks finds a contact, the text report includes the Subject line, a To line with the addresses and the registry record name. The CSV contains only the evidence.
+
+If you use the [AbuseIPDB blacklist](./abuseipdb.mdx#the-blacklist), the dialog shows whether the IP appears on it. For an AS, it counts the listed IPs in the report. Both formats omit this information.
+
+## What the report leaves out
+
+<Callout type="warn">
+GeoMetrikks can miss identifying details and credentials. Read the entire report before you send it.
+</Callout>
+
+GeoMetrikks omits server names, Host headers, referrers and manual ban reasons. The dialog shows how many items GeoMetrikks removed.
+
+- In paths and user agents, GeoMetrikks tries to remove the hostnames you serve, your public address and server names that contain a dot. If `user:password@` precedes a name, GeoMetrikks removes it along with the name.
+- In paths, it also removes credentials such as API keys from the query string.
+- In user agents, other credentials remain. For example, a query string can still contain a token.
+
+See [Abuse report redaction](../reference/api-guides/abuse-report-redaction.mdx) for all the rules.
+
+1. Click Copy to put the report on the clipboard. If the browser blocks Copy or you want a file, click Download. The `.txt` or `.csv` filename includes the IP or AS and the end date.
+2. Remove any remaining credentials or details that identify you from your copy.
+3. Email the report to the abuse contact.
