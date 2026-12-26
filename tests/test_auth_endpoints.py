@@ -1,10 +1,14 @@
 """Endpoint tests for login/logout/me and the auth middleware boundary."""
 from __future__ import annotations
 
+import asyncio
+import threading
+import time
 import warnings
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, cast
 
+import httpx2
 import pytest
 from litestar import Litestar, get
 from litestar.channels import ChannelsPlugin
@@ -20,6 +24,7 @@ from geometrikks.config.settings import Settings
 from geometrikks.domain.auth.controllers import AuthController
 from geometrikks.domain.realtime.controllers import crowdsec_feed, live_feed, logs_feed
 from geometrikks.domain.realtime.events import LIVE_EVENTS_CHANNEL
+from geometrikks.server import auth as auth_module
 from geometrikks.server.api_key_auth import api_key_scope_guard
 from geometrikks.server.api_key_store import ApiKeyRepository, install_api_key_store
 from geometrikks.server.auth import (
@@ -102,6 +107,39 @@ def make_disabled_app(*, extra_handlers: Sequence[Any] = ()) -> Litestar:
     )
     app.state.auth_state = None
     return app
+
+
+@pytest.mark.anyio
+async def test_password_checks_run_off_the_event_loop_two_at_a_time(monkeypatch):
+    loop_thread = threading.get_ident()
+    running = 0
+    peak = 0
+    threads: set[int] = set()
+    lock = threading.Lock()
+
+    class SlowHasher:
+        def verify(self, password: str, password_hash: str) -> bool:
+            nonlocal running, peak
+            with lock:
+                running += 1
+                peak = max(peak, running)
+                threads.add(threading.get_ident())
+            time.sleep(0.05)
+            with lock:
+                running -= 1
+            return False
+
+    app = make_app()
+    monkeypatch.setattr(auth_module, "_hasher", SlowHasher())
+    # AsyncTestClient blocks its own loop per request, so attempts would never overlap.
+    transport = httpx2.ASGITransport(app=cast("Any", app))
+    async with httpx2.AsyncClient(transport=transport, base_url="http://testserver.local") as client:
+        attempts = [client.post("/api/v1/auth/login", json={"username": "x", "password": "y"}) for _ in range(6)]
+        responses = await asyncio.gather(*attempts)
+
+    assert [response.status_code for response in responses] == [401] * 6
+    assert loop_thread not in threads
+    assert peak == 2
 
 
 def test_protected_route_401_without_session():
