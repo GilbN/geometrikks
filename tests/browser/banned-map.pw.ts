@@ -457,6 +457,8 @@ test.describe("short screens that are not phones held sideways", () => {
   test("a mouse at 932x430 keeps the desktop map", async ({ page }) => {
     await page.setViewportSize({ width: 932, height: 430 })
     await setup(page)
+    await expect(page.locator("[data-shell-top] header")).toBeVisible()
+    await expect(page.getByRole("group", { name: "Time range", exact: true })).toHaveCount(0)
     await expect(page.getByRole("navigation", { name: "Map actions", exact: true })).toHaveCount(0)
     await expect(page.getByRole("complementary", { name: "Map controls" })).toBeVisible()
   })

@@ -138,6 +138,13 @@ test.describe("portrait", () => {
       }),
     )
     await setup(page)
+    const live = pill(page).getByRole("button", { name: "Live", exact: true })
+    await expect(live).toHaveAttribute("aria-pressed", "false")
+    await live.click()
+    await expect(live).toHaveAttribute("aria-pressed", "true")
+    await live.click()
+    await expect(live).toHaveAttribute("aria-pressed", "false")
+
     await pill(page)
       .getByRole("button", { name: /^Layers and filters/ })
       .click()
@@ -191,14 +198,6 @@ test.describe("portrait", () => {
       .getByRole("button", { name: /^Layers and filters/ })
       .click()
     await expect(drawer.getByRole("heading", { name: "Map controls", exact: true })).toBeVisible()
-  })
-
-  test("Live is a toggle", async ({ page }) => {
-    await setup(page)
-    const live = pill(page).getByRole("button", { name: "Live", exact: true })
-    await expect(live).toHaveAttribute("aria-pressed", "false")
-    await live.click()
-    await expect(live).toHaveAttribute("aria-pressed", "true")
   })
 })
 

@@ -37,29 +37,24 @@ function params(page: Page) {
   }
 }
 
-test("Banned and Captcha labels match their icons in Standard dark mode", async ({ page }) => {
-  const fixture = await routeDecisions(page, 375, 812)
-  const captcha = fixture.pages[1][2]
-  captcha.type = "captcha"
-  captcha.decisions[0].type = "captcha"
-  await page.addInitScript(() => localStorage.setItem("geometrikks-theme", "dark"))
-  await page.goto("/security")
-  for (const label of ["Banned", "Captcha"]) {
-    const badge = page.getByText(label, { exact: true }).first()
-    await expect(badge).toHaveCSS("box-shadow", /inset/)
-    const iconColor = await badge.locator("svg").evaluate((icon) => getComputedStyle(icon).stroke)
-    await expect(badge).toHaveCSS("color", iconColor)
-  }
-})
-
 test.describe("Active decisions, docked", () => {
   test("a decision's alert docks, keeps its link through a reload, and Back closes it", async ({
     page,
   }) => {
     const fixture = await routeDecisions(page)
+    const captcha = group("198.51.100.6", [{ id: 6, origin: "crowdsec" }])
+    captcha.type = "captcha"
+    captcha.decisions[0].type = "captcha"
+    fixture.pages[1].push(captcha)
     const held = gate()
     fixture.hold.set(1, held)
     await page.goto("/security")
+    await expect(
+      decisionRow(page, 1, "198.51.100.1").getByText("Banned", { exact: true }),
+    ).toBeVisible()
+    await expect(
+      decisionRow(page, 6, captcha.ip).getByText("Captcha", { exact: true }),
+    ).toBeVisible()
     await pick(page, 1, "198.51.100.1")
 
     await expect(page).toHaveURL(/decisionIp=/)

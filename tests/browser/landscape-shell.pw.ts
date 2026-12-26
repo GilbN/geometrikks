@@ -6,13 +6,6 @@ import { emulateSafeAreas, IPHONE_LANDSCAPE_INSETS } from "./safe-areas"
 test.describe("phone held sideways", () => {
   test.use({ viewport: { width: 932, height: 430 }, hasTouch: true, isMobile: true })
 
-  test("shows the compact tab bar and no sidebar", async ({ page }) => {
-    await login(page)
-    await page.goto("/")
-    await expect(page.locator("[data-tab-bar]")).toHaveAttribute("data-compact")
-    await expect(page.locator('[data-slot="sidebar"]')).toHaveCount(0)
-  })
-
   test("More drops its card column when there are no cards", async ({ page }) => {
     await stageLiveTraffic(page, { rate: true, series: true })
     await login(page)
@@ -38,6 +31,8 @@ test.describe("phone held sideways", () => {
     await emulateSafeAreas(page, IPHONE_LANDSCAPE_INSETS)
     await login(page)
     await page.goto("/")
+    await expect(page.locator("[data-tab-bar]")).toHaveAttribute("data-compact")
+    await expect(page.locator('[data-slot="sidebar"]')).toHaveCount(0)
 
     const card = page.locator('main [data-slot="card"]').first()
     // Loading cards are swapped for loaded ones, so both edges come from one box.

@@ -59,6 +59,8 @@ test.describe("portrait phone", () => {
   test("swaps the sidebar for a floating tab bar", async ({ page }) => {
     await login(page)
     await page.goto("/access-logs")
+    await expect(page.locator("[data-shell-top] header")).toBeVisible()
+    await expect(page.getByRole("group", { name: "Time range", exact: true })).toHaveCount(0)
 
     const bar = tabBar(page)
     await expect(bar).toBeVisible()

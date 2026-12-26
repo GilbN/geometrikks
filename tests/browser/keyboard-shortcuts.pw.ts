@@ -65,6 +65,7 @@ test("? opens the cheat sheet, and so does the user menu", async ({ page }) => {
     await expect(dialog.getByRole("region", { name: group })).toBeVisible()
   }
   await expect(dialog.getByText("Collapse the sidebar")).toBeVisible()
+  await expect(dialog.getByText("Search and commands", { exact: true })).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(dialog).toBeHidden()
 

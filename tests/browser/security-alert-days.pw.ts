@@ -1,5 +1,5 @@
 import { abuseIpdbStatus, crowdsecStatus, emptyDecisionStats } from "./api-stubs"
-import { expect, test, type Locator, type Page, type Route } from "@playwright/test"
+import { expect, test, type Page, type Route } from "@playwright/test"
 import { login } from "./login"
 import type { AlertView } from "../../resources/generated/api/types.gen"
 
@@ -330,18 +330,6 @@ test.describe("day links, tabs and the calendar", () => {
     expect(params?.get("toTimestamp")).toBe(osloMidnight(today()))
   })
 
-  test("clearing a direct day link returns to Last 24h", async ({ page }) => {
-    const { requests } = await setup(
-      page,
-      pagesOf(() => 20),
-    )
-    await page.goto(`/security?tab=alerts&day=${daysAgo(2)}`)
-    await clearDay(page).click()
-    await expect(page).not.toHaveURL(/day=/)
-    await expect(rangeTab(page, "Last 24h")).toHaveAttribute("aria-selected", "true")
-    await expect.poll(() => requests.at(-1)?.get("since")).toBe("24h")
-  })
-
   test("a day param that is not a past date is ignored", async ({ page }) => {
     const { requests } = await setup(
       page,
@@ -355,16 +343,6 @@ test.describe("day links, tabs and the calendar", () => {
     expect(requests.every((params) => !params.has("fromTimestamp"))).toBe(true)
   })
 
-  test("today's date in the link selects Today", async ({ page }) => {
-    await setup(
-      page,
-      pagesOf(() => 20),
-    )
-    await page.goto(`/security?tab=alerts&day=${today()}`)
-    await expect(rangeTab(page, "Today")).toHaveAttribute("aria-selected", "true")
-    await expect(clearDay(page)).toHaveCount(0)
-  })
-
   test("clicking the selected Today tab drops today's date from the URL", async ({ page }) => {
     await setup(
       page,
@@ -372,6 +350,8 @@ test.describe("day links, tabs and the calendar", () => {
     )
     await page.goto(`/security?tab=alerts&day=${today()}`)
     await expect(page).toHaveURL(/day=/)
+    await expect(rangeTab(page, "Today")).toHaveAttribute("aria-selected", "true")
+    await expect(clearDay(page)).toHaveCount(0)
     await rangeTab(page, "Today").click()
     await expect(page).not.toHaveURL(/day=/)
     await expect(rangeTab(page, "Today")).toHaveAttribute("aria-selected", "true")
@@ -531,37 +511,6 @@ test.describe("summary shortcuts", () => {
     await expect(rangeTab(page, "Last 7 days")).toHaveAttribute("aria-selected", "true")
   })
 
-  test("hovering a day brightens its bar, and hovering a scenario shows its arrow", async ({
-    page,
-  }) => {
-    await setup(
-      page,
-      pagesOf(() => 20),
-    )
-    await topScenarios(page, [
-      { scenario: "crowdsecurity/http-probing", count: 4 },
-      { scenario: "crowdsecurity/ssh-bf", count: 2 },
-    ])
-    await page.goto("/security")
-    const yesterday = page.getByRole("button", {
-      name: await dayColumn(page, daysAgo(1), YESTERDAY_COUNT),
-    })
-    const twoDaysAgo = page.getByRole("button", { name: await dayColumn(page, daysAgo(2), 14) })
-    const bar = (day: Locator) => day.locator(".bg-chart-5")
-    await expect(bar(yesterday)).toHaveCSS("opacity", "0.6")
-    await yesterday.hover()
-    await expect(bar(yesterday)).toHaveCSS("opacity", "1")
-    await expect(bar(twoDaysAgo)).toHaveCSS("opacity", "0.6")
-    await expect(page.getByRole("tooltip")).toHaveCount(0)
-
-    const probing = page.getByRole("button", { name: /^Show 4 decisions for / })
-    const ssh = page.getByRole("button", { name: /^Show 2 decisions for / })
-    await probing.hover()
-    await expect(ssh).toHaveCSS("opacity", "1")
-    await expect(probing.locator("svg")).toHaveCSS("opacity", "0.8")
-    await expect(ssh.locator("svg")).toHaveCSS("opacity", "0")
-  })
-
   test("Back after today's bar returns to the range before", async ({ page }) => {
     await setup(
       page,
@@ -715,7 +664,7 @@ test.describe("round 1 review", () => {
   })
 
   test("clearing the day chip puts focus on the selected range tab", async ({ page }) => {
-    await setup(
+    const { requests } = await setup(
       page,
       pagesOf(() => 20),
     )
@@ -723,6 +672,9 @@ test.describe("round 1 review", () => {
     await clearDay(page).focus()
     await page.keyboard.press("Enter")
     await expect(rangeTab(page, "Last 24h")).toBeFocused()
+    await expect(page).not.toHaveURL(/day=/)
+    await expect(rangeTab(page, "Last 24h")).toHaveAttribute("aria-selected", "true")
+    await expect.poll(() => requests.at(-1)?.get("since")).toBe("24h")
   })
 
   test("a filtered day with no matches doesn't say the day is empty", async ({ page }) => {

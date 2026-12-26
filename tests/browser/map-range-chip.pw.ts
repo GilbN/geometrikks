@@ -26,7 +26,7 @@ test.describe("portrait phone", () => {
 
   test("the map has no header, and the range chip floats top right", async ({ page }) => {
     await emulateSafeAreas(page, IPHONE_PORTRAIT_INSETS)
-    await openMap(page)
+    await openMap(page, { live: true })
     await expect(page.locator("[data-shell-top] header")).toHaveCount(0)
     expect((await box(page.locator(".fullscreen-map"))).y).toBe(0)
 
@@ -37,6 +37,13 @@ test.describe("portrait phone", () => {
     const pillBox = await box(actionPill(page))
     expect(Math.abs(chipBox.x + chipBox.width - (pillBox.x + pillBox.width))).toBeLessThanOrEqual(1)
 
+    const vitals = await box(page.locator("[data-live-pill] button"))
+    expect(Math.abs(centreY(vitals) - centreY(chipBox))).toBeLessThanOrEqual(2)
+    expect(vitals.x).toBeCloseTo(16, 0)
+    await expect(
+      page.locator("[data-live-pill]").getByText("/min", { exact: true }),
+    ).toBeInViewport()
+
     const refresh = chip(page).getByRole("button", { name: "Refresh data", exact: true })
     const range = chip(page).getByRole("button", { name: /^Time range and refresh/ })
     expect((await box(refresh)).height).toBe(36)
@@ -45,25 +52,6 @@ test.describe("portrait phone", () => {
     const drawer = page.getByRole("dialog", { name: "Time range and refresh" })
     await expect(drawer).toBeVisible()
     await expect(drawer.getByRole("radiogroup", { name: "Auto refresh" })).toBeVisible()
-  })
-
-  test("other pages keep their header", async ({ page }) => {
-    await login(page)
-    await page.goto("/access-logs")
-    await expect(page.locator("[data-shell-top] header")).toBeVisible()
-    await expect(chip(page)).toHaveCount(0)
-  })
-
-  test("the live pill shares the chip's row", async ({ page }) => {
-    await emulateSafeAreas(page, IPHONE_PORTRAIT_INSETS)
-    await openMap(page, { live: true })
-    const vitals = await box(page.locator("[data-live-pill] button"))
-    const chipBox = await box(chip(page))
-    expect(Math.abs(centreY(vitals) - centreY(chipBox))).toBeLessThanOrEqual(2)
-    expect(vitals.x).toBeCloseTo(16, 0)
-    await expect(
-      page.locator("[data-live-pill]").getByText("/min", { exact: true }),
-    ).toBeInViewport()
   })
 
   test("the chip stays while a location panel is open", async ({ page }) => {
@@ -78,7 +66,7 @@ test.describe("phone held sideways", () => {
 
   test("the map has no header, and the chip sits above the action pill", async ({ page }) => {
     await emulateSafeAreas(page, IPHONE_LANDSCAPE_INSETS)
-    await openMap(page)
+    await openMap(page, { live: true })
     await expect(page.locator("[data-shell-top] header")).toHaveCount(0)
     const chipBox = await box(chip(page))
     expect(Math.abs(chipBox.y - 12)).toBeLessThanOrEqual(1)
@@ -88,21 +76,16 @@ test.describe("phone held sideways", () => {
     const pillBox = await box(actionPill(page))
     expect(pillBox.y).toBeGreaterThan(chipBox.y + chipBox.height)
 
+    const vitals = await box(page.locator("[data-live-pill] button"))
+    expect(Math.abs(centreY(vitals) - centreY(chipBox))).toBeLessThanOrEqual(2)
+    expect(vitals.x).toBeCloseTo(IPHONE_LANDSCAPE_INSETS.left, 0)
+
     await chip(page)
       .getByRole("button", { name: /^Time range and refresh/ })
       .tap()
     const drawer = page.getByRole("dialog", { name: "Time range and refresh" })
     await expect(drawer).toBeVisible()
     await expect(drawer.getByRole("radiogroup", { name: "Auto refresh" })).toBeVisible()
-  })
-
-  test("the live pill shares the chip's row", async ({ page }) => {
-    await emulateSafeAreas(page, IPHONE_LANDSCAPE_INSETS)
-    await openMap(page, { live: true })
-    const vitals = await box(page.locator("[data-live-pill] button"))
-    const chipBox = await box(chip(page))
-    expect(Math.abs(centreY(vitals) - centreY(chipBox))).toBeLessThanOrEqual(2)
-    expect(vitals.x).toBeCloseTo(IPHONE_LANDSCAPE_INSETS.left, 0)
   })
 
   test("a location panel hides the chip until it closes", async ({ page }) => {
@@ -113,15 +96,5 @@ test.describe("phone held sideways", () => {
     await page.keyboard.press("Escape")
     await expect(panel).toBeHidden()
     await expect(chip(page)).toBeVisible()
-  })
-})
-
-test.describe("desktop", () => {
-  test.use({ viewport: { width: 1360, height: 900 } })
-
-  test("the map keeps its header and has no chip", async ({ page }) => {
-    await openMap(page)
-    await expect(page.locator("[data-shell-top] header")).toBeVisible()
-    await expect(chip(page)).toHaveCount(0)
   })
 })

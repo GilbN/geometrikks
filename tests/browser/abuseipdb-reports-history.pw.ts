@@ -111,7 +111,7 @@ test.describe("desktop", () => {
     await page.goto("/security")
     await reportsTab(page).click()
     await expect(page).toHaveURL(/tab=reports/)
-    const row = reportRow(page, "3.5.140.2")
+    const row = reportRow(page, SENT.ipAddress)
     await expect(row).toContainText("Bad Web Bot")
     await expect(row).toContainText("Web App Attack")
     await expect(row).toContainText("100")
@@ -120,7 +120,11 @@ test.describe("desktop", () => {
 
     await page.reload()
     await expect(reportsTab(page)).toHaveAttribute("aria-selected", "true")
-    await expect(reportRow(page, "3.5.140.2")).toBeVisible()
+    await expect(row).toBeVisible()
+    await expect(page.getByText(SENT.comment)).toHaveCount(0)
+    await row.click()
+    await expect(page.getByText(SENT.comment).first()).toBeVisible()
+    await expect(page.getByText("Attack time").first()).toBeVisible()
   })
 
   test("an unconfirmed report is marked and has no score", async ({ page }) => {
@@ -134,15 +138,6 @@ test.describe("desktop", () => {
     )
     await expect(row).toContainText("homepage")
     await expect(row).not.toContainText("100")
-  })
-
-  test("expanding a row shows the comment and attack time", async ({ page }) => {
-    await setup(page)
-    await page.goto("/security?tab=reports")
-    await expect(page.getByText(SENT.comment)).toHaveCount(0)
-    await reportRow(page, SENT.ipAddress).click()
-    await expect(page.getByText(SENT.comment).first()).toBeVisible()
-    await expect(page.getByText("Attack time").first()).toBeVisible()
   })
 
   test("search and filters reach the server and go back to page one", async ({ page }) => {
