@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test"
-import { findMap } from "./stabilize"
+import { findMap } from "../browser/find-map"
 
 export type PlannedShot = {
   name: string
@@ -243,27 +243,23 @@ async function mapDetail(page: Page, shot: PlannedShot): Promise<void> {
   await animationsDone(detail)
 }
 
-type CameraMap = {
-  once(type: string): Promise<unknown>
-  isMoving(): boolean
-  getContainer(): HTMLElement
-  getCenter(): { lat: number }
-  jumpTo(options: { center: [number, number]; zoom: number }): void
-  getStyle(): { sources: Record<string, { type: string }> }
-  isSourceLoaded(id: string): boolean
+declare global {
+  interface Window {
+    __shotsMoved: Promise<unknown>
+  }
 }
 
 /** Runs `move` on the map and waits for its camera to stop. */
 async function moveCamera(page: Page, move: () => Promise<void>): Promise<void> {
   await findMap(page)
   await page.evaluate(() => {
-    const map = window.__shotsMap as unknown as CameraMap
-    ;(window as unknown as { __shotsMoved: Promise<unknown> }).__shotsMoved = map.once("moveend")
+    const map = window.__shotsMap
+    window.__shotsMoved = map.once("moveend")
   })
   await move()
   await page.evaluate(() =>
     Promise.race([
-      (window as unknown as { __shotsMoved: Promise<unknown> }).__shotsMoved,
+      window.__shotsMoved,
       new Promise((_, reject) =>
         setTimeout(() => reject(new Error("the map camera did not stop within 15 s")), 15_000),
       ),
@@ -286,7 +282,7 @@ async function fitToData(page: Page, shot: PlannedShot): Promise<void> {
 async function oneWorldAcross(page: Page): Promise<void> {
   await moveCamera(page, () =>
     page.evaluate(() => {
-      const map = window.__shotsMap as unknown as CameraMap
+      const map = window.__shotsMap
       map.jumpTo({
         center: [0, map.getCenter().lat],
         zoom: Math.log2(map.getContainer().clientWidth / 512),
@@ -295,7 +291,7 @@ async function oneWorldAcross(page: Page): Promise<void> {
   )
   await page.waitForFunction(
     () => {
-      const map = window.__shotsMap as unknown as CameraMap
+      const map = window.__shotsMap
       return (
         !map.isMoving() &&
         Object.entries(map.getStyle().sources)
@@ -580,10 +576,7 @@ export const STAGES: Record<string, Stage> = {
       .poll(
         () =>
           page.evaluate(() => {
-            const map = window.__shotsMap as unknown as {
-              getLayer(id: string): unknown
-              querySourceFeatures(id: string): unknown[]
-            }
+            const map = window.__shotsMap
             return map.getLayer("banned-count") ? map.querySourceFeatures("banned-data").length : 0
           }),
         { timeout: LOAD_TIMEOUT },
@@ -596,7 +589,7 @@ export const STAGES: Record<string, Stage> = {
     await findMap(page)
     // The satellite style swaps in after the street map, once CARTO's style it is built from has loaded.
     await page.waitForFunction(
-      () => "satellite" in (window.__shotsMap as unknown as CameraMap).getStyle().sources,
+      () => "satellite" in window.__shotsMap.getStyle().sources,
       undefined,
       {
         timeout: LOAD_TIMEOUT,

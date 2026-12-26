@@ -1,26 +1,18 @@
+import { gate } from "./gate"
+import type {
+  AlertView,
+  AlertDetailView,
+  GeoLogEntry,
+} from "../../resources/generated/api/types.gen"
+import { abuseIpdbStatus, accessLog, crowdsecStatus } from "./api-stubs"
 import { expect, test, type Page, type Route } from "@playwright/test"
+import { loginWithRange } from "./login"
 import type { AccessLog, AccessLogDebugEntry } from "../../resources/lib/api"
 
 test.use({
   // The phone test lands on the map, which needs WebGL.
   launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-  serviceWorkers: "block",
 })
-
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      "geometrikks-time-range",
-      JSON.stringify({ range: "7d", pollInterval: 0, granularity: "auto" }),
-    )
-  })
-}
 
 const path = (route: Route) => new URL(route.request().url()).pathname.replace(/\/$/, "")
 const sheet = (page: Page) => page.locator('[data-slot="sheet-content"][data-state="open"]')
@@ -28,31 +20,17 @@ const dock = (page: Page) => page.locator('[data-slot="inspector-dock"]')
 const recordDock = (page: Page) => page.locator('[data-slot="record-dock"]')
 
 // Microseconds on purpose: the link carries the time exactly as the list gave it.
-const accessLog = (id: number): AccessLog => ({
-  id,
-  timestamp: `2026-11-28T11:4${id}:11.123456Z`,
-  ipAddress: `198.51.100.${id}`,
-  remoteUser: null,
-  method: "GET",
-  url: `/request/${id}`,
-  httpVersion: "HTTP/2",
-  statusCode: 200,
-  bytesSent: 100,
-  referrer: null,
-  userAgent: null,
-  requestTime: 0.01,
-  upstreamResponseTime: null,
-  host: "example.test",
-  server: "edge",
-  logFormat: "nginx",
-  connection: null,
-  countryCode: "NO",
-  countryName: "Norway",
-  city: "Oslo",
-  autonomousSystemNumber: null,
-  autonomousSystemOrganization: null,
-})
-const ACCESS_LOGS = [1, 2, 3].map(accessLog)
+const linkedRequest = (id: number): AccessLog =>
+  accessLog({
+    id,
+    timestamp: `2026-11-28T11:4${id}:11.123456Z`,
+    ipAddress: `198.51.100.${id}`,
+    url: `/request/${id}`,
+    requestTime: 0.01,
+    server: "edge",
+    logFormat: "nginx",
+  })
+const ACCESS_LOGS = [1, 2, 3].map(linkedRequest)
 
 async function routeAccessLogs(page: Page) {
   await page.route(
@@ -86,7 +64,7 @@ test.describe("Access Logs", () => {
   test.use({ viewport: { width: 1280, height: 900 } })
 
   test("a record keeps its link through a reload, and Back closes it", async ({ page }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeAccessLogs(page)
     await openAccessLogRecord(page, 1)
     const url = new URL(page.url())
@@ -103,7 +81,7 @@ test.describe("Access Logs", () => {
   })
 
   test("a link to a record that is gone says so", async ({ page }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeAccessLogs(page)
     await page.goto("/access-logs?record=9&at=2026-11-28T11:00:00Z")
     await expect(sheet(page)).toContainText(
@@ -112,7 +90,7 @@ test.describe("Access Logs", () => {
   })
 
   test("a filter from the record closes it", async ({ page }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeAccessLogs(page)
     await openAccessLogRecord(page, 0)
     await sheet(page).getByRole("button", { name: "Actions for 198.51.100.1" }).click()
@@ -137,7 +115,7 @@ test.describe("Access Logs, docked", () => {
   test("a record docks beside the page, another row replaces it, and one Back closes the dock", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeAccessLogs(page)
     await page.goto("/access-logs")
     await openDocked(page, 0)
@@ -154,7 +132,7 @@ test.describe("Access Logs, docked", () => {
   test("Inspect IP swaps the dock to the inspector, and its link back and Back return to the record", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeAccessLogs(page)
     await page.goto("/access-logs")
     await openDocked(page, 2)
@@ -184,7 +162,7 @@ test.describe("Access Logs, docked", () => {
   test("the link back stays through a sort, and goes once another row takes the record's entry", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeAccessLogs(page)
     await page.goto("/access-logs")
     await openDocked(page, 2)
@@ -210,7 +188,7 @@ test.describe("Access Logs, docked", () => {
   })
 
   test("a link opens the record in the dock, and Live tail closes it", async ({ page }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeAccessLogs(page)
     await page.goto(`/access-logs?record=2&at=${encodeURIComponent(ACCESS_LOGS[1].timestamp)}`)
     await expect(recordDock(page)).toHaveAccessibleName("Request #2")
@@ -221,7 +199,7 @@ test.describe("Access Logs, docked", () => {
   })
 
   test("the link back from Live tail returns to History and the record", async ({ page }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeAccessLogs(page)
     await page.goto("/access-logs")
     await openDocked(page, 1)
@@ -239,7 +217,7 @@ test.describe("Access Logs, docked", () => {
   test("a link with an IP and a record keeps the inspector docked and the record over it", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeAccessLogs(page)
     await page.goto(
       `/access-logs?inspect=198.51.100.1&record=3&at=${encodeURIComponent(ACCESS_LOGS[2].timestamp)}`,
@@ -254,7 +232,7 @@ test.describe("Access Logs, docked", () => {
   test("a record takes the dock from the inspector, and Back returns to the inspector", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeAccessLogs(page)
     await page.goto("/access-logs?inspect=198.51.100.1")
     await expect(dock(page)).toHaveAccessibleName(/^198\.51\.100\.1/)
@@ -270,7 +248,7 @@ test.describe("Access Logs, docked", () => {
   })
 
   test("Undock moves the record over the page, and Dock brings it back", async ({ page }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeAccessLogs(page)
     await page.goto("/access-logs")
     await openDocked(page, 0)
@@ -302,7 +280,7 @@ test.describe("on a phone", () => {
   })
 
   test("the inspector opened from a record links back to it", async ({ page }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeAccessLogs(page)
     await openAccessLogRecord(page, 1)
     await sheet(page).getByRole("button", { name: "Inspect IP" }).click()
@@ -314,7 +292,7 @@ test.describe("on a phone", () => {
   })
 
   test("Back from the map returns to the record", async ({ page }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeAccessLogs(page)
     await openAccessLogRecord(page, 1)
     await sheet(page).getByRole("button", { name: "Show on map" }).click()
@@ -329,7 +307,7 @@ test.describe("on a phone", () => {
   test("a filter from the record's actions drawer closes the record, and Back leaves the page", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeAccessLogs(page)
     await page.goto("/settings")
     await openAccessLogRecord(page, 0)
@@ -348,7 +326,7 @@ test.describe("on a phone", () => {
   test("a Debug Logs filter from the record's actions drawer closes the record, and Back leaves the page", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeDebugLine(page)
     await page.goto("/settings")
     await page.goto("/debug-logs")
@@ -365,25 +343,43 @@ test.describe("on a phone", () => {
   })
 })
 
-test("a Geo Logs record keeps its location, IP and range in the link", async ({ page }) => {
-  await login(page)
-  const row = {
-    locationId: 41,
-    ipAddress: "2001:db8::9f",
-    eventCount: 528,
+function geoRow(
+  locationId: number,
+  ipAddress: string,
+  overrides: Partial<GeoLogEntry>,
+): GeoLogEntry {
+  return {
+    locationId,
+    ipAddress,
+    eventCount: 10,
     lastSeen: "2026-11-27T19:00:00Z",
-    city: "Moscow",
+    city: `City ${locationId}`,
     postalCode: null,
     state: null,
     stateCode: null,
+    countryCode: "NO",
+    countryName: "Norway",
+    latitude: 59.9,
+    longitude: 10.7,
+    asn: null,
+    asOrganization: null,
+    servers: ["edge"],
+    ...overrides,
+  }
+}
+
+test("a Geo Logs record keeps its location, IP and range in the link", async ({ page }) => {
+  await loginWithRange(page)
+  const row = geoRow(41, "2001:db8::9f", {
+    eventCount: 528,
+    city: "Moscow",
     countryCode: "RU",
     countryName: "Russia",
     latitude: 55.7386,
     longitude: 37.6068,
     asn: 64496,
     asOrganization: "Example Hosting",
-    servers: ["edge"],
-  }
+  })
   const tableWindows: string[] = []
   const lookups: string[] = []
   await page.route("**/api/v1/geo-events/logs?*", (route) => {
@@ -469,7 +465,7 @@ async function routeDebugLine(page: Page) {
 }
 
 test("a Debug Logs record opens from its link", async ({ page }) => {
-  await login(page)
+  await loginWithRange(page)
   await routeDebugLine(page)
   await page.goto("/debug-logs")
   await page.locator("table[data-density] tr[data-index='0']").click()
@@ -495,19 +491,9 @@ test("a Debug Logs record opens from its link", async ({ page }) => {
 test("AbuseIPDB reports from a Debug Logs record opens the Reports tab, and Back returns to the record", async ({
   page,
 }) => {
-  await login(page)
+  await loginWithRange(page)
   await routeDebugLine(page)
-  await page.route("**/api/v1/abuseipdb/status", (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        reportingEnabled: true,
-        blacklistEnabled: false,
-        reports: null,
-        checks: null,
-      },
-    }),
-  )
+  await abuseIpdbStatus(page, { enabled: true, reportingEnabled: true })
   await page.route("**/api/v1/abuseipdb/reports/history**", (route) =>
     route.fulfill({ json: { items: [], total: 0, limit: 10, offset: 0 } }),
   )
@@ -524,30 +510,49 @@ test("AbuseIPDB reports from a Debug Logs record opens the Reports tab, and Back
   await expect(sheet(page)).toContainText("Debug line #4000")
 })
 
-test("an alert opens from its link, with or without its row", async ({ page }) => {
-  await login(page)
-  const summary = {
-    id: 14,
+function alertRow(id: number, value: string, overrides: Partial<AlertView> = {}): AlertView {
+  return {
+    id,
     activeDecisionCount: 0,
     asName: "Example Hosting",
     countryCode: "DE",
     countryName: "Germany",
-    createdAt: "2026-11-27T21:12:00Z",
+    createdAt: `2026-11-27T21:${String(60 - id).padStart(2, "0")}:00Z`,
     decisionCount: 0,
     decisionTypes: [],
-    eventsCount: 6,
+    eventsCount: 1,
     kind: "detection",
     machineId: "geometrikks-shots",
     message: "",
-    scenario: "crowdsecurity/http-sensitive-files",
+    scenario: "crowdsecurity/http-probing",
     scope: "Ip",
-    value: "198.51.100.77",
+    value,
+    ...overrides,
   }
-  await page.route("**/api/v1/crowdsec/status", (route) =>
-    route.fulfill({
-      json: { enabled: true, writeEnabled: true, lapiReachable: true, liveUpdates: false },
-    }),
-  )
+}
+
+function alertDetail(row: AlertView, startAt = row.createdAt): AlertDetailView {
+  return {
+    ...row,
+    asNumber: "64496",
+    context: [],
+    decisions: [],
+    events: [],
+    range: null,
+    simulated: false,
+    startAt,
+    stopAt: row.createdAt,
+  }
+}
+
+test("an alert opens from its link, with or without its row", async ({ page }) => {
+  await loginWithRange(page)
+  const summary = alertRow(14, "198.51.100.77", {
+    createdAt: "2026-11-27T21:12:00Z",
+    eventsCount: 6,
+    scenario: "crowdsecurity/http-sensitive-files",
+  })
+  await crowdsecStatus(page, { writeEnabled: true })
   let rows: (typeof summary)[] = []
   await page.route("**/api/v1/crowdsec/alerts?*", (route) =>
     route.fulfill({ json: { alerts: rows, nextCursor: null } }),
@@ -557,17 +562,7 @@ test("an alert opens from its link, with or without its row", async ({ page }) =
   )
   await page.route("**/api/v1/crowdsec/alerts/14", (route) =>
     route.fulfill({
-      json: {
-        ...summary,
-        asNumber: "64496",
-        context: [],
-        decisions: [],
-        events: [],
-        range: null,
-        simulated: false,
-        startAt: "2026-11-27T21:11:00Z",
-        stopAt: "2026-11-27T21:12:00Z",
-      },
+      json: alertDetail(summary, "2026-11-27T21:11:00Z"),
     }),
   )
   // No rows, so the sheet has only the link to go on.
@@ -609,30 +604,13 @@ test("an alert opens from its link, with or without its row", async ({ page }) =
 })
 
 test("a Geo Logs link opens its own location and IP, or says it is gone", async ({ page }) => {
-  await login(page)
+  await loginWithRange(page)
   const at = "2026-11-21T00:00:00.000Z/2026-11-28T00:00:00.000Z"
-  const geoRow = (locationId: number, ipAddress: string, eventCount: number) => ({
-    locationId,
-    ipAddress,
-    eventCount,
-    lastSeen: "2026-11-27T19:00:00Z",
-    city: `City ${locationId}`,
-    postalCode: null,
-    state: null,
-    stateCode: null,
-    countryCode: "NO",
-    countryName: "Norway",
-    latitude: 59.9,
-    longitude: 10.7,
-    asn: null,
-    asOrganization: null,
-    servers: ["edge"],
-  })
   // The IPv4 filter also matches the ::ffff: twin, and the IP has a second location.
   const items = [
-    geoRow(41, "::ffff:198.51.100.9", 1),
-    geoRow(42, "198.51.100.9", 2),
-    geoRow(41, "198.51.100.9", 3),
+    geoRow(41, "::ffff:198.51.100.9", { eventCount: 1 }),
+    geoRow(42, "198.51.100.9", { eventCount: 2 }),
+    geoRow(41, "198.51.100.9", { eventCount: 3 }),
   ]
   await page.route("**/api/v1/geo-events/logs?*", (route) =>
     route.fulfill({ json: { items, total: items.length, limit: 50, offset: 0 } }),
@@ -647,45 +625,24 @@ test("a Geo Logs link opens its own location and IP, or says it is gone", async 
 })
 
 /** Alert history at dock width: 21, a run of 22 and 23, 24, and 25 behind
- *  the first page. `olderDelayMs` holds back the older page. */
-async function routeAlerts(page: Page, olderDelayMs = 0) {
-  await login(page)
+ *  the first page. */
+async function routeAlerts(page: Page, waitForOlder?: () => Promise<void>) {
+  await loginWithRange(page)
   await page.setViewportSize({ width: 1920, height: 1080 })
-  const alert = (id: number, value: string) => ({
-    id,
-    activeDecisionCount: 0,
-    asName: "Example Hosting",
-    countryCode: "DE",
-    countryName: "Germany",
-    createdAt: `2026-11-27T21:${String(60 - id).padStart(2, "0")}:00Z`,
-    decisionCount: 0,
-    decisionTypes: [],
-    eventsCount: 1,
-    kind: "detection",
-    machineId: "geometrikks-shots",
-    message: "",
-    scenario: "crowdsecurity/http-probing",
-    scope: "Ip",
-    value,
-  })
   // 22 and 23 come from one IP back to back, so they share a closed run.
   const rows = [
-    alert(21, "198.51.100.21"),
-    alert(22, "198.51.100.22"),
-    alert(23, "198.51.100.22"),
-    alert(24, "198.51.100.24"),
+    alertRow(21, "198.51.100.21"),
+    alertRow(22, "198.51.100.22"),
+    alertRow(23, "198.51.100.22"),
+    alertRow(24, "198.51.100.24"),
   ]
-  await page.route("**/api/v1/crowdsec/status", (route) =>
-    route.fulfill({
-      json: { enabled: true, writeEnabled: true, lapiReachable: true, liveUpdates: false },
-    }),
-  )
+  await crowdsecStatus(page, { writeEnabled: true })
   // One older alert waits behind the first page.
-  const older = [alert(25, "198.51.100.25")]
+  const older = [alertRow(25, "198.51.100.25")]
   await page.route("**/api/v1/crowdsec/alerts?*", async (route) => {
     if (!new URL(route.request().url()).searchParams.get("before"))
       return route.fulfill({ json: { alerts: rows, nextCursor: "older" } })
-    await new Promise((resolve) => setTimeout(resolve, olderDelayMs))
+    await waitForOlder?.()
     return route.fulfill({ json: { alerts: older, nextCursor: null } }).catch(() => {})
   })
   await page.route(/\/api\/v1\/crowdsec\/alerts\/\d+$/, (route) => {
@@ -693,17 +650,7 @@ async function routeAlerts(page: Page, olderDelayMs = 0) {
     const found = [...rows, ...older].find((row) => row.id === id)
     return found
       ? route.fulfill({
-          json: {
-            ...found,
-            asNumber: "64496",
-            context: [],
-            decisions: [],
-            events: [],
-            range: null,
-            simulated: false,
-            startAt: found.createdAt,
-            stopAt: found.createdAt,
-          },
+          json: alertDetail(found),
         })
       : route.fulfill({ status: 404, json: { detail: "No CrowdSec alert" } })
   })
@@ -781,16 +728,23 @@ test("a docked alert steps through every alert, opening a run it lands in", asyn
 test("older alerts that arrive after the dock closed or the page changed open nothing", async ({
   page,
 }) => {
-  await routeAlerts(page, 1500)
+  let older = gate()
+  await routeAlerts(page, () => older.opened)
   const alert24 = page.getByRole("button", { name: /^Alert 24,/ })
   await page.goto("/security?tab=alerts")
   await alert24.getByRole("cell").first().click()
   await expect(recordDock(page)).toContainText("Alert #24")
-  const olderLoaded = () => page.waitForResponse((response) => response.url().includes("before="))
-  let loaded = olderLoaded()
-  await page.keyboard.press("j")
+  const olderPage = /\/api\/v1\/crowdsec\/alerts\?.*\bbefore=/
+  const loadOlder = async () => {
+    const pending = page.waitForRequest(olderPage)
+    await page.keyboard.press("j")
+    await pending
+  }
+  let loaded = page.waitForResponse(olderPage)
+  await loadOlder()
   await recordDock(page).getByRole("button", { name: "Close" }).click()
   await expect(recordDock(page)).toHaveCount(0)
+  older.release()
   await loaded
   await page.waitForTimeout(300)
   await expect(recordDock(page)).toHaveCount(0)
@@ -799,36 +753,25 @@ test("older alerts that arrive after the dock closed or the page changed open no
   await page.reload()
   await alert24.getByRole("cell").first().click()
   await expect(recordDock(page)).toContainText("Alert #24")
-  loaded = olderLoaded()
-  await page.keyboard.press("j")
+  older = gate()
+  loaded = page.waitForResponse(olderPage)
+  await loadOlder()
   await page.getByRole("link", { name: "Access Logs" }).first().click()
   await expect(page).toHaveURL(/\/access-logs/)
+  older.release()
   await loaded
   await page.waitForTimeout(300)
   await expect(page).not.toHaveURL(/record=|tab=alerts/)
 })
 
 test("a docked Geo Logs record keeps its mark and steps through a refresh", async ({ page }) => {
-  await login(page)
+  await loginWithRange(page)
   await page.setViewportSize({ width: 1920, height: 1080 })
-  const geoRow = (locationId: number, ip: string, city: string) => ({
-    locationId,
-    ipAddress: ip,
-    eventCount: 10,
-    lastSeen: "2026-11-27T19:00:00Z",
-    city,
-    postalCode: null,
-    state: null,
-    stateCode: null,
-    countryCode: "NO",
-    countryName: "Norway",
-    latitude: 59.9,
-    longitude: 10.7,
-    asn: 64496,
-    asOrganization: "Example Hosting",
-    servers: ["edge"],
-  })
-  const rows = [geoRow(41, "198.51.100.41", "Oslo"), geoRow(42, "198.51.100.42", "Bergen")]
+  const hosting = { asn: 64496, asOrganization: "Example Hosting" }
+  const rows = [
+    geoRow(41, "198.51.100.41", { ...hosting, city: "Oslo" }),
+    geoRow(42, "198.51.100.42", { ...hosting, city: "Bergen" }),
+  ]
   let fetches = 0
   await page.route("**/api/v1/geo-events/logs?*", (route) => {
     fetches++

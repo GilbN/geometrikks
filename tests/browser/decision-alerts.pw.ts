@@ -1,19 +1,13 @@
+import { gate } from "./gate"
+import { crowdsecStatus, dropListing } from "./api-stubs"
+import { blankMapStyle } from "./map-fixtures"
 import { expect, test, type Page, type Route } from "@playwright/test"
+import { login } from "./login"
 
 // The map test needs WebGL, and a launch option can only be set for the whole file.
 test.use({
   launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-  serviceWorkers: "block",
 })
-
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
-}
 
 const sheet = (page: Page) => page.locator('[data-slot="sheet-content"][data-state="open"]')
 const inspectorDock = (page: Page) => page.locator('[data-slot="inspector-dock"]')
@@ -55,13 +49,6 @@ function group(ip: string, lines: Line[]) {
 }
 
 type Group = ReturnType<typeof group>
-
-/** A response the test lets through when it chooses. */
-function gate() {
-  let release = () => {}
-  const opened = new Promise<void>((resolve) => (release = resolve))
-  return { opened, release }
-}
 
 interface DecisionsFixture {
   pages: Record<number, Group[]>
@@ -158,11 +145,7 @@ async function routeDecisions(page: Page, width = 1920, height = 1080) {
     holdAlert: new Map(),
     pageRequests: [],
   }
-  await page.route("**/api/v1/crowdsec/status", (route) =>
-    route.fulfill({
-      json: { enabled: true, writeEnabled: true, lapiReachable: true, liveUpdates: false },
-    }),
-  )
+  await crowdsecStatus(page, { writeEnabled: true })
   await page.route(/\/api\/v1\/crowdsec\/decisions\?/, async (route: Route) => {
     const currentPage = Number(new URL(route.request().url()).searchParams.get("currentPage") ?? 1)
     fixture.pageRequests.push(currentPage)
@@ -686,17 +669,7 @@ test.describe("the map", () => {
       localStorage.setItem("geometrikks-map-live", "false")
       localStorage.setItem("geometrikks-server-markers-enabled", "false")
     })
-    await page.route("**/gl/*/style.json*", (route) =>
-      route.fulfill({
-        json: {
-          version: 8,
-          sources: {},
-          layers: [
-            { id: "background", type: "background", paint: { "background-color": "#111827" } },
-          ],
-        },
-      }),
-    )
+    await blankMapStyle(page)
     await page.route("**/api/v1/geo-events/facets**", (route) =>
       route.fulfill({
         json: { servers: ["edge"], countries: [{ code: "NO", name: "Norway" }], cities: ["Oslo"] },
@@ -839,30 +812,7 @@ test.describe("the map", () => {
       await routeDecisions(page)
       await routeMap(page)
       const held = gate()
-      await page.route("**/api/v1/system/about", async (route) => {
-        const about = await (await route.fetch()).json()
-        about.dropLists = {
-          ...about.dropLists,
-          enabled: true,
-          loaded: true,
-          updatedAt: "2026-11-08T06:00:00Z",
-        }
-        await route.fulfill({ json: about })
-      })
-      await page.route("**/api/v1/drop/lists", (route) =>
-        route.fulfill({
-          json: {
-            enabled: true,
-            loaded: true,
-            stale: false,
-            updatedAt: "2026-11-08T06:00:00Z",
-            copyright: null,
-            feeds: [],
-            asns: [],
-            networks: [{ cidr: "198.51.100.0/24", sblId: "SBL000001" }],
-          },
-        }),
-      )
+      await dropListing(page, "198.51.100.0/24", "SBL000001")
       await page.route(/\/crowdsec\/(banned-ips|decisions\/lookup\?)/, async (route) => {
         const lookup = route.request().url().includes("lookup")
         if (!lookup && (outcome === "a new ban" || outcome === "an error with a cached list")) {

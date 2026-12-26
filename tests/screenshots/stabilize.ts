@@ -1,21 +1,6 @@
+import { findMap } from "../browser/find-map"
 import type { BrowserContext, Page, Request } from "@playwright/test"
 import { DEFAULT_COLOR_THEME, THEME_STORAGE_KEYS } from "../../resources/lib/theme"
-
-type ShotsMap = {
-  loaded(): boolean
-  areTilesLoaded(): boolean
-  once(type: string): Promise<unknown>
-  triggerRepaint(): void
-  isMoving(): boolean
-  getStyle(): { sources: Record<string, { type: string }> }
-  isSourceLoaded(id: string): boolean
-}
-
-declare global {
-  interface Window {
-    __shotsMap?: ShotsMap
-  }
-}
 
 type Traffic = { open: Set<Request>; lastActivity: number }
 
@@ -50,50 +35,6 @@ export async function prepareContext(
   }
   context.on("requestfinished", done)
   context.on("requestfailed", done)
-}
-
-/** Stores the page's MapLibre instance on `window.__shotsMap`, found as `mapCenter` in tests/browser/map-pill.pw.ts finds it. */
-export async function findMap(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    type Camera = { getCenter(): unknown }
-    const isCamera = (value: unknown): value is Camera =>
-      typeof (value as Camera | null)?.getCenter === "function"
-    const element = document.querySelector(".maplibregl-map") as
-      | (Element & Record<string, unknown>)
-      | null
-    if (!element) throw new Error("No map")
-    const key = Object.keys(element).find((name) => name.startsWith("__reactFiber$"))
-    type Fiber = { return: Fiber | null; memoizedState: unknown }
-    type Hook = { memoizedState: unknown; next: Hook | null }
-    for (let fiber = element[key!] as Fiber | null; fiber; fiber = fiber.return) {
-      for (
-        let hook = fiber.memoizedState as Hook | null;
-        hook && typeof hook === "object" && "next" in hook;
-        hook = hook.next
-      ) {
-        const value = hook.memoizedState as {
-          current?: unknown
-          map?: unknown
-          getMap?: () => unknown
-        } | null
-        for (const candidate of [
-          value,
-          value?.current,
-          value?.map,
-          typeof value?.getMap === "function" ? value.getMap() : undefined,
-        ]) {
-          if (isCamera(candidate)) {
-            const found = candidate as Camera & { getMap?: () => unknown }
-            window.__shotsMap = (
-              typeof found.getMap === "function" ? found.getMap() : found
-            ) as ShotsMap
-            return
-          }
-        }
-      }
-    }
-    throw new Error("No map instance")
-  })
 }
 
 const QUIET_MS = 500
@@ -141,7 +82,7 @@ export async function settle(page: Page, opts: { map: boolean; live?: boolean })
     // there only the basemap's tiles can finish.
     await page.waitForFunction(
       (live) => {
-        const map = window.__shotsMap!
+        const map = window.__shotsMap
         if (!live) return map.loaded() && map.areTilesLoaded()
         const sources = Object.entries(map.getStyle().sources)
         return sources
@@ -152,13 +93,13 @@ export async function settle(page: Page, opts: { map: boolean; live?: boolean })
       { timeout: 60_000 },
     )
     if (opts.live) {
-      await page.waitForFunction(() => !window.__shotsMap!.isMoving(), undefined, {
+      await page.waitForFunction(() => !window.__shotsMap.isMoving(), undefined, {
         timeout: 60_000,
       })
     }
     // A live map redraws every frame for its pulses, so it never goes idle; one drawn frame is its settled state.
     await page.evaluate(async (live) => {
-      const map = window.__shotsMap!
+      const map = window.__shotsMap
       const drawn = map.once(live ? "render" : "idle")
       map.triggerRepaint()
       await drawn

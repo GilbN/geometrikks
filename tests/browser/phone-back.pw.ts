@@ -1,23 +1,16 @@
+import { accessLog, apiKey, crowdsecStatus } from "./api-stubs"
+import { blankMapStyle } from "./map-fixtures"
 import { expect, test, type Page } from "@playwright/test"
+import { login } from "./login"
 
 test.use({
   launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-  serviceWorkers: "block",
   viewport: { width: 393, height: 852 },
   hasTouch: true,
   isMobile: true,
 })
 
 const IP = "203.0.113.7"
-
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
-}
 
 async function routeMap(page: Page, layer = "markers") {
   await page.addInitScript((savedLayer) => {
@@ -60,17 +53,7 @@ async function routeMap(page: Page, layer = "markers") {
       },
     }),
   )
-  await page.route("**/gl/*/style.json*", (route) =>
-    route.fulfill({
-      json: {
-        version: 8,
-        sources: {},
-        layers: [
-          { id: "background", type: "background", paint: { "background-color": "#111827" } },
-        ],
-      },
-    }),
-  )
+  await blankMapStyle(page)
 }
 
 const tabBar = (page: Page) => page.locator("[data-tab-bar]")
@@ -161,16 +144,7 @@ test("Back closes a ban drawer over the map panel and leaves the panel open", as
   await login(page)
   await routeMap(page)
   // Only opens the drawer: no ban is sent.
-  await page.route("**/api/v1/crowdsec/status", (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        writeEnabled: true,
-        lapiReachable: true,
-        liveUpdates: true,
-      },
-    }),
-  )
+  await crowdsecStatus(page, { writeEnabled: true, liveUpdates: true })
   await page.route("**/api/v1/crowdsec/banned-ips", (route) => route.fulfill({ json: [] }))
   await page.goto("/map?focus=131")
 
@@ -193,31 +167,7 @@ test("Back closes a log row's detail sheet and stays on Access Logs", async ({ p
     (route) =>
       route.fulfill({
         json: {
-          items: [
-            {
-              id: 1,
-              timestamp: "2026-08-16T12:00:00Z",
-              ipAddress: IP,
-              remoteUser: null,
-              method: "GET",
-              url: "/request/detail",
-              httpVersion: "HTTP/2",
-              statusCode: 200,
-              bytesSent: 100,
-              referrer: null,
-              userAgent: null,
-              requestTime: 10,
-              upstreamResponseTime: null,
-              host: "example.test",
-              server: null,
-              logFormat: null,
-              countryCode: "NO",
-              countryName: "Norway",
-              city: "Oslo",
-              autonomousSystemNumber: null,
-              autonomousSystemOrganization: null,
-            },
-          ],
+          items: [accessLog({ id: 1, ipAddress: IP, url: "/request/detail" })],
           total: 1,
           limit: 20,
           offset: 0,
@@ -247,23 +197,11 @@ test("Back on the new API key drawer is blocked while creating and asks first on
     if (route.request().method() !== "POST")
       return route.fulfill({ json: { available: true, keys: [] } })
     await created
-    const now = new Date().toISOString()
     return route.fulfill({
       status: 201,
       json: {
         key: "gmk_test_only_not_a_real_key",
-        apiKey: {
-          id: "k1",
-          name: "Phone test",
-          scope: "read",
-          displayPrefix: "gmk_test",
-          createdAt: now,
-          createdBy: "admin",
-          expired: false,
-          expiresAt: null,
-          lastUsedAt: null,
-          lastUsedIp: null,
-        },
+        apiKey: apiKey("Phone test"),
       },
     })
   })
@@ -305,20 +243,7 @@ test("Back on an API key drawer is blocked while revoking, however often it is p
   const revoked = new Promise<void>((resolve) => {
     release = resolve
   })
-  const now = new Date().toISOString()
-  const apiKey = {
-    id: "k1",
-    name: "Phone test",
-    scope: "read",
-    displayPrefix: "gmk_test",
-    createdAt: now,
-    createdBy: "admin",
-    expired: false,
-    expiresAt: null,
-    lastUsedAt: null,
-    lastUsedIp: null,
-  }
-  let keys = [apiKey]
+  let keys = [apiKey("Phone test")]
   await page.route("**/api/v1/auth/api-keys", (route) =>
     route.fulfill({ json: { available: true, keys } }),
   )
@@ -390,6 +315,11 @@ test.describe("phone held sideways", () => {
     await tabBar(page).getByRole("link", { name: "Logs", exact: true }).tap()
     await expect(page).toHaveURL(/\/access-logs$/)
     await expect(moreMenu(page)).toBeHidden()
+    await expect(tabBar(page).getByRole("link", { name: "Logs", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    )
+    await expect(moreCell(page)).not.toBeFocused()
     // A stale More entry under the new page would be one more; Back skips it unseen.
     expect(await entries()).toBe(before + 1)
 

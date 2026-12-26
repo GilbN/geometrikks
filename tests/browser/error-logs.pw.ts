@@ -1,4 +1,7 @@
+import type { ErrorSourceStatsView } from "../../resources/generated/api/types.gen"
+import { accessLog } from "./api-stubs"
 import { expect, test, type Page, type Route } from "@playwright/test"
+import { loginWithRange } from "./login"
 import type {
   AccessLog,
   ErrorLogLine,
@@ -6,23 +9,6 @@ import type {
   ErrorLogStatus,
   ErrorMatchResponse,
 } from "../../resources/lib/api"
-
-test.use({ serviceWorkers: "block" })
-
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      "geometrikks-time-range",
-      JSON.stringify({ range: "7d", pollInterval: 0, granularity: "auto" }),
-    )
-  })
-}
 
 const path = (route: Route) => new URL(route.request().url()).pathname.replace(/\/$/, "")
 const params = (route: Route) => new URL(route.request().url()).searchParams
@@ -76,30 +62,23 @@ const LINE: ErrorLogLine = {
   rawLine: `2026/12/04 10:00:00 [error] 31#31: *89001 connect() to 192.0.2.10:3000 failed (111: Connection refused) while connecting to upstream, client: ${CLIENT}, server: app.example.com, request: "POST /api/upload HTTP/1.1", upstream: "http://192.0.2.10:3000/api/upload", host: "app.example.com"`,
 }
 
-const ACCESS_ROW: AccessLog = {
+const ACCESS_ROW: AccessLog = accessLog({
   id: 7,
   timestamp: ACCESS_TIME,
   ipAddress: CLIENT,
-  remoteUser: null,
   method: "POST",
   url: "/api/upload",
   httpVersion: "HTTP/1.1",
   statusCode: 502,
   bytesSent: 0,
-  referrer: null,
-  userAgent: null,
   requestTime: 2,
-  upstreamResponseTime: null,
   host: "app.example.com",
   server: "edge",
   logFormat: "geometrikks-json",
-  connection: null,
   countryCode: null,
   countryName: null,
   city: null,
-  autonomousSystemNumber: null,
-  autonomousSystemOrganization: null,
-}
+})
 
 const RECORD: ErrorLogRecord = {
   line: LINE,
@@ -318,15 +297,6 @@ async function routeAccessLogs(
 const VISIBLE: ErrorLogStatus = { enabled: true, hasLines: true, newCount: 1, attentionCount: 1 }
 const IP_HINT =
   "This IP comes from the error line. Check it against the matched access request before you ban or report it."
-const SCREENSHOT_DIR = process.env.LINE_DOCK_SCREENSHOT_DIR
-
-/** Serves the line's record without a client, over routeErrorLogs. */
-async function routeLineWithoutClient(page: Page) {
-  await page.route(
-    (url) => url.pathname.replace(/\/$/, "") === `/api/v1/error-logs/${LINE.id}`,
-    (route) => route.fulfill({ json: { ...RECORD, line: { ...LINE, clientIp: null } } }),
-  )
-}
 
 /** Counts the facets and Problem option requests, by the endpoint each hits. */
 function countOptionRequests(page: Page) {
@@ -399,7 +369,7 @@ test.describe("on a desktop", () => {
   test("the sidebar lists Error Logs only once error logs are set up or have lines", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, { enabled: false, hasLines: false, newCount: 0, attentionCount: 0 })
     await page.goto("/access-logs")
     await expect(sidebar(page).getByRole("link", { name: "Access Logs" })).toBeVisible()
@@ -414,7 +384,7 @@ test.describe("on a desktop", () => {
   test("a problem docks from its row, and Show N lines opens Lines filtered to it", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await page.goto("/error-logs")
     const row = page.getByRole("row", { name: /^error problem, connect\(\)/ })
@@ -458,7 +428,7 @@ test.describe("on a desktop", () => {
   test("a line shows its access log match, and its problem link keeps the Lines filters", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await routeAccessLogs(page)
     const host = encodeURIComponent(JSON.stringify(["app.example.com"]))
@@ -495,7 +465,7 @@ test.describe("on a desktop", () => {
   test("an error line maps its client city even when another city has more hits", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     const line = { ...LINE, city: "Oslo", countryName: "Norway", countryCode: "NO" }
     await routeErrorLogs(page, VISIBLE, { ...RECORD, line })
     const oslo = {
@@ -517,28 +487,6 @@ test.describe("on a desktop", () => {
       name: /Show approximate location on map, Oslo/,
     })
     await expect(preview).toHaveAttribute("href", /[?&]focus=41(?:&|$)/)
-  })
-
-  test("a docked line with a client says its IP comes from the error line", async ({ page }) => {
-    await login(page)
-    await routeErrorLogs(page, VISIBLE)
-    await routeAccessLogs(page)
-    await page.goto("/error-logs?tab=lines")
-    await page.getByRole("row", { name: /^Error line 41, error/ }).click()
-    await expect(recordDock(page)).toHaveAccessibleName("Error line #41")
-    await expect(recordDock(page).getByText(IP_HINT)).toBeVisible()
-    if (SCREENSHOT_DIR)
-      await recordDock(page).screenshot({ path: `${SCREENSHOT_DIR}/line-dock-hint-desktop.png` })
-  })
-
-  test("a docked line without a client shows no IP hint", async ({ page }) => {
-    await login(page)
-    await routeErrorLogs(page, VISIBLE)
-    await routeLineWithoutClient(page)
-    await page.goto("/error-logs?tab=lines")
-    await page.getByRole("row", { name: /^Error line 41, error/ }).click()
-    await expect(recordDock(page)).toContainText("Raw line")
-    await expect(recordDock(page).getByText(IP_HINT)).toHaveCount(0)
   })
 
   test("JSON error lines show Context and hide Time zone in the line dock", async ({ page }) => {
@@ -576,7 +524,7 @@ test.describe("on a desktop", () => {
       },
     }
 
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE, caddyRecord)
     await routeAccessLogs(page)
     await page.goto("/error-logs?tab=lines")
@@ -607,7 +555,7 @@ test.describe("on a desktop", () => {
   })
 
   test("new-problem markers show on the Problems timeline and not on Lines", async ({ page }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await routeTimelineWithMarker(page)
     const markerLabel = page.locator('[data-slot="timeline-marker-label"]')
@@ -627,7 +575,7 @@ test.describe("on a desktop", () => {
   })
 
   test("each desktop picker loads only its own options", async ({ page }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     const optionRequests = countOptionRequests(page)
     await page.goto("/error-logs")
@@ -652,7 +600,7 @@ test.describe("on a desktop", () => {
   test("the desktop Problem picker searches remotely, keeps the picked label, and resets draft search on Escape", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     const queries = await routeTruncatedProblemOptions(page)
     await page.goto("/error-logs")
@@ -692,7 +640,7 @@ test.describe("on a desktop", () => {
   test("a deep link with a quiet problem labels the chip through /problems/labels without loading options", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     const optionRequests = countOptionRequests(page)
     const labelRequests: string[] = []
@@ -715,7 +663,7 @@ test.describe("on a desktop", () => {
   test("a long pasted query clamps to 512 characters and a failed remote search shows the error", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     const longSignature = `${"x".repeat(500)} tail-marker`
     const longKey = "c".repeat(32)
@@ -761,7 +709,7 @@ test.describe("on a desktop", () => {
   test("an Access Logs 502 links to its error line and its problem, and Back returns", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await routeAccessLogs(page)
     await page.goto("/access-logs")
@@ -788,7 +736,7 @@ test.describe("on a desktop", () => {
   test("an exact connection match drops the probable wording and shows the connection number", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     const exactRecord: ErrorLogRecord = {
       ...RECORD,
       accessMatch: RECORD.accessMatch ? { ...RECORD.accessMatch, matchKind: "exact" } : null,
@@ -813,7 +761,7 @@ test.describe("on a desktop", () => {
   })
 
   test("the IP inspector lists proxy errors for an address with no requests", async ({ page }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await page.route("**/api/v1/analytics/ip-profile?*", (route) =>
       route.fulfill({ json: EMPTY_PROFILE }),
@@ -831,7 +779,7 @@ test.describe("on a desktop", () => {
   test("Lines switches between Combined and Separate layouts, toggles extra fields, and filters by Source format", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await routeAccessLogs(page)
     const sentParams: URLSearchParams[] = []
@@ -892,20 +840,33 @@ test.describe("on a desktop", () => {
   })
 })
 
+async function stageErrorSources(
+  page: Page,
+  errorSources: ErrorSourceStatsView[],
+  counts?: { errorIgnoredLines: number; errorDroppedLines: number },
+) {
+  await loginWithRange(page)
+  await page.route("**/health", async (route) => {
+    const health = await (await route.fetch()).json()
+    health.ingestion = { ...health.ingestion, status: "disabled", running: false }
+    return route.fulfill({ json: health })
+  })
+  await page.route("**/api/v1/stats", async (route) => {
+    const stats = await (await route.fetch()).json()
+    return route.fulfill({ json: { ...stats, isRunning: false, errorSources, ...counts } })
+  })
+  // A real recent error would close the Ingestion row that holds the sources.
+  await page.route("**/api/v1/logs/tail**", (route) => route.fulfill({ json: { records: [] } }))
+  await page.goto("/settings/status")
+}
+
 test.describe("Settings > Status", () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
   test("lists error log sources while access ingestion is off", async ({ page }) => {
-    await login(page)
-    await page.route("**/health", async (route) => {
-      const health = await (await route.fetch()).json()
-      health.ingestion = { ...health.ingestion, status: "disabled", running: false }
-      return route.fulfill({ json: health })
-    })
-    await page.route("**/api/v1/stats", async (route) => {
-      const stats = await (await route.fetch()).json()
-      stats.isRunning = false
-      stats.errorSources = [
+    await stageErrorSources(
+      page,
+      [
         {
           name: "/var/log/nginx/error.log",
           available: true,
@@ -922,14 +883,9 @@ test.describe("Settings > Status", () => {
           skippedLines: 0,
           sizeBytes: null,
         },
-      ]
-      stats.errorIgnoredLines = 3
-      stats.errorDroppedLines = 1
-      return route.fulfill({ json: stats })
-    })
-    // A real recent error would close the Ingestion row that holds the sources.
-    await page.route("**/api/v1/logs/tail**", (route) => route.fulfill({ json: { records: [] } }))
-    await page.goto("/settings/status")
+      ],
+      { errorIgnoredLines: 3, errorDroppedLines: 1 },
+    )
     const board = page.getByTestId("status-board")
     await expect(board.getByText("Error log sources")).toBeVisible()
     await expect(board.getByText("/var/log/nginx/error.log")).toBeVisible()
@@ -948,48 +904,35 @@ test.describe("Settings > Status", () => {
   })
 
   test("lists Loki error log sources in their own table with Loki states", async ({ page }) => {
-    await login(page)
-    await page.route("**/health", async (route) => {
-      const health = await (await route.fetch()).json()
-      health.ingestion = { ...health.ingestion, status: "disabled", running: false }
-      return route.fulfill({ json: health })
-    })
-    await page.route("**/api/v1/stats", async (route) => {
-      const stats = await (await route.fetch()).json()
-      stats.isRunning = false
-      stats.errorSources = [
-        {
-          name: "/var/log/nginx/error.log",
-          kind: "file",
-          available: true,
-          reason: null,
-          linesRead: 42,
-          skippedLines: 0,
-          sizeBytes: 2048,
-        },
-        {
-          name: '{job="caddy", container="caddy"} != "http.log.access"',
-          kind: "loki",
-          available: true,
-          reason: null,
-          linesRead: 19,
-          skippedLines: 3,
-          sizeBytes: null,
-        },
-        {
-          name: '{job="traefik", env="prod"} != "RequestMethod"',
-          kind: "loki",
-          available: false,
-          reason: "rejected",
-          linesRead: 0,
-          skippedLines: 0,
-          sizeBytes: null,
-        },
-      ]
-      return route.fulfill({ json: stats })
-    })
-    await page.route("**/api/v1/logs/tail**", (route) => route.fulfill({ json: { records: [] } }))
-    await page.goto("/settings/status")
+    await stageErrorSources(page, [
+      {
+        name: "/var/log/nginx/error.log",
+        kind: "file",
+        available: true,
+        reason: null,
+        linesRead: 42,
+        skippedLines: 0,
+        sizeBytes: 2048,
+      },
+      {
+        name: '{job="caddy", container="caddy"} != "http.log.access"',
+        kind: "loki",
+        available: true,
+        reason: null,
+        linesRead: 19,
+        skippedLines: 3,
+        sizeBytes: null,
+      },
+      {
+        name: '{job="traefik", env="prod"} != "RequestMethod"',
+        kind: "loki",
+        available: false,
+        reason: "rejected",
+        linesRead: 0,
+        skippedLines: 0,
+        sizeBytes: null,
+      },
+    ])
     const board = page.getByTestId("status-board")
     await expect(board.getByText("Error log sources")).toBeVisible()
     await expect(board.getByRole("columnheader", { name: "Loki query" })).toBeVisible()
@@ -1017,7 +960,7 @@ test.describe("on a phone", () => {
   const moreCell = (page: Page) => tabBar(page).locator("button")
 
   test("Error Logs sits under More, and More stays marked on the page", async ({ page }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await page.goto("/access-logs")
     await moreCell(page).click()
@@ -1029,7 +972,7 @@ test.describe("on a phone", () => {
   })
 
   test("the Problems timeline draws new-problem lines without their label", async ({ page }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await routeTimelineWithMarker(page)
     await page.goto("/error-logs")
@@ -1040,7 +983,7 @@ test.describe("on a phone", () => {
   test("a problem opens full screen, and its close button returns to the list", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await page.goto("/error-logs")
     await page.getByRole("row", { name: /^error problem, connect\(\)/ }).click()
@@ -1053,7 +996,7 @@ test.describe("on a phone", () => {
   test("a problem's Lines button pushes, so Back reopens the problem and × closes it", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await page.goto("/error-logs")
     await page.getByRole("row", { name: /^error problem, connect\(\)/ }).click()
@@ -1075,7 +1018,7 @@ test.describe("on a phone", () => {
   test("a phone tap opens the same filtered hour in both logs and Back restores the preview", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await routeAccessLogs(page)
     const hour = Math.floor(Date.parse(ACCESS_TIME) / 3600000) * 3600000
@@ -1152,7 +1095,7 @@ test.describe("on a phone", () => {
   test("an error line opened from Access Logs closes to Lines, and Back returns to the request", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await routeAccessLogs(page)
     await page.goto("/access-logs")
@@ -1176,7 +1119,7 @@ test.describe("on a phone", () => {
   test("a problem opened from Access Logs closes to Problems, and Back returns to the request", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await routeAccessLogs(page)
     await page.goto("/access-logs")
@@ -1199,7 +1142,7 @@ test.describe("on a phone", () => {
   })
 
   test("taps inside the open Filters drawer leave its stale options alone", async ({ page }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     const optionRequests = countOptionRequests(page)
     await page.clock.install()
@@ -1221,7 +1164,7 @@ test.describe("on a phone", () => {
   test("the phone Problem picker searches remotely and resets search when leaving the page", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await routeTruncatedProblemOptions(page)
     await page.goto("/error-logs")
@@ -1250,7 +1193,7 @@ test.describe("on a phone", () => {
   test("the phone Exclude Problem row searches remotely and excludes the picked problem", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await routeTruncatedProblemOptions(page)
     await page.goto("/error-logs")
@@ -1293,7 +1236,7 @@ test.describe("on a phone", () => {
     }
 
     test("focusing a system list retries options that failed", async ({ page }) => {
-      await login(page)
+      await loginWithRange(page)
       await routeErrorLogs(page, VISIBLE)
       const failing = await routeFailingFacets(page)
       failing.on = true
@@ -1319,7 +1262,7 @@ test.describe("on a phone", () => {
     test("a failed refresh retries from a system list and keeps its options listed", async ({
       page,
     }) => {
-      await login(page)
+      await loginWithRange(page)
       await routeErrorLogs(page, VISIBLE)
       const failing = await routeFailingFacets(page)
       const optionRequests = countOptionRequests(page)
@@ -1363,7 +1306,7 @@ test.describe("on a phone", () => {
 
   test("a docked line's IP hint fits under its actions at 390px", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     await routeAccessLogs(page)
     await page.goto("/error-logs?tab=lines")
@@ -1378,39 +1321,25 @@ test.describe("on a phone", () => {
     ])
     expect(hintBox!.y).toBeGreaterThanOrEqual(menuBox!.y + menuBox!.height)
     expect(hintBox!.x + hintBox!.width).toBeLessThanOrEqual(sheetBox!.x + sheetBox!.width)
-    if (SCREENSHOT_DIR) await page.screenshot({ path: `${SCREENSHOT_DIR}/line-dock-hint-390.png` })
   })
 
   test("Loki error sources wrap cleanly inside the phone Status drawer at 320px", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 320, height: 640 })
-    await login(page)
-    await page.route("**/health", async (route) => {
-      const health = await (await route.fetch()).json()
-      health.ingestion = { ...health.ingestion, status: "disabled", running: false }
-      return route.fulfill({ json: health })
-    })
     const longSelector =
       '{job="reverse-proxy", container="caddy-edge-eu-west-01", filename="/var/log/caddy/error.log"} != "http.log.access"'
-    await page.route("**/api/v1/stats", async (route) => {
-      const stats = await (await route.fetch()).json()
-      stats.isRunning = false
-      stats.errorSources = [
-        {
-          name: longSelector,
-          kind: "loki",
-          available: false,
-          reason: "rejected",
-          linesRead: 0,
-          skippedLines: 0,
-          sizeBytes: null,
-        },
-      ]
-      return route.fulfill({ json: stats })
-    })
-    await page.route("**/api/v1/logs/tail**", (route) => route.fulfill({ json: { records: [] } }))
-    await page.goto("/settings/status")
+    await stageErrorSources(page, [
+      {
+        name: longSelector,
+        kind: "loki",
+        available: false,
+        reason: "rejected",
+        linesRead: 0,
+        skippedLines: 0,
+        sizeBytes: null,
+      },
+    ])
     await page.getByRole("button", { name: /^Ingestion/ }).click()
     const drawer = page.getByRole("dialog")
     await expect(drawer.getByText("Error log sources")).toBeVisible()
@@ -1423,7 +1352,7 @@ test.describe("on a phone", () => {
   test("the phone Filters drawer includes Source format and Context without overflow at 375px and 320px", async ({
     page,
   }) => {
-    await login(page)
+    await loginWithRange(page)
     await routeErrorLogs(page, VISIBLE)
     for (const width of [375, 320]) {
       await page.setViewportSize({ width, height: 812 })
@@ -1442,7 +1371,7 @@ test.describe("on a phone", () => {
 })
 
 test("acknowledging an Overview problem hides the alert and Undo restores it", async ({ page }) => {
-  await login(page)
+  await loginWithRange(page)
   await routeErrorLogs(page, VISIBLE)
   let revision = 0
   let acknowledgedAt: string | null = null

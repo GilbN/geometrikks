@@ -25,6 +25,7 @@ export default defineConfig({
   ],
   outputDir: "smoke-artifacts/test-results",
   use: {
+    serviceWorkers: "block",
     baseURL: process.env.SMOKE_BASE_URL ?? "http://127.0.0.1:8000",
     trace: "retain-on-failure",
   },

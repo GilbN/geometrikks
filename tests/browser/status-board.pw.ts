@@ -1,23 +1,21 @@
+import type {
+  CrowdSecStatusResponse,
+  IngestionHealth,
+  InstancesResponse,
+} from "../../resources/generated/api/types.gen"
 import { expect, test, type Page } from "@playwright/test"
+import { login } from "./login"
 
-test.use({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" })
-
-type CrowdsecStatus = {
-  enabled: boolean
-  writeEnabled: boolean
-  lapiReachable: boolean
-  liveUpdates: boolean
-}
+test.use({ viewport: { width: 1440, height: 900 } })
 
 /** Logs in and answers the CrowdSec status with `crowdsec`, which a test can
  *  change between polls. */
-async function open(page: Page, crowdsec: { status: CrowdsecStatus; delayMs?: number }) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
+async function open(
+  page: Page,
+  crowdsec: { status: CrowdSecStatusResponse; delayMs?: number },
+  overrides: { ingestion?: Partial<IngestionHealth>; instances?: InstancesResponse } = {},
+) {
+  await login(page)
   // Pins every row the server could make amber, so only the staged problem shows.
   await page.route("**/health", async (route) => {
     const health = await (await route.fetch()).json()
@@ -30,6 +28,7 @@ async function open(page: Page, crowdsec: { status: CrowdsecStatus; delayMs?: nu
       running: true,
       unavailableSources: [],
       missingFiles: [],
+      ...overrides.ingestion,
     }
     return route.fulfill({ json: health })
   })
@@ -39,7 +38,11 @@ async function open(page: Page, crowdsec: { status: CrowdsecStatus; delayMs?: nu
   })
   await page.route("**/api/v1/instances", (route) =>
     route.fulfill({
-      json: { checkedAt: new Date().toISOString(), head: null, instances: [] },
+      json: overrides.instances ?? {
+        checkedAt: new Date().toISOString(),
+        head: null,
+        instances: [],
+      },
     }),
   )
   await page.route("**/api/v1/logs/tail**", (route) => route.fulfill({ json: { records: [] } }))
@@ -54,13 +57,13 @@ async function open(page: Page, crowdsec: { status: CrowdsecStatus; delayMs?: nu
   await expect(page.getByTestId("status-board")).toBeVisible()
 }
 
-const reachable: CrowdsecStatus = {
+const reachable: CrowdSecStatusResponse = {
   enabled: true,
   writeEnabled: false,
   lapiReachable: true,
   liveUpdates: true,
 }
-const unreachable: CrowdsecStatus = { ...reachable, lapiReachable: false }
+const unreachable: CrowdSecStatusResponse = { ...reachable, lapiReachable: false }
 
 function row(page: Page, id: string) {
   return page.locator(`[data-row="${id}"]`)
@@ -149,7 +152,7 @@ test("Check now reads the state again and the recovered row goes back in place",
   page,
 }) => {
   // The pointer stays on Check now, so only the forced update can move the row.
-  const crowdsec: { status: CrowdsecStatus; delayMs?: number } = { status: unreachable }
+  const crowdsec: { status: CrowdSecStatusResponse; delayMs?: number } = { status: unreachable }
   await open(page, crowdsec)
   await expect(page.locator("[data-row]").first()).toHaveAttribute("data-row", "crowdsec")
 
@@ -166,12 +169,7 @@ test("Check now reads the state again and the recovered row goes back in place",
 })
 
 test("a check that never answers does not hide the board", async ({ page }) => {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
+  await login(page)
   // Never answered: the board must still show after its wait.
   await page.route("**/api/v1/instances", () => {})
   await page.goto("/settings/status")
@@ -186,45 +184,21 @@ test("a check that never answers does not hide the board", async ({ page }) => {
 test("a UI-only head shows agent ingestion counters and sources on the Ingestion row", async ({
   page,
 }) => {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
-
   const now = new Date()
   const startedAt = new Date(now.getTime() - 2 * 60 * 60_000).toISOString()
   const lastEventAt = new Date(now.getTime() - 8_000).toISOString()
-  await page.route("**/health", async (route) => {
-    const health = await (await route.fetch()).json()
-    health.status = "healthy"
-    health.advisories = []
-    health.geoip.available = true
-    health.ingestion = {
-      ...health.ingestion,
-      status: "disabled",
-      running: false,
-      parsedLines: 0,
-      pendingRecords: 0,
-      missingFiles: [],
-      unavailableSources: [],
-      lastRecordAt: null,
-    }
-    return route.fulfill({ json: health })
-  })
-  await page.route("**/api/v1/crowdsec/status", (route) => route.fulfill({ json: reachable }))
-  await page.route("**/api/v1/logs/tail**", (route) => route.fulfill({ json: { records: [] } }))
-  await page.route("**/api/v1/system/scheduler/jobs", async (route) => {
-    const body = await (await route.fetch()).json()
-    for (const job of body.jobs) {
-      if (job.lastStatus === "error" || job.lastStatus === "missed") job.lastStatus = "success"
-    }
-    return route.fulfill({ json: body })
-  })
-  await page.route("**/api/v1/instances", (route) =>
-    route.fulfill({
-      json: {
+  await open(
+    page,
+    { status: reachable },
+    {
+      ingestion: {
+        status: "disabled",
+        running: false,
+        parsedLines: 0,
+        pendingRecords: 0,
+        lastRecordAt: null,
+      },
+      instances: {
         checkedAt: now.toISOString(),
         head: { instanceName: "nostromo-head", appVersion: "0.28.0", schemaRevision: "0026" },
         instances: [
@@ -304,11 +278,8 @@ test("a UI-only head shows agent ingestion counters and sources on the Ingestion
           },
         ],
       },
-    }),
+    },
   )
-
-  await page.goto("/settings/status")
-  await expect(page.getByTestId("status-board")).toBeVisible()
   const ingestion = row(page, "ingestion")
   await expect(ingestion).toHaveAttribute("data-tone", "emerald")
   await expect(ingestion.getByText("Running", { exact: true })).toBeVisible()

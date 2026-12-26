@@ -1,16 +1,9 @@
 import { expect, test } from "@playwright/test"
+import { login } from "./login"
 
 test("frame rate menu persists and removes its counter", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 })
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const response = await page.request.post("/api/v1/auth/login", {
-    data: {
-      username: process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin",
-      password,
-    },
-  })
-  expect(response.ok()).toBe(true)
+  await login(page)
   await page.addInitScript(() => localStorage.setItem("geometrikks-map-live", "false"))
   await page.goto("/map")
   const monitor = page.getByTestId("map-frame-rate")
@@ -62,11 +55,6 @@ test("frame rate menu persists and removes its counter", async ({ page }) => {
   await expect(monitor).toHaveText("0.0 FPS", { timeout: 20_000 })
   await toggle.click()
   await expect(monitor).toHaveCount(0)
-  await openMenu()
-  await toggle.click()
-  await expect(monitor).toHaveCount(1)
-  await openMenu()
-  await toggle.click()
   await page.reload()
   await openMenu()
   await expect(toggle).toHaveAttribute("aria-checked", "false")

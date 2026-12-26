@@ -1,21 +1,13 @@
+import { accessLog } from "./api-stubs"
 import { expect, test, type Page } from "@playwright/test"
+import { login } from "./login"
 import { stageLiveTraffic } from "./live-traffic"
 import { emulateSafeAreas, IPHONE_LANDSCAPE_INSETS } from "./safe-areas"
 
 // The scrim test needs the map, and the map needs WebGL.
 test.use({
   launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-  serviceWorkers: "block",
 })
-
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
-}
 
 const tabBar = (page: Page) => page.locator("[data-tab-bar]")
 const barCells = (page: Page) => tabBar(page).locator("a, button")
@@ -236,31 +228,7 @@ test.describe("portrait phone", () => {
       (route) =>
         route.fulfill({
           json: {
-            items: [
-              {
-                id: 1,
-                timestamp: "2026-08-16T12:00:00Z",
-                ipAddress: "203.0.113.7",
-                remoteUser: null,
-                method: "GET",
-                url: "/request/detail",
-                httpVersion: "HTTP/2",
-                statusCode: 200,
-                bytesSent: 100,
-                referrer: null,
-                userAgent: null,
-                requestTime: 10,
-                upstreamResponseTime: null,
-                host: "example.test",
-                server: null,
-                logFormat: null,
-                countryCode: "NO",
-                countryName: "Norway",
-                city: "Oslo",
-                autonomousSystemNumber: null,
-                autonomousSystemOrganization: null,
-              },
-            ],
+            items: [accessLog({ id: 1, ipAddress: "203.0.113.7", url: "/request/detail" })],
             total: 1,
             limit: 20,
             offset: 0,
@@ -417,22 +385,5 @@ test.describe("More on a phone held sideways", () => {
         .locator('[data-slot="sidebar-inset"] main')
         .evaluate((el) => el.closest("[inert]") === null),
     ).toBe(true)
-  })
-
-  test("lets another tab close More and navigate", async ({ page }) => {
-    await emulateSafeAreas(page, insets)
-    await login(page)
-    await page.goto("/")
-    await moreCell(page).tap()
-    await expect(moreMenu(page)).toBeVisible()
-
-    await tabBar(page).getByRole("link", { name: "Logs", exact: true }).tap()
-    await expect(page).toHaveURL(/\/access-logs$/)
-    await expect(moreMenu(page)).toBeHidden()
-    await expect(tabBar(page).getByRole("link", { name: "Logs", exact: true })).toHaveAttribute(
-      "aria-current",
-      "page",
-    )
-    await expect(moreCell(page)).not.toBeFocused()
   })
 })

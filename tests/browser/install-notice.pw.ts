@@ -1,18 +1,8 @@
 import { expect, test, type Page } from "@playwright/test"
-
-test.use({ serviceWorkers: "block" })
+import { login } from "./login"
 
 const IPHONE_SAFARI_26 =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
-
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
-}
 
 /** Chrome decides by itself when to fire this; the test fires it on cue. */
 async function offerInstall(page: Page) {

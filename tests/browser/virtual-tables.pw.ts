@@ -1,32 +1,18 @@
+import { accessLog } from "./api-stubs"
 import { expect, test, type Page } from "@playwright/test"
+import { login } from "./login"
 import type { AccessLog } from "../../resources/lib/api"
 import type { AccessLogDebugEntry, GeoLogEntry } from "../../resources/generated/api/types.gen"
 
 const timestamp = "2026-08-16T12:00:00Z"
-const accessRows: AccessLog[] = Array.from({ length: 1_000 }, (_, index) => ({
-  id: index + 1,
-  timestamp,
-  ipAddress: "192.0.2.1",
-  remoteUser: null,
-  method: "GET",
-  url: `/request/${index}/${"long-path/".repeat(index % 20)}`,
-  httpVersion: "HTTP/2",
-  statusCode: 200,
-  bytesSent: 100,
-  referrer: null,
-  userAgent: null,
-  requestTime: 10,
-  upstreamResponseTime: null,
-  host: "example.test",
-  server: null,
-  logFormat: null,
-  connection: null,
-  countryCode: "NO",
-  countryName: "Norway",
-  city: "Oslo",
-  autonomousSystemNumber: null,
-  autonomousSystemOrganization: null,
-}))
+const accessRows: AccessLog[] = Array.from({ length: 1_000 }, (_, index) =>
+  accessLog({
+    id: index + 1,
+    timestamp,
+    ipAddress: "192.0.2.1",
+    url: `/request/${index}/${"long-path/".repeat(index % 20)}`,
+  }),
+)
 const geoRows: GeoLogEntry[] = accessRows.slice(0, 500).map((row) => ({
   locationId: row.id,
   ipAddress: row.ipAddress,
@@ -178,12 +164,7 @@ for (const fixture of truncationCases) {
 }
 
 test.beforeEach(async ({ page }) => {
-  const password = process.env.SMOKE_ADMIN_PASSWORD
-  if (!password) throw new Error("SMOKE_ADMIN_PASSWORD is required")
-  const login = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.SMOKE_ADMIN_USER ?? "admin", password },
-  })
-  expect(login.ok()).toBe(true)
+  await login(page)
   await page.addInitScript(() => {
     localStorage.setItem(
       "geometrikks-time-range",
@@ -217,10 +198,11 @@ for (const fixture of [
     mobile: true,
   },
 ]) {
-  test(`${fixture.path}${"mobile" in fixture ? " mobile, reduced motion" : ""}: bounded rows, deep scrolling, keyboard and modal focus`, async ({
+  const mobile = "mobile" in fixture
+  test(`${fixture.path}${mobile ? " mobile, reduced motion" : ""}: bounded rows, deep scrolling, keyboard and modal focus`, async ({
     page,
-  }, testInfo) => {
-    if ("mobile" in fixture) {
+  }) => {
+    if (mobile) {
       await page.setViewportSize({ width: 390, height: 844 })
       await page.emulateMedia({ reducedMotion: "reduce" })
     }
@@ -248,7 +230,6 @@ for (const fixture of [
     }
     // A phone gets the narrow layout: two-line rows, no header row, and the
     // page scrolls instead of a box inside it.
-    const mobile = "mobile" in fixture
     const headerRows = mobile ? 0 : 1
     const table = page.locator("table[aria-rowcount]")
     const rows = table.locator("tr[data-index]")
@@ -261,7 +242,7 @@ for (const fixture of [
       available: element.parentElement!.clientWidth,
       overflow: element.parentElement!.scrollWidth - element.parentElement!.clientWidth,
     }))
-    if ("mobile" in fixture) {
+    if (mobile) {
       // The two-line rows fit the phone, so nothing scrolls sideways.
       expect(layout.table).toBeLessThan(700)
       expect(layout.overflow).toBeLessThanOrEqual(1)
@@ -282,12 +263,11 @@ for (const fixture of [
         .toBeCloseTo(layout.table, 0)
     }
     await table.scrollIntoViewIfNeeded()
-    await page.screenshot({ path: testInfo.outputPath("responsive-columns.png") })
     const widths = await table
       .locator("th")
       .evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width))
 
-    if (!("mobile" in fixture) && fixture.path !== "geo-logs") {
+    if (!mobile && fixture.path !== "geo-logs") {
       // Under the filter bar the rows scroll inside the card, and the page keeps the pager in view.
       const main = table.locator("xpath=ancestor::main[1]")
       await expect
@@ -300,7 +280,7 @@ for (const fixture of [
           return box ? box.y + box.height : Infinity
         })
         .toBeLessThanOrEqual(page.viewportSize()!.height)
-    } else if (!("mobile" in fixture)) {
+    } else if (!mobile) {
       const container = table.locator("..")
       const main = table.locator("xpath=ancestor::main[1]")
       await main.evaluate((element) => {
@@ -477,7 +457,7 @@ for (const fixture of [
     const actions = lastRow.getByRole("button", { name: "Actions for 192.0.2.1", exact: true })
     await actions.click()
     await page
-      .getByRole("mobile" in fixture ? "button" : "menuitem", { name: "Inspect IP", exact: true })
+      .getByRole(mobile ? "button" : "menuitem", { name: "Inspect IP", exact: true })
       .click()
     await expect(page.locator('[data-slot="sheet-content"]')).toBeVisible()
     await expect(dialog).toHaveCount(1)
@@ -493,7 +473,7 @@ for (const fixture of [
     await expect(dialog).toHaveCount(1)
     await expect(dialog.getByRole("heading", { level: 2 })).toContainText("192.0.2.1")
     await page.keyboard.press("Escape")
-    if ("mobile" in fixture) {
+    if (mobile) {
       await expect(dialog).toHaveCount(1)
       await expect(dialog.getByRole("button", { name: "Inspect IP", exact: true })).toBeVisible()
       await page.keyboard.press("Escape")
@@ -501,7 +481,7 @@ for (const fixture of [
     await expect(dialog).toHaveCount(0)
     await expect(lastRow).toBeFocused()
 
-    if (!("mobile" in fixture)) {
+    if (!mobile) {
       await lastRow.press("Enter")
       await expect(dialog).toBeVisible()
       await page.locator('[data-slot="sheet-overlay"]').click({ position: { x: 5, y: 5 } })
@@ -557,33 +537,38 @@ for (const fixture of [
   })
 }
 
+async function routeRows(
+  page: Page,
+  endpoint: string,
+  rows: AccessLog[] | GeoLogEntry[] | AccessLogDebugEntry[],
+) {
+  let latest: URLSearchParams
+  await page.route(
+    (url) => url.pathname.replace(/\/$/, "") === endpoint,
+    (route) => {
+      latest = new URL(route.request().url()).searchParams
+      const limit = Number(latest.get("pageSize") ?? 50)
+      return route.fulfill({
+        json: { items: rows.slice(0, limit), total: rows.length, limit, offset: 0 },
+      })
+    },
+  )
+  return () => latest
+}
+
+async function pickView(page: Page, choice: RegExp) {
+  await page.getByRole("button", { name: "View", exact: true }).click()
+  await page.getByRole("menuitemradio", { name: choice }).click()
+  await page.keyboard.press("Escape")
+}
+
 test.describe("access-logs view choices", () => {
   test.use({ viewport: { width: 1440, height: 900 } })
-  let requests: URLSearchParams[] = []
-  test.beforeEach(async ({ page }) => {
-    requests = []
-    await page.route(
-      (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-logs",
-      async (route) => {
-        const params = new URL(route.request().url()).searchParams
-        requests.push(params)
-        const limit = Number(params.get("pageSize") ?? 20)
-        await route.fulfill({
-          json: { items: accessRows.slice(0, limit), total: accessRows.length, limit, offset: 0 },
-        })
-      },
-    )
-  })
-  const lastRequest = () => requests.at(-1)!
-  const pickView = async (page: Page, choice: RegExp) => {
-    await page.getByRole("button", { name: "View", exact: true }).click()
-    await page.getByRole("menuitemradio", { name: choice }).click()
-    await page.keyboard.press("Escape")
-  }
 
   test("density sets the row height and the default page size until one is picked", async ({
     page,
   }) => {
+    const lastRequest = await routeRows(page, "/api/v1/access-logs", accessRows)
     await page.goto("/access-logs")
     const firstRow = page.locator('table[aria-rowcount] tr[data-index="0"]')
     const rowHeight = async () => Math.round((await firstRow.boundingBox())?.height ?? 0)
@@ -606,6 +591,7 @@ test.describe("access-logs view choices", () => {
   })
 
   test("the Request header sorts by path, and its menu picks host", async ({ page }) => {
+    const lastRequest = await routeRows(page, "/api/v1/access-logs", accessRows)
     await page.goto("/access-logs")
     const header = page.getByRole("columnheader", { name: /Request/ })
     await header.getByRole("button", { name: /^Request/ }).click()
@@ -637,35 +623,11 @@ const realisticGeoRows: GeoLogEntry[] = geoRows.slice(0, 20).map((row, index) =>
 
 test.describe("geo-logs view choices", () => {
   test.use({ viewport: { width: 1440, height: 900 } })
-  let requests: URLSearchParams[] = []
-  test.beforeEach(async ({ page }) => {
-    requests = []
-    await page.route(
-      (url) => url.pathname.replace(/\/$/, "") === "/api/v1/geo-events/logs",
-      async (route) => {
-        const params = new URL(route.request().url()).searchParams
-        requests.push(params)
-        await route.fulfill({
-          json: {
-            items: realisticGeoRows,
-            total: realisticGeoRows.length,
-            limit: 50,
-            offset: 0,
-          },
-        })
-      },
-    )
-  })
-  const lastRequest = () => requests.at(-1)!
-  const pickView = async (page: Page, choice: RegExp) => {
-    await page.getByRole("button", { name: "View", exact: true }).click()
-    await page.getByRole("menuitemradio", { name: choice }).click()
-    await page.keyboard.press("Escape")
-  }
 
   test("defaults to combined columns, switches to separate, and sorts via combined headers", async ({
     page,
   }) => {
+    const lastRequest = await routeRows(page, "/api/v1/geo-events/logs", realisticGeoRows)
     await page.goto("/geo-logs")
     const table = page.locator("table[aria-rowcount]")
     await expect(table).toHaveAttribute("aria-rowcount", "21")
@@ -737,35 +699,11 @@ const realisticDebugRows: AccessLogDebugEntry[] = debugRows.slice(0, 20).map((ro
 
 test.describe("debug-logs view choices", () => {
   test.use({ viewport: { width: 1440, height: 900 } })
-  let requests: URLSearchParams[] = []
-  test.beforeEach(async ({ page }) => {
-    requests = []
-    await page.route(
-      (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-log-debug",
-      async (route) => {
-        const params = new URL(route.request().url()).searchParams
-        requests.push(params)
-        await route.fulfill({
-          json: {
-            items: realisticDebugRows,
-            total: realisticDebugRows.length,
-            limit: 50,
-            offset: 0,
-          },
-        })
-      },
-    )
-  })
-  const lastRequest = () => requests.at(-1)!
-  const pickView = async (page: Page, choice: RegExp) => {
-    await page.getByRole("button", { name: "View", exact: true }).click()
-    await page.getByRole("menuitemradio", { name: choice }).click()
-    await page.keyboard.press("Escape")
-  }
 
   test("defaults to combined columns, merges Result and Request, and sorts via combined headers", async ({
     page,
   }) => {
+    const lastRequest = await routeRows(page, "/api/v1/access-log-debug", realisticDebugRows)
     await page.goto("/debug-logs")
     const table = page.locator("table[aria-rowcount]")
     await expect(table).toHaveAttribute("aria-rowcount", "21")

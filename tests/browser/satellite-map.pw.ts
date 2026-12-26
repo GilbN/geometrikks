@@ -1,11 +1,12 @@
+import { findMap } from "./find-map"
 import { mapCenter } from "./map-center"
 import { visionPalette } from "../../resources/lib/color-vision"
 import { imageId } from "../../resources/components/map/bannedRingImage"
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test"
+import { login } from "./login"
 
 test.use({
   launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-  serviceWorkers: "block",
 })
 
 const PIXEL_PNG = Buffer.from(
@@ -18,11 +19,7 @@ async function setup(
   esriApiKey: string | null,
   { satellite = false, live = false, path = "/map" } = {},
 ) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username: "admin", password } })).ok(),
-  ).toBe(true)
+  await login(page)
   // Seeds only the first load, so a reload shows what the switches saved.
   await page.addInitScript(
     ({ satellite, live }) => {
@@ -96,54 +93,17 @@ async function setup(
 }
 
 /** Source ids and projection of the MapLibre style, read through React's fiber tree. */
-function mapState(page: Page) {
+async function mapState(page: Page) {
+  await findMap(page)
   return page.evaluate(() => {
-    type StyledMap = {
-      getStyle(): {
-        sources: Record<string, unknown>
-        layers: { id: string; paint?: Record<string, unknown> }[]
-      }
-      getProjection(): { type?: unknown } | undefined
+    const map = window.__shotsMap
+    const { sources, layers } = map.getStyle()
+    const trail = layers.find((layer) => layer.id === "live-route-trail")
+    return {
+      sources: Object.keys(sources).sort(),
+      trail: trail?.type === "line" ? trail.paint?.["line-color"] : undefined,
+      projection: map.getProjection()?.type ?? "mercator",
     }
-    const isMap = (value: unknown): value is StyledMap =>
-      typeof (value as StyledMap | null)?.getStyle === "function" &&
-      typeof (value as StyledMap | null)?.getProjection === "function"
-    const element = document.querySelector(".maplibregl-map") as
-      | (Element & Record<string, unknown>)
-      | null
-    if (!element) throw new Error("No map")
-    const key = Object.keys(element).find((name) => name.startsWith("__reactFiber$"))
-    type Fiber = { return: Fiber | null; memoizedState: unknown }
-    type Hook = { memoizedState: unknown; next: Hook | null }
-    for (let fiber = element[key!] as Fiber | null; fiber; fiber = fiber.return) {
-      for (
-        let hook = fiber.memoizedState as Hook | null;
-        hook && typeof hook === "object" && "next" in hook;
-        hook = hook.next
-      ) {
-        const value = hook.memoizedState as {
-          current?: unknown
-          map?: unknown
-          getMap?: () => unknown
-        } | null
-        for (const candidate of [
-          value,
-          value?.current,
-          value?.map,
-          typeof value?.getMap === "function" ? value.getMap() : undefined,
-        ]) {
-          if (isMap(candidate)) {
-            const { sources, layers } = candidate.getStyle()
-            return {
-              sources: Object.keys(sources).sort(),
-              trail: layers.find((layer) => layer.id === "live-route-trail")?.paint?.["line-color"],
-              projection: candidate.getProjection()?.type ?? "mercator",
-            }
-          }
-        }
-      }
-    }
-    throw new Error("No map instance")
   })
 }
 

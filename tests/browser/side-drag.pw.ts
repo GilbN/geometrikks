@@ -1,20 +1,15 @@
 import { expect, test } from "@playwright/test"
+import { login } from "./login"
 
 // Windows and macOS stretch a page dragged past its edge. Linux needs the flag.
 test.use({
   hasTouch: true,
   launchOptions: { args: ["--enable-features=ElasticOverscroll"] },
-  serviceWorkers: "block",
   viewport: { width: 1280, height: 800 },
 })
 
 test("a sideways drag keeps the page behind the sidebar", async ({ page }) => {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
+  await login(page)
   await page.goto("/settings/changelog")
   const title = page.getByRole("heading", { level: 1, name: "Changelog" })
   await expect(title).toBeVisible()

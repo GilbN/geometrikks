@@ -1,7 +1,9 @@
+import type { IpProfileResponse } from "../../resources/generated/api/types.gen"
+import { crowdsecStatus, ipProfile, dropListing } from "./api-stubs"
 import { expect, test, type Page } from "@playwright/test"
+import { login } from "./login"
 
 test.use({
-  serviceWorkers: "block",
   viewport: { width: 393, height: 852 },
   hasTouch: true,
   isMobile: true,
@@ -11,87 +13,10 @@ const IP = "192.0.2.1"
 const HOSTING_HINT = /hosting or cloud provider's network/
 const DECISION_HINT = "Active CrowdSec ban decision"
 
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
-}
-
-async function routeProfile(page: Page, overrides = {}) {
+async function routeProfile(page: Page, overrides: Partial<IpProfileResponse> = {}) {
   await page.route("**/api/v1/analytics/ip-profile?*", (route) =>
     route.fulfill({
-      json: {
-        asn: 64500,
-        asnCategory: "hosting",
-        asnOrganization: "Example Net",
-        avgRequestTime: 1,
-        distinctPaths: 1,
-        endDate: "2026-11-08T00:00:00Z",
-        errorRate: 0,
-        firstSeen: "2026-11-07T00:00:00Z",
-        granularity: "hourly",
-        hosts: [],
-        ipAddress: IP,
-        lastSeen: "2026-11-07T01:00:00Z",
-        malformedRequests: 0,
-        p95RequestTime: 1,
-        paths: [],
-        peak: null,
-        proxyErrors: [],
-        series: [],
-        startDate: "2026-11-01T00:00:00Z",
-        status2xx: 1,
-        status3xx: 0,
-        status4xx: 0,
-        status5xx: 0,
-        timedRequests: 1,
-        totalBytes: 1,
-        totalErrorLines: 0,
-        totalRequests: 1,
-        userAgents: [],
-        ...overrides,
-      },
-    }),
-  )
-}
-
-async function routeCrowdsec(page: Page) {
-  await page.route("**/api/v1/crowdsec/status", (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        writeEnabled: false,
-        lapiReachable: true,
-        liveUpdates: false,
-      },
-    }),
-  )
-}
-
-async function routeDropListing(page: Page) {
-  await page.route("**/api/v1/system/about", async (route) => {
-    const about = await (await route.fetch()).json()
-    about.dropLists = {
-      ...about.dropLists,
-      enabled: true,
-      loaded: true,
-      updatedAt: "2026-11-08T00:00:00Z",
-    }
-    return route.fulfill({ json: about })
-  })
-  await page.route("**/api/v1/drop/lists*", (route) =>
-    route.fulfill({
-      json: {
-        asns: [],
-        copyright: null,
-        enabled: true,
-        feeds: [],
-        loaded: true,
-        networks: [{ cidr: "192.0.2.0/24", sblId: "SBL1" }],
-      },
+      json: ipProfile(IP, { asn: 64500, ...overrides }),
     }),
   )
 }
@@ -115,7 +40,7 @@ test("a tap on a signal badge shows its explanation and a tap outside hides it",
 
 test("a tap on a decision badge in an expandable row leaves the row closed", async ({ page }) => {
   await login(page)
-  await routeCrowdsec(page)
+  await crowdsecStatus(page)
   await page.route("**/api/v1/crowdsec/decisions?*", (route) =>
     route.fulfill({
       json: {
@@ -172,7 +97,7 @@ test("a tap on a decision badge in an expandable row leaves the row closed", asy
 test("the DROP badge's explanation and its record link stay separate taps", async ({ page }) => {
   await login(page)
   await routeProfile(page)
-  await routeDropListing(page)
+  await dropListing(page, "192.0.2.0/24", "SBL1")
   await page.goto(`/access-logs?inspect=${IP}`)
   const badge = openSheet(page).locator('[data-slot="popover-trigger"]').filter({ hasText: "DROP" })
   await badge.tap({ position: { x: 12, y: 8 } })
@@ -193,9 +118,9 @@ test("the badge count reveals full labels and keeps keyboard focus", async ({ pa
     status4xx: 180,
     distinctPaths: 125,
     malformedRequests: 5,
-    peak: { hits: 125, timestamp: "2026-11-07T00:00:00Z" },
+    peak: { hits: 125, errorHits: 0, timestamp: "2026-11-07T00:00:00Z" },
   })
-  await routeDropListing(page)
+  await dropListing(page, "192.0.2.0/24", "SBL1")
   await page.goto(`/access-logs?inspect=${IP}`)
   const badges = page.getByRole("group", { name: "IP badges" })
   const toggle = openSheet(page).locator("button[aria-controls][aria-label*='badge']")

@@ -1,63 +1,30 @@
+import { accessLog, crowdsecStatus } from "./api-stubs"
+import { blankMapStyle } from "./map-fixtures"
 import { expect, test, type Page } from "@playwright/test"
+import { login } from "./login"
 import type { AccessLog } from "../../resources/lib/api"
 import type { InstanceView, InstancesResponse } from "../../resources/generated/api/types.gen"
 
 // WebGL for the map, which one test opens.
 test.use({
   launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-  serviceWorkers: "block",
 })
 
-const accessRows: AccessLog[] = Array.from({ length: 20 }, (_, index) => ({
-  id: index + 1,
-  timestamp: "2026-08-16T12:00:00Z",
-  ipAddress: `192.0.2.${index + 1}`,
-  remoteUser: null,
-  method: "GET",
-  url: `/request/${index}`,
-  httpVersion: "HTTP/2",
-  statusCode: 200,
-  bytesSent: 100,
-  referrer: null,
-  userAgent: null,
-  requestTime: 10,
-  upstreamResponseTime: null,
-  host: "example.test",
-  server: null,
-  logFormat: null,
-  connection: null,
-  countryCode: "NO",
-  countryName: "Norway",
-  city: "Oslo",
-  autonomousSystemNumber: null,
-  autonomousSystemOrganization: null,
-}))
+const accessRows: AccessLog[] = Array.from({ length: 20 }, (_, index) =>
+  accessLog({ id: index + 1, ipAddress: `192.0.2.${index + 1}`, url: `/request/${index}` }),
+)
 
 /** Logs in and pins the server state that sizes the shell, so every server
  *  gives the pages the same heights. */
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
+async function setupPage(page: Page) {
+  await login(page)
   // A missing GeoIP database adds a banner over the header, which shortens <main>.
   await page.route("**/health", async (route) => {
     const health = await (await route.fetch()).json()
     health.geoip.available = true
     return route.fulfill({ json: health })
   })
-  await page.route("**/api/v1/crowdsec/status", (route) =>
-    route.fulfill({
-      json: {
-        enabled: false,
-        writeEnabled: false,
-        lapiReachable: false,
-        liveUpdates: false,
-      },
-    }),
-  )
+  await crowdsecStatus(page, { enabled: false, lapiReachable: false })
   // The IP's locations, which the inspector and the map's ?focusIp lookup read.
   await page.route(
     (url) => url.pathname.replace(/\/$/, "") === "/api/v1/geo-events/logs",
@@ -103,17 +70,7 @@ async function routeMap(page: Page) {
       },
     }),
   )
-  await page.route("**/gl/*/style.json*", (route) =>
-    route.fulfill({
-      json: {
-        version: 8,
-        sources: {},
-        layers: [
-          { id: "background", type: "background", paint: { "background-color": "#111827" } },
-        ],
-      },
-    }),
-  )
+  await blankMapStyle(page)
 }
 
 // The shell nests the scrolling <main> inside the sidebar inset's <main>.
@@ -122,7 +79,7 @@ const mainScrollTop = (page: Page) => pageScroller(page).evaluate((main) => main
 const firstRow = (page: Page) => page.locator("table tr[data-index='0']")
 
 async function openAccessLogs(page: Page) {
-  await login(page)
+  await setupPage(page)
   await page.route(
     (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-logs",
     (route) =>
@@ -338,7 +295,7 @@ test.describe("portrait phone", () => {
   }) => {
     test.slow()
     await routeMap(page)
-    await login(page)
+    await setupPage(page)
     let rowsGate: Promise<void> | undefined
     let releaseRows = () => {}
     await page.route(
@@ -419,7 +376,7 @@ test.describe("short desktop", () => {
   test("an Agents deep link from a scrolled Status page shows the agent's row", async ({
     page,
   }) => {
-    await login(page)
+    await setupPage(page)
     const target = "agent-15"
     const instances: InstancesResponse = {
       checkedAt: new Date().toISOString(),

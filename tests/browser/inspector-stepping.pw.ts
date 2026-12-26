@@ -1,7 +1,9 @@
+import { accessLog } from "./api-stubs"
 import { expect, test, type Page } from "@playwright/test"
+import { loginWithRange } from "./login"
 import type { AccessLog } from "../../resources/lib/api"
 
-test.use({ serviceWorkers: "block", viewport: { width: 1920, height: 1080 } })
+test.use({ viewport: { width: 1920, height: 1080 } })
 
 const TOTAL = 120
 const SHARED_IP = "203.0.113.1"
@@ -11,50 +13,12 @@ const ipFor = (index: number) => (index < 2 ? SHARED_IP : `198.51.100.${index}`)
 let ipOf = ipFor
 
 function accessRow(index: number): AccessLog {
-  return {
-    id: index + 1,
-    timestamp: "2026-08-16T12:00:00Z",
-    ipAddress: ipOf(index),
-    remoteUser: null,
-    method: "GET",
-    url: `/request/${index}`,
-    httpVersion: "HTTP/2",
-    statusCode: 200,
-    bytesSent: 100,
-    referrer: null,
-    userAgent: null,
-    requestTime: 10,
-    upstreamResponseTime: null,
-    host: "example.test",
-    server: null,
-    logFormat: null,
-    connection: null,
-    countryCode: "NO",
-    countryName: "Norway",
-    city: "Oslo",
-    autonomousSystemNumber: null,
-    autonomousSystemOrganization: null,
-  }
-}
-
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
+  return accessLog({ id: index + 1, ipAddress: ipOf(index), url: `/request/${index}` })
 }
 
 test.beforeEach(async ({ page }) => {
   ipOf = ipFor
-  await login(page)
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      "geometrikks-time-range",
-      JSON.stringify({ range: "7d", pollInterval: 0, granularity: "auto" }),
-    )
-  })
+  await loginWithRange(page)
   await page.route(
     (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-logs",
     async (route) => {

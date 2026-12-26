@@ -1,44 +1,20 @@
+import { box, mockMapLocations } from "./map-fixtures"
 import { settledCenter } from "./map-center"
 import { expect, test, type Locator, type Page } from "@playwright/test"
+import { login } from "./login"
 import { emulateSafeAreas, IPHONE_LANDSCAPE_INSETS } from "./safe-areas"
 
 test.use({
   launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-  serviceWorkers: "block",
   hasTouch: true,
   isMobile: true,
 })
 
 const OSLO = { latitude: 59.91, longitude: 10.75 }
 
-function location(id: number, longitude: number, latitude: number) {
-  return {
-    type: "Feature",
-    geometry: { type: "Point", coordinates: [longitude, latitude] },
-    properties: {
-      id,
-      geohash: "u0yj",
-      city: "City",
-      countryCode: "NO",
-      countryName: "Norway",
-      eventCount: 40,
-      lastHit: null,
-      topIps: [],
-    },
-  }
-}
-
 async function setup(page: Page, { serverLocation = true } = {}) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username: "admin", password } })).ok(),
-  ).toBe(true)
-  await page.addInitScript(() => {
-    localStorage.setItem("geometrikks-map-layer", "markers")
-    localStorage.setItem("geometrikks-map-live", "false")
-    localStorage.setItem("geometrikks-server-markers-enabled", "false")
-  })
+  await login(page)
+  await mockMapLocations(page)
   await page.route("**/api/v1/settings", async (route) => {
     const settings = await (await route.fetch()).json()
     settings.map.defaultView = { latitude: 0, longitude: -60, zoom: 2 }
@@ -46,22 +22,6 @@ async function setup(page: Page, { serverLocation = true } = {}) {
     settings.map.serverLongitude = serverLocation ? OSLO.longitude : null
     return route.fulfill({ json: settings })
   })
-  // A missing GeoIP database adds a banner over the header, which shrinks the map.
-  await page.route("**/health", async (route) => {
-    const health = await (await route.fetch()).json()
-    health.geoip.available = true
-    return route.fulfill({ json: health })
-  })
-  // Two places far from the first view, so fitting to them moves the map.
-  await page.route("**/api/v1/geo-locations/geojson?*", (route) =>
-    route.fulfill({
-      json: {
-        type: "FeatureCollection",
-        stats: { events: 80, countries: 1, cities: 2, locations: 2 },
-        features: [location(131, 10, 50), location(132, 30, 60)],
-      },
-    }),
-  )
   await page.route("**/gl/*/style.json*", (route) =>
     route.fulfill({
       json: {
@@ -87,12 +47,6 @@ async function setup(page: Page, { serverLocation = true } = {}) {
 }
 
 const pill = (page: Page) => page.getByRole("navigation", { name: "Map actions", exact: true })
-
-async function box(locator: Locator) {
-  const found = await locator.boundingBox()
-  if (!found) throw new Error("Element has no box")
-  return found
-}
 
 /** Shows the frame-rate badge from the first load. */
 async function showFrameRate(page: Page) {
@@ -123,7 +77,6 @@ test.describe("portrait", () => {
     await expect(tooltip).toHaveCount(0)
     await page.waitForTimeout(400)
     await expect(tooltip).toHaveText("All traffic")
-    await page.screenshot({ path: "smoke-artifacts/map-pill-long-press.png" })
     await page.mouse.up()
     await expect(tooltip).toHaveCount(0)
     expect(await settledCenter(page)).toEqual(before)

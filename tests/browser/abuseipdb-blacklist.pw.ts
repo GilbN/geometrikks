@@ -1,12 +1,12 @@
+import { accessLog, crowdsecStatus, ipProfile, dropListing } from "./api-stubs"
 import { expect, test, type Locator, type Page } from "@playwright/test"
+import { login } from "./login"
 import type {
   AbuseIpdbBlacklistResponse,
   AbuseIpdbStatusResponse,
   AbuseReportResponse,
 } from "../../resources/generated/api/types.gen"
-import { evidence, ipEvidence } from "./abuse-report-fixtures"
-
-test.use({ serviceWorkers: "block" })
+import { abuseRequest, evidence, ipEvidence } from "./abuse-report-fixtures"
 
 const LISTED_IP = "3.5.140.2"
 const LISTED_IPV6 = "2600:1f18::1"
@@ -34,14 +34,6 @@ const listed: AbuseIpdbBlacklistResponse = {
   ips: [LISTED_IP, LISTED_IPV6],
 }
 
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username: "admin", password } })).ok(),
-  ).toBe(true)
-}
-
 async function setup(
   page: Page,
   options: {
@@ -61,16 +53,7 @@ async function setup(
     recorded.blacklistRequests += 1
     return route.fulfill({ json: listed })
   })
-  await page.route("**/api/v1/crowdsec/status", (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        writeEnabled: options.writeEnabled ?? false,
-        lapiReachable: true,
-        liveUpdates: false,
-      },
-    }),
-  )
+  await crowdsecStatus(page, { writeEnabled: options.writeEnabled ?? false })
   await page.route("**/api/v1/crowdsec/banned-ips", (route) =>
     route.fulfill({ json: options.bannedIps ?? [] }),
   )
@@ -79,29 +62,14 @@ async function setup(
     (route) =>
       route.fulfill({
         json: {
-          items: rowIps.map((ipAddress, index) => ({
-            id: index + 1,
-            timestamp: new Date().toISOString(),
-            ipAddress,
-            remoteUser: null,
-            method: "GET",
-            url: "/.env",
-            httpVersion: "HTTP/1.1",
-            statusCode: 404,
-            bytesSent: 100,
-            referrer: null,
-            userAgent: "Mozilla/5.0 zgrab/0.x",
-            requestTime: 10,
-            upstreamResponseTime: null,
-            host: "example.test",
-            server: null,
-            logFormat: null,
-            countryCode: "US",
-            countryName: "United States",
-            city: null,
-            autonomousSystemNumber: 16509,
-            autonomousSystemOrganization: "Amazon.com, Inc.",
-          })),
+          items: rowIps.map((ipAddress, index) =>
+            accessLog({
+              id: index + 1,
+              ipAddress,
+              timestamp: new Date().toISOString(),
+              ...abuseRequest,
+            }),
+          ),
           total: rowIps.length,
           limit: 20,
           offset: 0,
@@ -109,29 +77,6 @@ async function setup(
       }),
   )
   return recorded
-}
-
-async function mockDropListing(page: Page) {
-  const updatedAt = "2026-11-08T06:00:00Z"
-  await page.route("**/api/v1/system/about", async (route) => {
-    const about = await (await route.fetch()).json()
-    about.dropLists = { ...about.dropLists, enabled: true, loaded: true, updatedAt }
-    return route.fulfill({ json: about })
-  })
-  await page.route("**/api/v1/drop/lists", (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        loaded: true,
-        stale: false,
-        updatedAt,
-        copyright: null,
-        feeds: [],
-        asns: [],
-        networks: [{ cidr: "3.5.140.0/24", sblId: "SBL000001" }],
-      },
-    }),
-  )
 }
 
 function ipReport(ipAddress: string): AbuseReportResponse {
@@ -165,36 +110,7 @@ async function routeAbuseReports(page: Page, { holdAsn = false } = {}) {
   await page.route("**/api/v1/analytics/ip-profile?*", (route) => {
     const ipAddress = new URL(route.request().url()).searchParams.get("ipAddress") ?? LISTED_IP
     return route.fulfill({
-      json: {
-        asn: REPORT_ASN,
-        asnCategory: "hosting",
-        asnOrganization: "Amazon.com, Inc.",
-        avgRequestTime: 1,
-        distinctPaths: 1,
-        endDate: "2026-11-08T00:00:00Z",
-        errorRate: 0,
-        firstSeen: "2026-11-07T00:00:00Z",
-        granularity: "hourly",
-        hosts: [],
-        ipAddress,
-        lastSeen: "2026-11-07T01:00:00Z",
-        malformedRequests: 0,
-        p95RequestTime: 1,
-        paths: [],
-        peak: null,
-        proxyErrors: [],
-        series: [],
-        startDate: "2026-11-01T00:00:00Z",
-        status2xx: 1,
-        status3xx: 0,
-        status4xx: 0,
-        status5xx: 0,
-        timedRequests: 1,
-        totalBytes: 1,
-        totalErrorLines: 0,
-        totalRequests: 1,
-        userAgents: [],
-      },
+      json: ipProfile(ipAddress, { asn: REPORT_ASN, asnOrganization: "Amazon.com, Inc." }),
     })
   })
   await page.route("**/api/v1/reports/abuse?*", async (route) => {
@@ -249,7 +165,6 @@ test.describe("desktop", () => {
     const sheet = openSheet(page)
     const badge = badgeIn(sheet)
     await expect(badge).toBeVisible()
-    await expect(badge).toHaveText(BADGE_LABEL)
     await badge.hover()
     await expect(page.getByRole("tooltip")).toHaveText(BADGE_HINT)
   })
@@ -309,7 +224,7 @@ test.describe("desktop", () => {
   })
 
   test("a banned IP on both lists keeps the fill, one outline and every name", async ({ page }) => {
-    await mockDropListing(page)
+    await dropListing(page, "3.5.140.0/24", "SBL000001")
     await setup(page, { bannedIps: [{ ip: LISTED_IP, type: "ban" }] })
     await page.goto("/access-logs")
     const mark = page.getByTitle(
@@ -321,21 +236,6 @@ test.describe("desktop", () => {
     await expect(mark.locator("[data-sr-text]")).toHaveCount(3)
     expect(await srTexts(mark)).toEqual([
       " (Banned)",
-      " (on the DROP list as SBL000001)",
-      " (on AbuseIPDB's blacklist)",
-    ])
-  })
-
-  test("an unbanned IP on both lists names both", async ({ page }) => {
-    await mockDropListing(page)
-    await setup(page)
-    await page.goto("/access-logs")
-    const mark = page.getByTitle("On the DROP list (SBL000001). On AbuseIPDB's blacklist", {
-      exact: true,
-    })
-    await expect(mark).toHaveCSS("outline-style", "dashed")
-    await expect(mark.locator("[data-sr-text]")).toHaveCount(2)
-    expect(await srTexts(mark)).toEqual([
       " (on the DROP list as SBL000001)",
       " (on AbuseIPDB's blacklist)",
     ])

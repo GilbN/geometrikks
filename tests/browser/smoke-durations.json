@@ -68,7 +68,6 @@
   "phone-back.pw.ts › phone held sideways › a bar tab tapped while More is open takes More's place in history": 3.2,
   "phone-back.pw.ts › phone held sideways › the current page's tab tapped while More is open closes More": 1.4,
   "phone-shell.pw.ts › More on a phone held sideways › closes on a scrim tap that never reaches the map": 4.3,
-  "phone-shell.pw.ts › More on a phone held sideways › lets another tab close More and navigate": 3.5,
   "phone-shell.pw.ts › More on a phone held sideways › opens a popover that leaves only the bar usable": 2.8,
   "phone-shell.pw.ts › phone held sideways › puts auto refresh and chart buckets in the range drawer, as on a portrait phone": 0.9,
   "phone-shell.pw.ts › portrait phone › closes More when the phone turns sideways": 8.8,

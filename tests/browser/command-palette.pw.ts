@@ -1,32 +1,23 @@
+import { abuseIpdbStatus, crowdsecStatus, emptyDecisionStats } from "./api-stubs"
 import { expect, test, type Page } from "@playwright/test"
+import { loginWithRange } from "./login"
 
-test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } })
+test.use({ viewport: { width: 1440, height: 900 } })
 
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
+async function openPalette(page: Page, path: string, heading: string) {
+  await page.goto(path)
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading)
+  await page.keyboard.press("Control+k")
 }
 
 const palette = (page: Page) => page.getByRole("dialog", { name: "Search and commands" })
 
 test.beforeEach(async ({ page }) => {
-  await login(page)
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      "geometrikks-time-range",
-      JSON.stringify({ range: "7d", pollInterval: 0, granularity: "auto" }),
-    )
-  })
+  await loginWithRange(page)
 })
 
 test("Ctrl+K opens the palette, finds a page and goes there", async ({ page }) => {
-  await page.goto("/")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/", "Overview")
   await expect(palette(page)).toBeVisible()
   await expect(palette(page).getByRole("option", { name: /Start the live tail/ })).toBeVisible()
 
@@ -114,9 +105,7 @@ test("Escape puts focus back where it was", async ({ page }) => {
 })
 
 test("Enter on All shortcuts opens the cheat sheet, not the highlighted row", async ({ page }) => {
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   await palette(page).getByRole("button", { name: "All shortcuts" }).focus()
   await page.keyboard.press("Enter")
   await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible()
@@ -125,34 +114,9 @@ test("Enter on All shortcuts opens the cheat sheet, not the highlighted row", as
 
 /** CrowdSec and AbuseIPDB as on, with empty Security tables, so palette rows that need them show. */
 async function mockSecurity(page: Page, { writeEnabled = true, reporting = true } = {}) {
-  await page.route("**/api/v1/crowdsec/status", (route) =>
-    route.fulfill({
-      json: { enabled: true, writeEnabled, lapiReachable: true, liveUpdates: false },
-    }),
-  )
-  await page.route("**/api/v1/abuseipdb/status", (route) =>
-    route.fulfill({
-      json: {
-        enabled: reporting,
-        reportingEnabled: reporting,
-        blacklistEnabled: false,
-        reports: null,
-        checks: null,
-      },
-    }),
-  )
-  await page.route("**/api/v1/crowdsec/stats**", (route) =>
-    route.fulfill({
-      json: {
-        total: 0,
-        byOrigin: [],
-        topScenarios: [],
-        split: { bans: 0, ranges: 0, captchas: 0, other: 0 },
-        expiringSoon: 0,
-        expiringSoonHours: 4,
-      },
-    }),
-  )
+  await crowdsecStatus(page, { writeEnabled })
+  await abuseIpdbStatus(page, { enabled: reporting, reportingEnabled: reporting })
+  await emptyDecisionStats(page)
   await page.route("**/api/v1/crowdsec/banned-ips", (route) => route.fulfill({ json: [] }))
   await page.route("**/api/v1/crowdsec/decisions**", (route) =>
     route.fulfill({ json: { items: [], total: 0, limit: 10, offset: 0 } }),
@@ -199,9 +163,7 @@ async function mockIpSearch(page: Page) {
 
 test("typing part of an IP lists the addresses seen and opens the top one", async ({ page }) => {
   const asked = await mockIpSearch(page)
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   await page.keyboard.type("198.51")
   await expect(palette(page).getByRole("option", { name: /^198\.51\.100\.14 / })).toBeVisible()
   await expect(palette(page).getByRole("option", { name: /^198\.51\.100\.14 / })).toHaveAttribute(
@@ -244,9 +206,7 @@ test("Ctrl+Enter opens the address in Access Logs, and the inspector remembers i
 
 test("a partial octet searches every range that starts with it", async ({ page }) => {
   const asked = await mockIpSearch(page)
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   await page.keyboard.type("203.0.11")
   await expect
     .poll(() => asked.at(-1)?.getAll("ipAddress"))
@@ -346,9 +306,7 @@ async function mockNameSearch(page: Page, { delay = 0 } = {}) {
 
 test("a country picked from the name search filters the page picked next", async ({ page }) => {
   const asked = await mockNameSearch(page)
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   await page.keyboard.type("nor")
   const norway = palette(page).getByRole("option", { name: /^Norway / })
   await expect(norway).toContainText("Country · NO · 38,680 requests")
@@ -377,9 +335,7 @@ test("a city keeps its country, so the filter leaves out the same name elsewhere
   page,
 }) => {
   await mockNameSearch(page)
-  await page.goto("/")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/", "Overview")
   await page.keyboard.type("north")
   await palette(page)
     .getByRole("option", { name: /^Northfield City · United States/ })
@@ -393,9 +349,7 @@ test("a city keeps its country, so the filter leaves out the same name elsewhere
 
 test("Backspace and Escape step back from the page list to the search", async ({ page }) => {
   await mockNameSearch(page)
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   await page.keyboard.type("nor")
   await palette(page)
     .getByRole("option", { name: /^north-edge / })
@@ -419,9 +373,7 @@ test("Backspace and Escape step back from the page list to the search", async ({
 
 test("a page whose name starts with the text stays first above the places", async ({ page }) => {
   await mockNameSearch(page)
-  await page.goto("/")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/", "Overview")
   // Accra is on screen before the last letter, which is when a stale order would win.
   await page.keyboard.type("ac")
   await expect(palette(page).getByRole("option", { name: /^Accra / })).toBeVisible()
@@ -437,9 +389,7 @@ test("a page whose name starts with the text stays first above the places", asyn
 
 test("name rows take the highlight from a loose match that came first", async ({ page }) => {
   await mockNameSearch(page)
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   await page.keyboard.type("git")
   // "Change the time range" holds g, i and t, so cmdk highlights it before the hosts come.
   await expect(palette(page).getByRole("option", { name: /^git\.example\.com/ })).toHaveAttribute(
@@ -452,9 +402,7 @@ test("name rows take the highlight from a loose match that came first", async ({
 
 test("Enter pressed before the names come runs the top name row", async ({ page }) => {
   await mockNameSearch(page, { delay: 600 })
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   await page.keyboard.type("git")
   await page.keyboard.press("Enter")
   await expect(palette(page).getByRole("button", { name: "Remove git.example.com" })).toBeVisible()
@@ -463,9 +411,7 @@ test("Enter pressed before the names come runs the top name row", async ({ page 
 
 test("an action that starts with the text comes before pages and places", async ({ page }) => {
   await mockNameSearch(page)
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   await page.keyboard.type("st")
   await expect(palette(page).getByRole("option", { name: /^Stuttgart / })).toBeVisible()
   // Settings holds s and t too, but Go to used to sit above Actions whatever the scores.
@@ -478,9 +424,7 @@ test("an action that starts with the text comes before pages and places", async 
 
 test("an AS number finds its network", async ({ page }) => {
   await mockNameSearch(page)
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   await page.keyboard.type("AS211")
   // Rows from an earlier answer that no longer hold the text drop out before the next one comes.
   await expect(palette(page).getByRole("option", { name: /^Norway / })).toHaveCount(0)
@@ -496,9 +440,7 @@ test("an AS number finds its network", async ({ page }) => {
 test("Security decisions from the palette fills the decisions search", async ({ page }) => {
   await mockIpSearch(page)
   await mockSecurity(page)
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   await page.keyboard.type("198.51.100.14")
   await palette(page)
     .getByRole("option", { name: /^Security decisions matching 198\.51\.100\.14/ })
@@ -515,9 +457,7 @@ const filterRows = (page: Page) =>
 test("a whole address offers every page that filters by IP", async ({ page }) => {
   await mockIpSearch(page)
   await mockSecurity(page)
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   await page.keyboard.type("198.51.100.14")
   await expect(filterRows(page)).toHaveText([
     /^Access Logs/,
@@ -536,18 +476,14 @@ test("a whole address offers every page that filters by IP", async ({ page }) =>
 test("a partial address offers only the pages that take ranges", async ({ page }) => {
   await mockIpSearch(page)
   await mockSecurity(page)
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   await page.keyboard.type("203.0.11")
   await expect(filterRows(page)).toHaveText([/^Access Logs/, /^Geo Logs/, /^Analytics/])
 })
 
 test("Geo Logs from the palette filters by the typed ranges", async ({ page }) => {
   await mockIpSearch(page)
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   await page.keyboard.type("203.0.11")
   await filterRows(page)
     .filter({ hasText: /^Geo Logs/ })
@@ -566,9 +502,7 @@ test("Debug Logs from the palette filters the page it is already on", async ({ p
       return route.fulfill({ json: { items: [], total: 0, limit: 50, offset: 0 } })
     },
   )
-  await page.goto("/debug-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Debug Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/debug-logs", "Debug Logs")
   await page.keyboard.type("198.51.100.14")
   await filterRows(page)
     .filter({ hasText: /^Debug Logs/ })
@@ -591,9 +525,7 @@ test("Debug Logs from the palette filters the page it is already on", async ({ p
 test("Security alerts from the palette fills the alert IP filter", async ({ page }) => {
   await mockIpSearch(page)
   await mockSecurity(page)
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   await page.keyboard.type("198.51.100.14")
   await filterRows(page)
     .filter({ hasText: /^Security alerts/ })
@@ -609,9 +541,7 @@ test("Report to AbuseIPDB from the palette opens the report after the palette cl
 }) => {
   await mockIpSearch(page)
   await mockSecurity(page)
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   // A documentation address is not public, so the report takes a real one.
   await page.keyboard.type("3.5.140.2")
   await palette(page).getByRole("option", { name: "Report 3.5.140.2 to AbuseIPDB…" }).click()
@@ -622,9 +552,7 @@ test("Report to AbuseIPDB from the palette opens the report after the palette cl
 test("no AbuseIPDB rows without reporting", async ({ page }) => {
   await mockIpSearch(page)
   await mockSecurity(page, { reporting: false })
-  await page.goto("/access-logs")
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access Logs")
-  await page.keyboard.press("Control+k")
+  await openPalette(page, "/access-logs", "Access Logs")
   await page.keyboard.type("198.51.100.14")
   await expect(filterRows(page).filter({ hasText: /^Security alerts/ })).toBeVisible()
   await expect(palette(page).getByRole("option", { name: /AbuseIPDB/ })).toHaveCount(0)

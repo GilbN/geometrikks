@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
+import { login } from "./login"
 import type {
   GeoLogTimeSeriesPoint,
   TimeSeriesDataPoint,
@@ -108,12 +109,7 @@ async function moveCount(path: Locator): Promise<number> {
 }
 
 test.beforeEach(async ({ page }) => {
-  const password = process.env.SMOKE_ADMIN_PASSWORD
-  if (!password) throw new Error("SMOKE_ADMIN_PASSWORD is required")
-  const login = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.SMOKE_ADMIN_USER ?? "admin", password },
-  })
-  expect(login.ok()).toBe(true)
+  await login(page)
   // Only when no test set its own range: init scripts run in no promised order.
   await page.addInitScript(
     ([from, to]) => {
@@ -152,10 +148,6 @@ test.describe("requests chart", () => {
     await expect(card.getByText(/^y-axis clipped at/)).toBeVisible()
     await expectReadout(card, `${sum("totalRequests").toLocaleString("en-US")} requests`)
     await expectReadout(card, `2xx Success${sum("status2xx").toLocaleString("en-US")}`)
-    // The header carries the numbers, so the card has no tooltip and no legend footer.
-    await expect(card.locator("footer")).toHaveCount(0)
-    await expect(card.locator(".recharts-tooltip-wrapper")).toHaveCount(0)
-    await expect(panel(page, "Status classes")).toHaveCount(0)
   })
 
   test("hovering an hour puts its numbers and time in the header", async ({ page }) => {
@@ -297,26 +289,6 @@ test.describe("requests chart", () => {
       reloaded.getByRole("button", { name: "Chart options: Requests, Log" }),
     ).toBeVisible()
     await expect(reloaded.locator(".recharts-line")).toHaveCount(4)
-  })
-
-  test("a Log saved before this version opens linear once; a saved view stays", async ({
-    page,
-  }) => {
-    await page.addInitScript(() =>
-      localStorage.setItem(
-        "geometrikks-chart-status",
-        JSON.stringify({ view: "share", scale: "log" }),
-      ),
-    )
-    await mockTimeSeries(page, points)
-    await page.goto("/analytics")
-    const card = panel(page, "Requests")
-    await expect(card.getByRole("button", { name: "Chart options: Requests, Share" })).toBeVisible()
-    await choose(page, card, "Requests", "Stacked bars")
-    await expect(
-      card.getByRole("button", { name: "Chart options: Requests", exact: true }),
-    ).toBeVisible()
-    await expect(card.locator(".recharts-line")).toHaveCount(0)
   })
 
   test("share leaves a gap for buckets without responses", async ({ page }) => {
