@@ -235,7 +235,7 @@ jobs:
           # Playwright test runner only supports the Node runtime, and bun
           # re-executes node-shebang bins under bun.
           (
-            npx playwright install --with-deps --only-shell chromium && status=0 || status=$?
+            npx playwright install --only-shell chromium && status=0 || status=$?
             echo "${status}" > "${background}/playwright.exit.tmp"
             mv "${background}/playwright.exit.tmp" "${background}/playwright.exit"
           ) < /dev/null > "${background}/playwright.log" 2>&1 &
