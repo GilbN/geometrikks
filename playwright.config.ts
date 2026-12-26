@@ -1,12 +1,29 @@
+import { accessSync } from "node:fs"
 import { defineConfig } from "@playwright/test"
 
 const themeSpecs = ["**/themes.pw.ts", "**/themes-map.pw.ts"]
 
+const essentialSpecs = [
+  "container-smoke.pw.ts",
+  "copy-log-rows.pw.ts",
+  "filter-bar.pw.ts",
+  "geo-logs-map-view.pw.ts",
+  "muted-ips.pw.ts",
+  "status-board.pw.ts",
+].map((file) => {
+  // Catch renames on the PR that changes the spec, even in a full run.
+  accessSync(new URL(`./tests/browser/${file}`, import.meta.url))
+  return `**/${file}`
+})
+
 export default defineConfig({
   testDir: "./tests/browser",
-  testMatch: "**/*.pw.ts",
   projects: [
-    { name: "smoke", testIgnore: themeSpecs },
+    {
+      name: "smoke",
+      testMatch: process.env.CI_SMOKE_SCOPE === "essential" ? essentialSpecs : "**/*.pw.ts",
+      testIgnore: themeSpecs,
+    },
     { name: "themes", testMatch: themeSpecs },
   ],
   // Without it --shard splits by file, and banned-map.pw.ts alone fills a shard.

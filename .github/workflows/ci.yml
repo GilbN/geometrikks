@@ -176,10 +176,31 @@ jobs:
         run: node --test scripts/refresh_host_icons.test.mjs
       - name: Test PR smoke summary helper
         run: node --test .github/scripts/pr-smoke-summary.test.cjs
-      - name: Test smoke shard planner
-        run: node --test .github/scripts/smoke-shards.test.cjs
+      - name: Test smoke selection and shard planner
+        run: node --test .github/scripts/smoke-{scope,shards}.test.cjs
+
+  smoke-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.select.outputs.scope }}
+      shards: ${{ steps.select.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - id: select
+        name: Choose browser tests
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/smoke-scope.cjs | tee -a "$GITHUB_OUTPUT"
 
   smoke:
+    needs: smoke-scope
     name: smoke ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -189,8 +210,9 @@ jobs:
       # Keep the other shards running so one failure doesn't hide the rest.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: ${{ fromJSON(needs.smoke-scope.outputs.shards) }}
     env:
+      CI_SMOKE_SCOPE: ${{ needs.smoke-scope.outputs.scope }}
       SMOKE_IMAGE: geometrikks:ci
       SMOKE_BASE_URL: http://127.0.0.1:8000
       SMOKE_ADMIN_USER: admin
@@ -467,7 +489,7 @@ jobs:
       - name: Upload smoke results
         uses: actions/upload-artifact@v7
         with:
-          name: smoke-results-${{ matrix.shard }}
+          name: smoke-results-${{ strategy.job-total }}-${{ matrix.shard }}
           path: |
             smoke-artifacts/results.json
             smoke-artifacts/all.json
@@ -535,7 +557,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          pattern: smoke-results-*
+          pattern: smoke-results-${{ needs.smoke.outputs.shard-count }}-*
           path: reports
       - name: Check each smoke test passed once
         run: node .github/scripts/smoke-shards.cjs verify-results "${{ needs.smoke.outputs.shard-count }}" reports

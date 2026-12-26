@@ -19,6 +19,7 @@ const EXTRA_ENV_NAMES = new Set([
   "IT_DB_NAME",
   "DISABLE_WAIT",
   // Playwright smoke suite settings, read by playwright.config.ts and tests/browser/.
+  "CI_SMOKE_SCOPE",
   "SMOKE_BASE_URL",
   "SMOKE_ADMIN_USER",
   "SMOKE_ADMIN_PASSWORD",

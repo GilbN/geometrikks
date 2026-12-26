@@ -389,9 +389,11 @@ There are no pre-commit hooks. Run the checks above before you push.
 - Browser specs are `tests/browser/*.pw.ts`. Playwright runs with
   `workers: 1`, because the map renders WebGL on the CPU and can hold every
   core. CI runs only the `smoke` project, against the production image, in
-  10 shards balanced by `tests/browser/smoke-durations.json`. To refresh the
+  10 shards balanced by `tests/browser/smoke-durations.json`. For PRs to
+  develop, `.github/scripts/smoke-scope.cjs` selects three shards when
+  every change is outside the app and its browser tests. To refresh the
   medians, run `node .github/scripts/smoke-shards.cjs durations <results.json>...`
-  with all shards from several successful runs. The `themes` project and the
+  with all shards from several successful full runs. The `themes` project and the
   extension e2e suite never run in CI, so run them yourself after touching
   themes or the extension. Leave broad runs to CI.
 - A spec that renders the map needs a top-level

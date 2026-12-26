@@ -209,9 +209,10 @@ function main(argv) {
     const names = fs.readdirSync(dir)
     if (!names.length || names.length !== Number(total))
       throw new Error(`Expected ${total} reports`)
-    const all = readJson(path.join(dir, "smoke-results-1", "all.json"))
+    const shardDir = (shard) => path.join(dir, `smoke-results-${total}-${shard}`)
+    const all = readJson(path.join(shardDir(1), "all.json"))
     const reports = names.map((_, index) =>
-      readJson(path.join(dir, `smoke-results-${index + 1}`, "results.json")),
+      readJson(path.join(shardDir(index + 1), "results.json")),
     )
     verifyResults(all, reports)
     console.log(`All ${collectTests(all).length} smoke tests passed once across ${total} shards`)
