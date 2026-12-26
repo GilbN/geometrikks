@@ -1,11 +1,11 @@
-import { box, mockMapLocations } from "./map-fixtures"
+import { box, mockMapLocations, mapLaunchOptions } from "./map-fixtures"
 import { settledCenter } from "./map-center"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import { login } from "./login"
 import { emulateSafeAreas, IPHONE_LANDSCAPE_INSETS } from "./safe-areas"
 
 test.use({
-  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
+  launchOptions: mapLaunchOptions,
   hasTouch: true,
   isMobile: true,
 })

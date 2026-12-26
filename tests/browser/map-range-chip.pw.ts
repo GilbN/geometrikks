@@ -1,11 +1,9 @@
-import { blankMapStyle, box, mockMapLocations } from "./map-fixtures"
+import { blankMapStyle, box, mockMapLocations, mapLaunchOptions } from "./map-fixtures"
 import { expect, test, type Page } from "@playwright/test"
 import { login } from "./login"
 import { emulateSafeAreas, IPHONE_LANDSCAPE_INSETS, type SafeAreaInsets } from "./safe-areas"
 
-test.use({
-  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-})
+test.use({ launchOptions: mapLaunchOptions })
 
 const IPHONE_PORTRAIT_INSETS: SafeAreaInsets = { top: 59, left: 0, right: 0, bottom: 34 }
 

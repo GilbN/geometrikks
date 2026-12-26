@@ -4,10 +4,9 @@ import { visionPalette } from "../../resources/lib/color-vision"
 import { imageId } from "../../resources/components/map/bannedRingImage"
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test"
 import { login } from "./login"
+import { mapLaunchOptions } from "./map-fixtures"
 
-test.use({
-  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-})
+test.use({ launchOptions: mapLaunchOptions })
 
 const PIXEL_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",

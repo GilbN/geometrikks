@@ -1,5 +1,10 @@
 import type { Locator, Page } from "@playwright/test"
 
+// Playwright compares launchOptions by reference. A copy starts a separate worker.
+export const mapLaunchOptions = {
+  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+}
+
 export async function box(locator: Locator) {
   const found = await locator.boundingBox()
   if (!found) throw new Error("Element has no box")

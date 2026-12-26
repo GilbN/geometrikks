@@ -1,13 +1,11 @@
 import { abuseIpdbStatus, dropListing } from "./api-stubs"
-import { blankMapStyle, box } from "./map-fixtures"
+import { blankMapStyle, box, mapLaunchOptions } from "./map-fixtures"
 import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test"
 import { adminMenu, login } from "./login"
 import type { BannedMapCollection, BannedMapFeature } from "../../resources/generated/api/types.gen"
 import { emulateSafeAreas, IPHONE_LANDSCAPE_INSETS } from "./safe-areas"
 
-test.use({
-  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-})
+test.use({ launchOptions: mapLaunchOptions })
 
 function group(id: string, count: number, longitude = 10): BannedMapFeature {
   return {
