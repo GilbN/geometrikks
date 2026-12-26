@@ -11,6 +11,7 @@ import {
   type ColorTheme,
   type ColorVision,
   type DisplayFont,
+  LEGACY_ACCENT_THEMES,
   parseColorVision,
   PATTERN_KEYS,
   parsePatternStyle,
@@ -150,6 +151,15 @@ export function ThemeProvider({
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
     resolveTheme(theme, prefersDark()),
   )
+
+  useEffect(() => {
+    const { legacyAccent, lightTheme, darkTheme } = THEME_STORAGE_KEYS
+    const accent = readStorage(legacyAccent)
+    if (!accent || !Object.hasOwn(LEGACY_ACCENT_THEMES, accent)) return
+    for (const key of [lightTheme, darkTheme]) {
+      if (readStorage(key) === null) writeStorage(key, LEGACY_ACCENT_THEMES[accent])
+    }
+  }, [])
 
   useEffect(() => {
     setResolvedTheme(resolveTheme(theme, prefersDark()))
