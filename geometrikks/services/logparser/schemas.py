@@ -23,6 +23,11 @@ PARSE_ERROR_WIDTH = 255
 _clipped_fields_warned: set[str] = set()
 
 
+def _replace_nul(text: str) -> str:
+    """Swap NUL for U+FFFD. Postgres text cannot hold NUL, and one fails the whole ingestion batch."""
+    return text.replace("\x00", "\ufffd")
+
+
 @dataclass
 class ParsedGeoData:
     """Geographic data extracted from GeoIP lookup."""
@@ -67,6 +72,10 @@ class ParsedAccessLog:
     connection: int | None = None
 
     def __post_init__(self) -> None:
+        # A visitor can put a NUL here: nginx decodes it from the Basic auth user name.
+        for name, value in vars(self).items():
+            if isinstance(value, str):
+                setattr(self, name, _replace_nul(value))
         # A value wider than its varchar column fails the insert, and the
         # insert carries the whole ingestion batch with it.
         for name, width in ACCESS_LOG_COLUMN_WIDTHS.items():
@@ -103,5 +112,6 @@ class ParsedLogRecord:
     timestamp: datetime | None = field(default=None)
 
     def __post_init__(self) -> None:
-        if self.parse_error is not None and len(self.parse_error) > PARSE_ERROR_WIDTH:
-            self.parse_error = self.parse_error[:PARSE_ERROR_WIDTH]
+        self.raw_line = _replace_nul(self.raw_line)
+        if self.parse_error is not None:
+            self.parse_error = _replace_nul(self.parse_error)[:PARSE_ERROR_WIDTH]

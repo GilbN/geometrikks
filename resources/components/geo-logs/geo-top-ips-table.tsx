@@ -45,6 +45,7 @@ export function GeoTopIpsTable() {
         description="Clients ranked by geo event count."
         count={data?.items.length}
         state={state}
+        refreshFailed={isError}
         error="Failed to load top IPs."
         empty="No geo events match these filters."
         footer={

@@ -464,16 +464,15 @@ async def test_ip_report_names_the_drop_network_and_asn_drop():
 
 
 async def test_an_ipv4_mapped_client_matches_the_ipv4_drop_network():
-    mapped_ip = "::ffff:192.0.2.10"
-    item = ReportIp(ip=mapped_ip, total_requests=1)
-    repo = FakeRepo({mapped_ip: item})
+    item = ReportIp(ip="192.0.2.10", total_requests=1)
+    repo = FakeRepo({"192.0.2.10": item})
     app = make_app(repo, drop_snapshot=make_drop_snapshot())
     async with AsyncTestClient(app) as client:
-        resp = await client.get("/api/v1/reports/abuse", params={**WINDOW, "ipAddress": mapped_ip})
+        resp = await client.get("/api/v1/reports/abuse", params={**WINDOW, "ipAddress": "::ffff:192.0.2.10"})
     assert resp.status_code == 200
-    assert repo.evidence_calls == [[mapped_ip]]
+    assert repo.evidence_calls == [["192.0.2.10"]]
     ip = resp.json()["ips"][0]
-    assert ip["ipAddress"] == mapped_ip
+    assert ip["ipAddress"] == "192.0.2.10"
     assert ip["dropNetwork"] == {"cidr": "192.0.2.0/24", "sblId": "SBL000042"}
     assert ip["asnDrop"] is False
 

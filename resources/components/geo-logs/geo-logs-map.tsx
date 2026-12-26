@@ -12,12 +12,14 @@ import Map, {
   NavigationControl,
   Source,
   type MapRef,
+  type ViewState,
 } from "react-map-gl/maplibre"
 import "maplibre-gl/dist/maplibre-gl.css"
 import type { FeatureCollection, Point } from "geojson"
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl"
 
 import { FRAME_SURFACE } from "@/components/data/frame"
+import { RefreshFailedBanner } from "@/components/data/refresh-failed-banner"
 import { SignalPanel } from "@/components/data/signal-panel"
 import { dataState } from "@/components/data/types"
 import { useMapStartFailure } from "@/components/map/hooks/useMapStartFailure"
@@ -48,7 +50,14 @@ export default function GeoLogsMap() {
   const { clusterLayer, clusterCountLayer, unclusteredPointLayer, unclusteredPointLabelLayer } =
     traffic
   const { failure: mapFailure, onError: onMapError } = useMapStartFailure()
-  const { data: geojson, error, isLoading, isError, refetch } = useGeoLogsGeoJSON()
+  const {
+    data: geojson,
+    error,
+    isLoading,
+    isError,
+    isPlaceholderData,
+    refetch,
+  } = useGeoLogsGeoJSON()
   const [popup, setPopup] = useState<PopupInfo | null>(null)
   const { muted } = useGeoLogFilters()
   useEffect(() => {
@@ -56,6 +65,8 @@ export default function GeoLogsMap() {
   }, [muted.flag, muted.version])
   const phone = usePhoneLayout()
   const didFitRef = useRef(false)
+  // Muting, an empty result and an error unmount the map. It comes back where it was.
+  const viewStateRef = useRef<Partial<ViewState>>(INITIAL_VIEW_STATE)
 
   const fitToBounds = useCallback(() => {
     if (!geojson?.features.length || !mapRef.current) return
@@ -129,7 +140,10 @@ export default function GeoLogsMap() {
     })
   }, [])
 
-  const state = dataState(isLoading || !mapReady, isError, geojson?.features.length ?? 0)
+  const count = geojson?.features.length ?? 0
+  // An empty placeholder says nothing about the range that is loading.
+  const loading = isLoading || !mapReady || (isPlaceholderData && count === 0)
+  const state = dataState(loading, isError, count)
 
   // While loading, empty or in error, match the chart beside the map.
   // Once ready, the map fills the grid row without the panel's padding.
@@ -150,12 +164,18 @@ export default function GeoLogsMap() {
   return (
     <MapProvider>
       <section aria-label="Spatial preview" className={cn(FRAME_SURFACE, "relative min-h-[320px]")}>
-        <div ref={mapResizeRef} className="absolute inset-0">
+        <div
+          ref={mapResizeRef}
+          className={cn("absolute inset-0 transition-opacity", isPlaceholderData && "opacity-60")}
+        >
           <Map
             ref={mapRef}
             trackResize={false}
             workerUrl={MAPLIBRE_WORKER_URL}
-            initialViewState={INITIAL_VIEW_STATE}
+            initialViewState={viewStateRef.current}
+            onMove={(event) => {
+              viewStateRef.current = event.viewState
+            }}
             onClick={onClick}
             onLoad={fitOnce}
             onError={onMapError}
@@ -213,6 +233,10 @@ export default function GeoLogsMap() {
             )}
           </Map>
         </div>
+        {isError && (
+          // Stops short of the zoom buttons.
+          <RefreshFailedBanner className="absolute top-3 right-14 left-3 z-10 bg-card" />
+        )}
         {mapFailure && <MapStartFailureNotice failure={mapFailure} />}
       </section>
       {popup && phone && (

@@ -7,6 +7,7 @@ import { PANEL_TITLE } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 import { useFilterBarToolsSlot } from "./filter-bar-slot"
 import { FRAME_SURFACE } from "./frame"
+import { RefreshFailedBanner } from "./refresh-failed-banner"
 import type { DataState } from "./types"
 
 function TableSkeleton() {
@@ -45,6 +46,7 @@ export function DataTableFrame({
   count,
   tools,
   state,
+  refreshFailed = false,
   error = "The data could not be loaded.",
   empty = "No data to display.",
   footer,
@@ -60,6 +62,8 @@ export function DataTableFrame({
   count?: number
   tools?: React.ReactNode
   state: DataState
+  /** The latest refresh failed and the rows are from an earlier one. */
+  refreshFailed?: boolean
   error?: string
   empty?: React.ReactNode
   footer?: React.ReactNode
@@ -158,6 +162,11 @@ export function DataTableFrame({
         </header>
       )}
 
+      {refreshFailed && state === "ready" && (
+        <div className="px-4 pt-3">
+          <RefreshFailedBanner />
+        </div>
+      )}
       {beforeBody}
       {state === "loading" && <TableSkeleton />}
       {state === "error" && (

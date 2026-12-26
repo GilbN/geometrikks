@@ -103,11 +103,17 @@ The app applies the retention setting at startup. To keep older records in Acces
 
 A failed format check or an earlier `--before` value affects only that file. The command continues with the other files, lists the rejected files at the end and exits with an error. Other errors can stop the entire run, such as a database error during an import record lookup or save.
 
-After each import, search the output for `ingestion_batch_failed`. A failed write logs this event with the error and the number of lost records. The import continues in both cases below.
+The command writes batches of 500 records by default. A failed commit loses the whole batch. If a record fails during preparation, the command rolls back that record and all earlier records in the batch. It logs `ingestion_batch_failed` with the error and the number of lost records, then continues.
 
-- If a record fails during batch preparation, the command rolls back that record and all earlier records in the batch. A location lookup can cause this failure. The event includes the start of the failed line. The command continues with the remaining records in the batch.
-- If the commit fails, the command rolls back the entire batch and starts the next one. A database error for one row can cause this failure.
+The summary counts a record as stored only if it adds an Access Logs row or a map event. The lost count includes records that would add only a Debug Logs row. It excludes records that would add no rows. At the end, the command lists each file with lost records and exits with an error.
 
-The summary still counts the batch as written. The command records the file as imported, so later runs skip the missing lines. If you see `ingestion_batch_failed`, correct the cause. A forced import duplicates the rows that committed successfully. To recover the missing lines, repeat the import with `--force`.
+Check `ingestion_batch_failed` for the cause. The next step depends on how many rows the command stored, including Debug Logs rows.
+
+- **None.** The command did not mark the file as imported. After you correct the cause, repeat the import. If a bad line caused the failure, use `--batch-size 1` to import the other records. This is slower.
+- **Some.** The command marked the file as imported. `--force` reads the file from the start and duplicates the records already stored.
 
 If an aggregate refresh fails, the imported rows remain in the database. Analytics cannot yet show the imported range for that aggregate. The command names the affected aggregates and exits with an error. Check the warnings above the error for the cause.
+
+With `SCHEDULER_ENABLED=true` (the default), a job refreshes the aggregates every 6 hours. To run it immediately, see [When an aggregate refresh fails](./backfills.mdx#when-an-aggregate-refresh-fails).
+
+The job covers only lines within `ANALYTICS_RAW_RETENTION_DAYS`. The job refreshes whole UTC days and stops one day short of the retention limit. Set the limit to at least 2 days more than the age of the oldest imported line. [Restart the app](#retention) before the next retention run deletes the raw rows. Then select **Run now**.

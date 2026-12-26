@@ -92,6 +92,7 @@ from geometrikks.lib.parameters import (
 )
 from geometrikks.lib.time_ranges import TimeRange, provide_time_range
 from geometrikks.lib.validation import (
+    unwrap_mapped_ip,
     validate_ip_address,
     validate_timezone,
 )
@@ -1148,7 +1149,7 @@ class AnalyticsController(Controller):
         Zero rows in range return a zeroed profile, not a 404.
         """
         start_date, end_date = time_range.start, time_range.end
-        validate_ip_address(ip_address)
+        ip_address = unwrap_mapped_ip(validate_ip_address(ip_address))
         if tz is not None:
             validate_timezone(tz)
         profile = await ip_profile_repo.get_profile(ip_address, start_date, end_date, tz=tz)

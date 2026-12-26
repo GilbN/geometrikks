@@ -1,7 +1,9 @@
 ---
 title: Nginx Proxy Manager
-description: Collect live traffic from Nginx Proxy Manager and import older requests from its per-host logs.
+description: Set up a JSON access log for Nginx Proxy Manager or NPMplus.
 ---
+
+If you use NPMplus, go to [NPMplus setup](#npmplus). NPMplus ignores `/data/nginx/custom/` even when `nginx -t` passes. On startup, it deletes that directory and its files.
 
 For live traffic, configure Nginx Proxy Manager (NPM) to write a [second JSON log](#set-up-the-json-log) alongside its own logs. With the usual Docker mount, the new file is `./data/logs/geometrikks_access.log` on the host.
 
@@ -100,3 +102,70 @@ You can import these NPM logs the same way.
 NPM writes `default-host_access.log` in nginx's `combined` format. GeoMetrikks imports it as `nginx`, without a host or timings. See the [nginx guide](./nginx.mdx#backfilling-archives-in-nginxs-own-format) for the missing fields.
 
 Imported NPM rows have no response time, upstream time, protocol or remote user. You can still use the map and host filter. GeoMetrikks also records status codes, URLs, referrers, user agents and bytes.
+
+## NPMplus
+
+GeoMetrikks reads a separate JSON log. You cannot import earlier requests from NPMplus's own access log.
+
+These steps use the default `/opt/npmplus:/data` mount. NPMplus creates its custom nginx files in `/data/custom_nginx/`, which is `/opt/npmplus/custom_nginx/` on the host.
+
+1. Create the log directory on the host. Without it, `nginx -t` fails with `No such file or directory`.
+
+   ```bash
+   mkdir -p /opt/npmplus/geometrikks
+   ```
+
+   Keep the JSON log outside `/data/nginx/logs/`. On every start, NPMplus resets permissions there. By default, only root can read those logs.
+
+2. Copy only the [`log_format geometrikks_json` block](./nginx.mdx#add-the-log-format) into `/opt/npmplus/custom_nginx/http_top.conf`.
+
+3. Add this line to `/opt/npmplus/custom_nginx/server_http.conf`. This logs requests for proxy, redirection and 404 hosts. It skips requests that match no host.
+
+   ```nginx
+   access_log /data/geometrikks/access.log geometrikks_json;
+   ```
+
+4. If `LOGROTATE=true` or `GOA=true`, add a second line to the same file. The first line replaces the inherited access log. Without the second line, CrowdSec and GoAccess lose requests for these hosts.
+
+   ```nginx
+   access_log /data/nginx/logs/access.log alog;
+   ```
+
+   NPMplus leaves `LOGROTATE` off by default. Its CrowdSec setup requires `LOGROTATE=true`. GoAccess enables it automatically.
+
+### Restart NPMplus
+
+A restart briefly interrupts your sites. If you use a non-root `PUID`, `nginx -s reload` can fail with a permission error. A restart fixes the directory ownership.
+
+This command restarts NPMplus only if the check passes. If it fails, fix the configuration first. Otherwise, nginx cannot start.
+
+```bash
+docker exec npmplus nginx -t && docker restart npmplus
+```
+
+In the GeoMetrikks `.env` file, set the log directory, path and format.
+
+```dotenv
+ACCESS_LOG_DIR=/opt/npmplus/geometrikks
+LOGPARSER_LOG_PATHS=/var/log/access/access.log
+LOGPARSER_LOG_FORMATS=geometrikks-json
+```
+
+Run `docker compose up -d` in the GeoMetrikks directory. Open one of your sites. Check for the request in **Access Logs**.
+
+Behind Cloudflare or another proxy, use the [NPMplus settings for the visitor's IP address](./proxy-setup.mdx#npmplus). To collect [error logs](./error-logs.mdx#npmplus), use the same directory.
+
+### Rotate the logs
+
+NPMplus does not rotate files in `/data/geometrikks/`, even with `LOGROTATE=true`. Without rotation, the files grow indefinitely. On the host, save this logrotate rule in `/etc/logrotate.d/geometrikks`.
+
+```text
+/opt/npmplus/geometrikks/*.log {
+    daily
+    rotate 7
+    missingok
+    notifempty
+    copytruncate
+    compress
+}
+```

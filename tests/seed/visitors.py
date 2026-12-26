@@ -230,8 +230,7 @@ class VisitorBuilder:
         return not self.source.has_asn or self.source.is_hosting(resolved.asn)
 
     def _accept(self, ip: str, resolved: Resolved | None) -> bool:
-        # check_ip_type is ingestion's own gate; IPy files some allocated
-        # blocks, such as 2a10::/12, under a type ingestion skips.
+        # check_ip_type is ingestion's own gate.
         if resolved is None or ip in self._seen or not check_ip_type(ip):
             return False
         # Unannounced space: GeoLite2 City places it by country, but the ASN

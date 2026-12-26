@@ -1,0 +1,119 @@
+---
+title: import-logs
+description: Import rotated or archived access logs in plain text or gzip format.
+---
+
+GeoMetrikks starts reading live logs at the end of each file. Use `import-logs` to read earlier requests.
+
+<Callout type="warn">
+Import only rotated or archived files. If GeoMetrikks also reads the file live, it counts requests twice.
+</Callout>
+
+Before you start, check the [server name](#server-name) and [retention period](#retention). If live and archived traffic overlap, set a cutoff with `--before` to avoid duplicates.
+
+```bash
+docker compose exec -u geometrikks app litestar import-logs /var/log/access/access.log.1.gz
+```
+
+If the stack is stopped, use `docker compose run --rm app litestar import-logs ...`. See [CLI](./index.mdx#run-a-command) for both command forms.
+
+The command reads whole files. It uses the same parser, GeoIP lookup and database writes as live processing. Each row keeps the timestamp from the log line. After the last file, the command refreshes the continuous aggregates so the charts include the imported period.
+
+## Files
+
+1. Check that the GeoLite2 City database is available. Without it, the command stops before it reads any files. To download the database, start the app once with [MaxMind credentials](../../get-started/geolite2.mdx).
+2. Check that the `geometrikks` user can read every file. Use `-u geometrikks` with `exec`. The user and group IDs come from `PUID` and `PGID`, both 1000 by default.
+3. Specify one or more file paths inside the container. Compose mounts the host directory `ACCESS_LOG_DIR` at `/var/log/access` with read-only access.
+
+If any file is unreadable, the command names the path and stops before the import starts. Files with the `.gz` extension use gzip. The command treats other files as plain text, so a gzip file with a different extension fails the format check.
+
+The host shell expands wildcards against host paths. To expand them inside the container, wrap the command in `sh -c`. See the [Nginx Proxy Manager example](../../sources/nginx-proxy-manager.mdx#import-npms-existing-logs).
+
+The import skips IPs in `LOGPARSER_IGNORE_IPS`. With `LOGPARSER_SEND_LOGS=false`, it writes only map events and creates no Access Logs rows.
+
+If the ASN database is missing, the command prints a message and continues without ASN data. Use [`backfill-asn`](./backfills.mdx#backfill-asn) to add the data later.
+
+## Formats
+
+By default, `--format auto` detects the format from the first 1,000 lines of each file. You can specify `geometrikks-json`, `nginx`, `traefik-json`, `caddy-json` or `npm`. Only `import-logs` reads `npm`, the native Nginx Proxy Manager format.
+
+Before the first write, the command checks up to 1,000 lines. Empty files pass this check. If none match the detected or specified format, it rejects the file and continues with the next file.
+
+With `auto`, some files have no complete match. If a parser can read a client IP and timestamp, the import can still create map events. These requests have no Access Logs rows. This fallback applies to every format.
+
+To require a complete match, specify the format with `--format`. For accepted files, the summary counts unmatched lines as skipped. You can inspect those lines in Debug Logs.
+
+## Server name
+
+If the archives come from different proxies, run a separate import for each proxy. Set `--server NAME` to the proxy's server name. Otherwise the Server filters can show requests under the wrong server.
+
+The command assigns `NAME` to every imported row and rejects a blank name. Without `--server`, it uses the first live file's server name from `LOGPARSER_SERVER_NAME`. If GeoMetrikks reads no live files, it uses the first Loki selector's server name.
+
+Check the name after `Stamping server:` in the output.
+
+## Batch size
+
+`--batch-size` sets the number of records per database commit. The default is 500.
+
+Each batch commits separately. The command records the file as imported only after the last batch. If you press Ctrl-C or the process crashes, the database keeps the committed batches. Repeating a first import reads the entire file again and duplicates those rows. An interrupted extension of an earlier import keeps its old cutoff. Repeating it duplicates any batches committed since that cutoff.
+
+## Files imported before
+
+The command uses a SHA-256 checksum of the file's bytes to identify previous imports. If the same bytes appear under a different name, the command reports `skipped: already imported`.
+
+Nginx Proxy Manager renames archives during rotation. Their checksums stay the same, so you can repeat the same wildcard import.
+
+Compression changes the checksum. For example, with logrotate's `delaycompress`, `access.log.1` can become `access.log.2.gz`. The command treats these as separate files. Choose either the plain or the compressed copies of a log to avoid duplicate requests.
+
+**Forcing a repeat import duplicates existing rows.** `--force` reads the file from the start and deletes nothing. If you specify `--before`, the import stops at that cutoff. The command stores the new cutoff.
+
+## Cut off at a time with `--before`
+
+If an archive overlaps live traffic, find the timestamp of the first request that GeoMetrikks already recorded. Set `--before` to that timestamp. For example, your proxy might keep its own log alongside the file GeoMetrikks reads.
+
+The command excludes lines at or after the cutoff and counts them in the summary. You can specify a date or datetime. Values without an offset use UTC.
+
+- `2026-10-01` means midnight UTC.
+- `2026-10-01T14:03:12` uses UTC.
+- `2026-10-01T14:03:12+02:00` includes an offset.
+- `2026-10-01T14:03:12.500` includes fractional seconds. You can also specify an offset.
+
+The command stores the cutoff with the checksum. If the first import had a cutoff, the next run depends on the new value.
+
+| Next run of the same file | Result |
+| --- | --- |
+| Same `--before` | Skips the file. |
+| Later `--before` | Imports only lines from the stored cutoff up to the new cutoff. |
+| No `--before` | Imports all lines from the stored cutoff onward. |
+| Earlier `--before` | Rejects the file because the database already contains rows past the new cutoff. |
+| `--force` with or without `--before` | Reads from the start up to the new cutoff, if any. Duplicates existing rows and replaces the stored cutoff. |
+
+If you first imported the file without `--before`, the command skips it on subsequent runs unless you use `--force`.
+
+## Retention
+
+The retention policy deletes raw rows older than `ANALYTICS_RAW_RETENTION_DAYS`. The default is 180 days. Older lines still import, but the next policy run removes them from Access Logs. The daily aggregates keep the counts.
+
+The app applies the retention setting at startup. To keep older records in Access Logs, follow these steps before you import the files.
+
+1. Increase `ANALYTICS_RAW_RETENTION_DAYS` in `.env`.
+2. Run `docker compose up -d` to apply the new value.
+
+## When a file fails
+
+A failed format check or an earlier `--before` value affects only that file. The command continues with the other files, lists the rejected files at the end and exits with an error. Other errors can stop the entire run, such as a database error during an import record lookup or save.
+
+The command writes batches of 500 records by default. A failed commit loses the whole batch. If a record fails during preparation, the command rolls back that record and all earlier records in the batch. It logs `ingestion_batch_failed` with the error and the number of lost records, then continues.
+
+The summary counts a record as stored only if it adds an Access Logs row or a map event. The lost count includes records that would add only a Debug Logs row. It excludes records that would add no rows. At the end, the command lists each file with lost records and exits with an error.
+
+Check `ingestion_batch_failed` for the cause. The next step depends on how many rows the command stored, including Debug Logs rows.
+
+- **None.** The command did not mark the file as imported. After you correct the cause, repeat the import. If a bad line caused the failure, use `--batch-size 1` to import the other records. This is slower.
+- **Some.** The command marked the file as imported. `--force` reads the file from the start and duplicates the records already stored.
+
+If an aggregate refresh fails, the imported rows remain in the database. Analytics cannot yet show the imported range for that aggregate. The command names the affected aggregates and exits with an error. Check the warnings above the error for the cause.
+
+With `SCHEDULER_ENABLED=true` (the default), a job refreshes the aggregates every 6 hours. To run it immediately, see [When an aggregate refresh fails](./backfills.mdx#when-an-aggregate-refresh-fails).
+
+The job covers only lines within `ANALYTICS_RAW_RETENTION_DAYS`. The job refreshes whole UTC days and stops one day short of the retention limit. Set the limit to at least 2 days more than the age of the oldest imported line. [Restart the app](#retention) before the next retention run deletes the raw rows. Then select **Run now**.

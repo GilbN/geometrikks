@@ -311,7 +311,7 @@ export function titleDropBadgeKind({
 /** Whether the report covers this target, whatever its time range, line count or address cap. */
 export function reportIsFor(report: AbuseReportResponse, target: AbuseReportTarget): boolean {
   if (target.kind === "ip")
-    return report.target.kind === "ip" && report.target.ipAddress === target.ip
+    return report.target.kind === "ip" && report.target.ipAddress === canonicalIp(target.ip)
   return report.target.kind === "asn" && report.target.asn === target.asn
 }
 

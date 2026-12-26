@@ -35,7 +35,11 @@
       "<title>Map Pangolin traffic with Traefik access logs | GeoMetrikks</title>",
       "rel=\"canonical\" href=\"https://geometrikks.dev/guides/pangolin-access-logs/\"",
       "property=\"og:url\" content=\"https://geometrikks.dev/guides/pangolin-access-logs/\"",
-      "/docs/sources/traefik/#pangolin"
+      "/docs/sources/traefik/#pangolin",
+      "127.0.0.1:8000:8000",
+      "APP_SESSION_SECURE=true",
+      "APP_TRUSTED_PROXIES",
+      "/docs/features/crowdsec/#read-access"
     ],
     "absent": ["name=\"robots\" content=\"noindex"]
   },

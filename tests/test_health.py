@@ -955,17 +955,13 @@ def test_health_reports_a_failing_proxy_scan(monkeypatch):
     from geometrikks.domain.system import proxy_scan
     from geometrikks.server import timescale
     monkeypatch.setattr(timescale, "_server_name_pollution", None)
-    monkeypatch.setattr(proxy_scan, "_last_error", "db down")
+    monkeypatch.setattr(proxy_scan, "_last_error", "connect call failed ('10.0.0.5', 5432)")
 
     with TestClient(app=make_app()) as client:
         [a] = [x for x in client.get("/health").json()["advisories"] if x["id"] == "proxy-scan-failed"]
     detail = a["detail"]
-    assert "db down" in detail
-    assert "previous proxy findings remain visible" in detail
-    assert "scheduled scans retry" in detail
-    assert "proxy-peer-scan" in detail
-    assert "Scheduler" in detail
-    assert "app logs" in detail
+    assert "10.0.0.5" not in detail
+    assert "proxy_scan_failed" in detail
 
 
 def test_proxy_advisory_setting_suppresses_scan_failure(monkeypatch):

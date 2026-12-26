@@ -1,0 +1,118 @@
+---
+title: GeoLite2 and the CARTO key
+description: Get the keys for IP lookups and map tiles, or use GeoLite2 files you already maintain.
+---
+
+GeoMetrikks uses MaxMind GeoLite2 to locate requests and CARTO to draw the map. Both providers offer free keys. You need a separate Esri key only for the Satellite view.
+
+If you are following the [Quickstart](./quickstart.mdx), collect the keys now. Finish the setup before you start the containers.
+
+## MaxMind GeoLite2
+
+To use the databases, you must accept the [GeoLite2 EULA](https://www.maxmind.com/en/geolite2/eula).
+
+1. [Create a MaxMind account](https://www.maxmind.com/en/geolite2/signup).
+2. Generate a license key in your account.
+3. Enter your account ID and license key in `.env`.
+
+```bash
+MAXMINDDB_USER_ID=<your-account-id>
+MAXMINDDB_LICENSE_KEY=<your-license-key>
+```
+
+For an existing installation, run `docker compose up -d`. Compose recreates the app container with the new settings. GeoMetrikks downloads the databases at startup.
+
+### What gets downloaded
+
+The same key gives you access to two databases.
+
+- GeoLite2 City provides locations for the map, country and city filters, and geographic analytics.
+- GeoLite2 ASN provides the network number and organization for Top ASNs and the ASN filters.
+
+By default, `GEOIP_ASN_ENABLED` is `true`. To skip the ASN download, set `GEOIP_ASN_ENABLED=false`. Without this database, GeoMetrikks still records traffic but omits the network details.
+
+Compose stores the `.mmdb` files on the `geoip_data` volume at `/app/data/geoip` in the container. The files survive container replacement.
+
+### Refresh
+
+At startup, GeoMetrikks makes one download attempt for each missing or outdated database. `GEOIP_REFRESH_DAYS` sets the maximum age in days and the interval between scheduled downloads. The default is 7 days.
+
+If a scheduled download fails, GeoMetrikks retries after 30 seconds and again after 2 minutes. It uses the new files without a restart.
+
+To refresh the databases now, open **Settings > Scheduler**. Select **Run now** for **Refresh GeoLite2 databases from MaxMind**.
+
+Without MaxMind credentials, GeoMetrikks keeps the existing files. It logs a warning when a file exceeds `GEOIP_REFRESH_DAYS`. The EULA requires a refresh within 30 days.
+
+### Databases you download yourself
+
+If another tool such as `geoipupdate` maintains your files, use its directory in the app container.
+
+1. Leave `MAXMINDDB_USER_ID` and `MAXMINDDB_LICENSE_KEY` unset.
+2. Check that the directory contains `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb`. For `geoipupdate`, include `GeoLite2-ASN` in `EditionIDs`. If you omit the ASN file, set `GEOIP_ASN_ENABLED=false`.
+3. Give the user and group specified by `PUID` and `PGID` read access to the files.
+4. In the `app` service, replace the `geoip_data` mount with your directory.
+
+```yaml
+  app:
+    # ...
+    volumes:
+      - /path/to/geoip:/app/data/geoip:ro
+```
+
+Without credentials, GeoMetrikks does not download files to this directory. At startup, the container tries to change file ownership to `PUID`:`PGID` if necessary. On a read-only mount, this can produce a warning. The container still starts.
+
+GeoMetrikks loads replacement files on the next [refresh](#refresh). To load them sooner, select **Run now**. `geoipupdate` replaces each file in one rename, so GeoMetrikks never reads an incomplete file.
+
+### Place-name language
+
+Set `GEOIP_LOCALES` to a JSON list of languages for country and city names. The default is `["en"]`. For each name, GeoMetrikks uses the first language in your list that has a translation.
+
+Use only `de`, `en`, `es`, `fr`, `ja`, `pt-BR`, `ru` and `zh-CN`. If you enter another value, startup fails. The error lists the valid values.
+
+For German names, use this setting.
+
+```bash
+GEOIP_LOCALES=["de"]
+```
+
+### Geo-degraded mode
+
+If you see "Geo lookups disabled: no GeoLite2 database", GeoMetrikks cannot use the City database. You can still view stored data in the web interface and API. GeoMetrikks cannot record new traffic until it loads the database.
+
+- If you use automatic downloads, check your [MaxMind credentials](#maxmind-geolite2) in `.env`. If you change either value, run `docker compose up -d`.
+- If you supply the files, check that GeoMetrikks can read `/app/data/geoip/GeoLite2-City.mmdb`.
+
+The next [refresh](#refresh) checks for a usable file, including one you installed yourself. When GeoMetrikks loads the database, it starts recording traffic automatically.
+
+## CARTO basemap key
+
+[CARTO](https://carto.com/basemaps) supplies the map tiles with data from OpenStreetMap. CARTO requires a separate key for each installation. Anyone who opens the map can see the key in the browser's tile requests.
+
+1. [Request a free CARTO key](https://carto.com/basemaps/apikey).
+2. Enter the key in `.env`.
+
+```bash
+MAP_CARTO_API_KEY=<your-key>
+```
+
+For an existing installation, run `docker compose up -d`.
+
+The map can currently load without a key. CARTO can watermark or refuse those requests. Keep the CARTO and OpenStreetMap credits visible in the corner of the map, as both licenses require.
+
+## Esri satellite key
+
+The **Satellite** switch stays disabled until you add an Esri key for Esri World Imagery. The browser sends this key with each satellite tile request. Anyone who opens the map can see it. Esri counts those requests against your monthly free allowance.
+
+1. [Create a free ArcGIS Location Platform account](https://location.arcgis.com).
+2. Create an API key with basemap access.
+3. Enter the key in `.env`.
+
+```bash
+MAP_ESRI_API_KEY=<your-key>
+```
+
+For an existing installation, run `docker compose up -d`.
+
+When you select **Satellite**, the map shows Esri's credit alongside CARTO's. On a phone, tap **Esri** at the end of the credit line to read it.
+
+See [GeoIP](../reference/configuration.mdx#geoip) and [Map](../reference/configuration.mdx#map) for the other settings.

@@ -1,0 +1,76 @@
+---
+title: Spamhaus DROP lists
+description: Check traffic against Spamhaus DROP lists and use CrowdSec to ban listed networks.
+---
+
+DROP stands for Don't Route Or Peer. Spamhaus lists hijacked networks and networks that spam or cybercrime operations control. Traffic from these networks is rarely legitimate. ASN-DROP lists entire autonomous systems that these operations control.
+
+GeoMetrikks downloads both lists and marks matching traffic. It does not block traffic. To ban a network, use CrowdSec.
+
+## The feeds
+
+GeoMetrikks reads three Spamhaus feeds in newline-delimited JSON format.
+
+| Feed | URL | Contents |
+| --- | --- | --- |
+| DROP, IPv4 | `https://www.spamhaus.org/drop/drop_v4.json` | IPv4 networks and their SBL record IDs |
+| DROP, IPv6 | `https://www.spamhaus.org/drop/drop_v6.json` | IPv6 networks and their SBL record IDs |
+| ASN-DROP | `https://www.spamhaus.org/drop/asndrop.json` | AS numbers with each network's name, country and registry |
+
+GeoMetrikks checks each feed separately. If a download fails or even one line fails to parse, GeoMetrikks keeps the last good copy of that feed. This protects the stored data if the server returns a block page or the download stops mid-record. The other feeds still update.
+
+## Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `DROP_ENABLED` | `true` | Downloads the lists and marks matching traffic. Set it to `false` to stop downloads and hide all DROP badges and outlines. This also hides the DROP cards on Overview and Settings > About and the DROP tab on Security. |
+| `DROP_REFRESH_HOURS` | `24` | Hours between downloads. |
+
+Only the full instance downloads the lists. Agents do not need to download them.
+
+The scheduler first checks the feeds one minute after startup. It skips each feed that GeoMetrikks downloaded within the last `DROP_REFRESH_HOURS` hours. Regardless of `DROP_REFRESH_HOURS`, GeoMetrikks waits at least one hour between attempts for each feed. This limit also applies to Run now in Settings > Scheduler.
+
+If you set `SCHEDULER_ENABLED=false`, downloads stop. GeoMetrikks still marks traffic with any lists in the database, even as they go out of date. If the database has no lists, no traffic gets a mark.
+
+Open Settings > About. The DROP lists card shows each feed's status, record count and last error if the feed failed. It also shows Spamhaus's copyright notice and terms of use.
+
+## How listed traffic shows up
+
+In tables and map popups, a dashed outline marks IP labels that match a DROP network. The tooltip identifies the SBL record. A CrowdSec decision adds an icon and a fill inside the outline. IPs on [AbuseIPDB's blacklist](./abuseipdb.mdx#the-blacklist) have the same outline. The tooltip names the list.
+
+Look for the DROP badge with a stop icon in the IP inspector, IP actions menu, record sheets and map popups. Select the SBL ID to open the record on `check.spamhaus.org`.
+
+- On Overview, the Spamhaus DROP card shows the share of requests from ASN-DROP networks.
+- On Analytics, a DROP badge marks listed networks in Top ASNs. The Traffic Origin card counts DROP traffic separately from hosting traffic.
+- The [IP inspector](./ip-inspector.mdx#signals) shows a DROP ASN chip for an IP in a listed AS.
+- For a listed IP or AS, the [abuse report](./abuse-reports.mdx) dialog warns that the abuse contact may be responsible for the traffic.
+
+Under each DROP figure, GeoMetrikks credits The Spamhaus Project and shows the time of the last successful download. After 7 days without a successful download, a message says that the list is out of date.
+
+If you see this message, check Settings > About for the error. Check that the server can reach `www.spamhaus.org`.
+
+## The DROP networks card
+
+If you use CrowdSec, the DROP tab appears on Security after the first successful download of a network feed. Open Security > DROP or use `/security?tab=drop`.
+
+On the DROP networks in your traffic card, select the last 7, 30 or 90 days. The card lists every DROP network that sent requests during that period, busiest first. If networks overlap, GeoMetrikks counts the client under the narrowest network.
+
+Each row shows the SBL record, ASN, hits, distinct IPs, last request and ban status. If the CrowdSec Local API does not respond, the card still shows traffic and marks the ban status as unknown.
+
+<Screenshot scene="drop-networks" />
+
+To ban networks, set both `CROWDSEC_MACHINE_ID` and `CROWDSEC_MACHINE_PASSWORD`. GeoMetrikks skips any network that already has an active decision of any type.
+
+- To ban one network, use the ban button in its row. For a single IP, you can also ban its DROP network from the IP actions menu or abuse report dialog.
+- To ban all eligible networks, select "Ban all unbanned for…". This applies to every page of the card for the selected period.
+
+Each ban creates a CrowdSec Range decision with the reason `Spamhaus DROP <SBL id>`. For a network with one address, GeoMetrikks creates an Ip decision.
+
+Each run bans up to 1,000 networks, busiest first. It stops after 120 seconds or three consecutive failures to reach the Local API. The card shows how many networks the run did not reach. To ban the remaining networks, run the action again.
+
+To ban networks through the API, use `POST /api/v1/crowdsec/ban-networks`. Use a browser session or a Read/write API key. A Read key or missing machine credentials on the server cause a 403 response.
+
+1. Set `duration` to a value such as `4h` or `7d`.
+2. Specify the CIDRs in `networks` or set `allUnbannedDays` to `7`, `30` or `90`. The second option bans every unbanned DROP network with traffic during that period.
+
+If you supply both options or neither, the API returns 400.

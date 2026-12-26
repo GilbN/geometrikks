@@ -67,6 +67,9 @@
 .body pre {
   margin-bottom: 1em;
 }
+.setup pre {
+  white-space: pre-wrap;
+}
 .body a {
   color: var(--accent);
   text-decoration: underline;

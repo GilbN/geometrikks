@@ -673,6 +673,7 @@ export function AccessLogsTable({
             )
           }
           state={state}
+          refreshFailed={isError}
           error="Failed to load access logs."
           empty={
             filters.listed

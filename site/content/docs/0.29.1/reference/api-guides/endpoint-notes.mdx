@@ -1,0 +1,139 @@
+---
+title: Endpoint notes
+description: Choose a time range, interpret CrowdSec map counts and check when an instance last processed a log line.
+---
+
+Use the [API reference](../api/index.mdx) to look up parameters and fields. This guide explains which records count toward a total and how to distinguish missing data from zero.
+
+## Relative ranges
+
+For each `/api/v1/analytics` request, choose one way to specify the range.
+
+- For a range that ends now, supply `window`. Use a positive whole number of minutes, hours or days, such as `15m`, `24h` or `7d`. The maximum is 365 days.
+- For a fixed range, supply both `startDate` and `endDate` with time zones. The start must precede the end. Explicit ranges have no duration cap.
+
+If the server cannot parse a timestamp, it returns HTTP 400 with `code: validation_failed`.
+
+Analytics returns HTTP 400 with `code: invalid_range` in these cases.
+
+- You omit the range, supply only one date or combine a date with `window`.
+- The window format is invalid or the window exceeds 365 days.
+- A timestamp lacks a time zone, or the start equals or follows the end.
+
+Only analytics, [`/api/v1/access-logs`](./polling.mdx) and `/api/v1/integration/summary` accept `window`. The following endpoints use their own defaults and date parameters.
+
+| Endpoint | Start | End |
+| --- | --- | --- |
+| `/api/v1/geo-events` | `fromTimestamp` | `toTimestamp` |
+| `/api/v1/geo-locations` | `fromTimestamp` | `toTimestamp` |
+| `/api/v1/crowdsec/banned-locations` | `fromTimestamp` | `toTimestamp` |
+| `/api/v1/reports/abuse` | `startDate` | `endDate` |
+
+## CrowdSec map data
+
+`GET /api/v1/crowdsec/banned-locations` returns a GeoJSON FeatureCollection. It shows addresses that sent traffic during the selected range and have a current CrowdSec decision. If the CrowdSec integration is off, the endpoint returns HTTP 404.
+
+The range includes `fromTimestamp` and excludes `toTimestamp`. The start defaults to 30 days ago and the end defaults to now. If the start equals or follows the end, you get an empty collection. To apply the map filters, repeat `countryCode`, `city` and `serverIn` for each selected value.
+
+The endpoint uses the same decisions as `/api/v1/crowdsec/banned-ips`. It includes any decision with scope `Ip`, regardless of origin or type. Decisions for ranges, countries or AS numbers do not add individual addresses.
+
+The map cannot tell you whether CrowdSec blocked a request. It excludes expired decisions and can show only locations in the retained traffic history.
+
+### Features
+
+Each feature represents one point. Addresses with identical coordinates share a point.
+
+- `id` and `properties.groupId` both contain the string `longitude,latitude`.
+- `geometry.coordinates` lists longitude first and latitude second.
+- `properties.ipCount` counts the entries in `properties.bannedIps`. The response includes the complete list.
+- Each `bannedIps` entry contains `ip`, `locationId`, `city`, `countryCode` and `eventCount`.
+- `eventCount` counts all matching geo events for that address across all locations in the range.
+- The list starts with the highest `eventCount`. For equal counts, the server sorts the addresses as text.
+- The server sorts features by longitude, then latitude.
+
+Each address appears at one location. The range and filters determine how GeoMetrikks chooses that location.
+
+- For ranges up to 24 hours or any request with `serverIn`, GeoMetrikks uses the newest matching event.
+- For longer ranges without `serverIn`, GeoMetrikks uses hourly or daily aggregates for complete buckets. It reads raw events at the partial edges. It selects the most recent location and uses the busiest location to break a tie.
+
+For example, an address in the current partial hour gets the location of its newest event. A complete bucket can identify a location without identifying the exact last request. The map omits addresses with invalid coordinates.
+
+### Stats
+
+The `stats` object summarizes the addresses on the map.
+
+| Field | Count |
+| --- | --- |
+| `ips` | Mapped IP addresses |
+| `locations` | Points in the collection, one per feature |
+| `events` | Sum of `eventCount` across the mapped addresses |
+| `countries` and `cities` | Distinct nonempty countries and cities across the mapped addresses |
+
+For decision details, request `/api/v1/crowdsec/decisions/lookup?ip=...`.
+
+## Integration summary
+
+`GET /api/v1/integration/summary` gives scripts and dashboard widgets an overview. Its only range parameter is `window`. The default is `24h`. The same format and 365-day limit apply as for analytics.
+
+The response includes the resolved `startDate` and `endDate` and the header `Cache-Control: no-store`.
+
+### Sections
+
+Check `available` before you display a count. Each section includes `available`, `reason` and `data`.
+
+- If `available` is false, `reason` explains the problem. A null `data` value means the count is unknown.
+- If `available` is true, `reason` is null. A count of zero means there were no matching records.
+
+**Traffic.** The `traffic` totals match `/api/v1/analytics/summary`. For ranges over 24 hours, the totals use whole aggregate buckets and unique counts are estimates.
+
+`latestEventAt` is the newest retained access log timestamp in the range. It measures log time. If no raw rows remain, it is null even when aggregate totals exceed zero.
+
+**Instances.** The `instances` section lists the head and each agent. The `status` and `checkingIn` fields match `/api/v1/instances`. An available section can include unhealthy agents. Each heartbeat reports `lastParsedAt`, and `lastSeen` records when the heartbeat arrived.
+
+**Ingestion.** The `ingestion` section describes only the head process that answered the request. Its `lastRecordAt` shows when that process last parsed a record. For an agent, use `instances.items[].lastParsedAt`. None of these timestamps confirms a database write.
+
+**CrowdSec.** The `crowdsec` count includes active decisions from all origins, including subscribed blocklists. The poller tracks four scopes, `Ip`, `Range`, `Country` and `AS`. The Security page filters and groups decisions, so its count can differ.
+
+### Deadlines
+
+If you use an API key, GeoMetrikks checks it first. If the key store is down, the server returns HTTP 503 with `code: api_keys_unavailable` before it reads any section.
+
+The server reads the sections in sequence. Values can change between reads.
+
+- Each database section has a three-second deadline.
+- GeoMetrikks uses the CrowdSec poller's decision list when available. Otherwise, it requests decisions from the Local API (LAPI) without a scope filter. The request has a two-second deadline.
+
+If a section loses its database connection or exceeds its deadline, the response marks it unavailable. The remaining sections can still return data. Other database errors fail the entire request with HTTP 500.
+
+### Reason codes
+
+| Reason | Sections | Meaning |
+| --- | --- | --- |
+| `disabled` | `ingestion`, `crowdsec` | The feature is turned off in the configuration. |
+| `not_running` | `ingestion` | Log ingestion is configured but this process isn't running it. |
+| `not_started` | `crowdsec` | CrowdSec is configured but its client hasn't started. |
+| `services_inactive` | `traffic`, `instances` | The database-backed services haven't started or recovered. The database itself may be reachable. |
+| `database_unavailable` | `traffic`, `instances` | A query lost the database or ran past its deadline, or an earlier section found the database down. |
+| `crowdsec_unreachable` | `crowdsec` | The LAPI request failed. |
+| `crowdsec_timeout` | `crowdsec` | The full decision list didn't arrive within two seconds. |
+| `crowdsec_credentials_rejected` | `crowdsec` | The LAPI rejected the configured credentials. |
+| `invalid_response` | `crowdsec` | GeoMetrikks could not parse the LAPI response. |
+
+If your script encounters a new reason code, show the section as unavailable. Continue processing the other sections.
+
+## Source activity
+
+`GET /api/v1/instances` lists each instance's file and Loki sources under `instances[].payload.sources[]`.
+
+- `lastReadAt` shows when the instance last received a new line. Unmatched lines and ignored IPs update it. Format samples, empty polls and duplicates from overlapping Loki reads leave it unchanged.
+- `lastParsedAt` shows when the source last produced a record with a client IP. It follows the same rule as `parsedLines`. Unmatched lines and ignored IPs do not update it. A malformed request with a client IP still updates it.
+
+Both timestamps use the instance's UTC clock. They measure processing time, which can differ from log timestamps, file modification times and database writes. Each source has its own timestamps.
+
+Both values start at null and reset to null when the process restarts. Older agents always report null. Reloading the GeoIP database preserves the timestamps.
+
+### When to trust them
+
+Check `lastSeen` and `checkingIn` first. Heartbeats carry source timestamps every 30 seconds. After three minutes without a heartbeat, `checkingIn` becomes false. You then have only the values from the last heartbeat.
+
+An idle source can still report `available: true`. Choose an inactivity threshold for each source based on its expected traffic. A quiet site at night can look like a stalled log reader. See [Multiple sources](../../sources/multiple-sources.mdx) for details about agent heartbeats.

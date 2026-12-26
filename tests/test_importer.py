@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from geoip2.database import Reader
 
+from geometrikks.services.ingestion.service import FlushResult
 from geometrikks.services.logparser.logparser import LogParser
 
 pytestmark = pytest.mark.anyio
@@ -51,7 +52,7 @@ def test_iter_lines_plain_and_gz(tmp_path):
 def _import_deps(tmp_path):
     """Fake service + repo wiring for import_file unit tests."""
     service = MagicMock()
-    service.flush_records = AsyncMock()
+    service.flush_records = AsyncMock(side_effect=lambda records: FlushResult(stored=records, lost=0))
 
     existing_job = None
 
@@ -99,6 +100,82 @@ async def test_import_file_parses_batches_and_reports(tmp_path, geoip_reader, mo
     assert result.time_start.day == 1 and result.time_start.month == 8
     assert result.time_end.day == 5
     assert result.time_start.tzinfo is not None
+
+
+async def test_import_file_counts_only_stored_records(tmp_path, geoip_reader, monkeypatch):
+    from geometrikks.services import importer
+
+    log = tmp_path / "old.log"
+    log.write_text("".join(make_log_line(TEST_IP, day=day) + "\n" for day in (1, 2, 3, 4, 5)))
+
+    service, FakeRepo, session_maker = _import_deps(tmp_path)
+    # The first record of each batch is lost and the second one adds no row.
+    service.flush_records.side_effect = lambda records: FlushResult(stored=records[2:], lost=1)
+    saved_jobs = []
+
+    class RecordingRepo(FakeRepo):
+        async def add(self, job, auto_commit=True):
+            saved_jobs.append(job)
+
+    monkeypatch.setattr(importer, "ImportJobRepository", RecordingRepo)
+
+    result = await importer.import_file(
+        log, service=service, parser=LogParser(source_label=str(log), send_logs=True),
+        reader=geoip_reader, session_maker=session_maker, batch_size=3,
+    )
+
+    assert (result.records_written, result.records_lost, result.recorded) == (1, 2, True)
+    assert result.time_start == result.time_end
+    [job] = saved_jobs
+    assert job.records_written == 1
+
+
+@pytest.mark.parametrize("force", [False, True])
+async def test_import_that_stores_nothing_can_run_again(tmp_path, geoip_reader, monkeypatch, force):
+    from geometrikks.services import importer
+
+    log = tmp_path / "old.log"
+    log.write_text(make_log_line(TEST_IP) + "\njunk line\n")
+
+    service, FakeRepo, session_maker = _import_deps(tmp_path)
+    service.flush_records.side_effect = lambda records: FlushResult(stored=[], lost=len(records))
+    saved_jobs = []
+
+    class RecordingRepo(FakeRepo):
+        async def get_by_checksum(self, checksum):
+            return MagicMock() if force else None
+        async def add(self, job, auto_commit=True):
+            saved_jobs.append(job)
+        async def update(self, job, auto_commit=True):
+            saved_jobs.append(job)
+
+    monkeypatch.setattr(importer, "ImportJobRepository", RecordingRepo)
+
+    result = await importer.import_file(
+        log, service=service, parser=LogParser(source_label=str(log), send_logs=True),
+        reader=geoip_reader, session_maker=session_maker, force=force,
+    )
+
+    assert (result.records_written, result.records_lost, result.recorded) == (0, 2, False)
+    assert result.time_start is None
+    assert saved_jobs == []
+
+
+async def test_import_file_leaves_debug_only_records_out_of_the_count(tmp_path, geoip_reader, monkeypatch):
+    from geometrikks.services import importer
+
+    log = tmp_path / "old.log"
+    log.write_text(f"{make_log_line('192.168.1.5')}\njunk line\n{make_log_line(TEST_IP)}\n")
+
+    service, FakeRepo, session_maker = _import_deps(tmp_path)
+    monkeypatch.setattr(importer, "ImportJobRepository", FakeRepo)
+
+    result = await importer.import_file(
+        log, service=service, parser=LogParser(source_label=str(log), send_logs=True),
+        reader=geoip_reader, session_maker=session_maker,
+    )
+
+    assert result.records_written == 1
 
 
 async def test_import_file_skips_known_checksum(tmp_path, geoip_reader, monkeypatch):

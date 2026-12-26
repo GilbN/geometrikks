@@ -629,7 +629,7 @@ async def test_client_ip_is_null_when_a_malformed_entry_hides_untrusted_hops(mon
     assert resp.json() == {"ip": None, "behindUntrustedProxy": False}
 
 
-async def test_client_ip_keeps_ipv4_mapped_ipv6_as_the_logs_store_it():
+async def test_client_ip_keeps_ipv4_mapped_ipv6():
     resp = await get_client_ip("::ffff:198.51.100.23")
     assert resp.json()["ip"] == "::ffff:198.51.100.23"
 

@@ -2750,6 +2750,8 @@ export function useGeoLogsGeoJSON({ enabled = true }: { enabled?: boolean } = {}
         excludeMutedIps: muted.flag || undefined,
       })
     },
+    // Without data the map unmounts for the length of the request.
+    placeholderData: keepIfSameMuted(mutedKeyFields(muted)),
     enabled,
     staleTime: 60 * 1000,
     refetchInterval,

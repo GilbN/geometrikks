@@ -1,0 +1,145 @@
+---
+title: OpenID Connect
+description: Set up single sign-on with an identity provider and choose which users or groups can sign in.
+---
+
+GeoMetrikks can sign you in through an OpenID Connect provider such as Authelia, Authentik, Keycloak, Pocket ID or Google. It uses the authorization code flow with PKCE (S256). You need a confidential client with a client secret.
+
+## Setup
+
+GeoMetrikks cannot start if you enable OpenID Connect with `APP_AUTH_DISABLED=true`. It also needs an [allow list](#who-gets-in) and a [callback URL](#the-callback-url) with a fixed path.
+
+Check your provider's discovery document before you register the client. GeoMetrikks adds `/.well-known/openid-configuration` to the issuer URL in `OIDC_ISSUER` to find this document.
+
+- The issuer in the document must match `OIDC_ISSUER` apart from a trailing slash. If the values differ, discovery fails and nobody can sign in through the provider.
+- The ID token's `iss` claim must match the issuer in the document exactly.
+- The document must list a userinfo endpoint and an asymmetric ID token signing algorithm such as RS256 or ES256.
+
+GeoMetrikks uses HTTP Basic to authenticate the client at the token endpoint. If the provider offers only a form post, GeoMetrikks uses that method.
+
+1. Register a confidential client at the provider. See the [provider recipes](#provider-recipes) for examples.
+2. Register the [callback URL](#the-callback-url) as the redirect URI for this client.
+3. In `.env`, set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_REDIRECT_URI`. These four settings enable OpenID Connect. If you set only some of them, startup fails and the error lists the missing settings.
+4. Set `OIDC_ALLOWED_USERS`, `OIDC_ALLOWED_GROUPS` or both.
+5. For an HTTPS redirect URI, set `APP_SESSION_SECURE=true`.
+
+This example allows members of the `admins` group to sign in.
+
+```dotenv
+OIDC_ISSUER=https://auth.example.com
+OIDC_CLIENT_ID=geometrikks
+OIDC_CLIENT_SECRET=<client secret from the provider>
+OIDC_REDIRECT_URI=https://geo.example.com/api/v1/auth/oidc/callback
+OIDC_ALLOWED_GROUPS=admins
+APP_SESSION_SECURE=true
+```
+
+If you use an [internal CA](#internal-ca), configure its certificate before startup.
+
+Save `.env`. Run `docker compose up -d`. Open the login page to check for the `Sign in with` button.
+
+### The callback URL
+
+GeoMetrikks cannot use OpenID Connect under a subpath. For example, `https://example.com/geo/` would need the callback path `/geo/api/v1/auth/oidc/callback`, which fails the startup check. In this case, give GeoMetrikks its own hostname.
+
+Use the public address of GeoMetrikks followed by exactly `/api/v1/auth/oidc/callback`. Set `OIDC_REDIRECT_URI` to the same URL you register at the provider.
+
+GeoMetrikks checks these rules at startup. If any check fails, the app cannot start.
+
+- Both `OIDC_ISSUER` and `OIDC_REDIRECT_URI` must use HTTPS. HTTP works only for `localhost` and loopback addresses such as `127.0.0.1` and `::1`.
+- Neither URL can contain credentials, a query string or a fragment.
+- An HTTPS redirect URI requires `APP_SESSION_SECURE=true`. This keeps the browser from sending the session cookie over HTTP.
+
+## Who gets in
+
+Without an allow list, any user the provider authenticates could sign in. For Google, that would include everyone with a Google account. GeoMetrikks refuses to start without at least one of these lists.
+
+- `OIDC_ALLOWED_USERS` accepts email addresses or subject identifiers. An email address matches only if the provider sets `email_verified` to `true`.
+- `OIDC_ALLOWED_GROUPS` accepts group names. Membership in one listed group is enough. `OIDC_GROUPS_CLAIM` names the claim that contains the groups. The default is `groups`.
+
+For either setting, use one value, comma-separated values or a JSON list.
+
+GeoMetrikks reads claims from both the ID token and the userinfo endpoint. If the provider sends groups or email only through userinfo, you need no extra mapping.
+
+For the display name, GeoMetrikks checks `preferred_username`, then `name`, then `email`. It uses the first available value. If all three are missing, it uses the subject.
+
+GeoMetrikks checks access at sign-in. Removing a user or group at the provider takes effect at the next sign-in. Existing sessions stay valid until they expire. Each session uses the `APP_SESSION_MAX_AGE_DAYS` value in effect at login.
+
+**Changing the allow lists ends every session the next time GeoMetrikks starts.** Changes to the issuer, client ID, groups claim or scopes have the same effect. See [Login and sessions](./index.mdx#sessions) for the full list.
+
+To block a user immediately, edit the allow lists in `.env` to exclude that user. Run `docker compose up -d`.
+
+## Password login next to it
+
+The login button shows `Sign in with` followed by `OIDC_PROVIDER_NAME`. The default is `SSO`.
+
+If you keep `APP_ADMIN_PASSWORD` set, you can use the password form when the provider is down. To allow sign-in only through the provider, unset `APP_ADMIN_PASSWORD`.
+
+## Logout
+
+Logging out always ends your GeoMetrikks session. By default, you stay signed in at the provider. If the discovery document has no `end_session_endpoint`, the provider session stays open even with `OIDC_LOGOUT_IDP=true`.
+
+If the provider lists this endpoint, you can end both sessions at logout.
+
+1. At the provider, register the app's origin plus `/signed-out` as the post-logout redirect URI. For example, use `https://geo.example.com/signed-out`.
+2. Set `OIDC_LOGOUT_IDP=true` in `.env`.
+
+## Other settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `OIDC_SCOPES` | `openid profile email groups` | Lists the scopes GeoMetrikks requests at login. Separate them with spaces. Without `openid`, startup fails. |
+| `OIDC_GROUPS_CLAIM` | `groups` | Names the claim that contains group membership. |
+| `OIDC_PROVIDER_NAME` | `SSO` | Sets the provider name on the login button. |
+| `OIDC_LOGOUT_IDP` | `false` | Controls whether logout also ends the provider session. |
+| `OIDC_CA_BUNDLE` | none | Points to a PEM file for the CA that signed the provider's certificate. |
+
+See the [OpenID Connect section of the configuration reference](../../reference/configuration.mdx#openid-connect) for all settings and startup checks.
+
+### Internal CA
+
+GeoMetrikks always checks the provider's certificate. If you set `OIDC_CA_BUNDLE` and GeoMetrikks cannot find or read the file, startup fails.
+
+If your own CA signed the certificate, mount its PEM file in the container. Set `OIDC_CA_BUNDLE` to the path inside the container.
+
+### Provider availability
+
+GeoMetrikks starts without waiting for the provider. If the provider is still starting, GeoMetrikks retries discovery at the next sign-in attempt.
+
+Open Settings > Status. Check whether GeoMetrikks could fetch the discovery document. If discovery failed, look for the last error.
+
+## Provider recipes
+
+### Authelia
+
+Add a client under `identity_providers.oidc.clients`.
+
+```yaml
+- client_id: geometrikks
+  client_name: GeoMetrikks
+  client_secret: '$pbkdf2-sha512$...'   # authelia crypto hash generate pbkdf2
+  public: false
+  authorization_policy: two_factor
+  redirect_uris:
+    - https://geo.example.com/api/v1/auth/oidc/callback
+  scopes: [openid, profile, email, groups]
+  token_endpoint_auth_method: client_secret_basic
+```
+
+Authelia sends `groups` and `email` through the userinfo endpoint only. GeoMetrikks reads that endpoint as well as the ID token. Keep the default `groups` scope in `OIDC_SCOPES`. You need no extra mapping.
+
+Authelia 4.39 does not list an end-session endpoint. Leave `OIDC_LOGOUT_IDP=false`.
+
+### Authentik
+
+1. Create an OAuth2/OpenID provider with client type Confidential.
+2. Register the [callback URL](#the-callback-url) as the redirect URI.
+3. Keep the default `openid`, `email` and `profile` scope mappings. The `profile` mapping includes groups.
+4. Set `OIDC_ISSUER` to the application's issuer URL on the provider page. The URL ends with the application slug.
+5. Unless you add a `groups` scope, set `OIDC_SCOPES="openid profile email"`.
+
+### Google
+
+Google does not accept a `groups` scope. Set `OIDC_SCOPES="openid profile email"`. List verified email addresses in `OIDC_ALLOWED_USERS`.
+
+Google's discovery document has no end-session endpoint. Leave `OIDC_LOGOUT_IDP=false`.

@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { PANEL_TITLE } from "@/lib/typography"
 import { cn } from "@/lib/utils"
 import { FRAME_SURFACE } from "./frame"
+import { RefreshFailedBanner } from "./refresh-failed-banner"
 import type { DataState } from "./types"
 
 /**
@@ -19,6 +20,7 @@ export function SignalPanel({
   title,
   description,
   state,
+  refreshFailed = false,
   actions,
   legend,
   readout,
@@ -33,6 +35,8 @@ export function SignalPanel({
   title: string
   description?: string
   state: DataState
+  /** The latest refresh failed and the chart shows an earlier result. */
+  refreshFailed?: boolean
   actions?: React.ReactNode
   legend?: React.ReactNode
   readout?: React.ReactNode
@@ -94,6 +98,11 @@ export function SignalPanel({
         {readout && <div className="min-w-0 basis-full max-xl:order-last">{readout}</div>}
       </header>
 
+      {refreshFailed && state === "ready" && (
+        <div className="px-4 pt-3">
+          <RefreshFailedBanner />
+        </div>
+      )}
       <div className={cn("min-w-0 p-4", bodyClassName)}>
         {state === "loading" && <Skeleton className="h-full min-h-[inherit] w-full" aria-hidden />}
         {state === "error" && (

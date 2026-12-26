@@ -289,10 +289,14 @@ async def test_buckets_beyond_the_raw_window_keep_their_pre_upgrade_figures(
         needs_after = await timescale._cagg_columns_need_upgrade(
             conn, raw_retention_days=RETENTION_DAYS
         )
+        needs_after_raise = await timescale._cagg_columns_need_upgrade(
+            conn, raw_retention_days=RETENTION_DAYS + 60
+        )
     assert [(r.total_requests, r.timed_requests, r.latency_requests) for r in rows] == [
         (1, None, None), (1, 1, 1),
     ]
     assert needs_after == [], "an unrecountable bucket must not reschedule the refresh"
+    assert needs_after_raise == [], "raising the retention does not bring the raw rows back"
 
     from geometrikks.domain.analytics.repositories import SummaryStatsRepository
 

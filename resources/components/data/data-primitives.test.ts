@@ -11,9 +11,10 @@ import { dataState, type DataState } from "./types"
 const STATES: DataState[] = ["loading", "error", "empty", "ready"]
 
 describe("dataState", () => {
-  it("orders loading over error over empty", () => {
+  it("orders loading over rows over error over empty", () => {
     expect(dataState(true, true, 0)).toBe("loading")
-    expect(dataState(false, true, 5)).toBe("error")
+    expect(dataState(false, true, 5)).toBe("ready")
+    expect(dataState(false, true, 0)).toBe("error")
     expect(dataState(false, false, 0)).toBe("empty")
     expect(dataState(false, false, 1)).toBe("ready")
   })
@@ -57,6 +58,27 @@ describe("DataTableFrame", () => {
     )
     expect(html).toContain('role="alert"')
     expect(html).toContain("Boom")
+  })
+})
+
+describe.each([DataTableFrame, SignalPanel])("a failed refresh in $name", (Frame) => {
+  const render = (state: DataState) =>
+    renderToStaticMarkup(
+      createElement(
+        Frame as typeof SignalPanel,
+        { title: "T", state, refreshFailed: true },
+        createElement("div", { "data-rows": "" }),
+      ),
+    )
+
+  it("puts one notice above the loaded data", () => {
+    const html = render("ready")
+    expect(html.match(/role="status"/g)).toHaveLength(1)
+    expect(html.indexOf('role="status"')).toBeLessThan(html.indexOf("data-rows"))
+  })
+
+  it("adds nothing to the error state's own alert", () => {
+    expect(render("error").match(/role="(alert|status)"/g)).toEqual(['role="alert"'])
   })
 })
 

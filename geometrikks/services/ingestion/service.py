@@ -113,6 +113,18 @@ class FormatRejectedSource:
 
 
 @dataclass(frozen=True, slots=True)
+class FlushResult:
+    """What one flush did with its records.
+
+    A record that adds no row on purpose, such as an ignored private IP, is
+    in neither.
+    """
+
+    stored: list[ParsedLogRecord]
+    lost: int
+
+
+@dataclass(frozen=True, slots=True)
 class BatchError:
     """The most recent write failure, kept for the heartbeat payload."""
 
@@ -884,17 +896,6 @@ class LogIngestionService:
             if record.geo_data:
                 self._location_cache.pop(record.geo_data.geohash, None)
 
-    def _sanitize_for_postgres(self, value: str | None) -> str | None:
-        """Remove null bytes from strings for PostgreSQL compatibility.
-
-        PostgreSQL text/varchar columns cannot contain null bytes (0x00).
-        This sanitizes strings that may contain binary garbage from attack probes.
-        """
-        if value is None:
-            return None
-        # Replace null bytes with unicode replacement character for visibility
-        return value.replace('\x00', '\ufffd')
-
     async def _create_debug_entry(self, record: ParsedLogRecord, access_log: AccessLog | None, repos: IngestionRepos) -> bool:
         """Create AccessLogDebug entry for debugging/malformed requests; False when there is no raw line."""
         if not record.raw_line:
@@ -904,15 +905,11 @@ class LogIngestionService:
         if access_log:
             await repos.access_log.session.flush()
 
-        # Sanitize raw_line - PostgreSQL cannot store null bytes in text columns
-        sanitized_line = self._sanitize_for_postgres(record.raw_line)
-        sanitized_error = self._sanitize_for_postgres(record.parse_error)
-
         debug_entry = AccessLogDebug(
             access_log_id=access_log.id if access_log else None,
-            raw_line=sanitized_line,
+            raw_line=record.raw_line,
             is_malformed=record.is_malformed,
-            parse_error=sanitized_error,
+            parse_error=record.parse_error,
             log_format=record.log_format,
             # Denormalized so the debug list never joins the access_logs
             # hypertable. Every value is already on the object we were handed.
@@ -930,7 +927,7 @@ class LogIngestionService:
         repos.access_log_debug.session.add(debug_entry)
         return True
 
-    async def _flush_batch(self) -> None:
+    async def _flush_batch(self) -> FlushResult:
         """Write the buffered batch in one fresh session: open -> repos -> flush -> commit -> close.
 
         Inserts are deferred to the commit (bulk INSERT via insertmanyvalues),
@@ -941,15 +938,15 @@ class LogIngestionService:
         batch) and processing continues.
         """
         if not self._batch:
-            return
+            return FlushResult(stored=[], lost=0)
         batch, self._batch = self._batch, []
         flushed = {"geo": 0, "log": 0, "debug": 0}
         # Records that processed without raising; only these are published
         # post-commit. A per-record failure rolls back earlier records of this
         # batch (matching existing semantics), so reset the list on failure too.
         committed_candidates: list[ParsedLogRecord] = []
-        # Candidates that added a row, so written_records skips records that write nothing.
-        candidates_with_rows = 0
+        # Candidates that added a row. An ignored private IP adds none.
+        stored: list[ParsedLogRecord] = []
         batch_failed = False
         lost_records = 0
 
@@ -959,10 +956,10 @@ class LogIngestionService:
                 for record in batch:
                     try:
                         if await self._process_record(record, repos, flushed):
-                            candidates_with_rows += 1
+                            stored.append(record)
                         committed_candidates.append(record)
                     except Exception as e:
-                        rolled_back_records = len(committed_candidates) + 1
+                        rolled_back_records = len(stored) + 1
                         logger.error(
                             "ingestion_batch_failed",
                             records=rolled_back_records,
@@ -973,7 +970,7 @@ class LogIngestionService:
                         self._record_batch_error(e)
                         lost_records += rolled_back_records
                         committed_candidates = []
-                        candidates_with_rows = 0
+                        stored = []
                         try:
                             await session.rollback()
                         except Exception as rollback_err:
@@ -984,7 +981,7 @@ class LogIngestionService:
                             )
                             lost_records = len(batch)
                             self._evict_batch_locations(batch)
-                            return
+                            return FlushResult(stored=[], lost=lost_records)
                         self._evict_uncommitted_locations()
                         # The failing record may have hit a poisoned cache entry
                         # (an id cached before this service run whose row does not
@@ -996,7 +993,7 @@ class LogIngestionService:
                 try:
                     await session.commit()
                 except Exception as e:
-                    commit_lost_records = len(committed_candidates)
+                    commit_lost_records = len(stored)
                     logger.error(
                         "ingestion_batch_failed",
                         records=commit_lost_records,
@@ -1005,6 +1002,7 @@ class LogIngestionService:
                     batch_failed = True
                     self._record_batch_error(e)
                     lost_records += commit_lost_records
+                    stored = []
                     try:
                         await session.rollback()
                     finally:
@@ -1013,9 +1011,9 @@ class LogIngestionService:
                         self._evict_batch_locations(batch)
                 else:
                     self._uncommitted_geohashes.clear()
-                    if candidates_with_rows:
-                        self.written_records += candidates_with_rows
-                        self.minute_counter.add(candidates_with_rows)
+                    if stored:
+                        self.written_records += len(stored)
+                        self.minute_counter.add(len(stored))
                         self.last_written_at = datetime.now(UTC)
                     self._publish(committed_candidates)
         finally:
@@ -1031,6 +1029,7 @@ class LogIngestionService:
             flushed["log"],
             flushed["debug"],
         )
+        return FlushResult(stored=stored, lost=lost_records)
 
     def _record_batch_error(self, error: Exception) -> None:
         self.last_batch_error = BatchError(
@@ -1038,7 +1037,7 @@ class LogIngestionService:
             at=datetime.now(UTC),
         )
 
-    async def flush_records(self, records: list[ParsedLogRecord]) -> None:
+    async def flush_records(self, records: list[ParsedLogRecord]) -> FlushResult:
         """Ingest externally produced records through the batch machinery.
 
         Used by the batch importer. Runs the same _flush_batch path as live
@@ -1047,7 +1046,7 @@ class LogIngestionService:
         self._batch.extend(records)
         if records:
             self.last_record_at = datetime.now(UTC)
-        await self._flush_batch()
+        return await self._flush_batch()
 
     def _publish(self, records: list[ParsedLogRecord]) -> None:
         """Publish committed records to the live_events channel.

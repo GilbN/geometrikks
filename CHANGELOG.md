@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-26
+
+### Fixed
+
+- GeoMetrikks keeps reading JSON logs after a line it cannot parse.
+- Analytics keeps daily totals after the [raw logs expire](https://geometrikks.dev/docs/operate/cli/import-logs#retention).
+- Password checks during login no longer block other requests or live updates.
+- GeoMetrikks now records requests from newer public IPv6 ranges and IPv4 clients that proxies log as IPv4-mapped IPv6 addresses.
+- The public `/health` endpoint no longer exposes database error messages when the scheduled proxy scan fails.
+- Data no longer disappears from the log pages or Analytics when an automatic refresh fails.
+- GeoMetrikks no longer loses a batch of access log entries when one request contains a NUL byte.
+- If [`import-logs`](https://geometrikks.dev/docs/operate/cli/import-logs#when-a-file-fails) cannot store one or more records, it reports how many and exits with an error.
+- The Geo Logs map keeps its position and zoom when you change a filter or the time range.
+
 ## [0.29.0] - 2026-12-22
 
 ### Added
@@ -1481,7 +1495,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings endpoint no longer exposes the full settings tree (database credentials leaked via `model_dump()`); response is now an explicit whitelist.
 - Timestamps in `CALL refresh_continuous_aggregate` are bound as asyncpg parameters instead of interpolated into SQL.
 
-[Unreleased]: https://github.com/GilbN/geometrikks/compare/v0.29.0...develop
+[Unreleased]: https://github.com/GilbN/geometrikks/compare/v0.29.1...develop
+[0.29.1]: https://github.com/GilbN/geometrikks/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/GilbN/geometrikks/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/GilbN/geometrikks/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/GilbN/geometrikks/compare/v0.26.0...v0.27.0

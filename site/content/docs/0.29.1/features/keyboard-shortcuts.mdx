@@ -1,0 +1,167 @@
+---
+title: Keyboard shortcuts
+description: Use the desktop keyboard to navigate pages, set filters and inspect records.
+---
+
+These shortcuts apply on a desktop. On a phone, use the [search button](#on-a-phone) to find pages and actions.
+
+## Anywhere
+
+| Keys | Action |
+| --- | --- |
+| `Ctrl+K` / `Cmd+K` | Open search and commands. |
+| `/` | Focus the main search field in Access Logs, Debug Logs or Security. In Geo Logs and Analytics, open the Filter menu. |
+| `T` | Open the time range menu. |
+| `R` | Refresh now. |
+| `L` | Open the Live tail tab in Access Logs. |
+| `B` | If CrowdSec has write access, open "Ban an IP or range". Otherwise, this key has no effect. |
+| `Ctrl+B` / `Cmd+B` | Collapse or expand the sidebar. |
+| `?` | Open the keyboard shortcuts cheat sheet. |
+
+CrowdSec write access requires both `CROWDSEC_MACHINE_ID` and `CROWDSEC_MACHINE_PASSWORD`.
+
+## Go to
+
+Press `G`. Press the second key within about 1.5 seconds.
+
+| Keys | Page |
+| --- | --- |
+| `G` then `O` | Overview |
+| `G` then `M` | Map |
+| `G` then `A` | Access Logs |
+| `G` then `G` | Geo Logs |
+| `G` then `D` | Debug Logs |
+| `G` then `N` | Analytics |
+| `G` then `S` | Security |
+| `G` then `,` | Settings |
+
+## Tables
+
+Use these shortcuts in Access Logs History, Geo Logs and Debug Logs.
+
+| Keys | Action |
+| --- | --- |
+| `J` | Move to the next row. The first press focuses the first visible row. |
+| `K` | Move to the previous row. |
+| `Enter` | Open the record for the focused row. |
+| `I` | Open the [IP inspector](./ip-inspector.mdx) for the row's IP. |
+| `C` | Copy the row's IP. |
+| `F` | Filter by the cell under the pointer. Press `F` again on a filtered cell to remove that filter. |
+| `Right` / `Left` | When a row has focus, move to the next or previous page. |
+
+If you open the [IP inspector](./ip-inspector.mdx) from a row and leave it docked, `J` and `K` skip consecutive rows with the same IP. With a [docked record](./ip-inspector.mdx#docked-beside-the-page), the keys move one row at a time, even if the IP stays the same. Both modes load the next or previous page when you reach a page boundary. In Security's Alert history, `J` and `K` step through every alert.
+
+`I` and `C` use the focused row. If no row has focus, they use the row under the pointer.
+
+`F` works only on fields that the page can filter.
+
+| Page | Fields |
+| --- | --- |
+| Access Logs | IP, host, server, country and ASN |
+| Geo Logs | IP, country and ASN |
+| Debug Logs | IP and country |
+
+In a combined column, `F` uses the sort field. For example, **Client** filters by IP. **Request** sorts by path and **Location** sorts by city. Where the table has no path or city filter, `F` ignores these columns.
+
+## Search and commands
+
+Press `Ctrl+K` (`Cmd+K` on a Mac) on any page, even while typing in a field. To close the palette, press the same keys again or press `Esc`.
+
+On a desktop, you can also select **Search IPs, hosts, pages…** in the top bar. The field shows `Ctrl K` or `⌘ K` on a Mac. In a narrow window, it becomes a search button. On a phone, the header button opens a full-screen sheet.
+
+<Screenshot scene="palette" />
+
+Before you type, the palette shows three groups.
+
+- **Recently inspected** lists the last 5 addresses you opened in the [IP inspector](./ip-inspector.mdx). Only this browser saves the list. Each entry shows "banned" or the country and request count.
+- **Go to** lists every sidebar page with its `G` shortcut.
+- **Actions** includes "Start the live tail" and **Open documentation**. On pages with a time range, it also shows "Change the time range…" with the current range. If CrowdSec has write access, you can select "Ban an IP or range…".
+
+To open the guide for the current view in a new tab, type `docs` and press `Enter`.
+
+Type to narrow the list. Use the arrow keys to select a result. Press `Enter` to open the result or run the action. The footer includes a button for the shortcuts cheat sheet.
+
+### IP search
+
+Enter an IP address or its first characters. The search covers all retained traffic, even outside the selected time range.
+
+- For IPv4, enter at least the first part and a dot, such as `45.` or `198.51`. A single number such as `1` does not start a search.
+- For IPv6, enter the first part and a colon, such as `2001:`. If you use `::`, the search matches only that address.
+- A partial last part can match several values. For example, `203.0.11` finds `203.0.11.x` and `203.0.110.x` through `203.0.119.x`.
+
+**IP addresses seen** lists up to 8 matches, busiest first. Each row shows the AS number, name and request count. A red **Banned** badge shows the time left on an active CrowdSec decision. A **DROP** badge indicates a match on Spamhaus DROP or ASN-DROP for the address or network.
+
+To open an address in the [IP inspector](./ip-inspector.mdx), press `Enter`. To open Access Logs filtered to that address, press `Ctrl+Enter` (`Cmd+Enter` on a Mac). The footer shows both shortcuts.
+
+Under **Filter a page**, choose where to use your search.
+
+| Option | Result |
+| --- | --- |
+| Access Logs where IP starts with … | Show matching addresses in the selected time range. The count in the palette covers all retained traffic. |
+| Geo Logs where IP starts with … | Filter Geo Logs by the full or partial address. |
+| Analytics where IP starts with … | Filter Analytics by the full or partial address. |
+| Security decisions matching … | Search the Decisions tab for a full address or complete parts such as `198.51`. This requires CrowdSec. |
+
+A complete IP address adds more options.
+
+- **Debug Logs for …** filters Debug Logs to the address.
+- If you set `CROWDSEC_MACHINE_ID` and `CROWDSEC_MACHINE_PASSWORD`, **Security alerts for …** sets the IP filter on the Alerts tab.
+- If you enable [AbuseIPDB reporting](./abuseipdb.mdx#report-an-ip), **AbuseIPDB reports for …** searches the Reports tab for the address.
+
+Under **Actions**, CrowdSec write access lets you open the ban dialog with the address or range already filled in. Complete parts such as `198.51` give the option "Ban 198.51.0.0/16 as a range…". A complete address gives the option "Ban …".
+
+Select **Write an abuse report for …** to open an [abuse report](./abuse-reports.mdx) for the address you entered. If you entered only part of the address, GeoMetrikks uses the busiest match. If the address is public and AbuseIPDB reporting is on, **Report … to AbuseIPDB…** opens an AbuseIPDB report for the same IP.
+
+### Name search
+
+Enter at least 2 characters to search countries, cities, hosts, server names and networks. If your text looks like an IP address or the start of one, the palette runs an IP search.
+
+Name search matches any part of a name and ignores case and accents. For example, `malmo` finds Malmö. A country also matches its exact two-letter code, so `no` finds Norway. To find a network, enter the first digits of its AS number, with or without `AS`. Both `2494` and `AS2494` find AS24940 Hetzner.
+
+The palette lists **Countries**, **Cities**, **Hosts**, **Servers** and **Networks** in that order. Each group shows up to 4 matches, busiest first by request count. Each row identifies its type and count, for example "Country · NO · 38,680 requests" or "Network · AS2119 · 23,986 requests". City rows include the country, as in "City · Sweden · 15 requests". Paris in France and Paris in the United States have separate rows.
+
+Counts include muted IPs and cover all retained data. Country and city counts include only requests that GeoIP could locate. New traffic can take up to five minutes to appear. During the first name search after startup, the palette shows "Searching countries, hosts and networks…" while the server calculates totals.
+
+To filter a page by a name, follow these steps.
+
+1. Click a match or press `Enter`. The match appears as a chip in the search field.
+2. Choose a page under "Filter a page by country" or the equivalent heading for your choice. For example, the Analytics row might show "country is Norway". To narrow the page list, type part of a page name.
+3. Press `Enter`. The page opens with the filter and the selected time range. Access Logs opens on **History**. For a city, GeoMetrikks also adds the country filter if GeoIP supplied a country.
+
+| Kind | Pages |
+| --- | --- |
+| Country | Analytics, Access Logs, Geo Logs, Map |
+| City | Analytics, Access Logs, Geo Logs, Map |
+| Host | Analytics, Access Logs |
+| Server | Access Logs, Geo Logs, Map |
+| Network | Analytics, Access Logs, Geo Logs |
+
+To return to the search, press `Esc` or select the chip's `×` button. If the field is empty, you can also press `Backspace`. Press `Esc` again to close the palette.
+
+### On a phone
+
+Tap the round search button in the header to open the full-screen **IP, host, country or action** sheet. The Map page has no header on a phone. To close the sheet, tap **Cancel**.
+
+Before you type, the sheet lists **Recently inspected**, **Actions** and **Go to**, in that order. **Go to** lists only the pages under **More** because the other pages have their own tabs. You can still type to find any page, including Map.
+
+Select **Change the time range…** to open the time range drawer. Name search uses the same groups as on a desktop. The second line shows the type and count. Your selection appears as a chip in the search field.
+
+## When shortcuts don't fire
+
+Shortcuts do not run while a dialog, menu or drawer has focus. While you type in a field, only `Ctrl+K` (`Cmd+K` on a Mac) works.
+
+The browser handles combinations with `Ctrl`, `Cmd` or `Alt`. The page reserves `Ctrl+K` and `Ctrl+B` (`Cmd+K` and `Cmd+B` on a Mac).
+
+## Cheat sheet
+
+Press `?` to open the cheat sheet. You can also open the user menu at the bottom of the sidebar. Select **Keyboard shortcuts**.
+
+The cheat sheet lists **Anywhere**, **Go to** and **Tables**. If CrowdSec lacks write access, the list omits `B`.
+
+<Screenshot scene="cheat-sheet" />
+
+## Turning single-key shortcuts off
+
+If a browser extension such as Vimium uses the same keys, open **Settings > Appearance > Keyboard shortcuts**. Turn off **Single-key shortcuts**. Each browser stores its own setting and starts with these shortcuts on.
+
+This disables letters, `/`, `?` and arrow shortcuts. You can still use `Ctrl+K` and `Ctrl+B` (`Cmd+K` and `Cmd+B` on a Mac). The user menu still opens the cheat sheet, which indicates that single-key shortcuts are off.

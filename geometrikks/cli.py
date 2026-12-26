@@ -180,6 +180,7 @@ async def _run_import(
     overall_start: datetime | None = None
     overall_end: datetime | None = None
     failed: list[Path] = []
+    lost_records: list[str] = []
     refresh_failed: list[str] = []
     async with AsyncExitStack() as stack:
         stack.callback(reader.close)
@@ -242,6 +243,21 @@ async def _run_import(
                 f"in {result.duration_seconds:,.1f}s "
                 f"({result.lines_total / result.duration_seconds:,.0f} lines/s)"
             )
+            if not result.recorded:
+                lost_records.append(
+                    f"{path}: no records stored ({result.records_lost:,} lost). "
+                    "Check ingestion_batch_failed above for the cause. "
+                    "After you fix it, repeat the import. "
+                    "If one bad line caused the failure, retry with --batch-size 1 to import the rest."
+                )
+            elif result.records_lost:
+                lost_records.append(
+                    f"{path}: partial import ({result.records_lost:,} lost, "
+                    f"{result.records_written:,} stored outside Debug Logs). "
+                    "Check ingestion_batch_failed above for the cause. "
+                    "The file is marked as imported. "
+                    "--force reads it from the start and duplicates the rows already stored."
+                )
             if result.lines_after_cutoff:
                 click.echo(f"  {result.lines_after_cutoff:,} lines at or after --before left out")
             if result.lines_already_imported:
@@ -272,6 +288,7 @@ async def _run_import(
         problems.append(
             f"{len(failed)} file(s) not imported: " + ", ".join(str(p) for p in failed)
         )
+    problems.extend(lost_records)
     if refresh_failed:
         problems.append(
             f"Rows were imported, but refreshing {', '.join(refresh_failed)} failed, so "
@@ -1107,8 +1124,8 @@ async def _run_backfill_asn(*, yes: bool, tables: tuple[str, ...]) -> None:
             click.echo(f"{table} rows updated: {updated[table]:,}")
 
             # The ASN and per-IP CAGGs need a refresh before the backfilled
-            # history shows up. A failed refresh must fail the run: ranges
-            # outside the policy window are never retried automatically.
+            # history shows up. A failed refresh must fail the run: a rerun
+            # finds no rows to update and skips it.
             if updated[table] and bounds[0] is not None:
                 click.echo(f"Refreshing {', '.join(caggs_by_table[table])} ...")
                 refresh_failed += await refresh_caggs_range(
@@ -1135,10 +1152,11 @@ async def _run_backfill_asn(*, yes: bool, tables: tuple[str, ...]) -> None:
 
         if refresh_failed:
             raise click.ClickException(
-                f"Rows were stamped, but refreshing {', '.join(refresh_failed)} failed; "
-                "the Top ASNs and Geo Logs views will not show the backfilled range "
-                "until they refresh. Check the app log, then rerun this command (it is "
-                "idempotent) or refresh those aggregates manually."
+                f"The command updated the rows, but these aggregates failed to refresh: {', '.join(refresh_failed)}. "
+                "Top ASNs and Geo Logs will not show the backfilled range until they refresh. "
+                "If the scheduler is enabled, it refreshes all aggregates every 6 hours. "
+                "To refresh them now, open Settings > Scheduler. "
+                "Select Run now for 'Full refresh of all CAGGs'."
             )
 
 

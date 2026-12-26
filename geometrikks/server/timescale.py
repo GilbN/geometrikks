@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import bindparam, text
 
+from geometrikks.lib.cagg_coverage import covered_bucket_ranges
 from geometrikks.server.logging import get_logger
 
 if TYPE_CHECKING:
@@ -1393,13 +1394,13 @@ async def _cagg_columns_need_upgrade(
     column. "Any bucket with a NULL generation count" is the rerun-safe half
     of the rule: a container killed during the forced refresh comes back
     with the columns present and history still uncounted, and must refresh
-    again. One query per view checks every generation's count at once.
+    again. One query per raw-covered range checks every generation's count.
 
-    That half is scoped to the raw retention window, the only span the forced
-    refresh can recount. Daily buckets older than it keep a NULL count for
-    good (their raw rows are gone), and an unscoped probe would see those and
-    schedule the full refresh again on every start. Readers fall back to the
-    bucket's older columns for them.
+    That half is scoped to the days raw chunks still cover, the only ones the
+    forced refresh can recount. Other daily buckets keep a NULL count for
+    good, and an unscoped probe would see those and schedule the full refresh
+    again on every start. Readers fall back to the bucket's older columns for
+    them.
 
     Args:
         conn: Open connection inside the setup transaction.
@@ -1424,15 +1425,18 @@ async def _cagg_columns_need_upgrade(
         if columns_only:
             continue
         null_counts = " OR ".join(f"{generation.count} IS NULL" for generation in generations)
-        has_null = (await conn.execute(
-            text(
-                f"SELECT 1 FROM {view} WHERE ({null_counts}) "
-                f"AND bucket >= now() - make_interval(days => :days) LIMIT 1"
-            ),
-            {"days": raw_retention_days},
-        )).scalar()
-        if has_null:
-            pending.append(view)
+        now = datetime.now(UTC)
+        ranges = await _raw_covered_ranges(
+            conn, view, now - timedelta(days=raw_retention_days), open_bucket_start(view, now)
+        )
+        for start, end in ranges:
+            has_null = (await conn.execute(
+                text(f"SELECT 1 FROM {view} WHERE ({null_counts}) AND bucket >= :start AND bucket < :end LIMIT 1"),
+                {"start": start, "end": end},
+            )).scalar()
+            if has_null:
+                pending.append(view)
+                break
     return pending
 
 
@@ -1824,9 +1828,8 @@ async def setup_timescaledb(
             caggs=URL_CAGGS,
         )
         if failed:
-            # The views exist with every column but no history; the next
-            # start's gap probe (backfill_cagg_gaps) sees the empty
-            # materialization and refreshes it from the raw rows.
+            # The views exist with every column but miss history. The next
+            # 6-hourly refresh fills it from the raw rows.
             logger.warning("url_caggs_refresh_failed", views=failed)
         logger.info(
             "url_caggs_refresh_done",
@@ -1892,6 +1895,62 @@ def open_bucket_start(cagg: str, now: datetime) -> datetime:
     return hour if cagg in HOURLY_CAGGS else hour.replace(hour=0)
 
 
+async def _raw_covered_ranges(
+    conn: AsyncConnection, cagg: str, start: datetime, end: datetime
+) -> list[tuple[datetime, datetime]]:
+    """Parts of [start, end) where ``cagg``'s whole buckets still have raw chunks under them."""
+    chunks = await conn.execute(
+        text("""
+            SELECT c.range_start, c.range_end
+            FROM timescaledb_information.chunks c
+            JOIN pg_namespace ns ON ns.nspname = c.hypertable_schema
+            JOIN pg_class cl ON cl.relnamespace = ns.oid AND cl.relname = c.hypertable_name
+            WHERE cl.oid = to_regclass(:source)
+        """),
+        {"source": CAGG_SOURCE_TABLES[cagg]},
+    )
+    step = timedelta(hours=1) if cagg in HOURLY_CAGGS else timedelta(days=1)
+    return covered_bucket_ranges(start, end, step, [(range_start, range_end) for range_start, range_end in chunks])
+
+
+async def _refresh_window(
+    engine: AsyncEngine, cagg: str, start: datetime, end: datetime, *, force: bool
+) -> bool:
+    """Refresh one window of one CAGG; log and return False when it fails."""
+    # A background refresh-policy job on an overlapping window makes
+    # refresh_continuous_aggregate raise "concurrent refresh"; without a
+    # retry the range would silently stay stale until the next policy run
+    # (which may never cover it, e.g. historical imports).
+    for attempt in range(5):
+        try:
+            async with engine.connect() as conn:
+                # Raw chunks can be dropped while earlier windows refresh or a
+                # retry waits.
+                covered = await _raw_covered_ranges(conn, cagg, start, end)
+                # CALL cannot run in the transaction the query opened.
+                await conn.rollback()
+                raw_conn = await conn.get_raw_connection()
+                driver_conn = raw_conn.driver_connection
+                if driver_conn is None:
+                    raise RuntimeError("No driver connection available for CALL statement")
+                force_arg = ", force => true" if force else ""
+                for covered_start, covered_end in covered:
+                    await driver_conn.execute(
+                        f"CALL refresh_continuous_aggregate('{cagg}', $1::timestamptz, $2::timestamptz{force_arg})",
+                        covered_start,
+                        covered_end,
+                    )
+                    logger.debug("CAGG refreshed: %s (%s → %s)", cagg, covered_start, covered_end)
+            return True
+        except Exception as e:
+            if "concurrent refresh" in str(e) and attempt < 4:
+                await asyncio.sleep(0.5 * (attempt + 1))
+                continue
+            logger.warning("CAGG refresh failed: %s (%s → %s): %s", cagg, start, end, e)
+            return False
+    return False
+
+
 async def refresh_caggs_range(
     engine: AsyncEngine,
     *,
@@ -1901,7 +1960,13 @@ async def refresh_caggs_range(
     force: bool = False,
     now: datetime | None = None,
 ) -> list[str]:
-    """Refresh CAGGs for a specific time range (used after historical imports).
+    """Refresh CAGGs for a specific time range, where raw rows still exist.
+
+    A refresh recomputes its whole window from the raw hypertable and deletes
+    the buckets it finds no rows for. Raw retention drops whole chunks, so
+    only the parts of the range that raw chunks still cover are refreshed.
+    The chunks decide, not the retention setting: after the setting is
+    raised, or old logs are imported, dropped days lie inside the range.
 
     Timestamps are bound as asyncpg parameters. CAGG names cannot be bound
     (identifiers), so they are validated against the ALL_CAGGS allowlist.
@@ -1947,32 +2012,18 @@ async def refresh_caggs_range(
         cagg_end = min(end, open_bucket_start(cagg, now))
         if cagg_end <= start:
             continue
-        # A background refresh-policy job on an overlapping window makes
-        # refresh_continuous_aggregate raise "concurrent refresh"; without a
-        # retry the range would silently stay stale until the next policy run
-        # (which may never cover it, e.g. historical imports).
-        for attempt in range(5):
-            try:
-                async with engine.connect() as conn:
-                    raw_conn = await conn.get_raw_connection()
-                    driver_conn = raw_conn.driver_connection
-                    if driver_conn is None:
-                        raise RuntimeError("No driver connection available for CALL statement")
-                    force_arg = ", force => true" if force else ""
-                    await driver_conn.execute(
-                        f"CALL refresh_continuous_aggregate('{cagg}', $1::timestamptz, $2::timestamptz{force_arg})",
-                        start,
-                        cagg_end,
-                    )
-                logger.info("CAGG refreshed: %s (%s → %s)", cagg, start, cagg_end)
-                break
-            except Exception as e:
-                if "concurrent refresh" in str(e) and attempt < 4:
-                    await asyncio.sleep(0.5 * (attempt + 1))
-                    continue
-                logger.warning("CAGG refresh failed: %s (%s → %s): %s", cagg, start, cagg_end, e)
-                failed.append(cagg)
-                break
+        try:
+            async with engine.connect() as conn:
+                windows = await _raw_covered_ranges(conn, cagg, start, cagg_end)
+        except Exception as e:
+            logger.warning("CAGG refresh failed: %s: cannot read its raw chunks: %s", cagg, e)
+            failed.append(cagg)
+            continue
+        refreshed = [await _refresh_window(engine, cagg, *window, force=force) for window in windows]
+        if not all(refreshed):
+            failed.append(cagg)
+        elif refreshed:
+            logger.info("CAGG refreshed: %s", cagg)
     return failed
 
 

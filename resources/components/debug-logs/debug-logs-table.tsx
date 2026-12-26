@@ -949,6 +949,7 @@ export function DebugLogsTable() {
                 )
               }
               state={state}
+              refreshFailed={isError}
               error="Failed to load debug logs."
               empty="No debug lines match these filters."
               footer={

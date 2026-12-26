@@ -56,7 +56,7 @@ The other keys are optional. If you omit a key, the corresponding feature loses 
 
 If another tool reads the same file, you can add its keys. GeoMetrikks ignores unknown keys.
 
-The `escape=json` option leaves bytes above `0x7f` unchanged. If a probe sends invalid UTF-8 bytes, GeoMetrikks replaces them with U+FFFD and reads the line.
+The `escape=json` option leaves bytes above `0x7f` unchanged and writes NUL bytes as `\u0000`. GeoMetrikks replaces invalid UTF-8 sequences and NUL bytes with U+FFFD and stores the entry.
 
 ## Point GeoMetrikks at the file
 

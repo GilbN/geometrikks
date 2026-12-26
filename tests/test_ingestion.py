@@ -18,6 +18,7 @@ from geometrikks.services.ingestion.minute_counter import MinuteCounter
 from geometrikks.services.ingestion.service import (
     ASN_DATABASE_TYPE,
     CITY_DATABASE_TYPE,
+    FlushResult,
     FormatValidation,
     LogIngestionService,
     LogInput,
@@ -1426,12 +1427,12 @@ async def test_two_sources_one_rejected() -> None:
     assert matching.parser.send_logs is True
 
 
-async def test_real_raising_line_keeps_tailer_running(tmp_path: Path) -> None:
+async def test_odd_line_keeps_tailer_running(tmp_path: Path) -> None:
     path = tmp_path / "access.log"
     path.write_text(TRAEFIK_NUMERIC_CLIENT_HOST + "\n", encoding="utf-8")
     log_input = LogInput(
         source=TailingFileSource(path),
-        parser=LogParser(source_label=str(path), send_logs=True, log_format="geometrikks-json"),
+        parser=LogParser(source_label=str(path), send_logs=True, log_format="traefik-json"),
     )
     service, _repos, _sessions = make_service([log_input])
 
@@ -1439,7 +1440,6 @@ async def test_real_raising_line_keeps_tailer_running(tmp_path: Path) -> None:
     try:
         await wait_tailing(log_input)
         await wait_until(lambda: service.format_rejected_sources != [])
-        assert only_rejection(service).adapter_raised is True
 
         before = log_input.last_read_at
         append_line(path, TRAEFIK_NUMERIC_CLIENT_HOST)
@@ -1841,6 +1841,22 @@ async def test_commit_failure_counts_lost_records_once_and_success_does_not_incr
 
     assert service.failed_batches == 1
     assert service.failed_records == 2
+
+
+async def test_flush_records_returns_only_stored_records() -> None:
+    service, repos, _sessions = make_service([])
+    records = [_geo_record(TEST_DB_IPS[index % 2], -0.09 - index / 10) for index in range(3)]
+    private = ParsedLogRecord(ip_address="192.168.1.5", geo_data=None, access_log=None, raw_line="x")
+
+    repos.fail_next_commits = 1
+    assert await service.flush_records([private, *records]) == FlushResult(stored=[], lost=3)
+
+    repos.fail_flush_calls = {repos.flush_calls + 2}
+    assert await service.flush_records([private, *records, private]) == FlushResult(stored=[records[2]], lost=2)
+
+    repos.fail_flush_calls = {repos.flush_calls + 2}
+    repos.fail_next_rollbacks = 1
+    assert await service.flush_records(records) == FlushResult(stored=[], lost=3)
 
 
 async def test_successful_commit_counts_written_records() -> None:

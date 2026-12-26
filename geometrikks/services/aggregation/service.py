@@ -7,7 +7,6 @@ TimescaleDB continuous aggregates handle:
 
 This service handles tasks that require application logic:
 - GeoLocation.last_hit refresh (updates regular table from hypertable data)
-- Manual CAGG refresh for backfilling
 """
 
 from __future__ import annotations
@@ -18,7 +17,6 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import CursorResult, text
 
 from geometrikks.server.logging import get_logger
-from geometrikks.server.timescale import ALL_CAGGS
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,7 +30,6 @@ class AggregationService:
     TimescaleDB continuous aggregates automatically handle hourly/daily
     aggregations with HyperLogLog for unique counts. This service provides:
     1. GeoLocation.last_hit refresh (updates regular table)
-    2. Manual aggregate refresh if needed
 
     Example:
         service = AggregationService(session=session)
@@ -84,23 +81,3 @@ class AggregationService:
         except Exception as exc:
             logger.exception("location_last_hits_refresh_failed", error=str(exc))
             raise
-
-    async def force_refresh_continuous_aggregates(self) -> None:
-        """Force refresh of TimescaleDB continuous aggregates.
-
-        Call this if you need to update aggregates immediately rather than
-        waiting for the scheduled refresh policy. Useful after bulk data imports.
-
-        Note: This uses CALL statements which must be executed outside of
-        a transaction. Consider using the scheduler's refresh functions instead.
-        """
-        for cagg_name in ALL_CAGGS:
-            try:
-                await self.session.execute(
-                    text(f"CALL refresh_continuous_aggregate('{cagg_name}', NULL, NOW())")
-                )
-                logger.info("Refreshed %s", cagg_name)
-            except Exception as e:
-                logger.warning("Failed to refresh %s: %s", cagg_name, e)
-
-        logger.info("Forced refresh of all continuous aggregates complete")

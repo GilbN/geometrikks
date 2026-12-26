@@ -70,9 +70,9 @@ class SeedWriter:
     async def refresh_aggregates(self, *, through_open_bucket: bool = False) -> list[str]:
         """Refresh every GeoMetrikks aggregate from the start of time; return the ones that failed.
 
-        Matches the app's six-hourly full refresh, which stops at each view's
-        bucket that is still filling. Materializing that bucket would move the
-        watermark past it and hide its later rows from real-time queries.
+        Stops at each view's bucket that is still filling, as the app does.
+        Materializing that bucket would move the watermark past it and hide
+        its later rows from real-time queries.
         """
         existing = await self.conn.fetch(
             "SELECT name FROM unnest($1::text[]) AS name WHERE to_regclass(name) IS NOT NULL",

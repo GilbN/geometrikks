@@ -22,32 +22,23 @@ def _ceil_bucket(at: datetime, step: timedelta) -> datetime:
     return floored if floored == ensure_utc(at) else floored + step
 
 
-def uncovered_bucket_gaps(
+def covered_bucket_ranges(
     a_start: datetime,
     a_end: datetime,
     step: timedelta,
     chunks: Sequence[tuple[datetime, datetime]],
 ) -> list[tuple[datetime, datetime]]:
-    """Return sub-intervals of ``[a_start, a_end)`` not wholly covered by ``chunks``.
+    """Return sub-intervals of ``[a_start, a_end)`` wholly covered by ``chunks``.
 
     Adjacent or overlapping chunk intervals are merged first, then snapped
     inward to whole ``step`` buckets so a chunk that covers only part of a
     bucket does not mark that bucket as covered.
     """
     a_start, a_end = ensure_utc(a_start), ensure_utc(a_end)
-    if a_start >= a_end:
-        return []
-
-    normalized = sorted(
-        (ensure_utc(start), ensure_utc(end))
-        for start, end in chunks
-        if ensure_utc(end) > a_start and ensure_utc(start) < a_end
-    )
-    if not normalized:
-        return [(a_start, a_end)]
-
     merged: list[tuple[datetime, datetime]] = []
-    for start, end in normalized:
+    for start, end in sorted((ensure_utc(start), ensure_utc(end)) for start, end in chunks):
+        if end <= a_start or start >= a_end:
+            continue
         if merged and start <= merged[-1][1]:
             merged[-1] = (merged[-1][0], max(merged[-1][1], end))
         else:
@@ -59,10 +50,20 @@ def uncovered_bucket_gaps(
         snapped_end = min(a_end, _floor_bucket(end, step))
         if snapped_start < snapped_end:
             covered.append((snapped_start, snapped_end))
+    return covered
 
+
+def uncovered_bucket_gaps(
+    a_start: datetime,
+    a_end: datetime,
+    step: timedelta,
+    chunks: Sequence[tuple[datetime, datetime]],
+) -> list[tuple[datetime, datetime]]:
+    """Return sub-intervals of ``[a_start, a_end)`` that ``covered_bucket_ranges`` leaves out."""
+    a_start, a_end = ensure_utc(a_start), ensure_utc(a_end)
     gaps: list[tuple[datetime, datetime]] = []
     cursor = a_start
-    for start, end in covered:
+    for start, end in covered_bucket_ranges(a_start, a_end, step, chunks):
         if cursor < start:
             gaps.append((cursor, start))
         cursor = max(cursor, end)

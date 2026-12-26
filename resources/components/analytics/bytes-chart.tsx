@@ -106,6 +106,7 @@ export function BytesChart() {
     <SignalPanel
       title={TITLE}
       state={state}
+      refreshFailed={isError}
       error={error?.message ?? "Failed to load bandwidth."}
       onRetry={() => void refetch()}
       bodyClassName="min-h-[196px] max-md:min-h-[170px]"

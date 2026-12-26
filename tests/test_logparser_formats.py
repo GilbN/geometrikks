@@ -15,6 +15,7 @@ from geometrikks.services.logparser.formats import (
 )
 from geometrikks.services.logparser.formats.base import (
     VALID_HTTP_METHODS,
+    JsonLogLineFormat,
     detect_probe,
     host_from_addr,
     parse_seconds,
@@ -646,6 +647,34 @@ def test_traefik_parse_fields_dropped_junk_line_skipped() -> None:
 def test_traefik_parse_non_json_returns_none() -> None:
     assert TraefikJsonFormat().parse(NGINX_LINE) is None
     assert TraefikJsonFormat().parse("{broken json") is None
+
+
+@pytest.mark.parametrize(
+    "odd_fields",
+    [
+        {"ClientHost": 5, "ClientAddr": None},
+        {"ClientHost": ["203.0.113.7"], "ClientAddr": ["203.0.113.7"]},
+        {"StartUTC": "2026-08-07T10:34:56", "StartLocal": None, "time": None},
+        {"RequestPath": "/\ud800"},
+        {"DownstreamStatus": True},
+    ],
+    ids=["number", "list", "no-utc-offset", "lone-surrogate", "boolean-status"],
+)
+def test_traefik_parse_skips_a_line_it_cannot_store(odd_fields: dict[str, object]) -> None:
+    assert TraefikJsonFormat().parse(json.dumps(json.loads(TRAEFIK_FULL) | odd_fields)) is None
+
+
+def test_traefik_parse_drops_odd_optional_values() -> None:
+    odd_fields = {"ClientHost": 5, "ClientUsername": 5, "RequestPath": ["/"], "Duration": 10**400}
+    norm = TraefikJsonFormat().parse(json.dumps(json.loads(TRAEFIK_FULL) | odd_fields))
+    assert norm is not None
+    assert norm.ip_address == "172.19.0.1"  # from ClientAddr
+    assert (norm.remote_user, norm.path, norm.request_time) == (None, None, None)
+
+
+@pytest.mark.parametrize("log_format", [TraefikJsonFormat(), CaddyJsonFormat(), GeometrikksJsonFormat()])
+def test_json_formats_skip_a_line_nested_too_deep(log_format: JsonLogLineFormat) -> None:
+    assert log_format.parse('{"x":' + "[" * 200_000 + "]" * 200_000 + "}") is None
 
 
 def test_traefik_geo_only_needs_ip_and_timestamp() -> None:
