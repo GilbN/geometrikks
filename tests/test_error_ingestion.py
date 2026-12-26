@@ -50,7 +50,7 @@ LUA_TAIL = "\t[C]: in function 'error', client: 192.0.2.9, server: _, request: \
 @pytest.fixture(autouse=True)
 def short_status_interval(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     # An idle consumer waits for the next status check before it sees that all tails have stopped.
-    if request.function is not test_unavailable_source_is_reported_once:
+    if request.function not in (test_unavailable_source_is_reported_once, test_stop_flushes_queued_lines):
         monkeypatch.setattr(error_service, "_STATUS_CHECK_INTERVAL", 0.05)
 
 

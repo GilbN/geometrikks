@@ -55,7 +55,7 @@ def _helper_app() -> Litestar:
             "order": order_by.sort_order,
         }
 
-    return Litestar(route_handlers=[rows], exception_handlers=EXCEPTION_HANDLERS)
+    return Litestar(route_handlers=[rows], exception_handlers=EXCEPTION_HANDLERS, logging_config=None)
 
 
 async def test_helper_defaults_to_the_first_page_and_the_default_sort():
