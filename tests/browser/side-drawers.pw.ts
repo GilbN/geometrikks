@@ -506,7 +506,7 @@ test.describe("desktop", () => {
     await expect(openDrawer(page)).toHaveCount(0)
     await page.keyboard.press("Escape")
 
-    await page.getByRole("link", { name: "Security", exact: true }).click()
+    await page.getByRole("link", { name: /^Security\b/ }).click()
     await page.getByRole("button", { name: "Ban IP" }).click()
     await expect(
       page
@@ -525,7 +525,7 @@ test.describe("phone held sideways at 844x390", () => {
   }) => {
     await login(page)
     await routeGeoLogsPoint(page)
-    // Back needs a previous page. The health response avoids loading the dashboard.
+    // If the drawer skips its history entry, Back will leave Geo Logs for /health.
     await page.goto("/health")
     await page.goto("/geo-logs")
     const card = await openGeoLogsCard(page)
