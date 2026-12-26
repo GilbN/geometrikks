@@ -9,7 +9,10 @@ import pytest
 import structlog
 
 from geometrikks.services.logparser import error_lines
-from geometrikks.services.logparser.error_formats import parse_error_line
+from geometrikks.services.logparser.error_formats import (
+    parse_error_line,
+    parse_error_line_result,
+)
 from geometrikks.services.logparser.error_formats.nginx import (
     LINE_CAP_BYTES,
     is_at_cap,
@@ -19,6 +22,7 @@ from geometrikks.services.logparser.error_formats.nginx import (
 from geometrikks.services.logparser.error_lines import (
     ErrorFields,
     ErrorLine,
+    SkipReason,
     clip_utf8,
     normalize_client,
     normalize_host,
@@ -579,3 +583,9 @@ def test_clip_logs_warning_once_then_debug(monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_a_head_with_a_leading_nul_looks_like_a_head() -> None:
     assert looks_like_head("\x002026/08/26 02:04:11 [error] 7#7: bad byte") is True
+
+
+@pytest.mark.parametrize("log_format", ["traefik-json", "caddy-json"])
+def test_json_error_line_nested_too_deep_is_skipped(log_format: str) -> None:
+    line = '{"x":' + "[" * 200_000 + "]" * 200_000 + "}"
+    assert parse_error_line_result(line, ZoneInfo("UTC"), log_format=log_format) == (None, SkipReason.INVALID)

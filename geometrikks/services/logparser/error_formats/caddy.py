@@ -134,7 +134,7 @@ class CaddyJsonErrorFormat:
             return SkipReason.WRONG_SHAPE
         try:
             entry = _decoder.decode(stripped)
-        except msgspec.DecodeError:
+        except (msgspec.DecodeError, RecursionError):
             return SkipReason.INVALID
 
         logger_name = clean_str(entry.logger)
