@@ -26,13 +26,21 @@ jobs:
         run: uv run ruff check
       - name: Type check
         run: uv run ty check geometrikks tests
+      - name: Test the integration planner
+        run: uv run --frozen pytest -q .github/scripts/test_integration_shards.py
       - name: Run unit tests
         run: uv run pytest -v --ignore=tests/integration
       - name: Config docs freshness
         run: uv run python scripts/generate_config_docs.py --check
 
-  backend-integration:
-    name: backend integration
+  integration-shard:
+    name: integration ${{ matrix.shard }}/${{ strategy.job-total }}
+    outputs:
+      shard-count: ${{ strategy.job-total }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -62,7 +70,37 @@ jobs:
           IT_DB_PORT: "5432"
           IT_DB_USER: geouser
           IT_DB_PASSWORD: geopass
-        run: uv run pytest -v tests/integration
+          IT_DB_NAME: geometrikks_it_${{ github.run_id }}_${{ github.run_attempt }}_${{ matrix.shard }}
+        run: uv run --frozen python .github/scripts/integration_shards.py run ${{ matrix.shard }} ${{ strategy.job-total }}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: integration-${{ matrix.shard }}
+          path: integration-${{ matrix.shard }}.json
+          # A partial rerun replaces only the reports for the shards that ran again.
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 30
+
+  backend-integration:
+    name: backend integration
+    needs: integration-shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every shard to succeed
+        run: test "${{ needs.integration-shard.result }}" = success
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: integration-*
+          path: reports
+      - name: Check all integration results against a fresh collection
+        run: uv run --frozen python .github/scripts/integration_shards.py verify "${{ needs.integration-shard.outputs.shard-count }}" reports/*/integration-*.json
 
   contracts:
     # The committed generated client (resources/generated/) must be exactly
