@@ -7,9 +7,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from geometrikks.server import lifecycle as lc
 from geometrikks.services.crowdsec import CrowdSecService
+from tests.startup import patch_startup
 from tests.support import enter_lifespan
-from tests.test_lifecycle_geoip import _patch_startup_collaborators
 
 if TYPE_CHECKING:
     from litestar import Litestar
@@ -22,13 +23,9 @@ def make_app() -> SimpleNamespace:
 
 
 async def test_startup_creates_service_when_enabled(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
 
     app = make_app()
     async with enter_lifespan(app):
@@ -36,11 +33,7 @@ async def test_startup_creates_service_when_enabled(monkeypatch):
 
 
 async def test_startup_without_config_sets_none(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
 
     app = make_app()
     async with enter_lifespan(app):
@@ -49,13 +42,10 @@ async def test_startup_without_config_sets_none(monkeypatch):
 
 async def test_startup_creates_service_even_without_database(monkeypatch):
     """The LAPI client does not need the DB; it must exist in DB-degraded mode."""
-    from geometrikks.server import lifecycle as lc
 
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch, db_available=False)
 
     app = make_app()
     async with enter_lifespan(app):
@@ -66,13 +56,10 @@ async def test_startup_without_database_disables_stream_poller(monkeypatch):
     """The poll job runs on the scheduler, which never starts in DB-degraded
     mode; a live poller would leave /ws/crowdsec clients hanging instead of
     closing 1013."""
-    from geometrikks.server import lifecycle as lc
 
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch, db_available=False)
 
     app = make_app()
     async with enter_lifespan(app):
@@ -82,7 +69,6 @@ async def test_startup_without_database_disables_stream_poller(monkeypatch):
 
 async def test_crowdsec_lifespan_closes_service_on_exit(monkeypatch):
     """The manager owns its own cleanup: exit closes the LAPI client."""
-    from geometrikks.server import lifecycle as lc
 
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
@@ -107,14 +93,11 @@ def test_controller_registered_in_routes(monkeypatch):
 
 
 async def test_startup_creates_stream_poller_when_enabled(monkeypatch):
-    from geometrikks.server import lifecycle as lc
     from geometrikks.services.crowdsec.stream import CrowdSecStreamPoller
 
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
 
     app = make_app()
     async with enter_lifespan(app):
@@ -130,14 +113,10 @@ async def test_startup_creates_stream_poller_when_enabled(monkeypatch):
 
 
 async def test_scheduler_disabled_keeps_service_without_stream_poller(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
     monkeypatch.setenv("SCHEDULER_ENABLED", "false")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     poller_factory = MagicMock()
     monkeypatch.setattr(lc, "CrowdSecStreamPoller", poller_factory)
 

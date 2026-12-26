@@ -11,8 +11,10 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 import structlog
 
+from geometrikks.config.settings import Settings
+from geometrikks.server import lifecycle as lc
+from tests.startup import patch_startup
 from tests.support import enter_lifespan
-from tests.test_lifecycle_geoip import _patch_startup_collaborators
 
 pytestmark = pytest.mark.anyio
 
@@ -34,13 +36,10 @@ async def test_teardown_runs_in_reverse_startup_order(monkeypatch):
     """Both ingestion services stop before the scheduler, which stops before
     the CrowdSec client closes: nothing keeps writing or polling during
     teardown."""
-    from geometrikks.server import lifecycle as lc
 
     _enable_crowdsec(monkeypatch)
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch)
 
     order: list[str] = []
     error_ingestion = MagicMock()
@@ -66,7 +65,6 @@ async def test_teardown_runs_in_reverse_startup_order(monkeypatch):
 
 async def test_core_state_lifespan_initializes_advisory_registry():
     from geometrikks.lib.advisories import AdvisoryRegistry
-    from geometrikks.server import lifecycle as lc
 
     app = SimpleNamespace(state=SimpleNamespace())
     async with lc.core_state_lifespan(cast("Any", app)):
@@ -81,13 +79,9 @@ def _legacy_env_events(
 
 @pytest.mark.parametrize("mode", ["full", "agent"])
 async def test_startup_logs_old_env_names_once(monkeypatch, mode):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("APP_MODE", mode)
     monkeypatch.setenv("LOGPARSER_HOST_NAME", "edge-01")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     monkeypatch.setattr(lc, "wait_for_schema", AsyncMock(return_value="ready"))
 
     app = SimpleNamespace(state=SimpleNamespace())
@@ -105,12 +99,8 @@ async def test_startup_logs_old_env_names_once(monkeypatch, mode):
 
 
 async def test_startup_without_old_env_names_logs_nothing(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("LOGPARSER_SERVER_NAME", "edge-01")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
 
     app = SimpleNamespace(state=SimpleNamespace())
     with structlog.testing.capture_logs() as captured:
@@ -128,16 +118,12 @@ def _tls_file_events(
 
 @pytest.mark.parametrize("mode", ["full", "agent"])
 async def test_startup_warns_about_an_unusable_tls_file(monkeypatch, tmp_path, mode):
-    from geometrikks.server import lifecycle as lc
-
     missing_path = str(tmp_path / "ca.crt")
     monkeypatch.setenv("APP_MODE", mode)
     monkeypatch.setenv("PGSSLROOTCERT", missing_path)
     monkeypatch.delenv("PGSSLCERT", raising=False)
     monkeypatch.delenv("PGSSLKEY", raising=False)
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     monkeypatch.setattr(lc, "wait_for_schema", AsyncMock(return_value="ready"))
 
     app = SimpleNamespace(state=SimpleNamespace())
@@ -154,14 +140,10 @@ async def test_startup_warns_about_an_unusable_tls_file(monkeypatch, tmp_path, m
 
 @pytest.mark.parametrize("mode", ["full", "agent"])
 async def test_startup_is_quiet_without_tls_variables(monkeypatch, mode):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("APP_MODE", mode)
     for variable in ("PGSSLROOTCERT", "PGSSLCERT", "PGSSLKEY"):
         monkeypatch.delenv(variable, raising=False)
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     monkeypatch.setattr(lc, "wait_for_schema", AsyncMock(return_value="ready"))
 
     app = SimpleNamespace(state=SimpleNamespace())
@@ -175,12 +157,9 @@ async def test_startup_is_quiet_without_tls_variables(monkeypatch, mode):
 async def test_startup_failure_unwinds_started_managers(monkeypatch):
     """A migration failure fails startup, but the CrowdSec client the earlier
     manager already opened must still be closed (partial-startup cleanup)."""
-    from geometrikks.server import lifecycle as lc
 
     _enable_crowdsec(monkeypatch)
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     service = _patch_crowdsec_service(monkeypatch, lc)
     monkeypatch.setattr(lc, "migrate_database", AsyncMock(side_effect=RuntimeError("boom")))
 
@@ -198,12 +177,9 @@ async def test_startup_failure_unwinds_started_managers(monkeypatch):
 async def test_crowdsec_wiring_failure_still_closes_client(monkeypatch):
     """If setup fails after the LAPI client exists (poller construction),
     the manager's own cleanup must close the client."""
-    from geometrikks.server import lifecycle as lc
 
     _enable_crowdsec(monkeypatch)
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     service = _patch_crowdsec_service(monkeypatch, lc)
     monkeypatch.setattr(
         lc, "CrowdSecStreamPoller", MagicMock(side_effect=RuntimeError("poller boom"))
@@ -220,11 +196,8 @@ async def test_crowdsec_wiring_failure_still_closes_client(monkeypatch):
 async def test_scheduler_start_failure_still_shuts_down(monkeypatch):
     """If start() activates the scheduler and then raises, the running
     scheduler must still be shut down; ingestion never starts."""
-    from geometrikks.server import lifecycle as lc
 
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     scheduler = cast("AsyncMock", lc.create_scheduler).return_value
     scheduler.start = MagicMock(side_effect=RuntimeError("job store down"))
     scheduler.running = True
@@ -241,11 +214,8 @@ async def test_scheduler_start_failure_still_shuts_down(monkeypatch):
 async def test_ingestion_start_failure_still_stops_service(monkeypatch):
     """If start() activates tailers and then raises, the partially started
     service must still be stopped."""
-    from geometrikks.server import lifecycle as lc
 
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch)
     ingestion.start = AsyncMock(side_effect=RuntimeError("tailer exploded"))
 
     app = SimpleNamespace(state=SimpleNamespace())
@@ -265,11 +235,8 @@ async def test_ingestion_stops_counting_as_starting_once_startup_reaches_it(monk
     not degraded. Once startup has tried to start ingestion, the next heartbeat
     goes out at once."""
     from geometrikks.domain.instances.heartbeat import HeartbeatWriter
-    from geometrikks.server import lifecycle as lc
 
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=db_available, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch, db_available=db_available)
     app = SimpleNamespace(state=SimpleNamespace())
     starting_while_ingestion_starts: list[bool] = []
     ingestion.start = AsyncMock(
@@ -288,11 +255,8 @@ async def test_ingestion_stops_counting_as_starting_once_startup_reaches_it(monk
 @pytest.mark.parametrize("failing_step", ["scheduler", "ingestion"])
 async def test_failed_startup_writes_a_last_heartbeat_after_stopping_the_loop(monkeypatch, failing_step):
     from geometrikks.domain.instances.heartbeat import HeartbeatWriter
-    from geometrikks.server import lifecycle as lc
 
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch)
     app = SimpleNamespace(state=SimpleNamespace())
     order: list[str] = []
     starting_at_last_beat: list[bool] = []
@@ -325,11 +289,8 @@ async def test_failed_startup_writes_a_last_heartbeat_after_stopping_the_loop(mo
 
 async def test_a_failure_after_startup_writes_no_extra_heartbeat(monkeypatch):
     from geometrikks.domain.instances.heartbeat import HeartbeatWriter
-    from geometrikks.server import lifecycle as lc
 
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     beat = AsyncMock(return_value=True)
     monkeypatch.setattr(HeartbeatWriter, "beat", beat)
 
@@ -343,11 +304,8 @@ async def test_a_failure_after_startup_writes_no_extra_heartbeat(monkeypatch):
 
 async def test_db_degraded_mode_skips_scheduler_and_ingestion(monkeypatch):
     """DB-degraded mode serves the API but never starts DB-bound services."""
-    from geometrikks.server import lifecycle as lc
 
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch, db_available=False)
 
     app = SimpleNamespace(state=SimpleNamespace())
     async with enter_lifespan(app):
@@ -360,13 +318,10 @@ async def test_db_degraded_mode_skips_scheduler_and_ingestion(monkeypatch):
 
 
 async def test_degraded_start_registers_advisory_and_defers_the_poller(monkeypatch):
-    from geometrikks.server import lifecycle as lc
     from geometrikks.server import runtime
 
     _enable_crowdsec(monkeypatch)
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch, db_available=False)
     _patch_crowdsec_service(monkeypatch, lc)
     poller = cast("MagicMock", lc.CrowdSecStreamPoller).return_value
 
@@ -383,8 +338,6 @@ async def test_degraded_start_registers_advisory_and_defers_the_poller(monkeypat
 
 
 async def test_stop_functions_are_no_ops_without_state():
-    from geometrikks.server import lifecycle as lc
-
     app = SimpleNamespace(state=SimpleNamespace())
     await lc.stop_scheduler(cast("Any", app))
     await lc.stop_ingestion(cast("Any", app))
@@ -395,11 +348,8 @@ async def test_stop_functions_are_no_ops_without_state():
 async def test_start_scheduler_attaches_state_before_start(monkeypatch):
     """A start() that raises after activating the scheduler must leave it on
     state so stop_scheduler can shut it down."""
-    from geometrikks.server import lifecycle as lc
 
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     scheduler = cast("AsyncMock", lc.create_scheduler).return_value
     scheduler.start = MagicMock(side_effect=RuntimeError("job store down"))
     scheduler.running = True
@@ -419,8 +369,6 @@ async def test_start_scheduler_attaches_state_before_start(monkeypatch):
 async def test_stop_scheduler_waits_for_real_shutdown_before_detaching():
     from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
-    from geometrikks.server import lifecycle as lc
-
     scheduler = AsyncIOScheduler()
     scheduler.start()
     app = SimpleNamespace(
@@ -437,7 +385,6 @@ async def test_stop_scheduler_waits_for_real_shutdown_before_detaching():
 async def test_cancelled_ingestion_stop_retains_handle_for_later_cleanup(
     monkeypatch, tmp_path
 ):
-    from geometrikks.server import lifecycle as lc
     from geometrikks.services.ingestion import service as ingestion_module
     from tests.test_ingestion import make_input, make_service
 
@@ -487,18 +434,13 @@ async def test_cancelled_ingestion_stop_retains_handle_for_later_cleanup(
 async def test_agent_mode_waits_for_schema_and_skips_crowdsec(monkeypatch):
     """Agent mode never migrates or manages TimescaleDB objects -- it waits
     for the primary instance's schema instead -- and never wires CrowdSec."""
-    from geometrikks.config.settings import Settings
-    from geometrikks.server import lifecycle as lc
 
     monkeypatch.setenv("APP_MODE", "agent")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     wait_for_schema = AsyncMock(return_value="ready")
     monkeypatch.setattr(lc, "wait_for_schema", wait_for_schema)
 
     app = SimpleNamespace(state=SimpleNamespace())
-    app.state.settings = Settings()
     async with enter_lifespan(app):
         pass
 
@@ -514,17 +456,12 @@ async def test_agent_mode_waits_for_schema_and_skips_crowdsec(monkeypatch):
 async def test_agent_mode_schema_timeout_is_db_degraded(monkeypatch):
     """A schema wait that never reaches ready/newer degrades like an
     unreachable database: no scheduler, no ingestion."""
-    from geometrikks.config.settings import Settings
-    from geometrikks.server import lifecycle as lc
 
     monkeypatch.setenv("APP_MODE", "agent")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     monkeypatch.setattr(lc, "wait_for_schema", AsyncMock(return_value="timeout"))
 
     app = SimpleNamespace(state=SimpleNamespace())
-    app.state.settings = Settings()
     async with enter_lifespan(app):
         assert app.state.db_available is False
         assert app.state.schema_wait_result == "timeout"
@@ -538,16 +475,11 @@ async def test_ingestion_disabled_by_config_skips_construction(monkeypatch):
     the service -- mirrors the DB-degraded no-op path. /health tells
     "disabled by configuration" apart from degraded by reading
     settings.logparser.enabled directly."""
-    from geometrikks.config.settings import Settings
-    from geometrikks.server import lifecycle as lc
 
     monkeypatch.setenv("LOGPARSER_ENABLED", "false")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
 
     app = SimpleNamespace(state=SimpleNamespace())
-    app.state.settings = Settings()
     async with enter_lifespan(app):
         assert not hasattr(app.state, "ingestion_service")
 
@@ -558,19 +490,14 @@ async def test_ingestion_disabled_by_config_skips_construction(monkeypatch):
 async def test_agent_schema_ready_triggers_server_location_upsert(monkeypatch):
     """A successful schema wait records this agent's detected location for
     each server name it tails."""
-    from geometrikks.config.settings import Settings
-    from geometrikks.server import lifecycle as lc
 
     monkeypatch.setenv("APP_MODE", "agent")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     monkeypatch.setattr(lc, "wait_for_schema", AsyncMock(return_value="ready"))
     upsert = AsyncMock()
     monkeypatch.setattr(lc, "upsert_auto_server_locations", upsert)
 
     app = SimpleNamespace(state=SimpleNamespace())
-    app.state.settings = Settings()
     async with enter_lifespan(app):
         pass
 
@@ -583,21 +510,16 @@ async def test_agent_schema_ready_triggers_server_location_upsert(monkeypatch):
 async def test_error_only_agent_skips_server_location_upsert(monkeypatch):
     """An agent that reads only error logs adds no map beacon: its server has
     no traffic to show."""
-    from geometrikks.config.settings import Settings
-    from geometrikks.server import lifecycle as lc
 
     monkeypatch.setenv("APP_MODE", "agent")
     monkeypatch.setenv("LOGPARSER_ENABLED", "false")
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     monkeypatch.setattr(lc, "wait_for_schema", AsyncMock(return_value="ready"))
     upsert = AsyncMock()
     monkeypatch.setattr(lc, "upsert_auto_server_locations", upsert)
 
     app = SimpleNamespace(state=SimpleNamespace())
-    app.state.settings = Settings()
     async with enter_lifespan(app):
         pass
 
@@ -608,19 +530,14 @@ async def test_error_only_agent_skips_server_location_upsert(monkeypatch):
 async def test_agent_schema_timeout_skips_server_location_upsert(monkeypatch):
     """A timed-out schema wait leaves server_locations untouched: the agent is
     already going degraded, there is nothing trustworthy to record."""
-    from geometrikks.config.settings import Settings
-    from geometrikks.server import lifecycle as lc
 
     monkeypatch.setenv("APP_MODE", "agent")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     monkeypatch.setattr(lc, "wait_for_schema", AsyncMock(return_value="timeout"))
     upsert = AsyncMock()
     monkeypatch.setattr(lc, "upsert_auto_server_locations", upsert)
 
     app = SimpleNamespace(state=SimpleNamespace())
-    app.state.settings = Settings()
     async with enter_lifespan(app):
         pass
 
@@ -630,19 +547,14 @@ async def test_agent_schema_timeout_skips_server_location_upsert(monkeypatch):
 async def test_full_startup_reconciles_overrides_and_upserts(monkeypatch):
     """A primary instance always reconciles MAP_SERVER_LOCATIONS overrides and,
     when it also tails logs, records its own auto-detected location."""
-    from geometrikks.config.settings import Settings
-    from geometrikks.server import lifecycle as lc
 
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     reconcile = AsyncMock()
     upsert = AsyncMock()
     monkeypatch.setattr(lc, "reconcile_override_server_locations", reconcile)
     monkeypatch.setattr(lc, "upsert_auto_server_locations", upsert)
 
     app = SimpleNamespace(state=SimpleNamespace())
-    app.state.settings = Settings()
     async with enter_lifespan(app):
         pass
 
@@ -653,20 +565,15 @@ async def test_full_startup_reconciles_overrides_and_upserts(monkeypatch):
 async def test_ui_head_reconciles_but_does_not_upsert(monkeypatch):
     """LOGPARSER_ENABLED=false tails nothing under its own server name, so it
     still reconciles overrides but skips the auto upsert."""
-    from geometrikks.config.settings import Settings
-    from geometrikks.server import lifecycle as lc
 
     monkeypatch.setenv("LOGPARSER_ENABLED", "false")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     reconcile = AsyncMock()
     upsert = AsyncMock()
     monkeypatch.setattr(lc, "reconcile_override_server_locations", reconcile)
     monkeypatch.setattr(lc, "upsert_auto_server_locations", upsert)
 
     app = SimpleNamespace(state=SimpleNamespace())
-    app.state.settings = Settings()
     async with enter_lifespan(app):
         pass
 
@@ -677,18 +584,13 @@ async def test_ui_head_reconciles_but_does_not_upsert(monkeypatch):
 async def test_full_startup_server_location_failure_does_not_block_startup(monkeypatch):
     """Server locations are presentation data: a write failure logs a warning and
     startup still reaches a healthy, DB-available state."""
-    from geometrikks.config.settings import Settings
-    from geometrikks.server import lifecycle as lc
 
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     monkeypatch.setattr(
         lc, "reconcile_override_server_locations", AsyncMock(side_effect=RuntimeError("db boom"))
     )
 
     app = SimpleNamespace(state=SimpleNamespace())
-    app.state.settings = Settings()
     async with enter_lifespan(app):
         assert app.state.db_available is True
 
@@ -696,18 +598,13 @@ async def test_full_startup_server_location_failure_does_not_block_startup(monke
 async def test_ingestion_wires_per_file_server_names(monkeypatch):
     """Each tailed file's source gets its positional server name; the service
     fallback gets the first resolved server name."""
-    from geometrikks.config.settings import Settings
-    from geometrikks.server import lifecycle as lc
 
     monkeypatch.setenv("LOGPARSER_LOG_PATHS", '["/a.log", "/b.log"]')
     monkeypatch.setenv("LOGPARSER_SERVER_NAME", '["vps-1", "vps-2"]')
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     monkeypatch.setattr(lc, "FileSource", MagicMock())
 
     app = SimpleNamespace(state=SimpleNamespace())
-    app.state.settings = Settings()
     async with enter_lifespan(app):
         pass
 
@@ -735,8 +632,6 @@ class _StartupWaitClock:
 
 
 async def test_wait_for_database_clamps_probe_timeout_to_remaining_budget(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("DISABLE_WAIT", "false")
     clock = _StartupWaitClock()
     timeouts: list[float] = []
@@ -755,8 +650,6 @@ async def test_wait_for_database_clamps_probe_timeout_to_remaining_budget(monkey
 
 
 async def test_wait_for_database_does_not_probe_at_deadline(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("DISABLE_WAIT", "false")
     clock = _StartupWaitClock()
     probes = 0
@@ -776,8 +669,6 @@ async def test_wait_for_database_does_not_probe_at_deadline(monkeypatch):
 
 
 async def test_wait_for_database_returns_on_success(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("DISABLE_WAIT", "false")
     clock = _StartupWaitClock()
     answers = iter([False, True])
@@ -796,8 +687,6 @@ async def test_wait_for_database_returns_on_success(monkeypatch):
 async def test_wait_for_database_zero_or_disabled_probes_once(
     monkeypatch, disable_wait: bool
 ):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("DISABLE_WAIT", str(disable_wait).lower())
     timeouts: list[float] = []
 
@@ -814,8 +703,6 @@ async def test_wait_for_database_zero_or_disabled_probes_once(
 
 
 async def test_wait_for_database_propagates_cancellation(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("DISABLE_WAIT", "false")
 
     async def cancelled(app, timeout: float = 10.0) -> bool:
@@ -882,11 +769,7 @@ def _session_gates_open(app: SimpleNamespace) -> bool:
 
 
 async def test_healthy_startup_opens_the_session_store(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     app = SimpleNamespace(state=SimpleNamespace())
     async with enter_lifespan(app):
         assert app.state.session_store_ready is True
@@ -917,13 +800,10 @@ def _patch_recovery(monkeypatch, lc, answers: list[bool]) -> _RecoveryClock:
 
 
 async def test_recovery_runs_deferred_startup_with_capped_backoff(monkeypatch):
-    from geometrikks.server import lifecycle as lc
     from geometrikks.server import runtime
 
     _enable_crowdsec(monkeypatch)
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch, db_available=False)
     _patch_crowdsec_service(monkeypatch, lc)
     poller = cast("MagicMock", lc.CrowdSecStreamPoller).return_value
     backend = MagicMock(recover=AsyncMock())
@@ -959,14 +839,10 @@ async def test_recovery_runs_deferred_startup_with_capped_backoff(monkeypatch):
 
 
 async def test_scheduler_disabled_recovery_never_activates_crowdsec_poller(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     _enable_crowdsec(monkeypatch)
     monkeypatch.setenv("SCHEDULER_ENABLED", "false")
     real_create_scheduler = lc.create_scheduler
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch, db_available=False)
     create_scheduler = AsyncMock(wraps=real_create_scheduler)
     monkeypatch.setattr(lc, "create_scheduler", create_scheduler)
     _patch_crowdsec_service(monkeypatch, lc)
@@ -995,13 +871,10 @@ async def test_scheduler_disabled_recovery_never_activates_crowdsec_poller(monke
 @pytest.mark.parametrize("stage", ["migration", "database setup", "scheduler", "ingestion"])
 async def test_recovery_failure_is_terminal_and_unwinds_partial_services(monkeypatch, stage):
     from geometrikks.lib.advisories import DATABASE_RECOVERY_FAILED
-    from geometrikks.server import lifecycle as lc
     from geometrikks.server import runtime
 
     _enable_crowdsec(monkeypatch)
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch, db_available=False)
     _patch_crowdsec_service(monkeypatch, lc)
     poller = cast("MagicMock", lc.CrowdSecStreamPoller).return_value
     scheduler = cast("AsyncMock", lc.create_scheduler).return_value
@@ -1052,11 +925,7 @@ async def test_recovery_failure_is_terminal_and_unwinds_partial_services(monkeyp
 
 
 async def test_recovery_continues_when_channels_backend_recover_fails(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch, db_available=False)
     clock = _patch_recovery(monkeypatch, lc, [True])
     backend = MagicMock(recover=AsyncMock(side_effect=OSError("still refused")))
     app = SimpleNamespace(state=SimpleNamespace(channels_backend=backend))
@@ -1070,11 +939,7 @@ async def test_recovery_continues_when_channels_backend_recover_fails(monkeypatc
 
 
 async def test_shutdown_cancels_a_pending_recovery(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch, db_available=False)
     clock = _patch_recovery(monkeypatch, lc, [])
     app = SimpleNamespace(state=SimpleNamespace())
     async with enter_lifespan(app):
@@ -1090,12 +955,8 @@ async def test_shutdown_cancels_a_pending_recovery(monkeypatch):
 async def test_shutdown_during_recovery_unwinds_before_client_closes(
     monkeypatch, stage, cancel_before_shutdown
 ):
-    from geometrikks.server import lifecycle as lc
-
     _enable_crowdsec(monkeypatch)
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch, db_available=False)
     service = _patch_crowdsec_service(monkeypatch, lc)
     poller = cast("MagicMock", lc.CrowdSecStreamPoller).return_value
     clock = _patch_recovery(monkeypatch, lc, [True])
@@ -1161,13 +1022,10 @@ async def test_shutdown_during_recovery_unwinds_before_client_closes(
 async def test_recovery_cleanup_failure_keeps_handle_and_still_stops_scheduler(
     monkeypatch, cleanup_cancelled
 ):
-    from geometrikks.server import lifecycle as lc
     from geometrikks.server import runtime
 
     _enable_crowdsec(monkeypatch)
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch, db_available=False)
     _patch_crowdsec_service(monkeypatch, lc)
     clock = _patch_recovery(monkeypatch, lc, [True])
     ingestion.start.side_effect = RuntimeError("tailer exploded")
@@ -1193,8 +1051,6 @@ async def test_recovery_cleanup_failure_keeps_handle_and_still_stops_scheduler(
 
 
 async def test_recovery_lifespan_awaits_already_completed_task(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setattr(lc, "_recover_database", AsyncMock(side_effect=RuntimeError("unexpected task error")))
     app = SimpleNamespace(state=SimpleNamespace(db_available=False))
     finished = asyncio.Event()
@@ -1207,13 +1063,8 @@ async def test_recovery_lifespan_awaits_already_completed_task(monkeypatch):
 
 @pytest.mark.parametrize("agent", [False, True])
 async def test_no_recovery_task_for_healthy_startup_or_agent(monkeypatch, agent):
-    from geometrikks.config.settings import Settings
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("APP_MODE", "agent" if agent else "full")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     monkeypatch.setattr(lc, "wait_for_schema", AsyncMock(return_value="timeout"))
     app = SimpleNamespace(state=SimpleNamespace(settings=Settings()))
     async with enter_lifespan(app):
@@ -1221,12 +1072,8 @@ async def test_no_recovery_task_for_healthy_startup_or_agent(monkeypatch, agent)
 
 
 async def test_recovery_respects_disabled_ingestion(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("LOGPARSER_ENABLED", "false")
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch, db_available=False)
     clock = _patch_recovery(monkeypatch, lc, [True])
     app = SimpleNamespace(state=SimpleNamespace())
     async with enter_lifespan(app):
@@ -1240,8 +1087,6 @@ async def test_recovery_respects_disabled_ingestion(monkeypatch):
 async def test_recovery_elapsed_time_includes_bringup_and_service_start(monkeypatch):
     from datetime import datetime, timedelta
 
-    from geometrikks.server import lifecycle as lc
-
     now = datetime(2026, 9, 6, tzinfo=UTC)
 
     class RecoveryDateTime(datetime):
@@ -1252,9 +1097,7 @@ async def test_recovery_elapsed_time_includes_bringup_and_service_start(monkeypa
     monkeypatch.setattr(lc, "datetime", RecoveryDateTime)
     log = MagicMock()
     monkeypatch.setattr(lc, "logger", log)
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch, db_available=False)
     clock = _patch_recovery(monkeypatch, lc, [True])
     app = SimpleNamespace(state=SimpleNamespace())
 
@@ -1283,13 +1126,10 @@ async def test_recovery_elapsed_time_includes_bringup_and_service_start(monkeypa
 async def test_recovery_shutdown_waits_for_migration_worker(monkeypatch, worker_fails):
     import threading
 
-    from geometrikks.server import lifecycle as lc
     from geometrikks.server import migrations
 
     _enable_crowdsec(monkeypatch)
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch, db_available=False)
     service = _patch_crowdsec_service(monkeypatch, lc)
     clock = _patch_recovery(monkeypatch, lc, [True])
     monkeypatch.setattr(lc, "migrate_database", migrations.migrate_database)
@@ -1354,8 +1194,6 @@ async def test_recovery_shutdown_waits_for_migration_worker(monkeypatch, worker_
 
 
 async def test_oidc_lifespan_warms_up_discovery_and_closes_the_client():
-    from geometrikks.server import lifecycle as lc
-
     client = SimpleNamespace(warm_up=AsyncMock(), aclose=AsyncMock())
     app = SimpleNamespace(state=SimpleNamespace(oidc_client=client))
     async with lc.oidc_lifespan(cast("Any", app)):
@@ -1370,7 +1208,6 @@ async def test_oidc_lifespan_survives_a_warm_up_failure_during_shutdown():
     """A warm-up still failing at shutdown must not stop the client from
     closing or propagate out of the lifespan.
     """
-    from geometrikks.server import lifecycle as lc
 
     async def failing_warm_up() -> None:
         raise RuntimeError("discovery boom")
@@ -1389,20 +1226,14 @@ async def test_oidc_lifespan_survives_a_warm_up_failure_during_shutdown():
 
 
 async def test_oidc_lifespan_is_a_no_op_without_a_client():
-    from geometrikks.server import lifecycle as lc
-
     app = SimpleNamespace(state=SimpleNamespace())
     async with lc.oidc_lifespan(cast("Any", app)):
         pass
 
 
 async def test_heartbeat_starts_before_the_database_gate():
-    from geometrikks.server import lifecycle as lc
-
     assert lc.LIFESPAN.index(lc.heartbeat_lifespan) < lc.LIFESPAN.index(lc.database_lifespan)
 
 
 async def test_heartbeat_stops_before_every_other_manager():
-    from geometrikks.server import lifecycle as lc
-
     assert lc.LIFESPAN[-1] is lc.heartbeat_shutdown_lifespan

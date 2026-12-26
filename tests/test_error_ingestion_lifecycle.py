@@ -14,9 +14,11 @@ from zoneinfo import ZoneInfo
 import pytest
 from structlog.testing import capture_logs
 
+from geometrikks.config.settings import Settings
+from geometrikks.server import lifecycle as lc
+from tests.startup import patch_startup
 from tests.support import enter_lifespan
 from tests.test_file_source import wait_until
-from tests.test_lifecycle_geoip import _patch_startup_collaborators
 from tests.test_lifespan import _patch_recovery
 
 pytestmark = pytest.mark.anyio
@@ -37,13 +39,10 @@ def _error_events(logs: list[MutableMapping[str, Any]]) -> list[MutableMapping[s
 
 
 async def test_lifespan_order():
-    from geometrikks.server import lifecycle as lc
-
     assert lc.LIFESPAN.index(lc.error_ingestion_lifespan) == lc.LIFESPAN.index(lc.ingestion_lifespan) + 1
 
 
 async def test_runs_with_logparser_disabled(monkeypatch, tmp_path):
-    from geometrikks.server import lifecycle as lc
     from geometrikks.server import runtime
 
     error_log = tmp_path / "error.log"
@@ -51,9 +50,7 @@ async def test_runs_with_logparser_disabled(monkeypatch, tmp_path):
     monkeypatch.setenv("LOGPARSER_ENABLED", "false")
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", str(error_log))
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_TIMEZONES", "Europe/Oslo")
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch)
 
     app = SimpleNamespace(state=SimpleNamespace())
     with capture_logs() as logs:
@@ -72,9 +69,7 @@ async def test_runs_with_logparser_disabled(monkeypatch, tmp_path):
 
 
 async def test_disabled_when_no_paths(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
-    _patch_startup_collaborators(monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True))
+    patch_startup(monkeypatch)
     error_service_class = MagicMock()
     monkeypatch.setattr(lc, "ErrorLogIngestionService", error_service_class)
 
@@ -88,11 +83,9 @@ async def test_disabled_when_no_paths(monkeypatch):
 
 
 async def test_invalid_tz_env_warns(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("TZ", "CET-1CEST")
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    _patch_startup_collaborators(monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True))
+    patch_startup(monkeypatch)
     _patch_error_service(monkeypatch, lc)
 
     app = SimpleNamespace(state=SimpleNamespace())
@@ -108,11 +101,9 @@ async def test_invalid_tz_env_warns(monkeypatch):
 
 
 async def test_unset_tz_env_warns_that_error_logs_read_as_utc(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.delenv("TZ", raising=False)
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    _patch_startup_collaborators(monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True))
+    patch_startup(monkeypatch)
     _patch_error_service(monkeypatch, lc)
 
     app = SimpleNamespace(state=SimpleNamespace())
@@ -129,12 +120,10 @@ async def test_unset_tz_env_warns_that_error_logs_read_as_utc(monkeypatch):
 
 
 async def test_unset_tz_env_does_not_warn_when_every_source_has_a_zone(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.delenv("TZ", raising=False)
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_TIMEZONES", "Europe/Oslo")
-    _patch_startup_collaborators(monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True))
+    patch_startup(monkeypatch)
     _patch_error_service(monkeypatch, lc)
 
     app = SimpleNamespace(state=SimpleNamespace())
@@ -146,12 +135,10 @@ async def test_unset_tz_env_does_not_warn_when_every_source_has_a_zone(monkeypat
 
 
 async def test_invalid_tz_env_does_not_warn_when_every_source_has_a_zone(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("TZ", "CET-1CEST")
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_TIMEZONES", "Europe/Oslo")
-    _patch_startup_collaborators(monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True))
+    patch_startup(monkeypatch)
     _patch_error_service(monkeypatch, lc)
 
     app = SimpleNamespace(state=SimpleNamespace())
@@ -165,11 +152,9 @@ async def test_invalid_tz_env_does_not_warn_when_every_source_has_a_zone(monkeyp
 
 
 async def test_valid_tz_env_does_not_warn(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("TZ", ":Europe/Oslo")
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    _patch_startup_collaborators(monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True))
+    patch_startup(monkeypatch)
     _patch_error_service(monkeypatch, lc)
 
     app = SimpleNamespace(state=SimpleNamespace())
@@ -184,10 +169,8 @@ async def test_valid_tz_env_does_not_warn(monkeypatch):
 
 
 async def test_db_degraded_boot_starts_no_error_service(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    _patch_startup_collaborators(monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True))
+    patch_startup(monkeypatch, db_available=False)
     error_service_class = MagicMock()
     monkeypatch.setattr(lc, "ErrorLogIngestionService", error_service_class)
     monkeypatch.setattr(lc, "_recover_database", AsyncMock())
@@ -200,13 +183,10 @@ async def test_db_degraded_boot_starts_no_error_service(monkeypatch):
 
 
 async def test_start_failure_does_not_block_app(monkeypatch):
-    from geometrikks.server import lifecycle as lc
     from geometrikks.services.ingestion.error_service import ErrorLogIngestionService
 
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch)
     monkeypatch.setattr(ErrorLogIngestionService, "start", AsyncMock(side_effect=RuntimeError("boom")))
 
     app = SimpleNamespace(state=SimpleNamespace())
@@ -223,12 +203,8 @@ async def test_start_failure_does_not_block_app(monkeypatch):
 
 
 async def test_shutdown_stop_failure_is_contained(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch)
     error_service = _patch_error_service(monkeypatch, lc)
     error_service.stop.side_effect = RuntimeError("consumer died")
 
@@ -242,12 +218,8 @@ async def test_shutdown_stop_failure_is_contained(monkeypatch):
 
 
 async def test_stalled_error_stop_does_not_delay_the_access_stop(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch)
     scheduler = cast("AsyncMock", lc.create_scheduler).return_value
     scheduler.running = True
     order: list[str] = []
@@ -291,12 +263,8 @@ async def test_stalled_error_stop_does_not_delay_the_access_stop(monkeypatch):
 
 
 async def test_error_stop_failure_still_stops_access_and_scheduler(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch)
     scheduler = cast("AsyncMock", lc.create_scheduler).return_value
     scheduler.running = True
 
@@ -318,12 +286,8 @@ async def test_error_stop_failure_still_stops_access_and_scheduler(monkeypatch):
 
 
 async def test_access_stop_failure_still_awaits_the_error_stop(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch)
     finished: list[str] = []
 
     async def slow_error_stop(timeout=None):
@@ -344,11 +308,9 @@ async def test_access_stop_failure_still_awaits_the_error_stop(monkeypatch):
 
 
 async def test_error_stop_waits_for_the_access_stop_with_access_disabled(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("LOGPARSER_ENABLED", "false")
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    _patch_startup_collaborators(monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True))
+    patch_startup(monkeypatch)
     scheduler = cast("AsyncMock", lc.create_scheduler).return_value
     scheduler.running = True
     order: list[str] = []
@@ -369,8 +331,6 @@ async def test_error_stop_waits_for_the_access_stop_with_access_disabled(monkeyp
 
 
 async def test_stop_error_ingestion_noop_without_service():
-    from geometrikks.server import lifecycle as lc
-
     app = SimpleNamespace(state=SimpleNamespace())
     with capture_logs() as logs:
         await lc.stop_error_ingestion(cast("Any", app))
@@ -380,8 +340,6 @@ async def test_stop_error_ingestion_noop_without_service():
 
 
 async def test_stop_disables_reloads_before_stopping():
-    from geometrikks.server import lifecycle as lc
-
     calls: list[str] = []
     service = MagicMock()
     service.disable_reloads = MagicMock(side_effect=lambda: calls.append("disable_reloads"))
@@ -395,13 +353,9 @@ async def test_stop_disables_reloads_before_stopping():
 
 
 async def test_recovery_starts_error_ingestion_with_access_disabled(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("LOGPARSER_ENABLED", "false")
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch, db_available=False)
     error_service = _patch_error_service(monkeypatch, lc)
     clock = _patch_recovery(monkeypatch, lc, [True])
 
@@ -418,11 +372,7 @@ async def test_recovery_starts_error_ingestion_with_access_disabled(monkeypatch)
 
 
 async def test_recovery_without_error_paths_starts_nothing(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch, db_available=False)
     error_service_class = MagicMock()
     monkeypatch.setattr(lc, "ErrorLogIngestionService", error_service_class)
     clock = _patch_recovery(monkeypatch, lc, [True])
@@ -441,12 +391,8 @@ async def test_recovery_without_error_paths_starts_nothing(monkeypatch):
 
 
 async def test_shutdown_stops_recovery_started_service(monkeypatch):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch, db_available=False)
     order: list[str] = []
     error_service = _patch_error_service(monkeypatch, lc)
     error_service.disable_reloads = MagicMock(side_effect=lambda: order.append("error_disable_reloads"))
@@ -468,12 +414,8 @@ async def test_shutdown_stops_recovery_started_service(monkeypatch):
 
 @pytest.mark.parametrize("cancel_before_shutdown", [False, True])
 async def test_shutdown_during_error_start_unwinds_in_reverse_order(monkeypatch, cancel_before_shutdown):
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch, db_available=False)
     scheduler = cast("AsyncMock", lc.create_scheduler).return_value
     scheduler.running = True
     order: list[str] = []
@@ -511,13 +453,10 @@ async def test_shutdown_during_error_start_unwinds_in_reverse_order(monkeypatch,
 
 async def test_recovery_error_service_failure_keeps_access_ingestion(monkeypatch):
     from geometrikks.lib.advisories import DATABASE_RECOVERY_FAILED
-    from geometrikks.server import lifecycle as lc
     from geometrikks.server import runtime
 
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
-    ingestion, _ = _patch_startup_collaborators(
-        monkeypatch, lc, db_available=False, ensure=AsyncMock(return_value=True)
-    )
+    ingestion, _ = patch_startup(monkeypatch, db_available=False)
     scheduler = cast("AsyncMock", lc.create_scheduler).return_value
     scheduler.running = True
     error_service = _patch_error_service(monkeypatch, lc)
@@ -595,7 +534,6 @@ async def _started_error_service(tmp_path: Path):
 
 
 async def test_refresh_geoip_reloads_each_service_separately(refresh, monkeypatch, tmp_path):
-    from geometrikks.config.settings import Settings
     from geometrikks.server.scheduler import refresh_geoip_job
     from geometrikks.services.ingestion import service as ingestion_service
     from geometrikks.services.ingestion.lookups import GeoLookups
@@ -658,7 +596,6 @@ async def test_refresh_geoip_reloads_each_service_separately(refresh, monkeypatc
 
 
 async def test_refresh_geoip_skips_fresh_error_readers(refresh):
-    from geometrikks.config.settings import Settings
     from geometrikks.server.scheduler import refresh_geoip_job
 
     error_service = MagicMock()
@@ -741,16 +678,13 @@ async def test_error_only_lifespan_wakes_heartbeat_writer_after_start_attempt(
     monkeypatch, tmp_path, start_fails: bool
 ) -> None:
     from geometrikks.domain.instances.heartbeat import HeartbeatWriter
-    from geometrikks.server import lifecycle as lc
     from geometrikks.server import runtime
 
     error_log = tmp_path / "error.log"
     error_log.touch()
     monkeypatch.setenv("LOGPARSER_ENABLED", "false")
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", str(error_log))
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     service = _patch_error_service(monkeypatch, lc)
     if start_fails:
         service.start.side_effect = RuntimeError("boom")
@@ -777,13 +711,10 @@ async def test_error_only_lifespan_wakes_heartbeat_writer_after_start_attempt(
 
 async def test_disabled_error_lifespan_does_not_wake_heartbeat_writer(monkeypatch) -> None:
     from geometrikks.domain.instances.heartbeat import HeartbeatWriter
-    from geometrikks.server import lifecycle as lc
 
     monkeypatch.setenv("LOGPARSER_ENABLED", "false")
     monkeypatch.delenv("LOGPARSER_ERROR_LOG_PATHS", raising=False)
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     beat_soon = MagicMock()
     monkeypatch.setattr(HeartbeatWriter, "beat_soon", beat_soon)
 
@@ -794,14 +725,10 @@ async def test_disabled_error_lifespan_does_not_wake_heartbeat_writer(monkeypatc
 
 
 async def test_json_error_log_omits_zone_in_started_event_and_skips_tz_warning(monkeypatch) -> None:
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.delenv("TZ", raising=False)
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/caddy-error.log")
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_FORMATS", "caddy-json")
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     _patch_error_service(monkeypatch, lc)
 
     app = SimpleNamespace(state=SimpleNamespace())
@@ -817,15 +744,11 @@ async def test_json_error_log_omits_zone_in_started_event_and_skips_tz_warning(m
 
 
 async def test_loki_error_log_starts_with_access_disabled_and_logs_query(monkeypatch) -> None:
-    from geometrikks.server import lifecycle as lc
-
     monkeypatch.delenv("TZ", raising=False)
     monkeypatch.setenv("LOGPARSER_ENABLED", "false")
     monkeypatch.setenv("LOKI_URL", "http://loki:3100")
     monkeypatch.setenv("LOKI_ERROR_LOG_QUERIES", '{job="nginx", stream="stderr"}')
-    _patch_startup_collaborators(
-        monkeypatch, lc, db_available=True, ensure=AsyncMock(return_value=True)
-    )
+    patch_startup(monkeypatch)
     _patch_error_service(monkeypatch, lc)
 
     app = SimpleNamespace(state=SimpleNamespace())
