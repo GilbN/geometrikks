@@ -85,7 +85,9 @@ describe("tableMinRem on Problems", () => {
   const visible = new Set<string>(ALL_KEYS)
 
   it("keeps the Problem column readable with all eight columns", () => {
-    expect(tableMinRem(problemColumns({ visible, docked: false, cramped: false }))).toBe(88.5)
+    const columns = problemColumns({ visible, docked: false, cramped: false })
+    expect(columns.find((column) => column.key === "problem")?.minRem).toBeGreaterThanOrEqual(32)
+    expect(tableMinRem(columns)).toBe(88.5)
   })
 
   it("shrinks when the user hides secondary columns", () => {
@@ -199,8 +201,10 @@ describe("line columns", () => {
   })
 
   it("offers every field but Message in the View menu", () => {
-    expect(LINE_VIEW_FIELDS.map((field) => field.key)).toEqual(
-      LINE_KEYS.filter((key) => key !== "message"),
+    const fields = LINE_VIEW_FIELDS.map((field) => field.key)
+    expect(fields).toEqual(LINE_KEYS.filter((key) => key !== "message"))
+    expect(fields).toEqual(
+      expect.arrayContaining(["httpVersion", "referrer", "connection", "pid", "tid", "asn"]),
     )
   })
 })

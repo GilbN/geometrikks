@@ -481,9 +481,11 @@ describe("alertHistoryFooter", () => {
   })
 })
 
-it("explains the AppSec requirement for WAF alerts", () => {
+it("names the requirements for WAF and bot challenge alerts", () => {
   expect(alertsEmptyMessage("waf")).toContain("AppSec")
+  expect(alertsEmptyMessage("bot")).toContain("CrowdSec 1.8")
   expect(alertsEmptyMessage("all")).not.toContain("AppSec")
+  expect(alertsEmptyMessage("crowdsec")).not.toContain("CrowdSec 1.8")
 })
 
 describe("alertOutcome", () => {

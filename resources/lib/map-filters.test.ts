@@ -1,4 +1,4 @@
-import { defaultParseSearch } from "@tanstack/react-router"
+import { defaultParseSearch, defaultStringifySearch } from "@tanstack/react-router"
 import { describe, expect, it } from "vite-plus/test"
 import { decodeMapSearch, encodeMapSearch, flyToSearch, mapSearchSchema } from "@/lib/map-filters"
 
@@ -13,8 +13,14 @@ describe("map filter codec", () => {
     expect(decodeMapSearch(encoded)).toEqual(filters)
   })
   it("decodes repeated server params into the server filter", () => {
-    const search = mapSearchSchema.parse(defaultParseSearch("?server=a&server=b&sources=old"))
+    const search = mapSearchSchema.parse(defaultParseSearch("?server=a&server=b"))
     expect(decodeMapSearch(search).servers).toEqual(["a", "b"])
+  })
+  it("ignores the retired sources param", () => {
+    for (const query of [defaultStringifySearch({ sources: ["a"] }), "?sources=a&sources=b"]) {
+      const search = mapSearchSchema.parse(defaultParseSearch(query))
+      expect(decodeMapSearch(search)).toEqual({ servers: [], countryCodes: [], cities: [] })
+    }
   })
 })
 

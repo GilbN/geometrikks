@@ -61,6 +61,9 @@ describe("Sparkline", () => {
   it("smooths by default", () => {
     const markup = renderToStaticMarkup(createElement(Sparkline, { values: [0, 0, 10, 0, 0] }))
     expect(polylineYs(markup)[2]).toBeGreaterThan(1)
+  })
+  it("keeps the default class", () => {
+    const markup = renderToStaticMarkup(createElement(Sparkline, { values: [1, 2] }))
     expect(markup).toContain('class="block h-7 w-full"')
   })
 })
