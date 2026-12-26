@@ -1,4 +1,5 @@
 import os
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -31,18 +32,32 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
-@pytest.fixture
-def openapi_document(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """The OpenAPI document the app builds, as `/schema` serves it."""
+@pytest.fixture(scope="session")
+def _openapi_template() -> dict[str, Any]:
+    from litestar.dto import AbstractDTO
     from litestar.dto._backend import DTOBackend
 
+    from geometrikks.config.settings import get_settings
     from geometrikks.server.core import create_app
 
-    monkeypatch.setenv("APP_ADMIN_PASSWORD", "openapi-docs-test")
-    # Litestar remembers every DTO model name per process and qualifies repeats, so a fresh
-    # registry gives each build the names the running app and /schema use.
-    monkeypatch.setattr(DTOBackend, "_seen_model_names", set())
-    return create_app().openapi_schema.to_schema()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("APP_ADMIN_PASSWORD", "openapi-docs-test")
+        # Litestar caches DTOs per handler and qualifies repeated model names across apps.
+        patch.setattr(AbstractDTO, "_dto_backends", {})
+        patch.setattr(DTOBackend, "_seen_model_names", set())
+        # Session fixtures run before the settings and logging resets.
+        get_settings.cache_clear()
+        try:
+            return create_app().openapi_schema.to_schema()
+        finally:
+            get_settings.cache_clear()
+            _restore_logging()
+
+
+@pytest.fixture
+def openapi_document(_openapi_template: dict[str, Any]) -> dict[str, Any]:
+    """Copy the schema built with session settings. Per-test overrides do not affect it."""
+    return deepcopy(_openapi_template)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -91,9 +106,13 @@ def disable_heartbeat_writer(request: pytest.FixtureRequest, monkeypatch: pytest
 @pytest.fixture(autouse=True)
 def reset_structlog():
     """Litestar can replace the process-wide logger and leave later tests without logger.success()."""
+    yield
+    _restore_logging()
+
+
+def _restore_logging() -> None:
     from geometrikks.server.logging import ensure_default_configuration
 
-    yield
     structlog.reset_defaults()
     ensure_default_configuration()
 
