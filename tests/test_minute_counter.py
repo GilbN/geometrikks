@@ -63,15 +63,8 @@ def test_keeps_the_newest_32() -> None:
         counter.add(minute)
     counts, until = counter.series(at(40))
     assert counts == list(range(8, 40))
-    assert until == at(40)
-
-
-def test_until_is_utc_aware() -> None:
-    counter, clock = counter_at(at(0))
-    clock.at = at(0, 5)
-    counter.add(1)
-    _counts, until = counter.series(at(1, 1))
     assert until is not None
+    assert until == at(40)
     assert until.tzinfo is UTC
 
 

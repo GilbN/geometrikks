@@ -46,11 +46,6 @@ def test_name_over_255_chars_is_rejected(monkeypatch) -> None:
         AppSettings(_env_file=None)
 
 
-def test_name_of_255_chars_is_accepted(monkeypatch) -> None:
-    monkeypatch.setenv("APP_INSTANCE_NAME", "a" * 255)
-    assert AppSettings(_env_file=None).instance_name == "a" * 255
-
-
 def test_name_of_255_chars_with_surrounding_spaces_is_accepted(monkeypatch) -> None:
     monkeypatch.setenv("APP_INSTANCE_NAME", f"  {'a' * 255}  ")
     assert AppSettings(_env_file=None).instance_name == "a" * 255

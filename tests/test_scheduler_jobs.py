@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
@@ -72,43 +73,8 @@ async def test_refresh_location_last_hits_reraises_after_logging():
         await AggregationService(session=session).refresh_location_last_hits()
 
 
-async def test_server_location_job_updates_app_state_and_clears_the_advisory(
-    monkeypatch,
-):
-    from types import SimpleNamespace
-
-    from geometrikks.config.settings import MapSettings, Settings
-    from geometrikks.lib.advisories import SERVER_LOCATION_UNDETECTED
-    from geometrikks.server import runtime
-    from geometrikks.services.geoip import self_location, server_locations
-
-    resolved = self_location.SelfLocation(
-        latitude=59.9, longitude=10.7, source="external_ip"
-    )
-    monkeypatch.setattr(
-        self_location, "resolve_self_location", AsyncMock(return_value=resolved)
-    )
-    upsert = AsyncMock()
-    monkeypatch.setattr(server_locations, "upsert_auto_server_locations", upsert)
-
-    settings = Settings(map=MapSettings(auto_detect_server_location=True, _env_file=None))
-    app = SimpleNamespace(state=SimpleNamespace(self_location=None))
-    runtime.get_advisories(cast("Any", app)).set(SERVER_LOCATION_UNDETECTED)
-
-    await sched.refresh_server_location_job(
-        cast("Any", object()), settings, cast("Any", app)
-    )
-
-    assert app.state.self_location is resolved
-    assert runtime.get_advisories(cast("Any", app)).snapshot() == []
-    upsert.assert_awaited_once()
-
-
-async def test_server_location_job_updates_a_ui_head_without_writing_the_database(
-    monkeypatch,
-):
-    from types import SimpleNamespace
-
+@pytest.mark.parametrize("ingesting", [True, False], ids=["ingesting", "ui-head"])
+async def test_server_location_job_updates_app_state_and_clears_the_advisory(monkeypatch, ingesting):
     from geometrikks.config.settings import LogParserSettings, MapSettings, Settings
     from geometrikks.lib.advisories import SERVER_LOCATION_UNDETECTED
     from geometrikks.server import runtime
@@ -124,7 +90,7 @@ async def test_server_location_job_updates_a_ui_head_without_writing_the_databas
     monkeypatch.setattr(server_locations, "upsert_auto_server_locations", upsert)
 
     settings = Settings(
-        logparser=LogParserSettings(enabled=False, _env_file=None),
+        logparser=LogParserSettings(enabled=ingesting, _env_file=None),
         map=MapSettings(auto_detect_server_location=True, _env_file=None),
     )
     app = SimpleNamespace(state=SimpleNamespace(self_location=None))
@@ -136,12 +102,13 @@ async def test_server_location_job_updates_a_ui_head_without_writing_the_databas
 
     assert app.state.self_location is resolved
     assert runtime.get_advisories(cast("Any", app)).snapshot() == []
-    upsert.assert_not_awaited()
+    if ingesting:
+        upsert.assert_awaited_once()
+    else:
+        upsert.assert_not_awaited()
 
 
 async def test_server_location_job_keeps_state_when_detection_fails(monkeypatch):
-    from types import SimpleNamespace
-
     from geometrikks.config.settings import MapSettings, Settings
     from geometrikks.services.geoip import self_location, server_locations
 
@@ -165,32 +132,17 @@ async def test_server_location_job_keeps_state_when_detection_fails(monkeypatch)
     upsert.assert_awaited_once()
 
 
-async def test_server_location_job_is_registered_under_its_id_and_name():
-    from geometrikks.config.settings import (
-        LogParserSettings,
-        SchedulerSettings,
-        Settings,
-    )
-
-    settings = Settings(
-        scheduler=SchedulerSettings(enabled=True, _env_file=None),
-        logparser=LogParserSettings(enabled=True, _env_file=None),
-    )
-    scheduler = await sched.create_scheduler(MagicMock(), settings)
-    job = scheduler.get_job("server-location-refresh")
-
-    assert job is not None
-    assert job.func is sched.refresh_server_location_job
-    assert job.name == "Re-detect this server's location"
-    assert scheduler.get_job("site-home-refresh") is None
-
-
-async def test_agent_health_check_registered_for_head_only():
+async def test_head_and_agent_job_registration():
     from geometrikks.config.settings import SchedulerSettings, Settings
 
     settings = Settings(scheduler=SchedulerSettings(enabled=True, _env_file=None))
     head_scheduler = await sched.create_scheduler(MagicMock(), settings, mode="full", app=MagicMock())
     agent_scheduler = await sched.create_scheduler(MagicMock(), settings, mode="agent", app=MagicMock())
+
+    location = head_scheduler.get_job("server-location-refresh")
+    assert location is not None
+    assert location.func is sched.refresh_server_location_job
+    assert location.name == "Re-detect this server's location"
 
     job = head_scheduler.get_job("agent-health-check")
     assert job is not None

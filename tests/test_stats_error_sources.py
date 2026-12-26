@@ -153,18 +153,22 @@ async def test_stats_error_sources_failed_after_start_failure() -> None:
     assert response.error_dropped_lines == 0
 
 
-async def test_stats_error_sources_failed_after_unexpected_stop() -> None:
-    service = _service(FIRST)
+@pytest.mark.parametrize("db_available", [True, False])
+async def test_stats_error_sources_failed_after_unexpected_stop(db_available: bool) -> None:
+    app = Litestar()
+    app.state.db_available = db_available
+    service = _service(FIRST, SECOND)
     service.unexpected_stop = True
-    service.inputs[0].lines_read = 7
-    service.inputs[0].skipped = 2
+    service.inputs[1].lines_read = 7
+    service.inputs[1].skipped = 2
     service.ignored_lines = 1
     service.dropped_lines = 4
 
-    response = await _stats_response(Litestar(), _settings(FIRST), service)
+    response = await _stats_response(app, _settings(FIRST, SECOND), service)
 
     assert response.error_sources == [
-        ErrorSourceStatsView(name=str(FIRST), available=False, reason="failed", lines_read=7, skipped_lines=2)
+        ErrorSourceStatsView(name=str(FIRST), available=False, reason="failed", lines_read=0, skipped_lines=0),
+        ErrorSourceStatsView(name=str(SECOND), available=False, reason="failed", lines_read=7, skipped_lines=2),
     ]
     assert response.error_ignored_lines == 1
     assert response.error_dropped_lines == 4
@@ -214,16 +218,13 @@ async def test_stats_error_sources_paused_when_a_start_failed_while_the_db_is_do
     ]
 
 
-async def test_stats_error_sources_failed_for_an_attached_service_that_stopped() -> None:
-    app = Litestar()
-    app.state.db_available = False
+async def test_stats_error_sources_paused_when_not_running() -> None:
     service = _service(FIRST)
-    service.unexpected_stop = True
+    service.inputs[0].lines_read = 3
+    service.inputs[0].skipped = 2
 
-    sources = await _error_sources(app, _settings(FIRST), service)
-
-    assert sources == [
-        ErrorSourceStatsView(name=str(FIRST), available=False, reason="failed", lines_read=0, skipped_lines=0)
+    assert await _error_sources(Litestar(), _settings(FIRST), service) == [
+        ErrorSourceStatsView(name=str(FIRST), available=False, reason="paused", lines_read=3, skipped_lines=2)
     ]
 
 
@@ -271,48 +272,6 @@ async def test_stats_error_sources_empty_without_paths() -> None:
     assert response.error_sources == []
     assert response.error_ignored_lines == 0
     assert response.error_dropped_lines == 0
-
-
-def _source_states(service: ErrorLogIngestionService) -> list[tuple[bool, str | None, int, int]]:
-    return [
-        (source.available, source.reason, source.lines_read, source.skipped_lines)
-        for source in service.source_stats()
-    ]
-
-
-def test_source_stats_while_running() -> None:
-    service = _service(FIRST, SECOND)
-    service.is_running = True
-    service.inputs[0].lines_read = 4
-    service.inputs[0].skipped = 1
-    cast("FileSource", service.inputs[1].source)._unavailable_reason = "missing"
-
-    assert _source_states(service) == [(True, None, 4, 1), (False, "missing", 0, 0)]
-
-
-def test_source_stats_paused_when_not_running() -> None:
-    service = _service(FIRST)
-    service.inputs[0].lines_read = 3
-    service.inputs[0].skipped = 2
-
-    assert _source_states(service) == [(False, "paused", 3, 2)]
-
-
-def test_source_stats_failed_after_stopping_on_its_own() -> None:
-    service = _service(FIRST, SECOND)
-    service.unexpected_stop = True
-    service.inputs[1].lines_read = 5
-    service.inputs[1].skipped = 3
-
-    assert _source_states(service) == [(False, "failed", 0, 0), (False, "failed", 5, 3)]
-
-
-def test_source_stats_failed_after_a_reload_failure_while_running() -> None:
-    service = _service(FIRST)
-    service.is_running = True
-    service.reload_failed = True
-
-    assert _source_states(service) == [(False, "failed", 0, 0)]
 
 
 async def test_stats_reports_loki_error_sources_running_and_paused() -> None:

@@ -67,6 +67,8 @@ def test_descriptions_defaults_and_sections_present():
     host = _field(_section(overview, "database"), "host")
     assert host.description == "Database host"
     assert host.default == "localhost"
+    assert host.computed_value is None
+    assert host.computed_source is None
 
     # default_factory fields report a None default (dynamic)
     server_name = _field(_section(overview, "logparser"), "server_name")
@@ -81,13 +83,7 @@ def test_app_section_holds_root_and_app_settings_fields_once():
     app_keys = [f.key for f in _section(overview, "app").fields]
     assert {"debug", "admin_user", "mode", "instance_name"} <= set(app_keys)
     assert len(app_keys) == len(set(app_keys))
-
-
-def test_app_section_excludes_sub_models():
-    overview = build_settings_overview(Settings())
-    app_keys = {f.key for f in _section(overview, "app").fields}
     assert "database" not in app_keys
-    assert "admin_user" in app_keys
     assert "name" not in app_keys
 
 
@@ -117,13 +113,6 @@ def test_computed_overlay_synthesizes_derived_row():
     assert row.computed_value is True
     assert row.computed_source == "runtime"
     assert row.description == "read access"
-
-
-def test_no_overlay_leaves_fields_uncomputed():
-    overview = build_settings_overview(Settings())
-    lat = _field(_section(overview, "map"), "server_latitude")
-    assert lat.computed_value is None
-    assert lat.computed_source is None
 
 
 def test_oidc_client_secret_is_redacted(monkeypatch):

@@ -120,7 +120,7 @@ def test_no_cookie_still_answers_401_while_the_store_fails():
         assert client.get("/api/v1/protected").status_code == 401
 
 
-def test_unavailable_database_answers_503_without_touching_the_store():
+def test_database_outage_skips_the_store_and_preserves_the_session():
     inner = FailingStore()
     app = make_app(inner_store=inner)
     with TestClient(app=app) as client:
@@ -129,14 +129,6 @@ def test_unavailable_database_answers_503_without_touching_the_store():
         app.state.session_store_ready = False
         assert client.get("/api/v1/protected").status_code == 503
         assert len(inner.calls) == calls_after_login
-
-
-def test_same_cookie_works_once_the_database_is_back():
-    app = make_app(inner_store=FailingStore())
-    with TestClient(app=app) as client:
-        _login(client)
-        app.state.session_store_ready = False
-        assert client.get("/api/v1/protected").status_code == 503
         app.state.session_store_ready = True
         assert client.get("/api/v1/protected").status_code == 200
 

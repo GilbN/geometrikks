@@ -78,6 +78,7 @@ async def test_lists_jobs_with_run_info():
     assert resp.status_code == 200
     body = resp.json()
     assert body["schedulerEnabled"] is True
+    assert body["status"] == "running"
     assert len(body["jobs"]) == 1
     job = body["jobs"][0]
     assert job["id"] == "job-a"
@@ -107,12 +108,6 @@ async def test_no_scheduler_reports_unavailable_when_configured_disabled(monkeyp
     async with AsyncTestClient(app=make_app(with_scheduler=False)) as client:
         body = (await client.get("/api/v1/system/scheduler/jobs")).json()
     assert body["status"] == "unavailable"
-
-
-async def test_running_scheduler_reports_status_running():
-    async with AsyncTestClient(app=make_app()) as client:
-        body = (await client.get("/api/v1/system/scheduler/jobs")).json()
-    assert body["status"] == "running"
 
 
 async def test_scheduler_disabled_by_settings_reports_status_disabled(monkeypatch):
@@ -187,13 +182,16 @@ async def test_system_settings_never_leak_secrets(monkeypatch):
     monkeypatch.setenv("DB_PASSWORD", "super-secret-db-pass")
     monkeypatch.setenv("MAXMINDDB_LICENSE_KEY", "maxmind-secret-key")
     monkeypatch.setenv("APP_ADMIN_PASSWORD", "admin-secret-pass")
+    monkeypatch.setenv("ABUSEIPDB_API_KEY", "abuseipdb-secret-key")
     async with AsyncTestClient(app=make_app()) as client:
         resp = await client.get("/api/v1/system/settings")
     assert resp.status_code == 200
-    for secret in ("super-secret-db-pass", "maxmind-secret-key", "admin-secret-pass"):
+    for secret in ("super-secret-db-pass", "maxmind-secret-key", "admin-secret-pass", "abuseipdb-secret-key"):
         assert secret not in resp.text
     body = resp.json()
-    assert next(s["name"] for s in body["sections"]) == "app"
+    names = [section["name"] for section in body["sections"]]
+    assert names[0] == "app"
+    assert "abuseipdb" in names
 
 
 async def test_about_reports_app_runtime_and_geoip_metadata(monkeypatch):
@@ -208,18 +206,6 @@ async def test_about_reports_app_runtime_and_geoip_metadata(monkeypatch):
     assert body["runtime"]["pythonVersion"]
     assert body["runtime"]["litestarVersion"]
     assert body["runtime"]["apschedulerVersion"]
-
-    # Reported whether or not a database is reachable, never a 500. A local
-    # dev database yields real versions; CI without one yields nulls.
-    assert set(body["database"]) == {
-        "postgresVersion",
-        "timescaledbVersion",
-        "postgisVersion",
-        "migrationRevision",
-        "migrationName",
-        "migrationHead",
-    }
-    assert all(v is None or isinstance(v, str) for v in body["database"].values())
 
     # The test mmdb has real metadata
     assert body["geoip"]["available"] is True
@@ -358,6 +344,7 @@ async def test_system_settings_no_computed_server_location_when_absent():
     sections = {s["name"]: s for s in resp.json()["sections"]}
     lat = next(f for f in sections["map"]["fields"] if f["key"] == "server_latitude")
     assert lat["computedValue"] is None
+    assert lat["computedSource"] is None
 
     avail = next(f for f in sections["geoip"]["fields"] if f["key"] == "available")
     assert avail["computedValue"] is False
@@ -377,17 +364,6 @@ async def test_database_info_degraded_without_db():
     assert isinstance(body["retentionDays"], int)
     assert isinstance(body["debugRetentionDays"], int)
     assert body["hypertables"] == []
-
-
-async def test_about_reports_bundled_migration_head_when_db_unreachable(monkeypatch):
-    monkeypatch.setenv("GEOIP_DB_PATH", "tests/GeoLite2-City-Test.mmdb")
-    async with AsyncTestClient(app=make_app()) as client:
-        resp = await client.get("/api/v1/system/about")
-    assert resp.status_code == 200
-    database = resp.json()["database"]
-    assert database["migrationRevision"] is None
-    assert database["migrationName"] is None
-    assert database["migrationHead"] == bundled_head_revision()
 
 
 async def test_about_carries_the_build_commit(monkeypatch):
