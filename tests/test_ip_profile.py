@@ -9,7 +9,6 @@ from litestar import Litestar
 from litestar.di import Provide
 from litestar.testing import AsyncTestClient
 
-from geometrikks.domain.analytics.asn_classification import classify_asn
 from geometrikks.domain.analytics.controllers import (
     AnalyticsController,
     _to_ip_profile_response,
@@ -188,7 +187,7 @@ def test_mapper_classifies_asn_and_derives_error_rate():
         user_agents=[IpProfileUserAgent(user_agent="curl/8.0", hits=10)],
     )
     resp = _to_ip_profile_response("10.0.0.1", START, NOW, profile)
-    assert resp.asn_category == classify_asn(16509)
+    assert resp.asn_category == "hosting"
     assert resp.error_rate == 0.8
     assert resp.peak is not None and resp.peak.hits == 10
     assert resp.hosts[0].host is None

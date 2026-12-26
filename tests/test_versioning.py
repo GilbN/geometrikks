@@ -50,6 +50,7 @@ def test_is_local_build(version: str, expected: bool) -> None:
         ("0.22.0", "0.22.0.dev4", False),
         ("0.0.0+local", "0.22.0", True),
         ("unknown", "0.22.0", True),
+        ("0.22.0", "unknown", True),
         ("9.9.9-test", "9.9.9-test", True),
         ("9.9.9-test", "0.22.0", False),
     ],

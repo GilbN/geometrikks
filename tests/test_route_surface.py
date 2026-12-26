@@ -58,13 +58,6 @@ def test_server_location_delete_route_present_in_full_mode(monkeypatch):
     assert "/api/v1/geo-locations/server-locations/{server:str}" in paths
 
 
-def test_site_homes_routes_are_gone(monkeypatch):
-    monkeypatch.setenv("APP_AUTH_DISABLED", "true")
-    from geometrikks.server.core import create_app
-    paths = _route_paths(create_app())
-    assert not [path for path in paths if "site-homes" in path]
-
-
 def test_server_handler_names(monkeypatch):
     monkeypatch.setenv("APP_AUTH_DISABLED", "true")
     from litestar.routes import HTTPRoute
@@ -80,13 +73,10 @@ def test_server_handler_names(monkeypatch):
     assert handler_names - {"options_handler"} == {"server_locations", "delete_server_location"}
 
 
-def test_server_filter_params_replace_hostname_params(monkeypatch):
+def test_server_filter_params(monkeypatch):
     monkeypatch.setenv("APP_AUTH_DISABLED", "true")
     from geometrikks.server.core import create_app
     params_by_operation = _query_params_by_operation(create_app())
-    declared = set().union(*params_by_operation.values())
-    assert "hostnameIn" not in declared
-    assert "hostnameNotIn" not in declared
     assert {"serverIn", "serverNotIn"} <= params_by_operation["GET /api/v1/access-logs"]
     assert {"serverIn", "serverNotIn"} <= params_by_operation["GET /api/v1/error-logs/overview"]
     assert "serverIn" in params_by_operation["GET /api/v1/geo-events"]

@@ -1,6 +1,7 @@
 """Evaluation of heartbeat rows into per-instance status and problems."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -108,11 +109,16 @@ def test_row_at_exactly_the_threshold_still_checks_in() -> None:
 
 
 def test_stale_row_reports_only_not_checking_in() -> None:
+    payload = failing_payload(lastError={"message": COUNTRY_CODE_ERROR})
+    payload["health"] = {
+        "ingestion": {"status": "degraded", "unavailableSources": [{"label": "nginx.log"}]},
+        "advisories": [{"id": "ingestion-stopped", "severity": "critical", "summary": "x"}],
+    }
     row = make_row(
-        last_seen=NOW - timedelta(minutes=10),
+        last_seen=NOW - NOT_CHECKING_IN_AFTER - timedelta(seconds=1),
         schema_revision="4b02d1",
         app_version="0.19.2",
-        payload=advisory_payload({"id": "ingestion-stopped", "severity": "critical", "summary": "x"}),
+        payload=payload,
     )
     assert problem_ids(row) == ["instance-not-checking-in"]
 
@@ -172,36 +178,20 @@ def test_self_name_conflict_makes_the_head_critical() -> None:
     assert evaluation.status == "critical"
 
 
-def test_self_name_conflict_older_than_five_minutes_is_ignored() -> None:
-    row = make_row(
-        name="head",
-        boot_id=HEAD_BOOT_ID,
-        mode="full",
-        payload={"instanceNameSource": "env", "nameConflictAt": (NOW - timedelta(minutes=6)).isoformat()},
-    )
-    assert problem_ids(row) == []
-
-
 def test_schema_behind_when_revision_is_known() -> None:
-    row = make_row(schema_revision="4b02d1", app_version="0.19.2")
+    row = make_row(name="web 01", schema_revision="4b02d1", app_version="0.19.2")
     problem = evaluate_instance(row, HEAD, NOW).problems[0]
     assert problem.id == "instance-schema-behind"
     assert problem.severity == "critical"
-    assert problem.summary == "edge-traefik runs an older database migration than the head."
+    assert problem.summary == "web 01 runs an older database migration than the head."
     assert (problem.detail or "").startswith(
-        "Agent edge-traefik runs v0.19.2 on migration 4b02d1; the head runs v0.20.0 on migration 7c1e9a."
+        "Agent web 01 runs v0.19.2 on migration 4b02d1; the head runs v0.20.0 on migration 7c1e9a."
     )
-    assert problem.remedy == "Upgrade edge-traefik to v0.20.0."
+    assert problem.remedy == "Upgrade web 01 to v0.20.0."
 
 
 def test_schema_behind_names_the_head_when_it_is_a_local_build() -> None:
-    local_head = HeadIdentity(
-        boot_id=HEAD_BOOT_ID,
-        instance_name="head",
-        app_version="0.0.0+local",
-        schema_revision="7c1e9a",
-        known_revisions=frozenset({"4b02d1", "7c1e9a"}),
-    )
+    local_head = replace(HEAD, app_version="0.0.0+local")
     row = make_row(schema_revision="4b02d1", app_version="0.19.2")
     problem = evaluate_instance(row, local_head, NOW).problems[0]
     assert problem.id == "instance-schema-behind"
@@ -229,6 +219,7 @@ def test_name_conflict_within_five_minutes() -> None:
 def test_name_conflict_older_than_five_minutes_is_ignored() -> None:
     row = make_row(payload={"instanceNameSource": "env", "nameConflictAt": (NOW - timedelta(minutes=6)).isoformat()})
     assert problem_ids(row) == []
+    assert problem_ids(replace(row, instance_name="head", boot_id=HEAD_BOOT_ID, mode="full")) == []
 
 
 def test_forwarded_critical_advisory_keeps_its_text() -> None:
@@ -261,10 +252,6 @@ def test_version_mismatch_on_same_revision() -> None:
     assert "v0.19.9" in problem.summary
     assert "v0.20.0" in problem.summary
     assert problem.remedy == "Run the same GeoMetrikks version on the head and edge-traefik."
-
-
-def test_version_mismatch_ignores_local_suffix() -> None:
-    assert problem_ids(make_row(app_version="0.20.0+g52b67d62c")) == []
 
 
 def test_version_mismatch_skipped_for_local_build() -> None:
@@ -335,6 +322,7 @@ def test_unreadable_payload_is_a_warning() -> None:
     assert evaluation.payload is None
     assert evaluation.status == "warning"
     assert [problem.id for problem in evaluation.problems] == ["instance-payload-unreadable"]
+    assert evaluation.problems[0].remedy == "Check that edge-traefik runs the same GeoMetrikks version as the head."
 
 
 def test_unreadable_payload_still_gets_column_rules() -> None:
@@ -389,12 +377,6 @@ def test_ordering_self_then_severity_then_name() -> None:
     ]
 
 
-@pytest.mark.parametrize("name", ["edge-traefik", "web 01"])
-def test_messages_name_the_instance(name: str) -> None:
-    row = make_row(name=name, schema_revision="4b02d1")
-    assert name in evaluate_instance(row, HEAD, NOW).problems[0].summary
-
-
 def test_naive_payload_timestamps_are_read_as_utc() -> None:
     naive_conflict = (NOW - timedelta(minutes=1)).replace(tzinfo=None).isoformat()
     naive_starts = [(NOW - timedelta(minutes=n)).replace(tzinfo=None).isoformat() for n in (1, 2, 3)]
@@ -412,27 +394,11 @@ def test_naive_payload_timestamps_are_read_as_utc() -> None:
     assert by_name["clean"].status == "ok"
 
 
-def test_unknown_head_version_is_not_a_mismatch() -> None:
-    unknown_head = HeadIdentity(
-        boot_id=HEAD_BOOT_ID,
-        instance_name="head",
-        app_version="unknown",
-        schema_revision="7c1e9a",
-        known_revisions=frozenset({"4b02d1", "7c1e9a"}),
-    )
-    assert evaluate_instance(make_row(app_version="0.19.9"), unknown_head, NOW).problems == []
-
-
 def test_unknown_agent_version_is_shown_as_local_build() -> None:
     row = make_row(app_version="unknown", schema_revision="4b02d1")
     problem = evaluate_instance(row, HEAD, NOW).problems[0]
     assert "runs local build on migration 4b02d1" in (problem.detail or "")
     assert "vunknown" not in (problem.detail or "")
-
-
-def test_name_conflict_from_a_clock_slightly_ahead_still_shows() -> None:
-    row = make_row(payload={"instanceNameSource": "env", "nameConflictAt": (NOW + timedelta(minutes=4)).isoformat()})
-    assert problem_ids(row) == ["instance-name-conflict"]
 
 
 def test_name_conflict_at_the_skew_allowance_still_shows() -> None:
@@ -509,17 +475,12 @@ def test_degraded_ingestion_without_sources_is_a_warning() -> None:
     problem = evaluate_instance(row, HEAD, NOW).problems[0]
     assert problem.id == "instance-ingestion-degraded"
     assert problem.summary == "Ingestion on edge-traefik is not running."
+    assert problem.remedy == "Check the log of edge-traefik for why ingestion stopped."
 
 
 def test_starting_ingestion_is_not_a_problem() -> None:
     row = make_row(payload=ingestion_payload({"status": "starting", "unavailableSources": []}))
     assert problem_ids(row) == []
-
-
-def test_degraded_ingestion_without_sources_points_at_the_agent_log() -> None:
-    row = make_row(payload=ingestion_payload({"status": "degraded", "unavailableSources": []}))
-    problem = evaluate_instance(row, HEAD, NOW).problems[0]
-    assert problem.remedy == "Check the log of edge-traefik for why ingestion stopped."
 
 
 @pytest.mark.parametrize("explaining_advisory_id", ["geoip-database-missing", "ingestion-stopped", "database-unavailable"])
@@ -584,25 +545,6 @@ def test_ingestion_warning_sits_after_the_other_computed_warnings() -> None:
     ]
 
 
-def test_forwarded_advisory_with_the_ingestion_id_loses_to_the_computed_one() -> None:
-    payload = ingestion_payload({"status": "degraded"})
-    payload["health"]["advisories"] = [
-        {"id": "instance-ingestion-degraded", "severity": "critical", "summary": "forged"}
-    ]
-    evaluation = evaluate_instance(make_row(payload=payload), HEAD, NOW)
-    assert [(problem.id, problem.severity) for problem in evaluation.problems] == [
-        ("instance-ingestion-degraded", "warning")
-    ]
-
-
-def test_stale_agent_reports_only_not_checking_in_despite_degraded_ingestion() -> None:
-    row = make_row(
-        last_seen=NOW - NOT_CHECKING_IN_AFTER - timedelta(seconds=1),
-        payload=ingestion_payload({"status": "degraded"}),
-    )
-    assert problem_ids(row) == ["instance-not-checking-in"]
-
-
 def test_name_conflict_exactly_five_minutes_old_still_shows() -> None:
     row = make_row(payload={"instanceNameSource": "env", "nameConflictAt": (NOW - timedelta(minutes=5)).isoformat()})
     assert problem_ids(row) == ["instance-name-conflict"]
@@ -615,13 +557,15 @@ def test_restart_loop_counts_a_start_exactly_one_hour_old() -> None:
 
 
 def test_forwarded_advisory_with_a_computed_id_loses_to_the_computed_problem() -> None:
-    row = make_row(
-        app_version="0.19.9",
-        payload=advisory_payload({"id": "instance-version-mismatch", "severity": "critical", "summary": "forged"}),
+    payload = advisory_payload(
+        {"id": "instance-version-mismatch", "severity": "critical", "summary": "forged"},
+        {"id": "instance-ingestion-degraded", "severity": "critical", "summary": "forged"},
     )
-    evaluation = evaluate_instance(row, HEAD, NOW)
+    payload["health"]["ingestion"] = {"status": "degraded"}
+    evaluation = evaluate_instance(make_row(app_version="0.19.9", payload=payload), HEAD, NOW)
     assert [(problem.id, problem.severity) for problem in evaluation.problems] == [
-        ("instance-version-mismatch", "warning")
+        ("instance-version-mismatch", "warning"),
+        ("instance-ingestion-degraded", "warning"),
     ]
     assert evaluation.status == "warning"
 
@@ -643,12 +587,6 @@ def test_age_text_is_singular_safe() -> None:
     assert _age_text(timedelta(minutes=1, seconds=5)) == "1 minute ago"
     assert _age_text(timedelta(hours=1, minutes=5)) == "1 hour ago"
     assert _age_text(timedelta(days=3)) == "3 days ago"
-
-
-def test_unreadable_payload_remedy_names_the_check() -> None:
-    row = make_row(payload={"jobs": "not a list"})
-    problem = evaluate_instance(row, HEAD, NOW).problems[0]
-    assert problem.remedy == "Check that edge-traefik runs the same GeoMetrikks version as the head."
 
 
 COUNTRY_CODE_ERROR = (
@@ -738,14 +676,6 @@ def test_failed_writes_without_a_last_error_skip_that_sentence() -> None:
 def test_no_recent_failed_writes_is_not_a_problem(failed_count: int | None) -> None:
     payload = failing_payload(failed5M=failed_count, lastError={"message": "old failure"})
     assert problem_ids(make_row(payload=payload)) == []
-
-
-def test_stale_agent_reports_only_not_checking_in_despite_failed_writes() -> None:
-    row = make_row(
-        last_seen=NOW - NOT_CHECKING_IN_AFTER - timedelta(seconds=1),
-        payload=failing_payload(lastError={"message": COUNTRY_CODE_ERROR}),
-    )
-    assert problem_ids(row) == ["instance-not-checking-in"]
 
 
 @pytest.mark.parametrize("forwarded_severity", ["warning", "critical"])

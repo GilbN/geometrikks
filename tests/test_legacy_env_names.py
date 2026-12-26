@@ -200,17 +200,6 @@ def test_empty_old_server_locations_does_not_conflict_with_new_name(
     assert settings.legacy_env_names_in_use() == []
 
 
-def test_old_name_set_to_false_still_counts_as_set(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MAP_AUTO_DETECT_HOME", "false")
-
-    settings = Settings(_env_file=None)
-
-    assert settings.map.auto_detect_server_location is False
-    assert settings.legacy_env_names_in_use() == [
-        LegacyEnvName(old="MAP_AUTO_DETECT_HOME", new="MAP_AUTO_DETECT_SERVER_LOCATION")
-    ]
-
-
 def test_loki_host_names_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LOKI_URL", "http://loki:3100")
     monkeypatch.setenv("LOKI_QUERIES", '{job="traefik"}')

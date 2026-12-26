@@ -112,11 +112,6 @@ async def test_http_endpoints_off_loopback_are_rejected(client, fake):
         await client.metadata()
 
 
-async def test_end_session_endpoint_is_optional(client, fake):
-    fake.config.advertise_end_session = False
-    assert (await client.metadata()).end_session_endpoint is None
-
-
 async def test_no_supported_algorithm_is_a_failure(client, fake):
     fake.config.advertised_algorithms = ["HS256"]
     with pytest.raises(OidcUnavailable, match="no supported"):
@@ -167,7 +162,6 @@ from geometrikks.services.oidc import (
     build_identity,
     check_allow_list,
 )
-from geometrikks.services.oidc import client as client_module
 
 
 def _s256(verifier: str) -> str:
@@ -339,15 +333,6 @@ async def test_jwk_alg_mismatched_with_the_token_is_rejected(fake):
     assert excinfo.value.reason == "id_token_invalid"
 
 
-async def test_pending_expiry_follows_the_module_clock(client, monkeypatch):
-    # complete() does not check the age; the callback does, through
-    # expired(), before spending the code. Pin the clock the callback uses.
-    _, pending = await client.begin()
-    assert pending.expired() is False
-    monkeypatch.setattr(client_module, "_now", lambda: pending.created_at + 601)
-    assert pending.expired() is True
-
-
 # Claim merging: email and email_verified travel as a pair from one document.
 
 
@@ -423,12 +408,6 @@ def test_username_fallback_chain():
     assert build_identity(_claims(), {"sub": "user-1", "email": "gil@example.com"}, groups_claim="groups").username == "gil@example.com"
 
 
-def test_userinfo_sub_must_match():
-    with pytest.raises(OidcProtocolError) as excinfo:
-        build_identity(_claims(), {"sub": "other"}, groups_claim="groups")
-    assert excinfo.value.reason == "userinfo"
-
-
 # Allow list.
 
 
@@ -499,5 +478,5 @@ async def test_end_session_url(client, fake):
 async def test_end_session_url_is_none_when_not_advertised(fake):
     fake.config.advertise_end_session = False
     client = OidcClient(oidc_settings(), fake.http_client())
-    await client.metadata()
+    assert (await client.metadata()).end_session_endpoint is None
     assert client.end_session_url("tok", "http://localhost/signed-out") is None

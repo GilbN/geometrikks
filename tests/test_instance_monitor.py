@@ -2,50 +2,18 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
-from uuid import UUID, uuid4
 
 from structlog.testing import capture_logs
 
 from geometrikks.domain.instances.evaluation import (
-    HeadIdentity,
     HeartbeatRow,
     InstanceEvaluation,
     evaluate_instances,
 )
 from geometrikks.domain.instances.monitor import InstanceMonitor
-
-NOW = datetime(2026, 10, 17, 12, 0, tzinfo=UTC)
-HEAD_BOOT_ID = uuid4()
-HEAD = HeadIdentity(
-    boot_id=HEAD_BOOT_ID,
-    instance_name="head",
-    app_version="0.20.0",
-    schema_revision="7c1e9a",
-    known_revisions=frozenset({"4b02d1", "7c1e9a"}),
-)
-
-
-def make_row(
-    *,
-    name: str = "edge-traefik",
-    boot_id: UUID | None = None,
-    app_version: str = "0.20.0",
-    schema_revision: str = "7c1e9a",
-    last_seen: datetime = NOW - timedelta(seconds=10),
-    payload: dict[str, Any] | None = None,
-) -> HeartbeatRow:
-    return HeartbeatRow(
-        instance_name=name,
-        boot_id=boot_id or uuid4(),
-        mode="agent",
-        app_version=app_version,
-        schema_revision=schema_revision,
-        started_at=NOW - timedelta(hours=2),
-        last_seen=last_seen,
-        payload={"instanceNameSource": "env"} if payload is None else payload,
-    )
+from tests.test_instance_evaluation import HEAD, HEAD_BOOT_ID, NOW, make_row
 
 
 def evaluate(*rows: HeartbeatRow) -> list[InstanceEvaluation]:
