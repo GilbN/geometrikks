@@ -484,8 +484,8 @@ class TestExceptionTraceback:
         logger = structlog.stdlib.get_logger("geometrikks.test.exc")
         try:
             raise ValueError("boom for jsonl")
-        except ValueError:
-            logger.error("caught_error_jsonl", exc_info=True)  # noqa: G201
+        except ValueError as error:
+            logger.error("caught_error_jsonl", exc_info=error)
         main = configured_logging / "geometrikks.log"
         assert _wait_for(lambda: "caught_error_jsonl" in main.read_text(encoding="utf-8"))
         line = next(
@@ -502,8 +502,8 @@ class TestExceptionTraceback:
         logger = structlog.stdlib.get_logger("geometrikks.test.exc")
         try:
             raise ValueError("boom for kwarg")
-        except ValueError as error:
-            logger.error("caught_error_kwarg", exc_info=error, error="custom message")
+        except ValueError:
+            logger.error("caught_error_kwarg", exc_info=True, error="custom message")  # noqa: G201
         main = configured_logging / "geometrikks.log"
         assert _wait_for(lambda: "caught_error_kwarg" in main.read_text(encoding="utf-8"))
         line = next(
@@ -754,7 +754,7 @@ class TestExceptionLoggingWiring:
     def _exception_record(log_dir: Path, event: str):
         [record] = [
             entry for entry in _request_records(log_dir)
-            if entry["event"] in {"client_error", "service_unavailable", "Uncaught exception"}
+            if entry["event"] in {"client_error", "service_unavailable"} or "Uncaught exception" in entry["event"]
         ]
         assert record["event"] == event
         return record
