@@ -1,17 +1,10 @@
+import { gate } from "./gate"
 import { expect, test, type Page } from "@playwright/test"
+import { login } from "./login"
 
-test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } })
+test.use({ viewport: { width: 1440, height: 900 } })
 
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
-}
-
-/** Facets, and a name search that answers "nor" with Norway and anything else after a pause. */
+/** Facets, and a name search that answers "nor" with Norway and "par" with Paris. */
 async function mockFacets(page: Page) {
   await page.route(
     (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-logs/facets",
@@ -35,7 +28,6 @@ async function mockFacets(page: Page) {
     (url) => url.pathname === "/api/v1/access-logs/facets/search",
     async (route) => {
       const q = new URL(route.request().url()).searchParams.get("q") ?? ""
-      if (q !== "nor") await new Promise((resolve) => setTimeout(resolve, 1_500))
       await route.fulfill({
         json: {
           countries: q === "nor" ? [{ code: "NO", name: "Norway", hits: 987 }] : [],
@@ -109,14 +101,24 @@ test("a field with an is chip gets an is not chip beside it", async ({ page }) =
 })
 
 test("Enter in the Filter menu never picks a match for older text", async ({ page }) => {
+  const paris = gate()
+  const searchParis = (url: URL) =>
+    url.pathname === "/api/v1/access-logs/facets/search" && url.searchParams.get("q") === "par"
+  await page.route(searchParis, async (route) => {
+    await paris.opened
+    await route.fallback()
+  })
   await page.goto("/access-logs")
   await addFilter(page).click()
   const search = page.getByRole("combobox", { name: "Filter by" })
   await search.fill("nor")
   await expect(page.getByRole("option", { name: /Norway/ })).toBeVisible()
+  const pending = page.waitForRequest((request) => searchParis(new URL(request.url())))
   await search.fill("par")
+  await pending
   await expect(page.getByRole("option", { name: /Norway/ })).toHaveCount(0)
   await search.press("Enter")
+  paris.release()
   await expect(page.getByRole("option", { name: /Paris/ })).toBeVisible()
   expect(param(page, "country")).toBeNull()
   await search.press("Enter")

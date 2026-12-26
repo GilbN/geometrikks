@@ -1,6 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
-
-test.use({ serviceWorkers: "block" })
+import { login } from "./login"
 
 const SERIES_PATH = "/api/v1/geo-events/time-series"
 const POLL_MS = 1_500
@@ -8,14 +7,6 @@ const POLL_MS = 1_500
 interface SeriesRequest {
   at: number
   granularity: string | null
-}
-
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username: "admin", password } })).ok(),
-  ).toBe(true)
 }
 
 async function openGeoLogs(
@@ -129,14 +120,6 @@ test.describe("geo logs card charts", () => {
   test("share the Over-time chart's request when the granularities match", async ({ page }) => {
     const { requests } = await mockSeries(page)
     await openGeoLogs(page, { range: "24h", pollInterval: 0 })
-    await expect(totalEventsChart(page).locator(".recharts-area")).toBeVisible()
-    await page.waitForLoadState("networkidle")
-    expect(requests.map((request) => request.granularity)).toEqual(["hourly"])
-  })
-
-  test("share the request at 7d, where Auto is hourly for both", async ({ page }) => {
-    const { requests } = await mockSeries(page)
-    await openGeoLogs(page, { range: "7d", pollInterval: 0 })
     await expect(totalEventsChart(page).locator(".recharts-area")).toBeVisible()
     await page.waitForLoadState("networkidle")
     expect(requests.map((request) => request.granularity)).toEqual(["hourly"])

@@ -1,6 +1,6 @@
+import { abuseIpdbStatus } from "./api-stubs"
 import { expect, test, type Locator, type Page } from "@playwright/test"
-
-test.use({ serviceWorkers: "block" })
+import { login } from "./login"
 
 const SERIES_PATHS = new Set([
   "/api/v1/analytics/time-series",
@@ -14,14 +14,6 @@ test.beforeEach(async ({ page }) => {
   })
   await page.route("**/api/v1/muted-ips", (route) => route.fulfill({ json: [] }))
 })
-
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username: "admin", password } })).ok(),
-  ).toBe(true)
-}
 
 async function openOverview(
   page: Page,
@@ -822,17 +814,7 @@ test("Summary shows list matches independently and opens the IP inspector on a p
     json.abuseipdbBlacklist = null
     await route.fulfill({ json })
   })
-  await page.route("**/api/v1/abuseipdb/status", (route) =>
-    route.fulfill({
-      json: {
-        enabled: false,
-        reportingEnabled: false,
-        blacklistEnabled: true,
-        checks: null,
-        reports: null,
-      },
-    }),
-  )
+  await abuseIpdbStatus(page, { blacklistEnabled: true })
   await page.route(/\/abuseipdb\/(check|report)/, async (route) => {
     external.push(route.request().url())
     await route.abort()
@@ -922,17 +904,7 @@ test("Unavailable list metadata and a failed refresh keep the last DROP count un
       json: { ...json, dropLists: null, dropEnabled: true, abuseipdbBlacklist: null },
     })
   })
-  await page.route("**/api/v1/abuseipdb/status", (route) =>
-    route.fulfill({
-      json: {
-        enabled: false,
-        reportingEnabled: false,
-        blacklistEnabled: false,
-        checks: null,
-        reports: null,
-      },
-    }),
-  )
+  await abuseIpdbStatus(page)
   await page.route("**/analytics/flagged-traffic?*", async (route) => {
     if (failed) {
       await route.fulfill({ status: 503, json: { detail: "Unavailable" } })
@@ -995,17 +967,7 @@ test("Flagged traffic filters the busiest IPs without double-counting shared req
     const json = await (await route.fetch()).json()
     await route.fulfill({ json: { ...json, dropEnabled: true } })
   })
-  await page.route("**/api/v1/abuseipdb/status", (route) =>
-    route.fulfill({
-      json: {
-        enabled: false,
-        reportingEnabled: false,
-        blacklistEnabled: true,
-        checks: null,
-        reports: null,
-      },
-    }),
-  )
+  await abuseIpdbStatus(page, { blacklistEnabled: true })
   const shared = { ip: "192.0.2.26", network: "192.0.2.0/24", requests: 17 }
   const drop = { ip: "192.0.2.50", network: shared.network, requests: 9 }
   const abuse = { ip: "203.0.113.81", network: null, requests: 10 }

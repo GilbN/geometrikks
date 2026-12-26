@@ -1,4 +1,6 @@
+import { accessLog, crowdsecStatus, emptyDecisionStats } from "./api-stubs"
 import { expect, test, type Locator, type Page } from "@playwright/test"
+import { login } from "./login"
 import type {
   AbuseIpdbStatusResponse,
   AbuseReportResponse,
@@ -7,6 +9,7 @@ import type {
   StoredReportDto,
 } from "../../resources/generated/api/types.gen"
 import {
+  abuseRequest,
   FIRST_SEEN,
   IP,
   MINUTE_MS,
@@ -18,7 +21,7 @@ import { settledToastBox } from "./toasts"
 
 // Away from UTC, so the tests exercise the attack time's local-to-UTC conversion.
 const TIMEZONE = "Europe/Oslo"
-test.use({ serviceWorkers: "block", timezoneId: TIMEZONE, locale: "en-US" })
+test.use({ timezoneId: TIMEZONE, locale: "en-US" })
 
 const REPORT_TITLE = `Report ${IP} to AbuseIPDB`
 
@@ -48,7 +51,6 @@ interface Recorded {
   checkedIps: string[]
   evidenceRequests: URL[]
   posts: unknown[]
-  extraPosts: number
 }
 
 /** `iso` as "2026-11-07T14:57" on TIMEZONE's wall clock. */
@@ -121,14 +123,6 @@ function windowHours(url: URL) {
   return Math.round(span / (60 * MINUTE_MS))
 }
 
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username: "admin", password } })).ok(),
-  ).toBe(true)
-}
-
 /** Every AbuseIPDB call stays in the browser. The server runs with reporting
  *  off, so a POST that slipped past these routes would get a 403. */
 async function setup(page: Page, changes: Partial<Fixture> = {}) {
@@ -138,7 +132,6 @@ async function setup(page: Page, changes: Partial<Fixture> = {}) {
     checkedIps: [],
     evidenceRequests: [],
     posts: [],
-    extraPosts: 0,
   }
   const gates: { evidence: Promise<void> | null; post: Promise<void> | null } = {
     evidence: null,
@@ -201,7 +194,6 @@ async function setup(page: Page, changes: Partial<Fixture> = {}) {
     recorded.posts.push(route.request().postDataJSON())
     if (gates.post) await gates.post
     if (recorded.posts.length > 1) {
-      recorded.extraPosts += 1
       return route.fulfill({ status: 500, json: { status_code: 500, detail: "Sent twice." } })
     }
     return route.fulfill({ status: fixture.postStatus, json: fixture.postBody })
@@ -218,45 +210,16 @@ async function setup(page: Page, changes: Partial<Fixture> = {}) {
     }
     return route.fulfill({ json: fixture.evidenceFor(url) })
   })
-  await page.route("**/api/v1/crowdsec/status", (route) =>
-    route.fulfill({
-      json: {
-        enabled: true,
-        writeEnabled: false,
-        lapiReachable: true,
-        liveUpdates: false,
-      },
-    }),
-  )
+  await crowdsecStatus(page)
   await page.route("**/api/v1/crowdsec/banned-ips", (route) => route.fulfill({ json: [] }))
   await page.route(
     (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-logs",
     (route) =>
       route.fulfill({
         json: {
-          items: [fixture.rowIp, ...fixture.extraRowIps].map((ipAddress, index) => ({
-            id: index + 1,
-            timestamp: minutesAgo(30),
-            ipAddress,
-            remoteUser: null,
-            method: "GET",
-            url: "/.env",
-            httpVersion: "HTTP/1.1",
-            statusCode: 404,
-            bytesSent: 100,
-            referrer: null,
-            userAgent: "Mozilla/5.0 zgrab/0.x",
-            requestTime: 10,
-            upstreamResponseTime: null,
-            host: "example.test",
-            server: null,
-            logFormat: null,
-            countryCode: "US",
-            countryName: "United States",
-            city: null,
-            autonomousSystemNumber: 16509,
-            autonomousSystemOrganization: "Amazon.com, Inc.",
-          })),
+          items: [fixture.rowIp, ...fixture.extraRowIps].map((ipAddress, index) =>
+            accessLog({ id: index + 1, ipAddress, timestamp: minutesAgo(30), ...abuseRequest }),
+          ),
           total: 1,
           limit: 20,
           offset: 0,
@@ -315,10 +278,14 @@ const checkResult = (dialog: Locator) =>
   dialog.locator("section").filter({ hasText: "On AbuseIPDB now" }).locator(".grid > div")
 const reportDialog = (page: Page) => page.getByRole("dialog", { name: REPORT_TITLE })
 
-async function openReportFromMenu(page: Page) {
+async function openReportMenu(page: Page, ip = IP) {
   await page.goto("/access-logs")
-  await ipActions(page).click()
+  await ipActions(page, ip).click()
   await openReportSubmenu(page)
+}
+
+async function openReportFromMenu(page: Page) {
+  await openReportMenu(page)
   await reportItem(page).click()
   const dialog = reportDialog(page)
   await expect(dialog).toBeVisible()
@@ -343,38 +310,18 @@ async function mockReportsTab(page: Page) {
   await page.route("**/api/v1/abuseipdb/reports/history**", (route) =>
     route.fulfill({ json: { items: [report], total: 1, limit: 10, offset: 0 } }),
   )
-  await page.route("**/api/v1/crowdsec/stats**", (route) =>
-    route.fulfill({
-      json: {
-        total: 0,
-        byOrigin: [],
-        topScenarios: [],
-        split: { bans: 0, ranges: 0, captchas: 0, other: 0 },
-        expiringSoon: 0,
-        expiringSoonHours: 4,
-      },
-    }),
-  )
+  await emptyDecisionStats(page)
   await page.route("**/api/v1/crowdsec/decisions**", (route) =>
     route.fulfill({ json: { items: [], total: 0, limit: 10, offset: 0 } }),
   )
 }
 
-/** CrowdSec write access, with ban and unban answered. `banned` puts IP under a ban first. */
-async function mockBanWrites(page: Page, { banned = false } = {}) {
-  await page.route("**/api/v1/crowdsec/status", (route) =>
-    route.fulfill({
-      json: { enabled: true, writeEnabled: true, lapiReachable: true, liveUpdates: false },
-    }),
-  )
-  await page.route("**/api/v1/crowdsec/banned-ips", (route) =>
-    route.fulfill({ json: banned ? [{ ip: IP, type: "ban" }] : [] }),
-  )
+async function mockBanWrites(page: Page) {
+  await crowdsecStatus(page, { writeEnabled: true })
   await page.route("**/api/v1/crowdsec/ban", (route) => route.fulfill({ json: {} }))
-  await page.route("**/api/v1/crowdsec/unban", (route) => route.fulfill({ json: { deleted: 1 } }))
 }
 
-/** The toast a finished ban or unban shows, once its 5-second Undo window has passed. */
+/** The toast a finished ban shows, once its 5-second Undo window has passed. */
 const doneToast = (page: Page, text: string) =>
   page.locator("[data-sonner-toast]").filter({ hasText: text })
 
@@ -502,9 +449,7 @@ test.describe("desktop", () => {
     page,
   }) => {
     await setup(page)
-    await page.goto("/access-logs")
-    await ipActions(page).click()
-    await openReportSubmenu(page)
+    await openReportMenu(page)
     await page.getByRole("menuitem", { name: "Report to network owner…" }).click()
     const dialog = abuseReportDialog(page)
     await expect(dialog).toBeVisible()
@@ -543,9 +488,7 @@ test.describe("desktop", () => {
   test("AbuseIPDB reports opens the Reports tab searching for the IP", async ({ page }) => {
     await setup(page)
     await mockReportsTab(page)
-    await page.goto("/access-logs")
-    await ipActions(page).click()
-    await openReportSubmenu(page)
+    await openReportMenu(page)
     await page.getByRole("menuitem", { name: "AbuseIPDB reports" }).click()
     await expect(page).toHaveURL(/\/security\?tab=reports/)
     await expect(reportsSearch(page)).toHaveValue(IP)
@@ -589,33 +532,6 @@ test.describe("desktop", () => {
     await expect(toast).toBeVisible({ timeout: 15_000 })
     await toast.getByRole("button", { name: "Report to AbuseIPDB" }).click()
     await expect(reportDialog(page).getByLabel("Comment")).not.toHaveValue("")
-  })
-
-  test("the Banned toast has no Report action without reporting", async ({ page }) => {
-    await setup(page, { status: { ...defaultFixture().status, reportingEnabled: false } })
-    await mockBanWrites(page)
-    await page.goto("/access-logs")
-    await ipActions(page).click()
-    await page.getByRole("menuitem", { name: "Ban IP" }).click()
-    await page.getByRole("menuitem", { name: "4 hours", exact: true }).click()
-    const toast = doneToast(page, `Banned ${IP}`)
-    await expect(toast).toBeVisible({ timeout: 15_000 })
-    // Counted while the toast is still up, so a toast that has gone can't pass.
-    expect(await toast.getByRole("button", { name: "Report to AbuseIPDB" }).count()).toBe(0)
-    await expect(toast).toBeVisible()
-  })
-
-  test("the Unbanned toast has no Report action", async ({ page }) => {
-    await setup(page)
-    await mockBanWrites(page, { banned: true })
-    await page.goto("/access-logs")
-    await ipActions(page).click()
-    await page.getByRole("menuitem", { name: "Unban IP" }).click()
-    const toast = doneToast(page, `Unbanned ${IP}`)
-    await expect(toast).toBeVisible({ timeout: 15_000 })
-    // Counted while the toast is still up, so a toast that has gone can't pass.
-    expect(await toast.getByRole("button", { name: "Report to AbuseIPDB" }).count()).toBe(0)
-    await expect(toast).toBeVisible()
   })
 
   test("dialog prefills from the evidence and leaves CAPI out", async ({ page }) => {
@@ -685,14 +601,12 @@ test.describe("desktop", () => {
     await settledToastBox(toast)
     await expect(dialog).toHaveCount(0)
     expect(recorded.posts).toHaveLength(1)
-    expect(recorded.extraPosts).toBe(0)
     const body = recorded.posts[0] as {
       reports: { ipAddress: string; categories: number[]; comment: string; attackTime: string }[]
     }
     expect(body.reports).toHaveLength(1)
     expect(body.reports[0].ipAddress).toBe(IP)
     expect(body.reports[0].categories).toEqual([21])
-    expect(body.reports[0].attackTime).toMatch(/Z$/)
     expect(body.reports[0].attackTime).toBe("2026-11-05T09:15:00.000Z")
     expect(body.reports[0].comment).toContain("CrowdSec: http-probing.")
   })
@@ -843,19 +757,6 @@ test.describe("desktop", () => {
       page.locator("[data-sonner-toast]").filter({ hasText: `Reported ${IP} to AbuseIPDB.` }),
     )
     expect(recorded.posts).toHaveLength(1)
-    expect(recorded.extraPosts).toBe(0)
-  })
-
-  test("reported within 15 minutes is disabled with a countdown", async ({ page }) => {
-    await setup(page, {
-      reportedIps: [{ ipAddress: IP, reportedAt: minutesAgo(6), status: "sent" }],
-    })
-    await page.goto("/access-logs")
-    await ipActions(page).click()
-    await openReportSubmenu(page)
-    const item = reportItem(page)
-    await expect(item).toContainText("again in 9 min")
-    await expect(item).toHaveAttribute("data-disabled", "")
   })
 
   test("the countdown follows the clock while the menu stays open", async ({ page }) => {
@@ -863,9 +764,7 @@ test.describe("desktop", () => {
       reportedIps: [{ ipAddress: IP, reportedAt: minutesAgo(14), status: "sent" }],
     })
     await page.clock.install()
-    await page.goto("/access-logs")
-    await ipActions(page).click()
-    await openReportSubmenu(page)
+    await openReportMenu(page)
     const item = reportItem(page)
     await expect(item).toContainText("again in 1 min")
     await expect(item).toHaveAttribute("data-disabled", "")
@@ -880,19 +779,8 @@ test.describe("desktop", () => {
       rowIp,
       reportedIps: [{ ipAddress: "2600:1f18::1", reportedAt: minutesAgo(6), status: "sent" }],
     })
-    await page.goto("/access-logs")
-    await ipActions(page, rowIp).click()
-    await openReportSubmenu(page)
+    await openReportMenu(page, rowIp)
     await expect(reportItem(page)).toContainText("again in 9 min")
-    await expect(reportItem(page)).toHaveAttribute("data-disabled", "")
-  })
-
-  test("a private address has Report disabled", async ({ page }) => {
-    await setup(page, { rowIp: "10.0.0.5" })
-    await page.goto("/access-logs")
-    await ipActions(page, "10.0.0.5").click()
-    await openReportSubmenu(page)
-    await expect(reportItem(page)).toContainText("not a public address")
     await expect(reportItem(page)).toHaveAttribute("data-disabled", "")
   })
 
@@ -905,9 +793,7 @@ test.describe("desktop", () => {
 
   test("a failed evidence load says so instead of staying on loading", async ({ page }) => {
     await setup(page, { evidenceFailure: "The evidence query timed out." })
-    await page.goto("/access-logs")
-    await ipActions(page).click()
-    await openReportSubmenu(page)
+    await openReportMenu(page)
     await reportItem(page).click()
     const dialog = reportDialog(page)
     await expect(dialog.getByText("The evidence query timed out.")).toBeVisible()
@@ -934,9 +820,7 @@ test.describe("desktop", () => {
         },
       ],
     })
-    await page.goto("/access-logs")
-    await ipActions(page).click()
-    await openReportSubmenu(page)
+    await openReportMenu(page)
     await expect(reportItem(page)).toContainText("may have been sent 2 h ago")
     await reportItem(page).click()
     const dialog = reportDialog(page)

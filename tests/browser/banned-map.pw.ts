@@ -1,10 +1,12 @@
+import { abuseIpdbStatus, dropListing } from "./api-stubs"
+import { blankMapStyle, box } from "./map-fixtures"
 import { expect, test, type Locator, type Page, type WebSocketRoute } from "@playwright/test"
+import { adminMenu, login } from "./login"
 import type { BannedMapCollection, BannedMapFeature } from "../../resources/generated/api/types.gen"
 import { emulateSafeAreas, IPHONE_LANDSCAPE_INSETS } from "./safe-areas"
 
 test.use({
   launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-  serviceWorkers: "block",
 })
 
 function group(id: string, count: number, longitude = 10): BannedMapFeature {
@@ -40,11 +42,7 @@ function collection(features: BannedMapFeature[]): BannedMapCollection {
   }
 }
 async function setup(page: Page, data = collection([group("2", 25)]), { live = false } = {}) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username: "admin", password } })).ok(),
-  ).toBe(true)
+  await login(page)
   await page.addInitScript((liveOn) => {
     localStorage.setItem("geometrikks-map-layer", "banned")
     localStorage.setItem("geometrikks-map-live", String(liveOn))
@@ -102,18 +100,7 @@ async function setup(page: Page, data = collection([group("2", 25)]), { live = f
     }),
   )
   // The banned layers need real WebGL rendering but no basemap tiles.
-  await page.route("**/gl/*/style.json*", (route) =>
-    route.fulfill({
-      json: {
-        version: 8,
-        glyphs: "https://fonts.openmaptiles.org/{fontstack}/{range}.pbf",
-        sources: {},
-        layers: [
-          { id: "background", type: "background", paint: { "background-color": "#111827" } },
-        ],
-      },
-    }),
-  )
+  await blankMapStyle(page, { glyphs: true })
   await page.goto("/map")
   await expect(page.locator(".maplibregl-canvas")).toBeVisible()
   await expect.poll(() => state.requests.length).toBeGreaterThan(0)
@@ -143,12 +130,6 @@ async function openCenterPopup(page: Page, dx = 0) {
     if (!(await popup.isVisible())) await clickCenter(page, dx)
     await expect(popup).toBeVisible({ timeout: 500 })
   }).toPass({ timeout: 10_000 })
-}
-
-async function box(locator: Locator) {
-  const found = await locator.boundingBox()
-  if (!found) throw new Error("Element has no box")
-  return found
 }
 
 /** Waits for the element's own animations, such as a panel's slide-in, to end. */
@@ -191,7 +172,6 @@ for (const width of [1280, 390]) {
     expect(await background()).toBe("rgba(0, 0, 0, 0)")
     await row.hover()
     await expect.poll(background).not.toBe("rgba(0, 0, 0, 0)")
-    await page.screenshot({ path: `smoke-artifacts/banned-map-list-${width}.png` })
     await popup.getByRole("button", { name: "Next", exact: true }).click()
     await expect(popup.getByRole("button", { name: /^192\./ })).toHaveCount(5)
     await expect(popup).toBeInViewport({ ratio: 1 })
@@ -216,7 +196,6 @@ for (const width of [1280, 390]) {
     // The controls panel is a closed drawer on phones.
     if (width === 1280)
       await expect(page.getByRole("heading", { name: "Top banned IPs", exact: true })).toBeVisible()
-    await page.screenshot({ path: `smoke-artifacts/banned-map-${width}.png` })
     const bounds = await popup.boundingBox()
     expect(bounds!.x).toBeGreaterThanOrEqual(0)
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
@@ -617,11 +596,7 @@ test("filters, fit-to-data and style changes use the banned dataset", async ({ p
   await page.getByRole("switch", { name: "Globe", exact: true }).click()
   await page.waitForTimeout(2000)
   // The color scheme lives in the sidebar's user menu, under Appearance.
-  await page
-    .locator('[data-slot="sidebar"]')
-    .first()
-    .getByRole("button", { name: new RegExp(`^${process.env.SMOKE_ADMIN_USER ?? "admin"}\\b`) })
-    .click()
+  await adminMenu(page).click()
   await page.getByRole("menuitem", { name: /^Appearance/ }).click()
   await page.getByRole("menuitemradio", { name: "Light", exact: true }).click()
   await openCenterPopup(page, -128)
@@ -723,7 +698,6 @@ test("IP inspection preserves the range and can focus another traffic location",
   )
   await expect(page.locator(".geo-popup").getByText("Stockholm", { exact: true })).toBeVisible()
   await expect(page.locator(".geo-popup").getByText("Sweden", { exact: true })).toBeVisible()
-  await page.screenshot({ path: "smoke-artifacts/banned-map-inspect-return.png" })
 })
 
 test.describe("AbuseIPDB blacklist", () => {
@@ -733,46 +707,13 @@ test.describe("AbuseIPDB blacklist", () => {
   const ipRow = (popup: Locator) => popup.getByRole("button", { name: /^192\.0\.2\.1 / })
 
   async function mockBlacklist(page: Page) {
-    await page.route("**/api/v1/abuseipdb/status", (route) =>
-      route.fulfill({
-        json: {
-          enabled: false,
-          reportingEnabled: false,
-          blacklistEnabled: true,
-          reports: null,
-          checks: null,
-        },
-      }),
-    )
+    await abuseIpdbStatus(page, { blacklistEnabled: true })
     await page.route("**/api/v1/abuseipdb/blacklist", (route) =>
       route.fulfill({
         json: {
           generatedAt: "2026-11-08T06:00:00Z",
           refreshedAt: "2026-11-08T06:05:00Z",
           ips: [LISTED_IP],
-        },
-      }),
-    )
-  }
-
-  async function mockDropListing(page: Page) {
-    const updatedAt = "2026-11-08T06:00:00Z"
-    await page.route("**/api/v1/system/about", async (route) => {
-      const about = await (await route.fetch()).json()
-      about.dropLists = { ...about.dropLists, enabled: true, loaded: true, updatedAt }
-      return route.fulfill({ json: about })
-    })
-    await page.route("**/api/v1/drop/lists", (route) =>
-      route.fulfill({
-        json: {
-          enabled: true,
-          loaded: true,
-          stale: false,
-          updatedAt,
-          copyright: null,
-          feeds: [],
-          asns: [],
-          networks: [{ cidr: "192.0.2.0/24", sblId: "SBL000001" }],
         },
       }),
     )
@@ -792,7 +733,7 @@ test.describe("AbuseIPDB blacklist", () => {
   test("a phone panel marks a listed IP", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await mockBlacklist(page)
-    await mockDropListing(page)
+    await dropListing(page, "192.0.2.0/24", "SBL000001")
     await setup(page, collection([group("2", 3)]))
     await openCenterPopup(page)
     const panel = bannedPopup(page)

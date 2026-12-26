@@ -1,16 +1,13 @@
 import { expect, test } from "@playwright/test"
+import { login } from "./login"
 
-test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } })
+test.use({ viewport: { width: 1440, height: 900 } })
 
 test("History copies visible fields in row order and keeps selections through a failed refresh", async ({
   page,
   context,
 }) => {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
+  await login(page)
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
   await page.addInitScript(() => {
     localStorage.setItem(

@@ -1,10 +1,8 @@
+import { gate } from "./gate"
+import { abuseIpdbStatus, crowdsecStatus, emptyDecisionStats } from "./api-stubs"
 import { expect, test, type Page } from "@playwright/test"
-import type {
-  AbuseIpdbStatusResponse,
-  StoredReportDto,
-} from "../../resources/generated/api/types.gen"
-
-test.use({ serviceWorkers: "block" })
+import { login } from "./login"
+import type { StoredReportDto } from "../../resources/generated/api/types.gen"
 
 const SENT: StoredReportDto = {
   id: "00000000-0000-4000-8000-000000000001",
@@ -29,39 +27,19 @@ const UNCONFIRMED: StoredReportDto = {
   reporterName: "homepage",
 }
 
-const reportingOn: AbuseIpdbStatusResponse = {
-  enabled: true,
-  reportingEnabled: true,
-  blacklistEnabled: false,
-  reports: null,
-  checks: null,
-}
-
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username: "admin", password } })).ok(),
-  ).toBe(true)
-}
-
 async function setup(
   page: Page,
   options: {
     crowdsec?: boolean
     reporting?: boolean
     dropLoaded?: boolean
-    aboutDelayMs?: number
+    aboutReady?: Promise<void>
   } = {},
 ) {
-  const { crowdsec = true, reporting = true, dropLoaded = false, aboutDelayMs = 0 } = options
+  const { crowdsec = true, reporting = true, dropLoaded = false, aboutReady } = options
   const requests: URL[] = []
   await login(page)
-  await page.route("**/api/v1/abuseipdb/status", (route) =>
-    route.fulfill({
-      json: reporting ? reportingOn : { ...reportingOn, enabled: false, reportingEnabled: false },
-    }),
-  )
+  await abuseIpdbStatus(page, { enabled: reporting, reportingEnabled: reporting })
   await page.route("**/api/v1/abuseipdb/reports/history**", (route) => {
     const url = new URL(route.request().url())
     requests.push(url)
@@ -71,23 +49,8 @@ async function setup(
       json: { items, total: items.length === 0 ? 0 : 25, limit: 10, offset: 0 },
     })
   })
-  await page.route("**/api/v1/crowdsec/status", (route) =>
-    route.fulfill({
-      json: { enabled: crowdsec, writeEnabled: false, lapiReachable: true, liveUpdates: false },
-    }),
-  )
-  await page.route("**/api/v1/crowdsec/stats**", (route) =>
-    route.fulfill({
-      json: {
-        total: 0,
-        byOrigin: [],
-        topScenarios: [],
-        split: { bans: 0, ranges: 0, captchas: 0, other: 0 },
-        expiringSoon: 0,
-        expiringSoonHours: 4,
-      },
-    }),
-  )
+  await crowdsecStatus(page, { enabled: crowdsec })
+  await emptyDecisionStats(page)
   await page.route("**/api/v1/crowdsec/banned-ips", (route) => route.fulfill({ json: [] }))
   await page.route("**/api/v1/crowdsec/decisions**", (route) =>
     route.fulfill({ json: { items: [], total: 0, limit: 10, offset: 0 } }),
@@ -97,13 +60,10 @@ async function setup(
   const fetchedAt = dropLoaded ? "2026-11-09T06:00:00Z" : null
   const feeds = [{ feed: "v4", fetchedAt, entries: 1, lastAttemptAt: fetchedAt, lastError: null }]
   await page.route("**/api/v1/system/about", async (route) => {
-    if (aboutDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, aboutDelayMs))
-    // The test may have ended during the delay.
-    await route
-      .fulfill({
-        json: { ...about, dropLists: { ...about.dropLists, enabled: dropLoaded, feeds } },
-      })
-      .catch(() => {})
+    await aboutReady
+    await route.fulfill({
+      json: { ...about, dropLists: { ...about.dropLists, enabled: dropLoaded, feeds } },
+    })
   })
   await page.route(
     (url) =>
@@ -253,13 +213,23 @@ test.describe("desktop", () => {
   })
 
   test("a DROP link waits for the lists instead of opening Decisions first", async ({ page }) => {
-    await setup(page, { dropLoaded: true, aboutDelayMs: 1500 })
+    const about = gate()
+    await setup(page, { dropLoaded: true, aboutReady: about.opened })
+    const statuses = Promise.all([
+      page.waitForResponse("**/api/v1/crowdsec/status"),
+      page.waitForResponse("**/api/v1/abuseipdb/status"),
+    ])
     const decisionRequests: string[] = []
     page.on("request", (request) => {
       if (new URL(request.url()).pathname.startsWith("/api/v1/crowdsec/decisions"))
         decisionRequests.push(request.url())
     })
     await page.goto("/security?tab=drop")
+    await statuses
+    // Give the page time to request Decisions while About is still pending.
+    await page.waitForTimeout(300)
+    expect(decisionRequests).toEqual([])
+    about.release()
     await expect(page.getByRole("tab", { name: "DROP", exact: true })).toHaveAttribute(
       "aria-selected",
       "true",

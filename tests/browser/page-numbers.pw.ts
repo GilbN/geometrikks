@@ -1,35 +1,14 @@
+import { accessLog } from "./api-stubs"
 import { expect, test, type Page } from "@playwright/test"
+import { loginWithRange } from "./login"
 import type { AccessLog } from "../../resources/lib/api"
 
-test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } })
+test.use({ viewport: { width: 1440, height: 900 } })
 
 const PAGE_SIZE = 50
 
 function accessRow(index: number): AccessLog {
-  return {
-    id: index + 1,
-    timestamp: "2026-08-16T12:00:00Z",
-    ipAddress: "192.0.2.10",
-    remoteUser: null,
-    method: "GET",
-    url: `/request/${index}`,
-    httpVersion: "HTTP/2",
-    statusCode: 200,
-    bytesSent: 100,
-    referrer: null,
-    userAgent: null,
-    requestTime: 10,
-    upstreamResponseTime: null,
-    host: "example.test",
-    server: null,
-    logFormat: null,
-    connection: null,
-    countryCode: "NO",
-    countryName: "Norway",
-    city: "Oslo",
-    autonomousSystemNumber: null,
-    autonomousSystemOrganization: null,
-  }
+  return accessLog({ id: index + 1, ipAddress: "192.0.2.10", url: `/request/${index}` })
 }
 
 async function mockAccessLogs(page: Page, pageCount: number) {
@@ -51,18 +30,7 @@ const pageButton = (page: Page, number: number) =>
   pager(page).getByRole("button", { name: `Page ${number}`, exact: true })
 
 test.beforeEach(async ({ page }) => {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      "geometrikks-time-range",
-      JSON.stringify({ range: "7d", pollInterval: 0, granularity: "auto" }),
-    )
-  })
+  await loginWithRange(page)
 })
 
 test("a page number opens that page, up to the last one", async ({ page }) => {

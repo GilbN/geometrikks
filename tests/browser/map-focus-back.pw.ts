@@ -1,9 +1,10 @@
+import { blankMapStyle } from "./map-fixtures"
 import { expect, test, type Page, type Route } from "@playwright/test"
+import { login } from "./login"
 import type { GeoLogEntry, TopGeoIp } from "../../resources/generated/api/types.gen"
 
 test.use({
   launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-  serviceWorkers: "block",
 })
 
 const LOGGED_IP = "198.51.100.7"
@@ -66,27 +67,13 @@ function holder() {
 }
 
 async function setup(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username: "admin", password } })).ok(),
-  ).toBe(true)
+  await login(page)
   await page.addInitScript(() => {
     localStorage.setItem("geometrikks-map-layer", "markers")
     localStorage.setItem("geometrikks-map-live", "false")
     localStorage.setItem("geometrikks-server-markers-enabled", "false")
   })
-  await page.route("**/gl/*/style.json*", (route) =>
-    route.fulfill({
-      json: {
-        version: 8,
-        sources: {},
-        layers: [
-          { id: "background", type: "background", paint: { "background-color": "#111827" } },
-        ],
-      },
-    }),
-  )
+  await blankMapStyle(page)
   const lookup = holder()
   const geojson = holder()
   await page.route("**/api/v1/geo-events/logs?*", (route) => {

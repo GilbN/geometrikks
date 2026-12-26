@@ -1,48 +1,19 @@
+import { gate } from "./gate"
+import { accessLog } from "./api-stubs"
 import { expect, test, type Page } from "@playwright/test"
+import { adminMenu, login } from "./login"
 import type { AccessLog } from "../../resources/lib/api"
 
-test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } })
+test.use({ viewport: { width: 1440, height: 900 } })
 
 const PAGE_SIZE = 50
 
 function accessRow(index: number): AccessLog {
-  return {
-    id: index + 1,
-    timestamp: "2026-08-16T12:00:00Z",
-    ipAddress: `192.0.2.${index % 250}`,
-    remoteUser: null,
-    method: "GET",
-    url: `/request/${index}`,
-    httpVersion: "HTTP/2",
-    statusCode: 200,
-    bytesSent: 100,
-    referrer: null,
-    userAgent: null,
-    requestTime: 10,
-    upstreamResponseTime: null,
-    host: "example.test",
-    server: null,
-    logFormat: null,
-    connection: null,
-    countryCode: "NO",
-    countryName: "Norway",
-    city: "Oslo",
-    autonomousSystemNumber: null,
-    autonomousSystemOrganization: null,
-  }
-}
-
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
+  return accessLog({ id: index + 1, ipAddress: `192.0.2.${index % 250}`, url: `/request/${index}` })
 }
 
 /** Access Logs with 120 rows over three pages, whatever the database holds. */
-async function mockAccessLogs(page: Page, delayMs = 0) {
+async function mockAccessLogs(page: Page, nextPage?: Promise<void>) {
   await page.route(
     (url) => url.pathname.replace(/\/$/, "") === "/api/v1/access-logs",
     async (route) => {
@@ -50,7 +21,7 @@ async function mockAccessLogs(page: Page, delayMs = 0) {
       const current = Number(url.searchParams.get("currentPage") ?? 1)
       const size = Number(url.searchParams.get("pageSize") ?? PAGE_SIZE)
       const start = (current - 1) * size
-      if (delayMs && current > 1) await new Promise((resolve) => setTimeout(resolve, delayMs))
+      if (current > 1) await nextPage
       const items = Array.from({ length: Math.max(0, Math.min(size, 120 - start)) }, (_, i) =>
         accessRow(start + i),
       )
@@ -95,7 +66,7 @@ test("? opens the cheat sheet, and so does the user menu", async ({ page }) => {
   await page.keyboard.press("Escape")
   await expect(dialog).toBeHidden()
 
-  await page.getByRole("button", { name: /admin/ }).last().click()
+  await adminMenu(page).click()
   await page.getByRole("menuitem", { name: /Keyboard shortcuts/ }).click()
   await expect(dialog).toBeVisible()
   await expect(dialog).toBeFocused()
@@ -200,13 +171,19 @@ test("the arrow keys turn the page while a row has focus", async ({ page }) => {
 })
 
 test("a slow page still lands focus on its first row", async ({ page }) => {
-  await mockAccessLogs(page, 1500)
+  const nextPage = gate()
+  await mockAccessLogs(page, nextPage.opened)
   await page.goto("/access-logs")
   await tableReady(page)
   for (let step = 0; step < 30; step++) await page.keyboard.press("j")
   await expect.poll(() => focusedIndex(page)).toBe("29")
   await page.keyboard.press("ArrowRight")
-  await expect(page.locator("[data-pagination]")).toHaveAttribute("data-page", "2")
+  const pager = page.locator("[data-pagination]")
+  await expect(pager).toHaveAttribute("data-page", "2")
+  await expect(pager).toHaveAttribute("data-pending", "")
+  // Let the focus check run several times while the table still shows the previous page.
+  await page.waitForTimeout(300)
+  nextPage.release()
   await expect(page.locator('tr[aria-label^="Request 51,"]')).toBeFocused({ timeout: 6000 })
 })
 

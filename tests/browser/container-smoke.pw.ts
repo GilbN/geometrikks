@@ -1,7 +1,8 @@
 import { mkdir } from "node:fs/promises"
 import path from "node:path"
 
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
+import { adminMenu, adminUser, login } from "./login"
 import { refetchShell } from "./live-traffic"
 import {
   COLOR_THEMES,
@@ -10,6 +11,8 @@ import {
   themeColor,
   type ColorTheme,
 } from "../../resources/lib/theme"
+
+test.use({ serviceWorkers: "allow" })
 
 const startupCases: Array<{ name: string; saved: Record<string, string>; theme: ColorTheme }> = [
   ...COLOR_THEMES.map((theme) => ({
@@ -66,21 +69,12 @@ function isApiCall(url: string): boolean {
 test("production theme menu marks the saved mode and keeps Settings selection consistent", async ({
   page,
 }) => {
-  const password = process.env.SMOKE_ADMIN_PASSWORD
-  if (!password) throw new Error("SMOKE_ADMIN_PASSWORD is required")
-  const login = await page.request.post("/api/v1/auth/login", {
-    data: { username: process.env.SMOKE_ADMIN_USER ?? "admin", password },
-  })
-  expect(login.ok()).toBe(true)
+  await login(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto("/settings/appearance")
   // The color scheme lives in the sidebar's user menu, under Appearance.
   const openSchemes = async () => {
-    await page
-      .locator('[data-slot="sidebar"]')
-      .first()
-      .getByRole("button", { name: new RegExp(`^${process.env.SMOKE_ADMIN_USER ?? "admin"}\\b`) })
-      .click()
+    await adminMenu(page).click()
     await page.getByRole("menuitem", { name: /^Appearance/ }).click()
   }
   for (const mode of ["Light", "System", "Dark"]) {
@@ -121,10 +115,26 @@ test("production theme menu marks the saved mode and keeps Settings selection co
   )
 })
 
+async function expectNoPageOverflow(page: Page) {
+  const pageWidths = await page.evaluate(() => {
+    const content = document.querySelector<HTMLElement>("main.overflow-auto")
+    if (!content) {
+      throw new Error("Scrollable page content was not found")
+    }
+    return {
+      document: [document.documentElement.clientWidth, document.documentElement.scrollWidth],
+      body: [document.body.clientWidth, document.body.scrollWidth],
+      content: [content.clientWidth, content.scrollWidth],
+    }
+  })
+  expect(pageWidths.document[1]).toBe(pageWidths.document[0])
+  expect(pageWidths.body[1]).toBe(pageWidths.body[0])
+  expect(pageWidths.content[1]).toBe(pageWidths.content[0])
+}
+
 test("production image serves the authenticated dashboard without browser errors", async ({
   page,
 }) => {
-  const adminUser = process.env.SMOKE_ADMIN_USER ?? "admin"
   const adminPassword = process.env.SMOKE_ADMIN_PASSWORD
   if (!adminPassword) {
     throw new Error("SMOKE_ADMIN_PASSWORD is required")
@@ -258,20 +268,7 @@ test("production image serves the authenticated dashboard without browser errors
   await expect(environmentLink).toBeVisible()
   await expect(page.getByRole("navigation", { name: "Settings" })).toBeHidden()
 
-  const pageWidths = await page.evaluate(() => {
-    const content = document.querySelector<HTMLElement>("main.overflow-auto")
-    if (!content) {
-      throw new Error("Scrollable page content was not found")
-    }
-    return {
-      document: [document.documentElement.clientWidth, document.documentElement.scrollWidth],
-      body: [document.body.clientWidth, document.body.scrollWidth],
-      content: [content.clientWidth, content.scrollWidth],
-    }
-  })
-  expect(pageWidths.document[1]).toBe(pageWidths.document[0])
-  expect(pageWidths.body[1]).toBe(pageWidths.body[0])
-  expect(pageWidths.content[1]).toBe(pageWidths.content[0])
+  await expectNoPageOverflow(page)
 
   await environmentLink.click()
   await expect(page).toHaveURL(/\/settings\/environment$/)
@@ -285,39 +282,13 @@ test("production image serves the authenticated dashboard without browser errors
   // the width probe below needs the rendered page, so wait for it like the
   // other two breakpoints do.
   await expect(page.getByRole("heading", { name: "Environment" })).toBeVisible()
-  const narrowWidths = await page.evaluate(() => {
-    const content = document.querySelector<HTMLElement>("main.overflow-auto")
-    if (!content) {
-      throw new Error("Scrollable page content was not found")
-    }
-    return {
-      document: [document.documentElement.clientWidth, document.documentElement.scrollWidth],
-      body: [document.body.clientWidth, document.body.scrollWidth],
-      content: [content.clientWidth, content.scrollWidth],
-    }
-  })
-  expect(narrowWidths.document[1]).toBe(narrowWidths.document[0])
-  expect(narrowWidths.body[1]).toBe(narrowWidths.body[0])
-  expect(narrowWidths.content[1]).toBe(narrowWidths.content[0])
+  await expectNoPageOverflow(page)
 
   // At the desktop-sidebar breakpoint, its flex sibling must be allowed to
   // shrink into the viewport instead of retaining the toolbar's min width.
   await page.setViewportSize({ width: 768, height: 812 })
   await expect(page.getByRole("navigation", { name: "Settings" })).toBeVisible()
-  const breakpointWidths = await page.evaluate(() => {
-    const content = document.querySelector<HTMLElement>("main.overflow-auto")
-    if (!content) {
-      throw new Error("Scrollable page content was not found")
-    }
-    return {
-      document: [document.documentElement.clientWidth, document.documentElement.scrollWidth],
-      body: [document.body.clientWidth, document.body.scrollWidth],
-      content: [content.clientWidth, content.scrollWidth],
-    }
-  })
-  expect(breakpointWidths.document[1]).toBe(breakpointWidths.document[0])
-  expect(breakpointWidths.body[1]).toBe(breakpointWidths.body[0])
-  expect(breakpointWidths.content[1]).toBe(breakpointWidths.content[0])
+  await expectNoPageOverflow(page)
 
   // The Authentication row reports the mode the deployment is actually in.
   // Scoped to that row, not the whole page, so another row printing a

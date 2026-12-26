@@ -3,6 +3,18 @@ import type { AbuseReportResponse, ReportIpDto } from "../../resources/generated
 export const IP = "3.5.140.2"
 export const MINUTE_MS = 60_000
 
+export const abuseRequest = {
+  url: "/.env",
+  httpVersion: "HTTP/1.1",
+  statusCode: 404,
+  userAgent: "Mozilla/5.0 zgrab/0.x",
+  countryCode: "US",
+  countryName: "United States",
+  city: null,
+  autonomousSystemNumber: 16509,
+  autonomousSystemOrganization: "Amazon.com, Inc.",
+}
+
 export function minutesAgo(minutes: number) {
   return new Date(Date.now() - minutes * MINUTE_MS).toISOString()
 }

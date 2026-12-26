@@ -1,26 +1,12 @@
 import { expect, test, type Page } from "@playwright/test"
+import { loginWithRange } from "./login"
 
-test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } })
-
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
-}
+test.use({ viewport: { width: 1440, height: 900 } })
 
 const header = (page: Page) => page.locator("header").first()
 
 test.beforeEach(async ({ page }) => {
-  await login(page)
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      "geometrikks-time-range",
-      JSON.stringify({ range: "7d", pollInterval: 0, granularity: "auto" }),
-    )
-  })
+  await loginWithRange(page)
 })
 
 test("the bar names the page once, with its subtitle as a hint", async ({ page }) => {

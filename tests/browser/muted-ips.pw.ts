@@ -1,15 +1,5 @@
-import { expect, test, type Page } from "@playwright/test"
-
-test.use({ serviceWorkers: "block" })
-
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
-}
+import { expect, test } from "@playwright/test"
+import { login } from "./login"
 
 test("the Muted IPs button hides the list and a click shows it again", async ({ page }) => {
   await login(page)

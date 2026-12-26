@@ -1,24 +1,18 @@
 import { expect, test } from "@playwright/test"
+import { login } from "./login"
 import { THEME_STORAGE_KEYS, VISION_OPTIONS } from "../../resources/lib/theme"
 import { mapCenter, settledCenter } from "./map-center"
 import { visionPalette } from "../../resources/lib/color-vision"
 import { imageId } from "../../resources/components/map/bannedRingImage"
 test.use({
   launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
-  serviceWorkers: "block",
 })
 
 for (const vision of VISION_OPTIONS) {
   test(`Color vision keeps the live map selection on a System switch with ${vision}`, async ({
     page,
   }) => {
-    const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-    if (!password) throw new Error("Administrator credentials are required")
-    expect(
-      (
-        await page.request.post("/api/v1/auth/login", { data: { username: "admin", password } })
-      ).ok(),
-    ).toBe(true)
+    await login(page)
     await page.setViewportSize({ width: 1440, height: 960 })
     await page.emulateMedia({ colorScheme: "light" })
     await page.addInitScript(

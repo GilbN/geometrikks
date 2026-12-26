@@ -1,42 +1,14 @@
+import { accessLog } from "./api-stubs"
 import { expect, test, type Page } from "@playwright/test"
+import { login } from "./login"
 import type { AccessLog } from "../../resources/lib/api"
 
-test.use({ serviceWorkers: "block", viewport: { width: 1920, height: 1080 } })
+test.use({ viewport: { width: 1920, height: 1080 } })
 
 const ips = ["198.51.100.1", "198.51.100.2"]
-const rows: AccessLog[] = ips.map((ipAddress, index) => ({
-  id: index + 1,
-  timestamp: "2026-08-16T12:00:00Z",
-  ipAddress,
-  remoteUser: null,
-  method: "GET",
-  url: `/request/${index}`,
-  httpVersion: "HTTP/2",
-  statusCode: 200,
-  bytesSent: 100,
-  referrer: null,
-  userAgent: null,
-  requestTime: 10,
-  upstreamResponseTime: null,
-  host: "example.test",
-  server: null,
-  logFormat: null,
-  connection: null,
-  countryCode: "NO",
-  countryName: "Norway",
-  city: "Oslo",
-  autonomousSystemNumber: null,
-  autonomousSystemOrganization: null,
-}))
-
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
-}
+const rows: AccessLog[] = ips.map((ipAddress, index) =>
+  accessLog({ id: index + 1, ipAddress, url: `/request/${index}` }),
+)
 
 async function openAccessLogs(page: Page) {
   await login(page)

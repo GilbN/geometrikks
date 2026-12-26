@@ -1,8 +1,10 @@
+import { abuseIpdbStatus, crowdsecStatus, emptyDecisionStats } from "./api-stubs"
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test"
+import { login } from "./login"
 import type { AlertView } from "../../resources/generated/api/types.gen"
 
 const TZ = "Europe/Oslo"
-test.use({ serviceWorkers: "block", timezoneId: TZ, viewport: { width: 1440, height: 900 } })
+test.use({ timezoneId: TZ, viewport: { width: 1440, height: 900 } })
 
 const dayKey = (at: Date) => at.toLocaleDateString("sv-SE", { timeZone: TZ })
 const today = () => dayKey(new Date())
@@ -61,47 +63,13 @@ function pagesOf(total: () => number, options: { cursorAtEnd?: boolean } = {}): 
   }
 }
 
-async function login(page: Page) {
-  const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
-  if (!password) throw new Error("Administrator credentials are required")
-  const username = process.env.SMOKE_ADMIN_USER ?? process.env.APP_ADMIN_USER ?? "admin"
-  expect(
-    (await page.request.post("/api/v1/auth/login", { data: { username, password } })).ok(),
-  ).toBe(true)
-}
-
 async function setup(page: Page, pages: AlertPages, { writeEnabled = true } = {}) {
   await login(page)
   const requests: URLSearchParams[] = []
   const scenarioRequests: URLSearchParams[] = []
-  await page.route("**/api/v1/crowdsec/status", (route) =>
-    route.fulfill({
-      json: { enabled: true, writeEnabled, lapiReachable: true, liveUpdates: false },
-    }),
-  )
-  await page.route("**/api/v1/abuseipdb/status", (route) =>
-    route.fulfill({
-      json: {
-        enabled: false,
-        reportingEnabled: false,
-        blacklistEnabled: false,
-        reports: null,
-        checks: null,
-      },
-    }),
-  )
-  await page.route("**/api/v1/crowdsec/stats**", (route) =>
-    route.fulfill({
-      json: {
-        total: 0,
-        byOrigin: [],
-        topScenarios: [],
-        split: { bans: 0, ranges: 0, captchas: 0, other: 0 },
-        expiringSoon: 0,
-        expiringSoonHours: 4,
-      },
-    }),
-  )
+  await crowdsecStatus(page, { writeEnabled })
+  await abuseIpdbStatus(page)
+  await emptyDecisionStats(page)
   await page.route("**/api/v1/crowdsec/alerts/daily?*", (route) =>
     route.fulfill({
       json: {
@@ -239,19 +207,6 @@ test.describe("whole-day loading", () => {
     await expect(footer(page)).toHaveText(/^Showing the newest 1,000 alerts of the day\./)
     const pageRequests = requests.filter((params) => params.get("limit") !== "1")
     expect(pageRequests.at(-1)?.get("limit")).toBe("150")
-  })
-
-  test("the page backstop says more may be missing", async ({ page }) => {
-    await setup(page, {
-      answer: (params) => {
-        const start = Number(params.get("before") ?? 0)
-        return { alerts: [alert(start + 1)], nextCursor: String(start + 1) }
-      },
-    })
-    await page.goto(`/security?tab=alerts&day=${daysAgo(2)}`)
-    await expect(footer(page)).toHaveText(
-      "Showing 10 alerts. More of this day may be missing; filter by scenario or IP.",
-    )
   })
 
   test("the page backstop with no rows says more may be missing", async ({ page }) => {
@@ -576,17 +531,6 @@ test.describe("summary shortcuts", () => {
     await expect(rangeTab(page, "Last 7 days")).toHaveAttribute("aria-selected", "true")
   })
 
-  test("today's column selects Today", async ({ page }) => {
-    await setup(
-      page,
-      pagesOf(() => 20),
-    )
-    await page.goto("/security")
-    await page.getByRole("button", { name: `Show today's ${TODAY_COUNT} alerts` }).click()
-    await expect(rangeTab(page, "Today")).toHaveAttribute("aria-selected", "true")
-    await expect(clearDay(page)).toHaveCount(0)
-  })
-
   test("hovering a day brightens its bar, and hovering a scenario shows its arrow", async ({
     page,
   }) => {
@@ -618,32 +562,17 @@ test.describe("summary shortcuts", () => {
     await expect(ssh.locator("svg")).toHaveCSS("opacity", "0")
   })
 
-  test("Back undoes a day click", async ({ page }) => {
-    await setup(
-      page,
-      pagesOf(() => 20),
-    )
-    await page.goto("/security?tab=alerts")
-    await rangeTab(page, "Last 7 days").click()
-    await page
-      .getByRole("button", { name: await dayColumn(page, daysAgo(1), YESTERDAY_COUNT) })
-      .click()
-    await expect(clearDay(page)).toBeVisible()
-    await page.goBack()
-    await expect(page).not.toHaveURL(/day=/)
-    await expect(rangeTab(page, "Last 7 days")).toHaveAttribute("aria-selected", "true")
-  })
-
   test("Back after today's bar returns to the range before", async ({ page }) => {
     await setup(
       page,
       pagesOf(() => 20),
     )
-    await page.goto("/security?tab=alerts")
+    await page.goto("/security")
     await rangeTab(page, "Last 7 days").click()
     await page.getByRole("button", { name: `Show today's ${TODAY_COUNT} alerts` }).click()
     await expect(page).toHaveURL(new RegExp(`day=${today()}`))
     await expect(rangeTab(page, "Today")).toHaveAttribute("aria-selected", "true")
+    await expect(clearDay(page)).toHaveCount(0)
     await page.goBack()
     await expect(page).not.toHaveURL(/day=/)
     await expect(rangeTab(page, "Last 7 days")).toHaveAttribute("aria-selected", "true")

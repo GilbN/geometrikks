@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test"
-import { findMap } from "../stabilize"
+import { findMap } from "../../browser/find-map"
 import type { Director } from "./director"
 
 export const LOAD_TIMEOUT = 60_000
