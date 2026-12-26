@@ -1,12 +1,15 @@
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from geometrikks.server import lifecycle as lc
 
 
 def patch_startup(
-    monkeypatch, *, db_available: bool = True, ensure: AsyncMock | None = None,
+    monkeypatch: pytest.MonkeyPatch, *, db_available: bool = True,
+    ensure: AsyncMock | None = None,
     ensure_asn: AsyncMock | None = None,
-):
+) -> tuple[MagicMock, AsyncMock]:
     sqlalchemy_config = MagicMock()
 
     ingestion = MagicMock()

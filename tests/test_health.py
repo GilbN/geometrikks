@@ -763,9 +763,23 @@ def test_stale_geoip_advisory(monkeypatch, days, scheduler, credentials, remedy,
     assert "31 days old" in advisory.summary
     assert advisory.remedy == remedy
     assert advisory.detail is not None and detail in advisory.detail
+    manual, _, automatic = advisory.detail.partition("For automatic refresh")
+    if days <= 30 and (scheduler or credentials):
+        if not scheduler or not credentials:
+            assert "restart" in manual
+        return
+
+    setup, _, after_restart = automatic.partition("restart")
+    if not credentials:
+        assert "configure the credentials" in setup
+    if not scheduler:
+        assert "restart" in manual.partition("replace")[2]
+        assert _ENABLE in setup
     if days > 30:
-        assert "GEOIP_REFRESH_DAYS" in advisory.detail
-        assert "Run now" in advisory.detail
+        assert "GEOIP_REFRESH_DAYS to 30 or less" in setup
+        assert "database services are active" in after_restart.partition("Run now")[0]
+    assert "Settings > Scheduler" in after_restart
+    assert "Run now" in after_restart
 
 
 def test_geoip_database_without_age_metadata_emits_no_stale_advisory(monkeypatch):
@@ -802,12 +816,7 @@ def test_stale_asn_database_is_ignored_when_disabled(monkeypatch):
     ) == []
 
 
-def _listener_advisories(
-    monkeypatch: pytest.MonkeyPatch,
-    state: str | None,
-    *,
-    db_available: bool = True,
-):
+def _listener_advisories(state: str | None, *, db_available: bool = True):
     settings = Settings()
     settings.app.proxy_advisory = False
     app_state = SimpleNamespace(
@@ -825,31 +834,27 @@ def _listener_advisories(
     ]
 
 
-def test_listener_reconnecting_emits_advisory(monkeypatch):
-    [advisory] = _listener_advisories(monkeypatch, "reconnecting")
+def test_listener_reconnecting_emits_advisory():
+    [advisory] = _listener_advisories("reconnecting")
 
     assert advisory.severity == "warning"
     assert advisory.summary.count(".") == 1
     assert "reconnects on its own" in (advisory.detail or "")
 
 
-def test_listener_degraded_with_database_active_emits_advisory(monkeypatch):
-    [advisory] = _listener_advisories(monkeypatch, "degraded")
+def test_listener_degraded_with_database_active_emits_advisory():
+    [advisory] = _listener_advisories("degraded")
 
     assert "receive no events" in advisory.summary
 
 
-def test_listener_ok_or_absent_emits_no_advisory(monkeypatch):
-    assert _listener_advisories(monkeypatch, "ok") == []
-    assert _listener_advisories(monkeypatch, None) == []
+def test_listener_ok_or_absent_emits_no_advisory():
+    assert _listener_advisories("ok") == []
+    assert _listener_advisories(None) == []
 
 
-def test_listener_advisory_is_suppressed_while_database_is_unavailable(monkeypatch):
-    assert _listener_advisories(
-        monkeypatch,
-        "degraded",
-        db_available=False,
-    ) == []
+def test_listener_advisory_is_suppressed_while_database_is_unavailable():
+    assert _listener_advisories("degraded", db_available=False) == []
 
 
 def test_health_lists_a_failed_daily_job_until_it_succeeds():

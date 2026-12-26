@@ -46,6 +46,21 @@ def _cli() -> click.Group:
     return cli
 
 
+@pytest.mark.parametrize(
+    ("command", "options"),
+    [
+        ("import-logs", ["--force", "--server"]),
+        ("import-loki", ["--since", "--before", "--query", "--force", "--batch-size"]),
+        ("backfill-geo-servers", ["--yes"]),
+    ],
+)
+def test_cli_help_lists_options(command, options):
+    result = CliRunner().invoke(_cli(), [command, "--help"])
+    assert result.exit_code == 0, result.output
+    for option in options:
+        assert option in result.output
+
+
 def test_import_logs_rejects_blank_server(tmp_path) -> None:
     """Whitespace-only --server must fail fast, matching the settings-side
     rejection of blank entries, instead of stamping whitespace into rows."""

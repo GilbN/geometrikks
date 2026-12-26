@@ -158,6 +158,13 @@ def test_revisions_parse_and_chain() -> None:
     assert revisions, "no revisions found — baseline revision missing"
     # walk_revisions yields head → base; the last one is the root.
     assert revisions[-1].down_revision is None
+    # An upgrade starts at the revision stamped by the installed release.
+    released_heads = {
+        "2068e0410f83", "b7d41e9c2a30", "b3fef8968d06", "a1c4e7d90b21", "c9d2e4f7a815",
+        "d4e8f2a6b913", METHOD_WIDTH_REVISION, GEO_ASN_REVISION, INSTANCE_HEARTBEATS_REVISION,
+        AUTH_SESSIONS_REVISION, "47b5f6c769ad", "b7e3d1f04a26", "c3f9a2d17e58", "a7c3e9f1b4d2", "b273591de846",
+    }
+    assert released_heads <= {revision.revision for revision in revisions}
 
 
 class _FakeConn:

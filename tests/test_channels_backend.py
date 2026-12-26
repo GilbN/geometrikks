@@ -47,6 +47,7 @@ async def test_publish_survives_transient_failure_when_not_degraded() -> None:
 
     await backend.publish(b"{}", ["live_events"])  # must not raise
 
+    failing_connect.assert_awaited_once()
     assert backend.degraded is False
 
 
