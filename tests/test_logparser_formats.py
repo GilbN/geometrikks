@@ -1,7 +1,9 @@
 """Tests for the log line format adapters."""
+import ast
 import json
 import re
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -82,6 +84,14 @@ IANA_HTTP_METHODS = (
 
 def test_valid_http_methods_match_iana_registry() -> None:
     assert VALID_HTTP_METHODS == frozenset(IANA_HTTP_METHODS)
+
+
+def test_frontend_http_methods_match_parser_without_duplicates() -> None:
+    path = Path(__file__).resolve().parents[1] / "resources/lib/http-methods.ts"
+    source = path.read_text(encoding="utf-8")
+    methods = re.search(r"^export const HTTP_METHODS\s*=\s*(\[[^]]*\])\s*as const\s*$", source, re.MULTILINE)
+    assert methods
+    assert sorted(ast.literal_eval(methods[1])) == sorted(VALID_HTTP_METHODS)
 
 
 def test_nginx_parse_full_line_corrected_semantics() -> None:

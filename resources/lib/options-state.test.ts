@@ -54,12 +54,12 @@ describe("optionsState", () => {
   })
 })
 
-describe("pickerStatusText", () => {
-  const status = (state: PickerStatus["state"]): PickerStatus => ({
-    state,
-    errorText: "Could not load the options.",
-  })
+const status = (state: PickerStatus["state"]): PickerStatus => ({
+  state,
+  errorText: "Could not load the options.",
+})
 
+describe("pickerStatusText", () => {
   it("reads Loading… on a first load and on a retry, with options listed or not", () => {
     for (const state of ["loading", "retrying"] as const) {
       expect(pickerStatusText(status(state), { empty: true, emptyText: "No levels" })).toBe(
@@ -97,11 +97,6 @@ describe("pickerStatusText", () => {
 })
 
 describe("nativeListDisabled", () => {
-  const status = (state: PickerStatus["state"]): PickerStatus => ({
-    state,
-    errorText: "Could not load the options.",
-  })
-
   it("keeps a reporting field's list open through a retry after a failure", () => {
     expect(nativeListDisabled({ status: status("retrying"), listed: 0 })).toBe(false)
     expect(nativeListDisabled({ status: status("failed"), listed: 0 })).toBe(false)

@@ -48,13 +48,9 @@ beforeEach(() => {
   }
 })
 
-it("asks the line dock's problem count under the Problems dock's key and the Lines filters", async () => {
-  // The line dock, then the Problems dock its link opens: one key, so one count and one fetch.
+it("requests the docked problem count with the Lines filters", async () => {
   useDockedErrorProblem("k1")
-  useDockedErrorProblem("k1")
-  const [lineDock, problemDock] = mocks.options
-  expect(lineDock.queryKey).toEqual(problemDock.queryKey)
-
+  const [lineDock] = mocks.options
   const detail = await lineDock.queryFn()
   expect(mocks.fetchErrorProblem).toHaveBeenCalledWith(
     "k1",

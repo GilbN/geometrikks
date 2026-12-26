@@ -20,19 +20,6 @@ import {
 const ALL_KEYS = PROBLEM_COLUMNS.map((column) => column.key)
 
 describe("problem columns", () => {
-  it("has the spec's columns in order", () => {
-    expect(PROBLEM_COLUMNS.map((column) => column.key)).toEqual([
-      "problem",
-      "trend",
-      "lines",
-      "clients",
-      "hosts",
-      "upstream",
-      "firstSeen",
-      "lastSeen",
-    ])
-  })
-
   it("sorts by lines and by last seen only", () => {
     expect(
       PROBLEM_COLUMNS.filter((column) => column.sort).map((column) => [column.key, column.sort]),
@@ -57,7 +44,16 @@ describe("problemColumns", () => {
     problemColumns(options).map((column) => column.key)
 
   it("keeps all eight on a narrow table with nothing docked", () => {
-    expect(keys({ visible, docked: false, cramped: true })).toEqual(ALL_KEYS)
+    expect(keys({ visible, docked: false, cramped: true })).toEqual([
+      "problem",
+      "trend",
+      "lines",
+      "clients",
+      "hosts",
+      "upstream",
+      "firstSeen",
+      "lastSeen",
+    ])
   })
 
   it("keeps problem, trend, lines and last seen beside a docked record on a narrow table", () => {
@@ -89,7 +85,9 @@ describe("tableMinRem on Problems", () => {
   const visible = new Set<string>(ALL_KEYS)
 
   it("keeps the Problem column readable with all eight columns", () => {
-    expect(tableMinRem(problemColumns({ visible, docked: false, cramped: false }))).toBe(88.5)
+    const columns = problemColumns({ visible, docked: false, cramped: false })
+    expect(columns.find((column) => column.key === "problem")?.minRem).toBeGreaterThanOrEqual(32)
+    expect(tableMinRem(columns)).toBe(88.5)
   })
 
   it("shrinks when the user hides secondary columns", () => {
@@ -105,11 +103,6 @@ describe("tableMinRem on Problems", () => {
 
   it("fits the four columns beside a docked record", () => {
     expect(tableMinRem(problemColumns({ visible, docked: true, cramped: true }))).toBe(53.5)
-  })
-
-  it("gives the Problem column the most room", () => {
-    const problem = PROBLEM_COLUMNS.find((column) => column.key === "problem")
-    expect(problem?.minRem).toBe(32)
   })
 })
 
@@ -186,53 +179,15 @@ const DEFAULT_LINE_VISIBLE = new Set<string>(
 )
 
 describe("line columns", () => {
-  it("exposes every structured field with unique keys", () => {
+  it("has unique field keys", () => {
     expect(new Set(LINE_KEYS).size).toBe(LINE_KEYS.length)
-    expect(LINE_KEYS).toEqual([
-      "time",
-      "level",
-      "message",
-      "method",
-      "host",
-      "url",
-      "clientIp",
-      "upstream",
-      "server",
-      "logFormat",
-      "context",
-      "httpVersion",
-      "referrer",
-      "serverName",
-      "connection",
-      "pid",
-      "tid",
-      "sourceTimezone",
-      "country",
-      "city",
-      "asn",
-      "asnOrganization",
-    ])
-  })
-
-  it("sorts the API-sortable fields", () => {
-    expect(
-      LINE_COLUMNS.filter((column) => column.sortField).map((column) => [
-        column.key,
-        column.sortField,
-      ]),
-    ).toEqual([
-      ["time", "timestamp"],
-      ["level", "level"],
-      ["method", "method"],
-      ["host", "host"],
-      ["url", "url"],
-      ["clientIp", "clientIp"],
-      ["upstream", "upstream"],
-      ["server", "server"],
-    ])
   })
 
   it("offers the sortable columns to the phone sort, time first", () => {
+    const sortable = LINE_COLUMNS.filter((column) => column.sortField)
+    expect(sortable.map((column) => column.key)).toEqual(
+      LINE_SORT_OPTIONS.map(({ field }) => (field === "timestamp" ? "time" : field)),
+    )
     expect(LINE_SORT_OPTIONS.map((option) => [option.field, option.kind])).toEqual([
       ["timestamp", "time"],
       ["level", "text"],
@@ -246,8 +201,18 @@ describe("line columns", () => {
   })
 
   it("offers every field but Message in the View menu", () => {
-    expect(LINE_VIEW_FIELDS.map((field) => field.key)).toEqual(
-      LINE_KEYS.filter((key) => key !== "message"),
+    const fields = LINE_VIEW_FIELDS.map((field) => field.key)
+    expect(fields).toEqual(LINE_KEYS.filter((key) => key !== "message"))
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        "httpVersion",
+        "referrer",
+        "connection",
+        "pid",
+        "tid",
+        "country",
+        "asn",
+      ]),
     )
   })
 })

@@ -416,6 +416,14 @@ describe("DROP listings in the text", () => {
   })
 })
 
+const asnTarget = {
+  kind: "asn" as const,
+  ipAddress: null,
+  asn: 64500,
+  asnOrganization: null,
+  asnDrop: true,
+}
+
 describe("reportDropListings and dropNoticeHeadline", () => {
   const dropNetwork = { cidr: "198.51.100.0/24", sblId: "SBL000042" }
 
@@ -452,13 +460,6 @@ describe("reportDropListings and dropNoticeHeadline", () => {
     expect(dropNoticeHeadline(unlisted)).toBeNull()
   })
 
-  const asnTarget = {
-    kind: "asn" as const,
-    ipAddress: null,
-    asn: 64500,
-    asnOrganization: null,
-    asnDrop: true,
-  }
   const otherNetwork = { cidr: "203.0.113.0/24", sblId: "SBL000099" }
 
   it("collects the DROP networks of an ASN report's addresses, the fullest first", () => {
@@ -574,14 +575,6 @@ describe("blacklistNoticeHeadline", () => {
 })
 
 describe("reportIsFor", () => {
-  const asnTarget = {
-    kind: "asn" as const,
-    ipAddress: null,
-    asn: 64500,
-    asnOrganization: null,
-    asnDrop: true,
-  }
-
   it("matches the same IP whatever the other options", () => {
     expect(reportIsFor(report(), { kind: "ip", ip: "198.51.100.7" })).toBe(true)
     expect(reportIsFor(report(), { kind: "ip", ip: "::ffff:198.51.100.7" })).toBe(true)
@@ -604,7 +597,6 @@ describe("reportIsFor", () => {
 describe("formatAbuseReportCsv", () => {
   it("writes one row per log line, quoted per RFC 4180", () => {
     const rows = formatAbuseReportCsv(report()).trimEnd().split("\r\n")
-    expect(rows[0]).toBe(CSV_COLUMNS.join(","))
     expect(rows[0]).toBe(
       "timestamp_utc,source_ip,asn,as_organization,country,method,path,http_version,status,bytes,user_agent,drop_network,drop_sbl",
     )

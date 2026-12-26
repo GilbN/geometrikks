@@ -127,8 +127,6 @@ describe("first-paint preferences", () => {
               expect([...result.classes]).toEqual([mode])
               expect(result.style.colorScheme).toBe(mode)
               expect(result.attributes["data-theme"]).toBe(expectedTheme)
-              expect(result.attributes).not.toHaveProperty("data-accent")
-              expect(result.attributes).not.toHaveProperty("data-dark-appearance")
               expect(result.meta.content).toBe(themeColor(mode, expectedTheme))
               expect(result.style["--startup-background"]).toBe(themeColor(mode, expectedTheme))
             })

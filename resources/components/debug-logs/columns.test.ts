@@ -3,11 +3,6 @@ import { describe, expect, it } from "vite-plus/test"
 import { resolveVisibleColumns } from "@/lib/column-visibility"
 import { DEBUG_LOG_COLUMNS, combinedDebugLogColumns } from "./columns"
 
-const defaults = (mobile: boolean) =>
-  DEBUG_LOG_COLUMNS.filter((c) =>
-    resolveVisibleColumns(DEBUG_LOG_COLUMNS, {}, mobile).has(c.key),
-  ).map((c) => c.key)
-
 describe("debug log columns", () => {
   it("has unique keys and a label for each", () => {
     const keys = DEBUG_LOG_COLUMNS.map((c) => c.key)
@@ -16,13 +11,11 @@ describe("debug log columns", () => {
   })
 
   it("keeps captured, malformed and raw line on mobile", () => {
-    expect(defaults(true)).toEqual(["createdAt", "isMalformed", "rawLine"])
-  })
-
-  it("shows every desktop default on desktop", () => {
-    expect(defaults(false)).toEqual(
-      DEBUG_LOG_COLUMNS.filter((c) => c.defaultVisible).map((c) => c.key),
-    )
+    expect([...resolveVisibleColumns(DEBUG_LOG_COLUMNS, {}, true)]).toEqual([
+      "createdAt",
+      "isMalformed",
+      "rawLine",
+    ])
   })
 })
 

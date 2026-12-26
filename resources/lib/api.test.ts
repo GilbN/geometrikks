@@ -40,9 +40,10 @@ describe("fetchCrowdsecAlerts", () => {
   })
 
   it("passes the cursor and scenarios through, and leaves them out when unset", async () => {
-    const get = vi.spyOn(api, "get").mockResolvedValue({ data: { alerts: [], nextCursor: null } })
+    const get = vi.spyOn(api, "get").mockResolvedValue({ data: { alerts: [], nextCursor: "next" } })
     const scenarios = ["crowdsecurity/ssh-bf", "crowdsecurity/http-probing"]
-    await fetchCrowdsecAlerts({ before: "cursor-1", scenarios })
+    const page = await fetchCrowdsecAlerts({ before: "cursor-1", scenarios })
+    expect(page.nextCursor).toBe("next")
     await fetchCrowdsecAlerts({ scenarios: [] })
     expect(sentParams(get, 0)).toMatchObject({ before: "cursor-1", scenario: scenarios })
     expect(sentParams(get, 1).before).toBeUndefined()
@@ -52,12 +53,6 @@ describe("fetchCrowdsecAlerts", () => {
   it("repeats the scenario key for each scenario", () => {
     const query = api.getUri({ url: "/crowdsec/alerts", params: { scenario: ["a/b", "c/d"] } })
     expect(query).toContain("scenario=a%2Fb&scenario=c%2Fd")
-  })
-
-  it("returns the page envelope", async () => {
-    const page = { alerts: [], nextCursor: "next" }
-    vi.spyOn(api, "get").mockResolvedValue({ data: page })
-    await expect(fetchCrowdsecAlerts({})).resolves.toEqual(page)
   })
 })
 

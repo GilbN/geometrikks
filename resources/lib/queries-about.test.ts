@@ -15,13 +15,12 @@ vi.mock("@tanstack/react-query", () => ({
   useMutation: vi.fn(),
   useQueryClient: vi.fn(),
 }))
-import { ABOUT_STALE_MS, useAbout } from "./queries"
+import { useAbout } from "./queries"
 
 it("refetches About every five minutes and on window focus, so the DROP state does not freeze", () => {
   useAbout()
   const options = mocks.options.at(-1)!
-  expect(options.staleTime).toBe(ABOUT_STALE_MS)
-  expect(ABOUT_STALE_MS).toBe(5 * 60_000)
-  expect(options.refetchInterval).toBe(ABOUT_STALE_MS)
+  expect(options.staleTime).toBe(5 * 60_000)
+  expect(options.refetchInterval).toBe(5 * 60_000)
   expect((options.refetchOnWindowFocus as () => boolean)()).toBe(true)
 })

@@ -60,8 +60,10 @@ it("outlines marker counts only in Colorblind friendly mode", () => {
   }
 })
 
-it("uses the original event thresholds and translucent fills for Standard markers", () => {
-  for (const { standard } of Object.values(trafficStyles)) {
+it("keeps the Standard marker scales and matches the legend's top color", () => {
+  const highColor = "rgba(185, 28, 28, 1)"
+  for (const standard of new Set([trafficStyles.light.standard, trafficStyles.dark.standard])) {
+    expect(standard.countGradient.endsWith(highColor)).toBe(true)
     for (const [layer, count, max, opacity] of [
       [standard.clusterLayer, "sum_event_count", 5000, 0.4],
       [standard.unclusteredPointLayer, "eventCount", 1000, 0.35],
@@ -69,8 +71,8 @@ it("uses the original event thresholds and translucent fills for Standard marker
       const fill = layer.paint?.["circle-color"] as unknown[]
       const stroke = layer.paint?.["circle-stroke-color"] as unknown[]
       expect(fill.slice(2, 5)).toEqual([["get", count], 1, `rgba(34, 197, 94, ${opacity})`])
-      expect(stroke.slice(-2)).toEqual([max, "rgba(185, 28, 28, 1)"])
-      expect(standard.countGradient).toContain(stroke.at(-1))
+      expect(stroke[2]).toEqual(["get", count])
+      expect(stroke.slice(-2)).toEqual([max, highColor])
     }
   }
 })

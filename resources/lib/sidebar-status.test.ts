@@ -27,7 +27,6 @@ type AgentOptions = {
   until?: string | null
   lastSeen?: string
   checkingIn?: boolean
-  isSelf?: boolean
   noPayload?: boolean
 }
 
@@ -37,11 +36,9 @@ const agent = ({
   until,
   lastSeen = CHECKED_AT,
   checkingIn = true,
-  isSelf = false,
   noPayload = false,
 }: AgentOptions = {}) => ({
   checkingIn,
-  isSelf,
   lastSeen,
   payload: noPayload
     ? null
@@ -82,9 +79,9 @@ describe("liveTraffic rate", () => {
   it("reports zero when every count is zero", () => {
     expect(liveTraffic(response([agent({ written5M: 0 })])).rate).toBe(0)
   })
-  it("drops a head row whose heartbeat is older than 180 seconds", () => {
-    const stale = agent({ written5M: 500, isSelf: true, lastSeen: at(28, 0) })
-    const edge = agent({ written5M: 100, isSelf: true, lastSeen: at(28, 20) })
+  it("drops an instance whose heartbeat is older than 180 seconds", () => {
+    const stale = agent({ written5M: 500, lastSeen: at(28, 0) })
+    const edge = agent({ written5M: 100, lastSeen: at(28, 20) })
     expect(liveTraffic(response([stale, agent({ written5M: 100 })])).rate).toBe(20)
     expect(liveTraffic(response([edge])).rate).toBe(20)
   })

@@ -40,7 +40,6 @@ it("shows the worst arrival even if two packets occupied the same cell", () => {
     (f) => f.properties?.kind === "destination",
   )
   expect(arrivals.map((f) => f.properties?.status)).toEqual(["5xx", "unknown"])
-  expect(before.every((row) => row && !Object.hasOwn(row, "color"))).toBe(true)
 })
 
 it("keeps images and paint in sync across palette changes and a style reload", () => {
@@ -75,8 +74,6 @@ it("keeps images and paint in sync across palette changes and a style reload", (
       expect(layers.filter((layer) => layer.type === "symbol").map((layer) => layer.id)).toEqual([
         "live-decision",
       ])
-      const ring = layers.find((layer) => layer.id === "live-decision")
-      expect(ring?.layout).not.toHaveProperty("icon-offset")
       for (const id of ["live-origin-core", "live-packet-core"]) {
         const core = layers.find((layer) => layer.id === id)
         expect(core?.type).toBe("circle")

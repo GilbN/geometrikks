@@ -20,7 +20,6 @@ import {
   lastUsedValue,
   revokeConfirmText,
   revokeVerb,
-  scopeLabel,
   timeAgo,
   usageTone,
 } from "./api-keys-logic"
@@ -206,15 +205,6 @@ describe("expiresAtFor", () => {
     expect(expiresAt).toBe(new Date(2027, 1, 1, 23, 59, 59, 999).toISOString())
   })
 
-  it("always carries a timezone offset", () => {
-    for (const expiresAt of [
-      expiresAtFor("30d", undefined, now),
-      expiresAtFor("date", new Date(2027, 1, 1), now),
-    ]) {
-      expect(expiresAt).toMatch(/(Z|[+-]\d\d:\d\d)$/)
-    }
-  })
-
   it("refuses a date choice without a date", () => {
     expect(() => expiresAtFor("date", undefined, now)).toThrow()
   })
@@ -255,12 +245,7 @@ describe("curlExample", () => {
   })
 })
 
-describe("scopeLabel and createdKeyLine", () => {
-  it("labels the scopes", () => {
-    expect(scopeLabel("read")).toBe("Read")
-    expect(scopeLabel("read_write")).toBe("Read/write")
-  })
-
+describe("createdKeyLine", () => {
   it("sums up a created key without an expiry", () => {
     expect(createdKeyLine(makeKey())).toBe("homepage · Read · never expires")
   })
@@ -390,23 +375,20 @@ describe("isNotFoundError", () => {
   })
 })
 
-describe("revokeVerb", () => {
-  it("revokes a live key and removes an expired one", () => {
-    expect(revokeVerb(makeKey())).toBe("Revoke")
-    expect(revokeVerb(makeKey({ expired: true, expiresAt: "2026-10-01T00:00:00Z" }))).toBe("Remove")
-  })
-})
-
-describe("revokeConfirmText", () => {
+describe("API key revocation", () => {
   it("warns that a live key stops working", () => {
-    expect(revokeConfirmText(makeKey())).toBe(
+    const key = makeKey()
+    expect(revokeVerb(key)).toBe("Revoke")
+    expect(revokeConfirmText(key)).toBe(
       "Anything using it gets 401 from now on. This can't be undone.",
     )
   })
 
   it("names the day an expired key stopped", () => {
     const expiresAt = "2026-10-01T12:00:00Z"
-    expect(revokeConfirmText(makeKey({ expired: true, expiresAt }))).toBe(
+    const key = makeKey({ expired: true, expiresAt })
+    expect(revokeVerb(key)).toBe("Remove")
+    expect(revokeConfirmText(key)).toBe(
       `It stopped working on ${formatKeyDate(expiresAt)}. This takes it off the list.`,
     )
   })

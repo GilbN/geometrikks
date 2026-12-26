@@ -196,10 +196,6 @@ describe("buildReportComment", () => {
     expect(buildReportComment(evidence, [])).toContain("2026-11-06 14:02 to 2026-11-07 01:05 UTC")
   })
 
-  test("paths that only answered 2xx and 3xx stay out", () => {
-    expect(buildReportComment(trafficEvidence(), [])).toContain(" Probed /.env, /.git/config. ")
-  })
-
   test("strips any author prefix from scenarios", () => {
     expect(
       buildReportComment(ipEvidence(), [

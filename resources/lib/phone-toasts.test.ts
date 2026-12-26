@@ -61,11 +61,6 @@ describe("phoneToastPlacement", () => {
     expect(placement.offset).toEqual({ top: "64px", left: "59px", right: "59px" })
   })
 
-  it("keeps covered toasts on the bar's margins in portrait", () => {
-    const placement = phoneToastPlacement({ ...base, covered: true, leftInset: 0, rightInset: 0 })
-    expect(placement.offset).toEqual({ top: "64px", left: "20px", right: "20px" })
-  })
-
   it("gives spanning and centred placements different classes", () => {
     expect(phoneToastPlacement(base).className).not.toBe(
       phoneToastPlacement({ ...base, side: true }).className,

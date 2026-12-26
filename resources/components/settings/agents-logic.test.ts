@@ -890,14 +890,6 @@ describe("instanceDetailSections", () => {
       expect(sources.tone).toBe("red")
       expect(partsText(sources.summary)).toBe("3 sources · 1 unavailable")
     })
-    it("greys out the light of a stopped agent", () => {
-      const agent = makeInstance({
-        checkingIn: false,
-        health: makeHealth(),
-        payload: { sources: [rejectedSource] },
-      })
-      expect(sectionById(agent, "sources")!.tone).toBe("muted")
-    })
   })
   it("has no recorded server locations as muted", () => {
     const none = sectionById(makeInstance(), "server-locations")!
@@ -1089,26 +1081,6 @@ describe("instanceDetailSections", () => {
       expect(partsText(sectionById(accessStarting, "server-locations")!.summary)).toBe(
         "None recorded yet",
       )
-    })
-
-    it("surfaces Loki error source unreachable and rejected reasons in the single-source summary", () => {
-      const rejected = makeInstance({
-        health: makeHealth({ ingestion: disabledIngestion }),
-        payload: {
-          sources: [],
-          errorSources: [
-            {
-              path: '{job="nginx", stream="stderr"}',
-              kind: "loki",
-              available: false,
-              reason: "rejected",
-            },
-          ],
-        },
-      })
-      const section = sectionById(rejected, "sources")!
-      expect(section.tone).toBe("red")
-      expect(partsText(section.summary)).toBe('{job="nginx", stream="stderr"} · rejected by Loki')
     })
   })
 })

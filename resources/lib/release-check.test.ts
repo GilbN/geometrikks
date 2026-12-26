@@ -13,6 +13,15 @@ import {
 const NOW = Date.parse("2026-10-25T12:00:00Z")
 const NOTES_URL = "https://github.com/GilbN/geometrikks/releases/tag/v0.23.0"
 
+const LATEST = {
+  version: "0.23.0",
+  displayVersion: "v0.23.0",
+  url: NOTES_URL,
+  publishedAt: "2026-10-24T08:00:00Z",
+  newerReleaseCount: 1,
+  newerReleaseCountExact: true,
+}
+
 describe("releaseCheckLine", () => {
   it("says nothing before the first response", () => {
     expect(releaseCheckLine(undefined, NOW)).toBeNull()
@@ -23,14 +32,7 @@ describe("releaseCheckLine", () => {
     (status) => {
       const releaseCheck: ReleaseCheckResponse = {
         status,
-        latest: {
-          version: "0.23.0",
-          displayVersion: "v0.23.0",
-          url: NOTES_URL,
-          publishedAt: "2026-10-24T08:00:00Z",
-          newerReleaseCount: 1,
-          newerReleaseCountExact: true,
-        },
+        latest: LATEST,
         checkedAt: "2026-10-25T09:00:00Z",
       }
       expect(releaseCheckLine(releaseCheck, NOW)).toBeNull()
@@ -40,14 +42,7 @@ describe("releaseCheckLine", () => {
   it("announces a newer release with a link to its notes", () => {
     const releaseCheck: ReleaseCheckResponse = {
       status: "checked",
-      latest: {
-        version: "0.23.0",
-        displayVersion: "v0.23.0",
-        url: NOTES_URL,
-        publishedAt: "2026-10-24T08:00:00Z",
-        newerReleaseCount: 1,
-        newerReleaseCountExact: true,
-      },
+      latest: LATEST,
       checkedAt: "2026-10-25T09:00:00Z",
     }
     expect(releaseCheckLine(releaseCheck, NOW)).toEqual({
@@ -61,14 +56,7 @@ describe("releaseCheckLine", () => {
   it("leaves out when the check ran if the server didn't say", () => {
     const releaseCheck: ReleaseCheckResponse = {
       status: "checked",
-      latest: {
-        version: "0.23.0",
-        displayVersion: "v0.23.0",
-        url: NOTES_URL,
-        publishedAt: "2026-10-24T08:00:00Z",
-        newerReleaseCount: 1,
-        newerReleaseCountExact: true,
-      },
+      latest: LATEST,
       checkedAt: null,
     }
     expect(releaseCheckLine(releaseCheck, NOW)).toMatchObject({ kind: "available", checked: null })
@@ -88,31 +76,17 @@ describe("releaseCheckLine", () => {
 })
 
 describe("checkedAgo", () => {
-  it("never goes below a minute", () => {
-    expect(checkedAgo("2026-10-25T11:59:40Z", NOW)).toBe("1 minute ago")
-  })
-
-  it("counts minutes under an hour", () => {
-    expect(checkedAgo("2026-10-25T11:15:00Z", NOW)).toBe("45 minutes ago")
-  })
-
-  it("counts hours under a day", () => {
-    expect(checkedAgo("2026-10-25T11:00:00Z", NOW)).toBe("1 hour ago")
-  })
-
-  it("counts whole days from 24 hours up", () => {
-    expect(checkedAgo("2026-10-23T10:00:00Z", NOW)).toBe("2 days ago")
-  })
-
   it.each([
     ["a checkedAt in the future (clock skew)", "2026-10-25T12:05:00Z", "1 minute ago"],
     ["exactly now", "2026-10-25T12:00:00Z", "1 minute ago"],
     ["59 seconds", "2026-10-25T11:59:01Z", "1 minute ago"],
     ["60 seconds", "2026-10-25T11:59:00Z", "1 minute ago"],
+    ["45 minutes", "2026-10-25T11:15:00Z", "45 minutes ago"],
     ["59 minutes", "2026-10-25T11:01:00Z", "59 minutes ago"],
     ["60 minutes", "2026-10-25T11:00:00Z", "1 hour ago"],
     ["23 hours", "2026-10-24T13:00:00Z", "23 hours ago"],
     ["24 hours", "2026-10-24T12:00:00Z", "1 day ago"],
+    ["2 days", "2026-10-23T10:00:00Z", "2 days ago"],
   ])("handles %s", (_label, checkedAt, expected) => {
     expect(checkedAgo(checkedAt, NOW)).toBe(expected)
   })

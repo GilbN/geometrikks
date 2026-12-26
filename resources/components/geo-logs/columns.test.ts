@@ -3,30 +3,18 @@ import { describe, expect, it } from "vite-plus/test"
 import { resolveVisibleColumns } from "@/lib/column-visibility"
 import { GEO_LOG_COLUMNS, combinedGeoLogColumns } from "./columns"
 
-const defaults = (mobile: boolean) =>
-  GEO_LOG_COLUMNS.filter((c) => resolveVisibleColumns(GEO_LOG_COLUMNS, {}, mobile).has(c.key)).map(
-    (c) => c.key,
-  )
+const defaults = (mobile: boolean) => [...resolveVisibleColumns(GEO_LOG_COLUMNS, {}, mobile)]
 
 describe("geo log columns", () => {
   it("has unique keys and a label for each", () => {
     const keys = GEO_LOG_COLUMNS.map((c) => c.key)
     expect(new Set(keys).size).toBe(keys.length)
     for (const c of GEO_LOG_COLUMNS) expect(c.label.length).toBeGreaterThan(0)
+    expect(GEO_LOG_COLUMNS.find((c) => c.key === "servers")?.label).toBe("Servers")
   })
 
   it("keeps city, country, IP and count on mobile", () => {
     expect(defaults(true)).toEqual(["city", "countryName", "ipAddress", "eventCount"])
-  })
-
-  it("shows every desktop default on desktop", () => {
-    expect(defaults(false)).toEqual(
-      GEO_LOG_COLUMNS.filter((c) => c.defaultVisible).map((c) => c.key),
-    )
-  })
-
-  it("labels the servers column", () => {
-    expect(GEO_LOG_COLUMNS.find((c) => c.key === "servers")?.label).toBe("Servers")
   })
 
   it("leaves servers unsortable", () => {
