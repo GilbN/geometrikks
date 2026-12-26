@@ -277,24 +277,11 @@ async def clean_abuseipdb_blacklist(pg_engine: AsyncEngine):
 
 
 @pytest.fixture()
-def _reset_structlog_after_app():
-    """Undo the StructlogPlugin's global configuration (see test_app_factory)."""
-    import structlog
-
-    from geometrikks.server.logging import ensure_default_configuration
-
-    yield
-    structlog.reset_defaults()
-    ensure_default_configuration()
-
-
-@pytest.fixture()
 async def error_logs_client(
     migrated_database_url: str,
     clean_tables,
     clean_muted_ips,
     clean_instance_heartbeats,
-    _reset_structlog_after_app,
 ):
     """The app on the scratch database, for the error logs API tests."""
     from litestar.testing import AsyncTestClient

@@ -141,11 +141,10 @@ def test_crowdsec_ws_closes_1013_when_poller_is_deferred():
     assert exc_info.value.detail == "crowdsec stream not running"
 
 
-def test_crowdsec_ws_closes_1013_when_scheduler_disabled(monkeypatch, tmp_path):
+def test_crowdsec_ws_closes_1013_when_scheduler_disabled(monkeypatch):
     from geometrikks.domain.realtime.controllers import crowdsec_feed
     from geometrikks.server import lifecycle
 
-    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
     monkeypatch.setenv("SCHEDULER_ENABLED", "false")

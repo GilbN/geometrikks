@@ -157,9 +157,7 @@ async def test_status_disabled():
     }
 
 
-async def test_status_enabled_read_only(monkeypatch, tmp_path):
-    # chdir away from the repo so a local .env with machine creds can't leak in
-    monkeypatch.chdir(tmp_path)
+async def test_status_enabled_read_only(monkeypatch):
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
     async with AsyncTestClient(app=make_app(FakeCrowdSec([]))) as client:
@@ -173,10 +171,7 @@ async def test_status_enabled_read_only(monkeypatch, tmp_path):
 
 
 async def test_status_write_enabled(monkeypatch):
-    monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
-    monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    monkeypatch.setenv("CROWDSEC_MACHINE_ID", "geometrikks")
-    monkeypatch.setenv("CROWDSEC_MACHINE_PASSWORD", "pass")
+    enable_write(monkeypatch)
     async with AsyncTestClient(app=make_app(FakeCrowdSec([]))) as client:
         resp = await client.get("/api/v1/crowdsec/status")
     assert resp.json()["writeEnabled"] is True
@@ -537,13 +532,9 @@ def enable_write(monkeypatch):
     monkeypatch.setenv("CROWDSEC_MACHINE_PASSWORD", "pass")
 
 
-async def test_ban_requires_write_enabled(monkeypatch, tmp_path):
-    # chdir away from the repo so a local .env with machine creds can't leak in
-    monkeypatch.chdir(tmp_path)
+async def test_ban_requires_write_enabled(monkeypatch):
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    monkeypatch.delenv("CROWDSEC_MACHINE_ID", raising=False)
-    monkeypatch.delenv("CROWDSEC_MACHINE_PASSWORD", raising=False)
     async with AsyncTestClient(app=make_app(WritableFakeCrowdSec())) as client:
         resp = await client.post("/api/v1/crowdsec/ban", json={"ip": "1.2.3.4"})
     assert resp.status_code == 403
@@ -843,8 +834,7 @@ async def test_alerts_404_when_disabled():
         assert (await client.get("/api/v1/crowdsec/alerts")).status_code == 404
 
 
-async def test_alerts_403_without_machine_credentials(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
+async def test_alerts_403_without_machine_credentials(monkeypatch):
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
     async with AsyncTestClient(app=make_app(AlertFakeCrowdSec())) as client:
@@ -1135,8 +1125,7 @@ async def test_alert_scenarios_validate_kind_and_since(monkeypatch, params):
     assert service.alert_calls == []
 
 
-async def test_alert_scenarios_403_without_machine_credentials(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
+async def test_alert_scenarios_403_without_machine_credentials(monkeypatch):
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
     service = AlertFakeCrowdSec()
@@ -1268,8 +1257,7 @@ async def test_alerts_per_day_validate_days_and_timezone(monkeypatch, params):
     assert service.alert_calls == []
 
 
-async def test_alerts_per_day_403_without_machine_credentials(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
+async def test_alerts_per_day_403_without_machine_credentials(monkeypatch):
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
     service = AlertFakeCrowdSec()
@@ -1307,8 +1295,7 @@ async def test_alert_detail_404_when_disabled():
         assert (await client.get("/api/v1/crowdsec/alerts/7")).status_code == 404
 
 
-async def test_alert_detail_403_without_machine_credentials(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
+async def test_alert_detail_403_without_machine_credentials(monkeypatch):
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
     async with AsyncTestClient(app=make_app(AlertFakeCrowdSec())) as client:
@@ -1410,8 +1397,7 @@ async def test_decision_alert_rejects_invalid_ip(monkeypatch):
     assert resp.status_code == 400
 
 
-async def test_decision_alert_403_without_machine_credentials(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
+async def test_decision_alert_403_without_machine_credentials(monkeypatch):
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
     async with AsyncTestClient(app=make_app(AlertFakeCrowdSec())) as client:
@@ -1622,10 +1608,7 @@ class PingBomb(FakeCrowdSec):
         raise AssertionError("ping must not be called when poller state exists")
 
 
-async def test_status_uses_poller_state_without_ping(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
-    monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
+async def test_status_uses_poller_state_without_ping():
     app = make_app(PingBomb([]))
     app.state.crowdsec_stream_poller = StubPoller(lapi_reachable=False)
     async with AsyncTestClient(app=app) as client:
@@ -1633,10 +1616,7 @@ async def test_status_uses_poller_state_without_ping(monkeypatch, tmp_path):
     assert resp.json()["lapiReachable"] is False
 
 
-async def test_status_falls_back_to_ping_before_first_poll(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
-    monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
+async def test_status_falls_back_to_ping_before_first_poll():
     app = make_app(FakeCrowdSec([], reachable=True))
     app.state.crowdsec_stream_poller = StubPoller(lapi_reachable=None)
     async with AsyncTestClient(app=app) as client:
@@ -2167,12 +2147,9 @@ async def test_ban_networks_rejects_a_bad_request(monkeypatch, body):
     assert service.bans == []
 
 
-async def test_ban_networks_requires_write_enabled(monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
+async def test_ban_networks_requires_write_enabled(monkeypatch):
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    monkeypatch.delenv("CROWDSEC_MACHINE_ID", raising=False)
-    monkeypatch.delenv("CROWDSEC_MACHINE_PASSWORD", raising=False)
     service = WritableFakeCrowdSec()
     app = make_app(service, drop_snapshot=DROP_SNAPSHOT, drop_traffic=FakeDropTraffic([]))
     async with AsyncTestClient(app=app) as client:

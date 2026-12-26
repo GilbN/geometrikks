@@ -17,7 +17,7 @@ URL = "/api/v1/host-icons"
 
 
 @pytest.fixture(autouse=True)
-async def clean_host_icons(pg_engine, _reset_structlog_after_app):
+async def clean_host_icons(pg_engine):
     async with pg_engine.begin() as connection:
         await connection.execute(text("DELETE FROM host_icons"))
         await connection.execute(text("DELETE FROM host_icon_uploads"))

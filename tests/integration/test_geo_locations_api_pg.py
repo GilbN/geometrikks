@@ -8,7 +8,6 @@ dependencies, against the scratch integration database.
 from __future__ import annotations
 
 import pytest
-import structlog
 from litestar.testing import AsyncTestClient
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
@@ -22,23 +21,6 @@ from geometrikks.config.settings import (
 from geometrikks.server.core import create_app
 
 pytestmark = pytest.mark.anyio
-
-
-@pytest.fixture(autouse=True)
-def _reset_structlog_config():
-    """Undo the StructlogPlugin's cache_logger_on_first_use configuration.
-
-    Same rationale as in tests/test_app_factory.py: leaving it active would
-    let later-bound loggers bypass structlog.testing.capture_logs() in other
-    test modules. Re-running ensure_default_configuration() restores the
-    import-time SuccessBoundLogger defaults that logger.success() callers
-    (e.g. the importer) rely on.
-    """
-    from geometrikks.server.logging import ensure_default_configuration
-
-    yield
-    structlog.reset_defaults()
-    ensure_default_configuration()
 
 
 @pytest.fixture()

@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import structlog
 
 # Tests must never read a developer's .env. Every settings section resolves
 # its dotenv path through GEOMETRIKKS_ENV_FILE at class-creation time (empty
@@ -104,6 +105,16 @@ def disable_heartbeat_writer(request: pytest.FixtureRequest, monkeypatch: pytest
         monkeypatch.setattr(HeartbeatWriter, "start", lambda self: None)
         monkeypatch.setattr(HeartbeatWriter, "beat", skip_beat)
     yield
+
+
+@pytest.fixture(autouse=True)
+def reset_structlog():
+    """Litestar can replace the process-wide logger and leave later tests without logger.success()."""
+    from geometrikks.server.logging import ensure_default_configuration
+
+    yield
+    structlog.reset_defaults()
+    ensure_default_configuration()
 
 
 @pytest.fixture(autouse=True)

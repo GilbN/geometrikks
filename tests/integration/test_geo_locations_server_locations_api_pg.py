@@ -8,7 +8,6 @@ from __future__ import annotations
 from urllib.parse import quote
 
 import pytest
-import structlog
 from litestar.testing import AsyncTestClient
 from sqlalchemy.engine import make_url
 
@@ -24,17 +23,6 @@ from geometrikks.services.geoip.self_location import SelfLocation
 from geometrikks.services.geoip.server_locations import upsert_auto_server_locations
 
 pytestmark = pytest.mark.anyio
-
-
-@pytest.fixture(autouse=True)
-def _reset_structlog_config():
-    """See test_geo_locations_api_pg.py: undo StructlogPlugin's global config
-    so later capture_logs() calls in other modules are not bypassed."""
-    from geometrikks.server.logging import ensure_default_configuration
-
-    yield
-    structlog.reset_defaults()
-    ensure_default_configuration()
 
 
 def _make_settings(migrated_database_url: str, **map_kwargs) -> Settings:
