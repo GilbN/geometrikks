@@ -1203,9 +1203,13 @@ def only_rejection(service: LogIngestionService) -> FormatRejection:
     return rejected.rejection
 
 
-async def test_pinned_format_mismatch_records_rejection_and_keeps_tailing(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("sample", "detected"), [(gjson(), "geometrikks-json"), ("not a log line\n", None)],
+                         ids=["other-format", "unrecognized"])
+async def test_pinned_format_mismatch_records_rejection_and_keeps_tailing(
+    tmp_path: Path, sample: str, detected: str | None,
+) -> None:
     path = tmp_path / "access.log"
-    path.write_text(gjson(), encoding="utf-8")
+    path.write_text(sample, encoding="utf-8")
     log_input = LogInput(
         source=TailingFileSource(path),
         parser=LogParser(source_label=str(path), send_logs=True, log_format="traefik-json"),
@@ -1219,7 +1223,7 @@ async def test_pinned_format_mismatch_records_rejection_and_keeps_tailing(tmp_pa
         [rejected] = service.format_rejected_sources
         assert rejected.kind == "file"
         assert rejected.label == str(path)
-        assert rejected.rejection.detected == "geometrikks-json"
+        assert rejected.rejection.detected == detected
         assert log_input.parser.send_logs is False
 
         before = log_input.last_read_at

@@ -452,11 +452,11 @@ async def test_body_over_the_cap_fails_without_reading_past_it() -> None:
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(("response", "reason"), [
-    (httpx2.Response(302, headers={"Location": "https://api.github.com/elsewhere"}), "HTTP 302"),
-    (httpx2.Response(200, json={"message": "nope"}), "invalid response"),
+    (lambda: httpx2.Response(302, headers={"Location": "https://api.github.com/elsewhere"}), "HTTP 302"),
+    (lambda: httpx2.Response(200, json={"message": "nope"}), "invalid response"),
 ])
-async def test_redirect_or_non_list_body_fails(response: httpx2.Response, reason: str) -> None:
-    fake_github = FakeGithub(response)
+async def test_redirect_or_non_list_body_fails(response: Callable[[], httpx2.Response], reason: str) -> None:
+    fake_github = FakeGithub(response())
     release_checker = fake_github.checker()
 
     with structlog.testing.capture_logs() as logs:

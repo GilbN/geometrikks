@@ -414,9 +414,12 @@ class TestCreateLoggingConfig:
 
     def test_other_loggers_do_not_reach_login_file(self, configured_logging):
         structlog.stdlib.get_logger("geometrikks.other").warning("not_a_login_event")
-        main = configured_logging / "geometrikks.log"
-        assert _wait_for(lambda: "not_a_login_event" in main.read_text(encoding="utf-8"))
-        assert "not_a_login_event" not in (configured_logging / "login.log").read_text(encoding="utf-8")
+        # The main file gets each record before the login filter runs.
+        get_logger(LOGIN_LOGGER_NAME).warning("login_failed", user="admin", ip="203.0.113.7")
+        login = configured_logging / "login.log"
+        assert _wait_for(lambda: "login_failed" in login.read_text(encoding="utf-8"))
+        assert "not_a_login_event" in (configured_logging / "geometrikks.log").read_text(encoding="utf-8")
+        assert "not_a_login_event" not in login.read_text(encoding="utf-8")
 
     def test_handler_levels_are_respected_behind_queue(self, configured_logging):
         # Use a non-login logger for this probe: the login logger is pinned
@@ -499,8 +502,8 @@ class TestExceptionTraceback:
         logger = structlog.stdlib.get_logger("geometrikks.test.exc")
         try:
             raise ValueError("boom for kwarg")
-        except ValueError:
-            logger.error("caught_error_kwarg", exc_info=True, error="custom message")  # noqa: G201
+        except ValueError as error:
+            logger.error("caught_error_kwarg", exc_info=error, error="custom message")
         main = configured_logging / "geometrikks.log"
         assert _wait_for(lambda: "caught_error_kwarg" in main.read_text(encoding="utf-8"))
         line = next(
@@ -509,6 +512,7 @@ class TestExceptionTraceback:
         record = json.loads(line)
         assert record["error"] == "custom message"
         assert "Traceback" in record["exception"]
+        assert "ValueError: boom for kwarg" in record["exception"]
 
     def test_broadcast_record_carries_exception_traceback(self, configured_logging):
         async def scenario():
@@ -635,6 +639,14 @@ class TestAppWiring:
         assert (tmp_path / "applogs" / "geometrikks.log").exists()
 
 
+def _request_records(log_dir: Path):
+    # The queue keeps order, so once this lands any request line is in too.
+    get_logger("geometrikks.test").warning("after_request")
+    main = log_dir / "geometrikks.log"
+    assert _wait_for(lambda: "after_request" in main.read_text(encoding="utf-8"))
+    return [json.loads(line) for line in main.read_text(encoding="utf-8").splitlines()]
+
+
 class TestRequestLogging:
     """Health probes and UI polling hit the app constantly, so request lines are DEBUG."""
 
@@ -652,11 +664,7 @@ class TestRequestLogging:
         app = Litestar(route_handlers=[ping], plugins=[create_structlog_plugin(get_settings())])
         with TestClient(app=app) as client:
             assert client.get("/ping").status_code == 200
-        # The queue keeps order, so once this lands any request line is in too.
-        get_logger("geometrikks.test").warning("after_request")
-        main = tmp_path / "logs" / "geometrikks.log"
-        assert _wait_for(lambda: "after_request" in main.read_text(encoding="utf-8"))
-        return [json.loads(line) for line in main.read_text(encoding="utf-8").splitlines()]
+        return _request_records(tmp_path / "logs")
 
     def test_request_and_response_log_at_debug(self, tmp_path, monkeypatch):
         records = self._run_request(tmp_path, monkeypatch, "DEBUG")
@@ -743,24 +751,19 @@ class TestExceptionLoggingWiring:
         )
 
     @staticmethod
-    def _records(log_dir, event):
-        text = (log_dir / "geometrikks.log").read_text(encoding="utf-8")
-        return [
-            json.loads(line)
-            for line in text.splitlines()
-            if f'"event": "{event}"' in line
+    def _exception_record(log_dir: Path, event: str):
+        [record] = [
+            entry for entry in _request_records(log_dir)
+            if entry["event"] in {"client_error", "service_unavailable", "Uncaught exception"}
         ]
+        assert record["event"] == event
+        return record
 
     def test_unmatched_api_path_logs_client_error_not_a_traceback(self, configured_logging):
-        """End to end through a real app: a 404 leaves one warning line."""
         with TestClient(app=self._app_with_pipeline()) as client:
             assert client.get("/api/v1/nope").status_code == 404
 
-        main = configured_logging / "geometrikks.log"
-        assert _wait_for(lambda: "client_error" in main.read_text(encoding="utf-8"))
-        text = main.read_text(encoding="utf-8")
-        assert "Uncaught exception" not in text
-        [record] = self._records(configured_logging, "client_error")
+        record = self._exception_record(configured_logging, "client_error")
         assert record["level"] == "warning"
         assert record["connection_type"] == "http"
         assert record["status_code"] == 404
@@ -771,10 +774,7 @@ class TestExceptionLoggingWiring:
         with TestClient(app=self._app_with_pipeline()) as client:
             assert client.get("/api/v1/denied").status_code == 401
 
-        main = configured_logging / "geometrikks.log"
-        assert _wait_for(lambda: "client_error" in main.read_text(encoding="utf-8"))
-        assert "Uncaught exception" not in main.read_text(encoding="utf-8")
-        [record] = self._records(configured_logging, "client_error")
+        record = self._exception_record(configured_logging, "client_error")
         assert record["level"] == "warning"
         assert record["status_code"] == 401
         assert record["path"] == "/api/v1/denied"
@@ -784,10 +784,7 @@ class TestExceptionLoggingWiring:
         with TestClient(app=self._app_with_pipeline(), raise_server_exceptions=False) as client:
             assert client.get("/api/v1/boom").status_code == 500
 
-        main = configured_logging / "geometrikks.log"
-        assert _wait_for(lambda: "Uncaught exception" in main.read_text(encoding="utf-8"))
-        assert "client_error" not in main.read_text(encoding="utf-8")
-        [record] = self._records(configured_logging, "Uncaught exception")
+        record = self._exception_record(configured_logging, "Uncaught exception")
         assert "Traceback" in record["exception"]
         assert "a real bug" in record["exception"]
 
@@ -799,8 +796,5 @@ class TestExceptionLoggingWiring:
         with TestClient(app=app) as client:
             assert client.get("/api/v1/nope").status_code == 404
 
-        main = tmp_path / "debuglogs" / "geometrikks.log"
-        assert _wait_for(lambda: "Uncaught exception" in main.read_text(encoding="utf-8"))
-        [record] = self._records(main.parent, "Uncaught exception")
+        record = self._exception_record(tmp_path / "debuglogs", "Uncaught exception")
         assert "Traceback" in record["exception"]
-        assert "client_error" not in main.read_text(encoding="utf-8")

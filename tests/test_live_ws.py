@@ -107,16 +107,20 @@ def test_ws_closes_1013_when_db_unavailable():
     assert exc_info.value.detail == "live feed unavailable (database down)"
 
 
-def test_crowdsec_ws_closes_1013_when_scheduler_disabled(monkeypatch):
+@pytest.mark.parametrize("deferred", [False, True], ids=["scheduler-disabled", "deferred"])
+def test_crowdsec_ws_closes_1013_without_an_active_poller(monkeypatch, deferred: bool):
     from geometrikks.domain.realtime.controllers import crowdsec_feed
     from geometrikks.server import lifecycle
 
     monkeypatch.setenv("CROWDSEC_LAPI_URL", "http://crowdsec:8080")
     monkeypatch.setenv("CROWDSEC_BOUNCER_API_KEY", "key")
-    monkeypatch.setenv("SCHEDULER_ENABLED", "false")
+    monkeypatch.setenv("SCHEDULER_ENABLED", "true" if deferred else "false")
     app = Litestar(route_handlers=[crowdsec_feed], lifespan=[lifecycle.crowdsec_lifespan])
     with TestClient(app) as client:
         assert app.state.crowdsec_service is not None
+        if deferred:
+            lifecycle._enter_db_degraded(app)
+            assert app.state.crowdsec_stream_poller_deferred is not None
         with pytest.raises(WebSocketDisconnect) as exc_info:
             with client.websocket_connect("/ws/crowdsec") as ws:
                 ws.receive_json(timeout=10)
@@ -151,7 +155,7 @@ def test_ws_counts_dropped_events_beyond_frame_cap(monkeypatch):
     assert frame["dropped"] == 20
 
 
-def test_ws_ignores_unexpected_inbound_frames():
+def test_ws_delivers_geo_only_events_after_unexpected_inbound_frames():
     """Policy: inbound client frames are consumed and ignored; the stream
     keeps flowing on the same connection."""
     app, channels = _live_app()
