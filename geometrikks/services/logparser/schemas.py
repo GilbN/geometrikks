@@ -72,7 +72,7 @@ class ParsedAccessLog:
     connection: int | None = None
 
     def __post_init__(self) -> None:
-        # A visitor can send one: nginx decodes it from the Basic auth user name.
+        # A visitor can put a NUL here: nginx decodes it from the Basic auth user name.
         for name, value in vars(self).items():
             if isinstance(value, str):
                 setattr(self, name, _replace_nul(value))

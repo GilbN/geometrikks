@@ -177,12 +177,12 @@ async def test_a_nul_byte_keeps_its_batch(tmp_path: Path, pg_session_maker, clea
             f.write(line.replace('"remote_user": ""', '"remote_user": "a\\u0000b"') + "\n")
             f.write(line + "\n")
 
-        await wait_for(lambda: _rows_landed(pg_session_maker, 3), timeout=10.0)
+        await wait_for(lambda: _rows_landed(pg_session_maker, 3))
     finally:
         await service.stop(timeout=30.0)
 
     async with pg_session_maker() as session:
-        users = (await session.execute(text("SELECT remote_user FROM access_logs WHERE remote_user <> ''"))).scalars()
+        users = (await session.execute(text("SELECT remote_user FROM access_logs WHERE remote_user IS NOT NULL"))).scalars()
         assert list(users) == ["a\ufffdb"]
     assert service.failed_records == 0
 
