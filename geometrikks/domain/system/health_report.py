@@ -331,8 +331,7 @@ def collect_advisories(app: Litestar, settings: Settings) -> list[Advisory]:
             finding for finding in proxy_scan.get_scan_findings() if finding.server not in covered
         ]
         advisories.extend(proxy_advisories(findings))
-        scan_error = proxy_scan.get_scan_error()
-        if scan_error is not None:
+        if proxy_scan.get_scan_error() is not None:
             advisories.append(Advisory(
                 id="proxy-scan-failed",
                 severity="warning",
@@ -341,10 +340,8 @@ def collect_advisories(app: Litestar, settings: Settings) -> list[Advisory]:
                     "may be stale."
                 ),
                 detail=(
-                    "The previous proxy findings remain visible while scheduled "
-                    f"scans retry. The latest scan failed with: {scan_error}. "
-                    "Inspect the proxy-peer-scan job in Scheduler and the app "
-                    "logs for the cause."
+                    "The previous proxy findings remain visible until a scan "
+                    "succeeds. Check proxy_scan_failed in the app log for the cause."
                 ),
             ))
     advisories.extend(_stale_geoip_advisories(settings))
