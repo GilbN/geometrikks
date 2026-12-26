@@ -72,6 +72,7 @@ jobs:
           IT_DB_USER: geouser
           IT_DB_PASSWORD: geopass
         run: |
+          set -o pipefail
           first=${{ matrix.shard }}
           runners=${{ strategy.job-total }}
           second=$((first + runners))
@@ -80,17 +81,18 @@ jobs:
 
           # App startup writes logs and .litestar.json in the working directory.
           git checkout-index --all --prefix="$RUNNER_TEMP/second/"
+          echo "$GITHUB_SHA" > "$RUNNER_TEMP/second/COMMIT"
           run_shard() {
-            IT_DB_NAME="geometrikks_it_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}_$1" \
-              "$GITHUB_WORKSPACE/.venv/bin/python" .github/scripts/integration_shards.py run "$1" "$total"
+            PYTHONPATH="$PWD" IT_DB_NAME="geometrikks_it_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}_$1" \
+              "$GITHUB_WORKSPACE/.venv/bin/python" -u .github/scripts/integration_shards.py run "$1" "$total" \
+              2>&1 | sed -u "s/^/[shard $1] /"
           }
-          run_shard "$first" > "$RUNNER_TEMP/first.log" 2>&1 &
+          run_shard "$first" &
           pid=$!
           first_status=0
           second_status=0
           (cd "$RUNNER_TEMP/second" && run_shard "$second") || second_status=$?
           wait "$pid" || first_status=$?
-          cat "$RUNNER_TEMP/first.log"
           echo "Shard $first exited with $first_status. Shard $second exited with $second_status."
           mv "$RUNNER_TEMP/second/integration-$second.json" .
           (( first_status == 0 && second_status == 0 ))
