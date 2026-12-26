@@ -17,6 +17,7 @@ from geometrikks.services.logparser.logparser import (
     check_ip_type,
     get_ip_type,
     make_cached_city_lookup,
+    make_cached_ignore_check,
 )
 from geometrikks.services.logparser.schemas import (
     ACCESS_LOG_COLUMN_WIDTHS,
@@ -925,3 +926,39 @@ class TestColumnWidths:
 
         assert record is not None and record.access_log is not None
         assert record.access_log.http_version == "P" * 10
+
+
+@pytest.mark.parametrize(
+    ("logged", "stored"),
+    [
+        ("2001:db8::7", "2001:db8::7"),
+        ("2a10::7", "2a10::7"),  # allocated after IPy's block list was written
+        ("::ffff:198.51.100.7", "198.51.100.7"),
+        ("::ffff:c633:6407", "198.51.100.7"),
+    ],
+)
+def test_public_visitors_are_kept_under_one_address(geoip_reader: Reader, logged: str, stored: str) -> None:
+    parser = LogParser(source_label="/dev/null", send_logs=True)
+    city = geoip_reader.city("2.125.160.216")
+
+    record = parser.parse_line(make_log_line(logged), lambda _ip: city)
+
+    assert record is not None and record.access_log is not None and record.geo_data is not None
+    assert (record.ip_address, record.access_log.ip_address) == (stored, stored)
+
+
+@pytest.mark.parametrize("ip", ["::ffff:10.0.0.1", "::8.8.8.8", "fd00::1", "ff0e::1"])
+def test_other_addresses_are_still_skipped(geoip_reader: Reader, ip: str) -> None:
+    """GeoLite2 places ::8.8.8.8 like 8.8.8.8, so the type check has to refuse it."""
+    parser = LogParser(source_label="/dev/null", send_logs=True)
+    city = geoip_reader.city("2.125.160.216")
+
+    record = parser.parse_line(make_log_line(ip), lambda _ip: city)
+
+    assert record is not None and record.access_log is None and record.geo_data is None
+
+
+@pytest.mark.parametrize("ignored", ["198.51.100.7", "::ffff:198.51.100.7"])
+def test_ignore_ips_matches_a_mapped_visitor_in_either_form(ignored: str) -> None:
+    is_ignored = make_cached_ignore_check([ignored])
+    assert is_ignored("::ffff:198.51.100.7")

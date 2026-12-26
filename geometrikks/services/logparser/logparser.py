@@ -1,7 +1,7 @@
 from collections.abc import Callable, Mapping
 from functools import lru_cache
+from ipaddress import IPv6Address, ip_network
 from ipaddress import ip_address as parse_ip_address
-from ipaddress import ip_network
 
 from geohash2 import encode
 from geoip2.database import Reader
@@ -41,6 +41,17 @@ def check_ip_type(ip: str) -> bool:
         logger.debug("IP type %s (%s) is not a monitored IP type.", ip_type, ip)
         return False
     return True
+
+
+@lru_cache(maxsize=1024)
+def unwrap_mapped_ip(ip: str) -> str:
+    """The IPv4 form of an IPv4-mapped address (::ffff:192.0.2.10); other values unchanged."""
+    try:
+        address = parse_ip_address(ip)
+    except ValueError:
+        return ip
+    mapped = address.ipv4_mapped if isinstance(address, IPv6Address) else None
+    return ip if mapped is None else str(mapped)
 
 
 PRIVATE_PEER_TYPES = frozenset(
@@ -103,10 +114,10 @@ def make_cached_ignore_check(ignore_ips: list[str]) -> Callable[[str], bool]:
         if not networks:
             return False
         try:
-            addr = parse_ip_address(ip)
+            forms = {parse_ip_address(ip), parse_ip_address(unwrap_mapped_ip(ip))}
         except ValueError:
             return False
-        return any(addr in network for network in networks)
+        return any(form in network for form in forms for network in networks)
 
     return is_ignored
 
@@ -348,6 +359,7 @@ class LogParser:
             self.ignored_lines += 1
             return None
 
+        ip = unwrap_mapped_ip(ip)
         self.parsed_lines += 1
 
         # validate_log_line only returns a NormalizedLine once self.format is
