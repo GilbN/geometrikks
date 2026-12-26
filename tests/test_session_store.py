@@ -120,7 +120,7 @@ def test_no_cookie_still_answers_401_while_the_store_fails():
         assert client.get("/api/v1/protected").status_code == 401
 
 
-def test_unavailable_database_answers_503_without_touching_the_store():
+def test_database_outage_skips_the_store_and_preserves_the_session():
     inner = FailingStore()
     app = make_app(inner_store=inner)
     with TestClient(app=app) as client:

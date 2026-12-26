@@ -67,6 +67,8 @@ def test_descriptions_defaults_and_sections_present():
     host = _field(_section(overview, "database"), "host")
     assert host.description == "Database host"
     assert host.default == "localhost"
+    assert host.computed_value is None
+    assert host.computed_source is None
 
     # default_factory fields report a None default (dynamic)
     server_name = _field(_section(overview, "logparser"), "server_name")

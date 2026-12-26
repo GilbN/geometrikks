@@ -254,8 +254,11 @@ def test_version_mismatch_on_same_revision() -> None:
     assert problem.remedy == "Run the same GeoMetrikks version on the head and edge-traefik."
 
 
-def test_version_mismatch_skipped_for_local_build() -> None:
+def test_matching_releases_and_local_builds_skip_version_warnings() -> None:
     assert problem_ids(make_row(app_version="0.0.0+local")) == []
+    assert problem_ids(make_row(app_version="0.20.0+g52b67d62c")) == []
+    local_head = replace(HEAD, app_version="unknown")
+    assert evaluate_instance(make_row(app_version="0.19.9"), local_head, NOW).problems == []
 
 
 def test_version_mismatch_shows_tag_style() -> None:
