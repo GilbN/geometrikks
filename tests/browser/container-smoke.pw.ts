@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises"
 import path from "node:path"
 
 import { expect, test, type Page } from "@playwright/test"
-import { adminMenu, adminUser, login } from "./login"
+import { adminMenu, adminPassword, adminUser, login } from "./login"
 import { refetchShell } from "./live-traffic"
 import {
   COLOR_THEMES,
@@ -135,11 +135,7 @@ async function expectNoPageOverflow(page: Page) {
 test("production image serves the authenticated dashboard without browser errors", async ({
   page,
 }) => {
-  const adminPassword = process.env.SMOKE_ADMIN_PASSWORD
-  if (!adminPassword) {
-    throw new Error("SMOKE_ADMIN_PASSWORD is required")
-  }
-
+  const password = adminPassword()
   const consoleErrors: string[] = []
   const pageErrors: string[] = []
   const failedRequests: string[] = []
@@ -195,7 +191,7 @@ test("production image serves the authenticated dashboard without browser errors
   })
 
   await page.getByLabel("Username").fill(adminUser)
-  await page.getByLabel("Password").fill(adminPassword)
+  await page.getByLabel("Password").fill(password)
 
   await Promise.all([
     page.waitForURL((url) => !url.pathname.endsWith("/login")),

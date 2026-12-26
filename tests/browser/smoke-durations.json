@@ -99,6 +99,7 @@
   "virtual-tables.pw.ts › access-logs mobile: rows that arrive late leave a scrolled page where it is": 1.3,
   "virtual-tables.pw.ts › access-logs: bounded rows, deep scrolling, keyboard and modal focus": 7.6,
   "virtual-tables.pw.ts › access-logs: truncation uses the full cell width": 6.8,
+  "virtual-tables.pw.ts › debug-logs mobile, reduced motion: bounded rows, deep scrolling, keyboard and modal focus": 10.6,
   "virtual-tables.pw.ts › debug-logs: bounded rows, deep scrolling, keyboard and modal focus": 7.4,
   "virtual-tables.pw.ts › debug-logs: truncation uses the full cell width": 5.9,
   "virtual-tables.pw.ts › geo-logs mobile, reduced motion: bounded rows, deep scrolling, keyboard and modal focus": 11.1,

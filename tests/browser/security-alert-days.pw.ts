@@ -567,7 +567,7 @@ test.describe("summary shortcuts", () => {
       page,
       pagesOf(() => 20),
     )
-    await page.goto("/security")
+    await page.goto("/security?tab=alerts")
     await rangeTab(page, "Last 7 days").click()
     await page.getByRole("button", { name: `Show today's ${TODAY_COUNT} alerts` }).click()
     await expect(page).toHaveURL(new RegExp(`day=${today()}`))

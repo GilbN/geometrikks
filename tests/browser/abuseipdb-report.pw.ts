@@ -316,12 +316,7 @@ async function mockReportsTab(page: Page) {
   )
 }
 
-async function mockBanWrites(page: Page) {
-  await crowdsecStatus(page, { writeEnabled: true })
-  await page.route("**/api/v1/crowdsec/ban", (route) => route.fulfill({ json: {} }))
-}
-
-/** The toast a finished ban shows, once its 5-second Undo window has passed. */
+/** The success toast appears after the five-second Undo window closes. */
 const doneToast = (page: Page, text: string) =>
   page.locator("[data-sonner-toast]").filter({ hasText: text })
 
@@ -523,7 +518,8 @@ test.describe("desktop", () => {
 
   test("the Banned toast offers Report to AbuseIPDB, which opens the report", async ({ page }) => {
     await setup(page)
-    await mockBanWrites(page)
+    await crowdsecStatus(page, { writeEnabled: true })
+    await page.route("**/api/v1/crowdsec/ban", (route) => route.fulfill({ json: {} }))
     await page.goto("/access-logs")
     await ipActions(page).click()
     await page.getByRole("menuitem", { name: "Ban IP" }).click()
@@ -532,6 +528,28 @@ test.describe("desktop", () => {
     await expect(toast).toBeVisible({ timeout: 15_000 })
     await toast.getByRole("button", { name: "Report to AbuseIPDB" }).click()
     await expect(reportDialog(page).getByLabel("Comment")).not.toHaveValue("")
+  })
+
+  test("the Unbanned toast has no Report action", async ({ page }) => {
+    await setup(page)
+    await crowdsecStatus(page, { writeEnabled: true })
+    await page.route("**/api/v1/crowdsec/banned-ips", (route) =>
+      route.fulfill({ json: [{ ip: IP, type: "ban" }] }),
+    )
+    const unbans: unknown[] = []
+    await page.route("**/api/v1/crowdsec/unban", (route) => {
+      unbans.push(route.request().postDataJSON())
+      return route.fulfill({ json: { deleted: 1 } })
+    })
+    await page.goto("/access-logs")
+    await ipActions(page).click()
+    await page.getByRole("menuitem", { name: "Unban IP" }).click()
+    const toast = doneToast(page, `Unbanned ${IP}`)
+    await expect(toast).toBeVisible({ timeout: 15_000 })
+    expect(unbans).toEqual([{ ip: IP }])
+    // Counted while the toast is still up, so a toast that has gone can't pass.
+    expect(await toast.getByRole("button", { name: "Report to AbuseIPDB" }).count()).toBe(0)
+    await expect(toast).toBeVisible()
   })
 
   test("dialog prefills from the evidence and leaves CAPI out", async ({ page }) => {

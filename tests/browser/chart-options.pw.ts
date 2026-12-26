@@ -394,7 +394,6 @@ test.describe("shared cursor and zoom", () => {
   }
 
   test("hovering one chart reads the same hour in all three headers", async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem("geometrikks-theme", "system"))
     await mockTimeSeries(page, points)
     await page.goto("/analytics")
     const requests = panel(page, "Requests")
@@ -421,17 +420,6 @@ test.describe("shared cursor and zoom", () => {
     await expect(panel(page, "Bandwidth").locator('[data-slot="chart-cursor"] circle')).toHaveCount(
       1,
     )
-
-    const bandwidth = panel(page, "Bandwidth")
-    for (const colorScheme of ["dark", "light"] as const) {
-      await page.emulateMedia({ colorScheme })
-      await expect(page.locator("html")).toHaveClass(new RegExp(colorScheme))
-      await expect(bandwidth.locator(".recharts-area-curve")).toHaveCSS("filter", "none")
-      await expect(readout(bandwidth).getByText("Bytes sent").locator("svg")).toHaveCSS(
-        "filter",
-        "none",
-      )
-    }
   })
 
   test("dragging across hours zooms the page and Zoom out goes back", async ({ page }) => {
@@ -622,6 +610,25 @@ test.describe("latency chart", () => {
     await at(12)
     await expectReadout(card, "p99n/a")
   })
+})
+
+test("the bandwidth curve and legend stay free of shadows in both schemes", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("geometrikks-theme", "system"))
+  await page.emulateMedia({ colorScheme: "dark" })
+  await mockTimeSeries(
+    page,
+    Array.from({ length: BUCKETS }, (_, i) => timeSeriesPoint(i)),
+  )
+  await page.goto("/analytics")
+  const bandwidth = panel(page, "Bandwidth")
+  const curve = bandwidth.locator(".recharts-area-curve")
+  const key = readout(bandwidth).getByText("Bytes sent").locator("svg")
+  for (const colorScheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme })
+    await expect(page.locator("html")).toHaveClass(new RegExp(colorScheme))
+    await expect(curve).toHaveCSS("filter", "none")
+    await expect(key).toHaveCSS("filter", "none")
+  }
 })
 
 test("latency marks timed hours that have empty hours on both sides", async ({ page }) => {

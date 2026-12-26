@@ -10,11 +10,15 @@ export function adminMenu(page: Page) {
     .filter({ has: page.getByText(adminUser, { exact: true }) })
 }
 
-export async function login(page: Page) {
+export function adminPassword() {
   const password = process.env.SMOKE_ADMIN_PASSWORD ?? process.env.APP_ADMIN_PASSWORD
   if (!password) throw new Error("Administrator credentials are required")
+  return password
+}
+
+export async function login(page: Page) {
   const response = await page.request.post("/api/v1/auth/login", {
-    data: { username: adminUser, password },
+    data: { username: adminUser, password: adminPassword() },
   })
   expect(response.ok()).toBe(true)
 }

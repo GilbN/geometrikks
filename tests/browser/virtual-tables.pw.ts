@@ -160,15 +160,6 @@ for (const fixture of truncationCases) {
       .poll(() => text.evaluate((element) => element.scrollWidth > element.clientWidth))
       .toBe(true)
     await expect(text).toHaveCSS("text-overflow", "ellipsis")
-
-    if (fixture.path === "debug-logs") {
-      await page.setViewportSize({ width: 390, height: 844 })
-      await expect(table).toHaveAttribute("aria-rowcount", "1")
-      expect(await table.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThan(700)
-      expect(
-        await table.locator("..").evaluate((el) => el.scrollWidth - el.clientWidth),
-      ).toBeLessThanOrEqual(1)
-    }
   })
 }
 
@@ -199,6 +190,13 @@ for (const fixture of [
     mobile: true,
   },
   { path: "geo-logs", endpoint: "/api/v1/geo-events/logs", rows: geoRows, size: 500, mobile: true },
+  {
+    path: "debug-logs",
+    endpoint: "/api/v1/access-log-debug",
+    rows: debugRows,
+    size: 1_000,
+    mobile: true,
+  },
 ]) {
   const mobile = "mobile" in fixture
   test(`${fixture.path}${mobile ? " mobile, reduced motion" : ""}: bounded rows, deep scrolling, keyboard and modal focus`, async ({
