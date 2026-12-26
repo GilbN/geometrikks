@@ -6,12 +6,12 @@ from ipaddress import ip_address as parse_ip_address
 from geohash2 import encode
 from geoip2.database import Reader
 from geoip2.models import ASN, City
-from IPy import IP
 
 from geometrikks.domain.analytics.cdn_asns import cdn_edge_ranges, cdn_provider
+from geometrikks.domain.muted_ips.networks import collapse_mapped, with_mapped_twins
+from geometrikks.lib.validation import unwrap_mapped_ip
 from geometrikks.server.logging import get_logger
 
-from .constants import MONITORED_IP_TYPES
 from .formats import FORMATS, IMPORT_ONLY_FORMATS, sniff_format
 from .formats.base import LogLineFormat, NormalizedLine
 from .peer_window import PeerSummary, PeerWindow
@@ -21,48 +21,48 @@ from .schemas import ParsedAccessLog, ParsedGeoData, ParsedLogRecord
 logger = get_logger(__name__)
 
 
-def get_ip_type(ip: str) -> str:
-    """Get the IP type of the given IP address; empty string when invalid."""
-    if not isinstance(ip, str):  # pyright: ignore[reportUnnecessaryIsInstance]
-        logger.error("IP address must be a string.")
-        return ""
-    try:
-        return IP(ip).iptype()
-    except ValueError:
-        logger.error("Invalid IP address %s.", ip)
-        return ""
+_PUBLIC_IPV6 = ip_network("2000::/3")
+_DOCUMENTATION_NETWORKS = tuple(
+    ip_network(cidr) for cidr in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32")
+)
+_PRIVATE_NETWORKS = tuple(
+    ip_network(cidr)
+    for cidr in (
+        "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16",
+        "::1/128", "fc00::/7", "fe80::/10",
+    )
+)
 
 
 @lru_cache(maxsize=1024)
 def check_ip_type(ip: str) -> bool:
-    """Check that the ip type is one of the monitored IP types."""
-    ip_type = get_ip_type(ip)
-    if ip_type not in MONITORED_IP_TYPES:
-        logger.debug("IP type %s (%s) is not a monitored IP type.", ip_type, ip)
-        return False
-    return True
-
-
-@lru_cache(maxsize=1024)
-def unwrap_mapped_ip(ip: str) -> str:
-    """The IPv4 form of an IPv4-mapped address (::ffff:192.0.2.10); other values unchanged."""
+    """Whether the address belongs to a visitor: a public one, or a documentation one from a test."""
     try:
         address = parse_ip_address(ip)
     except ValueError:
-        return ip
-    mapped = address.ipv4_mapped if isinstance(address, IPv6Address) else None
-    return ip if mapped is None else str(mapped)
-
-
-PRIVATE_PEER_TYPES = frozenset(
-    {"PRIVATE", "CARRIER_GRADE_NAT", "LOOPBACK", "ULA", "LINKLOCAL"}
-)
+        logger.error("Invalid IP address %s.", ip)
+        return False
+    if isinstance(address, IPv6Address) and (address not in _PUBLIC_IPV6 or address.scope_id is not None):
+        # is_global accepts ::8.8.8.8, which GeoLite2 places like 8.8.8.8.
+        # INET columns reject a zone index.
+        monitored = False
+    else:
+        monitored = (address.is_global and not address.is_multicast) or any(
+            address in network for network in _DOCUMENTATION_NETWORKS
+        )
+    if not monitored:
+        logger.debug("IP %s is not a public address.", ip)
+    return monitored
 
 
 @lru_cache(maxsize=1024)
 def is_private_peer(ip: str) -> bool:
     """A peer address that means the proxy logged its upstream, not the client."""
-    return get_ip_type(ip) in PRIVATE_PEER_TYPES
+    try:
+        address = parse_ip_address(ip)
+    except ValueError:
+        return False
+    return any(address in network for network in _PRIVATE_NETWORKS)
 
 
 def make_cached_city_lookup(reader: Reader, maxsize: int = 1024) -> Callable[[str], City | None]:
@@ -107,17 +107,17 @@ def make_cached_ignore_check(ignore_ips: list[str]) -> Callable[[str], bool]:
     Networks are parsed once and captured in a closure; invalid client IPs
     return False (they fail later checks anyway).
     """
-    networks = [ip_network(entry, strict=False) for entry in ignore_ips]
+    networks = with_mapped_twins(collapse_mapped(ip_network(entry, strict=False)) for entry in ignore_ips)
 
     @lru_cache(maxsize=1024)
     def is_ignored(ip: str) -> bool:
         if not networks:
             return False
         try:
-            forms = {parse_ip_address(ip), parse_ip_address(unwrap_mapped_ip(ip))}
+            addr = parse_ip_address(ip)
         except ValueError:
             return False
-        return any(form in network for form in forms for network in networks)
+        return any(addr in network for network in networks)
 
     return is_ignored
 

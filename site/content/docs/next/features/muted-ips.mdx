@@ -107,7 +107,7 @@ Dual-stack proxies often log IPv4 clients as IPv4-mapped IPv6 addresses, such as
 
 Each IPv4 entry matches both plain IPv4 and its `::ffff:` equivalent.
 
-Other IPv6 networks keep their IPv6 meaning. For example, `::/64` includes `::ffff:0:0/96`. It matches mapped addresses in Error Logs. GeoMetrikks stores those addresses as plain IPv4 in Access Logs and Geo Logs, where `::/64` does not match them.
+Other IPv6 networks keep their IPv6 meaning. They can match IPv4-mapped addresses only in older Error Logs entries.
 
 ## API
 

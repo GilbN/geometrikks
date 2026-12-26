@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import zoneinfo
+from functools import lru_cache
 
 from geometrikks.domain.exceptions import DomainValidationError
 
@@ -31,6 +32,17 @@ def canonical_ip(value: str) -> str | None:
         return str(ipaddress.ip_address(value))
     except ValueError:
         return None
+
+
+@lru_cache(maxsize=1024)
+def unwrap_mapped_ip(value: str) -> str:
+    """The IPv4 form of an IPv4-mapped address (::ffff:192.0.2.10); other values unchanged."""
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return value
+    mapped = address.ipv4_mapped if isinstance(address, ipaddress.IPv6Address) else None
+    return value if mapped is None else str(mapped)
 
 
 def validate_timezone(value: str) -> str:

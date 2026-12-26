@@ -25,6 +25,7 @@ from sqlalchemy.sql.dml import ReturningInsert
 from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
 from geometrikks.domain.error_logs.repositories import ErrorProblemRepository
 from geometrikks.lib.error_problems import NEW_PROBLEM_WINDOW
+from geometrikks.lib.validation import unwrap_mapped_ip
 from geometrikks.server.logging import get_logger
 from geometrikks.services.logparser.error_formats import (
     get_error_format,
@@ -537,6 +538,8 @@ class ErrorLogIngestionService:
             if client_ip is not None and self._is_ignored(client_ip):
                 self.ignored_lines += 1
                 continue
+            if client_ip is not None:
+                client_ip = record.fields.client_ip = unwrap_mapped_ip(client_ip)
             if client_ip is not None and lookups is not None:
                 self._add_geo(record, client_ip, lookups)
             kept.append(record)

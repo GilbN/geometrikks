@@ -1,9 +1,5 @@
 import re
 
-# GLOBAL-UNICAST is IPy's type for public IPv6 blocks missing from its built-in
-# list, such as 2a10::/12.
-MONITORED_IP_TYPES: list[str] = ['PUBLIC', 'ALLOCATED APNIC', 'ALLOCATED ARIN', 'ALLOCATED RIPE NCC', 'ALLOCATED LACNIC', 'ALLOCATED AFRINIC', 'GLOBAL-UNICAST', 'DOCUMENTATION']
-
 
 class Rgx:
     """Regular expression patterns for the log file."""
