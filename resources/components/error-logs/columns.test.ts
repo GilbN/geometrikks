@@ -204,7 +204,15 @@ describe("line columns", () => {
     const fields = LINE_VIEW_FIELDS.map((field) => field.key)
     expect(fields).toEqual(LINE_KEYS.filter((key) => key !== "message"))
     expect(fields).toEqual(
-      expect.arrayContaining(["httpVersion", "referrer", "connection", "pid", "tid", "asn"]),
+      expect.arrayContaining([
+        "httpVersion",
+        "referrer",
+        "connection",
+        "pid",
+        "tid",
+        "country",
+        "asn",
+      ]),
     )
   })
 })

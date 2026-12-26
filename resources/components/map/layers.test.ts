@@ -60,7 +60,7 @@ it("outlines marker counts only in Colorblind friendly mode", () => {
   }
 })
 
-it("matches the Standard marker scales to the high end of the legend", () => {
+it("keeps the Standard marker scales and matches the legend's top color", () => {
   const highColor = "rgba(185, 28, 28, 1)"
   for (const standard of new Set([trafficStyles.light.standard, trafficStyles.dark.standard])) {
     expect(standard.countGradient.endsWith(highColor)).toBe(true)
