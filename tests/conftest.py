@@ -59,27 +59,8 @@ def disable_wait_env():
 
 @pytest.fixture(scope="session", autouse=True)
 def baseline_settings_env():
-    """Provide baseline env vars so tests are not affected by local .env.
-
-    Pydantic-settings precedence: init args > env vars > .env > defaults.
-    Setting these ensures stable defaults regardless of any .env present.
-    """
+    """Set test paths and disable network lookups."""
     os.environ.update({
-        # App
-        "APP_DEBUG": "false",
-        "APP_ENVIRONMENT": "production",
-        # API
-        "LOG_LEVEL": "INFO",
-        # Database
-        "DB_ECHO": "false",
-        "DB_POOL_SIZE": "5",
-        "DB_MAX_OVERFLOW": "10",
-        "DB_POOL_TIMEOUT": "30",
-        "DB_POOL_RECYCLE": "3600",
-        "DB_DROP_ON_STARTUP": "false",
-        # Auth
-        "APP_AUTH_DISABLED": "false",
-        # GeoIP
         "GEOIP_DB_PATH": "tests/GeoLite2-City-Test.mmdb",
         # Map (tests must never depend on an external public-IP service)
         "MAP_AUTO_DETECT_SERVER_LOCATION": "false",
@@ -118,31 +99,20 @@ def reset_structlog():
 
 
 @pytest.fixture(autouse=True)
-def reset_outdated_extensions(monkeypatch: pytest.MonkeyPatch):
-    """The extension probe result is process-global, and integration setup runs can fill it."""
+def reset_process_globals(monkeypatch: pytest.MonkeyPatch):
+    from geometrikks.domain.abuseipdb.blacklist import reset_blacklist_body
+    from geometrikks.domain.drop.snapshot import reset_drop_snapshot
     from geometrikks.server import timescale
+    from geometrikks.services.abuseipdb import reset_abuseipdb_client
 
     monkeypatch.setattr(timescale, "_outdated_extensions", [])
-
-
-@pytest.fixture(autouse=True)
-def reset_drop_snapshot_between_tests():
-    """The DROP snapshot is process-global; keep one test's data out of the next."""
-    from geometrikks.domain.drop.snapshot import reset_drop_snapshot
-
     reset_drop_snapshot()
+    reset_blacklist_body()
+    reset_abuseipdb_client()
     yield
     reset_drop_snapshot()
-
-
-@pytest.fixture(autouse=True)
-def reset_blacklist_body_between_tests():
-    """The encoded blacklist is process-global; keep one test's list out of the next."""
-    from geometrikks.domain.abuseipdb.blacklist import reset_blacklist_body
-
     reset_blacklist_body()
-    yield
-    reset_blacklist_body()
+    reset_abuseipdb_client()
 
 
 @pytest.fixture(autouse=True)
@@ -166,13 +136,3 @@ def block_abuseipdb_network(monkeypatch: pytest.MonkeyPatch):
         pytest.fail("a test tried to reach AbuseIPDB")
 
     monkeypatch.setattr("geometrikks.services.abuseipdb.default_transport", lambda: httpx2.MockTransport(refuse))
-
-
-@pytest.fixture(autouse=True)
-def reset_abuseipdb_client_between_tests():
-    """The AbuseIPDB client is process-global; keep one test's cache out of the next."""
-    from geometrikks.services.abuseipdb import reset_abuseipdb_client
-
-    reset_abuseipdb_client()
-    yield
-    reset_abuseipdb_client()

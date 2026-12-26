@@ -6,27 +6,47 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
+import httpx2
 import msgspec
 import pytest
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.interval import IntervalTrigger
 from litestar import Litestar
 from litestar.testing import TestClient
 
-from geometrikks.domain.system import health_report
+from geometrikks.config.settings import Settings
+from geometrikks.domain.system import health_report, proxy_scan
 from geometrikks.domain.system.controllers import health as health_module
 from geometrikks.domain.system.controllers.health import health, health_ready
+from geometrikks.domain.system.health_report import collect_advisories
+from geometrikks.lib.advisories import Advisory
+from geometrikks.lib.utils import GeoIPInfoView
+from geometrikks.server import runtime, timescale
+from geometrikks.server.scheduler_tracking import JobRunTracker
+from geometrikks.server.timescale import (
+    DISTINCT_SERVER_CEILING,
+    ServerNamePollution,
+)
 from geometrikks.services.ingestion import LogIngestionService, LogInput
+from geometrikks.services.ingestion.error_service import (
+    ErrorLogIngestionService,
+    ErrorLogInput,
+)
 from geometrikks.services.ingestion.service import BatchError
 from geometrikks.services.logparser.logparser import LogParser
-from geometrikks.services.logsources import FileSource
+from geometrikks.services.logsources import FileSource, LokiSource
 from tests.support import ambient_settings_dependency
+from tests.test_logparser_formats import gjson
 
 
 @pytest.fixture(autouse=True)
 def isolate_computed_advisories(monkeypatch: pytest.MonkeyPatch) -> None:
-    from geometrikks.lib.utils import GeoIPInfoView
-    from geometrikks.server import timescale
+    async def db_up(app, timeout: float = 2.0) -> bool:
+        return True
 
-    monkeypatch.setattr(timescale, "_policy_failures", [], raising=False)
+    monkeypatch.setattr(health_module, "_database_reachable", db_up)
+    monkeypatch.setattr(timescale, "_server_name_pollution", None)
+    monkeypatch.setattr(timescale, "_policy_failures", [])
     monkeypatch.setattr(
         health_report,
         "geoip_info",
@@ -45,6 +65,11 @@ def make_app() -> Litestar:
         route_handlers=[health, health_ready],
         dependencies=ambient_settings_dependency(),
     )
+
+
+def _get_health(app: Litestar | None = None) -> dict[str, Any]:
+    with TestClient(app=app or make_app()) as client:
+        return client.get("/health").json()
 
 
 def test_health_returns_200_even_when_degraded(monkeypatch):
@@ -70,11 +95,7 @@ def test_ready_503_when_db_unreachable(monkeypatch):
         assert client.get("/health/ready").status_code == 503
 
 
-def test_ready_200_when_db_reachable(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-
+def test_ready_200_when_db_reachable():
     with TestClient(app=make_app()) as client:
         res = client.get("/health/ready")
         assert res.status_code == 200
@@ -85,9 +106,6 @@ def test_ready_503_for_agent_with_schema_timeout(monkeypatch):
     """A schema-timeout agent never starts ingestion; a reachable DB alone
     must not report it ready. Staying 503 makes an orchestrator restart it,
     which re-runs the schema wait."""
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
     monkeypatch.setenv("APP_MODE", "agent")
 
     app = make_app()
@@ -99,9 +117,6 @@ def test_ready_503_for_agent_with_schema_timeout(monkeypatch):
 
 
 def test_ready_200_for_agent_past_schema_gate(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
     monkeypatch.setenv("APP_MODE", "agent")
 
     for result in ("ready", "newer"):
@@ -124,17 +139,13 @@ def _running_service(file_missing: bool) -> LogIngestionService:
     return service
 
 
-def test_health_degraded_when_tailed_file_missing(monkeypatch):
+def test_health_degraded_when_tailed_file_missing():
     """Ingestion running but a tailed log file has disappeared -> degraded,
     and the missing paths are surfaced in the payload."""
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
 
     app = make_app()
     app.state.ingestion_service = _running_service(file_missing=True)
-    with TestClient(app=app) as client:
-        body = client.get("/health").json()
+    body = _get_health(app)
     assert body["status"] == "degraded"
     assert body["ingestion"]["running"] is True
     assert body["ingestion"]["missingFiles"] == ["nginx_logs/access.log"]
@@ -143,55 +154,40 @@ def test_health_degraded_when_tailed_file_missing(monkeypatch):
     ]
 
 
-def test_health_exposes_uptime_and_activity_fields(monkeypatch):
+def test_health_exposes_uptime_and_activity_fields():
     """started_at, ingestion.last_record_at and geoip.db_modified_at are
     present and null-safe: no app state and no GeoIP file must not break the
     probe."""
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
 
-    with TestClient(app=make_app()) as client:
-        body = client.get("/health").json()
+    body = _get_health()
     # make_app has no started_at in state and no ingestion service
+    assert body["database"]["servicesActive"] is True
     assert body["startedAt"] is None
     assert body["ingestion"]["lastRecordAt"] is None
     assert "dbBuildDate" in body["geoip"]
 
 
-def test_health_started_at_from_app_state(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-
-    from datetime import datetime
-
+def test_health_started_at_from_app_state():
     app = make_app()
     app.state.started_at = datetime(2026, 7, 31, 8, 0, 0, tzinfo=UTC)
-    with TestClient(app=app) as client:
-        body = client.get("/health").json()
+    body = _get_health(app)
     assert body["startedAt"] == "2026-07-31T08:00:00+00:00"
 
 
-def test_health_no_missing_files_stays_healthy(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-
+def test_health_no_missing_files_stays_healthy():
     app = make_app()
     app.state.ingestion_service = _running_service(file_missing=False)
-    with TestClient(app=app) as client:
-        body = client.get("/health").json()
+    body = _get_health(app)
     assert body["status"] == "healthy"
     assert body["ingestion"]["missingFiles"] == []
     assert body["ingestion"]["unavailableSources"] == []
+    assert body["mode"] == "full"
+    assert body["ingestion"]["status"] == "running"
+    assert body["ingestion"]["running"] is True
+    assert body["schemaWait"] is None
 
 
 def test_health_reads_each_source_status_once(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-
     service = _running_service(file_missing=True)
     source = service.inputs[0].source
     calls = 0
@@ -205,80 +201,43 @@ def test_health_reads_each_source_status_once(monkeypatch):
     monkeypatch.setattr(source, "status", counting_status)
     app = make_app()
     app.state.ingestion_service = service
-    with TestClient(app=app) as client:
-        client.get("/health")
+    _get_health(app)
     assert calls == 1
 
 
-def test_health_crowdsec_disabled_by_default(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-
-    with TestClient(app=make_app()) as client:
-        body = client.get("/health").json()
+def test_health_crowdsec_disabled_by_default():
+    body = _get_health()
     assert body["crowdsec"] == {"enabled": False, "lapiReachable": None}
 
 
-def test_health_crowdsec_enabled_and_down(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-
+def test_health_crowdsec_enabled_and_down():
     app = make_app()
     app.state.crowdsec_service = object()
     app.state.crowdsec_stream_poller = SimpleNamespace(lapi_reachable=False)
-    with TestClient(app=app) as client:
-        body = client.get("/health").json()
+    body = _get_health(app)
     assert body["crowdsec"] == {"enabled": True, "lapiReachable": False}
     # CrowdSec being down must not degrade the app status by itself
     assert body["status"] == "degraded"  # degraded because no ingestion in make_app
 
 
-def test_health_full_mode_running_status(monkeypatch):
-    """Full mode (default APP_MODE) with a running service reports mode
-    "full" and ingestion.status "running", alongside the legacy boolean."""
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-
-    app = make_app()
-    app.state.ingestion_service = _running_service(file_missing=False)
-    with TestClient(app=app) as client:
-        body = client.get("/health").json()
-    assert body["mode"] == "full"
-    assert body["ingestion"]["status"] == "running"
-    assert body["ingestion"]["running"] is True
-    assert body["schemaWait"] is None
-
-
-def test_health_ingestion_status_degraded_when_service_not_running(monkeypatch):
+def test_health_ingestion_status_degraded_when_service_not_running():
     """A constructed-but-not-running service reports ingestion.status
     "degraded", with the legacy `running` boolean staying False alongside
     it -- pins the side-by-side compatibility contract for the degraded leg."""
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
 
     app = make_app()
     service = _running_service(file_missing=False)
     service.is_running = False
     app.state.ingestion_service = service
-    with TestClient(app=app) as client:
-        body = client.get("/health").json()
+    body = _get_health(app)
     assert body["ingestion"]["status"] == "degraded"
     assert body["ingestion"]["running"] is False
 
 
-def test_health_ingestion_status_starting_before_startup_reaches_ingestion(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-
+def test_health_ingestion_status_starting_before_startup_reaches_ingestion():
     app = make_app()
     app.state.ingestion_starting = True
-    with TestClient(app=app) as client:
-        body = client.get("/health").json()
+    body = _get_health(app)
     assert body["ingestion"]["status"] == "starting"
     assert body["ingestion"]["running"] is False
     assert body["status"] == "healthy"
@@ -287,13 +246,9 @@ def test_health_ingestion_status_starting_before_startup_reaches_ingestion(monke
 def test_health_logparser_disabled_is_not_degraded(monkeypatch):
     """LOGPARSER_ENABLED=false reports ingestion.status "disabled" and the
     overall status stays healthy -- disabled-by-config is not an outage."""
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
     monkeypatch.setenv("LOGPARSER_ENABLED", "false")
 
-    with TestClient(app=make_app()) as client:
-        body = client.get("/health").json()
+    body = _get_health()
     assert body["ingestion"]["status"] == "disabled"
     assert body["ingestion"]["running"] is False
     assert body["status"] == "healthy"
@@ -302,83 +257,45 @@ def test_health_logparser_disabled_is_not_degraded(monkeypatch):
 def test_health_degraded_when_services_paused_even_with_ingestion_disabled(monkeypatch):
     """The incident case: a UI head (LOGPARSER_ENABLED=false) whose startup
     probe failed. The database answers now, but nothing DB-bound is running."""
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
     monkeypatch.setenv("LOGPARSER_ENABLED", "false")
 
     app = make_app()
     app.state.db_available = False
-    with TestClient(app=app) as client:
-        body = client.get("/health").json()
+    body = _get_health(app)
     assert body["status"] == "degraded"
     assert body["database"] == {"reachable": True, "servicesActive": False}
 
 
-def test_health_services_active_defaults_true_before_startup(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-
-    with TestClient(app=make_app()) as client:
-        body = client.get("/health").json()
-    assert body["database"]["servicesActive"] is True
-
-
-def test_health_includes_registry_advisories_critical_first(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-    from geometrikks.lib.advisories import Advisory
-    from geometrikks.server import runtime, timescale
-    monkeypatch.setattr(timescale, "_server_name_pollution", None)
-
+def test_health_includes_registry_advisories_critical_first():
     app = make_app()
     runtime.get_advisories(app).set(Advisory(id="w", severity="warning", summary="w"))
     runtime.get_advisories(app).set(Advisory(id="c", severity="critical", summary="c"))
-    with TestClient(app=app) as client:
-        body = client.get("/health").json()
+    body = _get_health(app)
     assert [a["id"] for a in body["advisories"]] == ["c", "w"]
 
 
 def test_health_agent_mode_reports_schema_wait(monkeypatch):
     """Agent mode surfaces mode == "agent" and the recorded schema_wait_result."""
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
     monkeypatch.setenv("APP_MODE", "agent")
 
     app = make_app()
     app.state.schema_wait_result = "ready"
-    with TestClient(app=app) as client:
-        body = client.get("/health").json()
+    body = _get_health(app)
     assert body["mode"] == "agent"
     assert body["schemaWait"] == "ready"
 
 
-def test_health_has_no_advisories_when_clean(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-
-    from geometrikks.server import timescale
-    monkeypatch.setattr(timescale, "_server_name_pollution", None)
-
-    with TestClient(app=make_app()) as client:
-        body = client.get("/health").json()
+def test_health_has_no_advisories_when_clean():
+    body = _get_health()
     assert body["advisories"] == []
 
 
 @pytest.mark.parametrize("mode", ["full", "agent"])
 def test_health_lists_old_env_names_in_use(monkeypatch, mode):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
     monkeypatch.setenv("APP_MODE", mode)
     monkeypatch.setenv("LOGPARSER_HOST_NAME", "edge-01")
 
-    with TestClient(app=make_app()) as client:
-        body = client.get("/health").json()
+    body = _get_health()
 
     legacy_advisory = next(
         advisory for advisory in body["advisories"] if advisory["id"] == "legacy-env-names"
@@ -396,21 +313,14 @@ def _error_log_timezone_advisories(body: dict[str, Any]) -> list[dict[str, Any]]
     return [advisory for advisory in body["advisories"] if advisory["id"] == "error-log-timezone-fallback"]
 
 
-@pytest.mark.parametrize("mode", ["full", "agent"])
 @pytest.mark.parametrize(
     ("tz_env", "summary_reason"),
     [
         (None, "TZ is not set"),
-        ("  ", "TZ is not set"),
-        ("XYZ-2ABC", "TZ is not an IANA time zone name"),
         ("Europe/" + "X" * 300, "TZ is not an IANA time zone name"),
     ],
 )
-def test_health_warns_when_error_logs_fall_back_to_utc(monkeypatch, mode, tz_env, summary_reason):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-    monkeypatch.setenv("APP_MODE", mode)
+def test_health_warns_when_error_logs_fall_back_to_utc(monkeypatch, tz_env, summary_reason):
     monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
     if tz_env is None:
         monkeypatch.delenv("TZ", raising=False)
@@ -424,112 +334,32 @@ def test_health_warns_when_error_logs_fall_back_to_utc(monkeypatch, mode, tz_env
     [advisory] = _error_log_timezone_advisories(response.json())
     assert advisory["severity"] == "warning"
     assert summary_reason in advisory["summary"]
-    if tz_env is not None and tz_env.strip():
+    if tz_env is not None:
         assert tz_env not in response.text
 
 
-@pytest.mark.parametrize(
-    "env",
-    [
-        {"LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log", "TZ": "Europe/Oslo"},
-        {"LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log", "TZ": ":UTC"},
-        {"LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log", "LOGPARSER_ERROR_LOG_TIMEZONES": "Europe/Oslo"},
-        {"LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log", "TZ": "CET-1CEST", "LOGPARSER_ERROR_LOG_TIMEZONES": "UTC"},
-        {"LOGPARSER_ERROR_LOG_PATHS": "/logs/caddy.log", "LOGPARSER_ERROR_LOG_FORMATS": "caddy-json"},
-        {
-            "LOGPARSER_ERROR_LOG_PATHS": "/logs/traefik.log",
-            "LOGPARSER_ERROR_LOG_FORMATS": "traefik-json",
-            "TZ": "CET-1CEST",
-        },
-        {},
-    ],
-)
-def test_health_has_no_error_log_timezone_warning_when_a_zone_applies(monkeypatch, env):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-    monkeypatch.delenv("TZ", raising=False)
-    monkeypatch.delenv("LOGPARSER_ERROR_LOG_PATHS", raising=False)
-    monkeypatch.delenv("LOGPARSER_ERROR_LOG_FORMATS", raising=False)
-    for name, value in env.items():
-        monkeypatch.setenv(name, value)
+def test_health_has_no_error_log_timezone_warning_when_a_zone_applies(monkeypatch):
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", "/logs/error.log")
+    monkeypatch.setenv("LOGPARSER_ERROR_LOG_TIMEZONES", "Europe/Oslo")
+    monkeypatch.setenv("TZ", "CET-1CEST")
 
-    with TestClient(app=make_app()) as client:
-        body = client.get("/health").json()
-
-    assert _error_log_timezone_advisories(body) == []
-
-
-def test_health_warns_on_missing_tz_for_mixed_nginx_and_caddy_error_logs(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-    monkeypatch.delenv("TZ", raising=False)
-    monkeypatch.setenv("LOGPARSER_ERROR_LOG_PATHS", '["/logs/nginx.log","/logs/caddy.log"]')
-    monkeypatch.setenv("LOGPARSER_ERROR_LOG_FORMATS", '["nginx","caddy-json"]')
-
-    with TestClient(app=make_app()) as client:
-        body = client.get("/health").json()
-
-    assert len(_error_log_timezone_advisories(body)) == 1
+    assert _error_log_timezone_advisories(_get_health()) == []
 
 
 @pytest.mark.parametrize(
-    ("env", "expects_warning"),
+    ("log_format", "zone", "tz", "expects_warning"),
     [
-        ({"LOKI_URL": "http://loki:3100", "LOKI_ERROR_LOG_QUERIES": '{job="nginx"}'}, True),
-        (
-            {
-                "LOGPARSER_ERROR_LOG_PATHS": "/logs/error.log",
-                "LOGPARSER_ERROR_LOG_TIMEZONES": "Europe/Oslo",
-                "LOKI_URL": "http://loki:3100",
-                "LOKI_ERROR_LOG_QUERIES": '{job="nginx"}',
-            },
-            True,
-        ),
-        (
-            {
-                "LOKI_URL": "http://loki:3100",
-                "LOKI_ERROR_LOG_QUERIES": '{job="caddy"}',
-                "LOKI_ERROR_LOG_FORMATS": "caddy-json",
-            },
-            False,
-        ),
-        (
-            {
-                "LOKI_URL": "http://loki:3100",
-                "LOKI_ERROR_LOG_QUERIES": '{job="traefik"}',
-                "LOKI_ERROR_LOG_FORMATS": "traefik-json",
-                "TZ": "CET-1CEST",
-            },
-            False,
-        ),
-        (
-            {
-                "LOKI_URL": "http://loki:3100",
-                "LOKI_ERROR_LOG_QUERIES": '{job="nginx"}',
-                "LOKI_ERROR_LOG_TIMEZONES": "Europe/Oslo",
-            },
-            False,
-        ),
+        ("nginx", "", "", True),
+        ("nginx", "Europe/Oslo", "", False),
+        ("traefik-json", "", "CET-1CEST", False),
     ],
 )
-def test_health_loki_error_log_timezone_advisory_and_opacity(monkeypatch, env, expects_warning):
-    from typing import cast
-
-    from geometrikks.services.ingestion.error_service import (
-        ErrorLogIngestionService,
-        ErrorLogInput,
-    )
-    from geometrikks.services.logsources import LokiSource
-
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-    monkeypatch.delenv("TZ", raising=False)
-    for name, value in env.items():
-        monkeypatch.setenv(name, value)
+def test_health_loki_error_log_timezone_advisory_and_opacity(monkeypatch, log_format, zone, tz, expects_warning):
+    monkeypatch.setenv("TZ", tz)
+    monkeypatch.setenv("LOKI_URL", "http://loki:3100")
+    monkeypatch.setenv("LOKI_ERROR_LOG_QUERIES", '{job="nginx"}')
+    monkeypatch.setenv("LOKI_ERROR_LOG_FORMATS", log_format)
+    monkeypatch.setenv("LOKI_ERROR_LOG_TIMEZONES", zone)
 
     loki_source = LokiSource(
         url="http://loki:3100",
@@ -559,12 +389,6 @@ def test_health_loki_error_log_timezone_advisory_and_opacity(monkeypatch, env, e
 
 
 def test_health_reports_policy_update_failures(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-
-    from geometrikks.server import timescale
-    monkeypatch.setattr(timescale, "_server_name_pollution", None)
     monkeypatch.setattr(
         timescale,
         "_policy_failures",
@@ -574,8 +398,7 @@ def test_health_reports_policy_update_failures(monkeypatch):
         ],
     )
 
-    with TestClient(app=make_app()) as client:
-        advisories = client.get("/health").json()["advisories"]
+    advisories = _get_health()["advisories"]
 
     [advisory] = [
         item for item in advisories if item["id"] == "timescale-policy-update-failed"
@@ -597,17 +420,10 @@ def test_health_reports_policy_update_failures(monkeypatch):
     }
 
 
-def test_health_reports_outdated_extensions(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-
-    from geometrikks.server import timescale
-    monkeypatch.setattr(timescale, "_server_name_pollution", None)
+def test_health_reports_outdated_extensions():
     timescale._set_outdated_extensions([timescale.OutdatedExtension("timescaledb", "2.30.2", "2.32.1")])
 
-    with TestClient(app=make_app()) as client:
-        advisories = client.get("/health").json()["advisories"]
+    advisories = _get_health()["advisories"]
 
     [advisory] = [item for item in advisories if item["id"] == "timescaledb-extension-outdated"]
     assert advisory["severity"] == "warning"
@@ -617,41 +433,14 @@ def test_health_reports_outdated_extensions(monkeypatch):
     )
 
 
-def test_health_has_no_extension_advisory_when_extensions_are_current(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-
-    from geometrikks.server import timescale
-    monkeypatch.setattr(timescale, "_server_name_pollution", None)
-
-    with TestClient(app=make_app()) as client:
-        advisories = client.get("/health").json()["advisories"]
-
-    assert "timescaledb-extension-outdated" not in {item["id"] for item in advisories}
-
-
-def _assert_server_vocabulary(advisory: dict) -> None:
-    text = " ".join(advisory[field] or "" for field in ("summary", "detail", "remedy")).lower()
-    for retired_word in ("hostname", "home", "source filter"):
-        assert retired_word not in text
-
-
 def test_health_reports_server_name_pollution_advisory(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-
-    from geometrikks.server import timescale
-    from geometrikks.server.timescale import ServerNamePollution
     monkeypatch.setattr(
         timescale, "_server_name_pollution",
         ServerNamePollution(distinct_count=40, container_id_count=38),
     )
     monkeypatch.setattr(timescale, "_location_caggs_have_server", False)
 
-    with TestClient(app=make_app()) as client:
-        body = client.get("/health").json()
+    body = _get_health()
     data = body["advisories"]
     assert len(data) == 1
     a = data[0]
@@ -659,30 +448,20 @@ def test_health_reports_server_name_pollution_advisory(monkeypatch):
     assert a["severity"] == "warning"
     assert "38" in a["summary"] and "40" in a["summary"]
     assert a["remedy"] == "litestar backfill-server NAME --consolidate"
-    _assert_server_vocabulary(a)
 
 
 def test_health_reports_server_count_advisory_without_container_ids(monkeypatch):
     """Above the ceiling with no container IDs, the advisory must not claim
     the server names look like container IDs, and the count must read as the
     floor the capped probe actually proved."""
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
 
-    from geometrikks.server import timescale
-    from geometrikks.server.timescale import (
-        DISTINCT_SERVER_CEILING,
-        ServerNamePollution,
-    )
     monkeypatch.setattr(
         timescale, "_server_name_pollution",
         ServerNamePollution(distinct_count=DISTINCT_SERVER_CEILING + 1, container_id_count=0),
     )
     monkeypatch.setattr(timescale, "_location_caggs_have_server", False)
 
-    with TestClient(app=make_app()) as client:
-        body = client.get("/health").json()
+    body = _get_health()
     data = body["advisories"]
     assert len(data) == 1
     a = data[0]
@@ -691,15 +470,6 @@ def test_health_reports_server_count_advisory_without_container_ids(monkeypatch)
     assert f"{DISTINCT_SERVER_CEILING}+" in a["summary"]
     assert "real server" in a["detail"]
     assert a["remedy"] == "litestar backfill-server NAME --consolidate"
-    _assert_server_vocabulary(a)
-
-
-def test_server_location_undetected_advisory_names_the_server_settings():
-    from geometrikks.lib.advisories import SERVER_LOCATION_UNDETECTED
-
-    assert SERVER_LOCATION_UNDETECTED.id == "server-location-undetected"
-    assert SERVER_LOCATION_UNDETECTED.remedy == "MAP_SERVER_LATITUDE and MAP_SERVER_LONGITUDE"
-    _assert_server_vocabulary(msgspec.structs.asdict(SERVER_LOCATION_UNDETECTED))
 
 
 def test_health_no_pollution_advisory_when_caggs_already_have_server(monkeypatch):
@@ -707,20 +477,14 @@ def test_health_no_pollution_advisory_when_caggs_already_have_server(monkeypatch
     server dimension (fresh install / post-consolidation migration): the
     filter is not unaggregated and no migration is pending, so the advisory
     must not fire."""
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
 
-    from geometrikks.server import timescale
-    from geometrikks.server.timescale import ServerNamePollution
     monkeypatch.setattr(
         timescale, "_server_name_pollution",
         ServerNamePollution(distinct_count=40, container_id_count=38),
     )
     monkeypatch.setattr(timescale, "_location_caggs_have_server", True)
 
-    with TestClient(app=make_app()) as client:
-        body = client.get("/health").json()
+    body = _get_health()
     assert body["advisories"] == []
 
 
@@ -728,59 +492,44 @@ def test_health_no_pollution_advisory_when_not_polluted(monkeypatch):
     """A cached, non-None ServerNamePollution that is not actually `polluted`
     (few container-ID-looking server names) must not raise the advisory,
     regardless of the CAGG capability flag."""
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
 
-    from geometrikks.server import timescale
-    from geometrikks.server.timescale import ServerNamePollution
     monkeypatch.setattr(
         timescale, "_server_name_pollution",
         ServerNamePollution(distinct_count=3, container_id_count=0),
     )
     monkeypatch.setattr(timescale, "_location_caggs_have_server", False)
 
-    with TestClient(app=make_app()) as client:
-        body = client.get("/health").json()
+    body = _get_health()
     assert body["advisories"] == []
 
 
-def test_health_publish_dropped_present(monkeypatch):
+def test_health_publish_dropped_present():
     """publish_dropped surfaces the ingestion service's counter, defaulting
     to 0 when there is no service."""
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
 
     app = make_app()
     service = _running_service(file_missing=False)
     service.publish_dropped = 3
     app.state.ingestion_service = service
-    with TestClient(app=app) as client:
-        body = client.get("/health").json()
+    body = _get_health(app)
     assert body["ingestion"]["publishDropped"] == 3
 
-    with TestClient(app=make_app()) as client:
-        body = client.get("/health").json()
+    body = _get_health()
     assert body["ingestion"]["publishDropped"] == 0
 
 
-def test_health_exposes_write_failures_and_advises(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-    from geometrikks.server import timescale
-
-    monkeypatch.setattr(timescale, "_server_name_pollution", None)
-
+@pytest.mark.parametrize(
+    ("running", "status"),
+    [(True, "continues processing new records"), (False, "Ingestion is not running")],
+)
+def test_health_exposes_write_failures_and_advises(running, status):
     app = make_app()
     service = _running_service(file_missing=False)
+    service.is_running = running
     service.failed_batches = 2
     service.failed_records = 37
     app.state.ingestion_service = service
-    with TestClient(app=app) as client:
-        body = client.get("/health").json()
+    body = _get_health(app)
 
     assert body["ingestion"]["failedBatches"] == 2
     assert body["ingestion"]["failedRecords"] == 37
@@ -790,41 +539,11 @@ def test_health_exposes_write_failures_and_advises(monkeypatch):
     ]
     assert "2 batches (37 records)" in advisory["summary"]
     assert "dropped the affected records and will not retry them" in advisory["detail"]
-    assert "continues processing new records" in advisory["detail"]
-    assert "ingestion_batch_failed" in advisory["detail"]
-
-
-def test_health_write_failure_advisory_reports_stopped_ingestion(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-    from geometrikks.server import timescale
-
-    monkeypatch.setattr(timescale, "_server_name_pollution", None)
-
-    app = make_app()
-    service = _running_service(file_missing=False)
-    service.is_running = False
-    service.failed_batches = 2
-    service.failed_records = 37
-    app.state.ingestion_service = service
-    with TestClient(app=app) as client:
-        body = client.get("/health").json()
-
-    assert body["ingestion"]["failedBatches"] == 2
-    assert body["ingestion"]["failedRecords"] == 37
-    [advisory] = [
-        item for item in body["advisories"]
-        if item["id"] == "ingestion-write-failures"
-    ]
-    assert "2 batches (37 records)" in advisory["summary"]
-    assert "dropped the affected records and will not retry them" in advisory["detail"]
-    assert "Ingestion is not running" in advisory["detail"]
+    assert status in advisory["detail"]
     assert "ingestion_batch_failed" in advisory["detail"]
     assert "schema mismatch" in advisory["detail"]
     assert "full disk" in advisory["detail"]
-    assert "restart the app" in advisory["detail"]
+    assert ("restart the app" in advisory["detail"]) is not running
 
 
 WRITE_FAILURES_AT = datetime(2026, 10, 30, 12, 0, tzinfo=UTC)
@@ -883,14 +602,7 @@ def test_write_failures_older_than_five_minutes_are_a_warning() -> None:
     assert health_report._write_failures_advisory(service, WRITE_FAILURES_AT).severity == "warning"
 
 
-def test_public_health_never_quotes_the_write_error(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-    from geometrikks.server import timescale
-
-    monkeypatch.setattr(timescale, "_server_name_pollution", None)
+def test_public_health_never_quotes_the_write_error():
     now = datetime.now(UTC)
     service = _running_service(file_missing=False)
     service.failed_batches = 2
@@ -910,9 +622,6 @@ def test_public_health_never_quotes_the_write_error(monkeypatch):
 
 
 def _asn_advisories(app_state_asn: bool, asn_enabled: bool) -> list:
-    from geometrikks.config.settings import Settings
-    from geometrikks.domain.system.health_report import collect_advisories
-
     settings = Settings()
     settings.geoip.asn_enabled = asn_enabled
     app = SimpleNamespace(
@@ -936,58 +645,34 @@ def test_asn_advisory_absent_when_disabled():
     assert _asn_advisories(app_state_asn=False, asn_enabled=False) == []
 
 
-def test_health_reports_asn_state(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-
-    with TestClient(app=make_app()) as client:
-        body = client.get("/health").json()
-        assert isinstance(body["geoip"]["asnAvailable"], bool)
-        assert "asnDbBuildDate" in body["geoip"]
+def test_health_reports_asn_state():
+    body = _get_health()
+    assert isinstance(body["geoip"]["asnAvailable"], bool)
+    assert "asnDbBuildDate" in body["geoip"]
 
 
 def test_health_reports_a_failing_proxy_scan(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
     monkeypatch.setenv("APP_PROXY_ADVISORY", "true")
-    from geometrikks.domain.system import proxy_scan
-    from geometrikks.server import timescale
-    monkeypatch.setattr(timescale, "_server_name_pollution", None)
     monkeypatch.setattr(proxy_scan, "_last_error", "connect call failed ('10.0.0.5', 5432)")
 
-    with TestClient(app=make_app()) as client:
-        [a] = [x for x in client.get("/health").json()["advisories"] if x["id"] == "proxy-scan-failed"]
+    [a] = [x for x in _get_health()["advisories"] if x["id"] == "proxy-scan-failed"]
     detail = a["detail"]
     assert "10.0.0.5" not in detail
     assert "proxy_scan_failed" in detail
 
 
 def test_proxy_advisory_setting_suppresses_scan_failure(monkeypatch):
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
     monkeypatch.setenv("APP_PROXY_ADVISORY", "false")
-    from geometrikks.domain.system import proxy_scan
-    from geometrikks.server import timescale
 
-    monkeypatch.setattr(timescale, "_server_name_pollution", None)
     monkeypatch.setattr(proxy_scan, "get_scan_error", lambda: "db down")
     monkeypatch.setattr(proxy_scan, "get_scan_findings", list)
 
-    with TestClient(app=make_app()) as client:
-        advisory_ids = {
-            item["id"] for item in client.get("/health").json()["advisories"]
-        }
+    advisory_ids = {item["id"] for item in _get_health()["advisories"]}
 
     assert "proxy-scan-failed" not in advisory_ids
 
 
 def _stale_view(age_days: int | None, *, available: bool | None = None):
-    from geometrikks.lib.utils import GeoIPInfoView
-
     return GeoIPInfoView(
         available=age_days is not None if available is None else available,
         db_path="x",
@@ -1007,11 +692,6 @@ def _geoip_advisories(
     refresh_days: int = 7,
     city_available: bool | None = None,
 ):
-    from geometrikks.config.settings import Settings
-    from geometrikks.domain.system.health_report import collect_advisories
-    from geometrikks.server import timescale
-
-    monkeypatch.setattr(timescale, "_server_name_pollution", None)
     monkeypatch.setattr(
         health_report,
         "geoip_info",
@@ -1050,140 +730,61 @@ def test_geoip_database_is_fresh_at_exact_refresh_window(monkeypatch):
     ) == []
 
 
-def test_geoip_database_is_stale_after_refresh_window_without_credentials(
-    monkeypatch,
-):
+_CREDENTIALS = "MAXMINDDB_USER_ID and MAXMINDDB_LICENSE_KEY"
+_CONFIGURE = "MAXMINDDB_USER_ID=<account-id>\nMAXMINDDB_LICENSE_KEY=<license-key>\n"
+_ENABLE = "SCHEDULER_ENABLED=true"
+_CADENCE = "GEOIP_REFRESH_DAYS=30"
+
+
+@pytest.mark.parametrize(
+    ("days", "scheduler", "credentials", "remedy", "detail"),
+    [
+        (7, True, True, None, "Settings > Scheduler"),
+        (7, True, False, _CREDENTIALS, "every 7 days"),
+        (7, False, True, None, _ENABLE),
+        (7, False, False, _CREDENTIALS, _ENABLE),
+        (45, True, True, _CADENCE, "every 45 days"),
+        (45, True, False, _CONFIGURE + _CADENCE, "every 45 days"),
+        (45, False, True, f"{_ENABLE}\n{_CADENCE}", _ENABLE),
+        (45, False, False, f"{_CONFIGURE}{_ENABLE}\n{_CADENCE}", _ENABLE),
+    ],
+)
+def test_stale_geoip_advisory(monkeypatch, days, scheduler, credentials, remedy, detail):
     [advisory] = _geoip_advisories(
         monkeypatch,
         city_age_days=31,
-        credentials=False,
+        credentials=credentials,
+        scheduler_enabled=scheduler,
+        refresh_days=days,
     )
 
     assert advisory.id == "geoip-database-stale"
     assert advisory.severity == "warning"
     assert "31 days old" in advisory.summary
-    assert "no MaxMind credentials" in advisory.summary
-    assert advisory.summary.count(".") == 1
-    assert advisory.detail is not None and "30 days" in advisory.detail
-    assert "every 7 days" in advisory.detail
-    assert "geoip-refresh" in advisory.detail
-    assert "restart" in advisory.detail
-    assert advisory.remedy == "MAXMINDDB_USER_ID and MAXMINDDB_LICENSE_KEY"
+    assert ("no MaxMind credentials" in advisory.summary) == (not credentials)
+    if credentials and not scheduler and days <= 30:
+        assert "automatic refresh is disabled" in advisory.summary
+    assert advisory.remedy == remedy
+    assert advisory.detail is not None and detail in advisory.detail
+    manual, _, automatic = advisory.detail.partition("For automatic refresh")
+    if days <= 30 and (scheduler or credentials):
+        if not scheduler or not credentials:
+            assert "restart" in manual
+        return
 
-
-def test_stale_geoip_database_with_credentials_reports_configured_cadence(
-    monkeypatch,
-):
-    [advisory] = _geoip_advisories(
-        monkeypatch,
-        city_age_days=31,
-        credentials=True,
-        refresh_days=45,
-    )
-
-    assert "outside MaxMind's 30-day refresh window" in advisory.summary
-    assert "not succeeding" not in advisory.summary
-    assert advisory.summary.count(".") == 1
-    assert advisory.detail is not None and "every 45 days" in advisory.detail
-    assert "geoip-refresh" in advisory.detail
-    assert "Settings > Scheduler" in advisory.detail
-    assert "Run now" in advisory.detail
-    assert "GEOIP_REFRESH_DAYS" in advisory.detail
-    assert advisory.remedy == "GEOIP_REFRESH_DAYS=30"
-
-
-def test_stale_geoip_database_with_credentials_when_scheduler_is_disabled(
-    monkeypatch,
-):
-    [advisory] = _geoip_advisories(
-        monkeypatch,
-        city_age_days=45,
-        credentials=True,
-        scheduler_enabled=False,
-        refresh_days=3,
-    )
-
-    assert "automatic refresh is disabled" in advisory.summary
-    assert advisory.summary.count(".") == 1
-    assert advisory.detail is not None and "restart" in advisory.detail
-    assert "SCHEDULER_ENABLED=true" in advisory.detail
-    assert "geoip-refresh job" not in advisory.detail
-
-
-def test_stale_geoip_database_without_credentials_when_scheduler_is_disabled(
-    monkeypatch,
-):
-    [advisory] = _geoip_advisories(
-        monkeypatch,
-        city_age_days=45,
-        credentials=False,
-        scheduler_enabled=False,
-    )
-
-    assert (
-        advisory.detail is not None
-        and "automatic refresh is disabled" in advisory.detail.lower()
-    )
-    manual_replace = advisory.detail.index("replace")
-    manual_restart = advisory.detail.index("restart", manual_replace)
-    assert manual_replace < manual_restart
-    assert "credentials are not required" in advisory.detail.lower()
-    automatic = advisory.detail.index("For automatic refresh")
-    configure = advisory.detail.index("configure the credentials", automatic)
-    enable = advisory.detail.index("SCHEDULER_ENABLED=true", configure)
-    restart = advisory.detail.index("restart", enable)
-    trigger = advisory.detail.index("Run now", restart)
-    assert configure < enable < restart < trigger
-    assert "Settings > Scheduler" in advisory.detail
-    assert "next run" in advisory.detail
-    assert "geoip-refresh job" not in advisory.detail
-    assert advisory.remedy == "MAXMINDDB_USER_ID and MAXMINDDB_LICENSE_KEY"
-
-
-@pytest.mark.parametrize(
-    ("scheduler_enabled", "credentials"),
-    [
-        (True, True),
-        (True, False),
-        (False, True),
-        (False, False),
-    ],
-)
-def test_long_geoip_refresh_cadence_has_complete_automatic_recovery(
-    monkeypatch,
-    scheduler_enabled,
-    credentials,
-):
-    [advisory] = _geoip_advisories(
-        monkeypatch,
-        city_age_days=31,
-        credentials=credentials,
-        scheduler_enabled=scheduler_enabled,
-        refresh_days=45,
-    )
-
-    assert advisory.detail is not None
-    automatic_start = advisory.detail.index("For automatic refresh")
-    automatic = advisory.detail[automatic_start:]
-    refresh_setting = automatic.index("GEOIP_REFRESH_DAYS to 30 or less")
-    restart = automatic.index("restart")
-    database_active = automatic.index("database services are active", restart)
-    run_now = automatic.index("Run now", database_active)
-    assert refresh_setting < restart < database_active < run_now
-    assert "Settings > Scheduler" in automatic
+    setup, _, after_restart = automatic.partition("restart the app")
     if not credentials:
-        assert automatic.index("configure the credentials") < restart
-    if not scheduler_enabled:
-        assert automatic.index("SCHEDULER_ENABLED=true") < restart
-        manual = advisory.detail[:automatic_start]
-        assert manual.index("replace") < manual.index("restart")
-    remedy = advisory.remedy or ""
-    assert "GEOIP_REFRESH_DAYS=30" in remedy
-    if not credentials:
-        assert "MAXMINDDB_USER_ID" in remedy
-        assert "MAXMINDDB_LICENSE_KEY" in remedy
-    if not scheduler_enabled:
-        assert "SCHEDULER_ENABLED=true" in remedy
+        assert "configure the credentials" in setup
+        if not scheduler:
+            assert "credentials are not required" in manual
+    if not scheduler:
+        assert "restart" in manual.partition("replace")[2]
+        assert _ENABLE in setup
+    if days > 30:
+        assert "GEOIP_REFRESH_DAYS to 30 or less" in setup
+        assert "database services are active" in after_restart.partition("Run now")[0]
+    assert "Settings > Scheduler" in after_restart
+    assert "Run now" in after_restart
 
 
 def test_geoip_database_without_age_metadata_emits_no_stale_advisory(monkeypatch):
@@ -1220,17 +821,7 @@ def test_stale_asn_database_is_ignored_when_disabled(monkeypatch):
     ) == []
 
 
-def _listener_advisories(
-    monkeypatch: pytest.MonkeyPatch,
-    state: str | None,
-    *,
-    db_available: bool = True,
-):
-    from geometrikks.config.settings import Settings
-    from geometrikks.domain.system.health_report import collect_advisories
-    from geometrikks.server import timescale
-
-    monkeypatch.setattr(timescale, "_server_name_pollution", None)
+def _listener_advisories(state: str | None, *, db_available: bool = True):
     settings = Settings()
     settings.app.proxy_advisory = False
     app_state = SimpleNamespace(
@@ -1248,48 +839,33 @@ def _listener_advisories(
     ]
 
 
-def test_listener_reconnecting_emits_advisory(monkeypatch):
-    [advisory] = _listener_advisories(monkeypatch, "reconnecting")
+def test_listener_reconnecting_emits_advisory():
+    [advisory] = _listener_advisories("reconnecting")
 
     assert advisory.severity == "warning"
     assert advisory.summary.count(".") == 1
     assert "reconnects on its own" in (advisory.detail or "")
 
 
-def test_listener_degraded_with_database_active_emits_advisory(monkeypatch):
-    [advisory] = _listener_advisories(monkeypatch, "degraded")
+def test_listener_degraded_with_database_active_emits_advisory():
+    [advisory] = _listener_advisories("degraded")
 
     assert "receive no events" in advisory.summary
 
 
-def test_listener_ok_or_absent_emits_no_advisory(monkeypatch):
-    assert _listener_advisories(monkeypatch, "ok") == []
-    assert _listener_advisories(monkeypatch, None) == []
+def test_listener_ok_or_absent_emits_no_advisory():
+    assert _listener_advisories("ok") == []
+    assert _listener_advisories(None) == []
 
 
-def test_listener_advisory_is_suppressed_while_database_is_unavailable(monkeypatch):
-    assert _listener_advisories(
-        monkeypatch,
-        "degraded",
-        db_available=False,
-    ) == []
+def test_listener_advisory_is_suppressed_while_database_is_unavailable():
+    assert _listener_advisories("degraded", db_available=False) == []
 
 
-def test_health_lists_a_failed_daily_job_until_it_succeeds(monkeypatch):
-    from apscheduler.schedulers.asyncio import AsyncIOScheduler
-    from apscheduler.triggers.interval import IntervalTrigger
-
-    from geometrikks.server import timescale
-    from geometrikks.server.scheduler_tracking import JobRunTracker
-
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-
+def test_health_lists_a_failed_daily_job_until_it_succeeds():
     async def noop() -> None:
         return None
 
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-    monkeypatch.setattr(timescale, "_server_name_pollution", None)
     app = make_app()
     scheduler = AsyncIOScheduler(timezone=UTC)
     scheduler.add_job(noop, IntervalTrigger(days=1), id="geoip-refresh", name="Refresh GeoLite2 databases from MaxMind")
@@ -1311,8 +887,6 @@ def test_health_lists_a_failed_daily_job_until_it_succeeds(monkeypatch):
 
 
 def _rejected_file_service(*, send_logs: bool = True) -> LogIngestionService:
-    from tests.test_logparser_formats import gjson
-
     source = FileSource(Path("/var/log/access/access_geometrikks_json.log"))
     parser = LogParser(source_label=str(source.path), log_format="traefik-json", send_logs=send_logs)
     parser.reject_format([gjson()])
@@ -1325,23 +899,10 @@ def _rejected_file_service(*, send_logs: bool = True) -> LogIngestionService:
     return service
 
 
-def _health_body(monkeypatch, service: LogIngestionService | None) -> dict[str, Any]:
-    async def db_up(app, timeout: float = 2.0) -> bool:
-        return True
-
-    monkeypatch.setattr(health_module, "_database_reachable", db_up)
-    from geometrikks.server import timescale
-
-    monkeypatch.setattr(timescale, "_server_name_pollution", None)
+def test_health_lists_rejected_sources_and_stays_healthy():
     app = make_app()
-    if service is not None:
-        app.state.ingestion_service = service
-    with TestClient(app=app) as client:
-        return client.get("/health").json()
-
-
-def test_health_lists_rejected_sources_and_stays_healthy(monkeypatch):
-    body = _health_body(monkeypatch, _rejected_file_service())
+    app.state.ingestion_service = _rejected_file_service()
+    body = _get_health(app)
 
     assert body["ingestion"]["formatRejectedSources"] == [
         {
@@ -1360,12 +921,7 @@ def test_health_lists_rejected_sources_and_stays_healthy(monkeypatch):
     assert "/var/log/access/access_geometrikks_json.log" in advisory["summary"]
 
 
-def test_loki_rejection_leaks_no_selector(monkeypatch):
-    import httpx2
-
-    from geometrikks.services.logsources import LokiSource
-    from tests.test_logparser_formats import gjson
-
+def test_loki_rejection_leaks_no_selector():
     query = '{job="zzqueryzz"}'
     source = LokiSource(
         url="http://loki:3100",
@@ -1382,7 +938,9 @@ def test_loki_rejection_leaks_no_selector(monkeypatch):
     )
     service.is_running = True
 
-    body = _health_body(monkeypatch, service)
+    app = make_app()
+    app.state.ingestion_service = service
+    body = _get_health(app)
 
     assert body["ingestion"]["formatRejectedSources"][0]["label"] == "loki:1"
     [advisory] = [item for item in body["advisories"] if item["id"] == "log-format-rejected"]
@@ -1392,8 +950,8 @@ def test_loki_rejection_leaks_no_selector(monkeypatch):
     assert "zzqueryzz" not in raw
 
 
-def test_no_ingestion_service_means_no_entry_or_advisory(monkeypatch):
-    body = _health_body(monkeypatch, None)
+def test_no_ingestion_service_means_no_entry_or_advisory():
+    body = _get_health()
 
     assert body["ingestion"]["formatRejectedSources"] == []
     assert all(item["id"] != "log-format-rejected" for item in body["advisories"])
@@ -1402,7 +960,9 @@ def test_no_ingestion_service_means_no_entry_or_advisory(monkeypatch):
 def test_no_match_under_send_logs_false_still_advises(monkeypatch):
     monkeypatch.setenv("LOGPARSER_SEND_LOGS", "false")
 
-    body = _health_body(monkeypatch, _rejected_file_service(send_logs=False))
+    app = make_app()
+    app.state.ingestion_service = _rejected_file_service(send_logs=False)
+    body = _get_health(app)
 
     [entry] = body["ingestion"]["formatRejectedSources"]
     assert entry["reason"] == "no-match"

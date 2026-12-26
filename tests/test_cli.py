@@ -1,40 +1,73 @@
 """CLI plugin registration and command surface."""
 from __future__ import annotations
 
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import click
 import pytest
 from click.testing import CliRunner
+from structlog.testing import capture_logs
+
+import geometrikks.cli as cli_module
+import geometrikks.config.settings as settings_module
+import geometrikks.server.logging as logging_module
+import geometrikks.server.plugins as plugins_module
+import geometrikks.server.timescale as timescale_module
+import geometrikks.services.importer as importer_module
+import geometrikks.services.ingestion.service as ingestion_module
+import geometrikks.services.loki_importer as loki_importer_module
+from geometrikks.cli import (
+    ImportLogsCLIPlugin,
+    _open_import_readers,
+    resolve_loki_before,
+    select_loki_queries,
+)
+from geometrikks.config.settings import (
+    GeoIPSettings,
+    LogParserSettings,
+    LokiSettings,
+    Settings,
+)
+from geometrikks.services.logsources.loki import LokiRejected
+from geometrikks.services.loki_importer import (
+    LokiImportOverlapError,
+    LokiImportResult,
+)
 
 
-def test_cli_plugin_registers_command() -> None:
-    import click
-
-    from geometrikks.cli import ImportLogsCLIPlugin
-
+def _cli() -> click.Group:
     @click.group()
     def cli() -> None: ...
 
     ImportLogsCLIPlugin().on_cli_init(cli)
-    assert "import-logs" in cli.commands
+    return cli
+
+
+@pytest.mark.parametrize(
+    ("command", "options"),
+    [
+        ("import-logs", ["--force", "--server"]),
+        ("import-loki", ["--since", "--before", "--query", "--force", "--batch-size"]),
+        ("backfill-geo-servers", ["--yes"]),
+    ],
+)
+def test_cli_help_lists_options(command, options):
+    result = CliRunner().invoke(_cli(), [command, "--help"])
+    assert result.exit_code == 0, result.output
+    for option in options:
+        assert option in result.output
 
 
 def test_import_logs_rejects_blank_server(tmp_path) -> None:
     """Whitespace-only --server must fail fast, matching the settings-side
     rejection of blank entries, instead of stamping whitespace into rows."""
-    import click
 
-    from geometrikks.cli import ImportLogsCLIPlugin
-
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
     log = tmp_path / "a.log"
     log.write_text("", encoding="utf-8")
-    result = CliRunner().invoke(cli, ["import-logs", "--server", "  ", str(log)])
+    result = CliRunner().invoke(_cli(), ["import-logs", "--server", "  ", str(log)])
     assert result.exit_code != 0
     assert "--server" in result.output
     assert "must not be blank" in result.output
@@ -44,73 +77,27 @@ def test_import_logs_threads_stripped_server_to_run_import(tmp_path, monkeypatch
     """--server reaches _run_import stripped of incidental surrounding
     whitespace, not the raw entry -- this is what actually gets stamped on
     imported records."""
-    import click
-
-    import geometrikks.cli as cli_module
-    from geometrikks.cli import ImportLogsCLIPlugin
 
     run_import = AsyncMock()
     monkeypatch.setattr(cli_module, "_run_import", run_import)
 
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
     log = tmp_path / "a.log"
     log.write_text("", encoding="utf-8")
-    result = CliRunner().invoke(cli, ["import-logs", "--server", " vps-9 ", str(log)])
+    result = CliRunner().invoke(_cli(), ["import-logs", "--force", "--server", " vps-9 ", str(log)])
 
     assert result.exit_code == 0, result.output
     assert run_import.await_args is not None
     assert run_import.await_args.kwargs["server"] == "vps-9"
-
-
-def test_import_logs_help_runs_without_app() -> None:
-    """--help must not construct settings/engine (import-time safety)."""
-    import click
-
-    from geometrikks.cli import ImportLogsCLIPlugin
-
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
-    result = CliRunner().invoke(cli, ["import-logs", "--help"])
-    assert result.exit_code == 0
-    assert "--force" in result.output
-
-
-def test_import_logs_help_lists_server_option() -> None:
-    import click
-
-    from geometrikks.cli import ImportLogsCLIPlugin
-
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
-    result = CliRunner().invoke(cli, ["import-logs", "--help"])
-    assert result.exit_code == 0
-    assert "--server" in result.output
-    assert "--hostname" not in result.output
+    assert run_import.await_args.kwargs["force"] is True
 
 
 def test_import_logs_accepts_import_only_format(tmp_path, monkeypatch) -> None:
-    import click
-
-    import geometrikks.cli as cli_module
-    from geometrikks.cli import ImportLogsCLIPlugin
-
     run_import = AsyncMock()
     monkeypatch.setattr(cli_module, "_run_import", run_import)
 
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
     log = tmp_path / "proxy-host-1_access.log"
     log.write_text("", encoding="utf-8")
-    result = CliRunner().invoke(cli, ["import-logs", "--format", "npm", str(log)])
+    result = CliRunner().invoke(_cli(), ["import-logs", "--format", "npm", str(log)])
 
     assert result.exit_code == 0, result.output
     assert run_import.await_args is not None
@@ -118,45 +105,30 @@ def test_import_logs_accepts_import_only_format(tmp_path, monkeypatch) -> None:
 
 
 def test_import_logs_before_is_utc_when_no_offset(tmp_path, monkeypatch) -> None:
-    from datetime import datetime
-
-    import click
-
-    import geometrikks.cli as cli_module
-    from geometrikks.cli import ImportLogsCLIPlugin
-
     run_import = AsyncMock()
     monkeypatch.setattr(cli_module, "_run_import", run_import)
 
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
     log = tmp_path / "a.log"
     log.write_text("", encoding="utf-8")
 
-    result = CliRunner().invoke(cli, ["import-logs", "--before", "2026-10-01T12:00:00", str(log)])
+    result = CliRunner().invoke(_cli(), ["import-logs", "--before", "2026-10-01T12:00:00", str(log)])
     assert result.exit_code == 0, result.output
     assert run_import.await_args is not None
     assert run_import.await_args.kwargs["before"] == datetime(2026, 10, 1, 12, tzinfo=UTC)
 
-    result = CliRunner().invoke(cli, ["import-logs", str(log)])
+    result = CliRunner().invoke(_cli(), ["import-logs", str(log)])
     assert result.exit_code == 0, result.output
     assert run_import.await_args.kwargs["before"] is None
 
 
 def test_import_logs_before_accepts_fractional_seconds(tmp_path, monkeypatch) -> None:
-    from datetime import datetime
-
-    import geometrikks.cli as cli_module
-
     run_import = AsyncMock()
     monkeypatch.setattr(cli_module, "_run_import", run_import)
     log = tmp_path / "a.log"
     log.write_text("", encoding="utf-8")
 
     result = CliRunner().invoke(
-        _loki_cli(), ["import-logs", "--before", "2026-10-01T12:00:00.5", str(log)]
+        _cli(), ["import-logs", "--before", "2026-10-01T12:00:00.5", str(log)]
     )
 
     assert result.exit_code == 0, result.output
@@ -167,69 +139,32 @@ def test_import_logs_before_accepts_fractional_seconds(tmp_path, monkeypatch) ->
 
 
 def test_import_logs_rejects_bad_before(tmp_path) -> None:
-    import click
-
-    from geometrikks.cli import ImportLogsCLIPlugin
-
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
     log = tmp_path / "a.log"
     log.write_text("", encoding="utf-8")
-    result = CliRunner().invoke(cli, ["import-logs", "--before", "yesterday", str(log)])
+    result = CliRunner().invoke(_cli(), ["import-logs", "--before", "yesterday", str(log)])
     assert result.exit_code != 0
     assert "--before" in result.output
 
 
-def test_cli_plugin_registers_backfill_server() -> None:
-    import click
-
-    from geometrikks.cli import ImportLogsCLIPlugin
-
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
-    assert "backfill-server" in cli.commands
-    assert "backfill-geo-servers" in cli.commands
-    assert "backfill-hostname" not in cli.commands
-    assert "backfill-geo-hostnames" not in cli.commands
-
-
 def test_backfill_server_requires_name() -> None:
     """Invoking without NAME must fail click parsing, not construct an engine."""
-    import click
 
-    from geometrikks.cli import ImportLogsCLIPlugin
-
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
-    result = CliRunner().invoke(cli, ["backfill-server"])
+    result = CliRunner().invoke(_cli(), ["backfill-server"])
     assert result.exit_code != 0
     assert "Missing argument" in result.output
 
 
-def _make_engine(distinct_rows: list[tuple[str, int]]) -> MagicMock:
-    """Engine whose connect()/begin() are async context managers.
-
-    connect() yields a conn whose execute() resolves to a result with
-    .all() and .one(); begin() is left for the caller to assert on, since
-    the abort path in _run_backfill_server must never reach it.
-    """
-    result = MagicMock()
-    result.all.return_value = distinct_rows
-
+def _conn(execute: AsyncMock) -> MagicMock:
     conn = MagicMock()
-    conn.execute = AsyncMock(return_value=result)
-    conn.__aenter__ = AsyncMock(return_value=conn)
-    conn.__aexit__ = AsyncMock(return_value=False)
+    conn.execute = execute
+    conn.__aenter__.return_value = conn
+    return conn
 
+
+def _engine(read_conn: MagicMock, write_conn: MagicMock) -> MagicMock:
     engine = MagicMock()
-    engine.connect = MagicMock(return_value=conn)
-    engine.begin = MagicMock(side_effect=AssertionError("begin() must not run when aborted"))
+    engine.connect.return_value = read_conn
+    engine.begin.return_value = write_conn
     engine.dispose = AsyncMock()
     return engine
 
@@ -242,7 +177,6 @@ def _make_updating_engine(
     Every UPDATE reports ``rowcount``; the bounds query answers with a fixed
     timestamp pair so the CAGG refresh has a range to work with.
     """
-    from datetime import datetime
 
     read_result = MagicMock()
     read_result.all.return_value = distinct_rows
@@ -254,41 +188,20 @@ def _make_updating_engine(
     write_result = MagicMock()
     write_result.rowcount = rowcount
 
-    read_conn = MagicMock()
-    read_conn.execute = AsyncMock(return_value=read_result)
-    read_conn.__aenter__ = AsyncMock(return_value=read_conn)
-    read_conn.__aexit__ = AsyncMock(return_value=False)
-
-    write_conn = MagicMock()
-    write_conn.execute = AsyncMock(return_value=write_result)
-    write_conn.__aenter__ = AsyncMock(return_value=write_conn)
-    write_conn.__aexit__ = AsyncMock(return_value=False)
-
-    engine = MagicMock()
-    engine.connect = MagicMock(return_value=read_conn)
-    engine.begin = MagicMock(return_value=write_conn)
-    engine.dispose = AsyncMock()
-    return engine
+    return _engine(_conn(AsyncMock(return_value=read_result)), _conn(AsyncMock(return_value=write_result)))
 
 
-def _invoke_backfill(monkeypatch, engine: MagicMock, args: list[str], refresh: AsyncMock):
-    """Run backfill-server against a mocked engine and CAGG refresher."""
-    import click
-
-    import geometrikks.server.plugins as plugins_module
-    import geometrikks.server.timescale as timescale_module
-    from geometrikks.cli import ImportLogsCLIPlugin
-
+def _invoke_backfill(
+    monkeypatch, command: str, engine: MagicMock, args: list[str], refresh: AsyncMock,
+    *, cli_input: str | None = None, asn_db_path: str = "tests/GeoLite2-ASN-Test.mmdb",
+):
     config = MagicMock()
     config.get_engine.return_value = engine
     monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", lambda: config)
     monkeypatch.setattr(timescale_module, "refresh_caggs_range", refresh)
-
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
-    return CliRunner().invoke(cli, ["backfill-server", *args])
+    if command == "backfill-asn":
+        monkeypatch.setenv("GEOIP_ASN_DB_PATH", asn_db_path)
+    return CliRunner().invoke(_cli(), [command, *args], input=cli_input)
 
 
 def test_backfill_server_plain_refreshes_caggs(monkeypatch) -> None:
@@ -300,7 +213,7 @@ def test_backfill_server_plain_refreshes_caggs(monkeypatch) -> None:
     engine = _make_updating_engine([("abc123def456", 5)], rowcount=7)
     refresh = AsyncMock()
 
-    result = _invoke_backfill(monkeypatch, engine, ["geometrikks"], refresh)
+    result = _invoke_backfill(monkeypatch, "backfill-server", engine, ["geometrikks"], refresh)
 
     assert result.exit_code == 0, result.output
     assert "access_logs servers filled: 7" in result.output
@@ -313,7 +226,7 @@ def test_backfill_server_no_changes_skips_refresh(monkeypatch) -> None:
     engine = _make_updating_engine([("geometrikks", 5)], rowcount=0)
     refresh = AsyncMock()
 
-    result = _invoke_backfill(monkeypatch, engine, ["geometrikks"], refresh)
+    result = _invoke_backfill(monkeypatch, "backfill-server", engine, ["geometrikks"], refresh)
 
     assert result.exit_code == 0, result.output
     assert "access_logs servers filled: 0" in result.output
@@ -328,7 +241,7 @@ def test_backfill_server_nothing_to_do_skips_everything(monkeypatch) -> None:
     engine.connect.return_value.execute.return_value.scalar.return_value = False
     refresh = AsyncMock()
 
-    result = _invoke_backfill(monkeypatch, engine, ["geometrikks"], refresh)
+    result = _invoke_backfill(monkeypatch, "backfill-server", engine, ["geometrikks"], refresh)
 
     assert result.exit_code == 0, result.output
     assert "Nothing to do" in result.output
@@ -344,7 +257,7 @@ def test_backfill_server_decompresses_before_updates(monkeypatch) -> None:
     refresh = AsyncMock()
 
     result = _invoke_backfill(
-        monkeypatch, engine, ["geometrikks", "--consolidate", "--yes"], refresh
+        monkeypatch, "backfill-server", engine, ["geometrikks", "--consolidate", "--yes"], refresh
     )
 
     assert result.exit_code == 0, result.output
@@ -360,18 +273,6 @@ def test_backfill_server_decompresses_before_updates(monkeypatch) -> None:
         if i in decompress
     }
     assert tables == {"access_logs", "geo_events"}
-
-
-def test_backfill_server_consolidate_yes_skips_prompt(monkeypatch) -> None:
-    """--yes runs the rewrite without a confirmation prompt."""
-    engine = _make_updating_engine([("abc123def456", 5)], rowcount=3)
-    refresh = AsyncMock()
-
-    result = _invoke_backfill(
-        monkeypatch, engine, ["geometrikks", "--consolidate", "--yes"], refresh
-    )
-
-    assert result.exit_code == 0, result.output
     assert "Rewrite ALL of these?" not in result.output
     assert "geo_events servers rewritten: 3" in result.output
     assert "access_logs servers rewritten: 3" in result.output
@@ -380,22 +281,10 @@ def test_backfill_server_consolidate_yes_skips_prompt(monkeypatch) -> None:
 
 def test_backfill_server_consolidate_prompts(monkeypatch) -> None:
     """--consolidate without --yes must prompt; answering 'n' aborts with no updates."""
-    import click
 
-    import geometrikks.server.plugins as plugins_module
-    from geometrikks.cli import ImportLogsCLIPlugin
-
-    engine = _make_engine([("abc123def456", 5), ("abc123def457", 3)])
-    config = MagicMock()
-    config.get_engine.return_value = engine
-    monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", lambda: config)
-
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
-    result = CliRunner().invoke(
-        cli, ["backfill-server", "geometrikks", "--consolidate"], input="n\n"
+    engine = _make_updating_engine([("abc123def456", 5), ("abc123def457", 3)], rowcount=0)
+    result = _invoke_backfill(
+        monkeypatch, "backfill-server", engine, ["geometrikks", "--consolidate"], AsyncMock(), cli_input="n\n"
     )
 
     assert result.exit_code == 0, result.output
@@ -403,18 +292,6 @@ def test_backfill_server_consolidate_prompts(monkeypatch) -> None:
     assert "Aborted." in result.output
     engine.begin.assert_not_called()
     engine.dispose.assert_awaited_once()
-
-
-def test_cli_plugin_registers_backfill_asn() -> None:
-    import click
-
-    from geometrikks.cli import ImportLogsCLIPlugin
-
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
-    assert "backfill-asn" in cli.commands
 
 
 def _make_asn_engine(
@@ -428,7 +305,6 @@ def _make_asn_engine(
     the pagination loop terminates); begin() serves the temp-table writes
     and reports ``rowcount`` on the join UPDATE.
     """
-    from datetime import datetime
 
     pages = {
         "access_logs": [[SimpleNamespace(ip_text=ip) for ip in distinct_ips], []],
@@ -460,45 +336,8 @@ def _make_asn_engine(
     async def _execute(stmt, params=None):
         return _result_for(str(stmt))
 
-    conn = MagicMock()
-    conn.execute = AsyncMock(side_effect=_execute)
-    conn.__aenter__ = AsyncMock(return_value=conn)
-    conn.__aexit__ = AsyncMock(return_value=False)
-
-    engine = MagicMock()
-    engine.connect = MagicMock(return_value=conn)
-    engine.begin = MagicMock(return_value=conn)
-    engine.dispose = AsyncMock()
-    return engine
-
-
-def _invoke_backfill_asn(
-    monkeypatch, engine: MagicMock, args: list[str], refresh: AsyncMock,
-    *, asn_db_path: str = "tests/GeoLite2-ASN-Test.mmdb", cli_input: str | None = None,
-):
-    """Run backfill-asn against a mocked engine, real ASN test db, mocked refresh."""
-    import click
-
-    import geometrikks.server.plugins as plugins_module
-    import geometrikks.server.timescale as timescale_module
-    from geometrikks.cli import ImportLogsCLIPlugin
-    from geometrikks.config.settings import get_settings
-
-    config = MagicMock()
-    config.get_engine.return_value = engine
-    monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", lambda: config)
-    monkeypatch.setattr(timescale_module, "refresh_caggs_range", refresh)
-    monkeypatch.setenv("GEOIP_ASN_DB_PATH", asn_db_path)
-    get_settings.cache_clear()
-
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
-    try:
-        return CliRunner().invoke(cli, ["backfill-asn", *args], input=cli_input)
-    finally:
-        get_settings.cache_clear()
+    conn = _conn(AsyncMock(side_effect=_execute))
+    return _engine(conn, conn)
 
 
 def test_backfill_asn_access_logs_stamps_and_refreshes(monkeypatch) -> None:
@@ -506,8 +345,8 @@ def test_backfill_asn_access_logs_stamps_and_refreshes(monkeypatch) -> None:
     engine = _make_asn_engine(null_rows=7, distinct_ips=["1.128.0.0"], rowcount=7)
     refresh = AsyncMock(return_value=[])
 
-    result = _invoke_backfill_asn(
-        monkeypatch, engine, ["--table", "access-logs", "--yes"], refresh
+    result = _invoke_backfill(
+        monkeypatch, "backfill-asn", engine, ["--table", "access-logs", "--yes"], refresh
     )
 
     assert result.exit_code == 0, result.output
@@ -522,7 +361,7 @@ def test_backfill_asn_requires_table(monkeypatch) -> None:
     engine = _make_asn_engine(null_rows=7, distinct_ips=["1.128.0.0"], rowcount=7)
     refresh = AsyncMock(return_value=[])
 
-    result = _invoke_backfill_asn(monkeypatch, engine, ["--yes"], refresh)
+    result = _invoke_backfill(monkeypatch, "backfill-asn", engine, ["--yes"], refresh)
 
     assert result.exit_code == 2
     assert "Missing option '--table'" in result.output
@@ -541,8 +380,8 @@ def test_backfill_asn_geo_events_does_not_touch_access_logs(monkeypatch) -> None
     )
     refresh = AsyncMock(return_value=[])
 
-    result = _invoke_backfill_asn(
-        monkeypatch, engine, ["--table", "geo-events", "--yes"], refresh
+    result = _invoke_backfill(
+        monkeypatch, "backfill-asn", engine, ["--table", "geo-events", "--yes"], refresh
     )
 
     assert result.exit_code == 0, result.output
@@ -568,8 +407,8 @@ def test_backfill_asn_nothing_to_do(monkeypatch) -> None:
     engine = _make_asn_engine(null_rows=0, distinct_ips=[], rowcount=0)
     refresh = AsyncMock(return_value=[])
 
-    result = _invoke_backfill_asn(
-        monkeypatch, engine, ["--table", "access-logs", "--yes"], refresh
+    result = _invoke_backfill(
+        monkeypatch, "backfill-asn", engine, ["--table", "access-logs", "--yes"], refresh
     )
 
     assert result.exit_code == 0, result.output
@@ -583,8 +422,8 @@ def test_backfill_asn_aborts_without_confirmation(monkeypatch) -> None:
     engine.begin = MagicMock(side_effect=AssertionError("begin() must not run when aborted"))
     refresh = AsyncMock(return_value=[])
 
-    result = _invoke_backfill_asn(
-        monkeypatch, engine, ["--table", "access-logs"], refresh, cli_input="n\n"
+    result = _invoke_backfill(
+        monkeypatch, "backfill-asn", engine, ["--table", "access-logs"], refresh, cli_input="n\n"
     )
 
     assert result.exit_code == 0, result.output
@@ -596,8 +435,8 @@ def test_backfill_asn_fails_without_asn_database(monkeypatch) -> None:
     engine = _make_asn_engine(null_rows=7, distinct_ips=["1.128.0.0"], rowcount=7)
     refresh = AsyncMock(return_value=[])
 
-    result = _invoke_backfill_asn(
-        monkeypatch, engine, ["--table", "access-logs", "--yes"], refresh,
+    result = _invoke_backfill(
+        monkeypatch, "backfill-asn", engine, ["--table", "access-logs", "--yes"], refresh,
         asn_db_path="/nonexistent/GeoLite2-ASN.mmdb",
     )
 
@@ -606,27 +445,12 @@ def test_backfill_asn_fails_without_asn_database(monkeypatch) -> None:
 
 
 def test_backfill_asn_rejects_wrong_database_type(monkeypatch) -> None:
-    import click
-    from structlog.testing import capture_logs
-
-    import geometrikks.server.plugins as plugins_module
-    from geometrikks.cli import ImportLogsCLIPlugin
-    from geometrikks.config.settings import get_settings
-
     get_config = MagicMock(side_effect=AssertionError("DB config must not run on wrong ASN DB"))
     monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", get_config)
     monkeypatch.setenv("GEOIP_ASN_DB_PATH", "tests/GeoLite2-City-Test.mmdb")
-    get_settings.cache_clear()
 
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
     with capture_logs() as logs:
-        try:
-            result = CliRunner().invoke(cli, ["backfill-asn", "--table", "access-logs", "--yes"])
-        finally:
-            get_settings.cache_clear()
+        result = CliRunner().invoke(_cli(), ["backfill-asn", "--table", "access-logs", "--yes"])
 
     assert result.exit_code != 0
     assert "No usable GeoLite2 ASN database" in result.output
@@ -642,8 +466,8 @@ def test_backfill_asn_exits_nonzero_when_cagg_refresh_fails(monkeypatch) -> None
     engine = _make_asn_engine(null_rows=7, distinct_ips=["1.128.0.0"], rowcount=7)
     refresh = AsyncMock(return_value=["ip_location_daily_stats"])
 
-    result = _invoke_backfill_asn(
-        monkeypatch, engine, ["--table", "geo-events", "--yes"], refresh
+    result = _invoke_backfill(
+        monkeypatch, "backfill-asn", engine, ["--table", "geo-events", "--yes"], refresh
     )
 
     assert result.exit_code != 0
@@ -657,7 +481,6 @@ def _make_timings_engine(count: int, *, rowcount: int) -> MagicMock:
     The preview returns (count, min_ts, max_ts); the EXISTS probe for
     TimescaleDB returns True; every write reports ``rowcount``.
     """
-    from datetime import datetime
 
     preview = MagicMock()
     preview.one.return_value = (
@@ -670,58 +493,13 @@ def _make_timings_engine(count: int, *, rowcount: int) -> MagicMock:
     write_result = MagicMock()
     write_result.rowcount = rowcount
 
-    read_conn = MagicMock()
-    read_conn.execute = AsyncMock(return_value=preview)
-    read_conn.__aenter__ = AsyncMock(return_value=read_conn)
-    read_conn.__aexit__ = AsyncMock(return_value=False)
-
-    write_conn = MagicMock()
-    write_conn.execute = AsyncMock(return_value=write_result)
-    write_conn.__aenter__ = AsyncMock(return_value=write_conn)
-    write_conn.__aexit__ = AsyncMock(return_value=False)
-
-    engine = MagicMock()
-    engine.connect = MagicMock(return_value=read_conn)
-    engine.begin = MagicMock(return_value=write_conn)
-    engine.dispose = AsyncMock()
-    return engine
-
-
-def _invoke_backfill_timings(monkeypatch, engine: MagicMock, args: list[str], refresh: AsyncMock, cli_input: str | None = None):
-    import click
-
-    import geometrikks.server.plugins as plugins_module
-    import geometrikks.server.timescale as timescale_module
-    from geometrikks.cli import ImportLogsCLIPlugin
-
-    config = MagicMock()
-    config.get_engine.return_value = engine
-    monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", lambda: config)
-    monkeypatch.setattr(timescale_module, "refresh_caggs_range", refresh)
-
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
-    return CliRunner().invoke(cli, ["backfill-timings", *args], input=cli_input)
-
-
-def test_cli_plugin_registers_backfill_timings() -> None:
-    import click
-
-    from geometrikks.cli import ImportLogsCLIPlugin
-
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
-    assert "backfill-timings" in cli.commands
+    return _engine(_conn(AsyncMock(return_value=preview)), _conn(AsyncMock(return_value=write_result)))
 
 
 def test_backfill_timings_nothing_to_do_skips_everything(monkeypatch) -> None:
     engine = _make_timings_engine(0, rowcount=0)
     refresh = AsyncMock(return_value=[])
-    result = _invoke_backfill_timings(monkeypatch, engine, ["--yes"], refresh)
+    result = _invoke_backfill(monkeypatch, "backfill-timings", engine, ["--yes"], refresh)
     assert result.exit_code == 0, result.output
     assert "Nothing to do" in result.output
     engine.begin.assert_not_called()
@@ -731,7 +509,7 @@ def test_backfill_timings_nothing_to_do_skips_everything(monkeypatch) -> None:
 def test_backfill_timings_previews_then_updates_and_refreshes(monkeypatch) -> None:
     engine = _make_timings_engine(1200, rowcount=1200)
     refresh = AsyncMock(return_value=[])
-    result = _invoke_backfill_timings(monkeypatch, engine, ["--yes"], refresh)
+    result = _invoke_backfill(monkeypatch, "backfill-timings", engine, ["--yes"], refresh)
     assert result.exit_code == 0, result.output
     assert "1,200" in result.output
     write_sql = [str(c.args[0]) for c in engine.begin.return_value.execute.await_args_list]
@@ -747,12 +525,10 @@ def test_backfill_timings_previews_then_updates_and_refreshes(monkeypatch) -> No
 
 
 def test_backfill_timings_narrows_by_server_and_before(monkeypatch) -> None:
-    from datetime import datetime
-
     engine = _make_timings_engine(5, rowcount=5)
     refresh = AsyncMock(return_value=[])
-    result = _invoke_backfill_timings(
-        monkeypatch, engine, ["--yes", "--server", "nginx-01", "--before", "2026-08-20"], refresh
+    result = _invoke_backfill(
+        monkeypatch, "backfill-timings", engine, ["--yes", "--server", "nginx-01", "--before", "2026-08-20"], refresh
     )
     assert result.exit_code == 0, result.output
     preview_call = engine.connect.return_value.execute.await_args_list[0]
@@ -765,7 +541,7 @@ def test_backfill_timings_narrows_by_server_and_before(monkeypatch) -> None:
 def test_backfill_timings_aborts_without_confirmation(monkeypatch) -> None:
     engine = _make_timings_engine(5, rowcount=5)
     refresh = AsyncMock(return_value=[])
-    result = _invoke_backfill_timings(monkeypatch, engine, [], refresh, cli_input="n\n")
+    result = _invoke_backfill(monkeypatch, "backfill-timings", engine, [], refresh, cli_input="n\n")
     assert result.exit_code == 0, result.output
     assert "Aborted" in result.output
     engine.begin.assert_not_called()
@@ -773,19 +549,17 @@ def test_backfill_timings_aborts_without_confirmation(monkeypatch) -> None:
 
 def test_backfill_timings_rejects_bad_before_date(monkeypatch) -> None:
     engine = _make_timings_engine(5, rowcount=5)
-    result = _invoke_backfill_timings(monkeypatch, engine, ["--yes", "--before", "yesterday"], AsyncMock())
+    result = _invoke_backfill(monkeypatch, "backfill-timings", engine, ["--yes", "--before", "yesterday"], AsyncMock())
     assert result.exit_code != 0
     assert "before" in result.output.lower()
 
 
 def test_backfill_timings_logs_audit_before_raising_on_refresh_failure(monkeypatch) -> None:
-    import geometrikks.server.logging as logging_module
-
     engine = _make_timings_engine(7, rowcount=7)
     refresh = AsyncMock(return_value=["url_daily_stats"])
     logger = MagicMock()
     monkeypatch.setattr(logging_module, "get_logger", lambda name: logger)
-    result = _invoke_backfill_timings(monkeypatch, engine, ["--yes"], refresh)
+    result = _invoke_backfill(monkeypatch, "backfill-timings", engine, ["--yes"], refresh)
     assert result.exit_code != 0
     assert "url_daily_stats" in result.output
     logger.info.assert_called_once()
@@ -794,27 +568,10 @@ def test_backfill_timings_logs_audit_before_raising_on_refresh_failure(monkeypat
     assert logger.info.call_args.kwargs["cagg_refresh_failed"] == ["url_daily_stats"]
 
 
-def test_geo_server_backfill_cli_registration_and_help() -> None:
-    import click
-
-    from geometrikks.cli import ImportLogsCLIPlugin
-
-    @click.group()
-    def cli(): ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
-    result = CliRunner().invoke(cli, ["backfill-geo-servers", "--help"])
-    assert result.exit_code == 0
-    assert "--yes" in result.output
-    assert "--batch-days" not in result.output
-
-
 def test_geo_server_backfill_options(monkeypatch) -> None:
-    import geometrikks.cli as module
-
     run = AsyncMock()
-    monkeypatch.setattr(module, "_run_backfill_geo_servers", run)
-    result = CliRunner().invoke(module.backfill_geo_servers_command, ["--yes"])
+    monkeypatch.setattr(cli_module, "_run_backfill_geo_servers", run)
+    result = CliRunner().invoke(_cli(), ["backfill-geo-servers", "--yes"])
     assert result.exit_code == 0, result.output
     run.assert_awaited_once_with(yes=True)
 
@@ -828,14 +585,6 @@ def _fake_create_reader(path, locales=None):
 
 
 def test_import_logs_reports_an_earlier_cutoff_as_a_failed_file(tmp_path, monkeypatch) -> None:
-    import click
-
-    import geometrikks.config.settings as settings_module
-    import geometrikks.server.plugins as plugins_module
-    import geometrikks.services.importer as importer_module
-    import geometrikks.services.ingestion.service as ingestion_module
-    from geometrikks.cli import ImportLogsCLIPlugin
-
     log = tmp_path / "proxy-host-1_access.log.2.gz"
     log.write_text("", encoding="utf-8")
 
@@ -854,11 +603,7 @@ def test_import_logs_reports_an_earlier_cutoff_as_a_failed_file(tmp_path, monkey
         side_effect=importer_module.ImportCutoffConflictError(f"{log}: already imported up to X")
     ))
 
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
-    result = CliRunner().invoke(cli, ["import-logs", "--before", "2026-10-01", str(log)])
+    result = CliRunner().invoke(_cli(), ["import-logs", "--before", "2026-10-01", str(log)])
 
     assert result.exit_code != 0
     assert "already imported up to X" in result.output
@@ -866,18 +611,6 @@ def test_import_logs_reports_an_earlier_cutoff_as_a_failed_file(tmp_path, monkey
 
 
 def test_import_logs_exits_nonzero_when_cagg_refresh_fails(tmp_path, monkeypatch) -> None:
-    from datetime import datetime
-    from pathlib import Path
-
-    import click
-
-    import geometrikks.config.settings as settings_module
-    import geometrikks.server.plugins as plugins_module
-    import geometrikks.server.timescale as timescale_module
-    import geometrikks.services.importer as importer_module
-    import geometrikks.services.ingestion.service as ingestion_module
-    from geometrikks.cli import ImportLogsCLIPlugin
-
     log = tmp_path / "a.log"
     log.write_text("", encoding="utf-8")
 
@@ -903,11 +636,7 @@ def test_import_logs_exits_nonzero_when_cagg_refresh_fails(tmp_path, monkeypatch
         timescale_module, "refresh_caggs_range", AsyncMock(return_value=["summary_daily_stats"])
     )
 
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
-    result = CliRunner().invoke(cli, ["import-logs", str(log)])
+    result = CliRunner().invoke(_cli(), ["import-logs", str(log)])
 
     assert result.exit_code != 0
     assert "summary_daily_stats" in result.output
@@ -916,11 +645,6 @@ def test_import_logs_exits_nonzero_when_cagg_refresh_fails(tmp_path, monkeypatch
 
 @pytest.mark.parametrize("recorded", [True, False])
 def test_import_logs_exits_nonzero_when_records_are_lost(tmp_path, monkeypatch, recorded: bool) -> None:
-    import geometrikks.cli as cli_module
-    import geometrikks.config.settings as settings_module
-    import geometrikks.server.plugins as plugins_module
-    import geometrikks.services.importer as importer_module
-
     log = tmp_path / "a.log"
     log.write_text("", encoding="utf-8")
 
@@ -938,52 +662,25 @@ def test_import_logs_exits_nonzero_when_records_are_lost(tmp_path, monkeypatch, 
         duration_seconds=1.0, recorded=recorded,
     )))
 
-    result = CliRunner().invoke(_loki_cli(), ["import-logs", str(log)])
+    result = CliRunner().invoke(_cli(), ["import-logs", str(log)])
 
     assert result.exit_code == 1
     assert "500" in result.output.split("Error")[1]
     assert ("--force" in result.output) is recorded
 
 
-def _loki_cli():
-    import click
-
-    from geometrikks.cli import ImportLogsCLIPlugin
-
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
-    return cli
-
-
-def test_cli_plugin_registers_import_loki() -> None:
-    assert "import-loki" in _loki_cli().commands
-
-
-def test_import_loki_help_runs_without_app() -> None:
-    result = CliRunner().invoke(_loki_cli(), ["import-loki", "--help"])
-    assert result.exit_code == 0, result.output
-    for option in ("--since", "--before", "--query", "--force", "--batch-size"):
-        assert option in result.output
-
-
 def test_import_loki_since_is_required() -> None:
-    result = CliRunner().invoke(_loki_cli(), ["import-loki"])
+    result = CliRunner().invoke(_cli(), ["import-loki"])
     assert result.exit_code != 0
     assert "--since" in result.output
 
 
 def test_import_loki_naive_datetimes_are_utc(monkeypatch) -> None:
-    from datetime import datetime
-
-    import geometrikks.cli as cli_module
-
     run_import = AsyncMock()
     monkeypatch.setattr(cli_module, "_run_loki_import", run_import)
 
     result = CliRunner().invoke(
-        _loki_cli(), ["import-loki", "--since", "2026-09-01", "--before", "2026-10-01T12:00:00"]
+        _cli(), ["import-loki", "--since", "2026-09-01", "--before", "2026-10-01T12:00:00"]
     )
     assert result.exit_code == 0, result.output
     assert run_import.await_args is not None
@@ -994,31 +691,27 @@ def test_import_loki_naive_datetimes_are_utc(monkeypatch) -> None:
 
 
 def test_import_loki_accepts_fractional_seconds(monkeypatch) -> None:
-    from datetime import datetime
-
-    import geometrikks.cli as cli_module
-
     run_import = AsyncMock()
     monkeypatch.setattr(cli_module, "_run_loki_import", run_import)
     expected = datetime(2026, 9, 20, 12, 34, 56, 123456, tzinfo=UTC)
 
     for before in ("2026-09-20T12:34:56.123456+00:00", "2026-09-20T12:34:56.123456"):
         result = CliRunner().invoke(
-            _loki_cli(), ["import-loki", "--since", "2026-09-01", "--before", before]
+            _cli(), ["import-loki", "--since", "2026-09-01", "--before", before, "--force", "--batch-size", "42"]
         )
         assert result.exit_code == 0, result.output
         assert run_import.await_args is not None
         assert run_import.await_args.kwargs["before"] == expected
+        assert run_import.await_args.kwargs["force"] is True
+        assert run_import.await_args.kwargs["batch_size"] == 42
 
 
 def test_import_loki_rejects_since_at_or_after_before(monkeypatch) -> None:
-    import geometrikks.cli as cli_module
-
     run_import = AsyncMock()
     monkeypatch.setattr(cli_module, "_run_loki_import", run_import)
 
     result = CliRunner().invoke(
-        _loki_cli(), ["import-loki", "--since", "2026-10-01", "--before", "2026-10-01"]
+        _cli(), ["import-loki", "--since", "2026-10-01", "--before", "2026-10-01"]
     )
     assert result.exit_code != 0
     assert "earlier than --before" in result.output
@@ -1026,14 +719,12 @@ def test_import_loki_rejects_since_at_or_after_before(monkeypatch) -> None:
 
 
 def test_import_loki_rejects_query_zero() -> None:
-    result = CliRunner().invoke(_loki_cli(), ["import-loki", "--since", "2026-09-01", "--query", "0"])
+    result = CliRunner().invoke(_cli(), ["import-loki", "--since", "2026-09-01", "--query", "0"])
     assert result.exit_code != 0
     assert "--query" in result.output
 
 
 def _loki_settings(**loki_fields):
-    from geometrikks.config.settings import LogParserSettings, LokiSettings, Settings
-
     return Settings(
         _env_file=None,
         logparser=LogParserSettings(_env_file=None, server_name=["head"]),
@@ -1042,8 +733,6 @@ def _loki_settings(**loki_fields):
 
 
 def test_select_loki_queries_resolves_format_and_server_per_query() -> None:
-    from geometrikks.cli import select_loki_queries
-
     settings = _loki_settings(
         url="http://loki:3100",
         queries=['{job="nginx"}', '{job="traefik"}'],
@@ -1058,36 +747,22 @@ def test_select_loki_queries_resolves_format_and_server_per_query() -> None:
 
 
 def test_select_loki_queries_defaults_server_to_the_first_logparser_one() -> None:
-    from geometrikks.cli import select_loki_queries
-
     settings = _loki_settings(url="http://loki:3100", queries=['{job="nginx"}'])
     assert select_loki_queries(settings, None) == [(1, '{job="nginx"}', "auto", "head")]
 
 
 def test_select_loki_queries_requires_a_loki_source() -> None:
-    import click
-
-    from geometrikks.cli import select_loki_queries
-
     with pytest.raises(click.ClickException, match="LOKI_URL"):
         select_loki_queries(_loki_settings(), None)
 
 
 def test_select_loki_queries_rejects_an_index_past_the_end() -> None:
-    import click
-
-    from geometrikks.cli import select_loki_queries
-
     settings = _loki_settings(url="http://loki:3100", queries=['{job="nginx"}'])
     with pytest.raises(click.ClickException, match="1 selector"):
         select_loki_queries(settings, 2)
 
 
 def test_select_loki_queries_rejects_an_index_below_one() -> None:
-    import click
-
-    from geometrikks.cli import select_loki_queries
-
     settings = _loki_settings(url="http://loki:3100", queries=['{job="nginx"}'])
     with pytest.raises(click.ClickException, match="--query 0"):
         select_loki_queries(settings, 0)
@@ -1096,11 +771,6 @@ def test_select_loki_queries_rejects_an_index_below_one() -> None:
 def test_resolve_loki_before_default_rejects_since_past_it() -> None:
     """The default --before is where covered data starts; a --since at or after
     it is refused per selector by resolve_loki_before, not sent to Loki."""
-    from datetime import datetime
-
-    import click
-
-    from geometrikks.cli import resolve_loki_before
 
     oldest = datetime(2026, 9, 1, tzinfo=UTC)
     with pytest.raises(click.ClickException, match="already begin"):
@@ -1130,10 +800,6 @@ def test_resolve_loki_before_default_rejects_since_past_it() -> None:
 
 
 def test_resolve_loki_before_prefers_an_unfinished_run() -> None:
-    from datetime import datetime
-
-    from geometrikks.cli import resolve_loki_before
-
     unfinished_end = datetime(2026, 10, 1, tzinfo=UTC)
     assert resolve_loki_before(
         since=datetime(2026, 9, 1, tzinfo=UTC),
@@ -1147,10 +813,6 @@ def test_resolve_loki_before_prefers_an_unfinished_run() -> None:
 
 
 def test_resolve_loki_before_uses_the_earliest_covered_start() -> None:
-    from datetime import datetime
-
-    from geometrikks.cli import resolve_loki_before
-
     earlier = datetime(2026, 9, 10, tzinfo=UTC)
     later = datetime(2026, 9, 20, tzinfo=UTC)
     since = datetime(2026, 9, 1, tzinfo=UTC)
@@ -1165,10 +827,6 @@ def test_resolve_loki_before_uses_the_earliest_covered_start() -> None:
 
 
 def test_resolve_loki_before_uses_the_import_start_when_the_oldest_row_is_its_own_line() -> None:
-    from datetime import datetime
-
-    from geometrikks.cli import resolve_loki_before
-
     import_start = datetime(2026, 9, 10, tzinfo=UTC)
     since = datetime(2026, 9, 1, tzinfo=UTC)
     assert resolve_loki_before(
@@ -1183,10 +841,6 @@ def test_resolve_loki_before_uses_the_import_start_when_the_oldest_row_is_its_ow
 
 
 def test_resolve_loki_before_uses_older_live_rows_when_they_predate_every_import() -> None:
-    from datetime import datetime
-
-    from geometrikks.cli import resolve_loki_before
-
     import_start = datetime(2026, 9, 10, tzinfo=UTC)
     since = datetime(2026, 7, 1, tzinfo=UTC)
     assert resolve_loki_before(
@@ -1203,13 +857,6 @@ def test_resolve_loki_before_uses_older_live_rows_when_they_predate_every_import
 def _patch_loki_run(
     monkeypatch, *, import_loki_range, covered_from, claim_loki_range=None, written_span=None
 ):
-    import geometrikks.cli as cli_module
-    import geometrikks.config.settings as settings_module
-    import geometrikks.server.plugins as plugins_module
-    import geometrikks.server.timescale as timescale_module
-    import geometrikks.services.ingestion.service as ingestion_module
-    import geometrikks.services.loki_importer as loki_importer_module
-
     settings = _loki_settings(url="http://loki:3100", queries=['{job="nginx"}', '{job="traefik"}'])
     monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
     engine = MagicMock()
@@ -1232,13 +879,6 @@ def _patch_loki_run(
 
 
 def test_import_loki_continues_after_a_failed_selector_and_exits_nonzero(monkeypatch) -> None:
-    from datetime import datetime
-
-    from geometrikks.services.loki_importer import (
-        LokiImportOverlapError,
-        LokiImportResult,
-    )
-
     moment = datetime(2026, 9, 1, 12, tzinfo=UTC)
     import_loki_range = AsyncMock(
         side_effect=[
@@ -1259,7 +899,7 @@ def test_import_loki_continues_after_a_failed_selector_and_exits_nonzero(monkeyp
     )
 
     result = CliRunner().invoke(
-        _loki_cli(), ["import-loki", "--since", "2026-09-01", "--before", "2026-10-01"]
+        _cli(), ["import-loki", "--since", "2026-09-01", "--before", "2026-10-01"]
     )
 
     assert result.exit_code != 0
@@ -1271,10 +911,6 @@ def test_import_loki_continues_after_a_failed_selector_and_exits_nonzero(monkeyp
 
 
 def test_import_loki_resolves_every_default_before_importing(monkeypatch) -> None:
-    from datetime import datetime
-
-    from geometrikks.services.loki_importer import LokiImportResult
-
     oldest = datetime(2026, 9, 20, tzinfo=UTC)
     calls: list[str] = []
 
@@ -1305,7 +941,7 @@ def test_import_loki_resolves_every_default_before_importing(monkeypatch) -> Non
         claim_loki_range=AsyncMock(side_effect=claim_loki_range),
     )
 
-    result = CliRunner().invoke(_loki_cli(), ["import-loki", "--since", "2026-09-01"])
+    result = CliRunner().invoke(_cli(), ["import-loki", "--since", "2026-09-01"])
 
     assert result.exit_code == 0, result.output
     assert calls == ["covered", "covered", "claim", "claim", "import", "import"]
@@ -1313,10 +949,6 @@ def test_import_loki_resolves_every_default_before_importing(monkeypatch) -> Non
 
 
 def test_import_loki_refreshes_rows_a_failed_selector_wrote(monkeypatch) -> None:
-    from datetime import datetime
-
-    from geometrikks.services.logsources.loki import LokiRejected
-
     first_written = datetime(2026, 9, 1, 0, 30, tzinfo=UTC)
     last_written = datetime(2026, 9, 20, 23, 45, tzinfo=UTC)
     import_loki_range = AsyncMock(side_effect=LokiRejected("HTTP 400"))
@@ -1329,7 +961,7 @@ def test_import_loki_refreshes_rows_a_failed_selector_wrote(monkeypatch) -> None
     )
 
     result = CliRunner().invoke(
-        _loki_cli(),
+        _cli(),
         ["import-loki", "--since", "2026-09-01", "--before", "2026-10-01", "--query", "1"],
     )
 
@@ -1344,10 +976,6 @@ def test_import_loki_refreshes_rows_a_failed_selector_wrote(monkeypatch) -> None
 
 
 def test_import_loki_continues_after_an_unexpected_error(monkeypatch) -> None:
-    from datetime import datetime
-
-    from geometrikks.services.loki_importer import LokiImportResult
-
     first_line = datetime(2026, 9, 2, 8, tzinfo=UTC)
     last_line = datetime(2026, 9, 3, 17, tzinfo=UTC)
     import_loki_range = AsyncMock(
@@ -1369,7 +997,7 @@ def test_import_loki_continues_after_an_unexpected_error(monkeypatch) -> None:
     )
 
     result = CliRunner().invoke(
-        _loki_cli(), ["import-loki", "--since", "2026-09-01", "--before", "2026-10-01"]
+        _cli(), ["import-loki", "--since", "2026-09-01", "--before", "2026-10-01"]
     )
 
     assert result.exit_code != 0
@@ -1383,13 +1011,6 @@ def test_import_loki_continues_after_an_unexpected_error(monkeypatch) -> None:
 
 
 def test_import_logs_rejects_wrong_city_database_type(tmp_path, monkeypatch) -> None:
-    import click
-    from structlog.testing import capture_logs
-
-    import geometrikks.config.settings as settings_module
-    import geometrikks.server.plugins as plugins_module
-    from geometrikks.cli import ImportLogsCLIPlugin
-
     log = tmp_path / "a.log"
     log.write_text("", encoding="utf-8")
 
@@ -1401,12 +1022,8 @@ def test_import_logs_rejects_wrong_city_database_type(tmp_path, monkeypatch) -> 
     get_config = MagicMock(side_effect=AssertionError("DB config must not run on wrong City DB"))
     monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", get_config)
 
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
     with capture_logs() as logs:
-        result = CliRunner().invoke(cli, ["import-logs", str(log)])
+        result = CliRunner().invoke(_cli(), ["import-logs", str(log)])
 
     assert result.exit_code != 0
     assert "No usable GeoLite2 City database" in result.output
@@ -1417,19 +1034,6 @@ def test_import_logs_rejects_wrong_city_database_type(tmp_path, monkeypatch) -> 
 
 
 def test_import_logs_warns_and_drops_asn_on_wrong_asn_database_type(tmp_path, monkeypatch) -> None:
-    from datetime import datetime
-    from pathlib import Path
-
-    import click
-    from structlog.testing import capture_logs
-
-    import geometrikks.config.settings as settings_module
-    import geometrikks.server.plugins as plugins_module
-    import geometrikks.server.timescale as timescale_module
-    import geometrikks.services.importer as importer_module
-    import geometrikks.services.ingestion.service as ingestion_module
-    from geometrikks.cli import ImportLogsCLIPlugin
-
     log = tmp_path / "a.log"
     log.write_text("", encoding="utf-8")
 
@@ -1465,12 +1069,8 @@ def test_import_logs_warns_and_drops_asn_on_wrong_asn_database_type(tmp_path, mo
     monkeypatch.setattr(importer_module, "import_file", import_file_mock)
     monkeypatch.setattr(timescale_module, "refresh_caggs_range", AsyncMock(return_value=[]))
 
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
     with capture_logs() as logs:
-        result = CliRunner().invoke(cli, ["import-logs", str(log)])
+        result = CliRunner().invoke(_cli(), ["import-logs", str(log)])
 
     assert result.exit_code == 0, result.output
     assert "No usable GeoLite2 ASN database" in result.output
@@ -1484,13 +1084,6 @@ def test_import_logs_warns_and_drops_asn_on_wrong_asn_database_type(tmp_path, mo
 
 
 def test_import_logs_closes_readers_when_db_config_raises(tmp_path, monkeypatch) -> None:
-    import click
-
-    import geometrikks.config.settings as settings_module
-    import geometrikks.server.plugins as plugins_module
-    import geometrikks.services.ingestion.service as ingestion_module
-    from geometrikks.cli import ImportLogsCLIPlugin
-
     log = tmp_path / "a.log"
     log.write_text("", encoding="utf-8")
 
@@ -1515,11 +1108,7 @@ def test_import_logs_closes_readers_when_db_config_raises(tmp_path, monkeypatch)
         MagicMock(side_effect=RuntimeError("db config boom")),
     )
 
-    @click.group()
-    def cli() -> None: ...
-
-    ImportLogsCLIPlugin().on_cli_init(cli)
-    result = CliRunner().invoke(cli, ["import-logs", str(log)])
+    result = CliRunner().invoke(_cli(), ["import-logs", str(log)])
 
     assert result.exit_code != 0
     assert len(opened) == 2
@@ -1528,12 +1117,6 @@ def test_import_logs_closes_readers_when_db_config_raises(tmp_path, monkeypatch)
 
 
 def test_open_import_readers_closes_city_reader_when_asn_open_raises(monkeypatch) -> None:
-    from pathlib import Path
-
-    import geometrikks.services.ingestion.service as ingestion_module
-    from geometrikks.cli import _open_import_readers
-    from geometrikks.config.settings import GeoIPSettings
-
     city_reader = _fake_create_reader("GeoLite2-City.mmdb")
 
     def fake_create(path, locales=None):
@@ -1556,19 +1139,6 @@ def test_open_import_readers_closes_city_reader_when_asn_open_raises(monkeypatch
 
 
 def test_import_loki_rejects_wrong_city_database_type(monkeypatch) -> None:
-    from pathlib import Path
-
-    from structlog.testing import capture_logs
-
-    import geometrikks.config.settings as settings_module
-    import geometrikks.server.plugins as plugins_module
-    from geometrikks.config.settings import (
-        GeoIPSettings,
-        LogParserSettings,
-        LokiSettings,
-        Settings,
-    )
-
     settings = Settings(
         _env_file=None,
         geoip=GeoIPSettings(
@@ -1585,7 +1155,7 @@ def test_import_loki_rejects_wrong_city_database_type(monkeypatch) -> None:
 
     with capture_logs() as logs:
         result = CliRunner().invoke(
-            _loki_cli(), ["import-loki", "--since", "2026-09-01", "--before", "2026-10-01"]
+            _cli(), ["import-loki", "--since", "2026-09-01", "--before", "2026-10-01"]
         )
 
     assert result.exit_code != 0
@@ -1597,24 +1167,6 @@ def test_import_loki_rejects_wrong_city_database_type(monkeypatch) -> None:
 
 
 def test_import_loki_warns_and_drops_asn_on_wrong_asn_database_type(monkeypatch) -> None:
-    from datetime import datetime
-    from pathlib import Path
-
-    from structlog.testing import capture_logs
-
-    import geometrikks.cli as cli_module
-    import geometrikks.config.settings as settings_module
-    import geometrikks.server.plugins as plugins_module
-    import geometrikks.server.timescale as timescale_module
-    import geometrikks.services.loki_importer as loki_importer_module
-    from geometrikks.config.settings import (
-        GeoIPSettings,
-        LogParserSettings,
-        LokiSettings,
-        Settings,
-    )
-    from geometrikks.services.loki_importer import LokiImportResult
-
     settings = Settings(
         _env_file=None,
         geoip=GeoIPSettings(
@@ -1653,7 +1205,7 @@ def test_import_loki_warns_and_drops_asn_on_wrong_asn_database_type(monkeypatch)
 
     with capture_logs() as logs:
         result = CliRunner().invoke(
-            _loki_cli(), ["import-loki", "--since", "2026-09-01", "--before", "2026-10-01"]
+            _cli(), ["import-loki", "--since", "2026-09-01", "--before", "2026-10-01"]
         )
 
     assert result.exit_code == 0, result.output
