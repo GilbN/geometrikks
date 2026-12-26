@@ -218,6 +218,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       scope: ${{ steps.select.outputs.scope }}
+      prediction: ${{ steps.select.outputs.prediction }}
       shards: ${{ steps.select.outputs.shards }}
     steps:
       - uses: actions/checkout@v7
@@ -487,6 +488,14 @@ jobs:
             echo "Expected unauthenticated API status 401, got ${unauthenticated_status}."
             exit 1
           fi
+      - name: Record the browser selection trial
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          PREDICTION: ${{ needs.smoke-scope.outputs.prediction }}
+        run: |
+          node .github/scripts/smoke-scope.cjs predict "$PREDICTION" \
+            "${SMOKE_BACKGROUND}/plan/selected-${{ matrix.shard }}.json" > smoke-artifacts/prediction.json
       - name: Run browser smoke test
         run: |
           npm run test:smoke -- "${SMOKE_SHARD_ARGS}"
@@ -550,6 +559,10 @@ jobs:
             fi
             echo
             echo "Diagnostics and screenshots: artifact \`${SMOKE_ARTIFACT_NAME}\`."
+            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+              echo
+              node .github/scripts/smoke-scope.cjs compare || echo "Browser trial inconclusive. The prediction or results are unavailable."
+            fi
           } >> "${GITHUB_STEP_SUMMARY}"
       - name: Collect smoke-test diagnostics
         if: always()
