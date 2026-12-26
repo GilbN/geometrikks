@@ -12,6 +12,7 @@ import Map, {
   NavigationControl,
   Source,
   type MapRef,
+  type ViewState,
 } from "react-map-gl/maplibre"
 import "maplibre-gl/dist/maplibre-gl.css"
 import type { FeatureCollection, Point } from "geojson"
@@ -48,7 +49,14 @@ export default function GeoLogsMap() {
   const { clusterLayer, clusterCountLayer, unclusteredPointLayer, unclusteredPointLabelLayer } =
     traffic
   const { failure: mapFailure, onError: onMapError } = useMapStartFailure()
-  const { data: geojson, error, isLoading, isError, refetch } = useGeoLogsGeoJSON()
+  const {
+    data: geojson,
+    error,
+    isLoading,
+    isError,
+    isPlaceholderData,
+    refetch,
+  } = useGeoLogsGeoJSON()
   const [popup, setPopup] = useState<PopupInfo | null>(null)
   const { muted } = useGeoLogFilters()
   useEffect(() => {
@@ -56,6 +64,8 @@ export default function GeoLogsMap() {
   }, [muted.flag, muted.version])
   const phone = usePhoneLayout()
   const didFitRef = useRef(false)
+  // Muting, an empty result and an error unmount the map. It comes back where it was.
+  const viewStateRef = useRef<Partial<ViewState>>(INITIAL_VIEW_STATE)
 
   const fitToBounds = useCallback(() => {
     if (!geojson?.features.length || !mapRef.current) return
@@ -129,7 +139,10 @@ export default function GeoLogsMap() {
     })
   }, [])
 
-  const state = dataState(isLoading || !mapReady, isError, geojson?.features.length ?? 0)
+  const count = geojson?.features.length ?? 0
+  // An empty placeholder says nothing about the range that is loading.
+  const loading = isLoading || !mapReady || (isPlaceholderData && count === 0)
+  const state = dataState(loading, isError, count)
 
   // While loading, empty or in error, match the chart beside the map.
   // Once ready, the map fills the grid row without the panel's padding.
@@ -150,12 +163,18 @@ export default function GeoLogsMap() {
   return (
     <MapProvider>
       <section aria-label="Spatial preview" className={cn(FRAME_SURFACE, "relative min-h-[320px]")}>
-        <div ref={mapResizeRef} className="absolute inset-0">
+        <div
+          ref={mapResizeRef}
+          className={cn("absolute inset-0 transition-opacity", isPlaceholderData && "opacity-60")}
+        >
           <Map
             ref={mapRef}
             trackResize={false}
             workerUrl={MAPLIBRE_WORKER_URL}
-            initialViewState={INITIAL_VIEW_STATE}
+            initialViewState={viewStateRef.current}
+            onMove={(event) => {
+              viewStateRef.current = event.viewState
+            }}
             onClick={onClick}
             onLoad={fitOnce}
             onError={onMapError}

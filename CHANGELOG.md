@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The public `/health` endpoint no longer exposes database error messages when the scheduled proxy scan fails.
 - GeoMetrikks no longer loses a batch of access log entries when one request contains a NUL byte.
 - If [`import-logs`](https://geometrikks.dev/docs/operate/cli/import-logs#when-a-file-fails) cannot store one or more records, it reports how many and exits with an error.
+- The Geo Logs map keeps its position and zoom when you change a filter or the time range.
 
 ## [0.29.0] - 2026-12-22
 
