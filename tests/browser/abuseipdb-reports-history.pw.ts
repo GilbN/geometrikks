@@ -96,8 +96,11 @@ test.describe("desktop", () => {
 
   test("opens on Decisions and keeps the URL clean", async ({ page }) => {
     await setup(page)
+    const aboutAnswered = page.waitForResponse("**/api/v1/system/about")
     await page.goto("/security")
+    await aboutAnswered
     await expect(decisionsTab(page)).toHaveAttribute("aria-selected", "true")
+    await expect(page.getByRole("tab", { name: "DROP", exact: true })).toHaveCount(0)
     await expect(page).toHaveURL(/\/security$/)
     await expect(page.getByRole("searchbox", { name: "Search active decisions" })).toBeVisible()
     await expect(page.getByText("AbuseIPDB reports")).toHaveCount(0)
@@ -235,15 +238,6 @@ test.describe("desktop", () => {
       "true",
     )
     expect(decisionRequests).toEqual([])
-  })
-
-  test("the DROP tab is absent until the lists have loaded", async ({ page }) => {
-    await setup(page, { dropLoaded: false })
-    const aboutAnswered = page.waitForResponse("**/api/v1/system/about")
-    await page.goto("/security")
-    await aboutAnswered
-    await expect(decisionsTab(page)).toBeVisible()
-    await expect(page.getByRole("tab", { name: "DROP", exact: true })).toHaveCount(0)
   })
 
   test("without CrowdSec the page shows only reports", async ({ page }) => {

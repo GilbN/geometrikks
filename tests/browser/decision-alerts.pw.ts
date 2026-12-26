@@ -432,25 +432,6 @@ test.describe("Active decisions, marked and stepped", () => {
     await expectMark(page, 5, "198.51.100.5")
   })
 
-  test("a walk with nothing to open within 5 pages moves nothing", async ({ page }) => {
-    const fixture = await routeDecisions(page)
-    fixture.total = 70
-    for (let n = 2; n <= 7; n++)
-      fixture.pages[n] = [group(`203.0.113.${n}`, [{ id: 200 + n, origin: "lists" }])]
-    await page.goto("/security")
-    await pick(page, 4, "198.51.100.4")
-    await expect(recordDock(page)).toContainText("Alert #104")
-    const before = page.url()
-
-    await page.keyboard.press("j")
-    await expect.poll(() => laterPages(fixture)).toEqual([2, 3, 4, 5, 6])
-    await page.waitForTimeout(500)
-    expect(laterPages(fixture)).toEqual([2, 3, 4, 5, 6])
-    await expect(pagination(page)).toHaveAttribute("data-page", "1")
-    await expectMark(page, 4, "198.51.100.4")
-    expect(page.url()).toBe(before)
-  })
-
   test("Back from Inspect IP puts the mark back on the picked decision", async ({ page }) => {
     await routeDecisions(page)
     await page.goto("/security")

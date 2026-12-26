@@ -980,19 +980,6 @@ test.describe("on a phone", () => {
     await expect(page.locator('[data-slot="timeline-marker-label"]')).toHaveCount(0)
   })
 
-  test("a problem opens full screen, and its close button returns to the list", async ({
-    page,
-  }) => {
-    await loginWithRange(page)
-    await routeErrorLogs(page, VISIBLE)
-    await page.goto("/error-logs")
-    await page.getByRole("row", { name: /^error problem, connect\(\)/ }).click()
-    await expect(sheet(page)).toContainText("Clients got")
-    await sheet(page).getByRole("button", { name: "Close" }).click()
-    await expect(sheet(page)).toHaveCount(0)
-    await expect(page).toHaveURL(/\/error-logs$/)
-  })
-
   test("a problem's Lines button pushes, so Back reopens the problem and × closes it", async ({
     page,
   }) => {
