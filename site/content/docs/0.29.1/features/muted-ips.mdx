@@ -1,0 +1,139 @@
+---
+title: Muted IPs
+description: Hide traffic from saved IP addresses and CIDR ranges without deleting requests.
+---
+
+Use **Muted IPs** to hide traffic on Overview, Analytics, Access Logs History, Error Logs and Geo Logs. You can save up to 20 entries in the database. Each entry can have a note of up to 100 characters. Changes take effect immediately.
+
+<Screenshot scene="muted-ips" />
+
+## How Muted IPs differ from other filters
+
+Choose a filter based on whether you need to keep the traffic and where you want to hide it. All three accept IP addresses and CIDR ranges.
+
+| Feature | Where you set it | What happens to matching traffic |
+| --- | --- | --- |
+| Muted IPs | In the app, with a shared list in the database | GeoMetrikks stores the rows. Turn off the switch to see them again. |
+| Exclude IP | On the current page | GeoMetrikks stores the rows. Bookmark the page URL to keep the filter after you leave. |
+| `LOGPARSER_IGNORE_IPS` | In the environment or `.env` | The parser discards the lines. It stores no access log row, geo event or debug row for them. |
+
+Page URLs include Exclude IP filters. They never include your Muted IPs settings.
+
+To exclude your current address in Access Logs or Geo Logs, select **Exclude your IP**. On a desktop, select **Hide my IP** in the **Filter** menu. GeoMetrikks looks up your IP each time and saves no entry.
+
+## Adding and removing entries
+
+To add an entry with an optional note, use the settings page.
+
+1. Open **Settings > Muted IPs**.
+2. Enter an IPv4 or IPv6 address, such as `203.0.113.7`, or a CIDR network, such as `10.0.0.0/8`.
+3. If you want to identify the entry later, add a note of up to 100 characters.
+4. Select **Mute**.
+
+To remove an entry, select the `X` on its row. To see matching requests, select the document button. Access Logs History opens with a filter for that address or range. Muting turns off for that view.
+
+In Access Logs, Geo Logs or Analytics, open the [IP actions menu](./ip-inspector.mdx#the-ip-actions-menu) beside an address in a table, card or record. Select **Mute IP**.
+
+In Error Logs, open a line with a client IP. Select **More actions** > **Mute IP**. Security, Debug Logs and the IP inspector omit this option.
+
+If the exact address already has an entry, the menu shows **Unmute IP**. This action removes only that entry. A muted range can still cover the address. If only a range covers the address, you can still select **Mute IP** to add a separate entry.
+
+GeoMetrikks stores a single IPv4 address with `/32` and a single IPv6 address with `/128`. A CIDR range must start at the network address. GeoMetrikks rejects `10.0.0.5/8` to avoid hiding a wider range by mistake. The error gives you two options.
+
+- To mute the network, enter `10.0.0.0/8`.
+- To mute one address, enter `10.0.0.5`.
+
+GeoMetrikks rejects addresses with a zone ID after `%`. Removing the zone could make a link-local address match traffic on other networks.
+
+## The switch
+
+All devices that connect to the server share the list. Each browser saves its own switch setting. By default, the switch hides matching traffic.
+
+On **Overview**, the eye button beside the chart controls shows the entry count. On a phone, look beside **Charts**. The switch applies to Summary and All metrics, including request previews, traffic origins and flagged traffic. CrowdSec decisions and alerts remain visible. Malformed lines without a client IP still count.
+
+On a desktop, open Access Logs History, Error Logs, Geo Logs or Analytics. If your list has entries, the **Muted IPs** button appears at the right of the filter bar.
+
+- An eye with a slash and the entry count means the page hides matching traffic.
+- Select the button to show matching traffic. The eye loses the slash. Move the pointer over the button to check the current setting.
+- You can also use **Hide muted IPs** in the **Filter** menu. This switch shows the entry count.
+
+On a phone, open **Filters**. If your list has entries, the **Exclude** section includes the **Muted IPs** switch. The **Filters** badge counts active muting as one filter. **Clear filters** clears only the URL filters and leaves the switch unchanged.
+
+Changing the switch returns Access Logs and Geo Logs to page 1. In Geo Logs, changing the switch or editing the list closes any open map popup, phone location panel or record sheet.
+
+### Filtering by an explicit IP
+
+If you include an IP address or CIDR range in Access Logs, Geo Logs or Analytics, matching rows remain visible. That view temporarily ignores muting.
+
+If you normally hide muted IPs, an IP `is` filter changes the controls.
+
+- On a desktop, the **Muted IPs** button is disabled. Its tooltip explains why. In the **Filter** menu, **Hide muted IPs** switches off and reads `Off while filtering by IP`.
+- On a phone, the drawer switch is disabled with the same message on each page. If you had already turned off muting, the switch stays available and reads `Shown`.
+
+## Retention limits
+
+When you hide muted IPs, some charts and cards use raw log rows in place of summary aggregates. GeoMetrikks keeps these rows for `ANALYTICS_RAW_RETENTION_DAYS` days, by default 180. If the selected range starts earlier, a note below the filter bar identifies the affected items.
+
+On **Overview**, the limit applies to request and geo totals, their charts and traffic by location and network. The previous period can extend past the limit even if the selected range fits. Overview warns you if either period may be incomplete.
+
+On **Analytics**, the limit applies to these items.
+
+- Request, bandwidth and latency charts
+- Top URLs
+- User agents
+- Top ASNs and Traffic Origin
+
+**Top IPs** and **Top Countries / Cities** keep their usual data sources. For ranges up to 24 hours, they use raw rows. For longer ranges, they use per-IP aggregates. An ASN or host filter always requires raw rows.
+
+On **Geo Logs**, the map always uses raw rows when you hide muted IPs. For ranges over 30 days with hourly buckets, the same limit applies to the main chart and card charts. The table, summary totals and top lists keep their usual data sources and retention periods.
+
+## Known limits
+
+- On the Geo Logs map, the location popup shows **Top IPs**, **Unique IPs** and **Last hit** for the entire location. These figures include muted IPs and addresses that you exclude with Exclude IP.
+- The full Map page includes muted IPs. You can see locations there that the Overview preview hides.
+- Debug Logs and the Access Logs live tail include muted IPs. The live tail uses a shared WebSocket feed that the browser switch cannot filter.
+- The GeoMetrikks browser extension shows all traffic because it never sends `excludeMutedIps`.
+
+## IPv6 ranges
+
+You can mix IPv4 and IPv6 addresses and ranges in the same 20-entry list.
+
+Dual-stack proxies often log IPv4 clients as IPv4-mapped IPv6 addresses, such as `::ffff:203.0.113.7`. GeoMetrikks stores addresses and ranges inside `::ffff:0:0/96` as IPv4 if their prefix is `/96` or longer.
+
+| Input | Stored network |
+| --- | --- |
+| `::ffff:192.0.2.10` | `192.0.2.10/32` |
+| `::ffff:0:0/96` | `0.0.0.0/0` |
+
+Each IPv4 entry matches both plain IPv4 and its `::ffff:` equivalent.
+
+Other IPv6 networks keep their IPv6 meaning. They can match IPv4-mapped addresses only in older Error Logs entries.
+
+## API
+
+Manage the list at `/api/v1/muted-ips`. Each entry contains `{id, network, note, createdAt}`. The `network` field uses canonical CIDR notation.
+
+If app authentication is on, use a browser session or a Read/write API key to change the list. Read-only keys can call `GET /api/v1/muted-ips`. They receive `403` for `POST` and `DELETE`. With `APP_AUTH_DISABLED=true`, anyone who can reach the app can change the list without a session or key.
+
+- `GET /api/v1/muted-ips` returns all entries, oldest first.
+- `POST /api/v1/muted-ips` accepts an `application/json` body with `{network, note?}`. It returns `201` with the saved entry.
+- `DELETE /api/v1/muted-ips/{id}` removes one entry. It returns `204` on success or `404` if the ID does not exist.
+
+If a POST request fails, check the response.
+
+| Status | Code | Cause |
+| --- | --- | --- |
+| `400` | `invalid_network` | Invalid address or network |
+| `400` | `invalid_note` | Invalid note |
+| `400` | Validation error without either code | The body fails JSON schema validation, for example if `network` is missing. |
+| `409` | `muted_ip_exists` | Duplicate entry |
+| `409` | `muted_ip_list_full` | The list already has 20 entries. |
+| `415` | | The `Content-Type` header is not `application/json`. |
+
+To exclude muted IPs, pass `excludeMutedIps=true` to any of these endpoints. An IP include filter on the same request overrides this setting.
+
+- `GET /api/v1/access-logs/`
+- `GET /api/v1/geo-events/logs`
+- `GET /api/v1/geo-events/{summary,time-series,top-ips,top-countries,top-cities,top-asns}`
+- `GET /api/v1/geo-locations/{geojson,traffic-origins}`
+- `GET /api/v1/analytics/{summary,time-series,geo-time-series,malformed-time-series,flagged-traffic,top-urls,top-user-agents,top-asns,top-ips,top-countries,top-cities}`

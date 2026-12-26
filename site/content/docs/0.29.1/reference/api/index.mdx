@@ -1,0 +1,17 @@
+---
+title: API reference
+description: Authenticate requests, handle errors and page through results from the GeoMetrikks HTTP API.
+---
+
+The sidebar groups operations by tag. Each operation has a page with parameters and response fields from the OpenAPI schema at `/schema`.
+
+In each example, replace `https://geometrikks.example.com` with the URL of your instance. For scripts, [create an API key](../../features/authentication/api-keys.mdx) with the scope you need.
+
+Use these guides for tasks that involve several requests.
+
+- [Poll for recent records](../api-guides/polling.mdx) without counting the same request twice.
+- [Read WebSocket messages](../api-guides/websockets.mdx) for live traffic, CrowdSec decisions and application logs.
+- [Check what an abuse report omits](../api-guides/abuse-report-redaction.mdx) before you send it.
+- [Interpret endpoint responses](../api-guides/endpoint-notes.mdx) for the CrowdSec map, integration summary and source activity. This guide also lists the endpoints that accept `window`.
+
+<ApiIntro />

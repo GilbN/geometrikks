@@ -1,0 +1,81 @@
+---
+title: Introduction
+description: Map requests, search reverse proxy logs and investigate traffic on your own server.
+---
+
+GeoMetrikks reads your reverse proxy's access logs. It uses MaxMind GeoLite2 to locate client IP addresses and plot requests on a live map. You can [investigate traffic spikes without adding a tracking script](/guides/analytics-without-tracking-scripts/) to your site.
+
+For a new installation, follow the [Docker Compose quickstart](./get-started/quickstart.mdx). If GeoMetrikks is already running, [choose a log source](#what-it-reads) or [troubleshoot an empty map](./operate/faq.mdx#the-map-is-empty).
+
+<Screenshot scene="live" />
+
+## What it reads
+
+- For local files, follow the guide for [nginx](./sources/nginx.mdx), [Nginx Proxy Manager](./sources/nginx-proxy-manager.mdx), [Traefik](./sources/traefik.mdx) or [Caddy](./sources/caddy.mdx). [Pangolin](./sources/traefik.mdx#pangolin) uses the Traefik log.
+- If your proxies send logs to [Grafana Loki](./sources/loki.mdx), you can read them directly from Loki. You can also read local files at the same time.
+- For earlier traffic, [import plain or gzip archives](./operate/cli/import-logs.mdx) or [select a time range in Loki](./operate/cli/import-loki.mdx).
+
+If you have [multiple servers](./sources/multiple-sources.mdx), use the **Server** filter to see which machine handled a request. This filter is available in Access Logs, Geo Logs and on the map.
+
+## What you get
+
+On **Overview**, compare request counts, server errors and response times with the previous period. Select a time interval to inspect the requests behind a spike. If you use [CrowdSec](./features/crowdsec.mdx), you can also see active bans and the scenarios that triggered them.
+
+<Screenshot scene="dashboard" />
+
+The [map](./features/map.mdx) shows requests within seconds of processing. Select a marker to see the location, the most active IP addresses and their networks.
+
+If GeoLite2 has a record for an IP address but lacks coordinates, the request can still appear in Access Logs. If GeoLite2 has no City record for the address, GeoMetrikks skips the access log entry.
+
+<Screenshot scene="map" />
+
+Choose a page based on what you want to investigate.
+
+- **Analytics** shows request volume, latency and bandwidth. You can compare URLs, user agents, status codes and networks by AS number.
+- **Access Logs** lets you search individual requests.
+- **Geo Logs** groups traffic by location.
+- **Debug Logs** shows lines that GeoMetrikks could not parse.
+
+## How it runs
+
+The Compose file starts two containers. One runs GeoMetrikks from `ghcr.io/gilbn/geometrikks`. The other runs PostgreSQL with the TimescaleDB extension.
+
+GeoMetrikks serves the web interface and API on port 8000. The image runs on `amd64` and `arm64`.
+
+## Outbound traffic
+
+Use this table to check which services the server contacts. Only the full instance checks for updates and retrieves the DROP lists and AbuseIPDB blacklist. [Agents](./sources/multiple-sources.mdx) skip those requests.
+
+| Request | When | How to turn it off |
+| --- | --- | --- |
+| GeoLite2 City and ASN downloads<br />`download.maxmind.com` | At startup for missing or outdated files, then every `GEOIP_REFRESH_DAYS` days (default 7). The same interval determines when a file is outdated. | Leave `MAXMINDDB_USER_ID` and `MAXMINDDB_LICENSE_KEY` unset. Supply the files yourself to keep IP lookups working. To skip only the ASN download, set `GEOIP_ASN_ENABLED=false`. |
+| Public IP lookup for the server's map location<br />`api64.ipify.org` or `MAP_PUBLIC_IP_URL` | At startup, then every `MAP_SERVER_LOCATION_REFRESH_HOURS` hours (default 24). | Set `MAP_AUTO_DETECT_SERVER_LOCATION=false` or supply both `MAP_SERVER_LATITUDE` and `MAP_SERVER_LONGITUDE`. |
+| Update check<br />`api.github.com` | Every 12 hours. | Set `APP_UPDATE_CHECK=false`. |
+| [Spamhaus DROP lists](./features/drop-lists.mdx)<br />`www.spamhaus.org` | Every `DROP_REFRESH_HOURS` hours (default 24). | Set `DROP_ENABLED=false`. |
+| Abuse contact lookup over RDAP<br />`data.iana.org` and the registries below | When you select **Find abuse contact** in an [abuse report](./features/abuse-reports.mdx#the-abuse-contact) or call the abuse contact API. | Skip the lookup. The registry receives the IP address or AS number. |
+| [AbuseIPDB](./features/abuseipdb.mdx) score<br />`api.abuseipdb.com` | When you inspect a public IP, select **Check** in a report or call the check API. GeoMetrikks usually reuses the result for 15 minutes. | Leave `ABUSEIPDB_API_KEY` unset. Each check sends the IP address and your key. |
+| AbuseIPDB report<br />`api.abuseipdb.com` | When you submit a report. AbuseIPDB publishes the IP address, categories, comment and attack time. | Keep the default `ABUSEIPDB_REPORTING_ENABLED=false`. |
+| AbuseIPDB blacklist<br />`api.abuseipdb.com` | Every `ABUSEIPDB_BLACKLIST_REFRESH_HOURS` hours (default 24), at least 5 hours apart. The download sends only your key. | Keep the default `ABUSEIPDB_BLACKLIST_ENABLED=false` or supply a local list with `ABUSEIPDB_BLACKLIST_FILE`. |
+
+For RDAP, GeoMetrikks uses the files at `data.iana.org` to select ARIN, RIPE NCC, APNIC, LACNIC or AFRINIC. It queries that registry and follows redirects to national registries such as `rdap.registro.br`. Each request uses HTTPS.
+
+The server contacts these services only if you configure them.
+
+- CrowdSec Local API (`CROWDSEC_LAPI_URL`)
+- Loki (`LOKI_URL`)
+- OpenID Connect provider (`OIDC_ISSUER`)
+
+Your browser also makes requests directly.
+
+- It downloads CARTO tiles from `basemaps.cartocdn.com`. Each request includes `MAP_CARTO_API_KEY`.
+- If you enable **Satellite**, it downloads Esri imagery from `ibasemaps-api.arcgis.com` with `MAP_ESRI_API_KEY`.
+- When you import a [host icon](./features/app-tour.mdx#host-icons) from a URL, it downloads the image once from that site.
+
+## Where to go next
+
+- **Install or upgrade.** Follow the [Quickstart](./get-started/quickstart.mdx) and get your [GeoLite2 and CARTO keys](./get-started/geolite2.mdx). For an existing installation, check [Upgrading](./get-started/upgrading.mdx) for one-time tasks.
+- **Configure log sources.** See the [proxy guides](./sources/nginx.mdx) or [Grafana Loki](./sources/loki.mdx). Use [Multiple sources](./sources/multiple-sources.mdx) to share one database. If you use a CDN or tunnel, check [Real client IP behind a proxy](./sources/proxy-setup.mdx).
+- **Explore traffic.** Take the [app tour](./features/app-tour.mdx), explore the [map](./features/map.mdx) or open the [IP inspector](./features/ip-inspector.mdx).
+- **Investigate abuse.** Check [Spamhaus DROP lists](./features/drop-lists.mdx) and [CrowdSec](./features/crowdsec.mdx) or prepare [abuse reports](./features/abuse-reports.mdx).
+- **Run GeoMetrikks.** Check [deployment options](./operate/deployment.mdx), [authentication](./features/authentication/index.mdx) and [reverse proxy settings](./operate/reverse-proxy.mdx). Look up [configuration defaults](./reference/configuration.mdx), [TimescaleDB workers](./operate/timescaledb-workers.mdx), [CLI commands](./operate/cli/index.mdx) or [common questions](./operate/faq.mdx).
+- **Contribute.** Start with the [development setup](./contribute/development.mdx) and [API conventions](./contribute/api-conventions.mdx).

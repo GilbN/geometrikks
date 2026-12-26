@@ -1,0 +1,208 @@
+---
+title: Real client IP behind a proxy
+description: Configure your proxy to log the visitor's IP address behind a CDN, tunnel or another proxy.
+---
+
+GeoMetrikks uses the IP address in your reverse proxy's access log for the map and analytics. If the log contains a CDN address, the map shows the CDN's data center. A private or loopback address such as 10.x, 192.168.x or 127.x has no map location.
+
+Configure each proxy in the chain to pass on the visitor's address. Configure nginx, Traefik or Caddy to record that address in the access log.
+
+## How to tell
+
+Open Settings > Status. Check the recent traffic for each server.
+
+- **CDN peer** means most requests come from known CDN addresses. GeoMetrikks checks the published Cloudflare and Fastly ranges for connections to origin servers. For other known CDNs, it checks the ASN. The map shows the CDN's locations. The advisory gives the server, provider and percentage. For example, "94% of the last 2,000 requests on server edge-01 came from Cloudflare addresses. The map shows Cloudflare's datacenters, not your visitors."
+- **Private peer** gives the percentage of requests from private addresses. The parser's line count increases, but GeoMetrikks discards these requests before geolocation. They never appear on the map or in Access Logs.
+
+Both advisories name the proxy directive to add and link to this guide. To disable the checks, set `APP_PROXY_ADVISORY=false`.
+
+## nginx
+
+Check that nginx includes `ngx_http_realip_module`. Most nginx packages include it.
+
+Add the following directives to the `server` or `http` block that receives requests from your proxy. Include a `set_real_ip_from` line for each trusted range.
+
+```nginx
+# One set_real_ip_from per proxy range in front of this nginx.
+# Cloudflare's ranges: https://www.cloudflare.com/ips/
+set_real_ip_from 173.245.48.0/20;
+set_real_ip_from 103.21.244.0/22;
+set_real_ip_from 103.22.200.0/22;
+# ... the rest of Cloudflare's published IPv4 and IPv6 ranges
+
+real_ip_header CF-Connecting-IP;
+real_ip_recursive on;
+```
+
+nginx trusts `real_ip_header` only when the connecting address matches a `set_real_ip_from` range. For Cloudflare, use `CF-Connecting-IP`. For a load balancer or internal proxy that sets `X-Forwarded-For`, use the following configuration.
+
+```nginx
+set_real_ip_from 10.0.0.0/8;
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;
+```
+
+If a request can pass through several proxies, enable `real_ip_recursive`. This often applies to a CDN in front of a container network.
+
+- By default, `real_ip_recursive` is off. nginx uses the last address in the header, even if it belongs to another trusted proxy. When multiple proxies append addresses to `X-Forwarded-For`, this can identify the second-to-last proxy.
+- With `real_ip_recursive on`, nginx reads the chain from right to left. It stops at the first address outside all `set_real_ip_from` ranges. If you trust each proxy in the chain, this is the visitor's address.
+
+## Cloudflare Tunnel
+
+With a Cloudflare Tunnel, `cloudflared` connects to your proxy from localhost or a Docker network address. Cloudflare's edge sets [`CF-Connecting-IP` and `X-Forwarded-For`](https://developers.cloudflare.com/fundamentals/reference/http-headers/#x-forwarded-for) and `cloudflared` forwards both headers. Trust the address that `cloudflared` connects from.
+
+For nginx, use that address in `set_real_ip_from`. Set `real_ip_header` to `CF-Connecting-IP`, which contains only the visitor's address.
+
+```nginx
+# cloudflared runs on the same host, outside Docker:
+set_real_ip_from 127.0.0.1;
+# cloudflared runs in its own container on the same Docker network:
+# set_real_ip_from 172.20.0.0/16;
+
+real_ip_header CF-Connecting-IP;
+real_ip_recursive on;
+```
+
+Cloudflare's public ranges have no effect here. nginx sees only the local address of `cloudflared`.
+
+For [Traefik](#traefik), replace Cloudflare's ranges in `forwardedHeaders.trustedIPs` with the address of `cloudflared`. Traefik then logs the `X-Forwarded-For` value that Cloudflare supplied. The rightmost entry identifies the visitor unless the visitor used a separate proxy to connect to Cloudflare.
+
+If Traefik also serves GeoMetrikks, see [GeoMetrikks behind Traefik](./traefik.mdx#geometrikks-behind-traefik) for the corresponding `APP_TRUSTED_PROXIES` entries.
+
+## SWAG
+
+[linuxserver SWAG](https://github.com/linuxserver/docker-swag) provides a mod to configure realip. Add [`swag-cloudflare-real-ip`](https://github.com/linuxserver/docker-mods/tree/swag-cloudflare-real-ip) to the container.
+
+```dotenv
+DOCKER_MODS=linuxserver/mods:swag-cloudflare-real-ip
+```
+
+At startup, the mod rewrites `/config/nginx/cf_real-ip.conf`. It adds one `set_real_ip_from` directive for each current Cloudflare IPv4 and IPv6 range. It also adds each non-default route from the container's routing table. This trusts every address on the networks that SWAG connects to, including its Docker networks.
+
+Include the file in SWAG's `http` block. Use `/config/nginx/nginx.conf` or a custom file that SWAG includes at startup.
+
+```nginx
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;
+include /config/nginx/cf_real-ip.conf;
+```
+
+For a Cloudflare Tunnel, check whether the file covers the network that `cloudflared` connects from. If it does, no further change is necessary. Otherwise, add a `set_real_ip_from` directive for that address next to the three lines above. For example, use `set_real_ip_from 127.0.0.1;` for localhost.
+
+## Nginx Proxy Manager
+
+If you use NPMplus, skip to the [NPMplus settings](#npmplus).
+
+Append the realip directives to `/data/nginx/custom/http_top.conf` inside the NPM container. Keep the existing `geometrikks_json` format from the [Nginx Proxy Manager guide](./nginx-proxy-manager.mdx#set-up-the-json-log). NPM includes the file at the start of the `http` block, so the directives apply to all hosts.
+
+```nginx
+set_real_ip_from 173.245.48.0/20;
+# ... the rest of your proxy's ranges
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;
+```
+
+Run this command to check the configuration. If the check succeeds, the command reloads nginx inside the NPM container.
+
+```bash
+docker exec <npm-container> sh -c 'nginx -t && nginx -s reload'
+```
+
+## NPMplus
+
+NPMplus already sets `real_ip_header`. If you add it again, nginx reports `"real_ip_header" directive is duplicate`.
+
+In the NPMplus Compose file, set the environment variable for the proxy that connects to NPMplus.
+
+- For Cloudflare, set `TRUST_CLOUDFLARE=true`.
+- For another proxy, set `TRUST_IP` to its addresses or subnets. Separate entries with spaces, as in `TRUST_IP=192.0.2.10 192.0.2.11`.
+
+Run `docker compose up -d` in the NPMplus directory. Check that `client_ip` in the [JSON access log](./nginx-proxy-manager.mdx#npmplus) shows the visitor's address.
+
+## Traefik
+
+Traefik removes `X-Forwarded-For` from requests that come from untrusted peers. Never set `forwardedHeaders.insecure`. That setting allows any client to put a false address in the header and on your map.
+
+To record the chain in the access log, specify the trusted addresses in `trustedIPs` for the entry point.
+
+```yaml
+entryPoints:
+  websecure:
+    forwardedHeaders:
+      trustedIPs:
+        - "173.245.48.0/20"
+        - "103.21.244.0/22"
+        # ... the rest of Cloudflare's published IPv4 and IPv6 ranges
+```
+
+Choose the ranges for the proxy that connects to Traefik.
+
+- For direct connections from Cloudflare, include all the [published IPv4 and IPv6 ranges](https://www.cloudflare.com/ips/). The example shows only two.
+- For a [Cloudflare Tunnel](#cloudflare-tunnel), use the address that `cloudflared` connects from.
+- For another proxy, use that proxy's ranges.
+
+Traefik logs the chain it received from the trusted peer. GeoMetrikks reads the rightmost entry. With one proxy in front of Traefik, that entry identifies the visitor. With several proxies, the entry can identify another proxy. Traefik has no equivalent of nginx's `real_ip_recursive`. Configure the preceding proxy to resolve the visitor's IP address or forward only that address.
+
+If Traefik also serves GeoMetrikks, see [GeoMetrikks behind Traefik](./traefik.mdx#geometrikks-behind-traefik) for the login log settings.
+
+## Caddy
+
+Caddy determines `client_ip` itself. It needs no realip module. Trust only the proxy networks that connect to this Caddy instance. Running Caddy in Docker does not require you to trust every private network.
+
+1. Put the global options block at the top of the Caddyfile.
+2. Under `servers`, set `trusted_proxies` to the proxy's address ranges. For Cloudflare, add all published IPv4 and IPv6 ranges to the same directive. The example shows only two.
+3. Place your existing site blocks and `reverse_proxy` directives after the global options block.
+
+```text
+{
+    servers {
+        trusted_proxies static 173.245.48.0/20 103.21.244.0/22
+        # ... the rest of Cloudflare's published IPv4 and IPv6 ranges
+        trusted_proxies_strict
+        client_ip_headers CF-Connecting-IP X-Forwarded-For
+    }
+}
+```
+
+If clients can reach Caddy directly from the internet, use a firewall or equivalent access rule to restrict access. The `trusted_proxies` setting does not block direct connections.
+
+Put `CF-Connecting-IP` first in `client_ip_headers` so Caddy uses Cloudflare's single address. If another trusted proxy can appear in the chain, keep `X-Forwarded-For` as a fallback. Otherwise, remove it.
+
+Check that `client_ip` in the access log contains the visitor's address. The nginx and Traefik settings above do not apply to Caddy.
+
+## Tailscale-only
+
+If only your Tailscale tailnet can reach the proxy, private peer addresses are normal. To disable the advisories, set the following value.
+
+```dotenv
+APP_PROXY_ADVISORY=false
+```
+
+## What this is not
+
+The `APP_TRUSTED_PROXIES` setting controls how GeoMetrikks resolves the client address for its own requests. See [`geometrikks/lib/client_ip.py`](https://github.com/GilbN/geometrikks/blob/main/geometrikks/lib/client_ip.py). It cannot change the address that the log parser reads from your proxy's access logs.
+
+GeoMetrikks uses this address in the login log, including OpenID Connect logins, and for the Exclude your IP filter. API keys show it as the "Last used" address. The `api_key_rejected`, `api_key_created` and `api_key_revoked` log entries also include it.
+
+1. Add your proxy's address or Docker network to `APP_TRUSTED_PROXIES`.
+2. If a CDN connects directly to your proxy, add its ranges unless your proxy rewrites the peer with `real_ip`.
+3. For a Cloudflare Tunnel, add the address of `cloudflared` instead of Cloudflare's ranges. Only `cloudflared` connects to the proxy.
+
+See [GeoMetrikks behind Traefik](./traefik.mdx#geometrikks-behind-traefik) for examples.
+
+## Existing rows
+
+The change applies to the next line your proxy writes. Existing rows keep the address in the original log line. No backfill changes it. GeoMetrikks never stored requests it discarded as private peers, so it cannot recover them.
+
+## Limits
+
+Both checks need at least 500 lines. The parser checks the last 2,000 lines. An advisory appears when the share of CDN or private addresses reaches 70 percent. It clears when the share falls below 50 percent. The head uses the same thresholds. A source with little traffic or a mix of addresses can stay below the thresholds despite a configuration problem.
+
+For an [agent](./multiple-sources.mdx) with `APP_MODE=agent`, check two places.
+
+- **Settings > Status** on the head shows CDN advisories within about 5 minutes. Every 5 minutes the head scans the last hour of Access Logs rows in the shared database. The scan covers only sources with `LOGPARSER_SEND_LOGS=true`.
+- **Settings > Agents** shows private peer advisories in the agent's row. The database scan cannot detect private peers because GeoMetrikks never stores those lines. The agent reports them in `/health` and its logs. Its heartbeat sends the advisory to the head.
+
+CDN detection requires the GeoLite2 ASN database and the ASN on a parsed access log row. Without the database, all peers count as private or other, even if every request comes from a CDN. With `LOGPARSER_SEND_LOGS=false`, GeoMetrikks creates no access row. Only private peer detection works.
+
+For Cloudflare and Fastly, GeoMetrikks checks local copies of [Cloudflare's ranges](https://www.cloudflare.com/ips/) and [Fastly's ranges](https://api.fastly.com/public-ip-list). New ranges count only after GeoMetrikks updates its copies. For other CDNs, GeoMetrikks checks the ASN alone. Akamai publishes no list. On a quiet server, iCloud Private Relay traffic through Akamai can trigger an Akamai advisory.

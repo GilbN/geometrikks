@@ -1,0 +1,84 @@
+---
+title: API conventions
+description: Follow the GeoMetrikks rules for API versions, field names, error responses and OpenAPI operation IDs.
+---
+
+Use these rules when you add or change an endpoint. Check the API contract in `tests/test_error_contract.py` and the generated OpenAPI document at `resources/generated/openapi.json`.
+
+For authentication, error codes and paging, see the [API reference](../reference/api/index.mdx).
+
+## Versioning
+
+Every REST endpoint starts with `/api/v1`. Renaming or removing a field, path, query parameter or error code breaks scripts that use it. For a breaking change, use the **Breaking:** prefix in the changelog. Explain what callers must change.
+
+1. Put the controller in `geometrikks/domain/<domain>/controllers.py` or the domain's `controllers/` package.
+2. Declare only the controller's path segment, such as `/analytics` or `/crowdsec`.
+3. Register the controller only in `geometrikks/server/routes.py`. One Litestar `Router` adds the version prefix to all API controllers.
+4. After any route or model change, [regenerate the API client](./development.mdx#generated-api-types).
+
+The OpenAPI document and the connection check report the version number from `geometrikks/server/api_version.py`.
+
+The following routes are outside the versioned router.
+
+- WebSocket feeds at `/ws/live`, `/ws/logs` and `/ws/crowdsec`
+- Health probes at `/health` and `/health/ready`
+- The OpenAPI document at `/schema`
+- The service worker and the web UI
+
+## Field casing
+
+Use camelCase for request fields and successful response fields on the wire. Keep Python attributes in snake_case.
+
+- For responses from SQLAlchemy models, use Advanced Alchemy DTOs with `rename_strategy="camel"`.
+- For other request and response models, declare msgspec Structs with `rename="camel"` in the domain's `schemas.py` or `dtos.py`. See `geometrikks/domain/geo/schemas.py` for an example.
+- If a digit follows an underscore, set the wire name with `msgspec.field(name=...)`. By default, msgspec converts `status_2xx` to `status2Xx`. To get `status2xx`, declare `status_2xx: int = msgspec.field(name="status2xx")`.
+- For query parameters, specify the camelCase name with `name=`. Examples include `fromTimestamp`, `startDate` and `ipAddressNotIn`. Put shared parameters in `geometrikks/lib/parameters.py`.
+- Keep path parameters such as `{location_id}` and `{job_id}` in snake_case. They are URL segments.
+- WebSocket frames have a separate format. See [WebSocket messages](../reference/api-guides/websockets.mdx).
+
+Keep the original spelling of data values. For example, `SettingFieldView.key` contains the Python field name of a setting, such as `raw_retention_days`.
+
+Records from `/api/v1/logs/tail` keep the original structlog context keys, such as `request_id` and `status_code`. If you rename those keys, the response no longer matches the log. OpenAPI documents only the stable record fields.
+
+## Errors
+
+For HTTP exceptions and domain errors, `geometrikks/server/exceptions.py` adds a machine-readable `code` to Litestar's JSON error response. The error fields keep Litestar's snake_case names.
+
+```json
+{"status_code": 404, "detail": "Not Found", "code": "not_found"}
+```
+
+In services and shared validation helpers, raise a domain exception from `geometrikks/domain/exceptions.py`. Do not raise HTTP exceptions in these functions. Controllers can raise HTTP exceptions directly.
+
+| Domain exception | HTTP status | Default code |
+| --- | --- | --- |
+| `DomainValidationError` | 400 | `invalid_request` |
+| `DomainNotFoundError` | 404 | `not_found` |
+| `DomainConflictError` | 409 | `conflict` |
+
+To give callers a more specific code, such as `invalid_range`, pass `code=` to the domain exception.
+
+For an `HTTPException` under `/api/`, `handle_http_exception` selects the first code that applies.
+
+1. If the exception class has a `code` attribute, the handler uses it. For example, `InvalidApiKeyError` specifies `api_key_invalid`.
+2. For a `ValidationException`, the handler returns `validation_failed` with details for each field in `extra`.
+3. For other HTTP exceptions, the handler looks up the status in `_STATUS_CODES`. If the status has no entry, the handler uses `http_error`.
+
+For an `HTTPException` with status 500, the handler replaces `detail` with `Internal Server Error` to hide the exception text. With `APP_DEBUG=true`, the client receives the traceback instead. For other unhandled exceptions, Litestar returns its default 500 response without a `code`.
+
+The CrowdSec client error handlers return `crowdsec_unreachable`, `crowdsec_credentials_rejected` or `crowdsec_unsupported`. The RDAP client error handler returns `rdap_unavailable`.
+
+Like authentication, `handle_not_found` covers all paths under `/api/`. Every 404 there has the JSON error body, even for unknown and unversioned paths. Other 404 responses, such as those for missing static files, have an empty body.
+
+Each new error code becomes part of the API contract.
+
+1. Document the code in the Errors section of the introduction in `geometrikks/server/openapi_docs.py`. This text appears in the [API reference](../reference/api/index.mdx).
+2. Cover the code in `tests/test_error_contract.py`.
+
+## Operation IDs
+
+GeoMetrikks uses Litestar's default operation IDs. Litestar generates each ID from the path and handler function name. The TypeScript client uses the ID to name its functions and types.
+
+For example, `get_summary` handles `GET /api/v1/analytics/summary`. Its operation ID is `ApiV1AnalyticsSummaryGetSummary`. The generated client function is `apiV1AnalyticsSummaryGetSummary`.
+
+Moving a route or renaming a handler changes the client function name. Keep full paths and handler names stable. If you change either, update every caller in the same change.
