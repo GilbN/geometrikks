@@ -159,8 +159,7 @@ export function BytesChart() {
                 }
           }
           yAxis={{
-            width: 64,
-            tickFormatter: (v: number) => formatBytes(v),
+            tickFormatter: formatBytes,
             scale: axis.scale,
             domain: axis.domain,
             ticks: axis.ticks,

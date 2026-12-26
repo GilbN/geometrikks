@@ -32,7 +32,7 @@ describe("barSpacer", () => {
 })
 
 describe("formatLogCount", () => {
-  it("keeps log tick labels short enough for the 48px axis", () => {
+  it("abbreviates large counts on a log scale", () => {
     expect(formatLogCount(10)).toBe("10")
     expect(formatLogCount(1000)).toBe("1K")
     expect(formatLogCount(100000)).toBe("100K")

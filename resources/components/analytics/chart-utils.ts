@@ -43,10 +43,6 @@ const compactCount = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 1,
 })
 
-/**
- * Log count ticks: log ceilings round up to the next power of ten, so full
- * labels such as "100,000" overflow the 48px axis on narrow cards.
- */
 export function formatLogCount(value: number): string {
   return compactCount.format(value)
 }

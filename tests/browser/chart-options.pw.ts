@@ -286,8 +286,7 @@ test.describe("requests chart", () => {
     await expect(card.getByRole("button", { name: "Chart options: Requests, Log" })).toBeVisible()
     await expect(card.locator(".recharts-line")).toHaveCount(4)
     // Smallest value 1 is exactly a power: domain [0.1, 100000], thinned to
-    // every other power, and integer series drop the 0.1 tick. Log count
-    // ticks use compact labels so they fit the 48px axis.
+    // every other power, and integer series drop the 0.1 tick.
     await expect(
       card.locator(".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value"),
     ).toHaveText(["10", "1K", "100K"])

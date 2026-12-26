@@ -4,14 +4,14 @@
  */
 import { geoMarks } from "@/lib/color-vision"
 import { ChartLegendRow } from "@/components/analytics/chart-legend-row"
-import { useMemo, useRef, useState } from "react"
-import { Area, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts"
+import { useMemo, useState } from "react"
+import { Area, CartesianGrid, ComposedChart, Line } from "recharts"
 import { SignalPanel } from "@/components/data/signal-panel"
 import { dataState } from "@/components/data/types"
 import { ChartOptionsMenu, ScaleNotes } from "@/components/analytics/chart-options-menu"
 import { AREA_BARS_OPTIONS, barSpacer, formatLogCount } from "@/components/analytics/chart-utils"
 import { StackedBarsLayer, type StackedBarSeries } from "@/components/analytics/stacked-bars"
-import { stepChartBucket, useHourlyTicks } from "@/components/analytics/time-chart"
+import { stepChartBucket, TimeAxis, ValueAxis } from "@/components/analytics/time-chart"
 import {
   ChartContainer,
   ChartTooltip,
@@ -64,23 +64,12 @@ function GeoLogsChartBody({
   barSpacerStyle: ReturnType<typeof barSpacer>
   animationKey: string
 }) {
-  const chartRef = useRef<HTMLDivElement>(null)
-  const timestamps = useMemo(() => rows.map((row) => row.timestamp), [rows])
-  // Short Area views use Recharts' point scale, where hourlyTicks' band-center margin can clip an edge label.
-  const tickGranularity = bars || rows.length > 50 ? granularity : undefined
-  const ticks = useHourlyTicks(chartRef, timestamps, tickGranularity, 48)
-
   const inspect = (state: unknown, announce: boolean) => {
     const time = (state as { activeLabel?: unknown }).activeLabel
     select(typeof time === "string" ? time : null, announce)
   }
   return (
-    <ChartContainer
-      ref={chartRef}
-      config={chartConfig}
-      onResize={onResize}
-      className="h-[280px] w-full"
-    >
+    <ChartContainer config={chartConfig} onResize={onResize} className="h-[280px] w-full">
       <ComposedChart
         accessibilityLayer={false}
         onMouseMove={(state) => inspect(state, false)}
@@ -91,22 +80,8 @@ function GeoLogsChartBody({
         data={rows as { timestamp: string; totalEvents: number; uniqueIps: number }[]}
       >
         <CartesianGrid vertical={false} />
-        <XAxis
-          dataKey="timestamp"
-          scale={bars ? "band" : undefined}
-          tickLine={false}
-          axisLine={false}
-          ticks={ticks?.ticks}
-          interval={ticks ? 0 : "preserveEnd"}
-          tickFormatter={(v: string) => (ticks ? ticks.format(v) : formatTs(v, granularity))}
-        />
-        <YAxis
-          tickLine={false}
-          axisLine={false}
-          width={48}
-          tickFormatter={(v: number) => (scale === "log" ? formatLogCount(v) : formatNumber(v))}
-          {...axis}
-        />
+        <TimeAxis rows={rows} granularity={granularity} band={bars} />
+        <ValueAxis tickFormatter={scale === "log" ? formatLogCount : formatNumber} {...axis} />
         <ChartTooltip
           active={inspecting ? false : undefined}
           content={<TimeSeriesTooltip granularity={granularity} />}

@@ -8,6 +8,7 @@ import { useRequestActions } from "./request-actions"
 import { SymbolMark } from "@/components/status-marks"
 import type { MarkShape } from "@/lib/color-vision"
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -27,11 +28,7 @@ import {
 } from "recharts"
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart"
 import { BROWSER_TZ, formatTs } from "@/lib/datetime"
-import {
-  isLayoutTransitioning,
-  measureContentBox,
-  observeSettledResize,
-} from "@/lib/layout-transition"
+import { isLayoutTransitioning } from "@/lib/layout-transition"
 import { cn } from "@/lib/utils"
 import {
   useChartZoom,
@@ -41,7 +38,7 @@ import {
   type ChartCursor,
 } from "./chart-cursor"
 import { isIsolated } from "./status-series"
-import { dragSelection, hourlyTicks, type DragSelection, type TimeTicks } from "./traffic-series"
+import { dragSelection, hourlyTicks, type DragSelection } from "./traffic-series"
 import { useReadsRawRows } from "./use-traffic-buckets"
 
 type Row = { timestamp: string }
@@ -313,50 +310,51 @@ function CursorOverlay({
   )
 }
 
-function sameTicks(a: TimeTicks | null, b: TimeTicks | null): boolean {
-  if (a === b) return true
-  if (!a || !b || a.ticks.length !== b.ticks.length) return false
-  for (let i = 0; i < a.ticks.length; i++) {
-    if (a.ticks[i] !== b.ticks[i]) return false
-  }
-  return true
+export function ValueAxis(props: React.ComponentProps<typeof YAxis>) {
+  // Recharts measures the fallback font if the chart loads before the web font.
+  const [fontStatus, setFontStatus] = useState(() => document.fonts.status)
+  useEffect(() => {
+    if (!props.hide && fontStatus === "loading") {
+      void document.fonts.ready.then(() => setFontStatus("loaded"))
+    }
+  }, [fontStatus, props.hide])
+  return <YAxis key={fontStatus} width="auto" tickLine={false} axisLine={false} {...props} />
 }
 
-/**
- * Tracks the hourly x-axis tick list for `frameRef`. Computes ticks during
- * render via `useMemo`, and on resize only updates `width` state once a layout
- * transition settles and the tick set changes.
- */
-export function useHourlyTicks(
-  frameRef: React.RefObject<HTMLDivElement | null>,
-  timestamps: readonly string[],
-  granularity: string | undefined,
-  yAxisWidth: number,
-): TimeTicks | null {
-  const [width, setWidth] = useState(0)
+export function TimeAxis({
+  rows,
+  granularity,
+  band,
+  height,
+}: {
+  rows: readonly Row[]
+  granularity: string | undefined
+  band: boolean
+  height?: number
+}) {
+  const width = usePlotArea()?.width ?? 0
+  const timestamps = useMemo(() => rows.map((row) => row.timestamp), [rows])
+  // A short point scale puts the first and last labels on the edges. Let Recharts fit them.
   const ticks = useMemo(
-    () => hourlyTicks(timestamps, granularity, width - yAxisWidth - 10),
-    [timestamps, granularity, width, yAxisWidth],
+    () => (band || timestamps.length > 50 ? hourlyTicks(timestamps, granularity, width) : null),
+    [band, timestamps, granularity, width],
   )
-  const ticksRef = useRef(ticks)
-  ticksRef.current = ticks
-
-  useLayoutEffect(() => {
-    const node = frameRef.current
-    if (!node || granularity !== "hourly" || timestamps.length === 0) return
-
-    const syncWidth = (nextWidth: number) => {
-      const nextTicks = hourlyTicks(timestamps, granularity, nextWidth - yAxisWidth - 10)
-      if (!sameTicks(ticksRef.current, nextTicks)) setWidth(nextWidth)
-    }
-
-    syncWidth(measureContentBox(node).width)
-    return observeSettledResize(node, {
-      onResize: ({ width: nextWidth }) => syncWidth(nextWidth),
-    })
-  }, [frameRef, timestamps, granularity, yAxisWidth])
-
-  return ticks
+  const formatTick = useCallback(
+    (value: string) => (ticks ? ticks.format(value) : formatTs(value, granularity)),
+    [ticks, granularity],
+  )
+  return (
+    <XAxis
+      dataKey="timestamp"
+      scale={band ? "band" : undefined}
+      height={height}
+      tickLine={false}
+      axisLine={false}
+      ticks={ticks?.ticks}
+      interval={ticks ? 0 : "preserveEnd"}
+      tickFormatter={formatTick}
+    />
+  )
 }
 
 type Touch = {
@@ -541,7 +539,7 @@ export function TimeChart({
   range: TimeRange
   cursor: ChartCursor
   marks: CursorMarks
-  yAxis: React.ComponentProps<typeof YAxis> & { width: number }
+  yAxis: React.ComponentProps<typeof YAxis>
   stackOffset?: "expand"
   className?: string
   /** A drag shorter than this is a click or a slip, not a zoom. */
@@ -584,9 +582,6 @@ export function TimeChart({
   const actions = useRequestActions(id, rows, granularity, range, utcDays, frameRef)
   /** The bucket a mouse drag started on, the pointer it captured, and where it went down. */
   const dragStart = useRef<{ bucket: number; pointerId: number; x: number } | null>(null)
-
-  const timestamps = useMemo(() => rows.map((row) => row.timestamp), [rows])
-  const ticks = useHourlyTicks(frameRef, timestamps, granularity, yAxis.width)
 
   /** The bucket under `clientX`; off the plot that is null, or the nearest edge with `clamp`. */
   const bucketAt = (clientX: number, clamp = false): number | null => {
@@ -882,21 +877,9 @@ export function TimeChart({
           accessibilityLayer={false}
         >
           {grid && <CartesianGrid vertical={false} />}
-          <XAxis
-            dataKey="timestamp"
-            // Line-only charts would otherwise run edge to edge; a band puts every
-            // chart's hours in the middle of their slots, so the three line up.
-            scale="band"
-            height={axisHeight}
-            tickLine={false}
-            axisLine={false}
-            ticks={ticks?.ticks}
-            interval={ticks ? 0 : "preserveEnd"}
-            tickFormatter={(value: string) =>
-              ticks ? ticks.format(value) : formatTs(value, granularity)
-            }
-          />
-          <YAxis tickLine={false} axisLine={false} niceTicks="snap125" {...yAxis} />
+          {/* A band centres each hour in its slot, including on line charts. */}
+          <TimeAxis rows={rows} granularity={granularity} band height={axisHeight} />
+          <ValueAxis niceTicks="snap125" {...yAxis} />
           {children}
           <ChartGeometrySync rows={rows} geometry={geometry} layoutStore={cursorLayoutStore} />
         </ComposedChart>

@@ -220,8 +220,7 @@ export function RequestsChart({ className }: { className?: string }) {
               : usesStackedBars
                 ? { allowDataOverflow: true }
                 : {}),
-            tickFormatter:
-              options.scale === "log" ? formatLogCount : (v: number) => formatNumber(v),
+            tickFormatter: options.scale === "log" ? formatLogCount : formatNumber,
           }
 
   const prefix = useId()
@@ -378,7 +377,7 @@ export function RequestsChart({ className }: { className?: string }) {
           range={{ startMs: Date.parse(data.startDate), endMs: Date.parse(data.endDate) }}
           cursor={cursor}
           marks={marks}
-          yAxis={{ width: 48, ...yAxis }}
+          yAxis={yAxis}
           onResize={onResize}
           className="h-[232px] max-md:h-[170px]"
         >
