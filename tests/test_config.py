@@ -240,6 +240,7 @@ def test_log_formats_import_only_value_points_at_import_logs(monkeypatch) -> Non
     assert "import-logs" in message
     assert "geometrikks-json" in message
     assert NPM_DOCS_URL in message
+    assert "README" not in message
 
 
 def test_server_name_default_is_machine_hostname(monkeypatch) -> None:
