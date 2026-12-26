@@ -159,14 +159,24 @@ test.describe("desktop", () => {
     await expect(badgeIn(openSheet(page))).toBeVisible()
   })
 
-  test("the inspector header marks a listed IP", async ({ page }) => {
-    await setup(page)
+  test("the inspector marks a listed IP until the blacklist turns off", async ({ page }) => {
+    await page.clock.install()
+    const recorded = await setup(page)
     await page.goto(`/access-logs?inspect=${LISTED_IP}`)
     const sheet = openSheet(page)
     const badge = badgeIn(sheet)
     await expect(badge).toBeVisible()
     await badge.hover()
     await expect(page.getByRole("tooltip")).toHaveText(BADGE_HINT)
+
+    recorded.status = { ...statusOn, blacklistEnabled: false }
+    const statusAnswered = page.waitForResponse("**/api/v1/abuseipdb/status")
+    await page.clock.fastForward("01:05")
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+    )
+    await statusAnswered
+    await expect(badge).toHaveCount(0)
   })
 
   test("the inspector leaves an unlisted IP unmarked", async ({ page }) => {
@@ -191,23 +201,6 @@ test.describe("desktop", () => {
     await page.waitForTimeout(SETTLE_MS)
     await expect(badgeIn(sheet)).toHaveCount(0)
     expect(recorded.blacklistRequests).toBe(0)
-  })
-
-  test("turning the feature off mid-session removes the mark", async ({ page }) => {
-    await page.clock.install()
-    const recorded = await setup(page)
-    await page.goto(`/access-logs?inspect=${LISTED_IP}`)
-    const badge = badgeIn(openSheet(page))
-    await expect(badge).toBeVisible()
-
-    recorded.status = { ...statusOn, blacklistEnabled: false }
-    const statusAnswered = page.waitForResponse("**/api/v1/abuseipdb/status")
-    await page.clock.fastForward("01:05")
-    await page.evaluate(() =>
-      document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
-    )
-    await statusAnswered
-    await expect(badge).toHaveCount(0)
   })
 
   test("the access log outlines a listed IP", async ({ page }) => {
