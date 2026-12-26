@@ -1,9 +1,11 @@
 """Shared helpers for hand-built test apps."""
 from __future__ import annotations
 
+import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import fields
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
@@ -15,7 +17,7 @@ from geometrikks.services.logparser.error_lines import ErrorFields, ErrorLine
 from geometrikks.services.logparser.error_signature import error_signature, problem_key
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator
+    from collections.abc import AsyncGenerator, Callable
 
 
 def ambient_settings_dependency() -> dict[str, Provide]:
@@ -78,3 +80,21 @@ def make_error_line(**overrides: Any) -> ErrorLine:
             error_line.log_format, error_line.level, error_line.signature
         )
     return error_line
+
+
+async def wait_until(predicate: Callable[[], object], timeout: float = 10.0) -> None:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while not predicate():
+        assert loop.time() < deadline, "condition not met in time"
+        await asyncio.sleep(0.005)
+
+
+def fake_city() -> SimpleNamespace:
+    return SimpleNamespace(
+        country=SimpleNamespace(iso_code="AU", name="Australia"),
+        city=SimpleNamespace(name=None),
+        location=SimpleNamespace(latitude=-33.5, longitude=143.2, time_zone="Australia/Sydney"),
+        subdivisions=SimpleNamespace(most_specific=SimpleNamespace(name=None, iso_code=None)),
+        postal=SimpleNamespace(code=None),
+    )

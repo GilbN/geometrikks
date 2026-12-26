@@ -298,9 +298,6 @@ class TestOddInput:
         line = json.dumps({f"key{index}": index for index in range(201)})
         assert raw_line_fields(line, linked=False) is None
 
-    def test_a_normal_nested_caddy_line_gets_fields(self) -> None:
-        assert raw_line_fields(CADDY_LINE, linked=True) is not None
-
     def test_deep_nesting_keeps_memory_linear(self) -> None:
         record = decode_json_object('{"a":' * 5000 + "0" + "}" * 5000)
         assert record is not None

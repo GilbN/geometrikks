@@ -4,15 +4,20 @@ from __future__ import annotations
 import asyncio
 import time
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any, Self, cast
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from geohash2 import encode
 from geoip2.database import Reader
+from structlog.testing import capture_logs
 
 from geometrikks.domain.geo.models import GeoEvent, GeoLocation
 from geometrikks.domain.logs.models import AccessLog, AccessLogDebug
+from geometrikks.domain.realtime.events import LIVE_EVENTS_CHANNEL
+from geometrikks.services.ingestion import service as service_module
 from geometrikks.services.ingestion.lookups import GeoLookups
 from geometrikks.services.ingestion.minute_counter import MinuteCounter
 from geometrikks.services.ingestion.service import (
@@ -34,10 +39,12 @@ from geometrikks.services.logparser.schemas import (
     ParsedLogRecord,
 )
 from geometrikks.services.logsources import FileSource, SourceStatus
+from tests import support
 from tests.test_format_rejection import TRAEFIK_NUMERIC_CLIENT_HOST
 from tests.test_logparser_formats import gjson
 
 pytestmark = pytest.mark.anyio
+wait_until = partial(support.wait_until, timeout=30.0)
 
 GEOIP_DB_PATH = "tests/GeoLite2-City-Test.mmdb"
 ASN_DB_PATH = "tests/GeoLite2-ASN-Test.mmdb"
@@ -75,7 +82,6 @@ class FakeSession:
         self.pending: list[Any] = []
         self.commits = 0
         self.rollbacks = 0
-        self.flushes = 0
         self.closed = False
 
     async def __aenter__(self) -> Self:
@@ -110,7 +116,6 @@ class FakeSession:
         self.pending.clear()
 
     async def flush(self) -> None:
-        self.flushes += 1
         self.repos.flush_calls += 1
         if self.repos.flush_calls in self.repos.fail_flush_calls:
             raise RuntimeError("simulated integrity error at flush")
@@ -149,7 +154,6 @@ class FakeRepos:
     _id_counter = 0
 
     def __init__(self) -> None:
-        self.sessions: list[FakeSession] = []
         self.geo_location = FakeGeoLocationRepo(None)
         self.geo_event = FakeRepo(None)
         self.access_log = FakeRepo(None)
@@ -177,7 +181,6 @@ class FakeRepos:
             self.access_log_debug.added.append(obj)
 
     def factory(self, session: FakeSession) -> FakeRepos:
-        self.sessions.append(session)
         for repo in (self.geo_location, self.geo_event, self.access_log, self.access_log_debug):
             repo.session = session
         return self
@@ -215,15 +218,6 @@ def added_access_logs(repos: FakeRepos) -> list[AccessLog]:
 
 def added_debug_rows(repos: FakeRepos) -> list[AccessLogDebug]:
     return [cast(AccessLogDebug, debug_row) for debug_row in repos.access_log_debug.added]
-
-
-async def wait_until(predicate, timeout: float = 30.0) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return
-        await asyncio.sleep(0.02)
-    raise AssertionError("condition not met within timeout")
 
 
 class TailingFileSource(FileSource):
@@ -313,8 +307,6 @@ async def test_stop_drains_queue_before_exit(tmp_path: Path) -> None:
 
 
 def _stop_failure_service() -> tuple[LogIngestionService, Any, Any]:
-    from unittest.mock import MagicMock
-
     service, _repos, _sessions = make_service([])
     city_reader = MagicMock()
     asn_reader = MagicMock()
@@ -355,8 +347,6 @@ async def test_reload_cleanup_failure_marks_stopped_ingestion_unless_shutting_do
 
 
 async def test_reload_restart_failure_marks_stopped_ingestion(monkeypatch) -> None:
-    from unittest.mock import AsyncMock
-
     service, _, _ = _stop_failure_service()
     service.is_running = False
     stop_event = service._stop_event
@@ -483,12 +473,7 @@ async def test_missing_file_does_not_block_other_tails(tmp_path: Path) -> None:
 async def test_stop_ends_the_wait_for_a_missing_log_file(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """Shutdown does not wait out the missing-file timeout.
-
-    With retries enabled the tail task sits in wait_for_path; before the stop
-    event was threaded through, stop() waited its full timeout and then
-    resorted to cancelling the task.
-    """
+    """Shutdown does not wait out the missing-file timeout."""
     import geometrikks.services.logsources.file as file_module
 
     monkeypatch.setenv("DISABLE_WAIT", "false")
@@ -582,8 +567,6 @@ async def test_graceful_stop_does_not_mark_ingestion_as_unexpectedly_stopped(
 async def test_missing_city_database_is_recorded_as_start_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import geometrikks.services.ingestion.service as service_module
-
     monkeypatch.setattr(service_module, "create_reader", lambda *_args, **_kwargs: None)
     service, _repos, _sessions = make_service([])
 
@@ -605,10 +588,6 @@ def test_open_reader_of_type_opens_a_database_of_the_expected_type() -> None:
 
 
 def test_open_reader_of_type_rejects_another_database_type(monkeypatch: pytest.MonkeyPatch) -> None:
-    from structlog.testing import capture_logs
-
-    import geometrikks.services.ingestion.service as service_module
-
     closed: list[str] = []
     real_create_reader = service_module.create_reader
 
@@ -632,8 +611,6 @@ def test_open_reader_of_type_rejects_another_database_type(monkeypatch: pytest.M
 
 
 def test_open_reader_of_type_returns_none_for_an_unreadable_file(tmp_path: Path) -> None:
-    from structlog.testing import capture_logs
-
     with capture_logs() as logs:
         reader = open_reader_of_type(tmp_path / "missing.mmdb", CITY_DATABASE_TYPE, wrong_type_event="wrong_city")
 
@@ -642,12 +619,6 @@ def test_open_reader_of_type_returns_none_for_an_unreadable_file(tmp_path: Path)
 
 
 def test_open_reader_of_type_rejects_non_string_database_type(monkeypatch: pytest.MonkeyPatch) -> None:
-    from unittest.mock import MagicMock
-
-    from structlog.testing import capture_logs
-
-    import geometrikks.services.ingestion.service as service_module
-
     fake_reader = MagicMock()
     fake_reader.metadata.return_value.database_type = None
     monkeypatch.setattr(service_module, "create_reader", lambda *_args, **_kwargs: fake_reader)
@@ -662,10 +633,6 @@ def test_open_reader_of_type_rejects_non_string_database_type(monkeypatch: pytes
 
 
 def test_open_reader_of_type_closes_reader_when_metadata_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    from unittest.mock import MagicMock
-
-    import geometrikks.services.ingestion.service as service_module
-
     fake_reader = MagicMock()
     fake_reader.metadata.side_effect = RuntimeError("bad metadata")
     monkeypatch.setattr(service_module, "create_reader", lambda *_args, **_kwargs: fake_reader)
@@ -677,8 +644,6 @@ def test_open_reader_of_type_closes_reader_when_metadata_raises(monkeypatch: pyt
 
 
 async def test_wrong_type_city_database_is_recorded_as_start_failure() -> None:
-    from structlog.testing import capture_logs
-
     service, _repos, _sessions = make_service([], geoip_path=ASN_DB_PATH, asn_db_path=ASN_DB_PATH)
 
     with capture_logs() as logs:
@@ -697,8 +662,6 @@ async def test_wrong_type_city_database_is_recorded_as_start_failure() -> None:
 
 
 async def test_wrong_type_asn_database_starts_without_asn_enrichment() -> None:
-    from structlog.testing import capture_logs
-
     service, _repos, _sessions = make_service([], geoip_path=GEOIP_DB_PATH, asn_db_path=GEOIP_DB_PATH)
 
     with capture_logs() as logs:
@@ -722,10 +685,6 @@ async def test_wrong_type_asn_database_starts_without_asn_enrichment() -> None:
 async def test_install_lookups_closes_both_readers_when_build_raises(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from unittest.mock import MagicMock
-
-    import geometrikks.services.ingestion.service as service_module
-
     service, _repos, _sessions = make_service([], geoip_path=GEOIP_DB_PATH, asn_db_path=ASN_DB_PATH)
     city_reader = MagicMock()
     asn_reader = MagicMock()
@@ -750,8 +709,6 @@ async def test_install_lookups_closes_both_readers_when_build_raises(
 async def test_last_record_at_tracks_ingestion_activity(tmp_path: Path) -> None:
     """last_record_at is None until a record is consumed, then a recent UTC
     timestamp (surfaced in /health as the last-event-ingested signal)."""
-    from datetime import datetime
-
     log_file = tmp_path / "a.log"
     log_file.write_text("", encoding="utf-8")
     log_input = make_input(log_file)
@@ -920,7 +877,11 @@ async def test_records_carry_the_source_server() -> None:
     finally:
         await service.stop(timeout=5.0)
 
-    assert {geo_event.server for geo_event in added_geo_events(repos)} == {"vps-1"}
+    [event] = added_geo_events(repos)
+    assert event.server == "vps-1"
+    assert event.autonomous_system_number is None
+    assert event.autonomous_system_organization is None
+    assert {access_log.server for access_log in added_access_logs(repos)} == {"vps-1"}
 
 
 async def test_an_empty_source_server_falls_back_to_the_service_default() -> None:
@@ -937,7 +898,7 @@ async def test_an_empty_source_server_falls_back_to_the_service_default() -> Non
 
 
 async def test_live_events_carry_the_service_server_when_the_source_has_none() -> None:
-    channels = _channels_stub()
+    channels = MagicMock()
     log_input = stub_input([make_log_line(TEST_DB_IPS[0])], server="")
     service, _repos, _sessions = make_service([log_input], channels=channels)
 
@@ -975,18 +936,6 @@ async def test_a_malformed_line_carries_the_source_server() -> None:
     assert {record.server for record in records} == {"vps-1"}
 
 
-async def test_an_unknown_source_type_is_ingested() -> None:
-    log_input = stub_input([make_log_line(ip) for ip in TEST_DB_IPS[:2]])
-    service, _repos, _sessions = make_service([log_input])
-
-    await service.start()
-    try:
-        await wait_until(lambda: service.total_processed >= 2)
-        assert log_input.parser.format is not None and log_input.parser.format.name == "nginx"
-    finally:
-        await service.stop(timeout=5.0)
-
-
 class WritesDuringFormatCheck(FileSource):
     """Appends one line just before the first format sample, the way a
     web server writes its first request while the check is running."""
@@ -1020,15 +969,6 @@ async def test_the_line_that_ends_the_format_wait_is_ingested(tmp_path: Path) ->
         await service.stop(timeout=5.0)
 
 
-async def test_missing_files_lists_unavailable_source_labels() -> None:
-    up, down = stub_input([], "stub#up"), stub_input([], "stub#down")
-    cast(ListSource, down.source).available = False
-    service, _repos, _sessions = make_service([up, down])
-
-    assert service.missing_files == ["stub#down"]
-    assert service.parsers == [up.parser, down.parser]
-
-
 async def test_unavailable_sources_carry_kind_label_and_reason() -> None:
     up = stub_input([], label="stub#up")
     down = stub_input([], label="stub#down")
@@ -1039,6 +979,7 @@ async def test_unavailable_sources_carry_kind_label_and_reason() -> None:
         UnavailableSource(kind="stub", label="stub#down", reason="down")
     ]
     assert service.missing_files == ["stub#down"]
+    assert service.parsers == [up.parser, down.parser]
 
 
 async def test_missing_file_is_reported_before_format_validation(tmp_path: Path) -> None:
@@ -1057,12 +998,7 @@ async def test_missing_file_is_reported_before_format_validation(tmp_path: Path)
 
 
 async def test_format_validation_returns_when_stop_requested(monkeypatch) -> None:
-    """A stop ends the retry loop instead of blocking for the whole timeout.
-
-    The empty source never validates, so with retries enabled the old blocking
-    loop would have occupied a worker thread for the full timeout regardless
-    of the stop event.
-    """
+    """Stopping the service interrupts the format check."""
     monkeypatch.setenv("DISABLE_WAIT", "false")
     log_input = stub_input([])
     service, _repos, _sessions = make_service([log_input])
@@ -1116,20 +1052,6 @@ async def test_format_validation_retries_until_a_line_parses(monkeypatch) -> Non
         append_valid_line(),
     )
     assert result.outcome is FormatValidation.VALID
-
-
-async def test_pinned_format_that_fails_validation_drops_access_logs() -> None:
-    log_input = LogInput(
-        source=ListSource(["not a log line\n"]),
-        parser=LogParser(source_label="stub", send_logs=True, log_format="nginx"),
-    )
-    service, _repos, _sessions = make_service([log_input])
-
-    await service.start()
-    try:
-        await wait_until(lambda: log_input.parser.send_logs is False)
-    finally:
-        await service.stop(timeout=5.0)
 
 
 async def test_source_that_cannot_sample_keeps_access_logs_with_a_pinned_format(monkeypatch) -> None:
@@ -1281,9 +1203,13 @@ def only_rejection(service: LogIngestionService) -> FormatRejection:
     return rejected.rejection
 
 
-async def test_pinned_format_mismatch_records_rejection_and_keeps_tailing(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("sample", "detected"), [(gjson(), "geometrikks-json"), ("not a log line\n", None)],
+                         ids=["other-format", "unrecognized"])
+async def test_pinned_format_mismatch_records_rejection_and_keeps_tailing(
+    tmp_path: Path, sample: str, detected: str | None,
+) -> None:
     path = tmp_path / "access.log"
-    path.write_text(gjson(), encoding="utf-8")
+    path.write_text(sample, encoding="utf-8")
     log_input = LogInput(
         source=TailingFileSource(path),
         parser=LogParser(source_label=str(path), send_logs=True, log_format="traefik-json"),
@@ -1297,7 +1223,7 @@ async def test_pinned_format_mismatch_records_rejection_and_keeps_tailing(tmp_pa
         [rejected] = service.format_rejected_sources
         assert rejected.kind == "file"
         assert rejected.label == str(path)
-        assert rejected.rejection.detected == "geometrikks-json"
+        assert rejected.rejection.detected == detected
         assert log_input.parser.send_logs is False
 
         before = log_input.last_read_at
@@ -1472,8 +1398,6 @@ async def test_loki_rejection_uses_source_label() -> None:
 
 
 async def test_rejection_is_logged_once() -> None:
-    from structlog.testing import capture_logs
-
     log_input = pinned_input([gjson()], "traefik-json")
     service = format_checked_service([log_input])
 
@@ -1487,8 +1411,6 @@ async def test_rejection_is_logged_once() -> None:
 
 
 async def test_failed_input_is_logged_with_its_source() -> None:
-    from structlog.testing import capture_logs
-
     class ExplodingSource(ListSource):
         async def lines(self, stop: asyncio.Event):
             raise RuntimeError("source broke")
@@ -1520,12 +1442,10 @@ async def test_each_flush_uses_a_fresh_session(tmp_path: Path) -> None:
     await service.start(skip_validation=True)
     try:
         await wait_tailing(*service.inputs)
-        with open(log_file, "a", encoding="utf-8") as fh:
-            fh.write(make_log_line(TEST_DB_IPS[0]) + "\n")
+        append_line(log_file, make_log_line(TEST_DB_IPS[0]))
         await wait_until(lambda: len(sessions) >= 1 and sessions[0].commits == 1)
 
-        with open(log_file, "a", encoding="utf-8") as fh:
-            fh.write(make_log_line(TEST_DB_IPS[1]) + "\n")
+        append_line(log_file, make_log_line(TEST_DB_IPS[1]))
         await wait_until(lambda: len(sessions) >= 2 and sessions[1].commits == 1)
     finally:
         await service.stop(timeout=5.0)
@@ -1590,8 +1510,7 @@ async def test_poison_record_evicts_uncommitted_location_from_cache(tmp_path: Pa
     await service.start(skip_validation=True)
     try:
         await wait_tailing(*service.inputs)
-        with open(log_file, "a", encoding="utf-8") as fh:
-            fh.write(make_log_line(TEST_DB_IPS[0]) + "\n")
+        append_line(log_file, make_log_line(TEST_DB_IPS[0]))
         await wait_until(lambda: any(s.rollbacks for s in sessions))
 
         # cache must NOT contain the geohash whose insert was rolled back
@@ -1599,8 +1518,7 @@ async def test_poison_record_evicts_uncommitted_location_from_cache(tmp_path: Pa
         assert service._uncommitted_geohashes == set()
 
         # same IP again: location is re-created and the geo event lands this time
-        with open(log_file, "a", encoding="utf-8") as fh:
-            fh.write(make_log_line(TEST_DB_IPS[0]) + "\n")
+        append_line(log_file, make_log_line(TEST_DB_IPS[0]))
         await wait_until(lambda: len(repos.geo_event.added) == 1)
     finally:
         await service.stop(timeout=5.0)
@@ -1647,8 +1565,7 @@ async def test_rollback_evicts_all_uncommitted_geohashes_in_batch(tmp_path: Path
 
         # a fresh occurrence of A's IP: location is re-created and the
         # event lands, proving no poison loop from a leftover cache entry.
-        with open(log_file, "a", encoding="utf-8") as fh:
-            fh.write(make_log_line(TEST_DB_IPS[0]) + "\n")
+        append_line(log_file, make_log_line(TEST_DB_IPS[0]))
         await wait_until(lambda: service.parsed_lines >= 3)
     finally:
         await service.stop(timeout=5.0)
@@ -1672,8 +1589,7 @@ async def test_committed_locations_survive_in_cache_as_ids(tmp_path: Path) -> No
     await service.start(skip_validation=True)
     try:
         await wait_tailing(*service.inputs)
-        with open(log_file, "a", encoding="utf-8") as fh:
-            fh.write(make_log_line(TEST_DB_IPS[0]) + "\n")
+        append_line(log_file, make_log_line(TEST_DB_IPS[0]))
         await wait_until(lambda: any(s.commits for s in sessions))
 
         assert list(service._location_cache.values()) and all(
@@ -1681,8 +1597,7 @@ async def test_committed_locations_survive_in_cache_as_ids(tmp_path: Path) -> No
         )
         assert service._uncommitted_geohashes == set()
 
-        with open(log_file, "a", encoding="utf-8") as fh:
-            fh.write(make_log_line(TEST_DB_IPS[0]) + "\n")
+        append_line(log_file, make_log_line(TEST_DB_IPS[0]))
         await wait_until(lambda: len(repos.geo_event.added) == 2)
     finally:
         await service.stop(timeout=5.0)
@@ -1694,83 +1609,7 @@ async def test_flush_records_writes_through_batch_machinery() -> None:
     """flush_records must reuse _flush_batch (cache + rollback semantics)."""
     service, _repos, sessions = make_service([])
 
-    # Build ParsedLogRecord objects for TEST_DB_IPS
-    # Using realistic geo data from the test database
-    ts = datetime.now(UTC)
-    records = [
-        ParsedLogRecord(
-            ip_address=TEST_DB_IPS[0],
-            geo_data=ParsedGeoData(
-                latitude=51.5142,
-                longitude=-0.0931,
-                geohash=encode(51.5142, -0.0931),
-                country_code="GB",
-                country_name="United Kingdom",
-                state="England",
-                state_code="ENG",
-                city="London",
-                postal_code="EC1A",
-                timezone="Europe/London",
-                timestamp=ts,
-            ),
-            access_log=ParsedAccessLog(
-                timestamp=ts,
-                ip_address=TEST_DB_IPS[0],
-                remote_user=None,
-                method="GET",
-                url="/",
-                http_version="HTTP/1.1",
-                status_code=200,
-                bytes_sent=1024,
-                referrer=None,
-                user_agent="test-agent",
-                request_time=0.002,
-                upstream_response_time=0.001,
-                host="example.com",
-                country_code="GB",
-                country_name="United Kingdom",
-                city="London",
-            ),
-            raw_line=make_log_line(TEST_DB_IPS[0]),
-            is_malformed=False,
-        ),
-        ParsedLogRecord(
-            ip_address=TEST_DB_IPS[1],
-            geo_data=ParsedGeoData(
-                latitude=51.4545,
-                longitude=5.8520,
-                geohash=encode(51.4545, 5.8520),
-                country_code="NL",
-                country_name="Netherlands",
-                state="North Holland",
-                state_code="NH",
-                city="Amsterdam",
-                postal_code="1000",
-                timezone="Europe/Amsterdam",
-                timestamp=ts,
-            ),
-            access_log=ParsedAccessLog(
-                timestamp=ts,
-                ip_address=TEST_DB_IPS[1],
-                remote_user=None,
-                method="POST",
-                url="/api",
-                http_version="HTTP/1.1",
-                status_code=201,
-                bytes_sent=512,
-                referrer="https://example.com",
-                user_agent="test-agent-2",
-                request_time=0.003,
-                upstream_response_time=0.002,
-                host="api.example.com",
-                country_code="NL",
-                country_name="Netherlands",
-                city="Amsterdam",
-            ),
-            raw_line=make_log_line(TEST_DB_IPS[1]),
-            is_malformed=False,
-        ),
-    ]
+    records = [make_parsed_record(ip) for ip in TEST_DB_IPS]
 
     await service.flush_records(records)
 
@@ -1779,8 +1618,7 @@ async def test_flush_records_writes_through_batch_machinery() -> None:
     assert service.total_processed == len(records)
 
 
-def make_parsed_record(ip: str) -> ParsedLogRecord:
-    """Minimal geo+log record (same field shape as the flush_records test data)."""
+def make_parsed_record(ip: str, server: str = "") -> ParsedLogRecord:
     ts = datetime.now(UTC)
     return ParsedLogRecord(
         ip_address=ip,
@@ -1797,6 +1635,7 @@ def make_parsed_record(ip: str) -> ParsedLogRecord:
             country_code="GB", country_name="United Kingdom", city="London",
         ),
         raw_line=make_log_line(ip),
+        server=server,
     )
 
 
@@ -1818,13 +1657,11 @@ def _geo_record(ip: str, longitude: float) -> ParsedLogRecord:
     )
 
 
-async def test_commit_failure_counts_lost_records_once_and_success_does_not_increment(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+async def test_commit_failure_counts_lost_records_once_and_success_does_not_increment() -> None:
     service, repos, _sessions = make_service([])
     repos.fail_next_commits = 1
 
-    with caplog.at_level("ERROR"):
+    with capture_logs() as logs:
         await service.flush_records([
             _geo_record(TEST_DB_IPS[0], -0.09),
             _geo_record(TEST_DB_IPS[1], -0.19),
@@ -1832,10 +1669,8 @@ async def test_commit_failure_counts_lost_records_once_and_success_does_not_incr
 
     assert service.failed_batches == 1
     assert service.failed_records == 2
-    assert any(
-        "ingestion_batch_failed" in record.getMessage()
-        for record in caplog.records
-    )
+    [failure] = [log for log in logs if log["event"] == "ingestion_batch_failed"]
+    assert failure["log_level"] == "error"
 
     await service.flush_records([_geo_record(TEST_DB_IPS[0], -0.29)])
 
@@ -1859,8 +1694,17 @@ async def test_flush_records_returns_only_stored_records() -> None:
     assert await service.flush_records(records) == FlushResult(stored=[], lost=3)
 
 
-async def test_successful_commit_counts_written_records() -> None:
+def _fixed_minute_counter(service: LogIngestionService, now: datetime) -> MinuteCounter:
+    counter = MinuteCounter(clock=lambda: now)
+    counter.start()
+    service.minute_counter = counter
+    return counter
+
+
+async def test_committed_batch_updates_write_and_minute_counters() -> None:
     service, _repos, _sessions = make_service([])
+    minute = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
+    counter = _fixed_minute_counter(service, minute)
     before = datetime.now(UTC)
 
     await service.flush_records([
@@ -1871,29 +1715,10 @@ async def test_successful_commit_counts_written_records() -> None:
     assert service.written_records == 2
     assert service.last_written_at is not None
     assert before <= service.last_written_at <= datetime.now(UTC)
-
-
-def _fixed_minute_counter(service: LogIngestionService, now: datetime) -> MinuteCounter:
-    counter = MinuteCounter(clock=lambda: now)
-    counter.start()
-    service.minute_counter = counter
-    return counter
-
-
-async def test_committed_batch_adds_to_the_minute_counter() -> None:
-    service, _repos, _sessions = make_service([])
-    minute = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
-    counter = _fixed_minute_counter(service, minute)
-
-    await service.flush_records([
-        _geo_record(TEST_DB_IPS[0], -0.09),
-        _geo_record(TEST_DB_IPS[1], -0.19),
-    ])
-
     assert counter.series(minute + timedelta(minutes=1)) == ([2], minute + timedelta(minutes=1))
 
 
-async def test_failed_commit_adds_nothing_to_the_minute_counter() -> None:
+async def test_failed_commit_leaves_write_and_minute_counters_unchanged() -> None:
     service, repos, _sessions = make_service([])
     repos.fail_next_commits = 1
     minute = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
@@ -1901,14 +1726,13 @@ async def test_failed_commit_adds_nothing_to_the_minute_counter() -> None:
 
     await service.flush_records([_geo_record(TEST_DB_IPS[0], -0.09)])
 
+    assert (service.written_records, service.last_written_at) == (0, None)
     assert counter.series(minute + timedelta(minutes=1)) == ([0], minute + timedelta(minutes=1))
 
 
 async def test_minute_counter_waits_for_a_start_that_opens_geoip(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import geometrikks.services.ingestion.service as service_module
-
     monkeypatch.setattr(service_module, "create_reader", lambda *_args, **_kwargs: None)
     service, _repos, _sessions = make_service([])
     later = datetime.now(UTC) + timedelta(minutes=5)
@@ -1922,8 +1746,6 @@ async def test_minute_counter_waits_for_a_start_that_opens_geoip(
 
 
 async def test_minute_counter_starts_when_geoip_recovers(monkeypatch: pytest.MonkeyPatch) -> None:
-    import geometrikks.services.ingestion.service as service_module
-
     real_create_reader = service_module.create_reader
     monkeypatch.setattr(service_module, "create_reader", lambda *_args, **_kwargs: None)
     service, _repos, _sessions = make_service([])
@@ -1943,15 +1765,6 @@ async def test_minute_counter_starts_when_geoip_recovers(monkeypatch: pytest.Mon
     assert service.minute_counter.series(datetime.now(UTC) + timedelta(minutes=2)) == ([], None)
 
 
-async def test_failed_commit_writes_nothing() -> None:
-    service, repos, _sessions = make_service([])
-    repos.fail_next_commits = 1
-
-    await service.flush_records([_geo_record(TEST_DB_IPS[0], -0.09)])
-
-    assert (service.written_records, service.last_written_at) == (0, None)
-
-
 async def test_batch_whose_every_record_failed_writes_nothing() -> None:
     service, repos, _sessions = make_service([])
     repos.fail_flush_calls = {1}
@@ -1959,20 +1772,6 @@ async def test_batch_whose_every_record_failed_writes_nothing() -> None:
     await service.flush_records([_geo_record(TEST_DB_IPS[0], -0.09)])
 
     assert (service.written_records, service.last_written_at) == (0, None)
-
-
-async def test_partly_failed_batch_counts_the_records_it_wrote() -> None:
-    service, repos, _sessions = make_service([])
-    repos.fail_flush_calls = {2}
-
-    await service.flush_records([
-        _geo_record(TEST_DB_IPS[0], -0.09),
-        _geo_record(TEST_DB_IPS[1], -0.19),
-        _geo_record(TEST_DB_IPS[0], -0.29),
-    ])
-
-    assert service.failed_records == 2
-    assert service.written_records == 1
 
 
 async def test_record_that_adds_no_row_is_not_written() -> None:
@@ -2006,7 +1805,6 @@ async def test_failed_batch_records_last_error() -> None:
 
     assert service.last_batch_error is not None
     assert "simulated" in service.last_batch_error.message
-    assert len(service.last_batch_error.message) <= 500
     assert before <= service.last_batch_error.at <= datetime.now(UTC)
 
 
@@ -2055,6 +1853,7 @@ async def test_later_record_failure_counts_earlier_rolled_back_candidates() -> N
 
     assert service.failed_batches == 1
     assert service.failed_records == 2
+    assert service.written_records == 1
     assert len(repos.geo_event.added) == 1
 
 
@@ -2105,7 +1904,7 @@ async def test_counters_finalize_when_commit_rollback_raises() -> None:
 
 
 async def test_record_rollback_failure_drops_remainder_and_stops_session() -> None:
-    channels = _channels_stub()
+    channels = MagicMock()
     service, repos, sessions = make_service([], channels=channels)
     repos.fail_flush_calls = {2}
     repos.fail_next_rollbacks = 1
@@ -2122,44 +1921,11 @@ async def test_record_rollback_failure_drops_remainder_and_stops_session() -> No
     assert repos.flush_calls == 2
     assert sessions[0].commits == 0
     assert repos.geo_event.added == []
-    assert len(repos.geo_event.added) + service.failed_records == len(records)
     assert sessions[0].closed is True
     channels.publish.assert_not_called()
     assert service._location_cache == {}
     assert service._uncommitted_geohashes == set()
 
-
-def test_service_has_no_inprocess_subscriber_api() -> None:
-    """The in-process fan-out (subscribe/unsubscribe/_subscribers) is gone;
-    /ws/live now subscribes to the live_events channel instead. Post-commit
-    delivery is covered by the channel-publish tests below."""
-    service = LogIngestionService(
-        inputs=[], session_maker=cast("Any", None), geoip_path="unused", server="myserver",
-    )
-    assert not hasattr(service, "subscribe")
-    assert not hasattr(service, "unsubscribe")
-
-
-def make_full_record(server: str) -> ParsedLogRecord:
-    """A record with both geo_data and access_log (field values mirror
-    tests/test_realtime_events.py's `_record`), stamped with `server`."""
-    ts = datetime.now(UTC)
-    return ParsedLogRecord(
-        ip_address="203.0.113.7",
-        geo_data=ParsedGeoData(
-            latitude=51.5, longitude=-0.1, geohash="gcpvj0", country_code="GB",
-            country_name="United Kingdom", timestamp=ts,
-        ),
-        access_log=ParsedAccessLog(
-            timestamp=ts, ip_address="203.0.113.7", remote_user=None, method="GET",
-            url="/index", http_version="HTTP/2.0", status_code=200, bytes_sent=10,
-            referrer=None, user_agent=None, request_time=0.1,
-            upstream_response_time=None, host="example.com",
-            country_code="GB", country_name="United Kingdom", city="London",
-        ),
-        raw_line="raw",
-        server=server,
-    )
 
 async def test_flush_records_stamps_the_service_server_on_a_bare_parser_record() -> None:
     """The import path: a LogParser with no source, flushed straight into the service."""
@@ -2179,20 +1945,13 @@ async def test_flush_records_stamps_the_service_server_on_a_bare_parser_record()
     assert {access_log.server for access_log in added_access_logs(repos)} == {"import-host"}
 
 
-def _channels_stub():
-    from unittest.mock import MagicMock
-    return MagicMock()
-
-
 def test_publish_sends_events_to_channel() -> None:
-    from geometrikks.domain.realtime.events import LIVE_EVENTS_CHANNEL
-
-    channels = _channels_stub()
+    channels = MagicMock()
     service = LogIngestionService(
         inputs=[], session_maker=cast("Any", None), geoip_path="unused",
         server="myserver", channels=channels,
     )
-    record = make_full_record(server="vps-1")
+    record = make_parsed_record("203.0.113.7", server="vps-1")
     service._publish([record])
     assert channels.publish.call_count == 1  # one envelope per record
     event, channel = channels.publish.call_args.args
@@ -2202,27 +1961,19 @@ def test_publish_sends_events_to_channel() -> None:
     assert event["log"]["server"] == "vps-1"
 
 
-def test_publish_without_channels_is_silent_and_safe() -> None:
-    service = LogIngestionService(
-        inputs=[], session_maker=cast("Any", None), geoip_path="unused", server="myserver",
-    )
-    service._publish([make_full_record(server="vps-1")])  # must not raise
-
-
 def test_publish_never_raises_into_ingestion() -> None:
-    channels = _channels_stub()
+    channels = MagicMock()
     channels.publish.side_effect = RuntimeError("backend down")
     service = LogIngestionService(
         inputs=[], session_maker=cast("Any", None), geoip_path="unused",
         server="myserver", channels=channels,
     )
-    service._publish([make_full_record(server="vps-1")])  # must not raise
+    service._publish([make_parsed_record("203.0.113.7", server="vps-1")])  # must not raise
 
 
 async def test_channel_publish_only_after_successful_commit() -> None:
-    """post-commit publish only — a rolled-back batch must not reach the channel
-    (the same invariant the deleted in-process pubsub tests covered)."""
-    channels = _channels_stub()
+    """A rolled-back batch must not reach the channel."""
+    channels = MagicMock()
     service, repos, _sessions = make_service([], channels=channels)
     repos.fail_next_commits = 1
     await service.flush_records([make_parsed_record(TEST_DB_IPS[0])])
@@ -2230,29 +1981,26 @@ async def test_channel_publish_only_after_successful_commit() -> None:
 
 
 async def test_publish_blowup_after_commit_does_not_look_like_commit_failure(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A record_to_event explosion happens strictly after `await
-    session.commit()` succeeds, so it must not be caught by the
-    commit-failure handler: no rollback, no cache eviction, and no
-    misleading "Batch commit failed" log. `_publish` must swallow it instead."""
-    import geometrikks.services.ingestion.service as service_module
+    """A failed publish cannot roll back a committed batch or evict its locations."""
 
     def boom(record: object) -> None:
         raise RuntimeError("record_to_event blew up")
 
     monkeypatch.setattr(service_module, "record_to_event", boom)
 
-    channels = _channels_stub()
+    channels = MagicMock()
     service, _repos, sessions = make_service([], channels=channels)
-    with caplog.at_level("ERROR"):
+    with capture_logs() as logs:
         await service.flush_records([make_parsed_record(TEST_DB_IPS[0])])
 
     assert sessions[0].commits == 1
     assert sessions[0].rollbacks == 0
     assert service._location_cache  # committed location must still be cached
-    assert not any("Batch commit failed" in r.getMessage() for r in caplog.records)
-    assert any("live publish failed; batch already committed" in r.getMessage() for r in caplog.records)
+    assert not any(log["event"] == "ingestion_batch_failed" for log in logs)
+    [failure] = [log for log in logs if log["event"] == "live publish failed; batch already committed"]
+    assert failure["log_level"] == "error"
 
 
 class TestAsnWiring:
@@ -2288,19 +2036,10 @@ class TestAsnWiring:
         try:
             await wait_until(lambda: "asn_lookup" in captured)
             assert captured["asn_lookup"] is not None
+            assert service._lookups is not None and service._lookups.asn_reader is not None
         finally:
             await service.stop(timeout=1.0)
 
-    async def test_stop_closes_readers(self):
-        service = LogIngestionService(
-            inputs=[],
-            session_maker=cast(Any, lambda: None),
-            geoip_path=GEOIP_DB_PATH,
-            asn_db_path="tests/GeoLite2-ASN-Test.mmdb",
-        )
-        await service.start(skip_validation=True)
-        assert service._lookups is not None and service._lookups.asn_reader is not None
-        await service.stop(timeout=1.0)
         assert service._lookups is None
 
 

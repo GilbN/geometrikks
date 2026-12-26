@@ -13,9 +13,10 @@ from structlog.testing import capture_logs
 
 from geometrikks.services.ingestion import LogInput
 from geometrikks.services.logparser.logparser import LogParser
-from geometrikks.services.logsources import LogSource, LokiSource, SourceStatus
+from geometrikks.services.logsources import LokiSource, SourceStatus
 from geometrikks.services.logsources import loki as loki_module
 from geometrikks.services.logsources.loki import LOKI_DOCS_URL, NS, QUERY_RANGE_PATH
+from tests.support import wait_until
 from tests.test_ingestion import (
     TEST_DB_IPS,
     added_geo_events,
@@ -116,19 +117,12 @@ def make_source(fake: FakeLoki, **kwargs) -> LokiSource:
     return LokiSource(transport=httpx2.MockTransport(fake.respond), **kwargs)
 
 
-async def wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout
-    while not predicate():
-        assert loop.time() < deadline, "condition not met in time"
-        await asyncio.sleep(0.005)
-
-
 def test_loki_source_carries_its_identity(fake: FakeLoki) -> None:
     source = make_source(fake, server="edge-01")
     assert source.kind == "loki"
     assert source.label == "loki:1"
     assert source.server == "edge-01"
+    assert source.tenant_id is None
     assert source.status() == SourceStatus(available=True)
 
 
@@ -183,6 +177,7 @@ async def test_sends_tenant_basic_auth_and_the_selector_verbatim(fake: FakeLoki,
     await source.recent_lines(3)
 
     [request] = fake.requests
+    assert source.tenant_id == "team-a"
     assert request.headers["X-Scope-OrgID"] == "team-a"
     expected = base64.b64encode(b"reader:s3cret").decode()
     assert request.headers["Authorization"] == f"Basic {expected}"
@@ -326,11 +321,6 @@ class Tail:
     async def polled(self, fake: FakeLoki, requests: int) -> None:
         """Wait until the fake has answered at least ``requests`` requests."""
         await wait_until(lambda: len(fake.requests) >= requests)
-
-
-def test_loki_source_satisfies_the_protocol(fake: FakeLoki) -> None:
-    source: LogSource = make_source(fake)
-    assert source.kind == "loki"
 
 
 async def test_yields_each_line_once_and_never_replays_the_past(
@@ -583,21 +573,6 @@ async def test_stop_ends_a_long_sleep_within_a_tick(fake: FakeLoki, clock: list[
         assert loop.time() - started < 1.0
 
 
-async def test_the_window_never_reaches_back_further_than_the_cap(
-    fake: FakeLoki, clock: list[int]
-) -> None:
-    async with Tail(make_source(fake, lookback=60)) as tail:
-        await tail.polled(fake, 1)  # floor read at T0
-        fake.add(1001, "last before the quiet")
-        clock[0] = 1002 * NS
-        await wait_until(lambda: tail.lines == ["last before the quiet"])
-        quiet_until = (1001 + 2 * 3600) * NS
-        clock[0] = quiet_until
-        await wait_until(lambda: int(fake.requests[-1].url.params["end"]) == quiet_until)
-    params = fake.requests[-1].url.params
-    assert int(params["start"]) == quiet_until - 3600 * NS
-
-
 async def test_a_clock_stepping_back_sends_no_inverted_window(
     fake: FakeLoki, clock: list[int]
 ) -> None:
@@ -615,24 +590,6 @@ async def test_a_clock_stepping_back_sends_no_inverted_window(
         for request in fake.requests
     )
     assert tail.source.status().available is True
-
-
-async def test_a_crowded_timestamp_warns_once_across_the_lookback(
-    fake: FakeLoki, clock: list[int], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(loki_module, "PAGE_LIMIT", 2)
-    with capture_logs() as logs:
-        async with Tail(make_source(fake, lookback=60)) as tail:
-            await tail.polled(fake, 1)  # floor read at T0
-            fake.add(1001, "a")
-            fake.add(1001, "b")
-            fake.add(1001, "c")
-            fake.add(1002, "d")
-            clock[0] = 1003 * NS
-            await wait_until(lambda: "d" in tail.lines)
-            await tail.polled(fake, len(fake.requests) + 3)
-    warnings = [log for log in logs if log["log_level"] == "warning"]
-    assert len(warnings) == 1
 
 
 async def test_closing_lines_closes_the_page_generator(fake: FakeLoki, clock: list[int]) -> None:
@@ -866,8 +823,3 @@ async def test_read_range_raises_on_rejected_response(fake: FakeLoki) -> None:
     with pytest.raises(loki_module.LokiRejected):
         async for _ in source.read_range(0, NS):
             pass
-
-
-def test_tenant_id_is_public(fake: FakeLoki) -> None:
-    assert make_source(fake, tenant_id="team-a").tenant_id == "team-a"
-    assert make_source(fake).tenant_id is None

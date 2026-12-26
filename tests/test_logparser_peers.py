@@ -10,6 +10,7 @@ import structlog
 
 from geometrikks.services.logparser.logparser import LogParser, is_private_peer
 from geometrikks.services.logparser.peer_window import PeerWindow
+from tests.support import fake_city
 
 
 def make_line(ip: str) -> str:
@@ -38,48 +39,10 @@ class FakeASN:
         self.autonomous_system_organization = "org"
 
 
-class FakeCountry:
-    iso_code = "US"
-    name = "United States"
-
-
-class FakeCityDetail:
-    name = "Testville"
-
-
-class FakeLocation:
-    latitude = 37.0
-    longitude = -122.0
-    time_zone = "America/Los_Angeles"
-
-
-class FakeSubdivision:
-    name = "California"
-    iso_code = "CA"
-
-
-class FakeSubdivisions:
-    most_specific = FakeSubdivision()
-
-
-class FakePostal:
-    code = "94103"
-
-
-class FakeCity:
-    """Enough of geoip2.models.City for _parse_geo_data/_parse_access_log."""
-
-    country = FakeCountry()
-    city = FakeCityDetail()
-    location = FakeLocation()
-    subdivisions = FakeSubdivisions()
-    postal = FakePostal()
-
-
 def parse(parser: LogParser, ip: str, *, lookup=None) -> None:
     # CDN classification reads access_log.autonomous_system_number, which
     # _parse_access_log only sets once the City lookup also succeeds; pass a
-    # FakeCity stub via `lookup=` for tests that need that row to carry ASN.
+    # City lookup for tests that need that row to carry an ASN.
     if lookup is None:
         lookup = lambda _ip: None
     stub_asn = parser._asn  # ty: ignore[missing-attribute]
@@ -113,7 +76,7 @@ def test_private_line_recorded(ip: str) -> None:
 def test_cdn_line_recorded_with_provider() -> None:
     window = PeerWindow(size=100)
     parser = make_parser(window=window, asn=13335)
-    parse(parser, "172.69.1.1", lookup=lambda _ip: FakeCity())
+    parse(parser, "172.69.1.1", lookup=lambda _ip: fake_city())
     s = window.summary()
     assert s.cdn_share == 1.0 and s.top_provider == "Cloudflare"
 
@@ -122,7 +85,7 @@ def test_private_relay_on_cdn_asn_is_other() -> None:
     """iCloud Private Relay exits on AS13335 outside Cloudflare's edge list."""
     window = PeerWindow(size=100)
     parser = make_parser(window=window, asn=13335)
-    parse(parser, "2a09:bac3:4da1:341::53:65", lookup=lambda _ip: FakeCity())
+    parse(parser, "2a09:bac3:4da1:341::53:65", lookup=lambda _ip: fake_city())
     s = window.summary()
     assert s.lines == 1 and s.cdn_share == 0.0 and s.top_provider is None
 
@@ -171,7 +134,7 @@ def test_per_line_budget(caplog: pytest.LogCaptureFixture, ip: str, asn: int | N
         logger="geometrikks.services.logparser.logparser",
     )
     lines = [make_line(ip)] * 10_000
-    city = FakeCity()
+    city = fake_city()
     asn_record = FakeASN(asn) if asn is not None else None
 
     def run(window: PeerWindow | None) -> float:
@@ -209,4 +172,4 @@ def test_broken_edge_list_turns_off_only_the_advisory(monkeypatch: pytest.Monkey
     assert parser.peer_window is None
     [disabled] = [log for log in logs if log["event"] == "proxy_advisory_disabled"]
     assert disabled["path"] == "/dev/null" and disabled["error"] == "bad edge list"
-    parse(parser, "172.69.1.1", lookup=lambda _ip: FakeCity())  # still parses
+    parse(parser, "172.69.1.1", lookup=lambda _ip: fake_city())  # still parses
