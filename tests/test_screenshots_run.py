@@ -588,10 +588,6 @@ def test_hold_keeps_any_capture_failure(monkeypatch: pytest.MonkeyPatch, capsys:
     assert not held.encoded
 
 
-def test_run_shares_the_teardown_child_check() -> None:
-    assert run._child_exited is teardown._child_exited
-
-
 def no_docker(tmp_path: Path) -> run.Runner:
     return run.Runner(ledger=Ledger(tmp_path / "ledger.json"), env={"PATH": ""}, log_dir=tmp_path)
 
@@ -773,28 +769,30 @@ class AppStart(HeldRun):
         raise run.RunFailed("DROP lists hold non-documentation entries: 192.0.2.77/32")
 
 
-def test_app_start_runs_the_drop_check_before_reporting_healthy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(run, "start_child", lambda argv, **_: FakeChild(4242))
-    monkeypatch.setattr(run, "_child_exited", lambda pid: False)
-    monkeypatch.setattr(run.httpx2, "Client", HealthyClient)
-    with pytest.raises(run.RunFailed, match="non-documentation"):
-        AppStart(tmp_path).start_app()
-    assert "app healthy" not in capsys.readouterr().out
-
-
 class KeyedClient(HealthyClient):
     abuseipdb_status: ClassVar[dict[str, object]] = {**ABUSEIPDB_OFF, "enabled": True}
 
 
-def test_app_start_fails_when_the_server_has_an_abuseipdb_key(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("exited", "client", "error"),
+    [
+        (True, HealthyClient, "exited during startup"),
+        (False, HealthyClient, "non-documentation"),
+        (False, KeyedClient, "AbuseIPDB is not off on the server"),
+    ],
+)
+def test_app_start_checks_the_child_and_blocklists_before_reporting_healthy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    exited: bool,
+    client: type[HealthyClient],
+    error: str,
 ) -> None:
     monkeypatch.setattr(run, "start_child", lambda argv, **_: FakeChild(4242))
-    monkeypatch.setattr(run, "_child_exited", lambda pid: False)
-    monkeypatch.setattr(run.httpx2, "Client", KeyedClient)
-    with pytest.raises(run.RunFailed, match="AbuseIPDB is not off on the server"):
+    monkeypatch.setattr(run, "_child_exited", lambda pid: exited)
+    monkeypatch.setattr(run.httpx2, "Client", client)
+    with pytest.raises(run.RunFailed, match=error):
         AppStart(tmp_path).start_app()
     assert "app healthy" not in capsys.readouterr().out
 

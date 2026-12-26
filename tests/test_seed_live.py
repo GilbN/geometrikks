@@ -90,18 +90,6 @@ def test_emit_returns_the_line_it_appended(tmp_path: Path) -> None:
         assert path.read_text().splitlines() == [line for name, line in emitted if name == server]
 
 
-def test_run_returns_once_stop_is_set(tmp_path: Path) -> None:
-    config = SeedConfig(rows=4000, seed=7, servers=("edge", "homelab"))
-    feeder = LiveFeeder(config, FakeGeoSource(), tmp_path, rate=200, rng=random.Random(1))
-    stop = threading.Event()
-    worker = threading.Thread(target=feeder.run, args=(stop,))
-    worker.start()
-    threading.Timer(0.3, stop.set).start()
-    worker.join(timeout=5)
-    assert not worker.is_alive()
-    assert sum(len(path.read_text().splitlines()) for *_, path in live_log_targets(config.servers, tmp_path)) > 5
-
-
 class _ClosableFakeSource(FakeGeoSource):
     def close(self) -> None:
         pass

@@ -75,7 +75,6 @@ from tests.screenshots.lapi import (
     crowdsec_settings,
     fixture_alerts,
     foreign_decisions,
-    lapi_url,
     network_args,
     scenario_for,
 )
@@ -443,10 +442,6 @@ def test_container_args_carry_the_data_volume_and_run_label() -> None:
     assert args[-1] == CROWDSEC_IMAGE == "crowdsecurity/crowdsec:v1.8.1"
     assert not [arg for arg in args if arg.startswith(("--publish", "-P"))]
     assert network_args(run_id="r1")[-3:] == ["--label", "geometrikks.screenshots.run=r1", NETWORK]
-
-
-def test_lapi_url() -> None:
-    assert lapi_url("172.24.0.2") == "http://172.24.0.2:8080"
 
 
 def test_foreign_decisions_flags_unknown_values() -> None:

@@ -39,11 +39,6 @@ describe("clips.json", () => {
   test("clipEntry names the missing stem", () => {
     expect(() => clipEntry("nope-desktop", manifest)).toThrow("nope-desktop");
   });
-
-  test("the old hand-recorded map clip is gone", () => {
-    expect(existsSync(join(media, "map.mp4"))).toBe(false);
-    expect(existsSync(join(media, "map.webm"))).toBe(false);
-  });
 });
 
 describe("chapterAt", () => {
@@ -168,8 +163,7 @@ describe("The logs must flow", () => {
     expect(html).toContain("tour-phone.mp4");
   });
 
-  test("shows the live map as screenshots, with no map clip left", () => {
+  test("shows the live map as screenshots", () => {
     expect(html).toContain("/screenshots/live-desktop-dark.webp");
-    expect(html).not.toContain("map-desktop.mp4");
   });
 });

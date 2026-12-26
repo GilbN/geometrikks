@@ -1,5 +1,6 @@
 """The docs screenshot shot list: scenes, viewports, file names and the plan handed to Playwright."""
 
+import json
 import re
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from tests.screenshots.plan import (
     shot_filename,
     split_only,
 )
+from tests.screenshots.teardown import REPO_ROOT
 
 
 def test_filename_round_trip() -> None:
@@ -30,58 +32,6 @@ def test_filename_round_trip() -> None:
     assert parse_shot_filename("dashboard.png") is None
     assert parse_shot_filename("manifest.json") is None
     assert parse_shot_filename("map-tablet-dark.webp") is None
-
-
-EXPECTED_SCENES = [
-    ("login", "Login", "/login", ("desktop", "phone"), False),
-    ("dashboard", "Overview", "/", ("desktop", "phone"), False),
-    ("flagged-traffic", "Flagged traffic", "/", ("desktop", "phone"), False),
-    ("all-metrics", "All metrics", "/", ("desktop", "phone"), False),
-    ("map", "Map", "/map?focus={focus_location}", ("desktop", "phone", "landscape"), False),
-    ("satellite", "Satellite map", "/map", ("desktop", "phone"), False),
-    ("access-logs", "Access logs", "/access-logs", ("desktop", "phone"), False),
-    ("copy-rows", "Copy rows", "/access-logs?ip=%5B%22203.0.113.0%2F24%22%5D", ("desktop", "phone"), False),
-    ("filter-drawer", "Filters on a phone", "/access-logs", ("phone",), False),
-    ("error-logs", "Error logs", "/error-logs", ("desktop", "phone"), False),
-    ("error-problem", "Error problem", "/error-logs", ("desktop", "phone"), False),
-    ("error-line", "Error line", "/error-logs?tab=lines", ("desktop", "phone"), False),
-    (
-        "proxy-error",
-        "Proxy error on a request",
-        "/access-logs?status=%5B502%5D&host=%5B%22media.example.com%22%5D",
-        ("desktop", "phone"),
-        False,
-    ),
-    ("geo-logs", "Geo logs", "/geo-logs", ("desktop", "phone"), False),
-    ("debug-logs", "Debug logs", "/debug-logs", ("desktop", "phone"), False),
-    ("analytics", "Analytics", "/analytics", ("desktop", "phone"), False),
-    ("request-preview", "Request preview", "/analytics", ("desktop", "phone"), False),
-    ("traffic-flow", "Traffic flow", "/analytics", ("desktop", "phone"), False),
-    ("ip-inspector", "IP inspector", "/map?inspect={inspect_ip}", ("desktop", "phone"), False),
-    ("inspector-location", "IP inspector with a location map", "/access-logs?inspect={located_ip}", ("desktop", "phone"), False),
-    ("banned-inspector", "IP inspector with an active ban", "/map?inspect={banned_ip}", ("desktop",), False),
-    ("abuse-report", "Abuse report", "/map?inspect={inspect_ip}", ("desktop", "phone"), False),
-    ("docked-inspector", "Docked IP inspector", "/access-logs?inspect={inspect_ip}", ("desktop",), False),
-    ("security", "Security", "/security", ("desktop", "phone"), False),
-    ("drop-networks", "DROP networks", "/security?tab=drop", ("desktop", "phone"), False),
-    ("abuseipdb-report", "Report to AbuseIPDB", "/security?tab=reports", ("desktop", "phone"), False),
-    ("abuseipdb-reports", "AbuseIPDB reports", "/security?tab=reports", ("desktop", "phone"), False),
-    ("banned-map", "Banned IPs map", "/map", ("desktop", "phone"), False),
-    ("status", "Status", "/settings/status", ("desktop", "phone"), True),
-    ("settings", "Appearance", "/settings/appearance", ("desktop", "phone"), False),
-    ("color-vision", "Color vision", "/settings/appearance", ("desktop", "phone"), False),
-    ("host-icons", "Host icons", "/settings/appearance/host-icons", ("desktop", "phone"), False),
-    ("muted-ips", "Muted IPs", "/settings/muted-ips", ("desktop", "phone"), False),
-    ("palette", "Search and commands", "/", ("desktop", "phone"), False),
-    ("cheat-sheet", "Keyboard shortcuts", "/", ("desktop",), False),
-    ("live", "Live map", "/map", ("desktop", "phone", "landscape"), True),
-    ("live-tail", "Live tail", "/access-logs", ("desktop", "phone"), True),
-]
-
-
-def test_scene_table() -> None:
-    actual = [(scene.id, scene.title, scene.path, scene.viewports, scene.live) for scene in SCENES]
-    assert actual == EXPECTED_SCENES
 
 
 def test_viewports_match_the_constraints() -> None:
@@ -105,11 +55,24 @@ def test_every_scene_has_alt_text_and_a_known_viewport() -> None:
     assert all(scene.alt and scene.viewports and set(scene.viewports) <= set(VIEWPORTS) for scene in SCENES)
 
 
-def test_build_shots_counts_and_order() -> None:
+def test_capture_plan_matches_published_screenshots() -> None:
+    manifest = json.loads((REPO_ROOT / "data/screenshots/manifest.json").read_text(encoding="utf-8"))
+    published = {
+        (scene_id, variant): image["file"]
+        for scene_id, scene in manifest["scenes"].items()
+        for variant, image in scene["variants"].items()
+    }
     shots = build_shots()
-    assert len(shots) == 144
-    assert sum(shot.scene.live for shot in shots) == 14
+    assert len(shots) == len(published)
+    assert published == {
+        (shot.scene.id, f"{shot.viewport}-{shot.theme}"): f"{shot.name}.webp" for shot in shots
+    }
+
+
+def test_build_shots_order_and_viewports() -> None:
+    shots = build_shots()
     assert [shot.name for shot in shots[:2]] == ["login-desktop-dark", "login-desktop-light"]
+    assert {shot.scene.id for shot in shots if shot.scene.live} == {"status", "live", "live-tail"}
     first_live = next(index for index, shot in enumerate(shots) if shot.scene.live)
     assert all(shot.scene.live for shot in shots[first_live:])
     assert {shot.viewport for shot in shots if shot.scene.id == "map"} == {"desktop", "phone", "landscape"}

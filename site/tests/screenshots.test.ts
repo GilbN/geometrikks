@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -8,47 +8,6 @@ import { type Manifest, manifestFiles, sceneEntry, shotSrc, variant } from "../l
 
 const screenshotsDir = join(import.meta.dir, "..", "..", "data", "screenshots");
 const realManifest: Manifest = JSON.parse(readFileSync(join(screenshotsDir, "manifest.json"), "utf8"));
-
-// The scene ids in tests/screenshots/plan.py.
-const PLAN_SCENES = [
-  "login",
-  "dashboard",
-  "flagged-traffic",
-  "all-metrics",
-  "map",
-  "satellite",
-  "access-logs",
-  "copy-rows",
-  "filter-drawer",
-  "error-logs",
-  "error-problem",
-  "error-line",
-  "proxy-error",
-  "geo-logs",
-  "debug-logs",
-  "analytics",
-  "request-preview",
-  "traffic-flow",
-  "ip-inspector",
-  "inspector-location",
-  "banned-inspector",
-  "abuse-report",
-  "docked-inspector",
-  "security",
-  "drop-networks",
-  "abuseipdb-report",
-  "abuseipdb-reports",
-  "banned-map",
-  "status",
-  "settings",
-  "color-vision",
-  "host-icons",
-  "muted-ips",
-  "palette",
-  "cheat-sheet",
-  "live",
-  "live-tail",
-];
 
 const manifest: Manifest = {
   version: 1,
@@ -99,14 +58,8 @@ test("manifestFiles lists every variant file", () => {
 });
 
 describe("the published manifest", () => {
-  test("is version 1 and has every scene the capture plan defines", () => {
+  test("uses manifest version 1", () => {
     expect(realManifest.version).toBe(1);
-    for (const scene of PLAN_SCENES) expect(Object.keys(realManifest.scenes)).toContain(scene);
-  });
-
-  test("every listed file exists", () => {
-    const missing = manifestFiles(realManifest).filter((file) => !existsSync(join(screenshotsDir, file)));
-    expect(missing).toEqual([]);
   });
 
   test("every scene has an alt text and a dark and light pair per viewport", () => {

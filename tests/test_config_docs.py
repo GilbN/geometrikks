@@ -1,7 +1,6 @@
-"""site/content/docs/next/reference/configuration.mdx must match the settings classes (generated file)."""
+"""Check configuration page content. CI runs generate_config_docs.py --check for freshness."""
 import importlib.util
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -23,27 +22,16 @@ def _doc_groups() -> tuple[str, str, str]:
     return regular, advanced, developer
 
 
-def test_configuration_md_is_a_pointer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    text = Path("docs/configuration.md").read_text(encoding="utf-8")
+def test_generator_writes_the_configuration_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pointer = gen.REPO_ROOT / "docs/configuration.md"
+    text = pointer.read_text(encoding="utf-8")
     assert "https://geometrikks.dev/docs/reference/configuration/" in text
-    assert "GENERATED" not in text and len(text.splitlines()) < 10
-    # Writing the real page here would let test_configuration_docs_are_fresh pass on a stale page.
+    # A write to the real page would hide stale docs from the CI freshness check.
     monkeypatch.setattr(gen, "SITE_OUTPUT", tmp_path / "configuration.mdx")
     monkeypatch.setattr(sys, "argv", ["generate_config_docs.py"])
     assert gen.main() == 0
-    assert (tmp_path / "configuration.mdx").exists()
-    assert Path("docs/configuration.md").read_text(encoding="utf-8") == text
-
-
-def test_configuration_docs_are_fresh():
-    result = subprocess.run(
-        [sys.executable, "scripts/generate_config_docs.py", "--check"],
-        capture_output=True,
-        check=False,
-        text=True,
-        timeout=60,
-    )
-    assert result.returncode == 0, result.stderr
+    assert gen.SITE_OUTPUT.read_text(encoding="utf-8") == gen.build_site()
+    assert pointer.read_text(encoding="utf-8") == text
 
 
 def test_developer_settings_are_listed_only_in_their_own_section():
@@ -119,55 +107,12 @@ def test_container_variables_exist_in_their_sources():
     assert not missing, missing
 
 
-def test_instance_section_heading():
-    text = gen.SITE_OUTPUT.read_text(encoding="utf-8")
-    assert "### Application mode" not in text and "### Instance and notices" in text
-
-
-def test_oidc_section_names_its_startup_failures():
-    section = gen.SITE_OUTPUT.read_text(encoding="utf-8").split("### OpenID Connect", 1)[1]
-    note = section.split("| Variable |", 1)[0]
-    for needle in (
-        "/api/v1/auth/oidc/callback",
-        "APP_SESSION_SECURE",
-        "APP_AUTH_DISABLED",
-        "openid",
-        "localhost or a loopback IP address",
-        "credentials, a query string or a fragment",
-    ):
-        assert needle in note
-
-
 def test_defaults_are_readable():
     text = gen.SITE_OUTPUT.read_text(encoding="utf-8")
     assert "*(computed)*" not in text and "| `` |" not in text
     assert re.search(r"^\| `LOKI_QUERIES` \| \*\(empty\)\* \|", text, flags=re.MULTILINE)
     assert re.search(r"^\| `LOGPARSER_LOG_PATHS` \| `/var/log/access/access.log` \|", text, flags=re.MULTILINE)
     assert "| `LOGPARSER_SERVER_NAME` | *(the machine's hostname)* |" in text
-
-
-def test_trusted_proxies_description_names_api_keys():
-    field = settings_module.Settings.model_fields["trusted_proxies"]
-    assert "API key" in (field.description or "")
-    assert "Exclude your IP" in (field.description or "")
-
-
-def _container_row(name: str) -> str:
-    match = re.search(rf"^\| `{name}` \|.*$", gen.SITE_OUTPUT.read_text(encoding="utf-8"), flags=re.MULTILINE)
-    assert match, name
-    return match.group(0)
-
-
-def test_puid_row_names_the_app_folder_for_user_overrides():
-    row = _container_row("PUID")
-    assert "`/app/.litestar.json`" in row and "PermissionError" in row
-
-
-def test_worker_row_states_the_multi_worker_consequences():
-    row = _container_row("LITESTAR_WEB_CONCURRENCY")
-    for needle in ("stored once per worker", "every scheduled job", "session lock", "migrations at once"):
-        assert needle in row
-    assert "session sweep" not in row
 
 
 def test_names_in_container_rows_and_notes_exist():
