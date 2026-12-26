@@ -1394,7 +1394,7 @@ async def _cagg_columns_need_upgrade(
     column. "Any bucket with a NULL generation count" is the rerun-safe half
     of the rule: a container killed during the forced refresh comes back
     with the columns present and history still uncounted, and must refresh
-    again. One query per view checks every generation's count at once.
+    again. One query per raw-covered range checks every generation's count.
 
     That half is scoped to the days raw chunks still cover, the only ones the
     forced refresh can recount. Other daily buckets keep a NULL count for

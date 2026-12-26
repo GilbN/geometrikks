@@ -77,7 +77,7 @@ async def test_full_refresh_keeps_daily_history_whose_raw_rows_expired(
 
 
 async def test_range_refresh_skips_days_without_raw_rows(pg_engine, clean_tables) -> None:
-    """An import of one old and one recent file refreshes everything between them."""
+    """An import of one old and one recent file asks for a refresh of all days between them."""
     now = datetime.now(UTC)
     imported, expired, recent = (now - timedelta(days=days) for days in (300, 200, 10))
     await _insert(pg_engine, 5, expired)
