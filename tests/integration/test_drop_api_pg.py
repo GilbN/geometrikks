@@ -7,20 +7,15 @@ import pytest
 from litestar.testing import AsyncTestClient
 from sqlalchemy import text
 
-from geometrikks.config.settings import Settings
 from geometrikks.domain.drop.refresh import refresh_drop_lists
 from geometrikks.server.core import create_app
+from tests.integration.app_support import build_settings
 from tests.integration.test_drop_refresh_pg import default_server
-from tests.integration.test_drop_snapshot_pg import build_settings, import_fixture_lists
+from tests.integration.test_drop_snapshot_pg import import_fixture_lists
 
 pytestmark = pytest.mark.anyio
 
 NOW = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
-
-
-@pytest.fixture()
-def app_settings(migrated_database_url: str) -> Settings:
-    return build_settings(migrated_database_url)
 
 
 async def test_lists_are_empty_before_an_import(app_settings, pg_session_maker, clean_tables):

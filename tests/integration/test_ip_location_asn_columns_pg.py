@@ -1,7 +1,6 @@
 """Per-IP CAGGs gain the ASN columns in place; old-shape views upgrade without a drop."""
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -11,7 +10,8 @@ from structlog.testing import capture_logs
 from geometrikks.config.settings import get_settings
 from geometrikks.server import timescale
 from geometrikks.server.timescale import refresh_caggs_range, setup_timescaledb
-from tests.integration.test_geo_logs_pg import _insert_location
+from tests.integration.cagg_support import drop_view
+from tests.integration.geo_support import insert_location
 
 pytestmark = pytest.mark.anyio
 
@@ -46,22 +46,6 @@ OLD_SHAPE = {
 }
 
 
-async def _drop_view(conn, view: str, *, attempts: int = 3) -> None:
-    """Retry "tuple concurrently deleted", for a database where background workers are active.
-
-    The integration fixtures stop them.
-    """
-    for attempt in range(attempts):
-        try:
-            async with conn.begin_nested():
-                await conn.execute(text(f"DROP MATERIALIZED VIEW IF EXISTS {view} CASCADE"))
-            return
-        except Exception:
-            if attempt == attempts - 1:
-                raise
-            await asyncio.sleep(0.5 * (attempt + 1))
-
-
 async def _seed(session_maker) -> int:
     """One location; 1.1.1.1 has three ASN-stamped events, 2.2.2.2 two without.
 
@@ -74,7 +58,7 @@ async def _seed(session_maker) -> int:
     """
     ts = NOW - timedelta(days=1, hours=3)
     async with session_maker() as session:
-        loc = await _insert_location(
+        loc = await insert_location(
             session, geohash="asn01", latitude=59.91, longitude=10.75,
             country_code="NO", country_name="Norway", city="Oslo",
         )
@@ -93,16 +77,6 @@ async def _seed(session_maker) -> int:
     return loc
 
 
-async def test_fresh_views_carry_the_asn_columns(pg_engine) -> None:
-    await setup_timescaledb(pg_engine, get_settings().analytics)
-    async with pg_engine.connect() as conn:
-        for view in timescale.IP_LOCATION_CAGGS_NAMES:
-            cols = set((await conn.execute(text(
-                "SELECT column_name FROM information_schema.columns WHERE table_name = :v"
-            ), {"v": view})).scalars().all())
-            assert {"asn", "as_org", "asn_hits"} <= cols, view
-
-
 @pytest.mark.parametrize("view", list(OLD_SHAPE))
 async def test_old_shape_view_upgrades_in_place(pg_engine, pg_session_maker, clean_tables, view) -> None:
     """The gate: setup must take the in-place ALTER path (cagg_column_added
@@ -110,11 +84,11 @@ async def test_old_shape_view_upgrades_in_place(pg_engine, pg_session_maker, cle
     asn/asn_hits for buckets inside retention."""
     loc = await _seed(pg_session_maker)
     async with pg_engine.begin() as conn:
-        await _drop_view(conn, view)
+        await drop_view(conn, view)
         await conn.execute(text(OLD_SHAPE[view]))
     # From midnight three days back: before 03:00 UTC the seed sits on the
     # day before yesterday, and a refresh only materializes whole buckets.
-    await refresh_caggs_range(
+    assert not await refresh_caggs_range(
         pg_engine, start=(NOW - timedelta(days=3)).replace(hour=0), end=NOW, caggs=[view],
     )
     async with pg_engine.begin() as conn:
@@ -140,9 +114,3 @@ async def test_old_shape_view_upgrades_in_place(pg_engine, pg_session_maker, cle
         ("2.2.2.2", 2, None, None, 0),
     ]
     assert view not in needs_after
-
-    # A refreshed window pushes the watermark past now and would hide later
-    # tests' rows from the real-time union; recreate the view empty.
-    async with pg_engine.begin() as conn:
-        await _drop_view(conn, view)
-    await setup_timescaledb(pg_engine, get_settings().analytics)

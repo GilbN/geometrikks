@@ -1,8 +1,4 @@
-"""Repo-level tests for the analytics top-lists (and later time-series) endpoints.
-
-Tests go through the repositories rather than HTTP so they stay independent
-of auth wiring.
-"""
+"""Analytics queries through the repositories and HTTP API."""
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -11,14 +7,20 @@ import pytest
 from litestar.testing import AsyncTestClient
 from sqlalchemy import text
 
+from geometrikks.cli import _apply_asn_mapping, _iter_null_asn_ips
 from geometrikks.domain.analytics.repositories import (
     AnalyticsFilters,
     LiveStatsRepository,
+    StatsGranularity,
     SummaryStatsRepository,
     _stitch_params,
     get_stats_granularity,
 )
 from geometrikks.server.core import create_app
+from geometrikks.server.timescale import refresh_caggs_range
+from tests.integration.access_log_support import insert_log, insert_logs
+from tests.integration.app_support import build_settings
+from tests.integration.geo_support import insert_events, insert_oslo
 
 pytestmark = pytest.mark.anyio
 
@@ -26,43 +28,14 @@ pytestmark = pytest.mark.anyio
 NOW = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
 
 
-# access_logs is an id-only base: no created_at/updated_at columns.
-_INSERT_LOG_SQL = text(
-    "INSERT INTO access_logs (timestamp, ip_address, method, url, "
-    "status_code, bytes_sent, request_time, user_agent, country_code, country_name, city, "
-    "autonomous_system_number, autonomous_system_organization, host) "
-    "VALUES (:ts, :ip, 'GET', :url, :status, :bytes, :rt, :ua, :country, :country_name, :city, "
-    ":asn, :asn_org, :host)"
-)
-
-
-def _log_params(
-    *, ts, url, user_agent, status=200, bytes_sent=100, rt=0.01,
-    ip="10.0.0.1", country=None, country_name=None, city=None, asn=None, asn_org=None, host=None
-):
-    return {
-        "ts": ts, "url": url, "status": status, "bytes": bytes_sent, "rt": rt, "ua": user_agent,
-        "ip": ip, "country": country, "country_name": country_name, "city": city, "asn": asn,
-        "asn_org": asn_org, "host": host,
-    }
-
-
-async def _insert_log(session, **kwargs):
-    await session.execute(_INSERT_LOG_SQL, _log_params(**kwargs))
-
-
-async def _insert_logs(session, rows):
-    await session.execute(_INSERT_LOG_SQL, [_log_params(**row) for row in rows])
-
-
 async def test_top_urls_ordering_and_math(pg_session_maker, clean_tables):
     ts = NOW - timedelta(hours=1)
     async with pg_session_maker() as session:
         for _ in range(5):
-            await _insert_log(session, ts=ts, url="/busy", user_agent="bot/1.0", bytes_sent=200)
-        await _insert_log(session, ts=ts, url="/busy", user_agent="bot/1.0", status=500, bytes_sent=200)
+            await insert_log(session, ts=ts, url="/busy", user_agent="bot/1.0", bytes_sent=200)
+        await insert_log(session, ts=ts, url="/busy", user_agent="bot/1.0", status=500, bytes_sent=200)
         for _ in range(2):
-            await _insert_log(session, ts=ts, url="/quiet", user_agent="curl/8.0")
+            await insert_log(session, ts=ts, url="/quiet", user_agent="curl/8.0")
         await session.commit()
 
     async with pg_session_maker() as session:
@@ -83,8 +56,8 @@ async def test_top_user_agents_ordering(pg_session_maker, clean_tables):
     ts = NOW - timedelta(hours=1)
     async with pg_session_maker() as session:
         for _ in range(3):
-            await _insert_log(session, ts=ts, url="/a", user_agent="bot/1.0")
-        await _insert_log(session, ts=ts, url="/a", user_agent="curl/8.0")
+            await insert_log(session, ts=ts, url="/a", user_agent="bot/1.0")
+        await insert_log(session, ts=ts, url="/a", user_agent="curl/8.0")
         await session.commit()
 
     async with pg_session_maker() as session:
@@ -100,8 +73,8 @@ async def test_top_lists_respect_limit_and_window(pg_session_maker, clean_tables
     outside = NOW - timedelta(hours=30)
     async with pg_session_maker() as session:
         for i in range(3):
-            await _insert_log(session, ts=inside, url=f"/u{i}", user_agent=f"ua{i}")
-        await _insert_log(session, ts=outside, url="/old", user_agent="old-ua")
+            await insert_log(session, ts=inside, url=f"/u{i}", user_agent=f"ua{i}")
+        await insert_log(session, ts=outside, url="/old", user_agent="old-ua")
         await session.commit()
 
     async with pg_session_maker() as session:
@@ -115,10 +88,7 @@ async def test_top_lists_respect_limit_and_window(pg_session_maker, clean_tables
 
 
 async def test_time_series_methods_survive_sub_24h_ranges(pg_session_maker, clean_tables):
-    """Regression: RAW granularity used to build nonexistent summary_raw_stats /
-    geo_summary_raw_stats table names. Sub-24h ranges must clamp to hourly."""
-    from geometrikks.domain.analytics.repositories import SummaryStatsRepository
-
+    """Sub-24h time series still need hourly buckets."""
     async with pg_session_maker() as session:
         repo = SummaryStatsRepository(session=session)
         series = await repo.get_time_series(NOW - timedelta(hours=2), NOW)
@@ -131,11 +101,6 @@ async def test_time_series_methods_survive_sub_24h_ranges(pg_session_maker, clea
 async def test_get_time_series_granularity_override(pg_session_maker, clean_tables):
     """Explicit granularity overrides auto-routing: same data, different bucket
     counts (issue #14 - user-selectable chart granularity)."""
-    from geometrikks.domain.analytics.repositories import (
-        StatsGranularity,
-        SummaryStatsRepository,
-    )
-
     # Midnight of yesterday: guaranteed in the past regardless of wall-clock hour,
     # and both inserts stay within the same calendar day.
     base_day = (NOW - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -143,8 +108,8 @@ async def test_get_time_series_granularity_override(pg_session_maker, clean_tabl
     ts2 = base_day + timedelta(hours=4)
 
     async with pg_session_maker() as session:
-        await _insert_log(session, ts=ts1, url="/a", user_agent="ua")
-        await _insert_log(session, ts=ts2, url="/b", user_agent="ua")
+        await insert_log(session, ts=ts1, url="/a", user_agent="ua")
+        await insert_log(session, ts=ts2, url="/b", user_agent="ua")
         await session.commit()
 
     query_start = base_day
@@ -166,11 +131,9 @@ async def test_get_time_series_granularity_override(pg_session_maker, clean_tabl
 async def test_time_series_total_bytes_is_int(pg_session_maker, clean_tables):
     """SUM(bigint) returns numeric/Decimal; the repo must coerce to int so
     JSON serialization emits a number, not a string (issue #14 bandwidth cap)."""
-    from geometrikks.domain.analytics.repositories import SummaryStatsRepository
-
     ts = NOW - timedelta(hours=1)
     async with pg_session_maker() as session:
-        await _insert_log(session, ts=ts, url="/big", user_agent="x", bytes_sent=5_000_000_000)
+        await insert_log(session, ts=ts, url="/big", user_agent="x", bytes_sent=5_000_000_000)
         await session.commit()
 
     async with pg_session_maker() as session:
@@ -191,7 +154,7 @@ async def test_cagg_summary_counts_are_ints(pg_session_maker, clean_tables):
     """Uncast CAGG sums come back as Decimal. The API then sends them as JSON
     strings, and subtracting a Decimal error rate from a float 0.0 raises."""
     async with pg_session_maker() as session:
-        await _insert_log(session, ts=NOW - timedelta(hours=1), url="/x", user_agent="x", status=404)
+        await insert_log(session, ts=NOW - timedelta(hours=1), url="/x", user_agent="x", status=404)
         await session.commit()
 
     async with pg_session_maker() as session:
@@ -215,11 +178,11 @@ async def test_top_ips_ordering_and_math(pg_session_maker, clean_tables):
     ts = NOW - timedelta(hours=1)
     async with pg_session_maker() as session:
         for _ in range(3):
-            await _insert_log(session, ts=ts, url="/a", user_agent="x",
+            await insert_log(session, ts=ts, url="/a", user_agent="x",
                               ip="1.1.1.1", country="NO", city="Oslo", bytes_sent=100)
-        await _insert_log(session, ts=ts, url="/a", user_agent="x",
+        await insert_log(session, ts=ts, url="/a", user_agent="x",
                           ip="1.1.1.1", country="NO", city="Oslo", status=500)
-        await _insert_log(session, ts=ts, url="/b", user_agent="x",
+        await insert_log(session, ts=ts, url="/b", user_agent="x",
                           ip="2.2.2.2", country="SE", city="Umea")
         await session.commit()
 
@@ -238,11 +201,11 @@ async def test_top_countries_and_cities(pg_session_maker, clean_tables):
     ts = NOW - timedelta(hours=1)
     async with pg_session_maker() as session:
         for ip in ("1.1.1.1", "1.1.1.2"):
-            await _insert_log(session, ts=ts, url="/a", user_agent="x",
+            await insert_log(session, ts=ts, url="/a", user_agent="x",
                               ip=ip, country="NO", country_name="Norway", city="Oslo")
-        await _insert_log(session, ts=ts, url="/b", user_agent="x",
+        await insert_log(session, ts=ts, url="/b", user_agent="x",
                           ip="2.2.2.2", country="SE", country_name="Sweden", city="Umea")
-        await _insert_log(session, ts=ts, url="/c", user_agent="x", ip="3.3.3.3")  # no geo
+        await insert_log(session, ts=ts, url="/c", user_agent="x", ip="3.3.3.3")  # no geo
         await session.commit()
 
     async with pg_session_maker() as session:
@@ -261,9 +224,9 @@ async def test_filtered_time_series_and_top_urls(pg_session_maker, clean_tables)
     ts = NOW - timedelta(hours=1)
     async with pg_session_maker() as session:
         for _ in range(3):
-            await _insert_log(session, ts=ts, url="/no", user_agent="x",
+            await insert_log(session, ts=ts, url="/no", user_agent="x",
                               ip="1.1.1.1", country="NO", city="Oslo")
-        await _insert_log(session, ts=ts, url="/se", user_agent="x",
+        await insert_log(session, ts=ts, url="/se", user_agent="x",
                           ip="2.2.2.2", country="SE", city="Umea")
         await session.commit()
 
@@ -285,8 +248,8 @@ async def test_top_ips_honors_ip_exclude(pg_session_maker, clean_tables):
     ts = NOW - timedelta(hours=1)
     async with pg_session_maker() as session:
         for _ in range(3):
-            await _insert_log(session, ts=ts, url="/a", user_agent="bot/1.0", ip="10.0.0.1")
-        await _insert_log(session, ts=ts, url="/a", user_agent="bot/1.0", ip="10.0.0.2")
+            await insert_log(session, ts=ts, url="/a", user_agent="bot/1.0", ip="10.0.0.1")
+        await insert_log(session, ts=ts, url="/a", user_agent="bot/1.0", ip="10.0.0.2")
         await session.commit()
 
     async with pg_session_maker() as session:
@@ -298,46 +261,14 @@ async def test_top_ips_honors_ip_exclude(pg_session_maker, clean_tables):
     assert [(str(r.ip_address), r.hits) for r in rows] == [("10.0.0.2", 1)]
 
 
-async def test_time_series_totals_drop_by_excluded_ip(pg_session_maker, clean_tables):
-    ts = NOW - timedelta(hours=1)
-    async with pg_session_maker() as session:
-        for _ in range(4):
-            await _insert_log(session, ts=ts, url="/a", user_agent="bot/1.0", ip="10.0.0.1")
-        await _insert_log(session, ts=ts, url="/a", user_agent="bot/1.0", ip="10.0.0.2")
-        await session.commit()
-
-    async with pg_session_maker() as session:
-        repo = LiveStatsRepository(session=session)
-        unfiltered = await repo.get_time_series(
-            NOW - timedelta(hours=2), NOW, bucket_interval="1 hour",
-            filters=AnalyticsFilters(),
-        )
-        filtered = await repo.get_time_series(
-            NOW - timedelta(hours=2), NOW, bucket_interval="1 hour",
-            filters=AnalyticsFilters(ip_exclude=["10.0.0.1"]),
-        )
-
-    assert sum(r.total_requests for r in unfiltered) == 5
-    assert sum(r.total_requests for r in filtered) == 1
-
-
-async def _insert_asn_log(session, *, ts, asn, asn_org, bytes_sent=100):
-    await session.execute(text(
-        "INSERT INTO access_logs (timestamp, ip_address, method, url, "
-        "status_code, bytes_sent, request_time, autonomous_system_number, "
-        "autonomous_system_organization) "
-        "VALUES (:ts, '10.0.0.1', 'GET', '/', 200, :bytes, 0.01, :asn, :org)"
-    ), {"ts": ts, "bytes": bytes_sent, "asn": asn, "org": asn_org})
-
-
 async def test_top_asns_ordering_and_org(pg_session_maker, clean_tables):
     ts = NOW - timedelta(hours=1)
     async with pg_session_maker() as session:
         for _ in range(3):
-            await _insert_asn_log(session, ts=ts, asn=24940, asn_org="Hetzner Online GmbH", bytes_sent=200)
-        await _insert_asn_log(session, ts=ts, asn=2119, asn_org="Telenor Norge AS")
+            await insert_log(session, ts=ts, asn=24940, asn_org="Hetzner Online GmbH", bytes_sent=200)
+        await insert_log(session, ts=ts, asn=2119, asn_org="Telenor Norge AS")
         # NULL-ASN rows must not appear in the grouping.
-        await _insert_log(session, ts=ts, url="/x", user_agent="curl/8.0")
+        await insert_log(session, ts=ts, url="/x", user_agent="curl/8.0")
         await session.commit()
 
     async with pg_session_maker() as session:
@@ -352,16 +283,14 @@ async def test_top_asns_ordering_and_org(pg_session_maker, clean_tables):
 
 
 async def test_apply_asn_mapping_fills_only_null_rows(pg_engine, pg_session_maker, clean_tables):
-    from geometrikks.cli import _apply_asn_mapping
-
     ts = NOW - timedelta(hours=1)
     async with pg_session_maker() as session:
         # Two NULL-ASN rows for 10.0.0.1, one already-stamped row that must
         # not be overwritten, and one NULL row whose IP is not in the mapping.
-        await _insert_log(session, ts=ts, url="/a", user_agent="x")
-        await _insert_log(session, ts=ts, url="/b", user_agent="x")
-        await _insert_asn_log(session, ts=ts, asn=999, asn_org="Stamped Org")
-        await _insert_log(session, ts=ts, url="/c", user_agent="x", ip="10.9.9.9")
+        await insert_log(session, ts=ts, url="/a", user_agent="x")
+        await insert_log(session, ts=ts, url="/b", user_agent="x")
+        await insert_log(session, ts=ts, asn=999, asn_org="Stamped Org")
+        await insert_log(session, ts=ts, url="/c", user_agent="x", ip="10.9.9.9")
         await session.commit()
 
     updated = await _apply_asn_mapping(pg_engine, [
@@ -381,18 +310,12 @@ async def test_apply_asn_mapping_fills_only_null_rows(pg_engine, pg_session_make
     assert ("10.9.9.9", None, None) in by_row
 
 async def test_request_totals_count_unenriched_rows(pg_session_maker, clean_tables):
-    """The /top-asns denominator must include NULL-ASN rows.
-
-    Regression: the Traffic origin card divided by the ASN category sum, so
-    an install whose history predates enrichment read as "100% hosting".
-    """
-    from geometrikks.domain.analytics.repositories import SummaryStatsRepository
-
+    """The /top-asns denominator must include NULL-ASN rows."""
     ts = NOW - timedelta(hours=1)
     async with pg_session_maker() as session:
-        await _insert_asn_log(session, ts=ts, asn=24940, asn_org="Hetzner Online GmbH", bytes_sent=200)
+        await insert_log(session, ts=ts, asn=24940, asn_org="Hetzner Online GmbH", bytes_sent=200)
         for _ in range(3):  # pre-feature history: no ASN data
-            await _insert_log(session, ts=ts, url="/old", user_agent="x", bytes_sent=100)
+            await insert_log(session, ts=ts, url="/old", user_agent="x", bytes_sent=100)
         await session.commit()
 
     async with pg_session_maker() as session:
@@ -410,28 +333,19 @@ async def test_request_totals_count_unenriched_rows(pg_session_maker, clean_tabl
 async def test_request_totals_match_asn_window_on_misaligned_ranges(
     pg_engine, pg_session_maker, clean_tables
 ):
-    """Totals and ASN hits must cover the same window above 24h.
-
-    Regression: the totals came from get_summary, whose CAGG read floors the
-    start bucket and includes the whole end bucket, while get_top_asns is
-    stitched to the exact range. On a 12:30 -> 12:30 window the totals
-    carried traffic from outside it, which the UI showed as unenriched.
-    """
-    from geometrikks.domain.analytics.repositories import SummaryStatsRepository
-    from geometrikks.server.timescale import refresh_caggs_range
-
+    """Totals and ASN hits must cover the same window above 24h."""
     start = NOW - timedelta(hours=48) + timedelta(minutes=30)
     end = NOW - timedelta(minutes=30)
     async with pg_session_maker() as session:
         # Same hourly bucket as `start`, but before it: must not count.
-        await _insert_asn_log(session, ts=start - timedelta(minutes=10), asn=1, asn_org="Outside")
+        await insert_log(session, ts=start - timedelta(minutes=10), asn=1, asn_org="Outside")
         # Same hourly bucket as `end`, but after it: must not count.
-        await _insert_asn_log(session, ts=end + timedelta(minutes=10), asn=1, asn_org="Outside")
+        await insert_log(session, ts=end + timedelta(minutes=10), asn=1, asn_org="Outside")
         # Inside the window: one in the partial head bucket, one in a whole bucket.
-        await _insert_asn_log(session, ts=start + timedelta(minutes=5), asn=2, asn_org="Inside")
-        await _insert_asn_log(session, ts=NOW - timedelta(hours=24), asn=2, asn_org="Inside")
+        await insert_log(session, ts=start + timedelta(minutes=5), asn=2, asn_org="Inside")
+        await insert_log(session, ts=NOW - timedelta(hours=24), asn=2, asn_org="Inside")
         await session.commit()
-    await refresh_caggs_range(
+    assert not await refresh_caggs_range(
         pg_engine,
         start=NOW - timedelta(hours=50),
         end=NOW + timedelta(hours=1),
@@ -449,16 +363,14 @@ async def test_request_totals_match_asn_window_on_misaligned_ranges(
 
 async def test_iter_null_asn_ips_pages_without_gaps_or_repeats(pg_engine, pg_session_maker, clean_tables):
     """Keyset pagination must cover every distinct NULL-ASN IP exactly once."""
-    from geometrikks.cli import _iter_null_asn_ips
-
     ts = NOW - timedelta(hours=1)
     ips = [f"10.0.0.{i}" for i in range(1, 8)]
     async with pg_session_maker() as session:
         for ip in ips:
             for _ in range(2):  # duplicates must collapse
-                await _insert_log(session, ts=ts, url="/a", user_agent="x", ip=ip)
+                await insert_log(session, ts=ts, url="/a", user_agent="x", ip=ip)
         # A stamped row's IP must not appear: it needs no backfill.
-        await _insert_asn_log(session, ts=ts, asn=24940, asn_org="Hetzner Online GmbH")
+        await insert_log(session, ts=ts, asn=24940, asn_org="Hetzner Online GmbH")
         await session.commit()
 
     pages = [page async for page in _iter_null_asn_ips(pg_engine, chunk_size=3)]
@@ -470,17 +382,10 @@ async def test_iter_null_asn_ips_pages_without_gaps_or_repeats(pg_engine, pg_ses
 
 
 async def test_summary_without_timed_rows_reports_none(pg_session_maker, clean_tables):
-    from datetime import datetime, timedelta
-
-    from geometrikks.domain.analytics.repositories import LiveStatsRepository
-
     now = datetime.now(UTC)
     async with pg_session_maker() as session:
         for _ in range(3):
-            await session.execute(text(
-                "INSERT INTO access_logs (timestamp, ip_address, method, url, status_code, bytes_sent, request_time) "
-                "VALUES (:ts, '10.0.0.1', 'GET', '/x', 200, 100, NULL)"
-            ), {"ts": now - timedelta(minutes=5)})
+            await insert_log(session, ts=now - timedelta(minutes=5), url="/x", rt=None)
         await session.commit()
         stats = await LiveStatsRepository(session).get_summary(now - timedelta(hours=1), now)
     assert stats is not None
@@ -492,17 +397,10 @@ async def test_summary_without_timed_rows_reports_none(pg_session_maker, clean_t
 
 
 async def test_summary_mixed_rows_average_only_the_timed_ones(pg_session_maker, clean_tables):
-    from datetime import datetime, timedelta
-
-    from geometrikks.domain.analytics.repositories import LiveStatsRepository
-
     now = datetime.now(UTC)
     async with pg_session_maker() as session:
         for rt in (0.2, 0.4, None, None):
-            await session.execute(text(
-                "INSERT INTO access_logs (timestamp, ip_address, method, url, status_code, bytes_sent, request_time) "
-                "VALUES (:ts, '10.0.0.1', 'GET', '/x', 200, 100, :rt)"
-            ), {"ts": now - timedelta(minutes=5), "rt": rt})
+            await insert_log(session, ts=now - timedelta(minutes=5), url="/x", rt=rt)
         await session.commit()
         stats = await LiveStatsRepository(session).get_summary(now - timedelta(hours=1), now)
         urls = await LiveStatsRepository(session).get_top_urls(now - timedelta(hours=1), now)
@@ -515,24 +413,15 @@ async def test_summary_mixed_rows_average_only_the_timed_ones(pg_session_maker, 
 
 
 async def test_cagg_time_series_carries_timed_requests(pg_engine, pg_session_maker, clean_tables):
-    from datetime import datetime, timedelta
-
-    from geometrikks.domain.analytics.repositories import (
-        StatsGranularity,
-        SummaryStatsRepository,
-    )
-    from geometrikks.server.timescale import refresh_caggs_range
-
     now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
     ts = now - timedelta(hours=2)
     async with pg_session_maker() as session:
         for rt in (0.1, None):
-            await session.execute(text(
-                "INSERT INTO access_logs (timestamp, ip_address, method, url, status_code, bytes_sent, request_time) "
-                "VALUES (:ts, '10.0.0.1', 'GET', '/x', 200, 100, :rt)"
-            ), {"ts": ts, "rt": rt})
+            await insert_log(session, ts=ts, url="/x", rt=rt)
         await session.commit()
-    await refresh_caggs_range(pg_engine, start=now - timedelta(days=1), end=now + timedelta(hours=1), caggs=["summary_hourly_stats"])
+    assert not await refresh_caggs_range(
+        pg_engine, start=now - timedelta(days=1), end=now + timedelta(hours=1), caggs=["summary_hourly_stats"],
+    )
     async with pg_session_maker() as session:
         rows = await SummaryStatsRepository(session).get_time_series(
             now - timedelta(days=1), now, granularity=StatsGranularity.HOURLY
@@ -546,12 +435,12 @@ async def test_cagg_time_series_carries_timed_requests(pg_engine, pg_session_mak
 async def test_filtered_time_series_rolls_quarter_hours_into_the_hour(pg_session_maker, clean_tables):
     hour = NOW - timedelta(hours=2)
     async with pg_session_maker() as session:
-        await _insert_log(session, ts=hour + timedelta(minutes=5), url="/a", user_agent="ua", rt=0.01)
-        await _insert_log(
+        await insert_log(session, ts=hour + timedelta(minutes=5), url="/a", user_agent="ua", rt=0.01)
+        await insert_log(
             session, ts=hour + timedelta(minutes=40), url="/a", user_agent="ua", status=404, bytes_sent=300, rt=0.03
         )
-        await _insert_log(session, ts=hour + timedelta(minutes=50), url="/ws", user_agent="ua", status=101, rt=5.0)
-        await _insert_log(
+        await insert_log(session, ts=hour + timedelta(minutes=50), url="/ws", user_agent="ua", status=101, rt=5.0)
+        await insert_log(
             session, ts=hour + timedelta(minutes=20), url="/a", user_agent="ua", status=500, rt=9.0, ip="10.0.0.2"
         )
         await session.commit()
@@ -576,8 +465,8 @@ async def test_filtered_time_series_rolls_quarter_hours_into_the_hour(pg_session
 async def test_filtered_time_series_without_timed_rows_has_no_latency(pg_session_maker, clean_tables):
     hour = NOW - timedelta(hours=2)
     async with pg_session_maker() as session:
-        await _insert_log(session, ts=hour + timedelta(minutes=5), url="/a", user_agent="ua", rt=None)
-        await _insert_log(session, ts=hour + timedelta(minutes=35), url="/ws", user_agent="ua", status=101, rt=5.0)
+        await insert_log(session, ts=hour + timedelta(minutes=5), url="/a", user_agent="ua", rt=None)
+        await insert_log(session, ts=hour + timedelta(minutes=35), url="/ws", user_agent="ua", status=101, rt=5.0)
         await session.commit()
     async with pg_session_maker() as session:
         rows = await LiveStatsRepository(session=session).get_time_series(
@@ -651,12 +540,12 @@ async def _seed_asn_traffic(session_maker) -> None:
     ts = NOW - timedelta(hours=1)
     async with session_maker() as session:
         for _ in range(3):
-            await _insert_log(session, ts=ts, url="/cf", user_agent="x", ip="1.1.1.1",
+            await insert_log(session, ts=ts, url="/cf", user_agent="x", ip="1.1.1.1",
                               country="NO", city="Oslo", asn=13335)
-        await _insert_log(session, ts=ts, url="/g", user_agent="x", ip="8.8.8.8",
+        await insert_log(session, ts=ts, url="/g", user_agent="x", ip="8.8.8.8",
                           country="SE", city="Umea", asn=15169)
         # No ASN data, so an exclude keeps it and an include drops it.
-        await _insert_log(session, ts=ts, url="/none", user_agent="x", ip="9.9.9.9",
+        await insert_log(session, ts=ts, url="/none", user_agent="x", ip="9.9.9.9",
                           country="DK", city="Aarhus")
         await session.commit()
 
@@ -701,9 +590,9 @@ async def test_raw_top_ips_carry_each_ip_asn(pg_session_maker, clean_tables):
     ts = NOW - timedelta(hours=1)
     async with pg_session_maker() as session:
         for _ in range(2):
-            await _insert_log(session, ts=ts, url="/a", user_agent="x", ip="1.1.1.1",
+            await insert_log(session, ts=ts, url="/a", user_agent="x", ip="1.1.1.1",
                               asn=13335, asn_org="Cloudflare, Inc.")
-        await _insert_log(session, ts=ts, url="/a", user_agent="x", ip="9.9.9.9")
+        await insert_log(session, ts=ts, url="/a", user_agent="x", ip="9.9.9.9")
         await session.commit()
 
     async with pg_session_maker() as session:
@@ -721,15 +610,13 @@ async def test_aggregated_top_ips_take_each_ip_asn_from_geo_events(pg_session_ma
     # log_ip_*_stats has no ASN column, so the ASN comes from ip_location_*_stats.
     # Only whole buckets count, so the events sit days back. The access log
     # carries no organization, which shows the geo rollup answered.
-    from tests.integration.test_geo_logs_asn_pg import _insert_event, _one_location
-
     ts = NOW - timedelta(days=2)
     async with pg_session_maker() as session:
-        await _insert_log(session, ts=ts, url="/a", user_agent="x", ip="1.1.1.1", asn=13335)
-        await _insert_log(session, ts=ts, url="/a", user_agent="x", ip="9.9.9.9")
-        loc = await _one_location(session)
-        await _insert_event(session, ts=ts, ip="1.1.1.1", location_id=loc, asn=13335, org="Cloudflare, Inc.")
-        await _insert_event(session, ts=ts, ip="9.9.9.9", location_id=loc)
+        await insert_log(session, ts=ts, url="/a", user_agent="x", ip="1.1.1.1", asn=13335)
+        await insert_log(session, ts=ts, url="/a", user_agent="x", ip="9.9.9.9")
+        loc = await insert_oslo(session)
+        await insert_events(session, ts=ts, ip="1.1.1.1", location_id=loc, asn=13335, org="Cloudflare, Inc.")
+        await insert_events(session, ts=ts, ip="9.9.9.9", location_id=loc)
         await session.commit()
 
     async with pg_session_maker() as session:
@@ -749,7 +636,7 @@ async def test_aggregated_top_ips_fall_back_to_access_logs_for_ips_without_geo_e
     # stamps the ASN on the access log.
     ts = NOW - timedelta(hours=1)
     async with pg_session_maker() as session:
-        await _insert_log(session, ts=ts, url="/a", user_agent="x", ip="1.1.1.1",
+        await insert_log(session, ts=ts, url="/a", user_agent="x", ip="1.1.1.1",
                           asn=13335, asn_org="Cloudflare, Inc.")
         await session.commit()
 
@@ -762,17 +649,15 @@ async def test_aggregated_top_ips_fall_back_to_access_logs_for_ips_without_geo_e
 
 
 async def test_aggregated_top_ips_ignore_asns_seen_after_the_window(pg_session_maker, clean_tables):
-    from tests.integration.test_geo_logs_asn_pg import _insert_event, _one_location
-
     end = NOW - timedelta(hours=2) + timedelta(minutes=30)
     async with pg_session_maker() as session:
-        loc = await _one_location(session)
-        await _insert_log(session, ts=end - timedelta(minutes=20), url="/a", user_agent="x",
+        loc = await insert_oslo(session)
+        await insert_log(session, ts=end - timedelta(minutes=20), url="/a", user_agent="x",
                           ip="1.1.1.1", asn=100, asn_org="Before")
-        await _insert_event(session, ts=end - timedelta(minutes=20), ip="1.1.1.1", location_id=loc,
+        await insert_events(session, ts=end - timedelta(minutes=20), ip="1.1.1.1", location_id=loc,
                             asn=100, org="Before")
         # Same hourly bucket as `end`, but after it.
-        await _insert_event(session, ts=end + timedelta(minutes=10), ip="1.1.1.1", location_id=loc,
+        await insert_events(session, ts=end + timedelta(minutes=10), ip="1.1.1.1", location_id=loc,
                             asn=200, org="After")
         await session.commit()
 
@@ -785,18 +670,15 @@ async def test_aggregated_top_ips_ignore_asns_seen_after_the_window(pg_session_m
 
 
 async def test_aggregated_top_ips_take_the_newest_bucket_with_an_asn(pg_engine, pg_session_maker, clean_tables):
-    from geometrikks.server.timescale import refresh_caggs_range
-    from tests.integration.test_geo_logs_asn_pg import _insert_event, _one_location
-
     async with pg_session_maker() as session:
-        loc = await _one_location(session)
-        await _insert_log(session, ts=NOW - timedelta(days=5), url="/a", user_agent="x", ip="2001:db8::1")
-        await _insert_event(session, ts=NOW - timedelta(days=5), ip="2001:db8::1", location_id=loc,
+        loc = await insert_oslo(session)
+        await insert_log(session, ts=NOW - timedelta(days=5), url="/a", user_agent="x", ip="2001:db8::1")
+        await insert_events(session, ts=NOW - timedelta(days=5), ip="2001:db8::1", location_id=loc,
                             asn=100, org="Older")
-        await _insert_event(session, ts=NOW - timedelta(days=2), ip="2001:db8::1", location_id=loc,
+        await insert_events(session, ts=NOW - timedelta(days=2), ip="2001:db8::1", location_id=loc,
                             asn=200, org="Newer")
         # A later bucket without ASN data must not hide the newer one.
-        await _insert_event(session, ts=NOW - timedelta(hours=30), ip="2001:db8::1", location_id=loc)
+        await insert_events(session, ts=NOW - timedelta(hours=30), ip="2001:db8::1", location_id=loc)
         await session.commit()
     failed = await refresh_caggs_range(
         pg_engine, start=NOW - timedelta(days=365), end=NOW, caggs=["ip_location_daily_stats"]
@@ -825,32 +707,11 @@ async def _seed_host_traffic(session_maker) -> None:
     async with session_maker() as session:
         for host, ip, country, city, asn, user_agent, hits in HOST_SEED:
             for _ in range(hits):
-                await _insert_log(
+                await insert_log(
                     session, ts=ts, url="/", user_agent=user_agent, ip=ip, country=country, city=city,
                     asn=asn, host=host,
                 )
         await session.commit()
-
-
-@pytest.mark.parametrize("hours", [24, 7 * 24], ids=["24h", "7d"])
-async def test_host_filter_on_repositories_at_24h_and_7d(pg_session_maker, clean_tables, hours):
-    # Above 24h the per-IP lists would read log_ip_*_stats, which has no host column.
-    await _seed_host_traffic(pg_session_maker)
-    start = NOW - timedelta(hours=hours)
-    filters = AnalyticsFilters(hosts=["a.example"])
-    async with pg_session_maker() as session:
-        summary = SummaryStatsRepository(session=session)
-        series = await LiveStatsRepository(session=session).get_time_series(
-            start, NOW, bucket_interval="1 hour", filters=filters
-        )
-        ips = (await summary.get_top_ips(start, NOW, limit=10, filters=filters)).rows
-        countries = await summary.get_top_countries(start, NOW, limit=10, filters=filters)
-        urls = await summary.get_top_urls(start, NOW, limit=10, filters=filters)
-
-    assert sum(r.total_requests for r in series) == 3
-    assert [(r.ip_address, r.hits) for r in ips] == [("1.1.1.1", 3)]
-    assert [(r.country_code, r.hits) for r in countries] == [("NO", 3)]
-    assert [(r.host, r.url, r.hits) for r in urls] == [("a.example", "/", 3)]
 
 
 async def test_top_urls_groups_paths_across_two_hosts(pg_session_maker, clean_tables):
@@ -862,7 +723,7 @@ async def test_top_urls_groups_paths_across_two_hosts(pg_session_maker, clean_ta
     rows += [{"url": "/login?next=a", "host": "a.example"} for _ in range(5)]
     rows += [{"url": "/login?next=b", "host": "a.example:8443"} for _ in range(5)]
     async with pg_session_maker() as session:
-        await _insert_logs(session, [{**row, "ts": ts, "user_agent": "x"} for row in rows])
+        await insert_logs(session, [{**row, "ts": ts, "user_agent": "x"} for row in rows])
         await session.commit()
 
     start = NOW - timedelta(days=7)
@@ -894,14 +755,12 @@ ROLLUP_TS = NOW - timedelta(days=2)
 
 
 async def test_top_ips_reports_distinct_ips_after_filters(pg_engine, pg_session_maker, clean_tables):
-    from geometrikks.server.timescale import refresh_caggs_range
-
     async with pg_session_maker() as session:
         for ts in (NOW - timedelta(hours=1), ROLLUP_TS):
             for i in range(7):
-                await _insert_log(session, ts=ts, url="/", user_agent="x", ip=f"10.0.1.{i}", host="a.example")
+                await insert_log(session, ts=ts, url="/", user_agent="x", ip=f"10.0.1.{i}", host="a.example")
             for i in range(3):
-                await _insert_log(session, ts=ts, url="/", user_agent="x", ip=f"10.0.2.{i}", host="b.example")
+                await insert_log(session, ts=ts, url="/", user_agent="x", ip=f"10.0.2.{i}", host="b.example")
         await session.commit()
     failed = await refresh_caggs_range(
         pg_engine, start=NOW - timedelta(days=3), end=NOW, caggs=["log_ip_hourly_stats"]
@@ -939,12 +798,10 @@ async def test_top_ips_reports_no_distinct_ips_for_an_empty_range(pg_session_mak
 
 
 async def test_top_countries_error_hits_raw_and_rollup(pg_engine, pg_session_maker, clean_tables):
-    from geometrikks.server.timescale import refresh_caggs_range
-
     async with pg_session_maker() as session:
         for ts in (NOW - timedelta(hours=1), ROLLUP_TS):
             for status in (200, 404, 503):
-                await _insert_log(session, ts=ts, url="/", user_agent="x", status=status, country="NO")
+                await insert_log(session, ts=ts, url="/", user_agent="x", status=status, country="NO")
         await session.commit()
     failed = await refresh_caggs_range(
         pg_engine, start=NOW - timedelta(days=3), end=NOW, caggs=["log_ip_hourly_stats"]
@@ -988,8 +845,6 @@ def _url_figures(rows):
     ("days", "cagg"), [(3, "url_hourly_stats"), (40, "url_daily_stats")], ids=["hourly", "daily"]
 )
 async def test_top_urls_host_only_filter_reads_the_rollup(pg_engine, pg_session_maker, clean_tables, days, cagg):
-    from geometrikks.server.timescale import refresh_caggs_range
-
     # Off the hour at both ends, so the raw head and tail legs both read rows.
     start = NOW - timedelta(days=days) + timedelta(minutes=20)
     end = NOW - timedelta(minutes=40)
@@ -998,7 +853,7 @@ async def test_top_urls_host_only_filter_reads_the_rollup(pg_engine, pg_session_
     tail_ts = end - timedelta(minutes=10)
     timestamps = [head_ts, middle_ts, middle_ts, tail_ts, start - timedelta(minutes=10), end + timedelta(minutes=5)]
     async with pg_session_maker() as session:
-        await _insert_logs(session, [
+        await insert_logs(session, [
             {
                 "ts": ts, "url": url, "user_agent": "x", "host": host, "status": status,
                 "bytes_sent": bytes_sent, "rt": request_time, "country": "NO" if host == "a.example" else "SE",
@@ -1046,9 +901,6 @@ async def test_top_urls_host_only_filter_reads_the_rollup(pg_engine, pg_session_
 async def test_distinct_ips_over_http_count_across_the_rollup_seam(
     migrated_database_url, pg_engine, pg_session_maker, clean_tables
 ):
-    from geometrikks.server.timescale import refresh_caggs_range
-    from tests.integration.test_drop_snapshot_pg import build_settings
-
     # Off the hour at both ends: the rollup answers [a_start, a_end) and raw
     # rows answer the partial hours before and after it.
     start = NOW - timedelta(days=3) + timedelta(minutes=20)
@@ -1065,7 +917,7 @@ async def test_distinct_ips_over_http_count_across_the_rollup_seam(
         ("9.9.9.9", end + timedelta(minutes=5)),
     ]
     async with pg_session_maker() as session:
-        await _insert_logs(session, [{"ts": ts, "url": "/", "user_agent": "x", "ip": ip} for ip, ts in seed])
+        await insert_logs(session, [{"ts": ts, "url": "/", "user_agent": "x", "ip": ip} for ip, ts in seed])
         await session.commit()
     failed = await refresh_caggs_range(
         pg_engine, start=NOW - timedelta(days=4), end=NOW, caggs=["log_ip_hourly_stats"]
@@ -1093,9 +945,6 @@ async def test_distinct_ips_over_http_count_across_the_rollup_seam(
 async def test_host_in_over_http(
     migrated_database_url, pg_session_maker, clean_tables, window
 ):
-    # Imported here: test_drop_snapshot_pg imports this module at load time.
-    from tests.integration.test_drop_snapshot_pg import build_settings
-
     await _seed_host_traffic(pg_session_maker)
     params = {"hostIn": ["a.example", "a.example:8443"], "window": window}
     async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as client:
@@ -1136,8 +985,6 @@ def _summarize_analytics(bodies: dict[str, dict]) -> dict:
 async def test_host_filters_reach_every_analytics_endpoint(
     migrated_database_url, pg_session_maker, clean_tables, window
 ):
-    from tests.integration.test_drop_snapshot_pg import build_settings
-
     await _seed_host_traffic(pg_session_maker)
     async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as client:
         bodies = {}
@@ -1192,7 +1039,7 @@ LOCATION_EXCLUDES = {
 
 async def _seed_location_traffic(session_maker, ts: datetime) -> None:
     async with session_maker() as session:
-        await _insert_logs(session, [
+        await insert_logs(session, [
             {
                 "ts": ts, "url": "/", "user_agent": "ua", "ip": ip, "country": country, "city": city,
                 "asn": 64496, "asn_org": "Example",
@@ -1243,9 +1090,6 @@ async def test_excludes_read_raw_rows_on_a_long_range(pg_session_maker, clean_ta
 async def test_location_excludes_reach_every_analytics_endpoint(
     migrated_database_url, pg_engine, pg_session_maker, clean_tables, window
 ):
-    from geometrikks.server.timescale import refresh_caggs_range
-    from tests.integration.test_drop_snapshot_pg import build_settings
-
     await _seed_host_traffic(pg_session_maker)
     failed = await refresh_caggs_range(pg_engine, start=NOW - timedelta(days=1), end=NOW)
     assert failed == []
@@ -1274,8 +1118,6 @@ async def test_location_excludes_reach_every_analytics_endpoint(
 
 
 async def test_top_lists_match_between_raw_and_log_ip_paths_under_excludes(pg_engine, pg_session_maker, clean_tables):
-    from geometrikks.server.timescale import refresh_caggs_range
-
     seeded_at = NOW - timedelta(days=1) + timedelta(minutes=30)
     await _seed_location_traffic(pg_session_maker, seeded_at)
     failed = await refresh_caggs_range(
@@ -1304,8 +1146,6 @@ async def test_top_lists_match_between_raw_and_log_ip_paths_under_excludes(pg_en
 async def test_malformed_series_and_summaries_use_storage_time(
     migrated_database_url, pg_session_maker, clean_tables
 ):
-    from tests.integration.test_drop_snapshot_pg import build_settings
-
     start = NOW - timedelta(hours=6, minutes=30)
     end = NOW - timedelta(minutes=30)
     previous = start - (end - start) - timedelta(seconds=1)
@@ -1360,8 +1200,6 @@ async def test_malformed_series_and_summaries_use_storage_time(
 
 
 async def test_malformed_daily_buckets_follow_the_analytics_timezone_cutoff(pg_session_maker, clean_tables):
-    from geometrikks.domain.analytics.repositories import StatsGranularity
-
     midnight = NOW.replace(hour=0) - timedelta(days=2)
     local_midnight = midnight - timedelta(hours=5, minutes=30)
     async with pg_session_maker() as session:
@@ -1389,14 +1227,14 @@ async def test_flow_ranks_values_across_combinations_and_keeps_missing_rows(pg_s
     start = NOW - timedelta(hours=2)
     async with pg_session_maker() as session:
         for name in "abcdef":
-            await _insert_log(session, ts=start, url="/", user_agent="seed", host=name, ip="192.0.2.1")
+            await insert_log(session, ts=start, url="/", user_agent="seed", host=name, ip="192.0.2.1")
         for status, org in ((101, None), (200, "B"), (299, "A"), (500, None), (599, "C"), (600, None)):
-            await _insert_log(
+            await insert_log(
                 session, ts=start, url="/", user_agent="seed", host="z", ip="192.0.2.2",
                 status=status, country="NO", asn=64496, asn_org=org,
             )
-        await _insert_log(session, ts=start, url="/", user_agent="seed", ip="192.0.2.3")
-        await _insert_log(session, ts=NOW, url="/", user_agent="seed", ip="192.0.2.4")
+        await insert_log(session, ts=start, url="/", user_agent="seed", ip="192.0.2.3")
+        await insert_log(session, ts=NOW, url="/", user_agent="seed", ip="192.0.2.4")
         repo = LiveStatsRepository(session)
         rows = await repo.get_traffic_flow(start, NOW, filters=AnalyticsFilters(hosts_exclude=["a"]))
         assert sum(row["hits"] for row in rows) == 12

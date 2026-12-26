@@ -9,7 +9,8 @@ from sqlalchemy import text
 
 from geometrikks.domain.reports.abuse_report import AbuseReportRepository
 from geometrikks.server.core import create_app
-from tests.integration.test_drop_snapshot_pg import build_settings, import_fixture_lists
+from tests.integration.app_support import build_settings
+from tests.integration.test_drop_snapshot_pg import import_fixture_lists
 
 pytestmark = pytest.mark.anyio
 

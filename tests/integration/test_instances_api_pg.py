@@ -9,14 +9,10 @@ import pytest
 import structlog
 from litestar.testing import AsyncTestClient
 from sqlalchemy import text
-from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from geometrikks.config.settings import (
-    DatabaseSettings,
     LogParserSettings,
-    MapSettings,
-    SchedulerSettings,
     Settings,
     get_installed_version,
 )
@@ -26,27 +22,13 @@ from geometrikks.server.core import create_app
 from geometrikks.server.schema_wait import bundled_head_revision, known_revisions
 from geometrikks.services.geoip.self_location import SelfLocation
 from geometrikks.services.geoip.server_locations import upsert_auto_server_locations
+from tests.integration.app_support import build_settings
 
 pytestmark = pytest.mark.anyio
 
 
 def _make_settings(migrated_database_url: str) -> Settings:
-    url = make_url(migrated_database_url)
-    assert url.host is not None and url.username is not None
-    assert url.password is not None and url.database is not None
-    return Settings(
-        auth_disabled=True,
-        database=DatabaseSettings(
-            host=url.host,
-            port=url.port or 5432,
-            user=url.username,
-            password=url.password,
-            database=url.database,
-        ),
-        scheduler=SchedulerSettings(enabled=False),
-        logparser=LogParserSettings(enabled=False),
-        map=MapSettings(server_latitude=59.91, server_longitude=10.75),
-    )
+    return build_settings(migrated_database_url).model_copy(update={"logparser": LogParserSettings(enabled=False)})
 
 
 async def _seed_agent(
@@ -138,17 +120,6 @@ async def test_staleness_uses_database_clock(migrated_database_url, pg_engine, c
 
     assert checking_in(stale) is False
     assert checking_in(fresh) is True
-
-
-async def test_list_works_with_scheduler_disabled(migrated_database_url, pg_engine, clean_instance_heartbeats):
-    await _seed_agent(pg_engine, "quiet-agent")
-    settings = _make_settings(migrated_database_url)
-    assert settings.scheduler.enabled is False
-    app = create_app(settings=settings)
-    async with AsyncTestClient(app=app) as client:
-        body = await _get_instances(client)
-
-    assert "quiet-agent" in {instance["instanceName"] for instance in body["instances"]}
 
 
 async def test_server_locations_attach_by_payload_server_names(

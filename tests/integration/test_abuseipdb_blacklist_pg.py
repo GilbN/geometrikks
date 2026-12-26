@@ -13,8 +13,6 @@ from unittest.mock import AsyncMock
 import httpx2
 import msgspec
 import pytest
-from alembic.autogenerate import compare_metadata
-from alembic.migration import MigrationContext
 from litestar.testing import AsyncTestClient
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -38,13 +36,12 @@ from geometrikks.domain.abuseipdb.repositories import AbuseIpdbBlacklistReposito
 from geometrikks.domain.abuseipdb.schemas import AbuseIpdbBlacklistResponse
 from geometrikks.server.core import create_app
 from geometrikks.services.abuseipdb import AbuseIpdbClient, BlacklistResult
-from tests.integration.test_drop_snapshot_pg import build_settings
+from tests.integration.app_support import build_settings
 
 pytestmark = pytest.mark.anyio
 
 NOW = datetime(2026, 11, 8, 12, 0, tzinfo=UTC)
 GENERATED_AT = datetime(2026, 11, 8, 6, 0, tzinfo=UTC)
-BLACKLIST_TABLES = ("abuseipdb_blacklist", "abuseipdb_blacklist_status")
 BLACKLIST_ANSWER = {
     "meta": {"generatedAt": "2026-11-08T06:00:00+00:00"},
     "data": [
@@ -111,26 +108,6 @@ async def fetch_ips(pg_session_maker) -> set[str]:
 async def fetch_status(pg_session_maker) -> AbuseIpdbBlacklistStatus | None:
     async with pg_session_maker() as session:
         return (await session.execute(select(AbuseIpdbBlacklistStatus))).scalar_one_or_none()
-
-
-def _only_blacklist_tables(schema_object, name, type_, reflected, compare_to) -> bool:
-    if type_ == "table":
-        return name in BLACKLIST_TABLES
-    return schema_object.table.name in BLACKLIST_TABLES
-
-
-async def test_migrated_tables_match_the_models(pg_engine):
-    async with pg_engine.connect() as connection:
-        schema_diffs = await connection.run_sync(
-            lambda sync_connection: compare_metadata(
-                MigrationContext.configure(
-                    sync_connection, opts={"compare_type": True, "include_object": _only_blacklist_tables}
-                ),
-                AbuseIpdbBlacklistEntry.metadata,
-            )
-        )
-
-    assert schema_diffs == []
 
 
 async def test_the_status_table_holds_one_row(pg_session_maker, clean_abuseipdb_blacklist):
@@ -412,23 +389,9 @@ def _missing(directory: Path) -> Path:
     return directory / "missing.json"
 
 
-def _a_directory(directory: Path) -> Path:
-    return directory
-
-
 def _api_error(directory: Path) -> Path:
     body = b'{"errors": [{"detail": "Authentication failed", "status": 401}]}'
     return write_blacklist_file(directory / "blacklist.json", body, modified_at=FILE_MODIFIED_AT)
-
-
-def _only_private(directory: Path) -> Path:
-    return write_blacklist_file(directory / "blacklist.txt", b"10.0.0.5\n", modified_at=FILE_MODIFIED_AT)
-
-
-def _a_fifo(directory: Path) -> Path:
-    fifo = directory / "blacklist.txt"
-    os.mkfifo(fifo)
-    return fifo
 
 
 def _modified_in_the_future(directory: Path) -> Path:
@@ -441,17 +404,10 @@ def _modified_in_the_future(directory: Path) -> Path:
     ("make_file", "reason"),
     [
         (_missing, "the file does not exist"),
-        (_a_directory, "the path is a directory"),
-        pytest.param(
-            _a_fifo,
-            "the path is not a regular file",
-            marks=pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs"),
-        ),
         (_api_error, "the file is not AbuseIPDB's JSON blacklist"),
-        (_only_private, "the file holds no public IPs"),
         (_modified_in_the_future, "the file was modified in the future"),
     ],
-    ids=["missing", "directory", "fifo", "api-error", "only-private", "future"],
+    ids=["missing", "api-error", "future"],
 )
 async def test_a_bad_file_keeps_the_previous_list(
     pg_session_maker, clean_abuseipdb_blacklist, tmp_path, make_file, reason

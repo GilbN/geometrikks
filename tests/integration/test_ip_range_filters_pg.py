@@ -7,10 +7,8 @@ import pytest
 from litestar.testing import AsyncTestClient
 from sqlalchemy import text
 
-from geometrikks.server.core import create_app
 from geometrikks.server.timescale import refresh_caggs_range
-from tests.integration.test_drop_snapshot_pg import build_settings
-from tests.integration.test_geo_logs_pg import _insert_location
+from tests.integration.geo_support import insert_location
 
 pytestmark = pytest.mark.anyio
 
@@ -43,20 +41,14 @@ IN_V4_RANGE = {"198.51.100.1": 3, "198.51.100.200": 2, "::ffff:198.51.100.9": 1}
 IN_V6_RANGE = {"2001:db8:1:2::5": 2, "2001:db8:1:2:ffff::1": 1}
 
 
-@pytest.fixture()
-async def client(migrated_database_url: str):
-    async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as test_client:
-        yield test_client
-
-
 async def _seed(pg_session_maker, pg_engine, moment: datetime) -> None:
     async with pg_session_maker() as session:
         locations = {
-            "no": await _insert_location(
+            "no": await insert_location(
                 session, geohash="cidrno", latitude=59.91, longitude=10.75,
                 country_code="NO", country_name="Norway", city="Oslo",
             ),
-            "se": await _insert_location(
+            "se": await insert_location(
                 session, geohash="cidrse", latitude=63.83, longitude=20.26,
                 country_code="SE", country_name="Sweden", city="Umea",
             ),

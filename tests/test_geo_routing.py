@@ -213,3 +213,15 @@ async def test_location_excludes_stay_on_the_cagg() -> None:
     assert "(gl.city IS NULL OR NOT (gl.city = ANY(:filter_cities_excl)))" in sql
     assert session.params[0]["filter_countries_excl"] == ["NO"]
     assert session.params[0]["filter_cities_excl"] == ["Oslo"]
+
+
+@pytest.mark.parametrize("order_by", ["servers", "event_count; DROP TABLE geo_events"])
+async def test_order_by_outside_allowlist_rejected(order_by: str):
+    from geometrikks.domain.exceptions import DomainValidationError
+
+    session = _RecordingSession()
+    with pytest.raises(DomainValidationError):
+        await _service(session).get_grouped_logs(
+            NOW - timedelta(hours=23), NOW, GeoEventFilters(), limit=50, offset=0, order_by=order_by,
+        )
+    assert session.statements == []

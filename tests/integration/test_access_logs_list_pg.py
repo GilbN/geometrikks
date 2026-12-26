@@ -6,21 +6,18 @@ from typing import Literal, NoReturn
 
 import pytest
 from advanced_alchemy.filters import (
-    CollectionFilter,
-    FilterGroup,
     LimitOffset,
-    NotInCollectionFilter,
-    NullFilter,
     OnBeforeAfter,
     OrderBy,
 )
-from sqlalchemy import or_, text
+from sqlalchemy import text
 
 from geometrikks.domain.logs import sorting
 from geometrikks.domain.logs.controllers.access_logs import (
     provide_access_log_in_filters,
 )
 from geometrikks.domain.logs.filter_value_search import filter_value_totals
+from geometrikks.domain.logs.models import AccessLog
 from geometrikks.domain.logs.services import AccessLogService
 from geometrikks.server.timescale import refresh_caggs_range
 
@@ -31,67 +28,27 @@ NOW = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
 
 
 async def _insert(
-    session_maker,
-    ts: datetime,
-    ip: str,
-    *,
-    method: str | None = "GET",
-    url: str = "/x",
-    host: str | None = "example.com",
-    status: int = 200,
-    country_code: str | None = None,
-    country_name: str | None = None,
-    city: str | None = None,
-    server: str | None = None,
-    log_format: str | None = None,
-    asn: int | None = None,
-    asn_org: str | None = None,
+    session_maker, ts: datetime, ip: str, *, method: str | None = "GET",
+    url: str = "/x", host: str | None = "example.com", status_code: int = 200, **columns,
 ) -> None:
     async with session_maker() as session:
-        await session.execute(
-            text(
-                "INSERT INTO access_logs (timestamp, ip_address, method, url, host, "
-                " status_code, bytes_sent, request_time, country_code, country_name, city, "
-                " server, log_format, autonomous_system_number, autonomous_system_organization) "
-                "VALUES (:ts, :ip, :method, :url, :host, :status, 100, 0.01, "
-                " :country_code, :country_name, :city, :server, :log_format, :asn, :asn_org)"
-            ),
-            {
-                "ts": ts, "ip": ip, "method": method, "url": url, "host": host,
-                "status": status, "country_code": country_code,
-                "country_name": country_name, "city": city,
-                "server": server, "log_format": log_format,
-                "asn": asn, "asn_org": asn_org,
-            },
-        )
+        session.add(AccessLog(
+            timestamp=ts, ip_address=ip, method=method, url=url, host=host,
+            status_code=status_code, bytes_sent=100, request_time=0.01, **columns,
+        ))
         await session.commit()
 
 
 async def _refresh_facets_cagg(engine, cagg: str) -> None:
-    # Facets read every bucket, not just the seeded day, so stale buckets an
-    # earlier test or a policy run materialized anywhere in history leak in.
-    # The window must also inscribe a whole daily bucket: a refresh of
-    # [NOW-1d, NOW+1h) is rejected as "refresh window too small" and wipes nothing.
+    # The refresh window must contain a whole UTC day.
     failed = await refresh_caggs_range(
-        engine, start=NOW - timedelta(days=365), end=NOW, caggs=[cagg]
+        engine, start=NOW - timedelta(days=2), end=NOW, caggs=[cagg]
     )
     assert failed == []
 
 
 def _window() -> OnBeforeAfter:
     return OnBeforeAfter("timestamp", on_or_after=NOW - timedelta(hours=6), on_or_before=NOW)
-
-
-async def test_list_orders_newest_first(pg_session_maker, clean_tables) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(hours=2), "10.0.0.1")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.2")
-    async with pg_session_maker() as session:
-        service = AccessLogService(session=session)
-        results, total = await service.get_page(
-            OrderBy("timestamp", "desc"), LimitOffset(50, 0)
-        )
-    assert total == 2
-    assert [str(r.ip_address) for r in results] == ["10.0.0.2", "10.0.0.1"]
 
 
 @pytest.mark.parametrize("sort_order", ["desc", "asc"])
@@ -117,7 +74,7 @@ async def test_every_page_keeps_the_list_order(
     for offset in (0, 5, 10, 15, 20):
         async with pg_session_maker() as session:
             rows, total = await AccessLogService(session=session).get_page(*sorting.access_log_sort_filters([
-                CollectionFilter("ip_address", ["192.0.2.1"]),
+                *provide_access_log_in_filters(ip_address_in=["192.0.2.1"]),
                 OrderBy("timestamp", sort_order),
                 LimitOffset(5, offset),
             ]))
@@ -161,115 +118,10 @@ async def test_a_page_past_the_end_only_counts(pg_session_maker, clean_tables) -
     assert page == ([], 1)
 
 
-async def test_list_window_excludes_rows_outside_range(pg_session_maker, clean_tables) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(days=2), "10.0.0.9")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.2")
-    async with pg_session_maker() as session:
-        service = AccessLogService(session=session)
-        results, total = await service.get_page(
-            OnBeforeAfter("timestamp", on_or_after=NOW - timedelta(hours=3), on_or_before=NOW),
-            LimitOffset(50, 0),
-        )
-    assert total == 1
-    assert str(results[0].ip_address) == "10.0.0.2"
-
-
-async def test_method_and_ip_in_filters(pg_session_maker, clean_tables) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.1", method="GET")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.2", method="POST")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.3", method="DELETE")
-    async with pg_session_maker() as session:
-        service = AccessLogService(session=session)
-        results, total = await service.get_page(
-            _window(),
-            CollectionFilter("method", ["GET", "POST"]),
-            CollectionFilter("ip_address", ["10.0.0.2"]),
-            LimitOffset(50, 0),
-        )
-    assert total == 1
-    assert str(results[0].ip_address) == "10.0.0.2"
-
-
-async def test_host_exact_include_and_exclude(pg_session_maker, clean_tables) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.1", host="api.example.com")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.2", host="cdn.other.net")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.3", host="vault.example.com")
-    async with pg_session_maker() as session:
-        service = AccessLogService(session=session)
-        included, included_total = await service.get_page(
-            _window(),
-            CollectionFilter("host", ["api.example.com"]),
-            LimitOffset(50, 0),
-        )
-    async with pg_session_maker() as session:
-        service = AccessLogService(session=session)
-        excluded, excluded_total = await service.get_page(
-            _window(),
-            NotInCollectionFilter("host", ["api.example.com"]),
-            LimitOffset(50, 0),
-        )
-    assert included_total == 1
-    assert str(included[0].ip_address) == "10.0.0.1"
-    assert excluded_total == 2
-    assert sorted(str(r.ip_address) for r in excluded) == ["10.0.0.2", "10.0.0.3"]
-
-
-async def test_host_exclude_keeps_rows_with_no_host(pg_session_maker, clean_tables) -> None:
-    # The parser writes NULL when a log line carries no host. A bare NOT IN
-    # would evaluate NULL and drop these rows, hiding traffic the user never
-    # asked to exclude.
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.1", host="vault.example.com")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.2", host=None)
-    async with pg_session_maker() as session:
-        service = AccessLogService(session=session)
-        results, total = await service.get_page(
-            _window(),
-            FilterGroup(
-                logical_operator=or_,
-                filters=[
-                    NotInCollectionFilter("host", ["vault.example.com"]),
-                    NullFilter("host"),
-                ],
-            ),
-            LimitOffset(50, 0),
-        )
-    assert total == 1
-    assert str(results[0].ip_address) == "10.0.0.2"
-
-
-async def test_ip_exclude_removes_matching_rows(pg_session_maker, clean_tables) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.1")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.2")
-    async with pg_session_maker() as session:
-        service = AccessLogService(session=session)
-        results, total = await service.get_page(
-            _window(),
-            NotInCollectionFilter("ip_address", ["10.0.0.1"]),
-            LimitOffset(50, 0),
-        )
-    assert total == 1
-    assert str(results[0].ip_address) == "10.0.0.2"
-
-
-async def test_ip_include_and_exclude_of_same_value_yields_nothing(
-    pg_session_maker, clean_tables
-) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.1")
-    async with pg_session_maker() as session:
-        service = AccessLogService(session=session)
-        _, total = await service.get_page(
-            _window(),
-            CollectionFilter("ip_address", ["10.0.0.1"]),
-            NotInCollectionFilter("ip_address", ["10.0.0.1"]),
-            LimitOffset(50, 0),
-        )
-    assert total == 0
-
-
 async def test_status_exclude_drops_only_named_codes(pg_session_maker, clean_tables) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.1", status=200)
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.2", status=101)
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.3", status=0)
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.1", status_code=200)
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.2", status_code=101)
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.3", status_code=0)
     async with pg_session_maker() as session:
         service = AccessLogService(session=session)
         results, total = await service.get_page(
@@ -280,36 +132,47 @@ async def test_status_exclude_drops_only_named_codes(pg_session_maker, clean_tab
 
 
 @pytest.mark.parametrize(
-    "exclude",
+    ("filters", "expected"),
     [
-        {"method_not_in": ["GET"]},
-        {"log_format_not_in": ["nginx"]},
-        {"country_code_not_in": ["NO"]},
-        {"city_not_in": ["Oslo"]},
+        ({"method_in": ["GET"]}, ["192.0.2.2"]),
+        ({"host_in": ["api.example.com"]}, ["192.0.2.2"]),
+        ({"server_in": ["edge"]}, ["192.0.2.2"]),
+        ({"log_format_in": ["nginx"]}, ["192.0.2.2"]),
+        ({"country_code_in": ["NO"]}, ["192.0.2.2"]),
+        ({"city_in": ["Stockholm"]}, ["192.0.2.3"]),
+        ({"method_not_in": ["GET"]}, ["192.0.2.1", "192.0.2.3"]),
+        ({"host_not_in": ["api.example.com"]}, ["192.0.2.1", "192.0.2.3"]),
+        ({"server_not_in": ["edge"]}, ["192.0.2.1", "192.0.2.3"]),
+        ({"log_format_not_in": ["nginx"]}, ["192.0.2.1", "192.0.2.3"]),
+        ({"country_code_not_in": ["NO"]}, ["192.0.2.1", "192.0.2.3"]),
+        ({"city_not_in": ["Oslo"]}, ["192.0.2.1", "192.0.2.3"]),
+        ({"method_in": ["GET", "POST"], "ip_address_in": ["192.0.2.3"]}, ["192.0.2.3"]),
+        ({"ip_address_not_in": ["192.0.2.2"]}, ["192.0.2.1", "192.0.2.3"]),
+        ({"ip_address_in": ["192.0.2.2"], "ip_address_not_in": ["192.0.2.2"]}, []),
     ],
-    ids=["method", "log format", "country", "city"],
+    ids=lambda value: "-".join(value) if isinstance(value, dict) else None,
 )
-async def test_nullable_excludes_keep_rows_with_no_value(pg_session_maker, clean_tables, exclude) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.1", method=None)
+async def test_nullable_filters(pg_session_maker, clean_tables, filters, expected) -> None:
+    ts = NOW - timedelta(hours=1)
+    await _insert(pg_session_maker, ts, "192.0.2.1", method=None, host=None, server=None)
     await _insert(
-        pg_session_maker, NOW - timedelta(hours=1), "192.0.2.2",
+        pg_session_maker, ts, "192.0.2.2", host="api.example.com", server="edge",
         method="GET", log_format="nginx", country_code="NO", city="Oslo",
     )
     await _insert(
-        pg_session_maker, NOW - timedelta(hours=1), "192.0.2.3",
+        pg_session_maker, ts, "192.0.2.3", host="example.com", server="edge-2",
         method="POST", log_format="caddy", country_code="SE", city="Stockholm",
     )
     async with pg_session_maker() as session:
-        service = AccessLogService(session=session)
-        results, total = await service.get_page(
-            _window(), *provide_access_log_in_filters(**exclude), LimitOffset(50, 0)
+        results, total = await AccessLogService(session=session).get_page(
+            _window(), *provide_access_log_in_filters(**filters), LimitOffset(50, 0)
         )
-    assert total == 2
-    assert sorted(str(r.ip_address) for r in results) == ["192.0.2.1", "192.0.2.3"]
+    assert total == len(expected)
+    assert sorted(str(row.ip_address) for row in results) == expected
 
 
 async def test_status_include_and_exclude_of_same_value_yields_nothing(pg_session_maker, clean_tables) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.1", status=404)
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.1", status_code=404)
     async with pg_session_maker() as session:
         service = AccessLogService(session=session)
         _, total = await service.get_page(
@@ -319,9 +182,9 @@ async def test_status_include_and_exclude_of_same_value_yields_nothing(pg_sessio
 
 
 async def test_sort_by_status_ascending(pg_session_maker, clean_tables) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.1", status=500)
-    await _insert(pg_session_maker, NOW - timedelta(hours=2), "10.0.0.2", status=200)
-    await _insert(pg_session_maker, NOW - timedelta(hours=3), "10.0.0.3", status=404)
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.1", status_code=500)
+    await _insert(pg_session_maker, NOW - timedelta(hours=2), "192.0.2.2", status_code=200)
+    await _insert(pg_session_maker, NOW - timedelta(hours=3), "192.0.2.3", status_code=404)
     async with pg_session_maker() as session:
         service = AccessLogService(session=session)
         results, _ = await service.get_page(
@@ -333,13 +196,13 @@ async def test_sort_by_status_ascending(pg_session_maker, clean_tables) -> None:
 async def test_get_facets_distinct_sorted_and_null_free(pg_session_maker, pg_engine, clean_tables) -> None:
     ts = NOW - timedelta(hours=1)
     # Two Oslo/NO rows -> must dedupe; one SE row; one row without geo data.
-    await _insert(pg_session_maker, ts, "10.0.0.1",
+    await _insert(pg_session_maker, ts, "192.0.2.1",
                   country_code="NO", country_name="Norway", city="Oslo")
-    await _insert(pg_session_maker, ts, "10.0.0.2",
+    await _insert(pg_session_maker, ts, "192.0.2.2",
                   country_code="NO", country_name="Norway", city="Oslo")
-    await _insert(pg_session_maker, ts, "10.0.0.3",
+    await _insert(pg_session_maker, ts, "192.0.2.3",
                   country_code="SE", country_name="Sweden", city="Stockholm")
-    await _insert(pg_session_maker, ts, "10.0.0.4")
+    await _insert(pg_session_maker, ts, "192.0.2.4")
 
     await _refresh_facets_cagg(pg_engine, "log_ip_daily_stats")
 
@@ -353,8 +216,8 @@ async def test_get_facets_distinct_sorted_and_null_free(pg_session_maker, pg_eng
 async def test_get_facets_dedupes_by_code_preferring_non_null_name(pg_session_maker, pg_engine, clean_tables) -> None:
     ts = NOW - timedelta(hours=1)
     # Same code with and without a name -> one entry, named variant wins.
-    await _insert(pg_session_maker, ts, "10.0.0.1", country_code="NO")
-    await _insert(pg_session_maker, ts, "10.0.0.2", country_code="NO", country_name="Norway")
+    await _insert(pg_session_maker, ts, "192.0.2.1", country_code="NO")
+    await _insert(pg_session_maker, ts, "192.0.2.2", country_code="NO", country_name="Norway")
 
     await _refresh_facets_cagg(pg_engine, "log_ip_daily_stats")
 
@@ -365,7 +228,7 @@ async def test_get_facets_dedupes_by_code_preferring_non_null_name(pg_session_ma
 
 
 async def test_get_facets_falls_back_to_code_when_name_missing(pg_session_maker, pg_engine, clean_tables) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.5", country_code="DE")
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.5", country_code="DE")
 
     await _refresh_facets_cagg(pg_engine, "log_ip_daily_stats")
 
@@ -376,32 +239,10 @@ async def test_get_facets_falls_back_to_code_when_name_missing(pg_session_maker,
     assert facets.cities == []
 
 
-async def test_country_and_city_collection_filters_narrow_results(pg_session_maker, clean_tables) -> None:
-    ts = NOW - timedelta(hours=1)
-    await _insert(pg_session_maker, ts, "10.0.0.1",
-                  country_code="NO", country_name="Norway", city="Oslo")
-    await _insert(pg_session_maker, ts, "10.0.0.2",
-                  country_code="SE", country_name="Sweden", city="Stockholm")
-
-    async with pg_session_maker() as session:
-        service = AccessLogService(session=session)
-        by_country, total_country = await service.get_page(
-            _window(), CollectionFilter("country_code", ["NO"]), LimitOffset(50, 0)
-        )
-    async with pg_session_maker() as session:
-        service = AccessLogService(session=session)
-        by_city, total_city = await service.get_page(
-            _window(), CollectionFilter("city", ["Stockholm"]), LimitOffset(50, 0)
-        )
-
-    assert total_country == 1 and str(by_country[0].ip_address) == "10.0.0.1"
-    assert total_city == 1 and str(by_city[0].ip_address) == "10.0.0.2"
-
-
 async def test_facets_lists_distinct_hosts(pg_engine, pg_session_maker, clean_tables) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.1", host="b.example.com")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.2", host="a.example.com")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.3", host="b.example.com")
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.1", host="b.example.com")
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.2", host="a.example.com")
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.3", host="b.example.com")
     await _refresh_facets_cagg(pg_engine, "host_daily_stats")
     async with pg_session_maker() as session:
         facets = await AccessLogService(session=session).get_facets()
@@ -413,14 +254,14 @@ async def test_facets_lists_distinct_servers_and_log_formats(
     pg_engine, pg_session_maker, clean_tables
 ) -> None:
     await _insert(
-        pg_session_maker, NOW - timedelta(hours=1), "10.0.0.1",
+        pg_session_maker, NOW - timedelta(hours=1), "192.0.2.1",
         server="myserver", log_format="nginx",
     )
     await _insert(
-        pg_session_maker, NOW - timedelta(hours=1), "10.0.0.2",
+        pg_session_maker, NOW - timedelta(hours=1), "192.0.2.2",
         server="otherserver", log_format="traefik-json",
     )
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.3")
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.3")
     await _refresh_facets_cagg(pg_engine, "log_source_daily_stats")
     async with pg_session_maker() as session:
         facets = await AccessLogService(session=session).get_facets()
@@ -429,72 +270,17 @@ async def test_facets_lists_distinct_servers_and_log_formats(
     assert facets.log_formats == ["nginx", "traefik-json"]
 
 
-async def test_server_exact_include_and_exclude(pg_session_maker, clean_tables) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.1", server="myserver")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.2", server="otherhost")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.3", server="myserver")
-    async with pg_session_maker() as session:
-        service = AccessLogService(session=session)
-        included, included_total = await service.get_page(
-            _window(),
-            CollectionFilter("server", ["myserver"]),
-            LimitOffset(50, 0),
-        )
-    async with pg_session_maker() as session:
-        service = AccessLogService(session=session)
-        excluded, excluded_total = await service.get_page(
-            _window(),
-            NotInCollectionFilter("server", ["myserver"]),
-            LimitOffset(50, 0),
-        )
-    assert included_total == 2
-    assert sorted(str(r.ip_address) for r in included) == ["10.0.0.1", "10.0.0.3"]
-    assert excluded_total == 1
-    assert str(excluded[0].ip_address) == "10.0.0.2"
-
-
-async def test_server_exclude_keeps_rows_with_no_server(pg_session_maker, clean_tables) -> None:
-    # server is nullable because rows ingested before server stamping have
-    # none. A bare NOT IN would evaluate NULL and drop these rows, hiding traffic the
-    # user never asked to exclude.
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.1", server="myserver")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.2", server=None)
-    async with pg_session_maker() as session:
-        service = AccessLogService(session=session)
-        results, total = await service.get_page(
-            _window(),
-            FilterGroup(
-                logical_operator=or_,
-                filters=[
-                    NotInCollectionFilter("server", ["myserver"]),
-                    NullFilter("server"),
-                ],
-            ),
-            LimitOffset(50, 0),
-        )
-    assert total == 1
-    assert str(results[0].ip_address) == "10.0.0.2"
-
-
-async def test_log_format_collection_filter_narrows_results(pg_session_maker, clean_tables) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.1", log_format="nginx")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.2", log_format="traefik-json")
-    async with pg_session_maker() as session:
-        service = AccessLogService(session=session)
-        results, total = await service.get_page(
-            _window(),
-            CollectionFilter("log_format", ["traefik-json"]),
-            LimitOffset(50, 0),
-        )
-    assert total == 1
-    assert str(results[0].ip_address) == "10.0.0.2"
-
-
 async def test_asn_include_and_exclude(pg_session_maker, clean_tables) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.1", asn=13335, asn_org="Cloudflare")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.2", asn=15169, asn_org="Google")
+    await _insert(
+        pg_session_maker, NOW - timedelta(hours=1), "192.0.2.1",
+        autonomous_system_number=13335, autonomous_system_organization="Cloudflare",
+    )
+    await _insert(
+        pg_session_maker, NOW - timedelta(hours=1), "192.0.2.2",
+        autonomous_system_number=15169, autonomous_system_organization="Google",
+    )
     # Ingested without the ASN database, so an exclude must keep it.
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.3")
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.3")
     async with pg_session_maker() as session:
         service = AccessLogService(session=session)
         included, included_total = await service.get_page(
@@ -506,16 +292,22 @@ async def test_asn_include_and_exclude(pg_session_maker, clean_tables) -> None:
             _window(), *provide_access_log_in_filters(asn_not_in=[13335]), LimitOffset(50, 0)
         )
     assert included_total == 1
-    assert str(included[0].ip_address) == "10.0.0.1"
+    assert str(included[0].ip_address) == "192.0.2.1"
     assert excluded_total == 2
-    assert sorted(str(r.ip_address) for r in excluded) == ["10.0.0.2", "10.0.0.3"]
+    assert sorted(str(r.ip_address) for r in excluded) == ["192.0.2.2", "192.0.2.3"]
 
 
 async def test_facets_lists_asns_with_organizations(pg_engine, pg_session_maker, clean_tables) -> None:
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.1", asn=15169, asn_org="Google")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.2", asn=13335, asn_org="Cloudflare")
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.3", asn=64512)
-    await _insert(pg_session_maker, NOW - timedelta(hours=1), "10.0.0.4")
+    await _insert(
+        pg_session_maker, NOW - timedelta(hours=1), "192.0.2.1",
+        autonomous_system_number=15169, autonomous_system_organization="Google",
+    )
+    await _insert(
+        pg_session_maker, NOW - timedelta(hours=1), "192.0.2.2",
+        autonomous_system_number=13335, autonomous_system_organization="Cloudflare",
+    )
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.3", autonomous_system_number=64512)
+    await _insert(pg_session_maker, NOW - timedelta(hours=1), "192.0.2.4")
     await _refresh_facets_cagg(pg_engine, "asn_daily_stats")
     async with pg_session_maker() as session:
         facets = await AccessLogService(session=session).get_facets()
@@ -556,11 +348,11 @@ async def test_filter_value_search_ranks_by_requests(pg_engine, pg_session_maker
     for index in range(3):
         await _insert(
             pg_session_maker, ts, f"10.0.1.{index}", host="git.example.com", server="edge",
-            asn=2119, asn_org="Telenor Norge AS",
+            autonomous_system_number=2119, autonomous_system_organization="Telenor Norge AS",
         )
     await _insert(
         pg_session_maker, ts, "10.0.2.1", host="norge.example.com", server="nas",
-        asn=198830, asn_org="Nordcom S.p.a.",
+        autonomous_system_number=198830, autonomous_system_organization="Nordcom S.p.a.",
     )
     await _insert_located(pg_session_maker, ts, [
         ("NO", "Norway", "Oslo", 3),

@@ -67,7 +67,7 @@ async def test_full_refresh_keeps_daily_history_whose_raw_rows_expired(
     expired, late, recent = (now - timedelta(days=days) for days in (200, 20, 10))
     await _insert(pg_engine, 5, expired)
     await _insert(pg_engine, 5, recent)
-    await refresh_caggs_range(pg_engine, start=expired, end=now)
+    assert not await refresh_caggs_range(pg_engine, start=expired, end=now)
     await _drop_raw_older_than(pg_engine, 180)
     await _insert(pg_engine, 3, late)
 
@@ -82,7 +82,7 @@ async def test_range_refresh_skips_days_without_raw_rows(pg_engine, clean_tables
     imported, expired, recent = (now - timedelta(days=days) for days in (300, 200, 10))
     await _insert(pg_engine, 5, expired)
     await _insert(pg_engine, 5, recent)
-    await refresh_caggs_range(pg_engine, start=expired, end=now)
+    assert not await refresh_caggs_range(pg_engine, start=expired, end=now)
     await _drop_raw_older_than(pg_engine, 180)
     await _insert(pg_engine, 2, imported)
 

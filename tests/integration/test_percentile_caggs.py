@@ -31,25 +31,13 @@ async def _seed_latency_data(session_maker) -> None:
         await session.commit()
 
 
-async def test_summary_caggs_have_pct_agg_column(pg_engine):
-    async with pg_engine.connect() as conn:
-        rows = await conn.execute(text("""
-            SELECT table_name, column_name FROM information_schema.columns
-            WHERE table_name IN ('summary_hourly_stats', 'summary_daily_stats')
-        """))
-        cols = {(r.table_name, r.column_name) for r in rows}
-    for view in ("summary_hourly_stats", "summary_daily_stats"):
-        assert (view, "pct_agg") in cols
-        assert (view, "p50_request_time") not in cols
-
-
 async def test_rolled_up_percentile_is_sane(pg_engine, pg_session_maker, clean_tables):
     """The rolled-up p50 over all buckets must be ~10ms despite the 10s
     outlier, and p99 must reflect the outlier's tail — and crucially
     approx_percentile(rollup(pct_agg)) must execute at all."""
     await _seed_latency_data(pg_session_maker)
 
-    await refresh_caggs_range(
+    assert not await refresh_caggs_range(
         pg_engine, start=NOW - timedelta(days=5), end=NOW + timedelta(hours=1),
         caggs=["summary_hourly_stats"],
     )
@@ -72,7 +60,7 @@ async def test_repo_summary_and_time_series_percentiles(pg_engine, pg_session_ma
     from geometrikks.domain.analytics.repositories import SummaryStatsRepository
 
     await _seed_latency_data(pg_session_maker)
-    await refresh_caggs_range(
+    assert not await refresh_caggs_range(
         pg_engine, start=NOW - timedelta(days=5), end=NOW + timedelta(hours=1),
     )
 

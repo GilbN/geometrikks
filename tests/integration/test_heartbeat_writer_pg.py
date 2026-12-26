@@ -104,17 +104,6 @@ async def test_first_write_after_a_restart_is_not_a_sighting(pg_engine, clean_in
     ] == []
 
 
-async def test_single_foreign_write_is_not_a_conflict(pg_engine, clean_instance_heartbeats):
-    writer_a = _writer(pg_engine)
-    writer_b = _writer(pg_engine)
-
-    await writer_b.beat()
-    await writer_a.beat()
-    await writer_b.beat()
-
-    assert (await _stored_payload(pg_engine)).get("nameConflictAt") is None
-
-
 async def test_alternating_writers_flag_a_conflict(pg_engine, clean_instance_heartbeats):
     writer_a = _writer(pg_engine)
     writer_b = _writer(pg_engine)

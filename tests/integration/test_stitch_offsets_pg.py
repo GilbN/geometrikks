@@ -26,6 +26,7 @@ from geometrikks.domain.analytics.repositories import (
 from geometrikks.domain.geo.repositories import GeoLocationRepository, stitch_params
 from geometrikks.domain.geo.repositories import StatsGranularity as GeoGranularity
 from geometrikks.server.timescale import refresh_caggs_range
+from tests.integration.geo_support import insert_location
 
 pytestmark = pytest.mark.anyio
 
@@ -70,12 +71,10 @@ WINDOWS = pytest.mark.parametrize(
 
 async def _seed(pg_engine, session_maker, rows) -> int:
     async with session_maker() as session:
-        location_id = (await session.execute(text(
-            "INSERT INTO geo_locations (geohash, latitude, longitude, geographic_point, "
-            "country_code, country_name, city, last_hit, created_at, updated_at) "
-            "VALUES ('u4xsu', 59.9, 10.7, ST_SetSRID(ST_MakePoint(10.7, 59.9), 4326)::geography, "
-            "'NO', 'Norway', 'Oslo', now(), now(), now()) RETURNING id"
-        ))).scalar_one()
+        location_id = await insert_location(
+            session, geohash="u4xsu", latitude=59.9, longitude=10.7,
+            country_code="NO", country_name="Norway", city="Oslo",
+        )
         for timestamp in rows:
             await session.execute(text(
                 "INSERT INTO access_logs (timestamp, ip_address, method, url, status_code, "

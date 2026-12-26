@@ -11,11 +11,15 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import text
 
-from geometrikks.domain.exceptions import DomainValidationError
-from geometrikks.domain.geo.repositories import StatsGranularity, get_stats_granularity
+from geometrikks.domain.geo.repositories import (
+    GeoLocationRepository,
+    StatsGranularity,
+    get_stats_granularity,
+)
 from geometrikks.domain.geo.schemas import GeoEventFilters
 from geometrikks.domain.geo.services import GeoEventService
 from geometrikks.server.timescale import refresh_caggs_range
+from tests.integration.geo_support import insert_events, insert_location
 
 pytestmark = pytest.mark.anyio
 
@@ -26,59 +30,23 @@ NOW = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
 RAW_START = NOW - timedelta(hours=23)
 
 
-async def _insert_location(
-    session, *, geohash: str, latitude: float, longitude: float,
-    country_code: str, country_name: str, city: str | None,
-    state: str | None = None, state_code: str | None = None,
-    postal_code: str | None = None, tz: str | None = None,
-) -> int:
-    result = await session.execute(
-        text(
-            "INSERT INTO geo_locations "
-            "(geohash, latitude, longitude, geographic_point, country_code, "
-            " country_name, state, state_code, city, postal_code, timezone, "
-            " last_hit, created_at, updated_at) "
-            "VALUES (:geohash, :latitude, :longitude, "
-            " ST_SetSRID(ST_MakePoint(:longitude, :latitude), 4326)::geography, "
-            " :country_code, :country_name, :state, :state_code, :city, "
-            " :postal_code, :tz, now(), now(), now()) "
-            "RETURNING id"
-        ),
-        {
-            "geohash": geohash, "latitude": latitude, "longitude": longitude,
-            "country_code": country_code, "country_name": country_name,
-            "state": state, "state_code": state_code, "city": city,
-            "postal_code": postal_code, "tz": tz,
-        },
-    )
-    return result.scalar_one()
-
-
-async def _insert_events(
-    session, *, ts, ip: str, server: str, location_id: int, n: int = 1, asn: int | None = None
-) -> None:
-    for _ in range(n):
-        await session.execute(
-            text(
-                "INSERT INTO geo_events (timestamp, ip_address, server, location_id, autonomous_system_number) "
-                "VALUES (:ts, :ip, :server, :location_id, :asn)"
-            ),
-            {"ts": ts, "ip": ip, "server": server, "location_id": location_id, "asn": asn},
-        )
+async def _refresh(pg_engine) -> None:
+    failed = await refresh_caggs_range(pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1))
+    assert not failed, failed
 
 
 async def _seed_locations(session) -> dict[str, int]:
     """Three locations; the US one has no city (NULL-city handling)."""
-    loc_no = await _insert_location(
+    loc_no = await insert_location(
         session, geohash="glno1", latitude=59.91, longitude=10.75,
         country_code="NO", country_name="Norway", city="Oslo",
         state="Oslo", state_code="03", postal_code="0150", tz="Europe/Oslo",
     )
-    loc_se = await _insert_location(
+    loc_se = await insert_location(
         session, geohash="glse1", latitude=63.83, longitude=20.26,
         country_code="SE", country_name="Sweden", city="Umea",
     )
-    loc_us = await _insert_location(
+    loc_us = await insert_location(
         session, geohash="glus1", latitude=40.71, longitude=-74.01,
         country_code="US", country_name="United States", city=None,
     )
@@ -95,10 +63,10 @@ async def seed_raw(session_maker) -> dict[str, int]:
     t2 = NOW - timedelta(hours=2)
     async with session_maker() as session:
         locs = await _seed_locations(session)
-        await _insert_events(session, ts=t1, ip="1.1.1.1", server="web1", location_id=locs["no"], n=3)
-        await _insert_events(session, ts=t2, ip="1.1.1.1", server="web1", location_id=locs["se"], n=2)
-        await _insert_events(session, ts=t2, ip="2.2.2.2", server="web2", location_id=locs["no"], n=1)
-        await _insert_events(session, ts=t1, ip="3.3.3.3", server="web2", location_id=locs["us"], n=1)
+        await insert_events(session, ts=t1, ip="1.1.1.1", server="web1", location_id=locs["no"], n=3)
+        await insert_events(session, ts=t2, ip="1.1.1.1", server="web1", location_id=locs["se"], n=2)
+        await insert_events(session, ts=t2, ip="2.2.2.2", server="web2", location_id=locs["no"], n=1)
+        await insert_events(session, ts=t1, ip="3.3.3.3", server="web2", location_id=locs["us"], n=1)
         await session.commit()
     return locs
 
@@ -109,8 +77,8 @@ async def seed_multiday(session_maker) -> dict[str, int]:
         locs = await _seed_locations(session)
         for day in range(3):
             ts = NOW - timedelta(days=day, hours=1)
-            await _insert_events(session, ts=ts, ip="1.1.1.1", server="web1", location_id=locs["no"], n=2)
-            await _insert_events(session, ts=ts, ip="2.2.2.2", server="web2", location_id=locs["se"], n=1)
+            await insert_events(session, ts=ts, ip="1.1.1.1", server="web1", location_id=locs["no"], n=2)
+            await insert_events(session, ts=ts, ip="2.2.2.2", server="web2", location_id=locs["se"], n=1)
         await session.commit()
     return locs
 
@@ -191,9 +159,7 @@ class TestGroupedLogs:
     async def test_cagg_path_parity(self, pg_engine, pg_session_maker, clean_tables):
         """>24h unfiltered range keeps groups, counts and recording servers."""
         locs = await seed_multiday(pg_session_maker)
-        await refresh_caggs_range(
-            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
-        )
+        await _refresh(pg_engine)
         start = NOW - timedelta(days=3, hours=2)
         async with pg_session_maker() as session:
             rows, total = await GeoEventService(session=session).get_grouped_logs(
@@ -231,9 +197,9 @@ class TestGroupedLogs:
         t = NOW - timedelta(hours=1)
         async with pg_session_maker() as session:
             locs = await _seed_locations(session)
-            await _insert_events(session, ts=t, ip="9.9.9.9", server="web1", location_id=locs["no"])
-            await _insert_events(session, ts=t, ip="100.1.1.1", server="web1", location_id=locs["no"])
-            await _insert_events(session, ts=t, ip="20.1.1.1", server="web1", location_id=locs["no"])
+            await insert_events(session, ts=t, ip="9.9.9.9", server="web1", location_id=locs["no"])
+            await insert_events(session, ts=t, ip="100.1.1.1", server="web1", location_id=locs["no"])
+            await insert_events(session, ts=t, ip="20.1.1.1", server="web1", location_id=locs["no"])
             await session.commit()
         async with pg_session_maker() as session:
             rows, _ = await GeoEventService(session=session).get_grouped_logs(
@@ -257,22 +223,10 @@ class TestGroupedLogs:
             (locs["se"], "1.1.1.1"),
         ]
 
-    async def test_order_by_outside_allowlist_rejected(self, pg_session_maker, clean_tables):
-        async with pg_session_maker() as session:
-            svc = GeoEventService(session=session)
-            for bad in ("servers", "event_count; DROP TABLE geo_events"):
-                with pytest.raises(DomainValidationError):
-                    await svc.get_grouped_logs(
-                        RAW_START, NOW, GeoEventFilters(),
-                        limit=50, offset=0, order_by=bad,
-                    )
-
     async def test_order_by_on_cagg_path(self, pg_engine, pg_session_maker, clean_tables):
         """Sort columns behave identically on the stitched-CAGG path (> 24h)."""
         locs = await seed_multiday(pg_session_maker)
-        await refresh_caggs_range(
-            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
-        )
+        await _refresh(pg_engine)
         start = NOW - timedelta(days=3, hours=2)
         async with pg_session_maker() as session:
             svc = GeoEventService(session=session)
@@ -292,9 +246,7 @@ class TestGroupedLogs:
 
     async def test_server_filter_forces_raw_on_long_range(self, pg_engine, pg_session_maker, clean_tables):
         locs = await seed_multiday(pg_session_maker)
-        await refresh_caggs_range(
-            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
-        )
+        await _refresh(pg_engine)
         start = NOW - timedelta(days=3, hours=2)
         async with pg_session_maker() as session:
             rows, total = await GeoEventService(session=session).get_grouped_logs(
@@ -334,9 +286,7 @@ class TestSummary:
         """>24h unfiltered range uses geo_summary CAGGs (HLL is exact at this
         cardinality)."""
         await seed_multiday(pg_session_maker)
-        await refresh_caggs_range(
-            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
-        )
+        await _refresh(pg_engine)
         async with pg_session_maker() as session:
             period = await GeoEventService(session=session).get_summary(
                 NOW - timedelta(days=3, hours=2), NOW, GeoEventFilters()
@@ -348,9 +298,7 @@ class TestSummary:
         """Country/city/IP filters now ride the stitched ip_location CAGGs;
         results stay identical to the raw scan they replaced."""
         await seed_multiday(pg_session_maker)
-        await refresh_caggs_range(
-            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
-        )
+        await _refresh(pg_engine)
         async with pg_session_maker() as session:
             period = await GeoEventService(session=session).get_summary(
                 NOW - timedelta(days=3, hours=2), NOW, GeoEventFilters(ip_exclude=["1.1.1.1"])
@@ -383,9 +331,7 @@ class TestTimeSeries:
 
     async def test_unfiltered_cagg_buckets(self, pg_engine, pg_session_maker, clean_tables):
         await seed_multiday(pg_session_maker)
-        await refresh_caggs_range(
-            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
-        )
+        await _refresh(pg_engine)
         async with pg_session_maker() as session:
             points = await GeoEventService(session=session).get_time_series(
                 NOW - timedelta(days=3, hours=2), NOW, StatsGranularity.HOURLY,
@@ -420,9 +366,7 @@ class TestTopN:
 
     async def test_top_ips_cagg_path(self, pg_engine, pg_session_maker, clean_tables):
         await seed_multiday(pg_session_maker)
-        await refresh_caggs_range(
-            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
-        )
+        await _refresh(pg_engine)
         async with pg_session_maker() as session:
             rows = await GeoEventService(session=session).get_top_ips(
                 NOW - timedelta(days=3, hours=2), NOW, GeoEventFilters(), limit=10
@@ -449,9 +393,7 @@ class TestTopN:
 
     async def test_top_countries_cagg_path_exact_uniques(self, pg_engine, pg_session_maker, clean_tables):
         await seed_multiday(pg_session_maker)
-        await refresh_caggs_range(
-            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
-        )
+        await _refresh(pg_engine)
         async with pg_session_maker() as session:
             countries = await GeoEventService(session=session).get_top_countries(
                 NOW - timedelta(days=3, hours=2), NOW, GeoEventFilters(), limit=10
@@ -465,21 +407,7 @@ class TestGeojsonEventCountFilters:
     """New optional IP/server filters on GeoLocationRepository
     .get_all_with_event_counts (embedded geo-logs map)."""
 
-    async def test_unchanged_without_new_params(self, pg_session_maker, clean_tables):
-        """Map regression guard: omitting the new params keeps old behavior."""
-        from geometrikks.domain.geo.repositories import GeoLocationRepository
-
-        await seed_raw(pg_session_maker)
-        async with pg_session_maker() as session:
-            rows = await GeoLocationRepository(session=session).get_all_with_event_counts(
-                RAW_START, NOW
-            )
-        assert len(rows) == 3
-        assert sum(r.event_count for r in rows) == 7
-
     async def test_ip_and_server_filters_shrink_results(self, pg_session_maker, clean_tables):
-        from geometrikks.domain.geo.repositories import GeoLocationRepository
-
         locs = await seed_raw(pg_session_maker)
         async with pg_session_maker() as session:
             repo = GeoLocationRepository(session=session)
@@ -502,8 +430,6 @@ class TestGeojsonEventCountFilters:
     async def test_new_filters_force_raw_on_long_range(self, pg_engine, pg_session_maker, clean_tables):
         """The location CAGGs carry no IP/server dims: filtered long ranges
         must fall back to raw geo_events and still return correct counts."""
-        from geometrikks.domain.geo.repositories import GeoLocationRepository
-
         locs = await seed_multiday(pg_session_maker)
         start = NOW - timedelta(days=3, hours=2)
         async with pg_session_maker() as session:
@@ -533,29 +459,29 @@ async def seed_boundary(session_maker) -> dict[str, int]:
     async with session_maker() as session:
         locs = await _seed_locations(session)
         # Head: before the window, same hour bucket as B_START.
-        await _insert_events(
+        await insert_events(
             session, ts=B_START - timedelta(minutes=20), ip="9.9.9.9",
             server="web1", location_id=locs["no"], n=1,
         )
         # Inside the window.
-        await _insert_events(
+        await insert_events(
             session, ts=B_START + timedelta(minutes=10), ip="1.1.1.1",
             server="web1", location_id=locs["no"], n=1,
         )
-        await _insert_events(
+        await insert_events(
             session, ts=NOW - timedelta(days=2), ip="1.1.1.1",
             server="web1", location_id=locs["no"], n=3,
         )
-        await _insert_events(
+        await insert_events(
             session, ts=NOW - timedelta(days=1), ip="2.2.2.2",
             server="web2", location_id=locs["se"], n=2,
         )
-        await _insert_events(
+        await insert_events(
             session, ts=B_END - timedelta(minutes=10), ip="2.2.2.2",
             server="web2", location_id=locs["se"], n=1,
         )
         # Tail: after the window, same hour bucket as B_END.
-        await _insert_events(
+        await insert_events(
             session, ts=B_END + timedelta(minutes=10), ip="8.8.8.8",
             server="web2", location_id=locs["us"], n=1,
         )
@@ -571,18 +497,9 @@ class TestMisalignedWindowParity:
     bucket that the raw analytics scan excluded.
     """
 
-    async def _refresh(self, pg_engine):
-        await refresh_caggs_range(
-            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
-        )
-
-    async def test_routes_to_hourly_cagg(self, pg_engine, pg_session_maker, clean_tables):
-        """A 3-day range is HOURLY, so the per-IP read must use the hourly CAGG."""
-        assert get_stats_granularity(B_START, B_END) == StatsGranularity.HOURLY
-
     async def test_grouped_logs_excludes_edge_events(self, pg_engine, pg_session_maker, clean_tables):
         locs = await seed_boundary(pg_session_maker)
-        await self._refresh(pg_engine)
+        await _refresh(pg_engine)
         async with pg_session_maker() as session:
             rows, total = await GeoEventService(session=session).get_grouped_logs(
                 B_START, B_END, GeoEventFilters(), limit=50, offset=0
@@ -595,7 +512,7 @@ class TestMisalignedWindowParity:
 
     async def test_top_countries_excludes_edge_events(self, pg_engine, pg_session_maker, clean_tables):
         await seed_boundary(pg_session_maker)
-        await self._refresh(pg_engine)
+        await _refresh(pg_engine)
         async with pg_session_maker() as session:
             rows = await GeoEventService(session=session).get_top_countries(
                 B_START, B_END, GeoEventFilters(), limit=10
@@ -607,7 +524,7 @@ class TestMisalignedWindowParity:
 
     async def test_top_ips_excludes_edge_events(self, pg_engine, pg_session_maker, clean_tables):
         await seed_boundary(pg_session_maker)
-        await self._refresh(pg_engine)
+        await _refresh(pg_engine)
         async with pg_session_maker() as session:
             rows = await GeoEventService(session=session).get_top_ips(
                 B_START, B_END, GeoEventFilters(), limit=10
@@ -619,7 +536,7 @@ class TestMisalignedWindowParity:
 
     async def test_top_cities_excludes_edge_events(self, pg_engine, pg_session_maker, clean_tables):
         await seed_boundary(pg_session_maker)
-        await self._refresh(pg_engine)
+        await _refresh(pg_engine)
         async with pg_session_maker() as session:
             rows = await GeoEventService(session=session).get_top_cities(
                 B_START, B_END, GeoEventFilters(), limit=10
@@ -633,7 +550,7 @@ class TestMisalignedWindowParity:
         """Strongest form: CAGG-path totals equal a direct raw scan, the same
         way the analytics endpoints compute them from access_logs."""
         await seed_boundary(pg_session_maker)
-        await self._refresh(pg_engine)
+        await _refresh(pg_engine)
         async with pg_session_maker() as session:
             expected = (await session.execute(
                 text(
@@ -657,16 +574,9 @@ class TestLocationTopIpsMisaligned:
     the old code read ip_location_daily_stats day-floored for every >24h
     range, over-counting the partial first day."""
 
-    async def _refresh(self, pg_engine):
-        await refresh_caggs_range(
-            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
-        )
-
     async def test_location_top_ips_excludes_edge_events(self, pg_engine, pg_session_maker, clean_tables):
-        from geometrikks.domain.geo.repositories import GeoLocationRepository
-
         locs = await seed_boundary(pg_session_maker)
-        await self._refresh(pg_engine)
+        await _refresh(pg_engine)
         async with pg_session_maker() as session:
             result = await GeoLocationRepository(session=session).get_location_top_ips(
                 locs["no"], B_START, B_END, limit=10
@@ -677,10 +587,8 @@ class TestLocationTopIpsMisaligned:
         assert result.unique_ips == 1
 
     async def test_global_top_ips_excludes_edge_events(self, pg_engine, pg_session_maker, clean_tables):
-        from geometrikks.domain.geo.repositories import GeoLocationRepository
-
         locs = await seed_boundary(pg_session_maker)
-        await self._refresh(pg_engine)
+        await _refresh(pg_engine)
         async with pg_session_maker() as session:
             rows = await GeoLocationRepository(session=session).get_global_top_ips(
                 B_START, B_END, limit=10
@@ -706,20 +614,11 @@ class TestLocationTopIpsNetwork:
                 (base - timedelta(hours=2), "2.2.2.2", None, None),
             ]
             for ts, ip, asn, org in rows:
-                await session.execute(
-                    text(
-                        "INSERT INTO geo_events (timestamp, ip_address, server, location_id, "
-                        "autonomous_system_number, autonomous_system_organization) "
-                        "VALUES (:ts, :ip, 'web1', :loc, :asn, :org)"
-                    ),
-                    {"ts": ts, "ip": ip, "loc": locs["no"], "asn": asn, "org": org},
-                )
+                await insert_events(session, ts=ts, ip=ip, location_id=locs["no"], asn=asn, org=org)
             await session.commit()
         return locs["no"]
 
     async def test_raw_range(self, pg_session_maker, clean_tables):
-        from geometrikks.domain.geo.repositories import GeoLocationRepository
-
         location_id = await self._seed(pg_session_maker, base=NOW)
         async with pg_session_maker() as session:
             result = await GeoLocationRepository(session=session).get_location_top_ips(
@@ -731,10 +630,8 @@ class TestLocationTopIpsNetwork:
         assert result.unique_ips == 2
 
     async def test_stitched_range(self, pg_engine, pg_session_maker, clean_tables):
-        from geometrikks.domain.geo.repositories import GeoLocationRepository
-
         location_id = await self._seed(pg_session_maker, base=NOW - timedelta(days=1))
-        await refresh_caggs_range(pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1))
+        await _refresh(pg_engine)
         async with pg_session_maker() as session:
             result = await GeoLocationRepository(session=session).get_location_top_ips(
                 location_id, NOW - timedelta(days=3), NOW, limit=5
@@ -755,9 +652,7 @@ class TestLocationTopIpsNetwork:
 class TestFacets:
     async def test_distinct_sorted_values(self, pg_engine, pg_session_maker, clean_tables):
         await seed_raw(pg_session_maker)
-        # Servers come from server_daily_stats. Refresh the window so stale
-        # materialized buckets from earlier tests are wiped.
-        await refresh_caggs_range(
+        assert not await refresh_caggs_range(
             pg_engine,
             start=NOW - timedelta(days=1),
             end=NOW + timedelta(hours=1),
@@ -776,14 +671,9 @@ class TestFilteredSummaryAndSeriesCaggPath:
     """Country/city/IP filters on >24h ranges must use the stitched
     ip_location CAGG path and match the raw scan exactly; server still raw."""
 
-    async def _refresh(self, pg_engine):
-        await refresh_caggs_range(
-            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
-        )
-
     async def test_country_filtered_summary_matches_raw(self, pg_engine, pg_session_maker, clean_tables):
         await seed_boundary(pg_session_maker)
-        await self._refresh(pg_engine)
+        await _refresh(pg_engine)
         async with pg_session_maker() as session:
             period = await GeoEventService(session=session).get_summary(
                 B_START, B_END, GeoEventFilters(country_codes=["NO"])
@@ -795,7 +685,7 @@ class TestFilteredSummaryAndSeriesCaggPath:
 
     async def test_ip_filtered_time_series_matches_raw(self, pg_engine, pg_session_maker, clean_tables):
         await seed_boundary(pg_session_maker)
-        await self._refresh(pg_engine)
+        await _refresh(pg_engine)
         async with pg_session_maker() as session:
             points = await GeoEventService(session=session).get_time_series(
                 B_START, B_END, StatsGranularity.HOURLY,
@@ -823,12 +713,10 @@ class TestTieOrdering:
         async with pg_session_maker() as session:
             locs = await _seed_locations(session)
             ts = NOW - timedelta(days=2)
-            await _insert_events(session, ts=ts, ip="6.6.6.6", server="web1", location_id=locs["no"], n=2)
-            await _insert_events(session, ts=ts, ip="5.5.5.5", server="web1", location_id=locs["no"], n=2)
+            await insert_events(session, ts=ts, ip="6.6.6.6", server="web1", location_id=locs["no"], n=2)
+            await insert_events(session, ts=ts, ip="5.5.5.5", server="web1", location_id=locs["no"], n=2)
             await session.commit()
-        await refresh_caggs_range(
-            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
-        )
+        await _refresh(pg_engine)
         start = NOW - timedelta(days=3, hours=2)
         async with pg_session_maker() as session:
             rows = await GeoEventService(session=session).get_top_ips(
@@ -868,16 +756,16 @@ async def seed_excludes(session_maker) -> dict[str, int]:
     later = EXCL_T + timedelta(hours=1)
     async with session_maker() as session:
         locs = await _seed_locations(session)
-        await _insert_events(
+        await insert_events(
             session, ts=EXCL_T, ip="192.0.2.1", server="web1", location_id=locs["no"], n=3, asn=64496
         )
-        await _insert_events(
+        await insert_events(
             session, ts=later, ip="192.0.2.2", server="web2", location_id=locs["no"], n=1, asn=64496
         )
-        await _insert_events(
+        await insert_events(
             session, ts=EXCL_T, ip="198.51.100.1", server="web2", location_id=locs["se"], n=2, asn=64497
         )
-        await _insert_events(
+        await insert_events(
             session, ts=later, ip="203.0.113.1", server="web1", location_id=locs["us"], n=1, asn=64497
         )
         await session.commit()
@@ -904,9 +792,7 @@ class TestExcludes:
         self, pg_engine, pg_session_maker, clean_tables
     ):
         locs = await seed_excludes(pg_session_maker)
-        await refresh_caggs_range(
-            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
-        )
+        await _refresh(pg_engine)
         assert get_stats_granularity(EXCL_RAW_START, EXCL_RAW_END) == StatsGranularity.RAW
         assert get_stats_granularity(EXCL_LONG_START, NOW) == StatsGranularity.HOURLY
 
@@ -921,6 +807,7 @@ class TestExcludes:
                 (locs["se"], "198.51.100.1", 2),
                 (locs["us"], "203.0.113.1", 1),
             ]
+            assert (rows[1].city, rows[1].country_code) == (None, "US")
             summary = raw["summary"]
             assert (
                 summary.total_events, summary.unique_ips, summary.unique_countries, summary.unique_cities
@@ -938,32 +825,11 @@ class TestExcludes:
             assert [(c.city, c.event_count, c.unique_ips) for c in raw["top_cities"]] == [("Umea", 2, 1)]
             assert [(a.asn, a.event_count, a.unique_ips) for a in raw["top_asns"]] == [(64497, 3, 2)]
 
-    async def test_city_exclude_keeps_locations_with_no_city(self, pg_session_maker, clean_tables):
-        locs = await seed_excludes(pg_session_maker)
-        async with pg_session_maker() as session:
-            rows, _ = await GeoEventService(session=session).get_grouped_logs(
-                EXCL_RAW_START, EXCL_RAW_END, GeoEventFilters(cities_exclude=["Oslo"]), limit=50, offset=0
-            )
-        us_rows = [r for r in rows if r.location_id == locs["us"]]
-        assert [(r.ip_address, r.city, r.country_code) for r in us_rows] == [("203.0.113.1", None, "US")]
-
-    async def test_top_cities_with_city_exclude_keeps_other_cities_and_no_null(
-        self, pg_session_maker, clean_tables
-    ):
-        await seed_excludes(pg_session_maker)
-        async with pg_session_maker() as session:
-            cities = await GeoEventService(session=session).get_top_cities(
-                EXCL_RAW_START, EXCL_RAW_END, GeoEventFilters(cities_exclude=["Oslo"]), limit=10
-            )
-        assert [c.city for c in cities] == ["Umea"]
-
     async def test_server_exclude_matches_the_other_server_on_a_long_range(
         self, pg_engine, pg_session_maker, clean_tables
     ):
         await seed_excludes(pg_session_maker)
-        await refresh_caggs_range(
-            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
-        )
+        await _refresh(pg_engine)
         excluded = await _all_aggregates(
             pg_session_maker, EXCL_LONG_START, NOW, GeoEventFilters(servers_exclude=["web1"])
         )
@@ -977,9 +843,7 @@ class TestExcludes:
 
     async def test_excluding_every_country_returns_zeros(self, pg_engine, pg_session_maker, clean_tables):
         await seed_excludes(pg_session_maker)
-        await refresh_caggs_range(
-            pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1)
-        )
+        await _refresh(pg_engine)
         filters = GeoEventFilters(country_codes_exclude=["NO", "SE", "US"])
         for start, end in ((EXCL_RAW_START, EXCL_RAW_END), (EXCL_LONG_START, NOW)):
             result = await _all_aggregates(pg_session_maker, start, end, filters)

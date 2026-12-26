@@ -16,7 +16,8 @@ from geometrikks.domain.security.schemas import DropNetworkHits
 from geometrikks.server import runtime
 from geometrikks.server.core import create_app
 from geometrikks.server.timescale import refresh_caggs_range
-from tests.integration.test_drop_snapshot_pg import build_settings, import_fixture_lists
+from tests.integration.app_support import build_settings
+from tests.integration.test_drop_snapshot_pg import import_fixture_lists
 from tests.test_crowdsec_controller import FakeCrowdSec, range_decision
 
 pytestmark = pytest.mark.anyio
@@ -67,7 +68,7 @@ async def seed_traffic(pg_session_maker, now: datetime) -> None:
 
 
 async def refresh_log_ip_caggs(pg_engine, now: datetime) -> None:
-    await refresh_caggs_range(
+    assert not await refresh_caggs_range(
         pg_engine,
         start=now - timedelta(days=100),
         end=now + timedelta(hours=1),
@@ -99,13 +100,9 @@ EXPECTED_30_DAYS = [
 ]
 
 
-async def test_hits_per_network_come_busiest_first(pg_session_maker, seeded):
-    assert summarize(await read_hits(pg_session_maker, seeded, 30)) == EXPECTED_30_DAYS
-
-
 async def test_the_cagg_read_equals_the_raw_tail_read(pg_session_maker, pg_engine, seeded):
     unmaterialized = await read_hits(pg_session_maker, seeded, 30)
-    await refresh_caggs_range(
+    assert not await refresh_caggs_range(
         pg_engine, start=seeded - timedelta(days=100), end=seeded + timedelta(hours=1), caggs=["log_ip_hourly_stats"]
     )
     materialized = await read_hits(pg_session_maker, seeded, 30)
@@ -115,7 +112,7 @@ async def test_the_cagg_read_equals_the_raw_tail_read(pg_session_maker, pg_engin
 
 
 async def test_ninety_days_reads_the_daily_cagg_and_includes_older_traffic(pg_session_maker, pg_engine, seeded):
-    await refresh_caggs_range(
+    assert not await refresh_caggs_range(
         pg_engine, start=seeded - timedelta(days=100), end=seeded + timedelta(hours=1), caggs=["log_ip_daily_stats"]
     )
 

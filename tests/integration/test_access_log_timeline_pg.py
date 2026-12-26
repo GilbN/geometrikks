@@ -13,7 +13,7 @@ from geometrikks.config.settings import AbuseIpdbSettings
 from geometrikks.domain.abuseipdb.repositories import AbuseIpdbBlacklistRepository
 from geometrikks.domain.logs import sorting
 from geometrikks.server.core import create_app
-from tests.integration.test_drop_snapshot_pg import build_settings
+from tests.integration.app_support import build_settings
 
 pytestmark = pytest.mark.anyio
 
@@ -39,12 +39,6 @@ LINES = [
     (1080, "198.51.100.8", "GET", "/edge-end", None, "a.example", 200, "web1", "nginx", "NO", "Oslo", 64500),
     (1090, "198.51.100.9", "GET", "/after", None, "a.example", 200, "web1", "nginx", "NO", "Oslo", 64500),
 ]
-
-
-@pytest.fixture()
-async def client(migrated_database_url: str):
-    async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as test_client:
-        yield test_client
 
 
 @pytest.fixture()

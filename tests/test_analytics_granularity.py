@@ -60,3 +60,18 @@ def test_optional_percent_change_is_none_when_either_side_is_missing():
     assert _optional_percent_change(0.5, None) is None
     assert _optional_percent_change(0.5, 0.0) is None
     assert _optional_percent_change(0.6, 0.5) == pytest.approx(20.0)
+
+
+@pytest.mark.parametrize(
+    ("duration", "expected"),
+    [
+        (timedelta(hours=24), StatsGranularity.RAW),
+        (timedelta(days=2), StatsGranularity.HOURLY),
+        (timedelta(days=30), StatsGranularity.HOURLY),
+        (timedelta(days=31), StatsGranularity.DAILY),
+    ],
+)
+def test_stats_granularity_thresholds(duration: timedelta, expected: StatsGranularity):
+    from geometrikks.domain.analytics.repositories import get_stats_granularity
+
+    assert get_stats_granularity(NOW - duration, NOW) == expected

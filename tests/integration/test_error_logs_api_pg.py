@@ -12,6 +12,7 @@ from sqlalchemy import text
 from geometrikks.config.settings import LogParserSettings
 from geometrikks.domain.error_logs.services import ErrorLogService
 from geometrikks.server.core import create_app
+from tests.integration.app_support import build_settings
 from tests.integration.error_logs_support import (
     NOW,
     ago,
@@ -19,7 +20,6 @@ from tests.integration.error_logs_support import (
     get_json,
     mute,
 )
-from tests.integration.test_drop_snapshot_pg import build_settings
 from tests.support import make_error_line
 
 pytestmark = pytest.mark.anyio

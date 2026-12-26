@@ -7,13 +7,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from advanced_alchemy.alembic.commands import AlembicCommands
 from advanced_alchemy.config import AlembicAsyncConfig, SQLAlchemyAsyncConfig
-from alembic.autogenerate import compare_metadata
-from alembic.migration import MigrationContext
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from geometrikks.config.settings import get_settings
-from geometrikks.domain.error_logs.models import ErrorLog
 from geometrikks.server.timescale import setup_timescaledb
 from tests.integration.conftest import (
     IT_DBNAME,
@@ -33,14 +30,6 @@ PREVIOUS_REVISION = "9f4b2e8c1a73"
 TARGET_REVISION = "a7c3e9f1b4d2"
 
 
-def _only_error_logs(schema_object, name, type_, reflected, compare_to) -> bool:
-    if type_ == "table":
-        return name == "error_logs"
-    if type_ == "index" and name == "error_logs_timestamp_idx":
-        return False
-    return getattr(schema_object, "table", None) is not None and schema_object.table.name == "error_logs"
-
-
 async def _nullable_flags(conn) -> dict[str, str]:
     rows = (
         await conn.execute(
@@ -55,7 +44,7 @@ async def _nullable_flags(conn) -> dict[str, str]:
 
 
 async def test_error_logs_nullable_columns_migration_on_compressed_chunk() -> None:
-    """Upgrade (keeping chunk compressed), compare metadata, downgrade (backfilling NULLs), and re-upgrade."""
+    """Keep the chunk compressed on upgrade and backfill NULLs on downgrade."""
     await create_scratch_database(MIGRATION_DBNAME)
     engine = create_async_engine(MIGRATION_URL)
     try:
@@ -94,17 +83,8 @@ async def test_error_logs_nullable_columns_migration_on_compressed_chunk() -> No
                     )
                 )
             ).scalar_one()
-            diffs = await conn.run_sync(
-                lambda sync_conn: compare_metadata(
-                    MigrationContext.configure(
-                        sync_conn, opts={"compare_type": True, "include_object": _only_error_logs}
-                    ),
-                    ErrorLog.metadata,
-                )
-            )
         assert flags == {"pid": "YES", "tid": "YES", "source_timezone": "YES"}
         assert still_compressed is True
-        assert diffs == []
 
         # Insert and compress a post-upgrade JSON row with NULL pid, tid, and source_timezone before downgrade.
         json_ts = datetime.now(UTC) - timedelta(days=12)

@@ -14,8 +14,13 @@ import socket
 from collections.abc import AsyncIterator, Iterator
 
 import pytest
+from litestar.testing import AsyncTestClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+
+from geometrikks.config.settings import Settings
+from geometrikks.server.core import create_app
+from tests.integration.app_support import build_settings
 
 PG_HOST = os.getenv("IT_DB_HOST", "localhost")
 PG_PORT = int(os.getenv("IT_DB_PORT", "5432"))
@@ -127,46 +132,34 @@ def it_asyncpg_dsn(it_database_url: str) -> str:
 
 
 @pytest.fixture(scope="session")
-def monkeypatch_session():
-    """Session-scoped monkeypatch (pytest's default fixture is function-scoped)."""
-    from _pytest.monkeypatch import MonkeyPatch
-
-    mp = MonkeyPatch()
-    yield mp
-    mp.undo()
-
-
-@pytest.fixture(scope="session")
-def migrated_database_url(it_database_url: str, monkeypatch_session) -> Iterator[str]:
+def migrated_database_url(it_database_url: str) -> Iterator[str]:
     """Scratch DB migrated to head with timescale objects set up."""
     from geometrikks.config.settings import get_settings
     from geometrikks.server.migrations import upgrade_to_head
     from geometrikks.server.timescale import setup_timescaledb
 
-    # Point settings at the scratch DB for the duration of the session.
-    # NOTE: the DatabaseSettings field is `database` (env prefix DB_), so the
-    # env var is DB_DATABASE — DB_NAME would silently leave settings on the
-    # dev `geometrikks` database and alembic would migrate THAT instead.
-    monkeypatch_session.setenv("DB_HOST", PG_HOST)
-    monkeypatch_session.setenv("DB_PORT", str(PG_PORT))
-    monkeypatch_session.setenv("DB_USER", PG_USER)
-    monkeypatch_session.setenv("DB_PASSWORD", PG_PASSWORD)
-    monkeypatch_session.setenv("DB_DATABASE", IT_DBNAME)
-    get_settings.cache_clear()
-    assert get_settings().database.database == IT_DBNAME
+    # DB_NAME would leave Alembic pointed at the dev database.
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("DB_HOST", PG_HOST)
+        env.setenv("DB_PORT", str(PG_PORT))
+        env.setenv("DB_USER", PG_USER)
+        env.setenv("DB_PASSWORD", PG_PASSWORD)
+        env.setenv("DB_DATABASE", IT_DBNAME)
+        get_settings.cache_clear()
+        assert get_settings().database.database == IT_DBNAME
 
-    upgrade_to_head()  # sync; runs alembic upgrade head against DB_* env
+        upgrade_to_head()  # sync; runs alembic upgrade head against DB_* env
 
-    async def _setup() -> None:
-        engine = create_async_engine(it_database_url)
-        try:
-            await setup_timescaledb(engine, get_settings().analytics)
-        finally:
-            await engine.dispose()
+        async def _setup() -> None:
+            engine = create_async_engine(it_database_url)
+            try:
+                await setup_timescaledb(engine, get_settings().analytics)
+            finally:
+                await engine.dispose()
 
-    asyncio.run(_setup())
-    yield it_database_url
-    get_settings.cache_clear()
+        asyncio.run(_setup())
+        yield it_database_url
+        get_settings.cache_clear()
 
 
 @pytest.fixture()
@@ -217,80 +210,39 @@ async def clean_tables(pg_engine: AsyncEngine):
     yield
 
 
-@pytest.fixture()
-async def clean_server_locations(pg_engine: AsyncEngine):
-    """Clear server_locations before each test that requests this fixture.
+def _cleared(*tables: str):
+    @pytest.fixture()
+    async def clear(pg_engine: AsyncEngine) -> None:
+        async with pg_engine.begin() as conn:
+            for table in tables:
+                await conn.execute(text(f"DELETE FROM {table}"))
 
-    Not a hypertable, so a plain DELETE (no CAGG invalidation concerns).
-    """
-    async with pg_engine.begin() as conn:
-        await conn.execute(text("DELETE FROM server_locations"))
-    yield
-
-
-@pytest.fixture()
-async def clean_instance_heartbeats(pg_engine: AsyncEngine):
-    """Clear instance_heartbeats before each test that requests this fixture."""
-    async with pg_engine.begin() as conn:
-        await conn.execute(text("DELETE FROM instance_heartbeats"))
-    yield
+    return clear
 
 
-@pytest.fixture()
-async def clean_auth_sessions(pg_engine: AsyncEngine):
-    """Clear auth_sessions before each test that requests this fixture."""
-    async with pg_engine.begin() as conn:
-        await conn.execute(text("DELETE FROM auth_sessions"))
-    yield
+clean_server_locations = _cleared("server_locations")
+clean_instance_heartbeats = _cleared("instance_heartbeats")
+clean_auth_sessions = _cleared("auth_sessions")
+clean_api_keys = _cleared("api_keys")
+clean_muted_ips = _cleared("muted_ips")
+clean_abuseipdb_reports = _cleared("abuseipdb_reports")
+clean_abuseipdb_blacklist = _cleared("abuseipdb_blacklist", "abuseipdb_blacklist_status")
 
 
 @pytest.fixture()
-async def clean_api_keys(pg_engine: AsyncEngine):
-    """Clear api_keys before each test that requests this fixture."""
-    async with pg_engine.begin() as conn:
-        await conn.execute(text("DELETE FROM api_keys"))
-    yield
+def app_settings(migrated_database_url: str) -> Settings:
+    return build_settings(migrated_database_url)
 
 
 @pytest.fixture()
-async def clean_muted_ips(pg_engine: AsyncEngine):
-    """Clear muted_ips before each test that requests this fixture."""
-    async with pg_engine.begin() as conn:
-        await conn.execute(text("DELETE FROM muted_ips"))
-    yield
-
-
-@pytest.fixture()
-async def clean_abuseipdb_reports(pg_engine: AsyncEngine):
-    """Clear abuseipdb_reports before each test that requests this fixture."""
-    async with pg_engine.begin() as conn:
-        await conn.execute(text("DELETE FROM abuseipdb_reports"))
-    yield
-
-
-@pytest.fixture()
-async def clean_abuseipdb_blacklist(pg_engine: AsyncEngine):
-    """Clear the AbuseIPDB blacklist tables before each test that requests this fixture."""
-    async with pg_engine.begin() as conn:
-        await conn.execute(text("TRUNCATE abuseipdb_blacklist, abuseipdb_blacklist_status"))
-    yield
-
-
-@pytest.fixture()
-async def error_logs_client(
-    migrated_database_url: str,
-    clean_tables,
-    clean_muted_ips,
-    clean_instance_heartbeats,
-):
-    """The app on the scratch database, for the error logs API tests."""
-    from litestar.testing import AsyncTestClient
-
-    from geometrikks.server.core import create_app
-    from tests.integration.test_drop_snapshot_pg import build_settings
-
-    async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as test_client:
+async def client(app_settings: Settings) -> AsyncIterator[AsyncTestClient]:
+    async with AsyncTestClient(app=create_app(settings=app_settings)) as test_client:
         yield test_client
+
+
+@pytest.fixture()
+def error_logs_client(clean_tables, clean_muted_ips, clean_instance_heartbeats, client):
+    return client
 
 
 @pytest.fixture()

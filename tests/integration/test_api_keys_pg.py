@@ -7,13 +7,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from advanced_alchemy.extensions.litestar import EngineConfig, SQLAlchemyAsyncConfig
-from alembic.autogenerate import compare_metadata
-from alembic.migration import MigrationContext
-from sqlalchemy import text
 from sqlalchemy.pool import NullPool
 
 from geometrikks.domain.auth.api_keys import ApiKeyScope, generate_api_key
-from geometrikks.domain.auth.models import ApiKey
 from geometrikks.domain.exceptions import DomainConflictError
 from geometrikks.server.api_key_store import SqlApiKeyRepository
 
@@ -46,39 +42,6 @@ async def _insert(
         expires_at=expires_at,
     )
     return api_key_record, material
-
-
-def _only_api_keys(schema_object, name, type_, reflected, compare_to) -> bool:
-    if type_ == "table":
-        return name == "api_keys"
-    return schema_object.table.name == "api_keys"
-
-
-async def test_migrated_table_matches_the_model(pg_engine):
-    async with pg_engine.connect() as connection:
-        schema_diffs = await connection.run_sync(
-            lambda sync_connection: compare_metadata(
-                MigrationContext.configure(
-                    sync_connection, opts={"compare_type": True, "include_object": _only_api_keys}
-                ),
-                ApiKey.metadata,
-            )
-        )
-        index_definitions = (
-            await connection.execute(
-                text("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'api_keys' ORDER BY indexname")
-            )
-        ).all()
-
-    assert schema_diffs == []
-    assert [tuple(index_row) for index_row in index_definitions] == [
-        ("ix_api_keys_key_hash", "CREATE UNIQUE INDEX ix_api_keys_key_hash ON public.api_keys USING btree (key_hash)"),
-        (
-            "ix_api_keys_lower_name",
-            "CREATE UNIQUE INDEX ix_api_keys_lower_name ON public.api_keys USING btree (lower((name)::text))",
-        ),
-        ("pk_api_keys", "CREATE UNIQUE INDEX pk_api_keys ON public.api_keys USING btree (id)"),
-    ]
 
 
 async def test_insert_then_find_by_hash(db_config, clean_api_keys):

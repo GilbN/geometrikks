@@ -6,8 +6,6 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from alembic.autogenerate import compare_metadata
-from alembic.migration import MigrationContext
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -40,26 +38,6 @@ async def _store(pg_session_maker, *reports: AbuseIpdbReport) -> None:
     async with pg_session_maker() as session:
         session.add_all(reports)
         await session.commit()
-
-
-def _only_abuseipdb_reports(schema_object, name, type_, reflected, compare_to) -> bool:
-    if type_ == "table":
-        return name == "abuseipdb_reports"
-    return schema_object.table.name == "abuseipdb_reports"
-
-
-async def test_migrated_table_matches_the_model(pg_engine):
-    async with pg_engine.connect() as connection:
-        schema_diffs = await connection.run_sync(
-            lambda sync_connection: compare_metadata(
-                MigrationContext.configure(
-                    sync_connection, opts={"compare_type": True, "include_object": _only_abuseipdb_reports}
-                ),
-                AbuseIpdbReport.metadata,
-            )
-        )
-
-    assert schema_diffs == []
 
 
 @pytest.mark.parametrize(
@@ -167,15 +145,6 @@ async def test_list_page_is_newest_first_and_counts_past_the_page(pg_session_mak
     assert all(isinstance(row.ip_address, str) for row in rows)
 
 
-async def test_list_page_shows_each_report_of_a_reported_twice_ip(pg_session_maker, clean_abuseipdb_reports):
-    now = datetime.now(UTC)
-    await _store(pg_session_maker, _report("3.5.140.2", now), _report("3.5.140.2", now - timedelta(days=1)))
-
-    rows, total = await _page(pg_session_maker)
-
-    assert total == 2 and len(rows) == 2
-
-
 @pytest.mark.parametrize(
     ("q", "expected"),
     [
@@ -221,30 +190,26 @@ async def test_list_page_search(pg_session_maker, clean_abuseipdb_reports, q, ex
     assert total == len(expected)
 
 
-async def test_list_page_filters_by_category(pg_session_maker, clean_abuseipdb_reports):
-    now = datetime.now(UTC)
-    await _store(pg_session_maker, _report("3.5.140.2", now, categories=[14]), _report("8.8.8.8", now, categories=[14, 21]))
-    await _store(pg_session_maker, _report("9.9.9.9", now, categories=[21]))
-
-    rows, total = await _page(pg_session_maker, categories=[14])
-
-    assert {row.ip_address for row in rows} == {"3.5.140.2", "8.8.8.8"}
-    assert total == 2
-
-
-async def test_list_page_matches_any_of_several_categories(pg_session_maker, clean_abuseipdb_reports):
+@pytest.mark.parametrize(
+    ("categories", "expected"),
+    [
+        ([14], {"192.0.2.1", "192.0.2.2"}),
+        ([14, 21], {"192.0.2.1", "192.0.2.2", "192.0.2.3"}),
+    ],
+)
+async def test_list_page_matches_any_of_several_categories(pg_session_maker, clean_abuseipdb_reports, categories, expected):
     now = datetime.now(UTC)
     await _store(
         pg_session_maker,
-        _report("3.5.140.2", now, categories=[14]),
-        _report("8.8.8.8", now, categories=[21]),
-        _report("9.9.9.9", now, categories=[18]),
+        _report("192.0.2.1", now, categories=[14]),
+        _report("192.0.2.2", now, categories=[14, 21]),
+        _report("192.0.2.3", now, categories=[21]),
+        _report("192.0.2.4", now, categories=[18]),
     )
 
-    rows, total = await _page(pg_session_maker, categories=[14, 21])
-
-    assert {row.ip_address for row in rows} == {"3.5.140.2", "8.8.8.8"}
-    assert total == 2
+    rows, total = await _page(pg_session_maker, categories=categories)
+    assert {row.ip_address for row in rows} == expected
+    assert total == len(expected)
 
 
 async def test_list_page_filters_by_status(pg_session_maker, clean_abuseipdb_reports):

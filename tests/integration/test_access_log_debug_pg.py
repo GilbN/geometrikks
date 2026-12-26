@@ -10,13 +10,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from advanced_alchemy.filters import LimitOffset, OnBeforeAfter, SearchFilter
-from litestar.testing import AsyncTestClient
 from sqlalchemy import text
 
 from geometrikks.domain.exceptions import DomainValidationError
 from geometrikks.domain.logs.services import AccessLogDebugService
-from geometrikks.server.core import create_app
-from tests.integration.test_drop_snapshot_pg import build_settings
 
 pytestmark = pytest.mark.anyio
 
@@ -235,11 +232,7 @@ async def test_malformed_tri_state_filter(pg_session_maker, clean_tables) -> Non
 
 
 async def test_context_filters_narrow_and_drop_unlinked(pg_session_maker, clean_tables) -> None:
-    """ip/country/city filter on the debug row's own columns.
-
-    Unlinked rows have NULL there, so an IN filter excludes them, which
-    preserves the behaviour the old join-based filters had.
-    """
+    """An IN filter skips unlinked rows because their context columns are NULL."""
     ts = NOW - timedelta(hours=1)
     await _insert_debug(
         pg_session_maker, ts, "norway line", access_log_id=1,
@@ -299,12 +292,6 @@ async def test_country_and_city_excludes_keep_lines_without_geo(pg_session_maker
     assert {row.raw_line for row in without_country} == {"sweden line", "no geo line"}
     assert city_total == 2
     assert {row.raw_line for row in without_city} == {"sweden line", "no geo line"}
-
-
-@pytest.fixture()
-async def client(migrated_database_url: str):
-    async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as test_client:
-        yield test_client
 
 
 async def test_list_endpoint_forwards_the_excludes(client, pg_session_maker, clean_tables) -> None:

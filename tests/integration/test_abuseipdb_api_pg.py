@@ -10,7 +10,7 @@ from litestar.testing import AsyncTestClient
 from geometrikks.config.settings import AbuseIpdbSettings, Settings
 from geometrikks.server.core import create_app
 from geometrikks.services.abuseipdb import AbuseIpdbClient
-from tests.integration.test_drop_snapshot_pg import build_settings
+from tests.integration.app_support import build_settings
 
 pytestmark = pytest.mark.anyio
 
