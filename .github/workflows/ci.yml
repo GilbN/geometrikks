@@ -259,10 +259,6 @@ jobs:
             echo "${status}" > "${background}/plan.exit.tmp"
             mv "${background}/plan.exit.tmp" "${background}/plan.exit"
           ) < /dev/null > "${background}/plan.log" 2>&1 &
-      - uses: docker/setup-buildx-action@v4
-        with:
-          # The runner is thrown away; removing the builder only adds a post step.
-          cleanup: false
       # The step names from here through "Upload smoke artifacts" are
       # referenced verbatim by .github/scripts/pr-smoke-summary.cjs; renaming
       # one silently shows it as "not run" in the sticky PR comment.
@@ -278,6 +274,7 @@ jobs:
           build-args: |
             APP_IMAGE_TAG=ci-${{ github.sha }}
             GIT_SHA=${{ github.sha }}
+          # The default builder needs the runner's containerd image store for the Actions cache.
           cache-from: type=gha,scope=container-smoke
           # One writer per run: the shards build the same image.
           cache-to: ${{ matrix.shard == 1 && 'type=gha,mode=max,scope=container-smoke' || '' }}
