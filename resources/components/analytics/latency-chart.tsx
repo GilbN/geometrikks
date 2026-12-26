@@ -32,6 +32,10 @@ import { chartRangeText } from "./traffic-series"
 
 const TITLE = "Request latency"
 
+function formatLatencyTick(seconds: number): string {
+  return seconds === 0 ? "0ms" : formatDurationOrNa(seconds)
+}
+
 /**
  * The legend entries for one bucket, or labels alone with no bucket: a range
  * has no single percentile to show.
@@ -162,12 +166,7 @@ export function LatencyChart() {
               (key) => ({ key, color: latencyChartConfig[key].color }),
             ),
           }}
-          // request_time is seconds; formatDurationOrNa takes seconds
-          yAxis={{
-            width: 56,
-            tickFormatter: (v: number) => (v === 0 ? "0ms" : formatDurationOrNa(v)),
-            ...series.axis,
-          }}
+          yAxis={{ tickFormatter: formatLatencyTick, ...series.axis }}
           onResize={onResize}
           className="h-[196px] max-md:h-[170px]"
         >
