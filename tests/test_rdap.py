@@ -217,6 +217,12 @@ async def test_contact_endpoint_shape():
     assert resp.json()["rdapUrl"] == "https://rdap.arin.net/registry/autnum/396982"
 
 
+async def test_contact_endpoint_looks_up_a_mapped_address_as_ipv4():
+    async with AsyncTestClient(make_app(RdapClient(transport=registry_transport([])))) as http:
+        resp = await http.get("/api/v1/reports/abuse-contact", params={"ipAddress": "::ffff:3.5.140.2"})
+    assert (resp.status_code, resp.json().get("query")) == (200, "3.5.140.2"), resp.text
+
+
 async def test_contact_endpoint_maps_registry_failure_to_502():
     async with AsyncTestClient(make_app(RdapClient(transport=registry_transport([], ip_status=503)))) as http:
         resp = await http.get("/api/v1/reports/abuse-contact", params={"ipAddress": "3.5.140.2"})

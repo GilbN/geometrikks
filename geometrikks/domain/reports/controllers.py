@@ -375,5 +375,5 @@ class ReportsController(Controller):
         if asn is not None:
             contact = await rdap.lookup_asn(asn)
         else:
-            contact = await rdap.lookup_ip(ip_address or "")
+            contact = await rdap.lookup_ip(_canonical_ip(ip_address or ""))
         return _to_contact_response(contact)
