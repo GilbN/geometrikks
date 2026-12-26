@@ -70,7 +70,6 @@ def test_metadata_becomes_an_aware_utc_datetime() -> None:
     assert feed_metadata == FeedMetadata(
         timestamp=datetime.fromtimestamp(1793535242, UTC), records=1, copyright=COPYRIGHT
     )
-    assert feed_metadata.timestamp.utcoffset() is not None
 
 
 def test_metadata_line_may_come_first() -> None:
@@ -171,10 +170,6 @@ def test_bad_asn_bodies_are_rejected(body: bytes) -> None:
         parse_asn_feed(body)
 
 
-def feed_transport(handler) -> httpx2.MockTransport:
-    return httpx2.MockTransport(handler)
-
-
 async def test_fetch_feed_returns_the_body_and_identifies_itself() -> None:
     requests: list[httpx2.Request] = []
 
@@ -182,7 +177,7 @@ async def test_fetch_feed_returns_the_body_and_identifies_itself() -> None:
         requests.append(request)
         return httpx2.Response(200, content=b"feed body")
 
-    body = await fetch_feed("v4", transport=feed_transport(handler))
+    body = await fetch_feed("v4", transport=httpx2.MockTransport(handler))
 
     assert body == b"feed body"
     assert str(requests[0].url) == "https://www.spamhaus.org/drop/drop_v4.json"
@@ -203,68 +198,43 @@ async def test_fetch_feed_follows_redirects() -> None:
             return httpx2.Response(301, headers={"Location": "https://www.spamhaus.org/moved.json"})
         return httpx2.Response(200, content=b"moved body")
 
-    assert await fetch_feed("asn", transport=feed_transport(handler)) == b"moved body"
+    assert await fetch_feed("asn", transport=httpx2.MockTransport(handler)) == b"moved body"
 
 
-async def test_fetch_feed_rejects_a_non_200_status() -> None:
+@pytest.mark.parametrize(
+    "outcome, reason",
+    [
+        pytest.param(httpx2.Response(503), "HTTP 503", id="unavailable"),
+        pytest.param(MAX_RESPONSE_BYTES + 1, "response too large", id="over-cap"),
+        pytest.param(httpx2.ReadTimeout("slow"), "timeout", id="timeout"),
+        pytest.param(httpx2.ConnectError("refused"), "ConnectError: refused", id="refused"),
+        pytest.param(httpx2.ConnectError(""), "ConnectError", id="no-message"),
+        pytest.param(httpx2.ConnectError("x" * 500), ("ConnectError: " + "x" * 500)[:200], id="long-message"),
+        pytest.param(
+            httpx2.Response(302, headers={"Location": "http://example.com/moved.json"}),
+            "redirect to a non-https URL", id="insecure-redirect",
+        ),
+        pytest.param(httpx2.Response(302), "HTTP 302", id="missing-location"),
+    ],
+)
+async def test_fetch_feed_failure(outcome: httpx2.Response | httpx2.HTTPError | int, reason: str) -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(503)
+        if isinstance(outcome, httpx2.HTTPError):
+            raise outcome
+        if isinstance(outcome, int):
+            return httpx2.Response(200, content=b"x" * outcome)
+        return outcome
 
     with pytest.raises(DropFeedError) as raised_error:
-        await fetch_feed("v4", transport=feed_transport(handler))
-    assert str(raised_error.value) == "HTTP 503"
-
-
-async def test_fetch_feed_rejects_a_body_over_the_cap() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, content=b"x" * (MAX_RESPONSE_BYTES + 1))
-
-    with pytest.raises(DropFeedError) as raised_error:
-        await fetch_feed("v4", transport=feed_transport(handler))
-    assert str(raised_error.value) == "response too large"
+        await fetch_feed("v4", transport=httpx2.MockTransport(handler))
+    assert str(raised_error.value) == reason
 
 
 async def test_fetch_feed_accepts_a_body_at_the_cap() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, content=b"x" * MAX_RESPONSE_BYTES)
 
-    assert len(await fetch_feed("v4", transport=feed_transport(handler))) == MAX_RESPONSE_BYTES
-
-
-async def test_fetch_feed_names_a_timeout() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ReadTimeout("slow", request=request)
-
-    with pytest.raises(DropFeedError) as raised_error:
-        await fetch_feed("v4", transport=feed_transport(handler))
-    assert str(raised_error.value) == "timeout"
-
-
-async def test_fetch_feed_names_a_connection_failure() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ConnectError("refused", request=request)
-
-    with pytest.raises(DropFeedError) as raised_error:
-        await fetch_feed("v4", transport=feed_transport(handler))
-    assert str(raised_error.value) == "ConnectError: refused"
-
-
-async def test_fetch_feed_names_a_bare_transport_error_by_class() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ConnectError("", request=request)
-
-    with pytest.raises(DropFeedError) as raised_error:
-        await fetch_feed("v4", transport=feed_transport(handler))
-    assert str(raised_error.value) == "ConnectError"
-
-
-async def test_fetch_feed_caps_a_long_transport_error_message() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ConnectError("x" * 500, request=request)
-
-    with pytest.raises(DropFeedError) as raised_error:
-        await fetch_feed("v4", transport=feed_transport(handler))
-    assert str(raised_error.value) == ("ConnectError: " + "x" * 500)[:200]
+    assert len(await fetch_feed("v4", transport=httpx2.MockTransport(handler))) == MAX_RESPONSE_BYTES
 
 
 def test_deeply_nested_unknown_field_is_rejected_not_a_recursion_error() -> None:
@@ -295,16 +265,7 @@ async def test_fetch_feed_follows_a_redirect_without_reading_its_body() -> None:
             )
         return httpx2.Response(200, content=b"moved body")
 
-    assert await fetch_feed("v4", transport=feed_transport(handler)) == b"moved body"
-
-
-async def test_fetch_feed_rejects_a_redirect_to_a_non_https_url() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(302, headers={"Location": "http://www.spamhaus.org/moved.json"})
-
-    with pytest.raises(DropFeedError) as raised_error:
-        await fetch_feed("v4", transport=feed_transport(handler))
-    assert str(raised_error.value) == "redirect to a non-https URL"
+    assert await fetch_feed("v4", transport=httpx2.MockTransport(handler)) == b"moved body"
 
 
 async def test_fetch_feed_allows_three_redirects_and_rejects_a_fourth() -> None:
@@ -318,23 +279,14 @@ async def test_fetch_feed_allows_three_redirects_and_rejects_a_fourth() -> None:
         return httpx2.Response(200, content=b"final")
 
     redirect_count = 3
-    assert await fetch_feed("v4", transport=feed_transport(handler)) == b"final"
+    assert await fetch_feed("v4", transport=httpx2.MockTransport(handler)) == b"final"
 
     requested_paths.clear()
     redirect_count = 4
     with pytest.raises(DropFeedError) as raised_error:
-        await fetch_feed("v4", transport=feed_transport(handler))
+        await fetch_feed("v4", transport=httpx2.MockTransport(handler))
     assert str(raised_error.value) == "too many redirects"
     assert len(requested_paths) == 4
-
-
-async def test_fetch_feed_rejects_a_redirect_without_a_location() -> None:
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(302)
-
-    with pytest.raises(DropFeedError) as raised_error:
-        await fetch_feed("v4", transport=feed_transport(handler))
-    assert str(raised_error.value) == "HTTP 302"
 
 
 async def test_fetch_feed_gives_up_after_the_overall_deadline(
@@ -347,5 +299,5 @@ async def test_fetch_feed_gives_up_after_the_overall_deadline(
         return httpx2.Response(200, content=b"late")
 
     with pytest.raises(DropFeedError) as raised_error:
-        await fetch_feed("v4", transport=feed_transport(handler))
+        await fetch_feed("v4", transport=httpx2.MockTransport(handler))
     assert str(raised_error.value) == "timed out"

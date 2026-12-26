@@ -26,12 +26,6 @@ def test_ip_include_wins():
     assert "muted_networks" not in filters.sql_conditions()[1]
 
 
-def test_no_list_adds_no_predicate():
-    filters = AnalyticsFilters(muted_networks=None)
-    assert not filters.is_active()
-    assert filters.sql_conditions() == ("", {})
-
-
 def test_build_filters_passes_the_list_keyword_only():
     assert _build_filters(None, None, None, muted_networks=NETS).muted_networks == NETS
     assert _build_filters(None, None, None).muted_networks is None

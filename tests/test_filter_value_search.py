@@ -55,9 +55,6 @@ class TestMatch:
         found = match_filter_values(_totals(), "nor", 4)
         assert [country.code for country in found.countries] == ["NO", "MK"]
         assert [asn.asn for asn in found.asns] == [2119, 198830]
-
-    def test_matches_anywhere_in_the_name(self) -> None:
-        found = match_filter_values(_totals(), "nor", 4)
         assert found.asns[0].organization == "Telenor Norge AS"
 
     def test_ignores_case_and_accents(self) -> None:

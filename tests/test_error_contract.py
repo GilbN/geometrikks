@@ -2,86 +2,55 @@
 from __future__ import annotations
 
 import pytest
-from litestar.testing import AsyncTestClient
+from litestar import Litestar, get
+from litestar.exceptions import (
+    InternalServerException,
+    NotFoundException,
+    PermissionDeniedException,
+)
+from litestar.testing import AsyncTestClient, RequestFactory
 
 from geometrikks.config.settings import DatabaseSettings, Settings
+from geometrikks.domain.exceptions import (
+    DomainConflictError,
+    DomainNotFoundError,
+    DomainValidationError,
+)
+from geometrikks.server import exceptions
 from geometrikks.server.core import create_app
 
 pytestmark = pytest.mark.anyio
 
 
-def _hermetic_settings(**overrides) -> Settings:
-    return Settings(
-        auth_disabled=True,
-        # Unroutable database -> degraded startup; no test touches a real DB.
-        database=DatabaseSettings(host="127.0.0.1", port=59999),
-        **overrides,
-    )
-
-
-async def test_unknown_api_route_is_native_404_envelope():
-    app = create_app(settings=_hermetic_settings())
-    async with AsyncTestClient(app=app) as client:
-        resp = await client.get("/api/v1/does-not-exist")
-    assert resp.status_code == 404
-    body = resp.json()
-    assert body["status_code"] == 404
-    assert isinstance(body["detail"], str)
-    assert isinstance(body["code"], str)
+async def test_api_error_envelope():
+    cases = [
+        ("GET", "/api/v1/does-not-exist", 404, "not_found"),
+        ("POST", "/api/v1/settings", 405, "method_not_allowed"),
+        ("GET", "/api/v1/access-logs/?fromTimestamp=not-a-date", 400, "validation_failed"),
+        ("GET", "/api/v1/geo-events/?ipAddressIn=not-an-ip", 400, "invalid_network"),
+    ]
+    settings = Settings(auth_disabled=True, database=DatabaseSettings(host="127.0.0.1", port=59999))
+    async with AsyncTestClient(app=create_app(settings=settings)) as client:
+        for method, path, status, code in cases:
+            response = await client.request(method, path)
+            assert response.status_code == status, path
+            body = response.json()
+            assert body["status_code"] == status
+            assert body["code"] == code
+            assert isinstance(body["detail"], str)
+            if code == "validation_failed":
+                assert "extra" in body
+            if code == "invalid_network":
+                assert "Enter an IP address or CIDR network" in body["detail"]
 
 
 def test_non_api_404_keeps_empty_body():
     """Non-API 404s keep the empty-body behavior the vite plugin uses for
     static-asset misses; only API paths render the JSON envelope."""
-    from litestar.exceptions import NotFoundException
-    from litestar.testing import RequestFactory
-
-    from geometrikks.server.exceptions import handle_not_found
-
     request = RequestFactory().get("/some/asset.js")
-    response = handle_not_found(request, NotFoundException())
+    response = exceptions.handle_not_found(request, NotFoundException())
     assert response.status_code == 404
     assert response.content == b""
-
-
-async def test_method_not_allowed_is_native_405_envelope():
-    app = create_app(settings=_hermetic_settings())
-    async with AsyncTestClient(app=app) as client:
-        resp = await client.post("/api/v1/settings")
-    assert resp.status_code == 405
-    body = resp.json()
-    assert body["status_code"] == 405
-    assert isinstance(body["detail"], str)
-    assert isinstance(body["code"], str)
-
-
-async def test_request_validation_error_is_native_400_envelope():
-    """Framework validation (bad datetime) fails before the handler runs."""
-    app = create_app(settings=_hermetic_settings())
-    async with AsyncTestClient(app=app) as client:
-        resp = await client.get(
-            "/api/v1/access-logs/", params={"fromTimestamp": "not-a-date"}
-        )
-    assert resp.status_code == 400
-    body = resp.json()
-    assert body["status_code"] == 400
-    assert isinstance(body["detail"], str)
-    assert isinstance(body["code"], str)
-    # "extra" carries the per-field breakdown on validation errors only.
-    assert "extra" in body
-
-
-async def test_domain_validation_error_shares_the_envelope():
-    """Translated DomainValidationError is indistinguishable in shape."""
-    app = create_app(settings=_hermetic_settings())
-    async with AsyncTestClient(app=app) as client:
-        resp = await client.get(
-            "/api/v1/geo-events/", params={"ipAddressIn": "not-an-ip"}
-        )
-    assert resp.status_code == 400
-    body = resp.json()
-    assert body["status_code"] == 400
-    assert "Enter an IP address or CIDR network" in body["detail"]
 
 
 async def test_unauthenticated_api_request_is_native_401_envelope():
@@ -102,19 +71,14 @@ async def test_unauthenticated_api_request_is_native_401_envelope():
 
 
 @pytest.mark.parametrize(
-    ("exc_factory", "status"),
+    ("exc", "status"),
     [
-        (lambda: __import__("geometrikks.domain.exceptions", fromlist=["x"]).DomainNotFoundError("gone"), 404),
-        (lambda: __import__("geometrikks.domain.exceptions", fromlist=["x"]).DomainConflictError("pinned"), 409),
+        (DomainNotFoundError("gone"), 404),
+        (DomainConflictError("pinned"), 409),
     ],
 )
-def test_domain_lookup_errors_render_native_envelope(exc_factory, status):
-    from litestar.testing import RequestFactory
-
-    from geometrikks.server.exceptions import EXCEPTION_HANDLERS
-
-    exc = exc_factory()
-    handler = EXCEPTION_HANDLERS[type(exc)]
+def test_domain_lookup_errors_render_native_envelope(exc, status):
+    handler = exceptions.EXCEPTION_HANDLERS[type(exc)]
     response = handler(RequestFactory().get("/api/v1/x"), exc)
     assert response.status_code == status
     assert response.content == {"status_code": status, "detail": exc.detail, "code": exc.code}
@@ -131,10 +95,6 @@ def test_domain_lookup_errors_render_native_envelope(exc_factory, status):
     ],
 )
 async def test_specific_codes_preserve_headers_and_extra(exception_type, expected_code):
-    from litestar import Litestar, get
-
-    from geometrikks.server import exceptions
-
     @get("/api/v1/error")
     async def fail() -> None:
         raise getattr(exceptions, exception_type)(
@@ -151,57 +111,36 @@ async def test_specific_codes_preserve_headers_and_extra(exception_type, expecte
 
 
 async def test_internal_http_errors_do_not_expose_the_detail():
-    from litestar import Litestar, get
-    from litestar.exceptions import InternalServerException
-
-    from geometrikks.server.exceptions import EXCEPTION_HANDLERS
-
     @get("/api/v1/error")
     async def fail() -> None:
         raise InternalServerException(detail="private information")
 
-    async with AsyncTestClient(app=Litestar([fail], exception_handlers=EXCEPTION_HANDLERS)) as client:
+    async with AsyncTestClient(app=Litestar([fail], exception_handlers=exceptions.EXCEPTION_HANDLERS)) as client:
         response = await client.get("/api/v1/error")
     assert response.json() == {"status_code": 500, "detail": "Internal Server Error", "code": "internal_error"}
 
 
 def test_domain_error_can_supply_a_specific_code():
-    from litestar.testing import RequestFactory
-
-    from geometrikks.domain.exceptions import DomainValidationError
-    from geometrikks.server.exceptions import handle_domain_validation_error
-
-    response = handle_domain_validation_error(
+    response = exceptions.handle_domain_validation_error(
         RequestFactory().get("/api/v1/x"), DomainValidationError("Invalid bounds", code="invalid_range"),
     )
     assert response.content["code"] == "invalid_range"
 
 
 async def test_non_api_http_errors_keep_the_framework_envelope():
-    from litestar import Litestar, get
-    from litestar.exceptions import PermissionDeniedException
-
-    from geometrikks.server.exceptions import EXCEPTION_HANDLERS
-
     @get("/outside")
     async def fail() -> None:
         raise PermissionDeniedException(detail="denied", headers={"X-Reason": "example"})
 
-    async with AsyncTestClient(app=Litestar([fail], exception_handlers=EXCEPTION_HANDLERS)) as client:
+    async with AsyncTestClient(app=Litestar([fail], exception_handlers=exceptions.EXCEPTION_HANDLERS)) as client:
         response = await client.get("/outside")
     assert response.json() == {"status_code": 403, "detail": "denied"}
     assert response.headers["X-Reason"] == "example"
 
 
 def test_debug_http_errors_keep_the_debug_response():
-    from litestar import Litestar
-    from litestar.exceptions import InternalServerException
-    from litestar.testing import RequestFactory
-
-    from geometrikks.server.exceptions import handle_http_exception
-
     app = Litestar(debug=True)
-    response = handle_http_exception(
+    response = exceptions.handle_http_exception(
         RequestFactory(app=app).get("/api/v1/error"), InternalServerException(detail="debug detail"),
     )
     assert response.status_code == 500

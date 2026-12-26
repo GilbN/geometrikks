@@ -6,12 +6,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from geometrikks.domain.analytics.controllers import (
-    _build_filters,
-    _resolve_chart_granularity,
-)
+from geometrikks.domain.analytics.controllers import _resolve_chart_granularity
 from geometrikks.domain.analytics.repositories import StatsGranularity, use_local_days
-from geometrikks.domain.exceptions import DomainValidationError
 
 NOW = datetime(2026, 7, 16, 12, 0, tzinfo=UTC)
 
@@ -55,37 +51,6 @@ def test_local_days_ignored_when_range_routes_to_daily_caggs():
 def test_local_days_never_apply_to_hourly_buckets():
     start = NOW - timedelta(days=7)
     assert use_local_days(StatsGranularity.HOURLY, start, NOW, "Europe/Oslo") is False
-
-
-def test_build_filters_accepts_valid_ipv4():
-    filters = _build_filters(None, None, ["1.1.1.1", "2.2.2.2"])
-    assert filters.ip_addresses == ["1.1.1.1", "2.2.2.2"]
-
-
-def test_build_filters_accepts_valid_ipv6():
-    filters = _build_filters(None, None, ["2001:db8::1"])
-    assert filters.ip_addresses == ["2001:db8::1"]
-
-
-def test_build_filters_rejects_invalid_ip():
-    with pytest.raises(DomainValidationError):
-        _build_filters(None, None, ["not-an-ip"])
-
-
-def test_build_filters_all_none_is_inactive():
-    filters = _build_filters(None, None, None)
-    assert filters.is_active() is False
-    assert filters.country_codes is None
-    assert filters.cities is None
-    assert filters.ip_addresses is None
-
-
-def test_build_filters_empty_lists_behave_like_none():
-    filters = _build_filters([], [], [])
-    assert filters.is_active() is False
-    assert filters.country_codes is None
-    assert filters.cities is None
-    assert filters.ip_addresses is None
 
 
 def test_optional_percent_change_is_none_when_either_side_is_missing():

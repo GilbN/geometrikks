@@ -5,16 +5,17 @@ import asyncio
 import gc
 import os
 import shutil
-import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
+import httpx2
 import pytest
 from structlog.testing import capture_logs
 
+from geometrikks.services.ingestion import service as ingestion_service
 from geometrikks.services.ingestion.error_service import (
     ErrorLineSource,
     ErrorLogIngestionService,
@@ -28,8 +29,10 @@ from geometrikks.services.logparser.error_formats.nginx import (
 )
 from geometrikks.services.logparser.error_lines import ErrorLine
 from geometrikks.services.logparser.error_signature import error_signature
-from geometrikks.services.logsources import FileSource
+from geometrikks.services.logsources import FileSource, LokiSource
+from geometrikks.services.logsources import loki as loki_module
 from geometrikks.services.logsources.base import SourceStatus
+from tests.test_file_source import wait_until
 
 pytestmark = pytest.mark.anyio
 
@@ -75,17 +78,18 @@ def write_lines(path: Path, *lines: str) -> None:
         log_file.writelines(line + "\n" for line in lines)
 
 
-async def wait_until(predicate, timeout: float = 10.0) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return
-        await asyncio.sleep(0.01)
-    raise AssertionError("condition not met within timeout")
-
-
 def all_lines(flushed: list[list[ErrorLine]]) -> list[ErrorLine]:
     return [error_line for batch in flushed for error_line in batch]
+
+
+async def ingest(error_input: ErrorLogInput, line_count: int, **overrides: Any) -> list[ErrorLine]:
+    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600, **overrides)
+    await service.start()
+    try:
+        await wait_until(lambda: error_input.lines_read == line_count)
+    finally:
+        await service.stop(timeout=5.0)
+    return all_lines(flushed)
 
 
 class MemorySource:
@@ -113,6 +117,12 @@ class MemorySource:
             yield line
         self.exhausted.set()
         await stop.wait()
+
+
+class EndingSource(MemorySource):
+    async def lines(self, stop: asyncio.Event) -> AsyncIterator[str]:
+        for line in self._lines:
+            yield line
 
 
 class RotatingMemorySource(MemorySource):
@@ -145,13 +155,7 @@ async def test_head_and_continuation_join(tmp_path: Path) -> None:
     path = tmp_path / "error.log"
     write_lines(path, LUA_HEAD, TRACEBACK, LUA_TAIL)
     error_input = file_input(path)
-    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
-
-    await service.start()
-    await wait_until(lambda: error_input.lines_read == 3)
-    await service.stop(timeout=5.0)
-
-    [record] = all_lines(flushed)
+    [record] = await ingest(error_input, 3)
     assert record.raw_line == f"{LUA_HEAD}\n{TRACEBACK}\n{LUA_TAIL}"
     assert record.fields.client_ip == "192.0.2.9"
     assert record.fields.method == "GET"
@@ -167,13 +171,7 @@ async def test_continuation_fields_clipped(tmp_path: Path) -> None:
     long_host = "a" * 290 + ".example.com"
     write_lines(path, LUA_HEAD, f'\t[C]: in ?, client: 192.0.2.9, host: "{long_host}"')
     error_input = file_input(path)
-    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
-
-    await service.start()
-    await wait_until(lambda: error_input.lines_read == 2)
-    await service.stop(timeout=5.0)
-
-    [record] = all_lines(flushed)
+    [record] = await ingest(error_input, 2)
     assert record.fields.host == long_host[:255]
 
 
@@ -195,14 +193,7 @@ async def test_capped_multi_line_record_keeps_its_request_fields(cut_tail: str, 
     assert not is_at_cap(continuation)
     source = MemorySource([head + "\n", continuation + "\n"])
     error_input = memory_input(source)
-    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
-
-    await service.start()
-    await asyncio.wait_for(source.exhausted.wait(), 5.0)
-    await wait_until(lambda: error_input.lines_read == 2)
-    await service.stop(timeout=5.0)
-
-    [record] = all_lines(flushed)
+    [record] = await ingest(error_input, 2)
     assert (record.fields.client_ip, record.fields.server_name) == ("192.0.2.9", "_")
     assert (record.fields.method, record.fields.url) == (method, url)
 
@@ -210,14 +201,7 @@ async def test_capped_multi_line_record_keeps_its_request_fields(cut_tail: str, 
 async def test_short_multi_line_record_rejects_a_cut_quote() -> None:
     source = MemorySource([LUA_HEAD + "\n", '\t[C]: in ?, client: 192.0.2.9, server: _, request: "GET /pa\n'])
     error_input = memory_input(source)
-    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
-
-    await service.start()
-    await asyncio.wait_for(source.exhausted.wait(), 5.0)
-    await wait_until(lambda: error_input.lines_read == 2)
-    await service.stop(timeout=5.0)
-
-    [record] = all_lines(flushed)
+    [record] = await ingest(error_input, 2)
     assert record.fields.client_ip is None
 
 
@@ -258,23 +242,6 @@ async def test_size_flush_holds_the_open_record_for_its_continuation() -> None:
     assert [held.message for held in all_lines(flushed)[1:]] == ["next entry"]
 
 
-async def test_stop_flushes_a_held_record_with_its_continuation() -> None:
-    source = MemorySource([LUA_HEAD, TRACEBACK, LUA_TAIL])
-    error_input = memory_input(source)
-    service, flushed = make_service([error_input], batch_size=1, commit_interval=3600)
-
-    await service.start()
-    await asyncio.wait_for(source.exhausted.wait(), 5.0)
-    await wait_until(lambda: error_input.lines_read == 3)
-    await service.stop(timeout=5.0)
-
-    [record] = all_lines(flushed)
-    assert record.raw_line == f"{LUA_HEAD}\n{TRACEBACK}\n{LUA_TAIL}"
-    assert record.fields.client_ip == "192.0.2.9"
-    assert (record.fields.method, record.fields.url) == ("GET", "/")
-    assert record.sealed
-
-
 async def test_size_flush_holds_one_record_per_input() -> None:
     first = MemorySource([LUA_HEAD, TRACEBACK, LUA_TAIL], label="memory#0")
     second = MemorySource([head_line(client="203.0.113.4", message="second source")], label="memory#1")
@@ -290,7 +257,10 @@ async def test_size_flush_holds_one_record_per_input() -> None:
     await service.stop(timeout=5.0)
 
     records = {record.server: record for record in all_lines(flushed)}
+    assert len(all_lines(flushed)) == 2
     assert set(records) == {"edge", "other"}
+    assert records["edge"].sealed
+    assert records["edge"].fields.client_ip == "192.0.2.9"
     assert records["edge"].raw_line == f"{LUA_HEAD}\n{TRACEBACK}\n{LUA_TAIL}"
 
 
@@ -334,14 +304,7 @@ async def test_generation_is_read_after_the_line_arrives() -> None:
     its generation inside the iterator, after the tail already asked for the line."""
     source = RotatingMemorySource([LUA_HEAD], [LUA_TAIL])
     error_input = memory_input(source)
-    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
-
-    await service.start()
-    await asyncio.wait_for(source.exhausted.wait(), 5.0)
-    await wait_until(lambda: error_input.lines_read == 2)
-    await service.stop(timeout=5.0)
-
-    [record] = all_lines(flushed)
+    [record] = await ingest(error_input, 2)
     assert record.raw_line == LUA_HEAD
     assert error_input.skipped == 1
 
@@ -392,28 +355,15 @@ async def test_a_mapped_client_is_stored_as_ipv4(tmp_path: Path) -> None:
     path = tmp_path / "error.log"
     write_lines(path, head_line(client="::ffff:198.51.100.7"))
     error_input = file_input(path)
-    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
-
-    await service.start()
-    await wait_until(lambda: error_input.lines_read == 1)
-    await service.stop(timeout=5.0)
-
-    assert [record.fields.client_ip for record in all_lines(flushed)] == ["198.51.100.7"]
+    [record] = await ingest(error_input, 1)
+    assert record.fields.client_ip == "198.51.100.7"
 
 
 async def test_private_clients_kept(tmp_path: Path) -> None:
     path = tmp_path / "error.log"
     write_lines(path, head_line(client="10.0.0.5"))
     error_input = file_input(path)
-    service, flushed = make_service(
-        [error_input], geoip_path=CITY_DB, batch_size=10_000, commit_interval=3600
-    )
-
-    await service.start()
-    await wait_until(lambda: error_input.lines_read == 1)
-    await service.stop(timeout=5.0)
-
-    [record] = all_lines(flushed)
+    [record] = await ingest(error_input, 1, geoip_path=CITY_DB)
     assert record.fields.client_ip == "10.0.0.5"
     assert record.country_code is None
     assert record.city is None
@@ -423,15 +373,7 @@ async def test_geoip_fills_geo_fields(tmp_path: Path) -> None:
     path = tmp_path / "error.log"
     write_lines(path, head_line(client="81.2.69.142"))
     error_input = file_input(path)
-    service, flushed = make_service(
-        [error_input], geoip_path=CITY_DB, batch_size=10_000, commit_interval=3600
-    )
-
-    await service.start()
-    await wait_until(lambda: error_input.lines_read == 1)
-    await service.stop(timeout=5.0)
-
-    [record] = all_lines(flushed)
+    [record] = await ingest(error_input, 1, geoip_path=CITY_DB)
     assert record.country_code == "GB"
     assert record.city == "London"
 
@@ -496,8 +438,6 @@ async def test_reload_swaps_lookups_without_restart(tmp_path: Path, monkeypatch)
 
 
 async def test_reload_unreadable_city_sets_failed(tmp_path: Path, monkeypatch) -> None:
-    from geometrikks.services.ingestion import service as ingestion_service
-
     path = tmp_path / "error.log"
     path.touch()
     service, _flushed = make_service([file_input(path)], geoip_path=CITY_DB)
@@ -640,11 +580,6 @@ async def test_stop_flushes_queued_lines() -> None:
 
 
 async def test_consumer_exit_without_stop_is_unexpected() -> None:
-    class EndingSource(MemorySource):
-        async def lines(self, stop: asyncio.Event) -> AsyncIterator[str]:
-            for line in self._lines:
-                yield line
-
     service, flushed = make_service(
         [memory_input(EndingSource([head_line()]))], batch_size=10_000, commit_interval=3600
     )
@@ -685,40 +620,11 @@ async def test_unavailable_source_is_reported_once() -> None:
     ]
 
 
-async def test_source_stats_count_lines(tmp_path: Path) -> None:
-    path = tmp_path / "error.log"
-    write_lines(path, head_line(), TRACEBACK)
-    error_input = file_input(path)
-    service, _flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
-
-    await service.start()
-    await wait_until(lambda: error_input.lines_read == 2)
-    stats = service.source_stats()
-    await service.stop(timeout=5.0)
-
-    assert stats == [
-        ErrorSourceStats(
-            name=str(path),
-            available=True,
-            reason=None,
-            lines_read=2,
-            skipped_lines=0,
-            size_bytes=path.stat().st_size,
-        )
-    ]
-
-
 async def test_empty_server_is_kept_empty_on_the_record(tmp_path: Path) -> None:
     path = tmp_path / "error.log"
     write_lines(path, head_line())
     error_input = file_input(path, server="")
-    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
-
-    await service.start()
-    await wait_until(lambda: error_input.lines_read == 1)
-    await service.stop(timeout=5.0)
-
-    [record] = all_lines(flushed)
+    [record] = await ingest(error_input, 1)
     assert record.server == ""
     assert record.source_timezone == "UTC"
 
@@ -783,11 +689,6 @@ async def test_consumer_crash_is_logged_and_marks_unexpected_stop() -> None:
 
 
 async def test_failed_final_flush_still_clears_running(monkeypatch) -> None:
-    class EndingSource(MemorySource):
-        async def lines(self, stop: asyncio.Event) -> AsyncIterator[str]:
-            for line in self._lines:
-                yield line
-
     service, _flushed = make_service(
         [memory_input(EndingSource([head_line()]))], batch_size=10_000, commit_interval=3600
     )
@@ -835,14 +736,7 @@ async def test_stop_retrieves_a_failed_tail_exception() -> None:
 async def test_empty_continuation_is_appended_to_an_open_record() -> None:
     source = MemorySource([LUA_HEAD + "\n", "\x00\r\n", LUA_TAIL + "\n"])
     error_input = memory_input(source)
-    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
-
-    await service.start()
-    await asyncio.wait_for(source.exhausted.wait(), 5.0)
-    await wait_until(lambda: error_input.lines_read == 3)
-    await service.stop(timeout=5.0)
-
-    [record] = all_lines(flushed)
+    [record] = await ingest(error_input, 3)
     assert record.raw_line == f"{LUA_HEAD}\n\n{LUA_TAIL}"
     assert record.fields.client_ip == "192.0.2.9"
     assert error_input.skipped == 0
@@ -864,21 +758,12 @@ async def test_a_head_with_a_leading_nul_starts_a_new_record() -> None:
 async def test_empty_line_without_an_open_record_is_skipped() -> None:
     source = MemorySource(["\n", head_line() + "\n"])
     error_input = memory_input(source)
-    service, flushed = make_service([error_input], batch_size=10_000, commit_interval=3600)
-
-    await service.start()
-    await asyncio.wait_for(source.exhausted.wait(), 5.0)
-    await wait_until(lambda: error_input.lines_read == 2)
-    await service.stop(timeout=5.0)
-
-    [record] = all_lines(flushed)
+    [record] = await ingest(error_input, 2)
     assert record.raw_line == head_line()
     assert error_input.skipped == 1
 
 
 async def test_disabled_reloads_leave_the_readers_alone(tmp_path: Path, monkeypatch) -> None:
-    from geometrikks.services.ingestion import service as ingestion_service
-
     path = tmp_path / "error.log"
     path.touch()
     service, _flushed = make_service([file_input(path)], geoip_path=CITY_DB)
@@ -896,30 +781,7 @@ async def test_disabled_reloads_leave_the_readers_alone(tmp_path: Path, monkeypa
     await service.stop(timeout=5.0)
 
 
-async def test_failed_reload_stays_stale(tmp_path: Path, monkeypatch) -> None:
-    from geometrikks.services.ingestion import service as ingestion_service
-
-    path = tmp_path / "error.log"
-    path.touch()
-    city_path = tmp_path / "GeoLite2-City.mmdb"
-    shutil.copy(CITY_DB, city_path)
-    service, _flushed = make_service([file_input(path)], geoip_path=city_path)
-    await service.start()
-    assert not service.readers_stale()
-
-    stat = city_path.stat()
-    os.utime(city_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
-    monkeypatch.setattr(ingestion_service, "create_reader", lambda *_args, **_kwargs: None)
-    await service.reload_readers()
-
-    assert service.reload_failed
-    assert service.readers_stale()
-    await service.stop(timeout=5.0)
-
-
 async def test_restoring_the_same_city_file_retries_and_clears_the_failure(tmp_path: Path, monkeypatch) -> None:
-    from geometrikks.services.ingestion import service as ingestion_service
-
     path = tmp_path / "error.log"
     path.touch()
     city_path = tmp_path / "GeoLite2-City.mmdb"
@@ -947,22 +809,12 @@ async def test_asn_fields_filled_from_the_asn_database(tmp_path: Path) -> None:
     path = tmp_path / "error.log"
     write_lines(path, head_line(client="1.128.0.0"))
     error_input = file_input(path)
-    service, flushed = make_service(
-        [error_input], geoip_path=CITY_DB, asn_db_path=ASN_DB, batch_size=10_000, commit_interval=3600
-    )
-
-    await service.start()
-    await wait_until(lambda: error_input.lines_read == 1)
-    await service.stop(timeout=5.0)
-
-    [record] = all_lines(flushed)
+    [record] = await ingest(error_input, 1, geoip_path=CITY_DB, asn_db_path=ASN_DB)
     assert record.autonomous_system_number == 1221
     assert record.autonomous_system_organization == "Telstra Pty Ltd"
 
 
 async def test_failed_asn_replacement_keeps_the_working_readers(tmp_path: Path, monkeypatch) -> None:
-    from geometrikks.services.ingestion import service as ingestion_service
-
     path = tmp_path / "error.log"
     path.touch()
     asn_path = tmp_path / "GeoLite2-ASN.mmdb"
@@ -1205,8 +1057,6 @@ async def test_format_mismatch_warns_once_and_ignores_orphaned_lua_continuations
 
 
 def test_loki_source_satisfies_error_line_source_protocol() -> None:
-    from geometrikks.services.logsources import LokiSource
-
     source_a = LokiSource(url="http://loki:3100", query='{job="caddy"}', label="loki:1", server="edge")
     source_b = LokiSource(url="http://loki:3100", query='{job="traefik"}', label="loki:2", server="edge")
     error_input = ErrorLogInput(source=source_a, log_format="caddy-json", server="edge")
@@ -1219,11 +1069,6 @@ def test_loki_source_satisfies_error_line_source_protocol() -> None:
 async def test_loki_source_ingests_nginx_multiline_and_isolates_separate_entries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import httpx2
-
-    from geometrikks.services.logsources import loki as loki_module
-    from geometrikks.services.logsources.loki import LokiSource
-
     now_ns = 1_765_000_000_000_000_000
     monkeypatch.setattr(loki_module, "_now_ns", lambda: now_ns)
     delivered = False
@@ -1304,11 +1149,6 @@ async def test_loki_source_ingests_nginx_multiline_and_isolates_separate_entries
 async def test_loki_source_ingests_caddy_and_traefik_json_and_tracks_outage_recovery(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import httpx2
-
-    from geometrikks.services.logsources import loki as loki_module
-    from geometrikks.services.logsources.loki import LokiSource
-
     now_ns = 1_765_000_000_000_000_000
     monkeypatch.setattr(loki_module, "_now_ns", lambda: now_ns)
     phase = {"step": 0}

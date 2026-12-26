@@ -51,17 +51,16 @@ class _ParamCaptureSession:
 
     bind = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
 
-    def __init__(self, *, totals_row: Any = None) -> None:
+    def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.info: dict[str, Any] = {}
-        self._totals_row = totals_row
 
     async def execute(self, statement: Any, params: Any = None) -> Any:
         sql = str(statement)
         self.calls.append((sql, dict(params) if isinstance(params, dict) else {}))
         return SimpleNamespace(
             fetchall=list,
-            one=lambda: self._totals_row,
+            one=lambda: SimpleNamespace(total_requests=0),
             one_or_none=lambda: None,
             scalar_one=lambda: 0,
         )
@@ -82,25 +81,7 @@ async def test_analytics_daily_queries_bind_mapped_postgres_zone_name(
 ) -> None:
     start = datetime(2026, 7, 1, 22, 0, tzinfo=UTC)
     end = start + timedelta(days=3)
-    totals_row = SimpleNamespace(
-        total_requests=1,
-        status_2xx=1,
-        status_3xx=0,
-        status_4xx=0,
-        status_5xx=0,
-        total_bytes=100,
-        timed_requests=1,
-        avg_request_time=0.01,
-        p95_request_time=0.01,
-        first_seen=start,
-        last_seen=start,
-        distinct_paths=1,
-        series=[],
-        hosts=[],
-        paths=[],
-        user_agents=[],
-    )
-    session = _ParamCaptureSession(totals_row=totals_row)
+    session = _ParamCaptureSession()
 
     if path_name == "summary":
         await SummaryStatsRepository(session=session).get_time_series(  # ty: ignore[invalid-argument-type]

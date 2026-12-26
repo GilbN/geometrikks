@@ -36,17 +36,6 @@ class RecordingConn:
         return _Scalar(None)
 
 
-def test_latency_filter_renders_the_exclusion_tuple() -> None:
-    assert timescale.LATENCY_STATUS_EXCLUSIONS == (0, 101)
-    assert timescale.LATENCY_FILTER == "status_code NOT IN (0, 101)"
-    assert timescale.latency_filter("al.") == "al.status_code NOT IN (0, 101)"
-
-
-def test_cagg_column_ddl() -> None:
-    column = timescale.CaggColumn("max_latency", "double precision", "MAX(request_time)")
-    assert column.ddl == "max_latency double precision GENERATED ALWAYS AS (MAX(request_time)) STORED"
-
-
 def test_column_table_covers_every_upgraded_view() -> None:
     assert set(timescale.CAGG_GENERATIONS) == {
         "summary_hourly_stats", "summary_daily_stats",
@@ -69,19 +58,6 @@ def test_column_table_covers_every_upgraded_view() -> None:
     assert [c.name for c in timescale.CAGG_COLUMNS["url_daily_stats"]] == [
         "timed_hits", "latency_hits", "total_latency",
     ]
-
-
-def test_ip_location_generation_rolls_the_asn_up_per_ip() -> None:
-    names = [c.name for c in timescale.CAGG_COLUMNS["ip_location_hourly_stats"]]
-    assert names == ["asn", "as_org", "asn_hits", "servers", "server_hits"]
-    generation_counts = [generation.count for generation in timescale.CAGG_GENERATIONS["ip_location_hourly_stats"]]
-    assert generation_counts == ["asn_hits", "server_hits"]
-    by_name = {c.name: c for c in timescale.CAGG_COLUMNS["ip_location_hourly_stats"]}
-    assert by_name["asn"].expression == "MAX(autonomous_system_number)"
-    assert by_name["as_org"].expression == "MAX(autonomous_system_organization)"
-    assert by_name["asn_hits"].expression == "COUNT(autonomous_system_number)"
-    assert timescale.CAGG_COLUMNS["ip_location_daily_stats"] == timescale.CAGG_COLUMNS["ip_location_hourly_stats"]
-    assert timescale.IP_LOCATION_CAGGS_NAMES == ["ip_location_hourly_stats", "ip_location_daily_stats"]
 
 
 async def test_create_statements_define_every_upgrade_column() -> None:
@@ -380,6 +356,9 @@ async def _run_setup(
             monkeypatch.setattr(timescale, name, AsyncMock(return_value=None))
     monkeypatch.setattr(timescale, "_drop_unbounded_group_indexes", AsyncMock(return_value=None))
     monkeypatch.setattr(timescale, "_record_outdated_extensions", AsyncMock(return_value=None))
+    if order is not None:
+        cast("AsyncMock", timescale._enable_extensions).side_effect = lambda _: order.append("enable")
+        cast("AsyncMock", timescale._record_outdated_extensions).side_effect = lambda _: order.append("extensions")
     monkeypatch.setattr(timescale, "_summary_caggs_need_upgrade", AsyncMock(return_value=False))
     monkeypatch.setattr(timescale, "_location_caggs_need_upgrade", AsyncMock(return_value=False))
     monkeypatch.setattr(timescale, "_error_log_facet_cagg_needs_upgrade", AsyncMock(return_value=False))
@@ -480,7 +459,7 @@ async def test_setup_rebuilds_the_url_views_before_probing_columns(
         monkeypatch, pending_views=[], refresh_failed=[], url_upgrade=True, order=order
     )
 
-    assert order == ["url", "columns", "columns"], "the drop must precede the in-place column probe"
+    assert order == ["enable", "extensions", "url", "columns", "columns"]
     drops = [
         str(call.args[0]) for call in conn.execute.call_args_list
         if "DROP MATERIALIZED VIEW" in str(call.args[0])

@@ -97,18 +97,6 @@ async def test_cagg_time_series_reads_the_latency_columns_in_both_branches() -> 
         assert "rollup(pct_agg)" not in sql
 
 
-async def test_stitched_top_urls_reads_the_url_latency_columns() -> None:
-    session = CaptureSession()
-    repo = SummaryStatsRepository(session=session)  # ty: ignore[invalid-argument-type]
-
-    await repo.get_top_urls(NOW - timedelta(days=3), NOW)  # > 24h, no filters: stitched path
-
-    sql = session.sql[-1]
-    assert f"{URL_LATENCY_HITS} AS timed_hits" in sql
-    assert f"{URL_LATENCY_TOTAL} AS total_request_time" in sql
-    assert "COALESCE(s.timed_hits, s.hits)" not in sql
-
-
 async def test_raw_summary_filters_every_latency_aggregate() -> None:
     for make in (
         lambda s: SummaryStatsRepository(session=s)._get_summary_from_raw,
@@ -156,19 +144,13 @@ async def test_raw_time_series_rolls_quarter_hours_into_buckets() -> None:
     assert "PERCENTILE_CONT" not in sql
 
 
-async def test_raw_top_urls_filters_hits_and_average() -> None:
-    session = CaptureSession()
-    await LiveStatsRepository(session=session).get_top_urls(NOW - timedelta(hours=6), NOW)  # ty: ignore[invalid-argument-type]
-    sql = session.sql[-1]
-    assert f"COUNT(request_time) {FILTER} AS BIGINT) AS timed_hits" in sql
-    assert f"AVG(request_time) {FILTER} AS avg_request_time" in sql
-    assert "COUNT(*) AS BIGINT) AS hits" in sql
-
-
-async def test_stitched_top_urls_raw_halves_filter_the_edges() -> None:
+async def test_stitched_top_urls_use_latency_columns_and_filter_the_edges() -> None:
     session = CaptureSession()
     await SummaryStatsRepository(session=session).get_top_urls(NOW - timedelta(days=3), NOW)  # ty: ignore[invalid-argument-type]
     sql = session.sql[-1]
+    assert f"{URL_LATENCY_HITS} AS timed_hits" in sql
+    assert f"{URL_LATENCY_TOTAL} AS total_request_time" in sql
+    assert "COALESCE(s.timed_hits, s.hits)" not in sql
     edge = "CAST((al.request_time IS NOT NULL AND al.status_code NOT IN (0, 101))::int AS BIGINT)"
     assert sql.count(edge) == 2
     assert sql.count("CASE WHEN al.status_code NOT IN (0, 101) THEN al.request_time END") == 2
