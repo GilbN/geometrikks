@@ -11,35 +11,7 @@ from geometrikks.domain.geo.utils import make_point
 from geometrikks.services.ingestion.service import IngestionRepos, LogIngestionService
 from geometrikks.services.logparser.schemas import ParsedGeoData
 
-pytestmark = [pytest.mark.anyio, pytest.mark.integration]
-
-
-async def test_get_or_create_location_survives_existing_geohash(pg_session_maker, clean_tables) -> None:
-    lat, lon = 51.5074, -0.1278
-    geohash = encode(lat, lon)
-
-    async with pg_session_maker() as db_session:
-        # Simulate the other writer having won the race already.
-        existing = GeoLocation(
-            geohash=geohash, latitude=lat, longitude=lon,
-            country_code="GB", country_name="United Kingdom",
-            geographic_point=make_point(lat, lon),
-        )
-        db_session.add(existing)
-        await db_session.flush()
-
-        service = LogIngestionService(
-            inputs=[], session_maker=pg_session_maker, geoip_path="unused", server="test",
-        )
-        repos = IngestionRepos.from_session(db_session)
-        geo = ParsedGeoData(
-            latitude=lat, longitude=lon, geohash=geohash,
-            country_code="GB", country_name="United Kingdom",
-            timestamp=datetime.now(UTC),
-        )
-        location_id = await service._get_or_create_location(geo, repos)
-        assert location_id == existing.id
-        await db_session.rollback()
+pytestmark = pytest.mark.anyio
 
 
 async def test_insert_conflict_resolves_to_existing_id(pg_session_maker, clean_tables, monkeypatch) -> None:
@@ -82,4 +54,6 @@ async def test_insert_conflict_resolves_to_existing_id(pg_session_maker, clean_t
 
         location_id = await service._get_or_create_location(geo, repos)
         assert location_id == existing.id
+        service._location_cache.clear()
+        assert await service._get_or_create_location(geo, repos) == existing.id
         await db_session.rollback()

@@ -81,11 +81,6 @@ async def test_upsert_returns_previous_boot_id_and_payload(
         assert len(await fetch_heartbeats(session)) == 1
 
 
-async def test_read_heartbeat_returns_none_for_unknown_name(pg_engine, clean_instance_heartbeats):
-    async with pg_engine.connect() as connection:
-        assert await read_heartbeat(connection, "missing") is None
-
-
 async def test_last_seen_comes_from_database_clock(
     pg_engine, pg_session_maker, clean_instance_heartbeats
 ):

@@ -2315,3 +2315,39 @@ async def test_debug_rows_record_the_format_that_parsed_the_line() -> None:
         await service.stop(timeout=5.0)
 
     assert {debug_row.log_format for debug_row in added_debug_rows(repos)} == {"nginx"}
+
+
+async def test_create_debug_entry_copies_context_from_access_log() -> None:
+    service, repos, _ = make_service([])
+    record = make_parsed_record("203.0.113.7")
+    record.is_malformed = True
+    record.log_format = "traefik-json"
+    await service.flush_records([record])
+
+    (access_log,) = added_access_logs(repos)
+    (entry,) = added_debug_rows(repos)
+    assert access_log.id is not None
+    assert entry.access_log_id == access_log.id
+    assert entry.log_timestamp == access_log.timestamp
+    assert entry.ip_address == "203.0.113.7"
+    assert entry.method == "GET"
+    assert entry.url == "/"
+    assert entry.host == "example.com"
+    assert entry.status_code == 200
+    assert entry.country_code == "GB"
+    assert entry.country_name == "United Kingdom"
+    assert entry.city == "London"
+    assert entry.user_agent == "test-agent"
+    assert entry.log_format == "traefik-json"
+
+
+async def test_create_debug_entry_leaves_context_null_when_unlinked() -> None:
+    service, repos, _ = make_service([])
+    record = ParsedLogRecord(ip_address=None, geo_data=None, access_log=None, raw_line="junk", is_malformed=True)
+    await service.flush_records([record])
+
+    (entry,) = added_debug_rows(repos)
+    assert entry.access_log_id is None
+    assert entry.log_timestamp is None
+    assert entry.ip_address is None
+    assert entry.status_code is None

@@ -18,7 +18,7 @@ from geometrikks.domain.logs.controllers.access_logs import AccessLogController
 from geometrikks.server.dependencies import create_settings_provider
 from geometrikks.server.exceptions import EXCEPTION_HANDLERS
 from geometrikks.server.routes import create_api_v1_router
-from tests.integration.test_drop_snapshot_pg import build_settings
+from tests.integration.app_support import build_settings
 
 pytestmark = pytest.mark.anyio
 

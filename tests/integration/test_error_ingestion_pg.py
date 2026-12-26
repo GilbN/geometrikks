@@ -77,7 +77,9 @@ async def test_first_seen_takes_least_and_caps_at_now(pg_session_maker, clean_ta
     seen_at = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=2)
     first = make_error_line(timestamp=seen_at)
     await service.flush_lines([first])
-    await service.flush_lines([make_error_line(timestamp=seen_at - timedelta(hours=1))])
+    with capture_logs() as logs:
+        await service.flush_lines([make_error_line(timestamp=seen_at - timedelta(hours=1))])
+    assert not any(log["event"] == "error_problem_new" for log in logs)
     await service.flush_lines([make_error_line(timestamp=seen_at + timedelta(minutes=30))])
 
     tomorrow = make_error_line(message="future line", timestamp=datetime.now(UTC) + timedelta(days=1))
@@ -145,20 +147,6 @@ async def test_failed_line_insert_rolls_back_and_logs_nothing(pg_session_maker, 
         lines = (await session.execute(select(func.count()).select_from(ErrorLog))).scalar_one()
     assert (problems, lines) == (0, 0)
     assert service.written_lines == 0
-
-
-async def test_earlier_first_seen_logs_no_new_problem(pg_session_maker, clean_tables) -> None:
-    service = make_service(pg_session_maker)
-    seen_at = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=2)
-    first = make_error_line(timestamp=seen_at)
-    await service.flush_lines([first])
-
-    with capture_logs() as logs:
-        await service.flush_lines([make_error_line(timestamp=seen_at - timedelta(hours=1))])
-
-    problems = await problems_by_key(pg_session_maker)
-    assert problems[first.problem_key].first_seen == seen_at - timedelta(hours=1)
-    assert [log for log in logs if log["event"] == "error_problem_new"] == []
 
 
 async def test_flush_splits_a_large_problem_upsert(pg_session_maker, clean_tables, monkeypatch) -> None:

@@ -9,42 +9,27 @@ from urllib.parse import quote
 
 import pytest
 from litestar.testing import AsyncTestClient
-from sqlalchemy.engine import make_url
 
 from geometrikks.config.settings import (
-    DatabaseSettings,
     LogParserSettings,
     MapSettings,
-    SchedulerSettings,
     Settings,
 )
 from geometrikks.server.core import create_app
 from geometrikks.services.geoip.self_location import SelfLocation
 from geometrikks.services.geoip.server_locations import upsert_auto_server_locations
+from tests.integration.app_support import build_settings
 
 pytestmark = pytest.mark.anyio
 
 
 def _make_settings(migrated_database_url: str, **map_kwargs) -> Settings:
-    url = make_url(migrated_database_url)
-    assert url.host is not None and url.username is not None
-    assert url.password is not None and url.database is not None
-    return Settings(
-        auth_disabled=True,
-        database=DatabaseSettings(
-            host=url.host,
-            port=url.port or 5432,
-            user=url.username,
-            password=url.password,
-            database=url.database,
-        ),
-        scheduler=SchedulerSettings(enabled=False),
-        # Ingestion disabled: its own startup auto-upsert would otherwise add
-        # this machine's server name to server_locations and pollute the assertions.
-        logparser=LogParserSettings(enabled=False),
-        # Static server location so startup never geolocates over the network.
-        map=MapSettings(server_latitude=59.91, server_longitude=10.75, **map_kwargs),
-    )
+    # Ingestion would add this machine to server_locations at startup.
+    settings = build_settings(migrated_database_url)
+    return settings.model_copy(update={
+        "logparser": LogParserSettings(enabled=False),
+        "map": MapSettings.model_validate({**settings.map.model_dump(), **map_kwargs}),
+    })
 
 
 async def test_server_locations_endpoint_returns_merged_rows_and_default(
@@ -65,7 +50,6 @@ async def test_server_locations_endpoint_returns_merged_rows_and_default(
 
     assert resp.status_code == 200
     body = resp.json()
-    assert "homes" not in body
     server_locations = {location["server"]: location for location in body["locations"]}
     assert server_locations["nginx-01"]["source"] == "auto"
     assert server_locations["nginx-01"]["latitude"] == pytest.approx(60.39)

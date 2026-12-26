@@ -26,6 +26,7 @@ from geometrikks.domain.geo.repositories import StatsGranularity as GeoStatsGran
 from geometrikks.domain.geo.schemas import GeoEventFilters
 from geometrikks.domain.geo.services import GeoEventService
 from geometrikks.server.timescale import refresh_caggs_range
+from tests.integration.geo_support import insert_location
 
 pytestmark = pytest.mark.anyio
 
@@ -66,17 +67,10 @@ async def _seed_access_logs(session_maker) -> None:
 
 async def _seed_geo_events(session_maker) -> None:
     async with session_maker() as session:
-        result = await session.execute(
-            text(
-                "INSERT INTO geo_locations "
-                "(geohash, latitude, longitude, geographic_point, country_code, "
-                " country_name, city, last_hit, created_at, updated_at) "
-                "VALUES ('gltz1', 59.91, 10.75, "
-                " ST_SetSRID(ST_MakePoint(10.75, 59.91), 4326)::geography, "
-                " 'NO', 'Norway', 'Oslo', now(), now(), now()) RETURNING id"
-            )
+        loc = await insert_location(
+            session, geohash="gltz1", latitude=59.91, longitude=10.75,
+            country_code="NO", country_name="Norway", city="Oslo",
         )
-        loc = result.scalar_one()
         for ts, ip in ((E1, "1.1.1.1"), (E2, "1.1.1.1"), (E3, "2.2.2.2")):
             await session.execute(
                 text(
@@ -89,7 +83,7 @@ async def _seed_geo_events(session_maker) -> None:
 
 
 async def _refresh(pg_engine) -> None:
-    await refresh_caggs_range(
+    assert not await refresh_caggs_range(
         pg_engine, start=BASE - timedelta(days=1), end=NOW + timedelta(hours=1)
     )
 
@@ -238,17 +232,10 @@ async def test_summer_dst_abbreviation_zones_match_python(
     async with pg_session_maker() as session:
         await _insert_log(session, ts=before)
         await _insert_log(session, ts=after)
-        result = await session.execute(
-            text(
-                "INSERT INTO geo_locations "
-                "(geohash, latitude, longitude, geographic_point, country_code, "
-                " country_name, city, last_hit, created_at, updated_at) "
-                "VALUES ('gltz2', 59.91, 10.75, "
-                " ST_SetSRID(ST_MakePoint(10.75, 59.91), 4326)::geography, "
-                " 'NO', 'Norway', 'Oslo', now(), now(), now()) RETURNING id"
-            )
+        loc = await insert_location(
+            session, geohash="gltz2", latitude=59.91, longitude=10.75,
+            country_code="NO", country_name="Norway", city="Oslo",
         )
-        loc = result.scalar_one()
         for ts in (before, after):
             await session.execute(
                 text(

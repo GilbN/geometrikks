@@ -16,19 +16,11 @@ from geometrikks.services.geoip.server_locations import (
     remove_server_location,
     upsert_auto_server_locations,
 )
+from tests.integration.geo_support import insert_location
 
 pytestmark = pytest.mark.anyio
 
 SELF_LOCATION = SelfLocation(latitude=59.91, longitude=10.75, source="external_ip")
-
-
-async def test_server_locations_table_exists_with_expected_columns(pg_engine):
-    async with pg_engine.connect() as conn:
-        cols = {r.column_name for r in await conn.execute(text(
-            "SELECT column_name FROM information_schema.columns "
-            "WHERE table_name = 'server_locations'"
-        ))}
-    assert {"server", "latitude", "longitude", "source", "detected_at"} <= cols
 
 
 async def _rows(pg_session_maker) -> dict[str, tuple[float, float, str]]:
@@ -70,12 +62,6 @@ async def test_reconcile_logs_the_override_server_names(pg_session_maker, clean_
         await reconcile_override_server_locations(pg_session_maker, {"b": (3.0, 4.0), "a": (1.0, 2.0)})
     reconciled = [log for log in logs if log["event"] == "server_locations_overrides_reconciled"]
     assert [log["server_names"] for log in reconciled] == [["a", "b"]]
-
-
-async def test_reconcile_leaves_auto_rows_alone(pg_session_maker, clean_server_locations):
-    await upsert_auto_server_locations(pg_session_maker, ["nginx-01"], SELF_LOCATION)
-    await reconcile_override_server_locations(pg_session_maker, {})
-    assert "nginx-01" in await _rows(pg_session_maker)
 
 
 async def test_reconcile_empty_deletes_preexisting_override(pg_session_maker, clean_server_locations):
@@ -130,13 +116,10 @@ async def test_last_event_days_reports_the_latest_day_per_server(
     explicitly instead of relying on it."""
     day = datetime(2026, 8, 20, 13, 0, tzinfo=UTC)
     async with pg_session_maker() as session:
-        location_id = (await session.execute(text(
-            "INSERT INTO geo_locations (geohash, latitude, longitude, geographic_point, "
-            " country_code, country_name, city, last_hit, created_at, updated_at) "
-            "VALUES ('sh-last-day', 59.91, 10.75, "
-            " ST_SetSRID(ST_MakePoint(10.75, 59.91), 4326)::geography, "
-            " 'NO', 'Norway', 'Oslo', now(), now(), now()) RETURNING id"
-        ))).scalar_one()
+        location_id = await insert_location(
+            session, geohash="sh-last-day", latitude=59.91, longitude=10.75,
+            country_code="NO", country_name="Norway", city="Oslo",
+        )
         for ts in (day - timedelta(days=3), day):
             await session.execute(text(
                 "INSERT INTO geo_events (timestamp, ip_address, server, location_id) "

@@ -12,8 +12,9 @@ from geometrikks.domain.drop.refresh import refresh_drop_lists
 from geometrikks.domain.system.database_info import database_versions
 from geometrikks.server.core import create_app
 from geometrikks.server.schema_wait import bundled_head_revision, bundled_revision_doc
+from tests.integration.app_support import build_settings
 from tests.integration.test_drop_refresh_pg import default_server
-from tests.integration.test_drop_snapshot_pg import build_settings, import_fixture_lists
+from tests.integration.test_drop_snapshot_pg import import_fixture_lists
 
 pytestmark = pytest.mark.anyio
 

@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import text
 
+import geometrikks.server.timescale as ts
 from geometrikks.domain.analytics.repositories import SummaryStatsRepository
 
 pytestmark = pytest.mark.anyio
@@ -39,8 +40,6 @@ async def _refresh(engine, cagg: str, start, end) -> None:
 
 
 async def test_backfill_recovers_history(pg_engine, pg_session_maker, clean_tables):
-    from geometrikks.server.timescale import backfill_cagg_gaps
-
     async with pg_session_maker() as session:
         await session.execute(text(
             "INSERT INTO access_logs (timestamp, ip_address, status_code, bytes_sent, request_time) "
@@ -63,7 +62,7 @@ async def test_backfill_recovers_history(pg_engine, pg_session_maker, clean_tabl
         )
     assert all(r.bucket.date() != OLD.date() for r in rows), "precondition: bug reproduced"
 
-    await backfill_cagg_gaps(pg_engine, raw_retention_days=180, hourly_retention_days=60)
+    await ts.backfill_cagg_gaps(pg_engine, raw_retention_days=180, hourly_retention_days=60)
 
     async with pg_session_maker() as session:
         rows = await SummaryStatsRepository(session=session).get_time_series(
@@ -73,14 +72,6 @@ async def test_backfill_recovers_history(pg_engine, pg_session_maker, clean_tabl
 
 
 async def test_one_bad_probe_does_not_cascade(pg_engine, pg_session_maker, clean_tables, monkeypatch):
-    """A probe failure for one CAGG must not skip the others.
-
-    Each CAGG is probed on its own connection: a failed statement poisons
-    only that connection's transaction, so a bad first entry must not
-    cascade to later ones (regression guard for the shared-connection bug).
-    """
-    import geometrikks.server.timescale as ts
-
     async with pg_session_maker() as session:
         for ts_val, ip in ((OLD, "10.0.0.1"), (RECENT, "10.0.0.2")):
             await session.execute(text(
@@ -92,9 +83,7 @@ async def test_one_bad_probe_does_not_cascade(pg_engine, pg_session_maker, clean
     await _refresh(pg_engine, "summary_daily_stats",
                    NOW - timedelta(days=3), NOW - timedelta(hours=1))
 
-    # Poison the FIRST probed CAGG by pointing it at a nonexistent table.
-    # A shared-connection implementation would abort the transaction and
-    # skip summary_daily_stats too, leaving the gap unfilled.
+    # A failed probe aborts the transaction on its connection.
     bad = {"broken_cagg": "table_that_does_not_exist", **ts.CAGG_SOURCE_TABLES}
     monkeypatch.setattr(ts, "CAGG_SOURCE_TABLES", bad)
 
@@ -113,8 +102,6 @@ async def test_hourly_probe_clamped_to_hourly_retention(pg_engine, pg_session_ma
     """Hourly CAGGs keep only hourly_retention_days of buckets: raw rows older
     than that are not a gap, and re-detecting them re-backfills (and re-drops)
     the same buckets on every startup."""
-    import geometrikks.server.timescale as ts
-
     # clean_tables truncates the aggregates but its DELETE of raw rows leaves
     # invalidation entries behind; a refresh over the empty range consumes them.
     await _refresh(pg_engine, "summary_hourly_stats",

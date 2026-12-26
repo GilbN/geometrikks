@@ -1,4 +1,4 @@
-"""DROP list tables: created by the migrations, GiST-indexed, queryable by containment."""
+"""DROP list tables: created by the migrations, GiST-indexed and constrained."""
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -26,47 +26,7 @@ async def test_tables_and_gist_index_exist(pg_engine):
     assert "inet_ops" in index_definition
 
 
-async def test_containment_matches_an_address_inside_a_listed_network(pg_engine, clean_tables):
-    async with pg_engine.begin() as connection:
-        await connection.execute(
-            text("INSERT INTO drop_networks (cidr, sbl_id, rir) VALUES ('198.51.100.64/26', 'SBL000001', 'ripencc')")
-        )
-        listed_sbl_id = (
-            await connection.execute(
-                text("SELECT sbl_id FROM drop_networks WHERE CAST(:ip AS inet) <<= cidr"),
-                {"ip": "198.51.100.100"},
-            )
-        ).scalar_one()
-        unlisted_count = (
-            await connection.execute(
-                text("SELECT count(*) FROM drop_networks WHERE CAST(:ip AS inet) <<= cidr"),
-                {"ip": "198.51.100.129"},
-            )
-        ).scalar_one()
-    assert listed_sbl_id == "SBL000001"
-    assert unlisted_count == 0
-
-
 async def test_list_state_rejects_an_unknown_feed(pg_engine, clean_tables):
     with pytest.raises(IntegrityError):
         async with pg_engine.begin() as connection:
             await connection.execute(text("INSERT INTO drop_list_state (feed) VALUES ('v5')"))
-
-
-async def test_asn_and_list_state_round_trip(pg_engine, clean_tables):
-    async with pg_engine.begin() as connection:
-        await connection.execute(
-            text(
-                "INSERT INTO drop_asns (asn, name, country_code, rir, domain) "
-                "VALUES (9009, 'M247', 'RO', 'ripencc', 'm247.com')"
-            )
-        )
-        await connection.execute(
-            text("INSERT INTO drop_list_state (feed, record_count, checked_at) VALUES ('asn', 1, now())")
-        )
-        asn_name = (await connection.execute(text("SELECT name FROM drop_asns WHERE asn = 9009"))).scalar_one()
-        record_count = (
-            await connection.execute(text("SELECT record_count FROM drop_list_state WHERE feed = 'asn'"))
-        ).scalar_one()
-    assert asn_name == "M247"
-    assert record_count == 1

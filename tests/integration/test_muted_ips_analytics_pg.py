@@ -7,9 +7,9 @@ import pytest
 from litestar.testing import AsyncTestClient
 from sqlalchemy import text
 
-from geometrikks.server.core import create_app
 from geometrikks.server.timescale import refresh_caggs_range
-from tests.integration.test_drop_snapshot_pg import build_settings
+from tests.integration.access_log_support import insert_logs
+from tests.integration.app_support import clear_mutes
 
 pytestmark = pytest.mark.anyio
 
@@ -29,29 +29,27 @@ TRAFFIC = [
 ]
 
 
-@pytest.fixture()
-async def client(migrated_database_url: str):
-    async with AsyncTestClient(app=create_app(settings=build_settings(migrated_database_url))) as test_client:
-        yield test_client
+async def _traffic_rows(
+    session, ts: datetime, ip: str, url: str, hits: int, *, host=None, country="NO",
+    city="Oslo", asn=64500, user_agent="ua/1.0", bytes_sent=100,
+):
+    await insert_logs(session, [
+        {
+            "ts": ts + timedelta(minutes=hit), "ip": ip, "host": host, "url": url,
+            "country": country, "country_name": country, "city": city, "asn": asn,
+            "asn_org": "Org", "user_agent": user_agent, "rt": 0.25, "bytes_sent": bytes_sent,
+        }
+        for hit in range(hits)
+    ])
 
 
 @pytest.fixture()
 async def traffic(pg_engine, pg_session_maker, clean_tables, clean_muted_ips):
     async with pg_session_maker() as session:
         for index, (ip, url, country, city, asn, hits) in enumerate(TRAFFIC):
-            for hit in range(hits):
-                await session.execute(
-                    text(
-                        "INSERT INTO access_logs (timestamp, ip_address, method, url, status_code, bytes_sent, "
-                        "request_time, user_agent, country_code, country_name, city, autonomous_system_number, "
-                        "autonomous_system_organization) VALUES (:ts, :ip, 'GET', :url, 200, 100, 0.25, 'ua/1.0', "
-                        ":country, :country, :city, :asn, 'Org')"
-                    ),
-                    {
-                        "ts": SEED_HOUR + timedelta(minutes=index * 5 + hit),
-                        "ip": ip, "url": url, "country": country, "city": city, "asn": asn,
-                    },
-                )
+            await _traffic_rows(
+                session, SEED_HOUR + timedelta(minutes=index * 5), ip, url, hits, country=country, city=city, asn=asn,
+            )
         await session.commit()
     failed = await refresh_caggs_range(pg_engine, start=NOW - timedelta(days=4), end=NOW)
     assert failed == []
@@ -125,16 +123,7 @@ HOSTED_TRAFFIC = [
 async def hosted_traffic(pg_engine, pg_session_maker, clean_tables, clean_muted_ips):
     async with pg_session_maker() as session:
         for index, (ip, host, url, hits) in enumerate(HOSTED_TRAFFIC):
-            for hit in range(hits):
-                await session.execute(
-                    text(
-                        "INSERT INTO access_logs (timestamp, ip_address, host, method, url, status_code, bytes_sent, "
-                        "request_time, user_agent, country_code, country_name, city, autonomous_system_number, "
-                        "autonomous_system_organization) VALUES (:ts, :ip, :host, 'GET', :url, 200, 100, 0.25, "
-                        "'ua/1.0', 'NO', 'NO', 'Oslo', 64500, 'Org')"
-                    ),
-                    {"ts": SEED_HOUR + timedelta(minutes=index * 5 + hit), "ip": ip, "host": host, "url": url},
-                )
+            await _traffic_rows(session, SEED_HOUR + timedelta(minutes=index * 5), ip, url, hits, host=host)
         await session.commit()
     failed = await refresh_caggs_range(pg_engine, start=NOW - timedelta(days=4), end=NOW)
     assert failed == []
@@ -169,16 +158,9 @@ async def test_fully_muted_entries_dropped_and_cidr_subnet_matches_single_host(
     ]
     async with pg_session_maker() as session:
         for index, (ip, host, url, ua, asn, hits) in enumerate(rows):
-            for hit in range(hits):
-                await session.execute(
-                    text(
-                        "INSERT INTO access_logs (timestamp, ip_address, host, method, url, status_code, bytes_sent, "
-                        "request_time, user_agent, country_code, country_name, city, autonomous_system_number, "
-                        "autonomous_system_organization) VALUES (:ts, :ip, :host, 'GET', :url, 200, 100, 0.25, :ua, "
-                        "'NO', 'NO', 'Oslo', :asn, 'Org')"
-                    ),
-                    {"ts": SEED_HOUR + timedelta(minutes=index * 10 + hit), "ip": ip, "host": host, "url": url, "ua": ua, "asn": asn},
-                )
+            await _traffic_rows(
+                session, SEED_HOUR + timedelta(minutes=index * 10), ip, url, hits, host=host, user_agent=ua, asn=asn,
+            )
         await session.commit()
     assert await refresh_caggs_range(pg_engine, start=NOW - timedelta(days=4), end=NOW) == []
 
@@ -194,9 +176,7 @@ async def test_fully_muted_entries_dropped_and_cidr_subnet_matches_single_host(
     assert (asns["totalRequests"], asns["totalBytes"]) == (3, 300)
 
     # Replace with a /24 CIDR subnet (raw fallback path) and verify exact parity
-    existing = (await client.get("/api/v1/muted-ips/")).json()
-    for entry in existing:
-        assert (await client.delete(f"/api/v1/muted-ips/{entry['id']}")).status_code == 204
+    await clear_mutes(client)
     await mute(client, "203.0.113.0/24")
     assert await get(client, "top-urls", WEEK, **flag) == urls
     assert await get(client, "top-user-agents", WEEK, **flag) == agents
@@ -209,45 +189,20 @@ async def test_daily_top_urls_pruning_with_muted_ip_and_host_filter(
     seed_day = NOW - timedelta(days=5)
     window_32d = {"startDate": (NOW - timedelta(days=32)).isoformat(), "endDate": NOW.isoformat()}
     async with pg_session_maker() as session:
-        # 140 unmuted + 10 muted hits on a.example /hot (> 32 * 4 = 128 triggers pruning for limit=1)
-        await session.execute(
-            text(
-                "INSERT INTO access_logs (timestamp, ip_address, host, method, url, status_code, bytes_sent, "
-                "request_time, user_agent) "
-                "SELECT CAST(:ts AS timestamptz) + make_interval(secs => g), '198.51.100.1'::inet, 'a.example', "
-                "'GET', '/hot', 200, 100, 0.2, 'ua/1.0' FROM generate_series(1, 140) g"
-            ),
-            {"ts": seed_day},
-        )
-        await session.execute(
-            text(
-                "INSERT INTO access_logs (timestamp, ip_address, host, method, url, status_code, bytes_sent, "
-                "request_time, user_agent) "
-                "SELECT CAST(:ts AS timestamptz) + make_interval(secs => g), CAST(:ip AS inet), 'a.example', "
-                "'GET', '/hot', 200, 100, 0.5, 'ua/1.0' FROM generate_series(1, 10) g"
-            ),
-            {"ts": seed_day + timedelta(minutes=10), "ip": MUTED},
-        )
-        # 160 unmuted hits on b.example /other-host (outranks a.example /hot when unfiltered)
-        await session.execute(
-            text(
-                "INSERT INTO access_logs (timestamp, ip_address, host, method, url, status_code, bytes_sent, "
-                "request_time, user_agent) "
-                "SELECT CAST(:ts AS timestamptz) + make_interval(secs => g), '198.51.100.2'::inet, 'b.example', "
-                "'GET', '/other-host', 200, 100, 0.3, 'ua/1.0' FROM generate_series(1, 160) g"
-            ),
-            {"ts": seed_day + timedelta(minutes=15)},
-        )
-        # 200 muted-only hits on /muted-heavy: beats /hot before subtraction, must vanish after
-        await session.execute(
-            text(
-                "INSERT INTO access_logs (timestamp, ip_address, host, method, url, status_code, bytes_sent, "
-                "request_time, user_agent) "
-                "SELECT CAST(:ts AS timestamptz) + make_interval(secs => g), CAST(:ip AS inet), 'a.example', "
-                "'GET', '/muted-heavy', 200, 100, 0.1, 'ua/1.0' FROM generate_series(1, 200) g"
-            ),
-            {"ts": seed_day + timedelta(minutes=20), "ip": MUTED},
-        )
+        # More than 128 hits in 32 days triggers pruning at limit 1.
+        for offset, ip, host, url, rt, hits in [
+            (0, "198.51.100.1", "a.example", "/hot", 0.2, 140),
+            (10, MUTED, "a.example", "/hot", 0.5, 10),
+            (15, "198.51.100.2", "b.example", "/other-host", 0.3, 160),
+            (20, MUTED, "a.example", "/muted-heavy", 0.1, 200),
+        ]:
+            await insert_logs(session, [
+                {
+                    "ts": seed_day + timedelta(minutes=offset, seconds=second),
+                    "ip": ip, "host": host, "url": url, "rt": rt, "user_agent": "ua/1.0",
+                }
+                for second in range(1, hits + 1)
+            ])
         await session.commit()
     assert await refresh_caggs_range(pg_engine, start=NOW - timedelta(days=7), end=NOW) == []
     await mute(client)
@@ -271,29 +226,12 @@ async def test_expired_raw_chunks_fall_back_instead_of_leaking_muted_cagg_rows(
     old_ts = NOW - timedelta(days=4)
     recent_ts = NOW - timedelta(hours=3)
     async with pg_session_maker() as session:
-        # Old chunk (will be dropped after CAGG refresh): muted + unmuted rows
-        for idx, (ip, url, ua, asn) in enumerate([
-            ("198.51.100.1", "/old", "old-ua/1.0", 64500),
-            (MUTED, "/old", "old-ua/1.0", 64500),
-        ]):
-            await session.execute(
-                text(
-                    "INSERT INTO access_logs (timestamp, ip_address, method, url, status_code, bytes_sent, "
-                    "request_time, user_agent, country_code, country_name, city, autonomous_system_number, "
-                    "autonomous_system_organization) VALUES (:ts, :ip, 'GET', :url, 200, 100, 0.25, :ua, "
-                    "'NO', 'NO', 'Oslo', :asn, 'Org')"
-                ),
-                {"ts": old_ts + timedelta(minutes=idx), "ip": ip, "url": url, "ua": ua, "asn": asn},
-            )
-        # Recent chunk (kept after drop_chunks, so MIN(range_start) is non-NULL)
-        await session.execute(
-            text(
-                "INSERT INTO access_logs (timestamp, ip_address, method, url, status_code, bytes_sent, "
-                "request_time, user_agent, country_code, country_name, city, autonomous_system_number, "
-                "autonomous_system_organization) VALUES (:ts, '198.51.100.2', 'GET', '/recent', 200, 250, 0.25, "
-                "'recent-ua/1.0', 'SE', 'SE', 'Umea', 64501, 'Org')"
-            ),
-            {"ts": recent_ts},
+        for idx, ip in enumerate(["198.51.100.1", MUTED]):
+            await _traffic_rows(session, old_ts + timedelta(minutes=idx), ip, "/old", 1, user_agent="old-ua/1.0")
+        # Keep one raw chunk so MIN(range_start) still has a value after drop_chunks.
+        await _traffic_rows(
+            session, recent_ts, "198.51.100.2", "/recent", 1, user_agent="recent-ua/1.0",
+            country="SE", city="Umea", asn=64501, bytes_sent=250,
         )
         await session.commit()
     assert await refresh_caggs_range(pg_engine, start=NOW - timedelta(days=6), end=NOW) == []

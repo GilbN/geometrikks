@@ -1,26 +1,27 @@
 """Summary and URL CAGGs carry timed-row and latency columns; old-shape views upgrade in place."""
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
 
 from geometrikks.config.settings import get_settings
+from geometrikks.domain.analytics.repositories import SummaryStatsRepository
 from geometrikks.server import timescale
 from geometrikks.server.timescale import refresh_caggs_range, setup_timescaledb
+from tests.integration.cagg_support import drop_view
 
 pytestmark = pytest.mark.anyio
 
 NOW = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
 RETENTION_DAYS = get_settings().analytics.raw_retention_days
 
-OLD_SUMMARY_HOURLY = """
-    CREATE MATERIALIZED VIEW summary_hourly_stats
+OLD_SUMMARY = """
+    CREATE MATERIALIZED VIEW {name}
     WITH (timescaledb.continuous) AS
     SELECT
-        time_bucket('1 hour', timestamp) AS bucket,
+        time_bucket('{bucket}', timestamp) AS bucket,
         COUNT(*) AS total_requests,
         COALESCE(SUM(bytes_sent), 0) AS total_bytes,
         COUNT(*) FILTER (WHERE status_code >= 200 AND status_code < 300) AS status_2xx,
@@ -36,24 +37,6 @@ OLD_SUMMARY_HOURLY = """
 """
 
 
-async def _drop_view(conn, view: str, *, attempts: int = 3) -> None:
-    """Drop a CAGG the way setup does: retry "tuple concurrently deleted".
-
-    The retry covers running against a database where background workers are
-    active (the integration fixtures stop them). Each attempt runs in a
-    savepoint so a failed DDL does not poison the transaction.
-    """
-    for attempt in range(attempts):
-        try:
-            async with conn.begin_nested():
-                await conn.execute(text(f"DROP MATERIALIZED VIEW IF EXISTS {view} CASCADE"))
-            return
-        except Exception:
-            if attempt == attempts - 1:
-                raise
-            await asyncio.sleep(0.5 * (attempt + 1))
-
-
 async def _seed(session_maker) -> None:
     """Two hours: the older one has 3 timed + 2 untimed rows, the newer 4 untimed."""
     async with session_maker() as session:
@@ -66,8 +49,8 @@ async def _seed(session_maker) -> None:
             ), {"ts": older, "rt": rt})
         for _ in range(4):
             await session.execute(text(
-                "INSERT INTO access_logs (timestamp, ip_address, method, url, status_code, bytes_sent, request_time) "
-                "VALUES (:ts, '10.0.0.2', 'GET', '/y', 200, 100, NULL)"
+                "INSERT INTO access_logs (timestamp, ip_address, method, url, status_code, bytes_sent) "
+                "VALUES (:ts, '192.0.2.2', 'GET', '/y', 200, 100)"
             ), {"ts": newer})
         await session.commit()
 
@@ -86,7 +69,7 @@ async def test_fresh_views_have_every_upgrade_column(pg_engine) -> None:
 
 async def test_counts_follow_the_timed_and_latency_rows(pg_engine, pg_session_maker, clean_tables) -> None:
     await _seed(pg_session_maker)
-    await refresh_caggs_range(
+    assert not await refresh_caggs_range(
         pg_engine, start=NOW - timedelta(days=1), end=NOW + timedelta(hours=1),
         caggs=["summary_hourly_stats", "url_hourly_stats"],
     )
@@ -121,9 +104,9 @@ async def test_old_shape_summary_view_upgrades_in_place(pg_engine, pg_session_ma
     """
     await _seed(pg_session_maker)
     async with pg_engine.begin() as conn:
-        await _drop_view(conn, "summary_hourly_stats")
-        await conn.execute(text(OLD_SUMMARY_HOURLY))
-    await refresh_caggs_range(
+        await drop_view(conn, "summary_hourly_stats")
+        await conn.execute(text(OLD_SUMMARY.format(name="summary_hourly_stats", bucket="1 hour")))
+    assert not await refresh_caggs_range(
         pg_engine, start=NOW - timedelta(days=1), end=NOW + timedelta(hours=1),
         caggs=["summary_hourly_stats"],
     )
@@ -164,39 +147,6 @@ async def test_old_shape_summary_view_upgrades_in_place(pg_engine, pg_session_ma
     assert "summary_hourly_stats" not in needs_after
 
 
-async def _restore_view(pg_engine, view: str) -> None:
-    """Drop a view the test recreated and let setup rebuild it empty.
-
-    A test that refreshes its own window pushes the view's watermark past
-    now, which would hide a later test's rows from the real-time union. A
-    freshly created CAGG has no watermark, so the union covers everything
-    again.
-    """
-    async with pg_engine.begin() as conn:
-        await _drop_view(conn, view)
-    await setup_timescaledb(pg_engine, get_settings().analytics)
-
-
-OLD_SUMMARY_DAILY = """
-    CREATE MATERIALIZED VIEW summary_daily_stats
-    WITH (timescaledb.continuous) AS
-    SELECT
-        time_bucket('1 day', timestamp) AS bucket,
-        COUNT(*) AS total_requests,
-        COALESCE(SUM(bytes_sent), 0) AS total_bytes,
-        COUNT(*) FILTER (WHERE status_code >= 200 AND status_code < 300) AS status_2xx,
-        COUNT(*) FILTER (WHERE status_code >= 300 AND status_code < 400) AS status_3xx,
-        COUNT(*) FILTER (WHERE status_code >= 400 AND status_code < 500) AS status_4xx,
-        COUNT(*) FILTER (WHERE status_code >= 500 AND status_code < 600) AS status_5xx,
-        AVG(request_time) AS avg_request_time,
-        MAX(request_time) AS max_request_time,
-        percentile_agg(request_time) AS pct_agg
-    FROM access_logs
-    GROUP BY bucket
-    WITH NO DATA
-"""
-
-
 async def _insert(session_maker, ts: datetime, request_time: float | None) -> None:
     async with session_maker() as session:
         await session.execute(text(
@@ -207,7 +157,7 @@ async def _insert(session_maker, ts: datetime, request_time: float | None) -> No
 
 
 async def test_present_columns_with_null_counts_trigger_the_refresh_only(
-    pg_engine, pg_session_maker, clean_tables
+    pg_engine, pg_session_maker, clean_backfill_history
 ) -> None:
     """A start killed mid-refresh leaves the columns in place and history NULL.
 
@@ -216,9 +166,9 @@ async def test_present_columns_with_null_counts_trigger_the_refresh_only(
     """
     await _seed(pg_session_maker)
     async with pg_engine.begin() as conn:
-        await _drop_view(conn, "summary_hourly_stats")
-        await conn.execute(text(OLD_SUMMARY_HOURLY))
-    await refresh_caggs_range(
+        await drop_view(conn, "summary_hourly_stats")
+        await conn.execute(text(OLD_SUMMARY.format(name="summary_hourly_stats", bucket="1 hour")))
+    assert not await refresh_caggs_range(
         pg_engine, start=NOW - timedelta(days=1), end=NOW + timedelta(hours=1),
         caggs=["summary_hourly_stats"],
     )
@@ -251,11 +201,9 @@ async def test_present_columns_with_null_counts_trigger_the_refresh_only(
     ]
     assert needs_after == []
 
-    await _restore_view(pg_engine, "summary_hourly_stats")
-
 
 async def test_buckets_beyond_the_raw_window_keep_their_pre_upgrade_figures(
-    pg_engine, pg_session_maker, clean_tables
+    pg_engine, pg_session_maker, clean_backfill_history
 ) -> None:
     """Daily buckets whose raw rows are gone stay uncounted, and stay quiet.
 
@@ -268,9 +216,9 @@ async def test_buckets_beyond_the_raw_window_keep_their_pre_upgrade_figures(
     await _insert(pg_session_maker, old_ts, 0.5)
     await _insert(pg_session_maker, recent_ts, 0.25)
     async with pg_engine.begin() as conn:
-        await _drop_view(conn, "summary_daily_stats")
-        await conn.execute(text(OLD_SUMMARY_DAILY))
-    await refresh_caggs_range(
+        await drop_view(conn, "summary_daily_stats")
+        await conn.execute(text(OLD_SUMMARY.format(name="summary_daily_stats", bucket="1 day")))
+    assert not await refresh_caggs_range(
         pg_engine, start=old_ts - timedelta(days=1), end=NOW + timedelta(hours=1),
         caggs=["summary_daily_stats"],
     )
@@ -298,8 +246,6 @@ async def test_buckets_beyond_the_raw_window_keep_their_pre_upgrade_figures(
     assert needs_after == [], "an unrecountable bucket must not reschedule the refresh"
     assert needs_after_raise == [], "raising the retention does not bring the raw rows back"
 
-    from geometrikks.domain.analytics.repositories import SummaryStatsRepository
-
     async with pg_session_maker() as session:
         summary = await SummaryStatsRepository(session=session).get_summary(
             old_ts - timedelta(days=1), NOW + timedelta(hours=1)
@@ -307,5 +253,3 @@ async def test_buckets_beyond_the_raw_window_keep_their_pre_upgrade_figures(
     assert summary is not None
     assert summary.total_log_records == 2
     assert summary.timed_requests == 2, "the pre-upgrade bucket counts all its rows as timed"
-
-    await _restore_view(pg_engine, "summary_daily_stats")

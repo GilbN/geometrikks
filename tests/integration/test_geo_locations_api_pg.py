@@ -10,37 +10,10 @@ from __future__ import annotations
 import pytest
 from litestar.testing import AsyncTestClient
 from sqlalchemy import text
-from sqlalchemy.engine import make_url
 
-from geometrikks.config.settings import (
-    DatabaseSettings,
-    MapSettings,
-    SchedulerSettings,
-    Settings,
-)
 from geometrikks.server.core import create_app
 
 pytestmark = pytest.mark.anyio
-
-
-@pytest.fixture()
-def app_settings(migrated_database_url: str) -> Settings:
-    url = make_url(migrated_database_url)
-    assert url.host is not None and url.username is not None
-    assert url.password is not None and url.database is not None
-    return Settings(
-        auth_disabled=True,
-        database=DatabaseSettings(
-            host=url.host,
-            port=url.port or 5432,
-            user=url.username,
-            password=url.password,
-            database=url.database,
-        ),
-        scheduler=SchedulerSettings(enabled=False),
-        # Static home location so startup never geolocates over the network.
-        map=MapSettings(server_latitude=59.91, server_longitude=10.75),
-    )
 
 
 async def _seed_locations(session_maker, count: int) -> None:

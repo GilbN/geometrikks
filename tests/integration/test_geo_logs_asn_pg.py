@@ -9,7 +9,7 @@ from sqlalchemy import text
 from geometrikks.domain.geo.schemas import GeoEventFilters
 from geometrikks.domain.geo.services import GeoEventService
 from geometrikks.server.timescale import refresh_caggs_range
-from tests.integration.test_geo_logs_pg import _insert_location
+from tests.integration.geo_support import insert_events, insert_oslo
 
 pytestmark = pytest.mark.anyio
 
@@ -17,34 +17,15 @@ NOW = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
 RAW_START = NOW - timedelta(hours=23)
 
 
-async def _insert_event(
-    session, *, ts, ip: str, location_id: int, server: str = "web1",
-    asn: int | None = None, org: str | None = None, n: int = 1,
-) -> None:
-    for _ in range(n):
-        await session.execute(text(
-            "INSERT INTO geo_events (timestamp, ip_address, server, location_id, "
-            " autonomous_system_number, autonomous_system_organization) "
-            "VALUES (:ts, :ip, :server, :loc, :asn, :org)"
-        ), {"ts": ts, "ip": ip, "server": server, "loc": location_id, "asn": asn, "org": org})
-
-
-async def _one_location(session) -> int:
-    return await _insert_location(
-        session, geohash="asnloc", latitude=59.91, longitude=10.75,
-        country_code="NO", country_name="Norway", city="Oslo",
-    )
-
-
 async def test_apply_asn_mapping_on_geo_events_fills_only_null_rows(pg_engine, pg_session_maker, clean_tables):
     from geometrikks.cli import _apply_asn_mapping, _iter_null_asn_ips
 
     ts = NOW - timedelta(hours=1)
     async with pg_session_maker() as session:
-        loc = await _one_location(session)
-        await _insert_event(session, ts=ts, ip="10.0.0.1", location_id=loc, n=2)
-        await _insert_event(session, ts=ts, ip="10.0.0.1", location_id=loc, asn=999, org="Stamped Org")
-        await _insert_event(session, ts=ts, ip="10.9.9.9", location_id=loc)
+        loc = await insert_oslo(session)
+        await insert_events(session, ts=ts, ip="10.0.0.1", location_id=loc, n=2)
+        await insert_events(session, ts=ts, ip="10.0.0.1", location_id=loc, asn=999, org="Stamped Org")
+        await insert_events(session, ts=ts, ip="10.9.9.9", location_id=loc)
         await session.commit()
 
     pages = [page async for page in _iter_null_asn_ips(pg_engine, table="geo_events", chunk_size=10)]
@@ -72,10 +53,10 @@ async def seed_asn_raw(session_maker) -> int:
     """Last 24h: 1.1.1.1 x3 (AS1221), 2.2.2.2 x2 (AS24940, hosting), 3.3.3.3 x1 (no ASN)."""
     t1 = NOW - timedelta(hours=3)
     async with session_maker() as session:
-        loc = await _one_location(session)
-        await _insert_event(session, ts=t1, ip="1.1.1.1", location_id=loc, asn=1221, org="Telstra Pty Ltd", n=3)
-        await _insert_event(session, ts=t1, ip="2.2.2.2", location_id=loc, asn=24940, org="Hetzner Online GmbH", n=2)
-        await _insert_event(session, ts=t1, ip="3.3.3.3", location_id=loc)
+        loc = await insert_oslo(session)
+        await insert_events(session, ts=t1, ip="1.1.1.1", location_id=loc, asn=1221, org="Telstra Pty Ltd", n=3)
+        await insert_events(session, ts=t1, ip="2.2.2.2", location_id=loc, asn=24940, org="Hetzner Online GmbH", n=2)
+        await insert_events(session, ts=t1, ip="3.3.3.3", location_id=loc)
         await session.commit()
     return loc
 
@@ -83,12 +64,12 @@ async def seed_asn_raw(session_maker) -> int:
 async def seed_asn_multiday(session_maker) -> int:
     """Same three IPs, one event set per day over 3 days (HOURLY routing on >24h)."""
     async with session_maker() as session:
-        loc = await _one_location(session)
+        loc = await insert_oslo(session)
         for day in range(3):
             ts = NOW - timedelta(days=day, hours=1)
-            await _insert_event(session, ts=ts, ip="1.1.1.1", location_id=loc, asn=1221, org="Telstra Pty Ltd", n=2)
-            await _insert_event(session, ts=ts, ip="2.2.2.2", location_id=loc, asn=24940, org="Hetzner Online GmbH")
-            await _insert_event(session, ts=ts, ip="3.3.3.3", location_id=loc)
+            await insert_events(session, ts=ts, ip="1.1.1.1", location_id=loc, asn=1221, org="Telstra Pty Ltd", n=2)
+            await insert_events(session, ts=ts, ip="2.2.2.2", location_id=loc, asn=24940, org="Hetzner Online GmbH")
+            await insert_events(session, ts=ts, ip="3.3.3.3", location_id=loc)
         await session.commit()
     return loc
 
@@ -97,7 +78,7 @@ MULTIDAY_START = NOW - timedelta(days=3, hours=2)
 
 
 async def _refresh(pg_engine) -> None:
-    await refresh_caggs_range(pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1))
+    assert not await refresh_caggs_range(pg_engine, start=NOW - timedelta(days=4), end=NOW + timedelta(hours=1))
 
 
 class TestTopIpsCarryAsn:
@@ -219,7 +200,7 @@ class TestAsnFacet:
                     "VALUES (:ts, '10.0.0.1', 'GET', '/', 200, 10, :asn, :org)"
                 ), {"ts": ts, "asn": asn, "org": org})
             await session.commit()
-        await refresh_caggs_range(
+        assert not await refresh_caggs_range(
             pg_engine, start=NOW - timedelta(days=1), end=NOW + timedelta(hours=1),
             caggs=["asn_daily_stats", "server_daily_stats"],
         )
@@ -234,11 +215,11 @@ class TestAsnFacet:
         facet must fall back to ip_location_daily_stats."""
         ts = NOW - timedelta(hours=2)
         async with pg_session_maker() as session:
-            loc = await _one_location(session)
-            await _insert_event(session, ts=ts, ip="1.1.1.1", location_id=loc, asn=1221, org="Telstra Pty Ltd")
-            await _insert_event(session, ts=ts, ip="2.2.2.2", location_id=loc, asn=24940, org="Hetzner Online GmbH")
+            loc = await insert_oslo(session)
+            await insert_events(session, ts=ts, ip="1.1.1.1", location_id=loc, asn=1221, org="Telstra Pty Ltd")
+            await insert_events(session, ts=ts, ip="2.2.2.2", location_id=loc, asn=24940, org="Hetzner Online GmbH")
             await session.commit()
-        await refresh_caggs_range(
+        assert not await refresh_caggs_range(
             pg_engine, start=NOW - timedelta(days=1), end=NOW + timedelta(hours=1),
             caggs=["ip_location_daily_stats", "asn_daily_stats"],
         )

@@ -15,22 +15,10 @@ from geometrikks.domain.auth.api_keys import generate_api_key
 from geometrikks.domain.muted_ips.repositories import MutedIpRepository
 from geometrikks.server.api_key_store import SqlApiKeyRepository
 from geometrikks.server.core import create_app
-from tests.integration.test_drop_snapshot_pg import build_settings
 
 pytestmark = pytest.mark.anyio
 
 URL = "/api/v1/muted-ips/"
-
-
-@pytest.fixture()
-def app_settings(migrated_database_url: str) -> Settings:
-    return build_settings(migrated_database_url)
-
-
-@pytest.fixture()
-async def client(app_settings: Settings) -> AsyncIterator[AsyncTestClient]:
-    async with AsyncTestClient(app=create_app(settings=app_settings)) as test_client:
-        yield test_client
 
 
 async def test_post_returns_stored_form_and_lists_oldest_first(client, clean_muted_ips):

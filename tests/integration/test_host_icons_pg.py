@@ -10,7 +10,7 @@ from PIL import Image
 from sqlalchemy import text
 
 from geometrikks.server.core import create_app
-from tests.integration.test_drop_snapshot_pg import build_settings
+from tests.integration.app_support import build_settings
 
 pytestmark = pytest.mark.anyio
 URL = "/api/v1/host-icons"

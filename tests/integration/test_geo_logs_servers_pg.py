@@ -11,30 +11,11 @@ from geometrikks.config.settings import get_settings
 from geometrikks.domain.geo.schemas import GeoEventFilters
 from geometrikks.domain.geo.services import GeoEventService
 from geometrikks.server import timescale
-from tests.integration.test_geo_logs_pg import NOW, _insert_events, _seed_locations
-from tests.integration.test_ip_location_asn_columns_pg import _drop_view
+from tests.integration.cagg_support import drop_view
+from tests.integration.geo_support import insert_events
+from tests.integration.test_geo_logs_pg import NOW, _seed_locations
 
 pytestmark = pytest.mark.anyio
-
-
-@pytest.fixture(autouse=True)
-async def clear_backfill_history(pg_engine, clean_tables):
-    """Startup repair can populate other geo CAGGs while testing an upgrade.
-
-    Remove this module's older buckets too, so later global facet/count tests
-    do not inherit history outside their short refresh windows.
-    """
-    refresh = timescale.refresh_caggs_range
-    yield
-    async with pg_engine.begin() as conn:
-        await conn.execute(text("DELETE FROM geo_events"))
-    assert not await refresh(
-        pg_engine,
-        start=(NOW - timedelta(days=get_settings().analytics.raw_retention_days + 40)).replace(hour=0),
-        end=(NOW + timedelta(days=1)).replace(hour=0),
-        caggs=[view for view, source in timescale.CAGG_SOURCE_TABLES.items() if source == "geo_events"],
-        force=True,
-    )
 
 
 @pytest.mark.parametrize("days", [3, 40])
@@ -56,13 +37,13 @@ async def test_server_sets_match_raw_with_partial_buckets(
             (end - timedelta(seconds=1), "tail", 1),
             (end, "outside-end", 8),
         ]:
-            await _insert_events(session, ts=ts, ip="2001:db8::1", server=server,
+            await insert_events(session, ts=ts, ip="2001:db8::1", server=server,
                                  location_id=locs["no"], n=n)
         # The same IP in another location, and another IP in the same
         # location, must not leak names into the requested group.
-        await _insert_events(session, ts=start + timedelta(days=1), ip="2001:db8::1",
+        await insert_events(session, ts=start + timedelta(days=1), ip="2001:db8::1",
                              server="sweden", location_id=locs["se"])
-        await _insert_events(session, ts=start + timedelta(days=1), ip="1.1.1.1",
+        await insert_events(session, ts=start + timedelta(days=1), ip="1.1.1.1",
                              server="other-ip", location_id=locs["no"])
         await session.commit()
 
@@ -95,7 +76,7 @@ async def test_server_sets_match_raw_with_partial_buckets(
 
 
 async def _old_view(conn, view, interval):
-    await _drop_view(conn, view)
+    await drop_view(conn, view)
     await conn.execute(text(f"""
         CREATE MATERIALIZED VIEW {view} WITH (timescaledb.continuous) AS
         SELECT time_bucket('{interval}', timestamp) AS bucket, location_id, ip_address,
@@ -106,16 +87,26 @@ async def _old_view(conn, view, interval):
     """))
 
 
+@pytest.fixture()
+async def compressed_view(pg_engine, clean_backfill_history, suffix):
+    view = f"ip_location_{suffix}_stats"
+    yield view
+    # TRUNCATE removes compressed chunks but leaves compression enabled.
+    async with pg_engine.begin() as conn:
+        await drop_view(conn, view)
+    await timescale.setup_timescaledb(pg_engine, get_settings().analytics)
+
+
 @pytest.mark.parametrize("suffix, interval", [("hourly", "1 hour"), ("daily", "1 day")])
 async def test_server_upgrade_resumes_after_interrupted_refresh(
-    pg_engine, pg_session_maker, clean_tables, suffix, interval, monkeypatch,
+    pg_engine, pg_session_maker, compressed_view, interval, monkeypatch,
 ):
-    view = f"ip_location_{suffix}_stats"
+    view = compressed_view
     retention = get_settings().analytics.raw_retention_days
     async with pg_session_maker() as session:
         locs = await _seed_locations(session)
         for name, n in [("web1", 3), ("web2", 2)]:
-            await _insert_events(session, ts=NOW - timedelta(days=8), ip="1.1.1.1",
+            await insert_events(session, ts=NOW - timedelta(days=8), ip="1.1.1.1",
                                  server=name, location_id=locs["no"], n=n)
         await session.commit()
     async with pg_engine.begin() as conn:
@@ -157,9 +148,6 @@ async def test_server_upgrade_resumes_after_interrupted_refresh(
             (5, ["web1", "web2"], 5),
         ]
         assert view not in await timescale._cagg_columns_need_upgrade(conn, raw_retention_days=retention)
-    async with pg_engine.begin() as conn:
-        await _drop_view(conn, view)
-    await timescale.setup_timescaledb(pg_engine, get_settings().analytics)
 
 
 async def test_server_upgrade_preserves_counts_beyond_raw_retention(
@@ -171,7 +159,7 @@ async def test_server_upgrade_preserves_counts_beyond_raw_retention(
     async with pg_session_maker() as session:
         locs = await _seed_locations(session)
         for ts, name in [(old, "expired"), (NOW - timedelta(days=2), "recent")]:
-            await _insert_events(session, ts=ts, ip="1.1.1.1", server=name,
+            await insert_events(session, ts=ts, ip="1.1.1.1", server=name,
                                  location_id=locs["no"], n=2)
         await session.commit()
     async with pg_engine.begin() as conn:
@@ -204,9 +192,6 @@ async def test_server_upgrade_preserves_counts_beyond_raw_retention(
             old - timedelta(days=40), old + timedelta(days=1), GeoEventFilters(), limit=10, offset=0,
         )
         assert [(r.event_count, r.servers) for r in old_rows] == [(2, [])]
-    async with pg_engine.begin() as conn:
-        await _drop_view(conn, view)
-    await timescale.setup_timescaledb(pg_engine, get_settings().analytics)
 
 
 async def test_server_lookup_keeps_asn_filters(pg_engine, pg_session_maker, clean_tables):
@@ -250,7 +235,7 @@ async def test_cli_failure_resumes_and_completed_run_is_noop(
     async with pg_session_maker() as session:
         locs = await _seed_locations(session)
         for day in (12, 10, 8):
-            await _insert_events(session, ts=NOW - timedelta(days=day), ip="1.1.1.1",
+            await insert_events(session, ts=NOW - timedelta(days=day), ip="1.1.1.1",
                                  server=f"web-{day}", location_id=locs["no"])
         await session.commit()
     async with pg_engine.begin() as conn:
@@ -283,13 +268,10 @@ async def test_cli_failure_resumes_and_completed_run_is_noop(
         assert await server_backfill_ranges(
             conn, now=NOW, raw_retention_days=180, hourly_retention_days=60,
         ) == []
-    async with pg_engine.begin() as conn:
-        await _drop_view(conn, view)
-    await timescale.setup_timescaledb(pg_engine, get_settings().analytics)
 
 
 async def test_cli_decline_and_concurrent_run_do_not_refresh(
-    pg_engine, pg_session_maker, clean_tables, monkeypatch,
+    pg_engine, pg_session_maker, clean_backfill_history, monkeypatch,
 ):
     from unittest.mock import AsyncMock
 
@@ -301,7 +283,7 @@ async def test_cli_decline_and_concurrent_run_do_not_refresh(
     view = "ip_location_daily_stats"
     async with pg_session_maker() as session:
         locs = await _seed_locations(session)
-        await _insert_events(session, ts=NOW - timedelta(days=8), ip="1.1.1.1",
+        await insert_events(session, ts=NOW - timedelta(days=8), ip="1.1.1.1",
                              server="web", location_id=locs["no"])
         await session.commit()
     async with pg_engine.begin() as conn:
@@ -324,6 +306,3 @@ async def test_cli_decline_and_concurrent_run_do_not_refresh(
             finally:
                 await conn.execute(text("SELECT pg_advisory_unlock(714023, 1)"))
         refresh.assert_not_awaited()
-    async with pg_engine.begin() as conn:
-        await _drop_view(conn, view)
-    await timescale.setup_timescaledb(pg_engine, get_settings().analytics)

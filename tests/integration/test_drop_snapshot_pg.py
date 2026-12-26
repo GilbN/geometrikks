@@ -6,17 +6,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from litestar.testing import AsyncTestClient
 from sqlalchemy import text
-from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 from structlog.testing import capture_logs
 
-from geometrikks.config.settings import (
-    DatabaseSettings,
-    DropSettings,
-    MapSettings,
-    SchedulerSettings,
-    Settings,
-)
 from geometrikks.domain.drop import snapshot as snapshot_module
 from geometrikks.domain.drop.refresh import refresh_drop_lists
 from geometrikks.domain.drop.snapshot import (
@@ -26,7 +18,8 @@ from geometrikks.domain.drop.snapshot import (
     ensure_drop_snapshot,
 )
 from geometrikks.server.core import create_app
-from tests.integration.test_analytics_endpoints import _insert_asn_log
+from tests.integration.access_log_support import insert_log
+from tests.integration.app_support import build_settings
 from tests.integration.test_drop_refresh_pg import default_server
 from tests.integration.test_geo_logs_asn_pg import seed_asn_raw
 
@@ -50,26 +43,6 @@ def fake_clock(monkeypatch) -> FakeClock:
     clock = FakeClock()
     monkeypatch.setattr(snapshot_module, "_clock", clock)
     return clock
-
-
-def build_settings(migrated_database_url: str, *, drop_enabled: bool = True) -> Settings:
-    url = make_url(migrated_database_url)
-    assert url.host is not None and url.username is not None
-    assert url.password is not None and url.database is not None
-    return Settings(
-        auth_disabled=True,
-        database=DatabaseSettings(
-            host=url.host, port=url.port or 5432, user=url.username, password=url.password, database=url.database
-        ),
-        scheduler=SchedulerSettings(enabled=False),
-        map=MapSettings(server_latitude=59.91, server_longitude=10.75),
-        drop=DropSettings(enabled=drop_enabled),
-    )
-
-
-@pytest.fixture()
-def app_settings(migrated_database_url: str) -> Settings:
-    return build_settings(migrated_database_url)
 
 
 async def import_fixture_lists(pg_session_maker, *, now: datetime = IMPORTED_AT) -> None:
@@ -273,8 +246,8 @@ async def seed_drop_asn_traffic(pg_session_maker) -> None:
     ts = NOW - timedelta(hours=1)
     async with pg_session_maker() as session:
         for _ in range(3):
-            await _insert_asn_log(session, ts=ts, asn=64496, asn_org="EXAMPLE-AS", bytes_sent=200)
-        await _insert_asn_log(session, ts=ts, asn=24940, asn_org="Hetzner Online GmbH")
+            await insert_log(session, ts=ts, asn=64496, asn_org="EXAMPLE-AS", bytes_sent=200)
+        await insert_log(session, ts=ts, asn=24940, asn_org="Hetzner Online GmbH")
         await session.commit()
 
 
@@ -313,7 +286,7 @@ async def test_top_asns_counts_drop_asns_beyond_the_returned_items(app_settings,
     await seed_drop_asn_traffic(pg_session_maker)
     async with pg_session_maker() as session:
         for _ in range(5):
-            await _insert_asn_log(session, ts=NOW - timedelta(hours=1), asn=24940, asn_org="Hetzner Online GmbH")
+            await insert_log(session, ts=NOW - timedelta(hours=1), asn=24940, asn_org="Hetzner Online GmbH")
         await session.commit()
     await import_fixture_lists(pg_session_maker)
 
@@ -368,7 +341,7 @@ async def test_ip_profile_reports_the_drop_category(app_settings, pg_session_mak
     await import_fixture_lists(pg_session_maker)
 
     async with AsyncTestClient(app=create_app(settings=app_settings)) as client:
-        response = await client.get("/api/v1/analytics/ip-profile", params={**WINDOW, "ipAddress": "10.0.0.1"})
+        response = await client.get("/api/v1/analytics/ip-profile", params={**WINDOW, "ipAddress": "192.0.2.1"})
 
     assert response.status_code == 200
     assert response.json()["asnCategory"] == "drop"
