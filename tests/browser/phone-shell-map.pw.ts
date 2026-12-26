@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test"
 import { moreCell, moreMenu } from "./drawers"
 import { login } from "./login"
-import { mapLaunchOptions } from "./map-fixtures"
+import { blankMapStyle, mapLaunchOptions } from "./map-fixtures"
 import { emulateSafeAreas, IPHONE_LANDSCAPE_INSETS } from "./safe-areas"
 
 test.use({ launchOptions: mapLaunchOptions })
@@ -17,6 +17,7 @@ test.describe("More on a phone held sideways", () => {
   test("closes on a scrim tap that never reaches the map", async ({ page }) => {
     await emulateSafeAreas(page, insets)
     await login(page)
+    await blankMapStyle(page)
     await page.goto("/map")
     const canvas = page.locator(".maplibregl-canvas")
     await expect(canvas).toBeVisible()

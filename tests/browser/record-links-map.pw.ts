@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { loginWithRange } from "./login"
-import { mapLaunchOptions } from "./map-fixtures"
+import { blankMapStyle, mapLaunchOptions } from "./map-fixtures"
 import { openAccessLogRecord, routeAccessLogs, sheet } from "./record-links-fixtures"
 
 test.use({ launchOptions: mapLaunchOptions })
@@ -14,6 +14,7 @@ test.describe("on a phone", () => {
 
   test("Back from the map returns to the record", async ({ page }) => {
     await loginWithRange(page)
+    await blankMapStyle(page)
     await routeAccessLogs(page)
     await openAccessLogRecord(page, 1)
     await sheet(page).getByRole("button", { name: "Show on map" }).click()
