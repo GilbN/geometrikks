@@ -63,7 +63,10 @@ def get_scan_findings() -> list[ProxyFinding]:
 
 
 def get_scan_error() -> str | None:
-    """Error text from the last run when it failed; None after a success."""
+    """Error text from the last run when it failed; None after a success.
+
+    It can hold the database address, and /health is public.
+    """
     return _last_error
 
 

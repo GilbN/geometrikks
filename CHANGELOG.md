@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Analytics keeps daily totals after the [raw logs expire](https://geometrikks.dev/docs/operate/cli/import-logs#retention).
 - Password checks during login no longer block other requests or live updates.
 - GeoMetrikks now records requests from newer public IPv6 ranges and IPv4 clients that proxies log as IPv4-mapped IPv6 addresses.
+- The public `/health` endpoint no longer exposes database error messages when the scheduled proxy scan fails.
 - GeoMetrikks no longer loses a batch of access log entries when one request contains a NUL byte.
 
 ## [0.29.0] - 2026-12-22
