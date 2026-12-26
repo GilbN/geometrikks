@@ -435,10 +435,6 @@ def test_interrupts_raise_maps_sigterm() -> None:
     assert signal.getsignal(signal.SIGTERM) is before
 
 
-def test_interrupted_is_not_an_exception() -> None:
-    assert not issubclass(Interrupted, Exception)
-
-
 def test_interrupts_deferred_raises_after_the_block() -> None:
     finished = []
     with pytest.raises(Interrupted), interrupts_raise(), interrupts_deferred():

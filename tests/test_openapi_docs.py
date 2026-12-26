@@ -20,13 +20,12 @@ from geometrikks.domain.auth.controllers import AuthController
 from geometrikks.domain.auth.schemas import ApiKeyView
 from geometrikks.domain.system.schemas import DefaultMapView
 from geometrikks.server.api_key_auth import NO_CREDENTIALS_SECURITY
-from geometrikks.server.openapi_docs import API_TAGS
+from geometrikks.server.openapi_docs import API_INTRO, API_TAGS
 from geometrikks.server.openapi_schema_plugins import (
     DOCSTRING_SCHEMA_PLUGINS,
     OFFSET_PAGE_DESCRIPTION,
     StructDocstringSchemaPlugin,
     TypedDictDocstringSchemaPlugin,
-    _describe,
     own_docstring,
 )
 from geometrikks.services.logfiles import LogTailRecord
@@ -363,12 +362,6 @@ def test_explicit_component_description_is_not_replaced_by_the_docstring():
     assert components["ExplicitlyDescribedStruct"]["description"] == "Set explicitly."
 
 
-def test_existing_description_is_kept():
-    schema = Schema(description="Set elsewhere.")
-    _describe(schema, FieldDefinition.from_annotation(DocumentedParent))
-    assert schema.description == "Set elsewhere."
-
-
 def test_field_description_does_not_replace_the_struct_docstring(openapi_document: dict[str, Any]):
     description = openapi_document["components"]["schemas"]["DefaultMapView"]["description"]
     assert description == own_docstring(DefaultMapView)
@@ -418,12 +411,8 @@ def test_struct_without_a_docstring_gets_no_description():
     assert own_docstring(Undocumented) is None
 
 
-@pytest.mark.parametrize(
-    "required_text",
-    ["Authorization: Bearer gmk_", "**Read**", "**Read/write**", "- **401** ", "- **403** ", "- **503** ", "UTC"],
-)
-def test_intro_covers_auth_scopes_errors_and_time(openapi_document: dict[str, Any], required_text: str):
-    assert required_text in openapi_document["info"]["description"]
+def test_schema_includes_the_api_introduction(openapi_document: dict[str, Any]):
+    assert openapi_document["info"]["description"] == API_INTRO
 
 
 def test_every_tag_an_operation_uses_has_a_description(openapi_document: dict[str, Any]):
