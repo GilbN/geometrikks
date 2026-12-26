@@ -59,7 +59,7 @@ def disable_wait_env():
 
 @pytest.fixture(scope="session", autouse=True)
 def baseline_settings_env():
-    """Use local fixtures and disable network lookups."""
+    """Set test paths and disable network lookups."""
     os.environ.update({
         "GEOIP_DB_PATH": "tests/GeoLite2-City-Test.mmdb",
         # Map (tests must never depend on an external public-IP service)

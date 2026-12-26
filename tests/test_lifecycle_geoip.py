@@ -157,7 +157,7 @@ async def test_teardown_disables_reloads_before_stopping_ingestion(monkeypatch):
     assert order == ["disable", "stop"]
 
 
-async def test_geoip_refresh_job_covers_both_editions(monkeypatch):
+async def test_geoip_refresh_job_covers_both_editions():
     """The single geoip-refresh job must point at the wrapper that refreshes
     both editions and reloads the ingestion readers."""
 
@@ -167,7 +167,7 @@ async def test_geoip_refresh_job_covers_both_editions(monkeypatch):
     assert job.func is refresh_geoip_job
 
 
-async def test_scheduler_agent_mode_registers_only_geoip_refresh(monkeypatch):
+async def test_scheduler_agent_mode_registers_only_geoip_refresh():
     """Agent instances tail logs into a schema the primary owns: no CAGG or
     location-refresh maintenance jobs, no CrowdSec poll -- just GeoLite2 and
     the server-location refresh (on its own MAP_SERVER_LOCATION_REFRESH_HOURS cadence)."""

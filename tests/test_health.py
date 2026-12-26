@@ -761,6 +761,9 @@ def test_stale_geoip_advisory(monkeypatch, days, scheduler, credentials, remedy,
     assert advisory.id == "geoip-database-stale"
     assert advisory.severity == "warning"
     assert "31 days old" in advisory.summary
+    assert ("no MaxMind credentials" in advisory.summary) == (not credentials)
+    if credentials and not scheduler and days <= 30:
+        assert "automatic refresh is disabled" in advisory.summary
     assert advisory.remedy == remedy
     assert advisory.detail is not None and detail in advisory.detail
     manual, _, automatic = advisory.detail.partition("For automatic refresh")
@@ -769,9 +772,11 @@ def test_stale_geoip_advisory(monkeypatch, days, scheduler, credentials, remedy,
             assert "restart" in manual
         return
 
-    setup, _, after_restart = automatic.partition("restart")
+    setup, _, after_restart = automatic.partition("restart the app")
     if not credentials:
         assert "configure the credentials" in setup
+        if not scheduler:
+            assert "credentials are not required" in manual
     if not scheduler:
         assert "restart" in manual.partition("replace")[2]
         assert _ENABLE in setup

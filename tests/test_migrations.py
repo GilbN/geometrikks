@@ -155,16 +155,19 @@ def test_revisions_parse_and_chain() -> None:
     """Every revision file loads and the chain walks back to base."""
     script = _script_directory()
     revisions = list(script.walk_revisions("base", "heads"))
-    assert revisions, "no revisions found — baseline revision missing"
-    # walk_revisions yields head → base; the last one is the root.
-    assert revisions[-1].down_revision is None
-    # An upgrade starts at the revision stamped by the installed release.
-    released_heads = {
-        "2068e0410f83", "b7d41e9c2a30", "b3fef8968d06", "a1c4e7d90b21", "c9d2e4f7a815",
-        "d4e8f2a6b913", METHOD_WIDTH_REVISION, GEO_ASN_REVISION, INSTANCE_HEARTBEATS_REVISION,
-        AUTH_SESSIONS_REVISION, "47b5f6c769ad", "b7e3d1f04a26", "c3f9a2d17e58", "a7c3e9f1b4d2", "b273591de846",
-    }
-    assert released_heads <= {revision.revision for revision in revisions}
+    # Inserting a migration before a released stamp skips it on existing databases.
+    released_through_v029 = [
+        "3aabc8810af0", "2068e0410f83", "b7d41e9c2a30", SWAP_REVISION, CAGG_REFRESH_REVISION,
+        "b3fef8968d06", "a1c4e7d90b21", "c9d2e4f7a815", "d4e8f2a6b913", METHOD_WIDTH_REVISION,
+        GEO_ASN_REVISION, IMPORT_CUTOFF_REVISION, LOKI_IMPORTS_REVISION, "18be2778bd7c",
+        INSTANCE_HEARTBEATS_REVISION, AUTH_SESSIONS_REVISION, DEBUG_LOG_FORMAT_REVISION,
+        DROP_LISTS_REVISION, "47b5f6c769ad", "9c41e7b2d5a8", "b7e3d1f04a26", "c3f9a2d17e58",
+        "06e06fc1eceb", ACCESS_LOG_CONNECTION_REVISION, "a7c3e9f1b4d2", "d8be9cc1651a",
+        "e9914afcf730", "b273591de846",
+    ]
+    revisions.reverse()
+    assert [rev.revision for rev in revisions[:len(released_through_v029)]] == released_through_v029
+    assert revisions[0].down_revision is None
 
 
 class _FakeConn:
