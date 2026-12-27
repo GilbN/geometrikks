@@ -195,14 +195,31 @@ bun run test        # unit tests through Vite+ (Vitest)
 CI runs the full browser suite on pushes to `develop` and `main` and on PRs that change the app, browser tests or build.
 For PRs to `develop` that change only docs, the site, the extension or selected test files, CI runs a shorter suite.
 [The selection rules](https://github.com/GilbN/geometrikks/blob/develop/.github/scripts/smoke-scope.cjs) list the paths that qualify.
-To run the shorter suite locally, set `CI_SMOKE_SCOPE=essential` for the command below.
+
+To see which tests CI runs, list the short suite (three shards) or the full suite (ten shards).
+These commands work without a running app. The list reporter leaves your last HTML and JSON reports intact.
+
+```bash
+CI_SMOKE_SCOPE=essential bun run test:smoke --list --reporter=list
+CI_SMOKE_SCOPE=full bun run test:smoke --list --reporter=list
+```
+
+To refresh `tests/browser/smoke-durations.json`, download all ten `smoke-results-*` artifacts from each of several successful full runs.
+Extract each run under its own folder in `reports/`. Keep the artifact names as subfolders.
+Short runs alone leave out the timings for tests outside the short suite.
+
+```bash
+node .github/scripts/smoke-shards.cjs durations reports/*/smoke-results-*/results.json > smoke-durations.new.json
+```
+
+Check that the new file includes every test in the full list before replacing `tests/browser/smoke-durations.json`.
 
 The Playwright smoke tests need a running app. CI uses the production image. Playwright does not read `.env`. Without `SMOKE_ADMIN_PASSWORD`, tests such as `chart-options.pw.ts` fail.
 
 1. Install Chromium once with `bunx playwright install chromium`.
 2. Start the app.
 3. If the app uses a different address, set `SMOKE_BASE_URL`. The default is `http://127.0.0.1:8000`.
-4. Run the smoke tests with the app's admin credentials in `SMOKE_ADMIN_USER` and `SMOKE_ADMIN_PASSWORD`.
+4. Run the smoke tests with the app's admin credentials in `SMOKE_ADMIN_USER` and `SMOKE_ADMIN_PASSWORD`. Set `CI_SMOKE_SCOPE=essential` for the shorter suite.
 
 ```bash
 SMOKE_ADMIN_USER=admin SMOKE_ADMIN_PASSWORD=your-admin-password bun run test:smoke
