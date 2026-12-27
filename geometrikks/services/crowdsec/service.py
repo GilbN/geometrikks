@@ -35,6 +35,19 @@ def manual_reason(decision_type: DecisionType) -> str:
     return f"manual {decision_type} from GeoMetrikks"
 
 
+class _StreamBody(msgspec.Struct):
+    # Both keys are JSON null when nothing changed.
+    new: list[Decision] | None = None
+    deleted: list[Decision] | None = None
+
+
+# A blocklist makes these bodies tens of megabytes. Typed decoding takes under half
+# of the time of resp.json() plus convert, and a worker thread would not help,
+# because msgspec holds the GIL while it decodes.
+_decisions_decoder = msgspec.json.Decoder(list[Decision] | None, strict=False)
+_stream_decoder = msgspec.json.Decoder(_StreamBody | None, strict=False)
+
+
 def _event_timestamp(value: str) -> str:
     """Convert Go's time.String format to RFC 3339 for browser date parsing."""
     match = re.fullmatch(r"(\d{4}-\d{2}-\d{2}) ([\d:.]+) ([+-]\d{4}) \S+", value)
@@ -165,7 +178,7 @@ class CrowdSecService:
         except httpx2.HTTPError as exc:
             raise CrowdSecUnavailableError(f"LAPI unreachable: {exc}") from exc
         # The LAPI returns JSON null when no decisions match.
-        return msgspec.convert(resp.json() or [], list[Decision], strict=False)
+        return _decisions_decoder.decode(resp.content) or []
 
     async def get_decisions_for_ip(self, ip: str) -> list[Decision]:
         """Active decisions for a single IP (log-row / map popovers)."""
@@ -182,7 +195,7 @@ class CrowdSecService:
 
         Raises:
             CrowdSecAuthError: The LAPI rejected the bouncer API key.
-            CrowdSecUnavailableError: The LAPI is unreachable or errored.
+            CrowdSecUnavailableError: The LAPI is unreachable, errored or sent an unreadable answer.
         """
         params = {"dedup": "false", "scopes": "ip,range,country,as"}
         if startup:
@@ -202,12 +215,11 @@ class CrowdSecService:
             raise CrowdSecUnreachableError(f"LAPI unreachable: {exc}") from exc
         except httpx2.HTTPError as exc:
             raise CrowdSecUnavailableError(f"LAPI unreachable: {exc}") from exc
-        body = resp.json() or {}
-        # Both keys are JSON null when nothing changed.
-        return DecisionStreamDelta(
-            new=msgspec.convert(body.get("new") or [], list[Decision], strict=False),
-            deleted=msgspec.convert(body.get("deleted") or [], list[Decision], strict=False),
-        )
+        try:
+            body = _stream_decoder.decode(resp.content) or _StreamBody()
+        except msgspec.DecodeError as exc:
+            raise CrowdSecUnavailableError(f"LAPI sent an unreadable answer: {exc}") from exc
+        return DecisionStreamDelta(new=body.new or [], deleted=body.deleted or [])
 
     async def ping(self) -> bool:
         """Reachability probe for the status endpoint; never raises."""

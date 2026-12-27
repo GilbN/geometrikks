@@ -62,6 +62,88 @@ def _frame(before: Mapping[IpKey, Decision], after: Mapping[IpKey, Decision]) ->
     }
 
 
+class _DecisionSet:
+    """The active decisions, indexed by id and by IP.
+
+    A worker thread builds the next set while requests read this one, so
+    nothing changes a set once the poller holds it.
+    """
+
+    def __init__(
+        self,
+        by_id: Mapping[int, _Held] | None = None,
+        ip_types: Mapping[str, dict[str, frozenset[int]]] | None = None,
+    ) -> None:
+        self.by_id: dict[int, _Held] = dict(by_id or {})
+        # IP -> decision type -> ids of the Ip-scoped decisions held. The copy
+        # shares its inner dicts with the old set, so replace them, never edit them.
+        self.ip_types: dict[str, dict[str, frozenset[int]]] = dict(ip_types or {})
+
+    def apply(self, delta: DecisionStreamDelta) -> tuple[_DecisionSet, DecisionFrame]:
+        """Patch the decisions with one delta, deletions first."""
+        keys = list(dict.fromkeys(
+            (ip, decision.type)
+            for decision in (*delta.deleted, *delta.new)
+            if (ip := _ip_of(decision)) is not None
+        ))
+        patched = _DecisionSet(self.by_id, self.ip_types)
+        for decision in delta.deleted:
+            if decision.id is not None:
+                patched._drop(decision.id)
+        now = datetime.now(UTC)
+        for decision in delta.new:
+            patched._hold(decision, now)
+        return patched, _frame(self._longest(keys), patched._longest(keys))
+
+    @classmethod
+    def of(cls, decisions: list[Decision]) -> _DecisionSet:
+        built = cls()
+        now = datetime.now(UTC)
+        for decision in decisions:
+            built._hold(decision, now)
+        return built
+
+    def changes_since(self, previous: _DecisionSet) -> DecisionFrame:
+        return _frame(previous._longest(previous._ip_keys()), self._longest(self._ip_keys()))
+
+    def _hold(self, decision: Decision, now: datetime) -> None:
+        if decision.id is None:
+            return
+        self._drop(decision.id)
+        expires_at = now + timedelta(seconds=go_duration_seconds(decision.duration))
+        self.by_id[decision.id] = _Held(decision, expires_at)
+        if (ip := _ip_of(decision)) is not None:
+            types = self.ip_types.get(ip, {})
+            ids = types.get(decision.type, frozenset())
+            self.ip_types[ip] = {**types, decision.type: ids | {decision.id}}
+
+    def _drop(self, decision_id: int) -> None:
+        held = self.by_id.pop(decision_id, None)
+        if held is None or (ip := _ip_of(held.decision)) is None:
+            return
+        types = dict(self.ip_types[ip])
+        if ids := types[held.decision.type] - {decision_id}:
+            types[held.decision.type] = ids
+        else:
+            del types[held.decision.type]
+        if types:
+            self.ip_types[ip] = types
+        else:
+            del self.ip_types[ip]
+
+    def _longest(self, keys: Iterable[IpKey]) -> dict[IpKey, Decision]:
+        """The longest-lived decision held on each IP and type that has one."""
+        longest: dict[IpKey, Decision] = {}
+        for ip, kind in keys:
+            ids = self.ip_types.get(ip, {}).get(kind)
+            if ids:
+                longest[ip, kind] = max((self.by_id[i] for i in ids), key=lambda held: held.expires_at).decision
+        return longest
+
+    def _ip_keys(self) -> list[IpKey]:
+        return [(ip, kind) for ip, types in self.ip_types.items() for kind in types]
+
+
 class CrowdSecStreamPoller:
     """Polls ``GET /v1/decisions/stream``, keeps every active decision, and broadcasts deltas.
 
@@ -81,9 +163,8 @@ class CrowdSecStreamPoller:
         self._resync_seconds = resync_seconds
         self._lock = asyncio.Lock()
         self._synced_at: float | None = None
-        self._decisions: dict[int, _Held] = {}
-        # IP -> decision type -> ids of the Ip-scoped decisions held.
-        self._ip_types: dict[str, dict[str, set[int]]] = {}
+        self._incomplete = False
+        self._held = _DecisionSet()
         self._lapi_reachable: bool | None = None
         self._last_success: datetime | None = None
         self._subscribers: set[asyncio.Queue[DecisionFrame]] = set()
@@ -117,7 +198,7 @@ class CrowdSecStreamPoller:
 
     def ip_decision_types(self) -> Mapping[str, Collection[str]] | None:
         """The decision types on each IP under an Ip-scoped decision, or None when not current."""
-        return self._ip_types if self._current() else None
+        return self._held.ip_types if self._current() else None
 
     def decisions(
         self, *, scopes: Collection[str] | None = None, origins: Collection[str] | None = None
@@ -131,7 +212,7 @@ class CrowdSecStreamPoller:
             return None
         now = datetime.now(UTC)
         active: list[Decision] = []
-        for held in self._decisions.values():
+        for held in self._held.by_id.values():
             decision = held.decision
             if (scopes is not None and decision.scope not in scopes) or (
                 origins is not None and decision.origin not in origins
@@ -183,13 +264,14 @@ class CrowdSecStreamPoller:
             await self._poll()
 
     async def _poll(self) -> None:
-        # After a failure, poll the full state. The LAPI may have moved this
-        # key's stream position past a delta that never arrived.
+        # After a poll that failed or was cancelled, poll the full state. The LAPI
+        # may have moved this key's stream position past a delta never applied.
         full = (
             self._synced_at is None
-            or self._lapi_reachable is False
+            or self._incomplete
             or time.monotonic() - self._synced_at >= self._resync_seconds
         )
+        self._incomplete = True
         try:
             delta: DecisionStreamDelta = await self._service.get_decisions_stream(startup=full)
             if not full and any(decision.origin in _REPLACED_ORIGINS for decision in delta.new):
@@ -199,11 +281,12 @@ class CrowdSecStreamPoller:
             logger.warning("CrowdSec stream poll failed: %s", exc)
             self._set_reachable(False)
             return
-        if self._lapi_reachable is False:
-            logger.success("crowdsec_stream_connected")  # ty: ignore[missing-attribute]
         # Update the decisions before any frame goes out, since a subscriber
         # refetches /banned-ips when a frame arrives.
-        frame = self._replace(delta.new) if full else self._apply(delta)
+        frame = await self._replace(delta.new) if full else await self._apply(delta)
+        self._incomplete = False
+        if self._lapi_reachable is False:
+            logger.success("crowdsec_stream_connected")  # ty: ignore[missing-attribute]
         self._set_reachable(True)
         if frame is None or (not frame["added"] and not frame["deleted"]):
             return
@@ -213,71 +296,25 @@ class CrowdSecStreamPoller:
         )
         self._broadcast(frame)
 
-    def _hold(self, decision: Decision, now: datetime) -> None:
-        if decision.id is None:
-            return
-        self._drop(decision.id)
-        expires_at = now + timedelta(seconds=go_duration_seconds(decision.duration))
-        self._decisions[decision.id] = _Held(decision, expires_at)
-        if (ip := _ip_of(decision)) is not None:
-            self._ip_types.setdefault(ip, {}).setdefault(decision.type, set()).add(decision.id)
-
-    def _drop(self, decision_id: int) -> None:
-        held = self._decisions.pop(decision_id, None)
-        if held is None or (ip := _ip_of(held.decision)) is None:
-            return
-        types = self._ip_types[ip]
-        ids = types[held.decision.type]
-        ids.discard(decision_id)
-        if not ids:
-            del types[held.decision.type]
-        if not types:
-            del self._ip_types[ip]
-
-    def _longest(self, keys: Iterable[IpKey]) -> dict[IpKey, Decision]:
-        """The longest-lived decision held on each IP and type that has one."""
-        longest: dict[IpKey, Decision] = {}
-        for ip, kind in keys:
-            ids = self._ip_types.get(ip, {}).get(kind)
-            if ids:
-                longest[ip, kind] = max((self._decisions[i] for i in ids), key=lambda held: held.expires_at).decision
-        return longest
-
-    def _ip_keys(self) -> list[IpKey]:
-        return [(ip, kind) for ip, types in self._ip_types.items() for kind in types]
-
-    def _apply(self, delta: DecisionStreamDelta) -> DecisionFrame:
-        """Patch the decisions with one delta, deletions first."""
-        keys = list(dict.fromkeys(
-            (ip, decision.type)
-            for decision in (*delta.deleted, *delta.new)
-            if (ip := _ip_of(decision)) is not None
-        ))
-        before = self._longest(keys)
-        for decision in delta.deleted:
-            if decision.id is not None:
-                self._drop(decision.id)
-        now = datetime.now(UTC)
-        for decision in delta.new:
-            self._hold(decision, now)
-        return _frame(before, self._longest(keys))
-
-    def _replace(self, decisions: list[Decision]) -> DecisionFrame | None:
-        """Rebuild the decisions from the full state. Returns the difference as a frame, or None on the first load."""
-        before = self._longest(self._ip_keys())
-        self._decisions = {}
-        self._ip_types = {}
-        now = datetime.now(UTC)
-        for decision in decisions:
-            self._hold(decision, now)
-        first_load = self._synced_at is None
-        self._synced_at = time.monotonic()
-        if first_load:
-            logger.info("crowdsec_decisions_loaded", decisions=len(self._decisions), ips=len(self._ip_types))
+    async def _apply(self, delta: DecisionStreamDelta) -> DecisionFrame | None:
+        if not delta.new and not delta.deleted:
             return None
-        frame = _frame(before, self._longest(self._ip_keys()))
+        self._held, frame = await asyncio.to_thread(self._held.apply, delta)
+        return frame
+
+    async def _replace(self, decisions: list[Decision]) -> DecisionFrame | None:
+        """Rebuild the decisions from the full state. Returns the difference as a frame, or None on the first load."""
+        rebuilt = await asyncio.to_thread(_DecisionSet.of, decisions)
+        first_load = self._synced_at is None
+        frame = None if first_load else await asyncio.to_thread(rebuilt.changes_since, self._held)
+        self._held = rebuilt
+        self._synced_at = time.monotonic()
+        held, ips = len(rebuilt.by_id), len(rebuilt.ip_types)
+        if frame is None:
+            logger.info("crowdsec_decisions_loaded", decisions=held, ips=ips)
+            return None
         logger.debug(
-            "crowdsec_decisions_resynced", decisions=len(self._decisions), ips=len(self._ip_types),
+            "crowdsec_decisions_resynced", decisions=held, ips=ips,
             added=len(frame["added"]), deleted=len(frame["deleted"]),
         )
         return frame

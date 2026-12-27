@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
@@ -424,6 +425,85 @@ async def test_resync_replaces_the_set_and_broadcasts_the_difference():
         "deleted": [{"ip": "5.6.7.8", "type": "captcha", "origin": "CAPI"}],
     }
     assert queue.empty()
+    await service.aclose()
+
+
+@pytest.mark.parametrize("resync_seconds", [0, 600], ids=["resync", "delta"])
+async def test_a_large_update_leaves_the_event_loop_and_the_old_decisions_readable(monkeypatch, resync_seconds):
+    """resync_seconds=0 makes the second poll a full rebuild; otherwise it applies a delta."""
+    respond = StreamResponder([
+        {"new": [decision("1.2.3.4"), decision("5.6.7.8", id=43)], "deleted": None},
+        {"new": [decision("5.6.7.8", id=43), decision("5.6.7.8", "captcha", id=45), decision("9.9.9.9", id=44)],
+         "deleted": [decision("1.2.3.4")]},
+    ])
+    service = make_service(respond)
+    poller = CrowdSecStreamPoller(service, resync_seconds=resync_seconds)
+    await poller.poll()
+    old = {"1.2.3.4": {"ban"}, "5.6.7.8": {"ban"}}
+
+    updating = asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+    parse_ip = stream.canonical_ip
+
+    def parse_last_ip_slowly(value: str) -> str | None:
+        if value == "9.9.9.9":
+            loop.call_soon_threadsafe(updating.set)
+            assert release.wait(timeout=5), "the event loop could not run during the update"
+        return parse_ip(value)
+
+    monkeypatch.setattr(stream, "canonical_ip", parse_last_ip_slowly)
+    async with asyncio.TaskGroup() as tasks:
+        tasks.create_task(poller.poll())
+        await asyncio.wait_for(updating.wait(), timeout=10)
+        # A reader that started before the update keeps what it had.
+        held = poller.ip_decision_types()
+        during = tracked(poller)
+        release.set()
+
+    assert during == old
+    assert tracked(poller) == {"5.6.7.8": {"ban", "captcha"}, "9.9.9.9": {"ban"}}
+    assert held is not None
+    assert {ip: set(types) for ip, types in held.items()} == old
+    await service.aclose()
+
+
+async def test_a_poll_cancelled_during_the_update_is_followed_by_a_full_resync(monkeypatch):
+    # The LAPI already moved the stream position, so no later delta carries 5.6.7.8.
+    respond = StreamResponder([
+        {"new": [decision("1.2.3.4")], "deleted": None},
+        {"new": [decision("5.6.7.8", id=43)], "deleted": None},
+        {"new": [decision("1.2.3.4"), decision("5.6.7.8", id=43)], "deleted": None},
+    ])
+    service = make_service(respond)
+    poller = make_poller(service)
+    await poller.poll()
+
+    async def cancelled(*_args):
+        raise asyncio.CancelledError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(stream.asyncio, "to_thread", cancelled)
+        with pytest.raises(asyncio.CancelledError):
+            await poller.poll()
+    await poller.poll()
+
+    assert [call["params"] for call in respond.calls] == [STARTUP, DELTA, STARTUP]
+    assert tracked(poller) == {"1.2.3.4": {"ban"}, "5.6.7.8": {"ban"}}
+    await service.aclose()
+
+
+async def test_an_unreadable_answer_counts_as_a_failed_poll():
+    respond = StreamResponder([
+        {"new": [decision("1.2.3.4")], "deleted": None},
+        {"new": [decision("5.6.7.8", id=43, scenario=None)], "deleted": None},
+    ])
+    service = make_service(respond)
+    poller = make_poller(service)
+    await poller.poll()
+    await poller.poll()
+    assert poller.lapi_reachable is False
+    assert poller.decisions() is None
     await service.aclose()
 
 
