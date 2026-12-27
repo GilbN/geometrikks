@@ -372,17 +372,17 @@ CLIPS: tuple[Clip, ...] = (
         id="tour-clip",
         title="A tour of GeoMetrikks",
         alt=(
-            "Check flagged traffic in Overview, follow requests on the live map and in Traffic flow, then search "
-            "the logs, check an IP's approximate location and review Security and Status."
+            "Follow a top IP on the map, explore Geo Logs and trace server errors from Traffic flow to Access Logs. "
+            "Inspect an IP, review error and debug logs, then check Security and Status."
         ),
         cuts=("desktop", "phone"),
         chapters=(
-            "Overview", "Flagged traffic", "Map", "Analytics", "Traffic flow", "Access logs", "Search",
-            "IP inspector", "Error logs", "Geo logs", "Security", "Status",
+            "Overview", "Flagged traffic", "Map", "Top IPs", "Geo Logs", "Analytics", "Traffic flow",
+            "Access Logs", "Search", "IP inspector", "Error Logs", "Debug Logs", "Security", "Status",
         ),
         phone_alt=(
-            "On a phone, check flagged traffic, explore the live map and Traffic flow, see an IP's approximate location, "
-            "then review Error logs, Security and Status."
+            "On a phone, follow a top IP on the map, open a city in Geo Logs and trace server errors to Access Logs. "
+            "Inspect an IP, review error and debug logs, then check Security and Status."
         ),
     ),
     # Last, because its ban and report change the run's state.

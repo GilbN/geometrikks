@@ -19,7 +19,7 @@ type Screen = {
 };
 
 const screens: Screen[] = [
-  { id: "tour", label: "Tour", path: "", clip: { desktop: "tour-desktop", phone: "tour-phone" }, cap: "Tour. Check flagged traffic, trace server errors through Traffic flow and open an IP from search to see its approximate location. Both recordings use simulated traffic and security data." },
+  { id: "tour", label: "Tour", path: "", clip: { desktop: "tour-desktop", phone: "tour-phone" }, cap: "Tour. Select a top IP on the map, explore cities in Geo Logs and trace server errors from Traffic flow to Access Logs. Both recordings use simulated traffic and security data." },
   { id: "map", label: "Map", scene: "live", path: "map", cap: "Live map. Show requests as markers, clusters or a heatmap on a flat map or globe, over a street map or satellite imagery. Switch to the Banned IPs view to see where CrowdSec bans come from. Live routes end at the server location you configure." },
   { id: "overview", label: "Overview", scene: "dashboard", cap: "Overview. Compare requests with the previous period, check CrowdSec decisions and see when a proxy problem first appeared." },
   { id: "analytics", label: "Analytics", scene: "analytics", cap: "Analytics. Request volume, response codes, latency percentiles, bandwidth, top URLs by host, user agents and ASNs." },
