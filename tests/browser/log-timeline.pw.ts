@@ -31,6 +31,10 @@ function hours(from: number, to: number) {
  * as the server's do. Rows sit a second apart back from the range's end, so the first stays in the newest hour.
  */
 async function mockTraffic(page: Page, extraFirstHour = 0) {
+  await page.addInitScript(() => {
+    localStorage.mutedIpsVersion = "empty"
+  })
+  await page.route("**/api/v1/muted-ips", (route) => route.fulfill({ json: [] }))
   const timeline: URL[] = []
   const list: URL[] = []
   const range = (url: URL) => ({
@@ -94,7 +98,9 @@ const rangeButton = (page: Page) => page.locator('button[aria-label^="Time range
 
 async function stripReady(page: Page) {
   await expect(strip(page).locator(".recharts-bar path").first()).toBeVisible()
-  await page.waitForLoadState("networkidle")
+  await expect(page.locator('table tr[data-index="0"]')).toBeVisible()
+  // Wait for stable bounds without hovering a bucket, which hides the total.
+  await chart(page).scrollIntoViewIfNeeded()
 }
 
 /** Where a fraction of the way across the chart's bars sits on screen. */
