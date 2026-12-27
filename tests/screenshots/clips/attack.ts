@@ -102,8 +102,9 @@ async function desktop({ page, director, take, record, poster }: ClipContext): P
   director.chapter("IP inspector")
   await director.click(popup.first().getByRole("button", { name: `Inspect ${ip}` }))
   await expect(dock(page)).toBeVisible({ timeout: LOAD_TIMEOUT })
-  await inspectScanner(dock(page), director)
-  await director.dwell(1_500)
+  const location = await inspectScanner(dock(page), director)
+  await director.glide(location)
+  await director.dwell(2_700)
   poster()
   await requestSpike(dock(page), director)
 
@@ -235,7 +236,7 @@ async function phone({ page, director, take, record, poster }: ClipContext): Pro
   const drawer = page.getByRole("dialog", { name: new RegExp(`^${ip.replace(/[.:]/g, "\\$&")} `) })
   await expect(drawer).toBeVisible({ timeout: LOAD_TIMEOUT })
   await inspectScanner(drawer, director)
-  await director.dwell(1_500)
+  await director.dwell(2_700)
   poster()
   await requestSpike(drawer, director)
 

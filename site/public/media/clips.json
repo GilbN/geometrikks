@@ -4,56 +4,64 @@
     "tour-desktop": {
       "width": 1280,
       "height": 692,
-      "duration": 111.1,
-      "alt": "Check flagged traffic in Overview, follow requests on the live map and in Traffic flow, then search the logs, check an IP's approximate location and review Security and Status.",
+      "duration": 100.97,
+      "alt": "Follow a top IP on the map, explore Geo Logs and trace server errors from Traffic flow to Access Logs. Inspect an IP, review error and debug logs, then check Security and Status.",
       "chapters": [
         {
           "label": "Overview",
-          "start": 0.003
+          "start": 0.001
         },
         {
           "label": "Flagged traffic",
-          "start": 5.081
+          "start": 2.637
         },
         {
           "label": "Map",
-          "start": 14.781
+          "start": 9.673
+        },
+        {
+          "label": "Top IPs",
+          "start": 21.903
+        },
+        {
+          "label": "Geo Logs",
+          "start": 28.379
         },
         {
           "label": "Analytics",
-          "start": 27.596
+          "start": 43.275
         },
         {
           "label": "Traffic flow",
-          "start": 41.019
+          "start": 51.704
         },
         {
-          "label": "Access logs",
-          "start": 49.535
+          "label": "Access Logs",
+          "start": 59.404
         },
         {
           "label": "Search",
-          "start": 64.856
+          "start": 67.184
         },
         {
           "label": "IP inspector",
-          "start": 67.594
+          "start": 69.831
         },
         {
-          "label": "Error logs",
-          "start": 78.002
+          "label": "Error Logs",
+          "start": 74.65
         },
         {
-          "label": "Geo logs",
-          "start": 91.287
+          "label": "Debug Logs",
+          "start": 85.123
         },
         {
           "label": "Security",
-          "start": 95.977
+          "start": 89.261
         },
         {
           "label": "Status",
-          "start": 105.197
+          "start": 96.923
         }
       ],
       "files": {
@@ -64,53 +72,65 @@
     },
     "tour-phone": {
       "width": 590,
-      "height": 1280,
-      "duration": 57.93,
-      "alt": "On a phone, check flagged traffic, explore the live map and Traffic flow, see an IP's approximate location, then review Error logs, Security and Status.",
+      "height": 1278,
+      "duration": 78.33,
+      "alt": "On a phone, follow a top IP on the map, open a city in Geo Logs and trace server errors to Access Logs. Inspect an IP, review error and debug logs, then check Security and Status.",
       "chapters": [
         {
           "label": "Overview",
-          "start": 0.003
+          "start": 0.001
         },
         {
           "label": "Flagged traffic",
-          "start": 2.005
+          "start": 2.003
         },
         {
           "label": "Map",
-          "start": 8.165
+          "start": 7.746
+        },
+        {
+          "label": "Top IPs",
+          "start": 13.305
+        },
+        {
+          "label": "Geo Logs",
+          "start": 20.474
         },
         {
           "label": "Analytics",
-          "start": 14.442
+          "start": 34.429
         },
         {
           "label": "Traffic flow",
-          "start": 18.063
+          "start": 37.066
         },
         {
-          "label": "Access logs",
-          "start": 25.235
+          "label": "Access Logs",
+          "start": 45.022
         },
         {
           "label": "Search",
-          "start": 31.089
+          "start": 50.715
         },
         {
           "label": "IP inspector",
-          "start": 33.667
+          "start": 53.206
         },
         {
-          "label": "Error logs",
-          "start": 40.619
+          "label": "Error Logs",
+          "start": 56.991
+        },
+        {
+          "label": "Debug Logs",
+          "start": 64.421
         },
         {
           "label": "Security",
-          "start": 48.025
+          "start": 68.399
         },
         {
           "label": "Status",
-          "start": 52.726
+          "start": 73.106
         }
       ],
       "files": {
