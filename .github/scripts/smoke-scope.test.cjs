@@ -1,21 +1,18 @@
 const assert = require("node:assert/strict")
 const test = require("node:test")
-const { smokeScope, smokeScopes, predict, compare } = require("./smoke-scope.cjs")
+const { smokeScopes, predict, compare } = require("./smoke-scope.cjs")
 
 const pr = { event: "pull_request", branch: "develop", base: "base", head: "head" }
 const docs = () => ["site/content/page.mdx"]
 
 test("only PRs to develop with a known, unrelated diff use the short suite", () => {
   assert.equal(
-    smokeScope(pr, () => [...docs(), "extension/popup.ts", "tests/test_logs.py"]),
+    smokeScopes(pr, () => [...docs(), "extension/popup.ts", "tests/test_logs.py"]).scope,
     "essential",
   )
-  assert.equal(smokeScope({ ...pr, event: "push" }, docs), "full")
-  assert.equal(smokeScope({ ...pr, branch: "main" }, docs), "full")
-  assert.equal(
-    smokeScope(pr, () => []),
-    "full",
-  )
+  assert.equal(smokeScopes({ ...pr, event: "push" }, docs).scope, "full")
+  assert.equal(smokeScopes({ ...pr, branch: "main" }, docs).scope, "full")
+  assert.equal(smokeScopes(pr, () => []).scope, "full")
 })
 
 test("one application, browser, fixture or unknown path requires all tests", () => {
@@ -29,11 +26,7 @@ test("one application, browser, fixture or unknown path requires all tests", () 
     ".github/workflows/ci.yml",
     "new-directory/guide.md",
   ]) {
-    assert.equal(
-      smokeScope(pr, () => [...docs(), file]),
-      "full",
-      file,
-    )
+    assert.equal(smokeScopes(pr, () => [...docs(), file]).scope, "full", file)
   }
 })
 

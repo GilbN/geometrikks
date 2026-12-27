@@ -174,7 +174,6 @@ function main([command, ...args]) {
 if (require.main === module) main(process.argv.slice(2))
 
 module.exports = {
-  smokeScope: (...args) => smokeScopes(...args).scope,
   smokeScopes,
   predict,
   compare,
