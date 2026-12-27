@@ -11,8 +11,6 @@ every request with MaxMind GeoLite2, and shows the result on a
 real-time map and a traffic analytics dashboard. It runs on your own
 hardware from one Docker image.
 
-This 42-second tour shows the live map, Geo Logs, Traffic flow and the IP inspector.
-
 https://github.com/user-attachments/assets/efceb6c2-7f1f-4f7c-bea5-d5575d400a9e
 
 [Watch the full desktop and phone tours](https://geometrikks.dev/#screens)
