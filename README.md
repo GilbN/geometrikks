@@ -13,8 +13,6 @@ hardware from one Docker image.
 
 https://github.com/user-attachments/assets/efceb6c2-7f1f-4f7c-bea5-d5575d400a9e
 
-[Watch the full desktop and phone tours](https://geometrikks.dev/#screens)
-
 ## Quickstart
 
 You need Docker. The image is published to GHCR for `amd64` and `arm64`.
