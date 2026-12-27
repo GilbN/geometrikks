@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict")
 const test = require("node:test")
-const { smokeScopes, predict, compare } = require("./smoke-scope.cjs")
+const { smokeScopes, coreKeys, predict, compare } = require("./smoke-scope.cjs")
 
 const pr = { event: "pull_request", branch: "develop", base: "base", head: "head" }
 const docs = () => ["site/content/page.mdx"]
@@ -74,23 +74,34 @@ const report = (...names) => ({
         title: "test",
         id,
         ok: true,
-        tests: [{ projectName: "smoke", results: [{ status: "passed" }] }],
+        tests: [{ projectName: "smoke", results: [{ status: "passed", duration: 1200 }] }],
       },
     ],
   })),
 })
 
 test("the trial keeps security checks, new specs and links between pages", () => {
-  const common = ["container-smoke", "security-alert-days", "banned-map", "abuseipdb-report", "new"]
-  const list = report(
-    ...common,
-    "analytics-host-filter",
-    "record-links-map",
-    "map-focus-back",
+  const common = [
+    "container-smoke",
+    "security-alert-days",
+    "banned-map",
+    "abuseipdb-report",
+    "command-palette",
+    "new",
     "settings-phone",
+    "page-scroll",
+  ]
+  const list = report(...common, "analytics-host-filter", "record-links-map", "map-focus-back")
+  const core = coreKeys(list, {
+    essentialSpecs: ["container-smoke.pw.ts"],
+    protectedTests: ["settings-phone.pw.ts › test"],
+  })
+  const durations = Object.fromEntries(
+    list.suites.map(({ specs }) => [specs[0].file + " › test", 1]),
   )
+  delete durations["page-scroll.pw.ts › test"]
   const keep = (area) =>
-    predict(area, list, {})
+    predict(area, list, durations, core)
       .tests.filter((test) => test.selected)
       .map((test) => test.id)
   assert.deepEqual(keep("analytics"), [...common, "analytics-host-filter", "map-focus-back"])
@@ -100,18 +111,39 @@ test("the trial keeps security checks, new specs and links between pages", () =>
 })
 
 const sample = () => report("map-pill", "chart-options")
-const prediction = predict("map", sample(), { "map-pill.pw.ts › test": 3.2 })
+const timings = { "map-pill.pw.ts › test": 3.2, "chart-options.pw.ts › test": 2 }
+const prediction = predict("map", sample(), timings, new Set())
+
+test("the baseline includes whole essential files and rejects missing or repeated tests", () => {
+  const core = {
+    essentialSpecs: ["map-pill.pw.ts"],
+    protectedTests: ["chart-options.pw.ts › test"],
+  }
+  const keys = coreKeys(sample(), core)
+  assert.deepEqual([...keys], Object.keys(timings))
+  assert.throws(() => coreKeys(report("map-pill"), core), /Missing/)
+  assert.throws(() => coreKeys(report("chart-options"), core), /Missing/)
+  assert.throws(
+    () => coreKeys(sample(), { ...core, protectedTests: Object.keys(timings) }),
+    /repeated/,
+  )
+  const baseline = predict("full", sample(), timings, keys)
+  const summary = compare(baseline, sample(), "success")
+  assert.match(summary, /Core alone.*2\/2.*2.4 s/)
+  assert.doesNotMatch(summary, /Core and/)
+})
 
 test("compare reports included failures and failures that the trial would miss", () => {
-  assert.match(compare(prediction, sample(), "success"), /1\/2.*3.2 s recorded.*\nAll tests passed/)
+  assert.match(compare(prediction, sample(), "success"), /Core and map.*1\/2.*1.2 s of test time/)
   const failed = sample()
   failed.suites[0].specs[0].tests[0].results[0].status = "failed"
   failed.suites[1].specs[0].tests[0].results[0].status = "timedOut"
   const summary = compare(prediction, failed, "failure")
-  assert.match(summary, /Caught failure.*map-pill/)
-  assert.match(summary, /Missed.*failure.*chart-options/)
+  assert.match(summary, /Core alone.*missed.*map-pill/)
+  assert.match(summary, /Core and map caught failure.*map-pill/)
+  assert.match(summary, /missed.*failure.*chart-options/)
   failed.suites.shift()
-  assert.match(compare(prediction, failed, "failure"), /Missed.*chart-options.*\nInconclusive/)
+  assert.match(compare(prediction, failed, "failure"), /missed.*chart-options.*\nInconclusive/)
 })
 
 test("incomplete or inconsistent results cannot confirm a prediction", () => {
@@ -122,7 +154,7 @@ test("incomplete or inconsistent results cannot confirm a prediction", () => {
     report("map-pill", "unknown"),
     { ...sample(), errors: [{}] },
   ])
-    assert.match(compare(prediction, results, "success"), /Inconclusive/)
+    assert.match(compare(prediction, results, "success"), /timing incomplete[\s\S]*Inconclusive/)
   for (const statuses of [[], ["skipped"], ["interrupted"], ["failed", "passed"]]) {
     const results = sample()
     results.suites[1].specs[0].tests[0].results = statuses.map((status) => ({ status }))

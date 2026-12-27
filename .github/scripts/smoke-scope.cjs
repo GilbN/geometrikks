@@ -67,8 +67,8 @@ function smokeScopes({ event, branch, base, head }, files = changedFiles) {
   }
 }
 
-// Only list specs that can be omitted. Essentials, security and ban flows,
-// and new specs stay in every prediction. An empty list means another page.
+// Omit only known tests from these specs. An empty list means another page.
+// Unlisted specs include cross-page flows, bans and reports.
 const specAreas = {
   "analytics-host-filter": ["analytics", "access-logs"],
   "chart-options": ["analytics"],
@@ -99,17 +99,43 @@ const specAreas = {
   "virtual-tables": ["access-logs"],
 }
 
-function predict(area, list, durations) {
+function coreKeys(list, { essentialSpecs, protectedTests }) {
+  if (list.errors?.length) throw new Error("Playwright could not list all tests")
+  const tests = collectTests(list)
+  const files = new Set(tests.map(({ spec }) => spec.file))
+  const keys = new Set(tests.map(({ key }) => key))
+  if (keys.size !== tests.length || new Set(essentialSpecs).size !== essentialSpecs.length) {
+    throw new Error("Duplicate test key or essential spec")
+  }
+  const core = new Set(
+    tests.filter(({ spec }) => essentialSpecs.includes(spec.file)).map(({ key }) => key),
+  )
+  for (const file of essentialSpecs) {
+    if (!files.has(file)) throw new Error(`Missing essential spec: ${file}`)
+  }
+  for (const key of protectedTests) {
+    if (!keys.has(key) || core.has(key)) throw new Error(`Missing or repeated core test: ${key}`)
+    core.add(key)
+  }
+  return core
+}
+
+function predict(area, list, durations, core) {
   const narrow = Object.hasOwn(pageFiles, area)
-  if (!narrow && area !== "full" && area !== "essential") throw new Error("Missing browser scope")
+  if (!narrow && area !== "full") throw new Error("Missing browser scope")
   if (list.errors?.length) throw new Error("Playwright could not list all tests")
   const tests = collectTests(list).map(({ key, spec }) => {
     const areas = specAreas[spec.file.replace(/\.pw\.ts$/, "")]
     return {
       id: spec.id,
       key,
-      selected: !narrow || !Array.isArray(areas) || areas.includes(area),
-      seconds: durations[key],
+      core: core.has(key),
+      selected:
+        !narrow ||
+        core.has(key) ||
+        !Object.hasOwn(durations, key) ||
+        !Array.isArray(areas) ||
+        areas.includes(area),
     }
   })
   return { area, tests }
@@ -117,17 +143,17 @@ function predict(area, list, durations) {
 
 function compare({ area, tests }, report, status) {
   const expected = new Map(tests.map((test) => [test.id, test]))
-  const selected = tests.filter((test) => test.selected)
-  const seconds = selected.reduce((sum, test) => sum + test.seconds, 0)
-  const estimate = Number.isFinite(seconds)
-    ? seconds.toFixed(1) + " s recorded"
-    : "timing incomplete"
-  const summary = `The browser trial (${area}) selects ${selected.length}/${tests.length} tests in this shard (${estimate}).`
+  const rows = [{ name: "Core alone", field: "core", ms: 0 }]
+  if (area !== "full") rows.push({ name: "Core and " + area, field: "selected", ms: 0 })
   const failures = []
   let incomplete = !area || !tests.length || expected.size !== tests.length || report.errors?.length
   for (const { key, spec } of collectTests(report)) {
     const planned = expected.get(spec.id)
-    if (!spec.id || typeof planned?.selected !== "boolean" || planned.key !== key) {
+    if (
+      !spec.id ||
+      planned?.key !== key ||
+      rows.some(({ field }) => typeof planned[field] !== "boolean")
+    ) {
       incomplete = true
       continue
     }
@@ -135,22 +161,38 @@ function compare({ area, tests }, report, status) {
     const smoke = spec.tests.filter((test) => test.projectName === "smoke")
     const results = smoke.flatMap((test) => test.results ?? [])
     if (smoke.length !== 1 || results.length !== 1) incomplete = true
-    if (results.some((result) => ["failed", "timedOut"].includes(result.status))) {
-      failures.push(`- ${planned.selected ? "Caught" : "**Missed**"} failure in \`${key}\``)
-    } else if (results[0]?.status !== "passed" || !spec.ok) incomplete = true
+    const failed = results.some((result) => ["failed", "timedOut"].includes(result.status))
+    if (!failed && (results[0]?.status !== "passed" || !spec.ok)) incomplete = true
+    for (const row of rows) {
+      if (planned[row.field]) row.ms += results.length === 1 ? results[0].duration : NaN
+      if (failed)
+        failures.push(
+          `- ${row.name} ${planned[row.field] ? "caught" : "**missed**"} failure in \`${key}\``,
+        )
+    }
   }
-  if (incomplete || expected.size || (status !== "success" && !failures.length)) {
+  incomplete ||= expected.size > 0 || (status !== "success" && !failures.length)
+  if (incomplete) {
     failures.push("Inconclusive. Check the shard status and Playwright results.")
   }
-  return summary + "\n" + (failures.join("\n") || "All tests passed in this shard.")
+  const summary = rows.map(({ name, field, ms }) => {
+    const count = tests.filter((test) => test[field]).length
+    const timing =
+      !incomplete && Number.isFinite(ms)
+        ? (ms / 1000).toFixed(1) + " s of test time"
+        : "timing incomplete"
+    return `- ${name} would run ${count}/${tests.length} tests in this shard (${timing}).`
+  })
+  return [...summary, ...failures].join("\n")
 }
 
 function main([command, ...args]) {
   const read = (file) => JSON.parse(fs.readFileSync(file, "utf8"))
   if (command === "predict") {
-    const [area, list] = args
+    const [area, list, inventory] = args
+    const core = coreKeys(read(inventory), read("tests/browser/smoke-core.json"))
     console.log(
-      JSON.stringify(predict(area, read(list), read("tests/browser/smoke-durations.json"))),
+      JSON.stringify(predict(area, read(list), read("tests/browser/smoke-durations.json"), core)),
     )
     return
   }
@@ -175,6 +217,7 @@ if (require.main === module) main(process.argv.slice(2))
 
 module.exports = {
   smokeScopes,
+  coreKeys,
   predict,
   compare,
 }
