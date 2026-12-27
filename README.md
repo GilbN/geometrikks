@@ -11,6 +11,17 @@ every request with MaxMind GeoLite2, and shows the result on a
 real-time map and a traffic analytics dashboard. It runs on your own
 hardware from one Docker image.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="data/screenshots/live-desktop-light.webp">
+    <img src="data/screenshots/live-desktop-dark.webp" alt="The map in live mode on a desktop browser, with arcs carrying incoming requests to the servers" width="72%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="data/screenshots/live-phone-light.webp">
+    <img src="data/screenshots/live-phone-dark.webp" alt="The map in live mode on a phone" width="24%">
+  </picture>
+</p>
+
 https://github.com/user-attachments/assets/04f943d3-47b7-4149-a76a-f2415dcdb2cc
 
 ## Quickstart
