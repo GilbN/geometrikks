@@ -79,7 +79,7 @@ test("planShards weighs an unrecorded test at the median and starts shard 1 behi
 
 test("the last shard runs whatever the other lists do not claim", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "smoke-shards-"))
-  shards.writePlan([["a › one"], ["b › two"], ["c › three"]], dir)
+  shards.writePlan([["a › one"], ["b › two"], ["c › three"]], dir, true)
 
   assert.equal(
     fs.readFileSync(path.join(dir, "2.args"), "utf8"),
@@ -94,6 +94,15 @@ test("the last shard runs whatever the other lists do not claim", () => {
     fs.readFileSync(path.join(dir, "3.txt"), "utf8"),
     "[smoke] › a › one\n[smoke] › b › two\n",
   )
+})
+
+test("the last shard of a reduced run only takes its own tests", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "smoke-shards-"))
+  t.after(() => fs.rmSync(dir, { recursive: true }))
+  shards.writePlan([["a › one"], ["b › two"]], dir)
+  const list = path.join(dir, "2.txt")
+  assert.equal(fs.readFileSync(path.join(dir, "2.args"), "utf8"), "--test-list=" + list)
+  assert.equal(fs.readFileSync(list, "utf8"), "[smoke] › b › two\n")
 })
 
 const listed = (...specs) => ({
@@ -176,7 +185,7 @@ test("every test runs on exactly one shard, even with overlapping and unlistable
     unlistable,
   )
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "smoke-shards-"))
-  shards.writePlan(plan, dir)
+  shards.writePlan(plan, dir, unlistable.size > 0)
   const lines = plan.map((_, index) => {
     const out = path.join(dir, `${index + 1}.txt`)
     // Read like loadTestList: one entry per line, trimmed, no blanks or comments.

@@ -306,6 +306,11 @@ jobs:
           verify_lists() {
             local dir="$1" shard pid pids=() failed=0
             for shard in $(seq 1 "${total}"); do
+              if grep -q '^--test-list=' "${dir}/${shard}.args" && ! grep -q . "${dir}/${shard}.txt"; then
+                return 3
+              fi
+            done
+            for shard in $(seq 1 "${total}"); do
               list_tests "$(cat "${dir}/${shard}.args")" > "${dir}/selected-${shard}.json" &
               pids+=("$!")
               # Leave memory for the image build and browser install.
@@ -322,11 +327,14 @@ jobs:
           plan_shards() {
             local dir="${background}/plan" shard
             mkdir -p "${dir}" || return 1
-            list_tests > "${dir}/all.json" || return 1
+            list_tests > "${dir}/inventory.json" || return 1
+            node .github/scripts/smoke-scope.cjs select "${dir}/inventory.json" "${dir}/all.json" || return 1
             node .github/scripts/smoke-shards.cjs plan "${dir}/all.json" \
               tests/browser/smoke-durations.json "${total}" "${dir}" || return 1
             verify_lists "${dir}" || {
               [[ $? == 3 ]] || return 1
+              # Native sharding runs the complete inventory, including tests outside the PR selection.
+              cp "${dir}/inventory.json" "${dir}/all.json" || return 1
               for shard in $(seq 1 "${total}"); do
                 echo "--shard=${shard}/${total}" > "${dir}/${shard}.args" || return 1
               done
@@ -542,6 +550,7 @@ jobs:
             echo "| Check | Result |"
             echo "| --- | --- |"
             echo "| Overall result | ${SMOKE_JOB_STATUS} |"
+            echo "| Requested suite | ${CI_SMOKE_SCOPE} |"
             if [[ "${SMOKE_JOB_STATUS}" == "success" ]]; then
               echo "| Docker health | healthy |"
               echo "| Database readiness | ready |"
