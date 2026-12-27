@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-GeoMetrikks tails your reverse-proxy access logs (nginx, Nginx Proxy
+[GeoMetrikks](https://geometrikks.dev/) tails your reverse-proxy access logs (nginx, Nginx Proxy
 Manager, Traefik and Caddy) or reads them from Grafana Loki, geolocates
 every request with MaxMind GeoLite2, and shows the result on a
 real-time map and a traffic analytics dashboard. It runs on your own
