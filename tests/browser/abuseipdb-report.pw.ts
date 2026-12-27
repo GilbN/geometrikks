@@ -1061,7 +1061,7 @@ test.describe("portrait phone", () => {
     const report = reportButton(drawer)
     await expect(report).toContainText("reported 2 h ago")
     await expect(report).toBeEnabled()
-    await expect(drawer.getByText("Host", { exact: true })).toBeVisible()
+    await expect(drawer.getByRole("button", { name: "More filters" })).toBeVisible()
 
     await report.click()
     await expect(drawer.getByRole("heading", { name: REPORT_TITLE })).toBeVisible()
