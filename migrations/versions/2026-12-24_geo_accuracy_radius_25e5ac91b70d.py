@@ -14,8 +14,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # These views depend on the column. Startup can rebuild only the buckets with retained events.
-    with op.get_context().autocommit_block():
-        op.execute("DROP MATERIALIZED VIEW IF EXISTS ip_location_hourly_stats")
-        op.execute("DROP MATERIALIZED VIEW IF EXISTS ip_location_daily_stats")
-        op.execute("ALTER TABLE geo_events DROP COLUMN IF EXISTS accuracy_radius_km")
+    # Dropping this column would discard per-IP history after the raw events expire.
+    # Older versions can insert events without the nullable column.
+    pass
