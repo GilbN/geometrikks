@@ -67,7 +67,7 @@ test.describe("phone held sideways at 932x430", () => {
   test("the ban form opens from the right at full height and Back closes it", async ({ page }) => {
     await login(page)
     await routeWritableCrowdsec(page)
-    await page.goto("/")
+    await page.goto("/health")
     await page.goto("/security")
     await page.getByRole("button", { name: "Ban IP" }).click()
     const drawer = openDrawer(page)
@@ -89,7 +89,7 @@ test.describe("phone held sideways at 932x430", () => {
   }) => {
     await login(page)
     await routeAccessLogs(page)
-    await page.goto("/")
+    await page.goto("/health")
     await page.goto("/access-logs")
     await ipActions(page).click()
     const drawer = openDrawer(page)
@@ -106,7 +106,7 @@ test.describe("phone held sideways at 932x430", () => {
   }) => {
     await login(page)
     await routeAccessLogs(page)
-    await page.goto("/")
+    await page.goto("/health")
     await page.goto("/access-logs")
     await expect(page.getByRole("region", { name: "Request filters" })).toHaveCount(0)
     await page.getByRole("button", { name: /^Filters/ }).click()
@@ -187,7 +187,7 @@ test.describe("turning a phone with a drawer open", () => {
   }) => {
     await login(page)
     await routeAccessLogs(page)
-    await page.goto("/")
+    await page.goto("/health")
     await page.goto("/access-logs")
     await ipActions(page).click()
     const drawer = openDrawer(page)
@@ -272,7 +272,7 @@ test.describe("portrait phone", () => {
     await login(page)
     await routeAccessLogs(page)
     await routeWritableCrowdsec(page)
-    await page.goto("/")
+    await page.goto("/health")
     await page.goto("/access-logs")
     await ipActions(page).click()
     await openDrawer(page).getByRole("button", { name: "Ban IP" }).click()
@@ -442,7 +442,7 @@ test.describe("turning a phone with a form open", () => {
   test("Inspect IP tapped just before a turn opens the inspector once", async ({ page }) => {
     await login(page)
     await routeAccessLogs(page)
-    await page.goto("/")
+    await page.goto("/health")
     await page.goto("/access-logs")
     await ipActions(page).click()
     const drawer = openDrawer(page)
