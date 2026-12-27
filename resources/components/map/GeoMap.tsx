@@ -17,7 +17,7 @@ import Map, {
   type ViewStateChangeEvent,
 } from "react-map-gl/maplibre"
 import "maplibre-gl/dist/maplibre-gl.css"
-import type { Feature, FeatureCollection, GeoJsonProperties, Point } from "geojson"
+import type { Feature, GeoJsonProperties, Point } from "geojson"
 import type { GeoJSONSource, Map as MapLibreMap, MapLayerMouseEvent } from "maplibre-gl"
 
 import {
@@ -41,6 +41,7 @@ import {
 import {
   desktopFitPadding,
   FIT_PADDING,
+  MAP_PANEL_WIDTH,
   initialMapView,
   trafficView,
   trafficWindow,
@@ -88,7 +89,10 @@ import {
 } from "@/lib/map-clusters"
 import type { TopIPDTO } from "@/lib/api"
 import { crowdsecErrorMessage } from "@/lib/crowdsec-errors"
-import { LocationPanel, MapPopup, type PopupInfo } from "./MapPopup"
+import { CLUSTER_MAX_ZOOM, CLUSTER_RADIUS, TRAFFIC_TARGETS, TrafficSource } from "./TrafficSource"
+import { AccuracyLayer } from "./AccuracyLayer"
+import { useLocationAccuracy, type AccuracyTarget } from "./hooks/useLocationAccuracy"
+import { LocationPanel, MapPopup, popupForLocation, type PopupInfo } from "./MapPopup"
 import { LiveRequestCard, LiveRequestPanel, LiveRequestPopup } from "./LiveRequestPopup"
 import { LiveVitalsPill } from "./LiveVitalsPill"
 import { useMapLiveSlot } from "./map-live-slot"
@@ -131,7 +135,7 @@ import { MAPLIBRE_WORKER_URL } from "@/lib/maplibre-worker"
 
 export type LayerType = "heatmap" | "markers" | "banned"
 
-type LocationPopup = PopupInfo & { fromPreview?: boolean }
+type LocationPopup = PopupInfo & AccuracyTarget & { fromPreview?: boolean }
 type PreviewVisit = {
   index: number
   popup: LocationPopup | null
@@ -139,7 +143,7 @@ type PreviewVisit = {
   live: LiveRequest | null
   panelOpen: boolean
   showMarkers: boolean
-  pending?: { id: number; center: Coordinate }
+  pending?: { id: number; center: Coordinate; accuracy?: AccuracyTarget["previewAccuracy"] }
 }
 export type MapProjection = "mercator" | "globe"
 
@@ -161,20 +165,22 @@ function weightedPoints(
   })
 }
 
+function phoneMapPadding(map: HTMLElement) {
+  const side = isPhoneSideViewport()
+  const insets = safeAreaInsets()
+  return phoneFitPadding(FIT_PADDING, {
+    side,
+    insets,
+    topClearance: rangeChipBottom() + 12,
+    barTop: tabBarTop(),
+    pillWidth: pillWidth(measurePillSize(map)),
+    pillEdge: pillRightEdge(side, insets),
+  })
+}
+
 /** The first view and Fit to data bounds must clear the same panels. */
 function fitPadding(map: HTMLElement, controlsExpanded: boolean, railVisible: boolean) {
-  if (isPhoneLayout()) {
-    const side = isPhoneSideViewport()
-    const insets = safeAreaInsets()
-    return phoneFitPadding(FIT_PADDING, {
-      side,
-      insets,
-      topClearance: rangeChipBottom() + 12,
-      barTop: tabBarTop(),
-      pillWidth: pillWidth(measurePillSize(map)),
-      pillEdge: pillRightEdge(side, insets),
-    })
-  }
+  if (isPhoneLayout()) return phoneMapPadding(map)
   return desktopFitPadding(map.clientWidth, { controlsExpanded, railVisible })
 }
 
@@ -185,8 +191,6 @@ const INITIAL_VIEW_STATE = {
   bearing: 0,
 }
 
-const CLUSTER_MAX_ZOOM = 14
-const CLUSTER_RADIUS = 50
 // Past this many points, building the cluster index would stall the click,
 // and the landing check does the zooming instead.
 const PREDICT_MAX_FEATURES = 20_000
@@ -281,14 +285,7 @@ function GeoMapInner({
     satelliteFailed,
     ready: mapReady,
   } = useMapStyle({ satellite })
-  const {
-    clusterLayer,
-    clusterCountLayer,
-    unclusteredPointLayer,
-    unclusteredPointLabelLayer,
-    heatmap,
-    countGradient,
-  } = traffic
+  const { heatmap, countGradient } = traffic
   const { failure: mapFailure, onError: onMapError } = useMapStartFailure()
   const isMobile = usePhoneLayout()
   const liveSlot = useMapLiveSlot()
@@ -404,8 +401,19 @@ function GeoMapInner({
   const [serverMarkersEnabled, setServerMarkersEnabled] = useState(loadServerMarkersPreference)
   const [liveOverlays, setLiveOverlays] = useState<LiveOverlayPreferences>(loadLiveOverlays)
   const [controlsExpanded, setControlsExpanded] = useState(loadMapControlsPreference)
-  const railVisible = liveMode && !isMobile && liveOverlays.rail
-  const [popup, setPopup] = useState<LocationPopup | null>(null)
+  const [mapWidth, setMapWidth] = useState(0)
+  const [targetLocation, setPopup] = useState<
+    LocationPopup | Omit<AccuracyTarget, "properties"> | null
+  >(null)
+  const popup = targetLocation && "properties" in targetLocation ? targetLocation : null
+  const accuracy = useLocationAccuracy(activeLayer === "markers" ? targetLocation : null)
+
+  const dockRight = isMobile ? 0 : controlsExpanded ? MAP_PANEL_WIDTH + 24 : 68
+  const dockBelow = !isMobile && mapWidth - dockRight < 490
+  // Keep room for the selected location and its circle. The rail returns with the saved preference.
+  const railFits = mapWidth - dockRight - (MAP_PANEL_WIDTH + 24) >= (popup ? 530 : 180)
+  const railCovered = !isMobile && !!accuracy.selected && !railFits
+  const railVisible = liveMode && !isMobile && liveOverlays.rail && !railCovered
 
   // Flies to a Top IPs row or the inspector's ?focus target at the zoom
   // where it leaves its cluster, then checks the landing against the
@@ -604,6 +612,7 @@ function GeoMapInner({
       setVisits((current) =>
         current.map((entry) => ({ ...entry, showMarkers: false, pending: undefined })),
       )
+      setPopup(null)
       setLayerPreference(layer)
       closeBannedPopup()
     },
@@ -626,34 +635,36 @@ function GeoMapInner({
   // under the inspector even when the map never unmounts.
   if (visit && index < visit.index) {
     setVisits(visits.slice(0, -1))
-    setPopup(visit.popup)
+    setPopup(visit.popup ? { ...visit.popup, previewAccuracy: null } : null)
     setBannedPopup(visit.banned)
     setLivePopup(liveMode ? visit.live : null)
   }
-  const startPreview = useEffectEvent((id: number, center: Coordinate) => {
-    const panelOpen =
-      isMobile &&
-      !!(
-        livePopup ||
-        (activeLayer === "banned" && bannedPopup && bannedPopupIps.length) ||
-        (activeLayer === "markers" && popup && !popup.fromPreview)
-      )
-    setVisits([
-      ...visits,
-      {
-        index,
-        popup,
-        banned: bannedPopup,
-        live: livePopup,
-        panelOpen,
-        showMarkers: true,
-        pending: { id, center },
-      },
-    ])
-    closeBannedPopup()
-    setPopup(null)
-    setLivePopup(null)
-  })
+  const startPreview = useEffectEvent(
+    (id: number, center: Coordinate, estimate?: AccuracyTarget["previewAccuracy"]) => {
+      const panelOpen =
+        isMobile &&
+        !!(
+          livePopup ||
+          (activeLayer === "banned" && bannedPopup && bannedPopupIps.length) ||
+          (activeLayer === "markers" && popup && !popup.fromPreview)
+        )
+      setVisits([
+        ...visits,
+        {
+          index,
+          popup,
+          banned: bannedPopup,
+          live: livePopup,
+          panelOpen,
+          showMarkers: true,
+          pending: { id, center, accuracy: estimate },
+        },
+      ])
+      closeBannedPopup()
+      setPopup(null)
+      setLivePopup(null)
+    },
+  )
   const overlay = useRouterState({ select: (state) => state.location.state.overlay })
   const pending = visit?.pending
   useEffect(() => {
@@ -663,7 +674,7 @@ function GeoMapInner({
     // or a phone drawer can copy the focus onto another history entry.
     if (focusId !== undefined && state.locationPreview) {
       if (!state.overlay && visit?.index !== index) {
-        startPreview(focusId, state.locationPreview)
+        startPreview(focusId, state.locationPreview, state.locationAccuracy)
         void navigate({ search: (prev) => ({ ...prev, focus: undefined }), replace: true })
       }
       return
@@ -676,22 +687,25 @@ function GeoMapInner({
       return
     }
     if (!mapLoaded || isLoadingGeoJSON || (!geojson && !(preview && isError))) return
-    const feature = geojson?.features.find((f) => f.properties?.id === target)
+    const estimate = preview ? pending?.accuracy : undefined
+    const location = popupForLocation(geojson, target)
     setLivePopup(null)
-    if (feature && geojson) {
-      const [lng, lat] = (feature.geometry as Point).coordinates
-      setPopup({
-        longitude: lng,
-        latitude: lat,
-        properties: feature.properties as PopupInfo["properties"],
-        fromPreview: !!preview,
-      })
-      focusOn([lng, lat], markerTarget(geojson.features as unknown as Feature<Point>[], target))
+    if (location && geojson) {
+      setPopup({ ...location, fromPreview: !!preview, previewAccuracy: estimate })
+      if (!estimate?.maxAccuracyRadiusKm)
+        focusOn(
+          [location.longitude, location.latitude],
+          markerTarget(geojson.features as unknown as Feature<Point>[], target),
+        )
     } else {
       setPopup(null)
       // The map can still have a cached response from before the first hit.
       if (preview) {
-        focusOn(preview)
+        if (estimate?.maxAccuracyRadiusKm) {
+          setPopup({ longitude: preview[0], latitude: preview[1], previewAccuracy: estimate })
+        } else {
+          focusOn(preview)
+        }
         toast.info("Showing the approximate location without a traffic marker.")
       } else {
         toast.info("Location not on the map", {
@@ -1030,14 +1044,9 @@ function GeoMapInner({
         return
       }
 
-      // Show popup for unclustered point
-      setPopup({
-        longitude: geometry.coordinates[0],
-        latitude: geometry.coordinates[1],
-        properties: feature.properties as PopupInfo["properties"],
-      })
+      setPopup(popupForLocation(geojson, feature.properties.id))
     },
-    [activeLayer, liveStore, bannedIndex],
+    [activeLayer, liveStore, bannedIndex, geojson],
   )
 
   const selectTopIp = useCallback(
@@ -1048,16 +1057,13 @@ function GeoMapInner({
       setLivePopup(null)
       setPopup(null)
       if (activeLayer === "markers") {
-        const features = geojson?.features ?? []
-        const feature = features.find((f) => f.properties?.id === location.id)
-        if (feature) {
-          const [lng, lat] = (feature.geometry as Point).coordinates
-          setPopup({
-            longitude: lng,
-            latitude: lat,
-            properties: feature.properties as PopupInfo["properties"],
-          })
-          focusOn([lng, lat], markerTarget(features as unknown as Feature<Point>[], location.id))
+        const point = popupForLocation(geojson, location.id)
+        if (point && geojson) {
+          setPopup(point)
+          focusOn(
+            [point.longitude, point.latitude],
+            markerTarget(geojson.features as unknown as Feature<Point>[], location.id),
+          )
           return
         }
       } else if (activeLayer === "banned") {
@@ -1162,7 +1168,7 @@ function GeoMapInner({
   const hasBannedLocations = bannedLocations != null
   const interactiveLayerIds = useMemo(
     () => [
-      ...(activeLayer === "markers" ? ["clusters", "unclustered-point"] : []),
+      ...(activeLayer === "markers" ? TRAFFIC_TARGETS : []),
       ...(activeLayer === "banned" && hasBannedLocations ? BANNED_TARGETS : []),
       ...(liveMode && routeEffectsEnabled ? LIVE_TARGETS : []),
     ],
@@ -1194,7 +1200,11 @@ function GeoMapInner({
           trackResize={false}
           workerUrl={MAPLIBRE_WORKER_URL}
           initialViewState={initialView}
-          onLoad={() => setMapLoaded(true)}
+          onLoad={({ target }) => {
+            setMapWidth(target.getContainer().clientWidth)
+            setMapLoaded(true)
+          }}
+          onResize={({ target }) => setMapWidth(target.getContainer().clientWidth)}
           onError={onMapError}
           onMoveStart={onMoveStart}
           onClick={onClick}
@@ -1219,39 +1229,13 @@ function GeoMapInner({
             foldEsriCredit={(isMobile || phoneSide) && typeof mapStyle !== "string"}
           />
 
-          {/* GeoJSON data source */}
-          {/* The `key` only flips when the clustering requirement changes (markers
-            need clustering, heatmap does not). MapLibre reads `cluster` only at
-            source creation, so a layer switch must recreate the source for the
-            new clustering state to take effect - otherwise flipping back to
-            markers never regroups the points. Within a single layer the key is
-            stable, so data refreshes still diff via setData without remounting
-            (which would tear down and re-add every layer). */}
           {geojson && activeLayer !== "banned" && (
-            <Source
-              key={activeLayer === "markers" ? "clustered" : "plain"}
-              id="geo-data"
-              type="geojson"
-              data={geojson as unknown as FeatureCollection}
-              cluster={activeLayer === "markers"}
-              clusterMaxZoom={CLUSTER_MAX_ZOOM}
-              clusterRadius={CLUSTER_RADIUS}
-              clusterProperties={{
-                // Sum event_count for all points in the cluster
-                sum_event_count: ["+", ["get", "eventCount"]],
-              }}
-            >
-              {/* Heatmap layer */}
-              {activeLayer === "heatmap" && <Layer {...heatmap.layer} />}
-
-              {/* Cluster/Marker layers */}
-              {activeLayer === "markers" && [
-                <Layer key="cluster" {...clusterLayer} />,
-                <Layer key="cluster-count" {...clusterCountLayer} />,
-                <Layer key="unclustered-point" {...unclusteredPointLayer} />,
-                <Layer key="unclustered-point-label" {...unclusteredPointLabelLayer} />,
-              ]}
-            </Source>
+            <TrafficSource
+              data={geojson}
+              traffic={traffic}
+              heatmap={activeLayer === "heatmap"}
+              selectedId={accuracy.selected ? popup?.properties.id : undefined}
+            />
           )}
 
           {activeLayer === "banned" && bannedLocations && (
@@ -1288,7 +1272,19 @@ function GeoMapInner({
               />
             ))}
 
-          {phoneDetailPoint && (
+          {accuracy.selected && (
+            <AccuracyLayer
+              accuracy={accuracy}
+              color={mapPalette.variables["--status-3xx"]}
+              cancelFocus={cancelFocus}
+              railVisible={railVisible}
+              dockRight={dockRight}
+              dockBelow={dockBelow}
+              standalonePadding={isMobile && !popup ? phoneMapPadding : undefined}
+              belowControls={isMobile && (!phoneSide || !!(liveMode && liveSlot))}
+            />
+          )}
+          {phoneDetailPoint && !accuracy.selected && (
             <Marker
               longitude={phoneDetailPoint[0]}
               latitude={phoneDetailPoint[1]}
@@ -1316,6 +1312,9 @@ function GeoMapInner({
 
           {!isMobile && locationOpen && (
             <MapPopup
+              accuracy={accuracy}
+              dockRight={dockRight}
+              dockBelow={dockBelow}
               key={`${popup.longitude},${popup.latitude}`}
               longitude={popup.longitude}
               latitude={popup.latitude}
@@ -1361,6 +1360,7 @@ function GeoMapInner({
         )}
         {isMobile && locationOpen && (
           <LocationPanel
+            accuracy={accuracy}
             key={`${popup.longitude},${popup.latitude}`}
             longitude={popup.longitude}
             latitude={popup.latitude}
@@ -1449,8 +1449,11 @@ function GeoMapInner({
           liveMode={liveMode}
           demoTrafficMode={demoTrafficMode}
           onLiveModeChange={onLiveModeChange}
-          liveOverlays={liveOverlays}
-          onLiveOverlayChange={changeLiveOverlay}
+          liveOverlays={railCovered ? { ...liveOverlays, rail: false } : liveOverlays}
+          onLiveOverlayChange={(key, enabled) => {
+            if (key === "rail" && enabled && railCovered) accuracy.clear()
+            changeLiveOverlay(key, enabled)
+          }}
           routeEffectsEnabled={routeEffectsEnabled}
           frameRateEnabled={frameRateEnabled}
           onFrameRateChange={setFrameRateEnabled}

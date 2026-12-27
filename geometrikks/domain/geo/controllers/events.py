@@ -80,6 +80,7 @@ GEO_EVENT_SORT_FIELDS = (
     "location_id",
     "autonomous_system_number",
     "autonomous_system_organization",
+    "accuracy_radius_km",
 )
 
 

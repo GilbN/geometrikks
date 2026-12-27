@@ -462,6 +462,7 @@ class TestAsnEnrichment:
         assert record is not None
         assert record.access_log is None
         assert record.geo_data is not None
+        assert record.geo_data.accuracy_radius_km == 50
         assert record.geo_data.autonomous_system_number == 1221
         assert record.geo_data.autonomous_system_organization == "Telstra Pty Ltd"
 

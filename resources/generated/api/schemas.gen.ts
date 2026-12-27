@@ -5184,6 +5184,30 @@ export const GeoLogEntrySchema = {
     longitude: {
       type: "number",
     },
+    maxAccuracyRadiusKm: {
+      description:
+        "Largest known GeoIP radius in km for this IP at this location.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    minAccuracyRadiusKm: {
+      description:
+        "Smallest known GeoIP radius in km for this IP at this location.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     postalCode: {
       oneOf: [
         {
@@ -5235,6 +5259,8 @@ export const GeoLogEntrySchema = {
     "latitude",
     "locationId",
     "longitude",
+    "maxAccuracyRadiusKm",
+    "minAccuracyRadiusKm",
     "postalCode",
     "servers",
     "state",
@@ -7376,6 +7402,16 @@ export const ListGeoEventsGeoEventGeoLocationResponseBodySchema = {
 
 export const ListGeoEventsGeoEventResponseBodySchema = {
   properties: {
+    accuracyRadiusKm: {
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
     autonomousSystemNumber: {
       oneOf: [
         {
@@ -11417,6 +11453,30 @@ export const TopIPDTOSchema = {
       oneOf: [
         {
           $ref: "#/components/schemas/EmbeddedLocationDTO",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    maxAccuracyRadiusKm: {
+      description:
+        "Largest known GeoIP radius in km for this IP at this location.",
+      oneOf: [
+        {
+          type: "integer",
+        },
+        {
+          type: "null",
+        },
+      ],
+    },
+    minAccuracyRadiusKm: {
+      description:
+        "Smallest known GeoIP radius in km for this IP at this location.",
+      oneOf: [
+        {
+          type: "integer",
         },
         {
           type: "null",

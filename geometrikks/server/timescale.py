@@ -573,7 +573,10 @@ async def _create_ip_location_cagg(conn: AsyncConnection) -> None:
                 MAX(autonomous_system_organization) AS as_org,
                 COUNT(autonomous_system_number) AS asn_hits,
                 array_agg(DISTINCT server) AS servers,
-                COUNT(server) AS server_hits
+                COUNT(server) AS server_hits,
+                MIN(accuracy_radius_km) AS min_accuracy_radius_km,
+                MAX(accuracy_radius_km) AS max_accuracy_radius_km,
+                COUNT(accuracy_radius_km) AS accuracy_hits
             FROM geo_events
             GROUP BY bucket, location_id, ip_address
             WITH NO DATA
@@ -1362,6 +1365,11 @@ _IP_LOCATION_GENERATIONS: tuple[CaggGeneration, ...] = (
         CaggColumn("servers", "varchar(255)[]", "array_agg(DISTINCT server)"),
         CaggColumn("server_hits", "bigint", "COUNT(server)"),
     ), manual_backfill=True),
+    CaggGeneration("accuracy_hits", (
+        CaggColumn("min_accuracy_radius_km", "integer", "MIN(accuracy_radius_km)"),
+        CaggColumn("max_accuracy_radius_km", "integer", "MAX(accuracy_radius_km)"),
+        CaggColumn("accuracy_hits", "bigint", "COUNT(accuracy_radius_km)"),
+    ), manual_backfill=True),
 )
 
 IP_LOCATION_CAGGS_NAMES = ["ip_location_hourly_stats", "ip_location_daily_stats"]
@@ -1441,12 +1449,15 @@ async def _cagg_columns_need_upgrade(
 
 
 # A TimescaleDB version without in-place ADD COLUMN keeps its old per-IP aggregates.
-# Readers omit servers instead of referencing a column that could not be added.
-_server_columns_unavailable: set[str] = set()
+_unavailable_generations: set[tuple[str, str]] = set()
 
 
 def server_cagg_available(view: str) -> bool:
-    return view not in _server_columns_unavailable
+    return (view, "server_hits") not in _unavailable_generations
+
+
+def accuracy_cagg_available(view: str) -> bool:
+    return (view, "accuracy_hits") not in _unavailable_generations
 
 
 async def _add_cagg_columns(conn: AsyncConnection, views: list[str]) -> list[str]:
@@ -1475,41 +1486,37 @@ async def _add_cagg_columns(conn: AsyncConnection, views: list[str]) -> list[str
                 WHERE table_name = :view AND table_schema = 'public'
             """), {"view": view})
         }
-        missing = [column for column in CAGG_COLUMNS[view] if column.name not in existing]
-        manual_columns = {
-            column.name for generation in CAGG_GENERATIONS[view] if generation.manual_backfill
-            for column in generation.columns
-        }
-        adding_manual = False
-        try:
-            for column in missing:
-                adding_manual = column.name in manual_columns
-                # Savepoint: a failed DDL poisons the whole setup transaction, so
-                # without one the fallback DROP below would hit "current
-                # transaction is aborted" and take startup down with it.
-                async with conn.begin_nested():
-                    await conn.execute(text(
-                        f"ALTER MATERIALIZED VIEW {view} ADD COLUMN {column.ddl}"
-                    ))
-                logger.info("cagg_column_added", view=view, column=column.name)
-        except Exception as exc:
-            if adding_manual:
-                _server_columns_unavailable.add(view)
+        for generation in CAGG_GENERATIONS[view]:
+            try:
+                for column in generation.columns:
+                    if column.name in existing:
+                        continue
+                    # A failed ALTER would abort the surrounding setup transaction.
+                    async with conn.begin_nested():
+                        await conn.execute(text(
+                            f"ALTER MATERIALIZED VIEW {view} ADD COLUMN {column.ddl}"
+                        ))
+                    logger.info("cagg_column_added", view=view, column=column.name)
+            except Exception as exc:
+                if generation.manual_backfill:
+                    _unavailable_generations.add((view, generation.count))
+                    logger.warning(
+                        "server_cagg_columns_unavailable" if generation.count == "server_hits"
+                        else "accuracy_cagg_columns_unavailable",
+                        view=view, generation=generation.count, error=str(exc),
+                        detail="Existing counts preserved. In-place aggregate columns require "
+                        "TimescaleDB 2.28 or later. Check the database error and restart after fixing it.",
+                    )
+                    continue
                 logger.warning(
-                    "server_cagg_columns_unavailable", view=view, error=str(exc),
-                    detail="Existing counts preserved. In-place aggregate columns require "
-                    "TimescaleDB 2.28 or later. Check the database error and restart after fixing it.",
+                    "In-place column add failed on %s (%s). Recreating the view discards "
+                    "history older than the raw retention window.",
+                    view,
+                    exc,
                 )
-                continue
-            logger.warning(
-                "In-place column add failed on %s (%s); recreating the view. "
-                "History older than the raw retention window cannot be rebuilt "
-                "and is discarded.",
-                view,
-                exc,
-            )
-            await conn.execute(text(f"DROP MATERIALIZED VIEW IF EXISTS {view} CASCADE"))
-            dropped.append(view)
+                await conn.execute(text(f"DROP MATERIALIZED VIEW IF EXISTS {view} CASCADE"))
+                dropped.append(view)
+                break
     return dropped
 
 
@@ -1682,7 +1689,7 @@ async def setup_timescaledb(
     check_refresh_offsets(raw_retention_days=analytics.raw_retention_days)
     _reset_policy_failures()
     _set_outdated_extensions([])
-    _server_columns_unavailable.clear()
+    _unavailable_generations.clear()
 
     async with engine.begin() as conn:
         # Enable extensions

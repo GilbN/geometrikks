@@ -61,6 +61,7 @@ export function GeoLogDetailSheet({
       {!entry && <RecordPending status={status} noun="location" />}
       {entry && (
         <DetailIpBlock
+          showAccuracy
           values={geoLogIpValues(entry)}
           place={canPreview(entry) ? entry : undefined}
           recordWindow={recordWindow}

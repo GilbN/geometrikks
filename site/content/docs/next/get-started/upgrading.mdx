@@ -133,6 +133,10 @@ The Geo Logs server columns have two exceptions.
 - If the app adds the columns, earlier server data stays empty until you run [backfill-geo-servers](../operate/cli/backfills.mdx#backfill-geo-servers).
 - If the update fails, the app keeps the old aggregate and logs `server_cagg_columns_unavailable`. Geo Logs then shows no servers for ranges over 24 hours. Correct the database error, for example by upgrading TimescaleDB. Restart the app.
 
+Events recorded before the upgrade have no [accuracy radius](../features/map.mdx#accuracy-radius). If the app cannot add the radius columns, it keeps the old aggregate and logs `accuracy_cagg_columns_unavailable`. For ranges over 24 hours, complete hours or days then contribute no radius. Correct the database error and restart the app.
+
+Downgrading past this change drops the saved radii and both per-IP location aggregates. Startup can rebuild only the history covered by retained geo events.
+
 Check the app log for these events.
 
 | Event | Meaning |

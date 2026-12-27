@@ -70,6 +70,7 @@ class GeoEventRow(NamedTuple):
     location_id: int
     autonomous_system_number: int | None
     autonomous_system_organization: str | None
+    accuracy_radius_km: int | None
 
 
 class DebugRow(NamedTuple):
@@ -244,6 +245,7 @@ class TrafficGenerator:
                 ip_address=visitor.ip,
                 server=log.server,
                 location_id=self.location_ids[visitor.resolved.place.geohash],
+                accuracy_radius_km=visitor.resolved.accuracy_radius_km,
                 autonomous_system_number=visitor.resolved.asn,
                 autonomous_system_organization=visitor.resolved.asn_org,
             )

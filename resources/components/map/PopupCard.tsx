@@ -104,6 +104,8 @@ export function PopupBadge({
   return (
     <span
       style={{
+        display: "inline-block",
+        lineHeight: "normal",
         background: `color-mix(in srgb, ${markerColor} 16%, transparent)`,
         color: markerText(markerColor),
         boxShadow: "inset 0 0 0 1px color-mix(in srgb, currentColor 60%, transparent)",

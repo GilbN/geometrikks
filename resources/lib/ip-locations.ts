@@ -1,5 +1,10 @@
 import type { GeoLogEntry } from "@/generated/api/types.gen"
 
+function mergeRadius(a: number | null, b: number | null, merge: (a: number, b: number) => number) {
+  if (a == null || b == null) return a ?? b
+  return merge(a, b)
+}
+
 // Geo Logs groups IPv4 and its mapped IPv6 twin separately, even at the same point.
 export function groupIpLocations({
   items = [],
@@ -15,7 +20,22 @@ export function groupIpLocations({
     const previous = places.get(row.locationId)
     places.set(
       row.locationId,
-      previous ? { ...previous, eventCount: previous.eventCount + row.eventCount } : row,
+      previous
+        ? {
+            ...previous,
+            eventCount: previous.eventCount + row.eventCount,
+            minAccuracyRadiusKm: mergeRadius(
+              previous.minAccuracyRadiusKm,
+              row.minAccuracyRadiusKm,
+              Math.min,
+            ),
+            maxAccuracyRadiusKm: mergeRadius(
+              previous.maxAccuracyRadiusKm,
+              row.maxAccuracyRadiusKm,
+              Math.max,
+            ),
+          }
+        : row,
     )
   }
   return {

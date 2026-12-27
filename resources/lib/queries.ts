@@ -1769,7 +1769,7 @@ export function useLocationTopIPs(
   options: UseLocationTopIPsOptions = {},
 ) {
   const { enabled = true, limit = 5 } = options
-  const { range, customRange, lastRefresh } = useTimeRange()
+  const { range, customRange, lastRefresh, refetchInterval } = useTimeRange()
 
   return useQuery<LocationTopIPsResponse>({
     queryKey: queryKeys.geo.locationTopIPs(
@@ -1789,9 +1789,16 @@ export function useLocationTopIPs(
         limit,
       })
     },
+    placeholderData: (data, previous) => {
+      const key = previous?.queryKey
+      return key?.[2] === locationId &&
+        JSON.stringify(key[3]) === JSON.stringify({ range, customRange, limit })
+        ? data
+        : undefined
+    },
     enabled: enabled && locationId !== null,
     staleTime: 60 * 1000,
-    // No polling for location-specific data (on-demand only)
+    refetchInterval,
   })
 }
 

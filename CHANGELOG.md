@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Use [More filters](https://geometrikks.dev/docs/features/app-tour#access-logs) in Access Logs, Error Logs, Geo Logs and Analytics to include or exclude values from a row.
+- The map, Geo Logs, IP inspector and API show each IP’s [GeoIP accuracy radius](https://geometrikks.dev/docs/features/map#accuracy-radius) when available.
 
 ### Fixed
 

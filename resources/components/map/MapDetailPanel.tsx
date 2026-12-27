@@ -176,6 +176,7 @@ export function MapDetailPanel({
   label,
   point,
   inline = false,
+  reserveMapSpace = false,
   onClose,
   closeLabel = "Close details",
   footer,
@@ -196,6 +197,7 @@ export function MapDetailPanel({
   /** A card in the page flow under a small map, such as the Geo Logs card,
    *  instead of floating over the full-page map. It does not move the map. */
   inline?: boolean
+  reserveMapSpace?: boolean
   onClose: () => void
   closeLabel?: string
   footer?: ReactNode
@@ -258,6 +260,7 @@ export function MapDetailPanel({
   return (
     <MapPanelContext.Provider value={panelContext}>
       <section
+        data-accuracy-panel={inline ? undefined : ""}
         ref={panelRef}
         tabIndex={-1}
         role="dialog"
@@ -274,7 +277,14 @@ export function MapDetailPanel({
                   right: `max(${PHONE_RAIL_EDGE}px, env(safe-area-inset-right, 0px))`,
                   width: `min(${PHONE_PANEL_MAX_WIDTH}px, ${PHONE_PANEL_WIDTH_SHARE * 100}%)`,
                 }
-              : { bottom: "var(--tab-bar-clear)" }
+              : {
+                  bottom: "var(--tab-bar-clear)",
+                  // The camera reads the final panel height before the slide animation ends.
+                  transitionProperty: reserveMapSpace ? "none" : undefined,
+                  maxHeight: reserveMapSpace
+                    ? "min(62%,36rem,max(10rem,100% - var(--tab-bar-clear) - var(--range-chip-top) - 13rem))"
+                    : undefined,
+                }
         }
         className={cn(
           "flex flex-col overflow-hidden border border-border text-card-foreground outline-none animate-in fade-in-0 duration-200 motion-reduce:animate-none",

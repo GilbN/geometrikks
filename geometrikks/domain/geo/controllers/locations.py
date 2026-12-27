@@ -403,6 +403,8 @@ class GeoLocationController(Controller):
                 event_count=ip.event_count,
                 asn=ip.asn,
                 as_organization=ip.as_organization,
+                min_accuracy_radius_km=ip.min_accuracy_radius_km,
+                max_accuracy_radius_km=ip.max_accuracy_radius_km,
             )
             for ip in result.top_ips
         ]

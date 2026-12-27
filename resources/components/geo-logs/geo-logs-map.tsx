@@ -6,16 +6,14 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react"
 import Map, {
-  Layer,
   MapProvider,
   Marker,
   NavigationControl,
-  Source,
   type MapRef,
   type ViewState,
 } from "react-map-gl/maplibre"
 import "maplibre-gl/dist/maplibre-gl.css"
-import type { FeatureCollection, Point } from "geojson"
+import type { Point } from "geojson"
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl"
 
 import { FRAME_SURFACE } from "@/components/data/frame"
@@ -26,7 +24,16 @@ import { useMapStartFailure } from "@/components/map/hooks/useMapStartFailure"
 import { useMapStyle } from "@/components/map/hooks/useMapStyle"
 import { useMapResize } from "@/components/map/hooks/useMapResize"
 import { MapAttribution } from "@/components/map/MapAttribution"
-import { LocationPanel, MapPopup, type PopupInfo } from "@/components/map/MapPopup"
+import { useNarrowLayout } from "@/components/data/narrow-layout"
+import { TRAFFIC_TARGETS, TrafficSource } from "@/components/map/TrafficSource"
+import { AccuracyLayer } from "@/components/map/AccuracyLayer"
+import { useLocationAccuracy } from "@/components/map/hooks/useLocationAccuracy"
+import {
+  LocationPanel,
+  MapPopup,
+  popupForLocation,
+  type PopupInfo,
+} from "@/components/map/MapPopup"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { MapStartFailureNotice } from "@/components/map/MapStartFailureNotice"
 import { MAPLIBRE_WORKER_URL } from "@/lib/maplibre-worker"
@@ -46,9 +53,7 @@ const INITIAL_VIEW_STATE = {
 export default function GeoLogsMap() {
   const mapRef = useRef<MapRef>(null)
   const mapResizeRef = useMapResize(mapRef)
-  const { mapStyle, traffic, transformRequest, ready: mapReady } = useMapStyle()
-  const { clusterLayer, clusterCountLayer, unclusteredPointLayer, unclusteredPointLabelLayer } =
-    traffic
+  const { mapStyle, mapPalette, traffic, transformRequest, ready: mapReady } = useMapStyle()
   const { failure: mapFailure, onError: onMapError } = useMapStartFailure()
   const {
     data: geojson,
@@ -59,11 +64,14 @@ export default function GeoLogsMap() {
     refetch,
   } = useGeoLogsGeoJSON()
   const [popup, setPopup] = useState<PopupInfo | null>(null)
+  const accuracy = useLocationAccuracy(popup)
+  const [measure, narrow] = useNarrowLayout(600)
   const { muted } = useGeoLogFilters()
   useEffect(() => {
     setPopup(null)
   }, [muted.flag, muted.version])
   const phone = usePhoneLayout()
+  const inline = phone || (narrow && !!accuracy.selected)
   const didFitRef = useRef(false)
   // Muting, an empty result and an error unmount the map. It comes back where it was.
   const viewStateRef = useRef<Partial<ViewState>>(INITIAL_VIEW_STATE)
@@ -107,38 +115,38 @@ export default function GeoLogsMap() {
     fitOnce()
   }, [fitOnce])
 
-  const onClick = useCallback((event: MapLayerMouseEvent) => {
-    const feature = event.features?.[0]
-    if (!feature) {
-      setPopup(null)
-      return
-    }
-    const geometry = feature.geometry as Point
+  const onClick = useCallback(
+    (event: MapLayerMouseEvent) => {
+      const feature = event.features?.[0]
+      if (!feature) {
+        setPopup(null)
+        return
+      }
+      const geometry = feature.geometry as Point
 
-    if (feature.properties?.cluster) {
-      const clusterId = feature.properties.cluster_id as number
-      const source = mapRef.current?.getSource("geo-data") as GeoJSONSource
-      source
-        ?.getClusterExpansionZoom(clusterId)
-        .then((zoom) => {
-          mapRef.current?.easeTo({
-            center: geometry.coordinates as [number, number],
-            zoom,
-            duration: 500,
+      if (feature.properties?.cluster) {
+        setPopup(null)
+        const clusterId = feature.properties.cluster_id as number
+        const source = mapRef.current?.getSource("geo-data") as GeoJSONSource
+        source
+          ?.getClusterExpansionZoom(clusterId)
+          .then((zoom) => {
+            mapRef.current?.easeTo({
+              center: geometry.coordinates as [number, number],
+              zoom,
+              duration: 500,
+            })
           })
-        })
-        .catch(() => {
-          // Ignore cluster zoom errors
-        })
-      return
-    }
+          .catch(() => {
+            // Ignore cluster zoom errors
+          })
+        return
+      }
 
-    setPopup({
-      longitude: geometry.coordinates[0],
-      latitude: geometry.coordinates[1],
-      properties: feature.properties as PopupInfo["properties"],
-    })
-  }, [])
+      setPopup(popupForLocation(geojson, feature.properties.id))
+    },
+    [geojson],
+  )
 
   const count = geojson?.features.length ?? 0
   // An empty placeholder says nothing about the range that is loading.
@@ -163,7 +171,11 @@ export default function GeoLogsMap() {
   // The provider lets the phone's details card, outside <Map>, hand focus back to the map when it closes.
   return (
     <MapProvider>
-      <section aria-label="Spatial preview" className={cn(FRAME_SURFACE, "relative min-h-[320px]")}>
+      <section
+        ref={measure}
+        aria-label="Spatial preview"
+        className={cn(FRAME_SURFACE, "relative min-h-[320px]")}
+      >
         <div
           ref={mapResizeRef}
           className={cn("absolute inset-0 transition-opacity", isPlaceholderData && "opacity-60")}
@@ -181,33 +193,29 @@ export default function GeoLogsMap() {
             onError={onMapError}
             mapStyle={mapStyle}
             transformRequest={transformRequest}
-            interactiveLayerIds={["clusters", "unclustered-point"]}
+            interactiveLayerIds={TRAFFIC_TARGETS}
             cursor="pointer"
             attributionControl={false}
           >
             <NavigationControl position="top-right" showCompass={false} />
             <MapAttribution />
             {geojson && (
-              <Source
-                id="geo-data"
-                type="geojson"
-                data={geojson as unknown as FeatureCollection}
-                cluster
-                clusterMaxZoom={14}
-                clusterRadius={50}
-                clusterProperties={{
-                  // Sum event_count for all points in the cluster
-                  sum_event_count: ["+", ["get", "eventCount"]],
-                }}
-              >
-                <Layer {...clusterLayer} />
-                <Layer {...clusterCountLayer} />
-                <Layer {...unclusteredPointLayer} />
-                <Layer {...unclusteredPointLabelLayer} />
-              </Source>
+              <TrafficSource
+                data={geojson}
+                traffic={traffic}
+                selectedId={accuracy.selected ? popup?.properties.id : undefined}
+              />
             )}
-            {popup && !phone && (
+            {accuracy.selected && (
+              <AccuracyLayer
+                inline={inline}
+                accuracy={accuracy}
+                color={mapPalette.variables["--status-3xx"]}
+              />
+            )}
+            {popup && !inline && (
               <MapPopup
+                accuracy={accuracy}
                 key={`${popup.longitude},${popup.latitude}`}
                 longitude={popup.longitude}
                 latitude={popup.latitude}
@@ -218,7 +226,7 @@ export default function GeoLogsMap() {
               />
             )}
             {/* On a phone the details sit in a card under this small map, and a ring marks their point. */}
-            {popup && phone && (
+            {popup && phone && !accuracy.selected && (
               <Marker
                 longitude={popup.longitude}
                 latitude={popup.latitude}
@@ -239,8 +247,9 @@ export default function GeoLogsMap() {
         )}
         {mapFailure && <MapStartFailureNotice failure={mapFailure} />}
       </section>
-      {popup && phone && (
+      {popup && inline && (
         <LocationPanel
+          accuracy={accuracy}
           key={`${popup.longitude},${popup.latitude}`}
           inline
           longitude={popup.longitude}

@@ -63,6 +63,7 @@ class Resolved:
     place: Place
     asn: int | None
     asn_org: str | None
+    accuracy_radius_km: int | None = None
 
 
 class GeoSource(Protocol):
@@ -118,7 +119,7 @@ class MaxMindGeoSource:
                 asn, org = asn_record.autonomous_system_number, asn_record.autonomous_system_organization
             except (geoip2.errors.AddressNotFoundError, ValueError):
                 pass
-        return Resolved(place=place, asn=asn, asn_org=org)
+        return Resolved(place=place, asn=asn, asn_org=org, accuracy_radius_km=record.location.accuracy_radius or None)
 
     @property
     def has_asn(self) -> bool:

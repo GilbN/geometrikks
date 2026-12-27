@@ -17,6 +17,8 @@ const amsterdam = {
   asOrganization: null,
   servers: [],
   lastSeen: null,
+  minAccuracyRadiusKm: null,
+  maxAccuracyRadiusKm: null,
 }
 
 test("a mapped twin counts toward the same location before ranking and matching", () => {
@@ -53,4 +55,24 @@ test("a request needs an unambiguous match on a complete page", () => {
     requestLocation(country, groupIpLocations({ items: [amsterdam], total: 1 })),
   ).toBeUndefined()
   expect(placeName(country)).toBe("Netherlands")
+})
+
+test("mapped addresses share the smallest and largest known estimates in either order", () => {
+  const mapped = {
+    ...amsterdam,
+    ipAddress: "::ffff:192.0.2.1",
+    minAccuracyRadiusKm: 20,
+    maxAccuracyRadiusKm: 50,
+  }
+  const other = { ...amsterdam, minAccuracyRadiusKm: 5, maxAccuracyRadiusKm: 10 }
+  for (const items of [
+    [mapped, other],
+    [other, mapped],
+    [amsterdam, mapped],
+    [mapped, amsterdam],
+  ]) {
+    const [place] = groupIpLocations({ items }).items
+    expect(place.minAccuracyRadiusKm).toBe(items.includes(other) ? 5 : 20)
+    expect(place.maxAccuracyRadiusKm).toBe(50)
+  }
 })

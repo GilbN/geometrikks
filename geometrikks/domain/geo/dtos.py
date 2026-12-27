@@ -67,6 +67,12 @@ class TopIPDTO(msgspec.Struct, rename="camel"):
         ),
     ] = None
     as_organization: AsnOrganization = None
+    min_accuracy_radius_km: Annotated[
+        int | None, msgspec.Meta(description="Smallest known GeoIP radius in km for this IP at this location.")
+    ] = None
+    max_accuracy_radius_km: Annotated[
+        int | None, msgspec.Meta(description="Largest known GeoIP radius in km for this IP at this location.")
+    ] = None
 
 
 # The geometry fields have no defaults on purpose. A default makes them

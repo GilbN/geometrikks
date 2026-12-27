@@ -8,6 +8,7 @@ import { arrayParam } from "@/lib/url-filters"
 
 declare module "@tanstack/history" {
   interface HistoryState {
+    locationAccuracy?: import("./geo-accuracy").AccuracyEstimate
     locationPreview?: [number, number]
   }
 }

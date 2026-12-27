@@ -35,6 +35,18 @@ Satellite shows Esri World Imagery beneath CARTO's country borders and place nam
 
 <Screenshot scene="satellite" />
 
+### Accuracy radius
+
+Select a traffic marker on the Map or in Geo Logs. If several IPs share the marker, select a distance beside an IP to see its estimated area. Select another distance to switch IPs. For a single IP, the circle appears automatically.
+
+The label on the radius line shows the distance and the IP. If the IP does not fit, look for the checked distance in the list. To hide the circle, select the checked distance or the **×** on the label.
+
+The circle shows how precise the GeoIP estimate is. The actual location can fall outside it. If the estimate changed during the selected period, the list shows the range and the circle uses the largest known radius. Events recorded before the upgrade and lookups without an estimate add no radius.
+
+On narrow desktop maps, the circle temporarily hides the live rail. Clear the circle to restore the rail, or turn on **Live rail** to close the circle.
+
+The IP inspector and Geo Logs detail preview open the map with that IP's estimate. A filtered record can have a different radius from the list, which includes all events at that location in the selected period.
+
 ### Live
 
 Turn on **Live** to see requests as GeoMetrikks records them. Live is off by default. During a demo, the switch reads **Demo traffic**.

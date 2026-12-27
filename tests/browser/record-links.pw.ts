@@ -298,6 +298,8 @@ function geoRow(
   return {
     locationId,
     ipAddress,
+    minAccuracyRadiusKm: null,
+    maxAccuracyRadiusKm: null,
     eventCount: 10,
     lastSeen: "2026-11-27T19:00:00Z",
     city: `City ${locationId}`,

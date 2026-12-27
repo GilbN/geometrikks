@@ -52,6 +52,10 @@ def test_column_table_covers_every_upgraded_view() -> None:
             assert count.expression.startswith("COUNT(")
         flat = [c.name for g in generations for c in g.columns]
         assert [c.name for c in timescale.CAGG_COLUMNS[view]] == flat
+    for view in timescale.IP_LOCATION_CAGGS_NAMES:
+        assert [generation.count for generation in timescale.CAGG_GENERATIONS[view]] == [
+            "asn_hits", "server_hits", "accuracy_hits",
+        ]
     assert [c.name for c in timescale.CAGG_COLUMNS["summary_hourly_stats"]] == [
         "timed_requests", "latency_requests", "avg_latency", "max_latency", "latency_pct_agg",
     ]
@@ -524,15 +528,18 @@ async def test_automatic_probe_ignores_unfilled_server_generation(raw_covers_las
     ) == []
 
 
-async def test_unsupported_server_column_preserves_existing_aggregate(monkeypatch):
+@pytest.mark.parametrize("failed", ["server_hits", "accuracy_hits"])
+async def test_failed_manual_column_preserves_the_other_generation(monkeypatch, failed):
     view = "ip_location_daily_stats"
-    monkeypatch.setattr(timescale, "_server_columns_unavailable", set())
+    monkeypatch.setattr(timescale, "_unavailable_generations", set())
     conn = FakeConn(
-        fail_alter_on={view}, existing={view: {"asn", "as_org", "asn_hits"}},
+        fail_alter_on={failed}, existing={view: {"asn", "as_org", "asn_hits"}},
     )
     assert await timescale._add_cagg_columns(cast("Any", conn), [view]) == []
     assert not any("DROP MATERIALIZED VIEW" in sql for sql in conn.statements)
-    assert not timescale.server_cagg_available(view)
+    assert timescale.server_cagg_available(view) == (failed != "server_hits")
+    assert timescale.accuracy_cagg_available(view) == (failed != "accuracy_hits")
+    assert any("ADD COLUMN accuracy_hits" in sql for sql in conn.statements)
     assert not conn.aborted
 
 
