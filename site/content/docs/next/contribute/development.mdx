@@ -192,21 +192,36 @@ Run the unit tests with Vite+.
 bun run test        # unit tests through Vite+ (Vitest)
 ```
 
-CI runs the full browser suite on pushes to `develop` and `main` and on PRs that change the app, browser tests or build.
-For PRs to `develop` that change only docs, the site, the extension or selected test files, CI runs a shorter suite.
-[The selection rules](https://github.com/GilbN/geometrikks/blob/develop/.github/scripts/smoke-scope.cjs) list the paths that qualify.
+CI runs all browser smoke tests on pushes to `develop` and `main`.
+For PRs to `develop`, [the selection rules](https://github.com/GilbN/geometrikks/blob/develop/.github/scripts/smoke-scope.cjs) check every changed path.
 
-To see which tests CI runs, list the short suite (three shards) or the full suite (ten shards).
-These commands work without a running app. The list reporter leaves your last HTML and JSON reports intact.
+- For docs, the site, the extension and selected test files, CI runs the essential suite on three shards.
+- For frontend unit tests alone, CI runs the core suite on seven shards. It includes every essential test.
+- For changes to known files in Overview, Analytics, Map or Access Logs, CI adds the tests for each affected page.
+  A changelog edit adds Settings tests. CI also runs each changed smoke spec in full. These selections use ten shards.
+- For other changes, including shared components, browser helpers and backend code, CI runs the full suite on ten shards.
+
+To list the essential or full suite, run either command without starting the app.
+The list reporter leaves your last HTML and JSON reports intact.
 
 ```bash
 CI_SMOKE_SCOPE=essential bun run test:smoke --list --reporter=list
 CI_SMOKE_SCOPE=full bun run test:smoke --list --reporter=list
 ```
 
+For a core run, copy the requested suite from the smoke job summary.
+Use it in place of `core,map` below. The selection script needs the full list first.
+
+```bash
+inventory=$(mktemp)
+CI_SMOKE_SCOPE=full bun run test:smoke --list --reporter=json > "$inventory"
+CI_SMOKE_SCOPE=core,map node .github/scripts/smoke-scope.cjs select "$inventory"
+rm "$inventory"
+```
+
 To refresh `tests/browser/smoke-durations.json`, download all ten `smoke-results-*` artifacts from each of several successful full runs.
 Extract each run under its own folder in `reports/`. Keep the artifact names as subfolders.
-Short runs alone leave out the timings for tests outside the short suite.
+Use runs from pushes to `develop`. A PR can use ten shards for a subset of the tests.
 
 ```bash
 node .github/scripts/smoke-shards.cjs durations reports/*/smoke-results-*/results.json > smoke-durations.new.json

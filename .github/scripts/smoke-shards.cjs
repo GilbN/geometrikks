@@ -7,9 +7,8 @@
 //
 //   node smoke-shards.cjs plan <list.json> <durations.json> <total> <dir>
 //     Writes each shard's test list to <dir>/<shard>.txt and the Playwright
-//     flag that runs it to <dir>/<shard>.args. The last shard runs every test
-//     the other lists do not claim, so a test the durations file has never
-//     seen still runs.
+//     flag that runs it to <dir>/<shard>.args. If a title cannot go on
+//     a list, the last shard runs every test the other lists omit.
 //
 //   node smoke-shards.cjs verify <list.json> <selected.json>...
 //     Reads Playwright's own --list output for each shard's flag and checks
@@ -99,16 +98,17 @@ function testListLines(keys) {
   return keys.map((key) => `[${PROJECT}] › ${key}`).join("\n") + "\n"
 }
 
-function writePlan(plan, dir) {
+function writePlan(plan, dir, invertLast = false) {
   const total = plan.length
   plan.forEach((keys, index) => {
     const shard = index + 1
-    const last = shard === total
+    // An inverted list would run all the tests the PR left out.
+    const invert = shard === total && invertLast
     const listFile = path.join(dir, `${shard}.txt`)
-    fs.writeFileSync(listFile, testListLines(last ? plan.slice(0, -1).flat() : keys))
+    fs.writeFileSync(listFile, testListLines(invert ? plan.slice(0, -1).flat() : keys))
     fs.writeFileSync(
       path.join(dir, `${shard}.args`),
-      `${last ? "--test-list-invert" : "--test-list"}=${listFile}`,
+      `${invert ? "--test-list-invert" : "--test-list"}=${listFile}`,
     )
   })
 }
@@ -191,6 +191,7 @@ function main(argv) {
         unlistable,
       ),
       dir,
+      unlistable.size > 0,
     )
     return
   }

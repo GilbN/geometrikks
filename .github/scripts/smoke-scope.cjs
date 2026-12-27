@@ -1,6 +1,6 @@
 const { execFileSync } = require("node:child_process")
 const fs = require("node:fs")
-const { collectTests } = require("./smoke-shards.cjs")
+const { collectTests, testListLines } = require("./smoke-shards.cjs")
 
 function outsideApp(file) {
   return (
@@ -26,9 +26,12 @@ function changedFiles(base, head) {
 
 // Other pages use the chart helpers and map drawers in these directories.
 const pageFiles = {
+  dashboard: [
+    /^(summary|summary-sections|error-traffic|traffic-panel|traffic-plot|threat-overlap|flagged-traffic|traffic-origins|availability)\.tsx$/,
+  ],
   analytics: [
     /^(analytics-filter-bar|traffic-section|top-urls-table|top-ips-table)\.tsx$/,
-    /^flow\/((controls|diagram|flow-skeleton|traffic-flow)\.tsx|(model|motion|waves)\.ts|diagram\.css)$/,
+    /^flow\/((controls|diagram|flow-skeleton|traffic-flow)\.tsx|(model|motion|waves)\.ts)$/,
   ],
   map: [
     /^(GeoMap|MapControls|MapTopRow|MapFrameRate|LiveFeedList|LiveRail|LiveSummary|LiveVitalsPill)\.tsx$/,
@@ -38,64 +41,88 @@ const pageFiles = {
   ],
 }
 
-function predictArea(paths) {
-  if (!paths.length || paths.length > 8) return "full"
-  const app = paths.filter((file) => !outsideApp(file))
-  for (const [area, patterns] of Object.entries(pageFiles)) {
-    const directory = `resources/components/${area}/`
-    const matches = (file) =>
-      file === `resources/routes/${area}.tsx` ||
-      (file.startsWith(directory) &&
-        patterns.some((pattern) => pattern.test(file.slice(directory.length))))
-    if (app.every(matches)) return area
-  }
-  return "full"
-}
-
-function smokeScopes({ event, branch, base, head }, files = changedFiles) {
-  const full = { scope: "full", prediction: "full" }
-  if (event !== "pull_request" || branch !== "develop" || !base || !head) return full
+function smokeScope({ event, branch, base, head }, files = changedFiles) {
+  if (event !== "pull_request" || branch !== "develop" || !base || !head) return "full"
+  let paths
   try {
-    const paths = files(base, head)
-    if (paths.length && paths.every(outsideApp)) {
-      return { scope: "essential", prediction: "essential" }
-    }
-    return { scope: "full", prediction: predictArea(paths) }
+    paths = files(base, head)
   } catch {
     console.warn("Could not read the PR diff. Running all browser tests.")
-    return full
+    return "full"
   }
+  if (!paths.length) return "full"
+  if (paths.every(outsideApp)) return "essential"
+  const scope = new Set(["core"])
+  for (const file of paths) {
+    if (outsideApp(file) || /^resources\/.+\.test\.tsx?$/.test(file)) continue
+    if (file === "CHANGELOG.md") {
+      scope.add("changelog")
+      continue
+    }
+    const spec = /^tests\/browser\/([a-z0-9-]+\.pw\.ts)$/.exec(file)
+    if (spec) {
+      scope.add(spec[1])
+      continue
+    }
+    const area = Object.keys(pageFiles).find((name) => {
+      const folder = "resources/components/" + name + "/"
+      const route = name === "dashboard" ? "index" : name
+      return (
+        file === "resources/routes/" + route + ".tsx" ||
+        (file.startsWith(folder) &&
+          pageFiles[name].some((pattern) => pattern.test(file.slice(folder.length))))
+      )
+    })
+    if (!area) return "full"
+    scope.add(area)
+  }
+  return [...scope].join(",")
 }
 
-// Omit only known tests from these specs. An empty list means another page.
-// Unlisted specs include cross-page flows, bans and reports.
+// A spec can visit several pages. An empty array means none of the pages
+// above. Keep unclassified specs until someone checks what they exercise.
 const specAreas = {
-  "analytics-host-filter": ["analytics", "access-logs"],
+  "abuseipdb-blacklist": ["access-logs"],
+  "abuseipdb-report": ["access-logs", "dashboard"],
+  "abuseipdb-reports-history": ["dashboard"],
+  "analytics-host-filter": ["analytics", "access-logs", "dashboard"],
+  "badge-hints": ["access-logs"],
+  "banned-map": ["map"],
   "chart-options": ["analytics"],
-  "error-logs": ["analytics", "access-logs"],
+  "command-palette": ["access-logs", "analytics", "dashboard", "map"],
+  "decision-alerts": [],
+  "decision-alerts-map": ["map"],
+  "error-logs": ["analytics", "access-logs", "dashboard"],
   "geo-logs-card-charts": [],
+  "geo-logs-drawer": [],
   "inspector-dock": ["access-logs"],
   "inspector-stepping": ["access-logs"],
-  "install-notice": ["map"],
-  "keyboard-shortcuts": ["access-logs"],
-  "landscape-shell": ["map"],
+  "install-notice": ["map", "dashboard"],
+  "keyboard-shortcuts": ["access-logs", "dashboard"],
+  "landscape-shell": ["map", "dashboard"],
   "log-timeline": ["access-logs"],
   "map-focus-back": ["map", "analytics"],
   "map-frame-rate": ["map"],
   "map-pill": ["map"],
   "map-range-chip": ["map"],
-  "overview-card-charts": [],
+  "overview-card-charts": ["dashboard", "analytics"],
   "page-numbers": ["access-logs"],
-  "page-scroll": ["access-logs"],
+  "page-scroll": ["access-logs", "dashboard"],
   "page-scroll-map": ["map", "access-logs"],
+  "phone-back": ["access-logs", "dashboard"],
+  "phone-back-map": ["map", "access-logs"],
   "phone-filter-rows": ["access-logs"],
+  "phone-shell": ["dashboard", "analytics", "access-logs", "map"],
   "phone-shell-map": ["map"],
+  "record-links": ["access-logs", "dashboard"],
   "record-links-map": ["map", "access-logs"],
   "satellite-map": ["map"],
-  "settings-phone": [],
-  "side-drag": [],
-  "sidebar-state": [],
-  "top-bar": ["analytics", "access-logs"],
+  "security-alert-days": ["dashboard", "access-logs"],
+  "settings-phone": ["changelog"],
+  "side-drag": ["changelog"],
+  "side-drawers": ["access-logs", "dashboard"],
+  "sidebar-state": ["dashboard"],
+  "top-bar": ["analytics", "access-logs", "dashboard"],
   "virtual-tables": ["access-logs"],
 }
 
@@ -120,104 +147,67 @@ function coreKeys(list, { essentialSpecs, protectedTests }) {
   return core
 }
 
-function predict(area, list, durations, core) {
-  const narrow = Object.hasOwn(pageFiles, area)
-  if (!narrow && area !== "full") throw new Error("Missing browser scope")
-  if (list.errors?.length) throw new Error("Playwright could not list all tests")
-  const tests = collectTests(list).map(({ key, spec }) => {
+function selectTests(scope, inventory, durations, manifest) {
+  if (scope === "essential") return inventory // Playwright already selected these specs.
+  const core = coreKeys(inventory, manifest)
+  if (scope === "full") return inventory
+  const [mode, ...include] = scope.split(",")
+  if (mode !== "core") throw new Error("Unknown smoke scope: " + scope)
+  const tests = collectTests(inventory)
+  const selected = new Set()
+  for (const { key, spec, listable } of tests) {
+    // The last shard can only pick these up when we split the entire suite.
+    if (!listable) return inventory
     const areas = specAreas[spec.file.replace(/\.pw\.ts$/, "")]
-    return {
-      id: spec.id,
-      key,
-      core: core.has(key),
-      selected:
-        !narrow ||
-        core.has(key) ||
-        !Object.hasOwn(durations, key) ||
-        !Array.isArray(areas) ||
-        areas.includes(area),
-    }
-  })
-  return { area, tests }
-}
-
-function compare({ area, tests }, report, status) {
-  const expected = new Map(tests.map((test) => [test.id, test]))
-  const rows = [{ name: "Core alone", field: "core", ms: 0 }]
-  if (area !== "full") rows.push({ name: "Core and " + area, field: "selected", ms: 0 })
-  const failures = []
-  let incomplete = !area || !tests.length || expected.size !== tests.length || report.errors?.length
-  for (const { key, spec } of collectTests(report)) {
-    const planned = expected.get(spec.id)
     if (
-      !spec.id ||
-      planned?.key !== key ||
-      rows.some(({ field }) => typeof planned[field] !== "boolean")
+      core.has(key) ||
+      include.includes(spec.file) ||
+      !Object.hasOwn(durations, key) ||
+      !Array.isArray(areas) ||
+      areas.some((area) => include.includes(area))
     ) {
-      incomplete = true
-      continue
-    }
-    expected.delete(spec.id)
-    const smoke = spec.tests.filter((test) => test.projectName === "smoke")
-    const results = smoke.flatMap((test) => test.results ?? [])
-    if (smoke.length !== 1 || results.length !== 1) incomplete = true
-    const failed = results.some((result) => ["failed", "timedOut"].includes(result.status))
-    if (!failed && (results[0]?.status !== "passed" || !spec.ok)) incomplete = true
-    for (const row of rows) {
-      if (planned[row.field]) row.ms += results.length === 1 ? results[0].duration : NaN
-      if (failed)
-        failures.push(
-          `- ${row.name} ${planned[row.field] ? "caught" : "**missed**"} failure in \`${key}\``,
-        )
+      selected.add(spec)
     }
   }
-  incomplete ||= expected.size > 0 || (status !== "success" && !failures.length)
-  if (incomplete) {
-    failures.push("Inconclusive. Check the shard status and Playwright results.")
-  }
-  const summary = rows.map(({ name, field, ms }) => {
-    const count = tests.filter((test) => test[field]).length
-    const timing =
-      !incomplete && Number.isFinite(ms)
-        ? (ms / 1000).toFixed(1) + " s of test time"
-        : "timing incomplete"
-    return `- ${name} would run ${count}/${tests.length} tests in this shard (${timing}).`
+  const filterSuite = (suite) => ({
+    ...suite,
+    specs: suite.specs?.filter((spec) => selected.has(spec)),
+    suites: suite.suites?.map(filterSuite),
   })
-  return [...summary, ...failures].join("\n")
+  const filtered = filterSuite(inventory)
+  coreKeys(filtered, manifest)
+  return filtered
 }
 
-function main([command, ...args]) {
-  const read = (file) => JSON.parse(fs.readFileSync(file, "utf8"))
-  if (command === "predict") {
-    const [area, list, inventory] = args
-    const core = coreKeys(read(inventory), read("tests/browser/smoke-core.json"))
-    console.log(
-      JSON.stringify(predict(area, read(list), read("tests/browser/smoke-durations.json"), core)),
+if (require.main === module) {
+  if (process.argv[2] === "select") {
+    const read = (file) => JSON.parse(fs.readFileSync(file, "utf8"))
+    const inventory = read(process.argv[3])
+    const selected = selectTests(
+      process.env.CI_SMOKE_SCOPE,
+      inventory,
+      read("tests/browser/smoke-durations.json"),
+      read("tests/browser/smoke-core.json"),
     )
-    return
+    if (!process.argv[4]) {
+      process.stdout.write(testListLines(collectTests(selected).map(({ key }) => key)))
+      return
+    }
+    fs.writeFileSync(process.argv[4], JSON.stringify(selected))
+    console.log(
+      collectTests(selected).length + " of " + collectTests(inventory).length + " browser tests",
+    )
+  } else {
+    const scope = smokeScope({
+      event: process.env.GITHUB_EVENT_NAME,
+      branch: process.env.GITHUB_BASE_REF,
+      base: process.env.BASE_SHA,
+      head: process.env.HEAD_SHA,
+    })
+    console.log("scope=" + scope)
+    const count = scope === "essential" ? 3 : scope === "core" ? 7 : 10
+    console.log("shards=" + JSON.stringify(Array.from({ length: count }, (_, i) => i + 1)))
   }
-  if (command === "compare") {
-    const prediction = read("smoke-artifacts/prediction.json")
-    const results = read("smoke-artifacts/results.json")
-    console.log(compare(prediction, results, process.env.SMOKE_JOB_STATUS))
-    return
-  }
-  const { scope, prediction } = smokeScopes({
-    event: process.env.GITHUB_EVENT_NAME,
-    branch: process.env.GITHUB_BASE_REF,
-    base: process.env.BASE_SHA,
-    head: process.env.HEAD_SHA,
-  })
-  console.log("scope=" + scope)
-  console.log("prediction=" + prediction)
-  console.log("shards=" + (scope === "essential" ? "[1,2,3]" : "[1,2,3,4,5,6,7,8,9,10]"))
 }
 
-if (require.main === module) main(process.argv.slice(2))
-
-module.exports = {
-  smokeScopes,
-  coreKeys,
-  predict,
-  compare,
-}
+module.exports = { smokeScope, selectTests, specAreas }

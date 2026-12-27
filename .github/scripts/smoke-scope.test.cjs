@@ -1,164 +1,150 @@
 const assert = require("node:assert/strict")
 const test = require("node:test")
-const { smokeScopes, coreKeys, predict, compare } = require("./smoke-scope.cjs")
+const fs = require("node:fs")
+const path = require("node:path")
+const ts = require("typescript")
+const { smokeScope, selectTests, specAreas } = require("./smoke-scope.cjs")
+const { collectTests } = require("./smoke-shards.cjs")
 
 const pr = { event: "pull_request", branch: "develop", base: "base", head: "head" }
-const docs = () => ["site/content/page.mdx"]
+const scopeFor = (...paths) => smokeScope(pr, () => paths)
 
-test("only PRs to develop with a known, unrelated diff use the short suite", () => {
-  assert.equal(
-    smokeScopes(pr, () => [...docs(), "extension/popup.ts", "tests/test_logs.py"]).scope,
-    "essential",
-  )
-  assert.equal(smokeScopes({ ...pr, event: "push" }, docs).scope, "full")
-  assert.equal(smokeScopes({ ...pr, branch: "main" }, docs).scope, "full")
-  assert.equal(smokeScopes(pr, () => []).scope, "full")
+test("only PRs to develop with a known diff can skip tests", () => {
+  const docs = () => ["site/content/page.mdx", "extension/popup.ts", "tests/test_logs.py"]
+  assert.equal(smokeScope(pr, docs), "essential")
+  assert.equal(smokeScope({ ...pr, event: "push" }, docs), "full")
+  assert.equal(smokeScope({ ...pr, branch: "main" }, docs), "full")
+  assert.equal(scopeFor(), "full")
+  assert.equal(scopeFor("resources/lib/ip.test.ts"), "core")
 })
 
-test("one application, browser, fixture or unknown path requires all tests", () => {
+test("one shared, sensitive or unknown path requires all tests", () => {
   for (const file of [
     "geometrikks/server/auth.py",
-    "resources/routes/map.tsx",
-    "resources/lib/ip.test.ts",
+    "resources/components/dashboard/request-preview.tsx",
+    "resources/components/map/SideDrawer.tsx",
+    "resources/components/map/Unknown.tsx",
+    "resources/components/analytics/time-chart.tsx",
     "tests/browser/login.ts",
     "tests/GeoLite2-City-Test.mmdb",
-    "CHANGELOG.md",
     ".github/workflows/ci.yml",
     "new-directory/guide.md",
   ]) {
-    assert.equal(smokeScopes(pr, () => [...docs(), file]).scope, "full", file)
+    assert.equal(scopeFor("resources/routes/map.tsx", file), "full", file)
   }
 })
 
-test("the trial narrows a single page while CI still runs the full suite", () => {
-  for (const [prediction, file] of [
-    ["analytics", "resources/components/analytics/flow/diagram.tsx"],
-    ["map", "resources/components/map/GeoMap.tsx"],
-    ["access-logs", "resources/components/access-logs/live-tail.tsx"],
-  ]) {
-    const paths = () => [...docs(), file, `resources/routes/${prediction}.tsx`]
-    assert.deepEqual(smokeScopes(pr, paths), { scope: "full", prediction })
-    assert.equal(smokeScopes({ ...pr, event: "push" }, paths).prediction, "full")
-    assert.equal(smokeScopes({ ...pr, branch: "main" }, paths).prediction, "full")
-  }
-  assert.deepEqual(smokeScopes(pr, docs), { scope: "essential", prediction: "essential" })
-})
-
-test("shared code, unknown files and ambiguous changes keep the full prediction", () => {
-  const map = "resources/routes/map.tsx"
-  for (const paths of [
-    [],
-    [map, "resources/routes/analytics.tsx"],
-    [map, "resources/components/map/SideDrawer.tsx"],
-    [map, "resources/components/map/Unknown.tsx"],
-    ["resources/components/analytics/time-chart.tsx"],
-    [map, "geometrikks/server/auth.py"],
-    [map, "vite.config.ts"],
-    [map, ".github/workflows/ci.yml"],
-    [map, "tests/browser/map-pill.pw.ts"],
-    [map, ...Array(8).fill("resources/components/map/GeoMap.tsx")],
-  ]) {
-    assert.deepEqual(
-      smokeScopes(pr, () => paths),
-      { scope: "full", prediction: "full" },
-    )
-  }
-})
-
-const report = (...names) => ({
-  errors: [],
-  suites: names.map((id) => ({
-    specs: [
-      {
-        file: id + ".pw.ts",
-        title: "test",
-        id,
-        ok: true,
-        tests: [{ projectName: "smoke", results: [{ status: "passed", duration: 1200 }] }],
-      },
-    ],
+const names = [
+  "container-smoke",
+  "decision-alerts",
+  "map-pill",
+  "page-scroll",
+  "side-drag",
+  "overview-card-charts",
+  "chart-options",
+  "command-palette",
+  "inspector-dock",
+  "new-spec",
+]
+const inventory = {
+  suites: names.map((name) => ({
+    specs: [{ file: name + ".pw.ts", id: name, title: "test", tests: [{ projectName: "smoke" }] }],
   })),
-})
+}
+const manifest = {
+  essentialSpecs: ["container-smoke.pw.ts"],
+  protectedTests: ["decision-alerts.pw.ts › test"],
+}
+const durations = Object.fromEntries(collectTests(inventory).map(({ key }) => [key, 1]))
+delete durations["inspector-dock.pw.ts › test"]
 
-test("the trial keeps security checks, new specs and links between pages", () => {
-  const common = [
-    "container-smoke",
-    "security-alert-days",
-    "banned-map",
-    "abuseipdb-report",
-    "command-palette",
-    "new",
-    "settings-phone",
+test("combine the core, changed specs and all affected pages, including links between pages", () => {
+  const selected = (...paths) =>
+    collectTests(selectTests(scopeFor(...paths), inventory, durations, manifest)).map(
+      (t) => t.spec.id,
+    )
+  const core = ["container-smoke", "decision-alerts"]
+  const unknown = ["inspector-dock", "new-spec"]
+  assert.deepEqual(selected("resources/lib/ip.test.ts"), [...core, ...unknown])
+  assert.deepEqual(
+    selected(
+      "resources/components/map/GeoMap.tsx",
+      "tests/browser/page-scroll.pw.ts",
+      "CHANGELOG.md",
+    ),
+    [...core, "map-pill", "page-scroll", "side-drag", "command-palette", ...unknown],
+  )
+  assert.deepEqual(
+    selected("resources/components/analytics/flow/diagram.tsx", "resources/routes/index.tsx"),
+    [
+      ...core,
+      "page-scroll",
+      "overview-card-charts",
+      "chart-options",
+      "command-palette",
+      ...unknown,
+    ],
+  )
+  assert.deepEqual(selected("resources/routes/access-logs.tsx"), [
+    ...core,
     "page-scroll",
-  ]
-  const list = report(...common, "analytics-host-filter", "record-links-map", "map-focus-back")
-  const core = coreKeys(list, {
-    essentialSpecs: ["container-smoke.pw.ts"],
-    protectedTests: ["settings-phone.pw.ts › test"],
-  })
-  const durations = Object.fromEntries(
-    list.suites.map(({ specs }) => [specs[0].file + " › test", 1]),
-  )
-  delete durations["page-scroll.pw.ts › test"]
-  const keep = (area) =>
-    predict(area, list, durations, core)
-      .tests.filter((test) => test.selected)
-      .map((test) => test.id)
-  assert.deepEqual(keep("analytics"), [...common, "analytics-host-filter", "map-focus-back"])
-  assert.deepEqual(keep("map"), [...common, "record-links-map", "map-focus-back"])
-  assert.deepEqual(keep("access-logs"), [...common, "analytics-host-filter", "record-links-map"])
-  assert.equal(keep("full").length, list.suites.length)
-})
-
-const sample = () => report("map-pill", "chart-options")
-const timings = { "map-pill.pw.ts › test": 3.2, "chart-options.pw.ts › test": 2 }
-const prediction = predict("map", sample(), timings, new Set())
-
-test("the baseline includes whole essential files and rejects missing or repeated tests", () => {
-  const core = {
-    essentialSpecs: ["map-pill.pw.ts"],
-    protectedTests: ["chart-options.pw.ts › test"],
-  }
-  const keys = coreKeys(sample(), core)
-  assert.deepEqual([...keys], Object.keys(timings))
-  assert.throws(() => coreKeys(report("map-pill"), core), /Missing/)
-  assert.throws(() => coreKeys(report("chart-options"), core), /Missing/)
-  assert.throws(
-    () => coreKeys(sample(), { ...core, protectedTests: Object.keys(timings) }),
-    /repeated/,
-  )
-  const baseline = predict("full", sample(), timings, keys)
-  const summary = compare(baseline, sample(), "success")
-  assert.match(summary, /Core alone.*2\/2.*2.4 s/)
-  assert.doesNotMatch(summary, /Core and/)
-})
-
-test("compare reports included failures and failures that the trial would miss", () => {
-  assert.match(compare(prediction, sample(), "success"), /Core and map.*1\/2.*1.2 s of test time/)
-  const failed = sample()
-  failed.suites[0].specs[0].tests[0].results[0].status = "failed"
-  failed.suites[1].specs[0].tests[0].results[0].status = "timedOut"
-  const summary = compare(prediction, failed, "failure")
-  assert.match(summary, /Core alone.*missed.*map-pill/)
-  assert.match(summary, /Core and map caught failure.*map-pill/)
-  assert.match(summary, /missed.*failure.*chart-options/)
-  failed.suites.shift()
-  assert.match(compare(prediction, failed, "failure"), /missed.*chart-options.*\nInconclusive/)
-})
-
-test("incomplete or inconsistent results cannot confirm a prediction", () => {
-  for (const results of [
-    report(),
-    report("map-pill"),
-    report("map-pill", "map-pill"),
-    report("map-pill", "unknown"),
-    { ...sample(), errors: [{}] },
+    "command-palette",
+    ...unknown,
   ])
-    assert.match(compare(prediction, results, "success"), /timing incomplete[\s\S]*Inconclusive/)
-  for (const statuses of [[], ["skipped"], ["interrupted"], ["failed", "passed"]]) {
-    const results = sample()
-    results.suites[1].specs[0].tests[0].results = statuses.map((status) => ({ status }))
-    assert.match(compare(prediction, results, "failure"), /Inconclusive/)
+})
+
+test("a renamed or missing core test fails even a full run", () => {
+  const missing = { ...manifest, protectedTests: ["old title"] }
+  for (const scope of ["core", "full"]) {
+    assert.throws(() => selectTests(scope, inventory, durations, missing), /Missing/)
   }
-  assert.match(compare(prediction, sample(), "failure"), /Inconclusive/)
+})
+
+test("a page-specific change must cover every route that imports it", () => {
+  const imports = new Map()
+  const root = path.resolve(__dirname, "../..")
+  const resources = path.join(root, "resources")
+  const options = {
+    paths: { "@/*": [resources + "/*"] },
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+  }
+  const cache = ts.createModuleResolutionCache(root, (name) => name, options)
+  const routes = fs.globSync("routes/**/*.tsx", { cwd: resources })
+  for (const route of ["main.tsx", ...routes]) {
+    const start = path.join(resources, route)
+    const expected = scopeFor(path.relative(root, start))
+    const pending = new Set([start])
+    for (const file of pending) {
+      const scope = scopeFor(path.relative(root, file))
+      if (scope !== "full") assert.equal(scope, expected, file + " is also used by " + route)
+      if (!imports.has(file)) {
+        const source = ts.preProcessFile(fs.readFileSync(file, "utf8"), true, true)
+        const deps = []
+        for (const { fileName } of source.importedFiles) {
+          if (!fileName.startsWith(".") && !fileName.startsWith("@/")) continue
+          const { resolvedModule } = ts.resolveModuleName(fileName, file, options, ts.sys, cache)
+          // The generated router links the app entry point to every page.
+          if (resolvedModule && !resolvedModule.resolvedFileName.endsWith("/routeTree.gen.ts"))
+            deps.push(resolvedModule.resolvedFileName)
+        }
+        imports.set(file, deps)
+      }
+      for (const dep of imports.get(file)) pending.add(dep)
+    }
+  }
+})
+
+test("mapped specs run for the pages they open directly", () => {
+  for (const [name, areas] of Object.entries(specAreas)) {
+    const source = fs.readFileSync(
+      path.resolve(__dirname, "../../tests/browser/" + name + ".pw.ts"),
+      "utf8",
+    )
+    for (const [, route] of source.matchAll(
+      /\.goto\(\s*["'`]\/(map|access-logs|analytics|settings\/changelog)?(?=["'`?#/])/g,
+    )) {
+      const area = route === "settings/changelog" ? "changelog" : route || "dashboard"
+      assert.ok(areas.includes(area), name + " also visits " + area)
+    }
+  }
 })
