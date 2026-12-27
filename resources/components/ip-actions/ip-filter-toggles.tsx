@@ -1,9 +1,3 @@
-/**
- * The phone IP actions drawer's filters: one row per value the page can
- * filter on, with Filter and Exclude beside it. A pressed button shows the
- * value is in that list. Pressing it again takes the value out, and pressing
- * the other one moves it across. Every press closes the drawer.
- */
 import { Check, EyeOff, Filter } from "lucide-react"
 import { DrawerClose } from "@/components/ui/drawer"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"

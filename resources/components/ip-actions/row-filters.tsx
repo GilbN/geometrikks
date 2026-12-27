@@ -133,7 +133,17 @@ function SectionLabel({ label }: { label?: string }) {
   ) : null
 }
 
-function RowFilterChoice({ target, phone = false }: { target: FilterTarget; phone?: boolean }) {
+function RowFilterChoice({
+  target,
+  phone = false,
+  heading,
+  onFilter,
+}: {
+  target: FilterTarget
+  phone?: boolean
+  heading?: string
+  onFilter?: () => void
+}) {
   const field = target.noun.charAt(0).toUpperCase() + target.noun.slice(1)
   const choices = (["include", "exclude"] as const).map((mode) => {
     const apply = target[mode]
@@ -155,11 +165,21 @@ function RowFilterChoice({ target, phone = false }: { target: FilterTarget; phon
         "data-active:focus:bg-background dark:data-active:focus:bg-input/30",
       ),
     }
-    return phone ? (
-      <ToggleGroup.Item key={mode} value={mode} {...props}>
-        {label}
-      </ToggleGroup.Item>
-    ) : (
+    if (phone) {
+      const button = (
+        <ToggleGroup.Item key={mode} value={mode} {...props}>
+          {label}
+        </ToggleGroup.Item>
+      )
+      return target.more ? (
+        button
+      ) : (
+        <DrawerClose key={mode} asChild>
+          {button}
+        </DrawerClose>
+      )
+    }
+    return (
       <DropdownMenuCheckboxItem
         key={mode}
         {...props}
@@ -183,7 +203,7 @@ function RowFilterChoice({ target, phone = false }: { target: FilterTarget; phon
             target.state && "text-foreground",
           )}
         >
-          {target.value}
+          {target.value === heading ? `this ${target.noun}` : target.value}
         </div>
       </div>
       {phone ? (
@@ -197,6 +217,7 @@ function RowFilterChoice({ target, phone = false }: { target: FilterTarget; phon
             if (value === "include") target.include?.()
             else if (value === "exclude") target.exclude?.()
             else target.remove()
+            onFilter?.()
           }}
         >
           {choices}
@@ -401,11 +422,14 @@ function DrawerPages({ targets, heading, children }: RowFiltersProps & { childre
 export function FilterDrawerItems({ heading, targets, onFilter }: RowFiltersProps) {
   const pages = useFilterPages()
   const direct = targets.filter((t) => !t.more)
+  const ip = direct.length === 1 && direct[0].noun === "IP" ? direct[0] : null
   return (
     <>
-      {direct.length > 0 && (
+      {ip?.include && ip.exclude ? (
+        <RowFilterChoice target={ip} phone heading={heading} onFilter={onFilter} />
+      ) : direct.length > 0 ? (
         <IpFilterToggles heading={heading} targets={direct} onFilter={onFilter} />
-      )}
+      ) : null}
       {targets.some((t) => t.more) && (
         <div className="px-2">
           <Button

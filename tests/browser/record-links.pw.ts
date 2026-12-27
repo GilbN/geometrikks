@@ -259,7 +259,7 @@ test.describe("on a phone", () => {
     await page.goto("/settings")
     await openAccessLogRecord(page, 0)
     await sheet(page).getByRole("button", { name: "Actions for 198.51.100.1" }).click()
-    await page.getByRole("radio", { name: "Filter by IP" }).click()
+    await page.getByRole("radio", { name: "IP is 198.51.100.1" }).click()
     await expect(sheet(page)).toHaveCount(0)
     await expect(page.getByRole("dialog")).toHaveCount(0)
     await expect(page).toHaveURL(/ip=%5B%22198\.51\.100\.1%22%5D/)
