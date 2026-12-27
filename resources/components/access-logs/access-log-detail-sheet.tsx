@@ -20,23 +20,10 @@ import {
 } from "@/components/data/detail-sheet"
 import { Badge } from "@/components/ui/badge"
 import { formatBytes, formatDuration, type AccessLog } from "@/lib/api"
-import type { IpRowValues } from "@/lib/ip-filter-targets"
+import { accessLogIpValues } from "@/lib/ip-filter-targets"
 import { statusBadgeClass } from "@/lib/status-badge"
 import { formatDurationOrNa } from "@/lib/timing"
 import { cn } from "@/lib/utils"
-
-function ipValues(entry: AccessLog): IpRowValues {
-  return {
-    ip: entry.ipAddress,
-    host: entry.host,
-    server: entry.server,
-    countryCode: entry.countryCode,
-    countryName: entry.countryName,
-    city: entry.city,
-    asn: entry.autonomousSystemNumber,
-    asOrganization: entry.autonomousSystemOrganization,
-  }
-}
 
 export function AccessLogDetailSheet({
   open,
@@ -77,7 +64,7 @@ export function AccessLogDetailSheet({
         entry && (
           <DetailIpActions
             leading={recordCopies(recordFields, entry)}
-            values={ipValues(entry)}
+            values={accessLogIpValues(entry)}
             locationId={place?.locationId}
             muteToggle
           />
@@ -85,7 +72,9 @@ export function AccessLogDetailSheet({
       }
     >
       {!entry && <RecordPending status={status} noun="request" />}
-      {entry && <DetailIpBlock locating={locating} place={place} values={ipValues(entry)} />}
+      {entry && (
+        <DetailIpBlock locating={locating} place={place} values={accessLogIpValues(entry)} />
+      )}
       {entry && <ProxyErrorCard entry={entry} />}
       {entry && (
         <dl>

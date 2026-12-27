@@ -81,13 +81,11 @@ for (const viewport of viewports) {
       const filtered = page.waitForResponse((response) =>
         new URL(response.url()).searchParams.has("ipAddressNotIn"),
       )
-      // The phone drawer has a Filter and an Exclude button per value; desktop a menu item.
-      await page
-        .getByRole(viewport.name === "desktop" ? "menuitem" : "radio", {
-          name: "Exclude IP",
-          exact: true,
-        })
-        .click()
+      const exclude =
+        viewport.name === "desktop"
+          ? page.getByRole("menuitem", { name: "Exclude IP", exact: true })
+          : page.getByRole("radio", { name: /^IP is not / })
+      await exclude.click()
       await expect.poll(() => new URL(page.url()).searchParams.get("ipx")).toMatch(/192\.0\.2\./)
       await filtered
       await expect(firstRow(page)).toBeVisible()

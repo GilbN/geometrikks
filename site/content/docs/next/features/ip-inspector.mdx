@@ -71,7 +71,9 @@ In a table, each IP has a copy button and an IP actions button beside it. The me
 
 - **Copy IP** copies the address. **Inspect IP** opens the inspector.
 - **Fly to on the map** opens the map at the address's location.
-- **Filter by** uses the row's IP, host, server, country or ASN. The page determines which filters and **Exclude** options you can use. If the value already has a filter, select **Stop filtering** or **Stop excluding** to remove it.
+- **Row filters** depend on the page. In [Access Logs](./app-tour.mdx#access-logs), [Error Logs](./app-tour.mdx#error-logs), [Geo Logs](./app-tour.mdx#geo-logs) and [Analytics](./app-tour.mdx#analytics), choose **Filter by IP** or **Exclude IP** on desktop. To undo this, choose **Stop filtering** or **Stop excluding**. On a phone, tap **Is** or **Is not** beside **IP**. This closes the drawer. Debug Logs and Security only offer **Filter** for the IP on a phone.
+  - Open **More filters** for other fields. Choose **Is** to include a value or **Is not** to exclude it. Select the active option again to remove the filter. Each choice updates the results immediately. The menu keeps the original row’s values and actions even if the row disappears.
+  - On desktop, **Clear** removes only the selections in **More filters**. On a phone, tap **Actions** to return to the row menu or **Done** to close it.
 
 If you have CrowdSec write access, you can select **Ban IP**. Choose 1 hour, 4 hours, 24 hours, 7 days or Forever. For a banned address, select **Unban IP** to remove the ban. If a DROP list includes the address, you can ban or unban the entire DROP network. You have 5 seconds to select **Undo** in the notification before GeoMetrikks sends the change to CrowdSec.
 

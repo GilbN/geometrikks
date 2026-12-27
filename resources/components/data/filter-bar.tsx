@@ -18,7 +18,8 @@ import { FilterComboboxOptions } from "@/components/ui/filter-combobox"
 import { Input } from "@/components/ui/input"
 import { Kbd } from "@/components/ui/kbd"
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ToggleGroup } from "radix-ui"
+import { tabsListVariants, tabsTriggerClassName } from "@/components/ui/tabs"
 import { MutedIpsButton } from "./muted-ips-button"
 import { FilterBarToolsSlot } from "@/components/data/filter-bar-slot"
 import { AddFilterMenu, type FilterValueSearch } from "@/components/data/filter-bar-menu"
@@ -441,27 +442,31 @@ function PickerHeader({
   return (
     <div className="flex items-center justify-between gap-2 py-1.5 pr-1.5 pl-2.5">
       <span className="text-[13px] font-semibold">{field.label}</span>
-      <ToggleGroup
+      <ToggleGroup.Root
         type="single"
-        size="sm"
         value={mode}
-        onValueChange={(value) => value && onModeChange(value as FilterMode)}
+        onValueChange={(value) => {
+          if (value === "is" || value === "not") onModeChange(value)
+        }}
         aria-label={`${field.label} is or is not`}
-        className="rounded-md bg-muted p-0.5"
+        data-variant="default"
+        className={tabsListVariants()}
       >
-        <ToggleGroupItem
-          value="is"
-          className="h-[22px] min-w-0 px-2 text-xs data-[state=on]:bg-background"
-        >
-          is
-        </ToggleGroupItem>
-        <ToggleGroupItem
-          value="not"
-          className="h-[22px] min-w-0 px-2 text-xs data-[state=on]:bg-background data-[state=on]:text-destructive"
-        >
-          is not
-        </ToggleGroupItem>
-      </ToggleGroup>
+        {(["is", "not"] as const).map((value) => (
+          <ToggleGroup.Item
+            key={value}
+            value={value}
+            data-active={mode === value || undefined}
+            className={cn(
+              tabsTriggerClassName,
+              "h-6 flex-none text-xs pointer-coarse:min-h-10",
+              value === "not" && "data-active:text-destructive dark:data-active:text-destructive",
+            )}
+          >
+            {value === "is" ? "is" : "is not"}
+          </ToggleGroup.Item>
+        ))}
+      </ToggleGroup.Root>
     </div>
   )
 }

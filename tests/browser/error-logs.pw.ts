@@ -489,6 +489,45 @@ test.describe("on a desktop", () => {
     await expect(preview).toHaveAttribute("href", /[?&]focus=41(?:&|$)/)
   })
 
+  test("the row menu filters by connection without opening the line or offering IP actions", async ({
+    page,
+  }) => {
+    await loginWithRange(page)
+    await routeErrorLogs(page, VISIBLE)
+    await page.goto("/error-logs?tab=lines")
+    await page.getByRole("button", { name: "Actions for Error line #41" }).click()
+    await expect(recordDock(page)).toHaveCount(0)
+    await expect(page.getByRole("menuitem", { name: `Filter by IP ${CLIENT}` })).toBeVisible()
+    await expect(page.getByRole("menuitem", { name: /ban IP|report|mute IP/i })).toHaveCount(0)
+    await page.getByRole("menuitem", { name: "More filters" }).hover()
+    await page.getByRole("menuitemcheckbox", { name: "Connection is not *89001" }).click()
+    await expect.poll(() => new URL(page.url()).searchParams.get("connectionx")).toBe("[89001]")
+  })
+
+  test("a line without a client keeps its filters after the dock closes", async ({ page }) => {
+    await loginWithRange(page)
+    await routeErrorLogs(page, VISIBLE, {
+      ...RECORD,
+      accessMatch: null,
+      line: { ...LINE, clientIp: null },
+    })
+    await page.goto("/error-logs?tab=lines")
+    await page.getByRole("row", { name: /^Error line 41, error/ }).click()
+    await recordDock(page).getByRole("button", { name: "More actions" }).click()
+    await expect(page.getByRole("menuitem", { name: /Filter by IP/ })).toHaveCount(0)
+    await page.getByRole("menuitem", { name: "More filters" }).hover()
+    await page.getByRole("menuitemcheckbox", { name: `Problem is ${SIGNATURE}` }).click()
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("problem"))
+      .toBe(JSON.stringify([PROBLEM_KEY]))
+    await expect(recordDock(page)).toHaveCount(0)
+    await page.getByRole("menuitemcheckbox", { name: "Level is error" }).click()
+    await expect(page).toHaveURL(/[?&]level=/)
+    await expect(
+      page.getByRole("menuitemcheckbox", { name: `Problem is ${SIGNATURE}` }),
+    ).toBeChecked()
+  })
+
   test("JSON error lines show Context and hide Time zone in the line dock", async ({ page }) => {
     const caddyRecord: ErrorLogRecord = {
       ...RECORD,

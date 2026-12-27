@@ -1,13 +1,6 @@
 /**
- * The controls after an IP in a table cell: a copy button, and a menu that
- * copies, inspects and flies to the IP, filters on the row's IP, host,
- * server, country or ASN, bans or unbans, reports abuse to AbuseIPDB or the
- * network's owner, and opens the AbuseIPDB reports already sent. They
- * replace the separate inspect, fly-to and ban buttons. Desktop gets a
- * dropdown menu. Phones get the same actions in a drawer, like the Filters
- * drawer: from the bottom, or from the right on a phone held sideways. On a
- * phone, Ban opens a second drawer with the durations, the one the map
- * panels use.
+ * Each page supplies its own row filters. Phones use a drawer for the
+ * same actions and open a second drawer for ban durations.
  */
 import {
   Fragment,
@@ -28,8 +21,6 @@ import {
   EllipsisVertical,
   Eye,
   EyeOff,
-  Filter,
-  FilterX,
   Flag,
   Loader2,
   LocateFixed,
@@ -44,7 +35,6 @@ import { Button } from "@/components/ui/button"
 import {
   Drawer,
   DrawerClose,
-  DrawerContent,
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
@@ -52,7 +42,6 @@ import {
 } from "@/components/ui/drawer"
 import {
   DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -73,7 +62,15 @@ import { AbuseIpdbIcon } from "@/components/abuseipdb/abuseipdb-icon"
 import { AbuseReportDialog } from "@/components/abuse-report/abuse-report-dialog"
 import { SideDrawerClose } from "@/components/map/SideDrawer"
 import { BanDrawer } from "@/components/map/PanelBanButton"
-import { IpFilterToggles } from "@/components/ip-actions/ip-filter-toggles"
+import {
+  ActionDetail,
+  FilterMenuItems,
+  FilterDrawerItems,
+  RowDrawerContent,
+  RowMenuContent,
+  RowFilterStatus,
+} from "./row-filters"
+import { RowFilterContext, useRowMenuAnchor, type RowMenuHost } from "./row-filter-context"
 import { usePhoneDrawer } from "@/hooks/use-phone-drawer"
 import { usePollingHold } from "@/lib/time-range-context"
 import { canonicalIp, reportedItemRefreshIn, reportItemState } from "@/lib/abuseipdb"
@@ -126,8 +123,7 @@ type FilterTargetsFor = (values: IpRowValues) => FilterTarget[]
 
 const FilterTargetsContext = createContext<FilterTargetsFor | null>(null)
 
-/** Gives every IP actions menu inside it the page's filters. Without one
- *  the menu has no filter items. */
+/** Supplies filters for IP menus unless a record provides its own targets. */
 export function IpFilterTargetsProvider({
   targetsFor,
   children,
@@ -149,75 +145,13 @@ export interface IpAction {
   key: string
   icon: ReactNode
   label: string
-  /** A host or server value shown beside the label. */
+  /** The row value shown beside the label. */
   detail?: string
   /** `source` is the clicked element; the copy fallback needs it. */
   run: (source: HTMLElement) => void
   /** Opens a sheet or dialog, so it waits for the menu or drawer to close. */
   opensDialog?: boolean
   disabled?: boolean
-}
-
-/** `heading` is what the menu already names, so a target with that value
- *  needs no detail beside its label. */
-export function filterActions(heading: string, target: FilterTarget): IpAction[] {
-  const key = `${target.noun}:${target.value}`
-  // The IP already heads the menu; a host or server needs its value shown.
-  const detail = target.value === heading ? undefined : target.value
-  if (target.state === "include") {
-    return [
-      {
-        key: `${key}:remove`,
-        icon: <FilterX />,
-        label: `Stop filtering by ${target.noun}`,
-        detail,
-        run: target.remove,
-      },
-    ]
-  }
-  if (target.state === "exclude") {
-    return [
-      {
-        key: `${key}:remove`,
-        icon: <Eye />,
-        label: `Stop excluding ${target.noun}`,
-        detail,
-        run: target.remove,
-      },
-    ]
-  }
-  const actions: IpAction[] = []
-  if (target.include) {
-    actions.push({
-      key: `${key}:include`,
-      icon: <Filter />,
-      label: `Filter by ${target.noun}`,
-      detail,
-      run: target.include,
-    })
-  }
-  if (target.exclude) {
-    actions.push({
-      key: `${key}:exclude`,
-      icon: <EyeOff />,
-      label: `Exclude ${target.noun}`,
-      detail,
-      run: target.exclude,
-    })
-  }
-  return actions
-}
-
-function ActionDetail({ value }: { value?: string }) {
-  if (value === undefined) return null
-  return (
-    <span
-      className="ml-auto max-w-48 truncate pl-4 font-mono text-xs text-muted-foreground"
-      title={value}
-    >
-      {value}
-    </span>
-  )
 }
 
 type BanDuration = (typeof BAN_DURATIONS)[number]
@@ -463,6 +397,7 @@ export function IpContext({
 }
 
 type IpActionsMenuProps = IpRowValues & {
+  filterTargets?: FilterTarget[]
   /** Where Fly to lands; without it the map picks the IP's busiest location. */
   locationId?: number
   className?: string
@@ -497,7 +432,7 @@ function IpActionsMenuIdle({
   className?: string
   footer: boolean
   label?: string
-  onActivate: (fromKeyboard: boolean) => void
+  onActivate: (trigger: HTMLElement, fromKeyboard: boolean) => void
 }) {
   const pendingAction = usePendingIpAction(ip)
   const isPending = pendingAction !== null
@@ -514,12 +449,11 @@ function IpActionsMenuIdle({
       )}
       title={label ?? "IP actions"}
       aria-label={label ?? `Actions for ${ip}`}
-      aria-expanded={false}
-      onClick={(event) => onActivate(event.detail === 0)}
+      onClick={(event) => onActivate(event.currentTarget, event.detail === 0)}
       onKeyDown={(event) => {
         if (event.key === "ArrowDown") {
           event.preventDefault()
-          onActivate(true)
+          onActivate(event.currentTarget, true)
         }
       }}
     >
@@ -531,6 +465,22 @@ function IpActionsMenuIdle({
 export const IpActionsMenu = memo(function IpActionsMenu(props: IpActionsMenuProps) {
   const [activation, setActivation] = useState<{ fromKeyboard: boolean } | null>(null)
   const footer = props.footer ?? false
+  const open = useContext(RowFilterContext)
+  const targetsFor = useIpFilterTargetsFor()
+  const activate = (trigger: HTMLElement, fromKeyboard: boolean) => {
+    const targets = props.filterTargets ?? targetsFor?.(props)
+    if (open && targets?.some((target) => target.more)) {
+      open(trigger, targets, (host) => (
+        <IpActionsMenuActive
+          {...props}
+          menuHost={host}
+          filterTargets={host.targets}
+          initialOpen
+          initialFocusFirst={fromKeyboard}
+        />
+      ))
+    } else setActivation({ fromKeyboard })
+  }
   return (
     // A sheet footer sits in no row, and stopping its keydowns would keep Tab
     // from reaching the sheet's focus trap.
@@ -544,7 +494,7 @@ export const IpActionsMenu = memo(function IpActionsMenu(props: IpActionsMenuPro
           className={props.className}
           footer={footer}
           label={props.label}
-          onActivate={(fromKeyboard) => setActivation({ fromKeyboard })}
+          onActivate={activate}
         />
       )}
     </span>
@@ -559,11 +509,17 @@ function IpActionsMenuActive({
   muteToggle = false,
   showOnMap = false,
   leading = [],
+  filterTargets,
   label,
+  menuHost,
   initialOpen = false,
   initialFocusFirst = false,
   ...values
-}: IpActionsMenuProps & { initialOpen?: boolean; initialFocusFirst?: boolean }) {
+}: IpActionsMenuProps & {
+  menuHost?: RowMenuHost
+  initialOpen?: boolean
+  initialFocusFirst?: boolean
+}) {
   const { ip } = values
   const { open: inspect } = useIpInspectorActions()
   const navigate = useNavigate()
@@ -581,8 +537,6 @@ function IpActionsMenuActive({
   })
   const [reportDialogOpen, setReportDialogOpen] = useState(false)
   const [abuseReportOpen, setAbuseReportOpen] = useState(false)
-  // Auto refresh waits while this row's menu, ban drawer or one of its dialogs
-  // is open, so new rows can't push the row, and the open menu with it, off the page.
   const [menuOpen, setMenuOpen] = useState(false)
   const [reportClock, setReportClock] = useState(() => Date.now())
   const changeMenuOpen = (next: boolean) => {
@@ -626,15 +580,14 @@ function IpActionsMenuActive({
   if (banQueuedIn !== null && banQueuedIn !== drawer.key) setBanQueuedIn(null)
   const [reportQueuedIn, setReportQueuedIn] = useState<string | null>(null)
   if (reportQueuedIn !== null && reportQueuedIn !== drawer.key) setReportQueuedIn(null)
-  usePollingHold(
-    menuOpen ||
-      banDialogOpen ||
-      banDrawerShown ||
-      banQueuedIn !== null ||
-      reportDialogOpen ||
-      abuseReportOpen ||
-      reportQueuedIn !== null,
-  )
+  const followUpOpen =
+    banDialogOpen ||
+    banDrawerShown ||
+    banQueuedIn !== null ||
+    reportDialogOpen ||
+    abuseReportOpen ||
+    reportQueuedIn !== null
+  usePollingHold((menuOpen && !menuHost) || followUpOpen)
   // An action that opens a sheet or dialog runs once the menu or drawer has
   // closed and focus is back on the trigger. The sheet takes the focused
   // element as the one to return to, and a dialog opened during the drawer's
@@ -652,6 +605,13 @@ function IpActionsMenuActive({
     afterBanClose.current = null
   }, [banDrawer.key])
   const triggerRef = useRef<HTMLButtonElement>(null)
+  // The ban drawer can close before its More options dialog opens.
+  const anchor = useRowMenuAnchor(
+    menuHost,
+    menuOpen,
+    () => followUpOpen || afterClose.current !== null || afterBanClose.current !== null,
+  )
+  const returnFocusTo = menuHost?.returnFocusTo ?? triggerRef
   const menuContentRef = useRef<HTMLDivElement>(null)
   const focusFirstOnOpen = useRef(initialFocusFirst)
   // Open immediately after lazy activation. Phones click the Vaul trigger so
@@ -684,7 +644,7 @@ function IpActionsMenuActive({
     const run = slot.current
     slot.current = null
     if (run === null) return false
-    triggerRef.current?.focus({ preventScroll: true })
+    returnFocusTo.current?.focus({ preventScroll: true })
     run()
     return true
   }
@@ -780,19 +740,7 @@ function IpActionsMenuActive({
   const navigation: IpAction[] = footer ? [] : [copyAction, inspectAction, flyToAction]
   const showOnMapItem: IpAction | null =
     footer && showOnMap ? { ...flyToAction, label: "Show on map" } : null
-  const targets = targetsFor?.(values) ?? []
-  const filters = targets
-    .flatMap((target) => filterActions(ip, target))
-    .map((action): IpAction => {
-      if (!onFilter) return action
-      return {
-        ...action,
-        run: (source) => {
-          action.run(source)
-          onFilter()
-        },
-      }
-    })
+  const targets = filterTargets ?? targetsFor?.(values) ?? []
   const mutePending = mutedListPending(mutedVersion, mutedEntries)
   const muteState = mutePending ? null : muteAction(ip, mutedEntries ?? [])
   const unmuting = muteState?.kind === "unmute"
@@ -823,16 +771,33 @@ function IpActionsMenuActive({
         run: () => void toggleMute(),
       }
     : null
+  const menuItem = (action: IpAction) => (
+    <DropdownMenuItem
+      key={action.key}
+      disabled={action.disabled}
+      onSelect={(event) => {
+        select(action, event.target as HTMLElement)
+      }}
+    >
+      {action.icon}
+      {action.label}
+      <ActionDetail value={action.detail} />
+    </DropdownMenuItem>
+  )
   const sections = [
-    leading,
-    navigation,
-    filters,
-    [...(showOnMapItem ? [showOnMapItem] : []), ...(muteItem ? [muteItem] : [])],
+    leading.map((action) => menuItem(action)),
+    navigation.map((action) => menuItem(action)),
+    targets.length
+      ? [<FilterMenuItems key="filters" heading={ip} targets={targets} onFilter={onFilter} />]
+      : [],
+    [showOnMapItem, muteItem].flatMap((action) => (action ? [menuItem(action)] : [])),
   ].filter((section) => section.length > 0)
   // Report shares the ban rows' section, so it needs a separator only when they are gone.
   const reportSeparated = !status?.writeEnabled && sections.length > 0
 
-  const trigger = (
+  const trigger = anchor ? (
+    <button type="button" ref={triggerRef} {...anchor.props} />
+  ) : (
     <Button
       ref={triggerRef}
       variant={footer ? "outline" : "ghost"}
@@ -863,12 +828,18 @@ function IpActionsMenuActive({
           }}
         >
           <DrawerTrigger asChild>{trigger}</DrawerTrigger>
-          <DrawerContent className={drawer.contentClassName}>
+          <RowDrawerContent
+            heading={ip}
+            targets={targets}
+            className={drawer.contentClassName}
+            onCloseAutoFocus={anchor?.onCloseAutoFocus}
+          >
             {drawer.side ? (
               <DrawerHeader className="flex-row items-start gap-2">
                 <div className="min-w-0 flex-1 space-y-1">
                   <DrawerTitle className="flex flex-wrap items-center gap-2 font-mono tracking-normal">
                     <span className="[overflow-wrap:anywhere]">{ip}</span>
+                    {menuHost && <RowFilterStatus targets={targets} />}
                     {decision !== null && <DecisionBadge type={decision} className="font-sans" />}
                     {dropNetwork !== null && (
                       <DropBadge variant="long" sblId={dropNetwork.sblId} className="font-sans" />
@@ -885,6 +856,7 @@ function IpActionsMenuActive({
               <DrawerHeader>
                 <DrawerTitle className="flex flex-wrap items-center justify-center gap-2 font-mono tracking-normal">
                   {ip}
+                  {menuHost && <RowFilterStatus targets={targets} />}
                   {decision !== null && <DecisionBadge type={decision} className="font-sans" />}
                   {dropNetwork !== null && (
                     <DropBadge variant="long" sblId={dropNetwork.sblId} className="font-sans" />
@@ -978,9 +950,7 @@ function IpActionsMenuActive({
                   )}
                 </div>
               )}
-              {targets.length > 0 && (
-                <IpFilterToggles heading={ip} targets={targets} onFilter={onFilter} />
-              )}
+              <FilterDrawerItems heading={ip} targets={targets} onFilter={onFilter} />
               {muteItem && (
                 <div className="px-2">
                   <DrawerActionRow action={muteItem} onSelect={select} />
@@ -1020,25 +990,29 @@ function IpActionsMenuActive({
                 )}
               </div>
             </div>
-          </DrawerContent>
+          </RowDrawerContent>
         </Drawer>
       ) : (
         <DropdownMenu open={drawer.open} onOpenChange={changeMenuOpen}>
           <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-          <DropdownMenuContent
+          <RowMenuContent
+            heading={ip}
+            targets={targets}
+            anchor={menuHost?.rect}
             ref={menuContentRef}
             align={footer ? "end" : "start"}
             side={footer ? "top" : undefined}
             className={cn("w-auto min-w-48", footer && "max-w-[calc(100vw-2rem)]")}
             onCloseAutoFocus={(event) => {
+              anchor?.onCloseAutoFocus(event)
               if (runAfterClose()) event.preventDefault()
             }}
           >
-            {/* In a sheet the IP block above already says all this. */}
-            {!footer && (
+            {(!footer || menuHost) && (
               <DropdownMenuLabel className="flex flex-col items-start justify-start gap-0.5">
                 <span className="flex max-w-80 flex-wrap items-center gap-x-2 gap-y-1 font-mono">
                   <span className="[overflow-wrap:anywhere]">{ip}</span>
+                  {menuHost && <RowFilterStatus targets={targets} />}
                   {decision !== null && <DecisionBadge type={decision} className="font-sans" />}
                   {dropNetwork !== null && (
                     <DropBadge variant="long" sblId={dropNetwork.sblId} className="font-sans" />
@@ -1051,17 +1025,7 @@ function IpActionsMenuActive({
             {sections.map((section, index) => (
               <Fragment key={index}>
                 {index > 0 && <DropdownMenuSeparator />}
-                {section.map((action) => (
-                  <DropdownMenuItem
-                    key={action.key}
-                    disabled={action.disabled}
-                    onSelect={(event) => select(action, event.target as HTMLElement)}
-                  >
-                    {action.icon}
-                    {action.label}
-                    <ActionDetail value={action.detail} />
-                  </DropdownMenuItem>
-                ))}
+                {section}
               </Fragment>
             ))}
             {status?.writeEnabled && (
@@ -1256,7 +1220,7 @@ function IpActionsMenuActive({
                 Report to network owner…
               </DropdownMenuItem>
             )}
-          </DropdownMenuContent>
+          </RowMenuContent>
         </DropdownMenu>
       )}
       {banDrawer.phone && status?.writeEnabled && (
@@ -1266,12 +1230,15 @@ function IpActionsMenuActive({
           layout={banDrawer}
           open={banDrawer.open}
           onOpenChange={setBanDrawerOpen}
-          onClosed={banDrawer.onClosed}
+          onClosed={() => {
+            banDrawer.onClosed()
+            anchor?.onClosed()
+          }}
           onAnimationEnd={(open) => {
             if (!open) runAfterClose(afterBanClose)
           }}
           onMoreOptions={() => openIpBanDialog(afterBanClose)}
-          returnFocusTo={triggerRef}
+          returnFocusTo={returnFocusTo}
           badges={
             <>
               {dropNetwork !== null && (
@@ -1295,7 +1262,8 @@ function IpActionsMenuActive({
         onOpenChange={setBanDialogOpen}
         initialIp={banDialogTarget.ip}
         initialReason={banDialogTarget.reason}
-        returnFocusTo={triggerRef}
+        onClosed={anchor?.onClosed}
+        returnFocusTo={returnFocusTo}
       />
       <AbuseReportDialog
         subject={{
@@ -1306,14 +1274,16 @@ function IpActionsMenuActive({
         }}
         open={abuseReportOpen}
         onOpenChange={setAbuseReportOpen}
-        returnFocusTo={triggerRef}
+        onClosed={anchor?.onClosed}
+        returnFocusTo={returnFocusTo}
       />
       {reportingEnabled && (
         <AbuseIpdbReportDialog
           ip={ip}
           open={reportDialogOpen}
           onOpenChange={setReportDialogOpen}
-          returnFocusTo={triggerRef}
+          onClosed={anchor?.onClosed}
+          returnFocusTo={returnFocusTo}
         />
       )}
     </>

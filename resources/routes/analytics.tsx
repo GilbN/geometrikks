@@ -28,6 +28,7 @@ import { TopCountriesCities } from "@/components/analytics/top-countries-cities"
 import { AnalyticsMutedNote } from "@/components/analytics/analytics-muted-note"
 import { AnalyticsFilterBar } from "@/components/analytics/analytics-filter-bar"
 import { TrafficSection } from "@/components/analytics/traffic-section"
+import { RowFilterProvider } from "@/components/ip-actions/row-filter-provider"
 import { AnalyticsFiltersProvider } from "@/lib/analytics-filters-context"
 import {
   analyticsSearchSchema,
@@ -73,7 +74,7 @@ function AnalyticsPage() {
 
   const { muted, toggleMuted } = useMutedPage(filters.ips.length > 0)
 
-  return (
+  const content = (
     <AnalyticsFiltersProvider
       filters={filters}
       setFilters={setFilters}
@@ -164,5 +165,10 @@ function AnalyticsPage() {
         </TabsContent>
       </Tabs>
     </AnalyticsFiltersProvider>
+  )
+  return (
+    <RowFilterProvider filters={filters} view={Boolean(search.flow)}>
+      {content}
+    </RowFilterProvider>
   )
 }

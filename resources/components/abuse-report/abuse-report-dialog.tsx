@@ -90,12 +90,14 @@ export function AbuseReportDialog({
   open,
   onOpenChange,
   returnFocusTo,
+  onClosed,
 }: {
   subject: AbuseReportSubject | null
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Gets focus back on close, for a dialog opened from a menu that has closed. */
   returnFocusTo?: RefObject<HTMLElement | null>
+  onClosed?: () => void
 }) {
   const [expanded, setExpanded] = useState(false)
   const openChange = (next: boolean) => {
@@ -112,6 +114,7 @@ export function AbuseReportDialog({
             : "max-h-[90vh] sm:max-w-3xl",
         )}
         onCloseAutoFocus={(event) => {
+          onClosed?.()
           if (!returnFocusTo?.current?.isConnected) return
           event.preventDefault()
           returnFocusTo.current.focus({ preventScroll: true })

@@ -49,7 +49,7 @@ import type { GeoLogEntry } from "@/generated/api/types.gen"
 import { formatNumber, type GeoLogSortField, type GeoLogSortOrder } from "@/lib/api"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
-import { geoLogFilterTargets, type IpRowValues } from "@/lib/ip-filter-targets"
+import { geoLogFilterTargets, geoLogIpValues } from "@/lib/ip-filter-targets"
 import { queryKeys, useGeoLogRecord, useGeoLogs } from "@/lib/queries"
 import { pageToClamp } from "@/lib/use-muted-page"
 import { cn } from "@/lib/utils"
@@ -181,15 +181,6 @@ const COMBINED_SORT_LABELS: Partial<Record<GeoLogSortField, string>> = {
 
 const getRowKey = (row: GeoLogEntry) => `${row.locationId}-${row.ipAddress}`
 
-const shortcutValues = (row: GeoLogEntry): IpRowValues => ({
-  ip: row.ipAddress,
-  countryCode: row.countryCode,
-  countryName: row.countryName,
-  city: row.city,
-  asn: row.asn,
-  asOrganization: row.asOrganization,
-})
-
 /** The filter F applies on a column, when the page filters on its field. */
 const FILTER_NOUNS: Partial<Record<GeoLogColumn["key"], string>> = {
   ipAddress: "IP",
@@ -208,18 +199,7 @@ function combinedFilterNoun(column: GeoLogCombinedColumn): string | undefined {
 const SORT_OPTIONS = sortOptions(GEO_LOG_COLUMNS)
 
 function GeoLogIpActions({ row }: { row: GeoLogEntry }) {
-  return (
-    <IpActionsMenu
-      muteToggle
-      ip={row.ipAddress}
-      locationId={row.locationId}
-      countryCode={row.countryCode}
-      countryName={row.countryName}
-      city={row.city}
-      asn={row.asn}
-      asOrganization={row.asOrganization}
-    />
-  )
+  return <IpActionsMenu muteToggle {...geoLogIpValues(row)} locationId={row.locationId} />
 }
 
 /** A narrow row: where and how much on top, who and when below. */
@@ -279,7 +259,7 @@ const GeoLogTableBody = memo(function GeoLogTableBody({
           (controls ? 1 : 0)
         }
         getRowKey={getRowKey}
-        shortcutValues={shortcutValues}
+        shortcutValues={geoLogIpValues}
         openedKey={openedKey}
         onOpen={onSelect}
       >

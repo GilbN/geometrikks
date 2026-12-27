@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Use [More filters](https://geometrikks.dev/docs/features/app-tour#access-logs) in Access Logs, Error Logs, Geo Logs and Analytics to include or exclude values from a row.
+
 ### Fixed
 
+- The selected **is** or **is not** option in [filter menus](https://geometrikks.dev/docs/features/app-tour#access-logs) now matches the other switches in dark themes.
 - Leaving [CrowdSec alerts](https://geometrikks.dev/docs/features/crowdsec#alert-history) while older alerts load no longer adds an alert ID to the next page's URL.
 - [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) and Geo Logs charts show large axis labels on one line without cutting off digits.
 - GeoMetrikks keeps responding to requests and sending live updates while it refreshes large [CrowdSec blocklists](https://geometrikks.dev/docs/features/crowdsec#read-access).

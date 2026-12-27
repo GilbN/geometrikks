@@ -115,6 +115,7 @@ export function AddFilterMenu({
         <button
           ref={ref}
           type="button"
+          data-page-filters=""
           aria-label="Add a filter"
           title="Add a filter"
           data-page-filter={pageFilter ? "" : undefined}

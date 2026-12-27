@@ -1,4 +1,4 @@
-/** The docked line's ⋮ menu, by what the line has. Pure, so the tests read it directly. */
+/** Rows use the copy actions. Only the detail panel can offer map and IP actions. */
 
 export type LineMenuItem =
   | { kind: "copyRawLine" | "copyMessage"; label: string; text: string }

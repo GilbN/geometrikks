@@ -285,15 +285,20 @@ test.describe("portrait phone", () => {
     await routeAccessLogs(page)
     await page.goto("/access-logs")
     await ipActions(page).click()
-    await openDrawer(page).getByRole("radio", { name: "Filter by host example.test" }).click()
+    await openDrawer(page).getByRole("button", { name: "More filters" }).click()
+    await openDrawer(page).getByRole("radio", { name: "Host is example.test" }).click()
     await expect(page).toHaveURL(/[?&]host=/)
-    await expect(openDrawer(page)).toHaveCount(0)
-
-    await ipActions(page).click()
-    const pressed = openDrawer(page).getByRole("radio", { name: "Filter by host example.test" })
+    const pressed = openDrawer(page).getByRole("radio", { name: "Host is example.test" })
     await expect(pressed).toHaveAttribute("aria-checked", "true")
+    await openDrawer(page).getByRole("radio", { name: "City is not Oslo" }).click()
+    await expect(page).toHaveURL(/[?&]cityx=/)
+    await openDrawer(page).getByRole("button", { name: "Actions", exact: true }).click()
+    await expect(openDrawer(page).getByRole("button", { name: "Copy IP" })).toBeVisible()
+    await openDrawer(page).getByRole("button", { name: "More filters" }).click()
+    await expect(pressed).toBeChecked()
     await pressed.click()
     await expect(page).not.toHaveURL(/host=/)
+    await expectBackCloses(page, openDrawer(page), /[?&]cityx=/)
   })
 
   test("opens a record sheet's IP actions and its ban drawer over the sheet", async ({ page }) => {
@@ -322,10 +327,15 @@ test.describe("portrait phone", () => {
     await expect(sheet).toBeVisible()
 
     await sheetActions.click()
-    await openDrawer(page).getByRole("radio", { name: "Filter by host example.test" }).click()
+    await openDrawer(page).getByRole("button", { name: "More filters" }).click()
+    await openDrawer(page).getByRole("radio", { name: "Host is example.test" }).click()
     await expect(sheet).toHaveCount(0)
+    await openDrawer(page).getByRole("radio", { name: "Method is GET" }).click()
+    await openDrawer(page).getByRole("button", { name: "Done" }).click()
     await expect(openDrawer(page)).toHaveCount(0)
     await expect(page).toHaveURL(/[?&]host=/)
+    await expect(page).toHaveURL(/[?&]method=/)
+    await expect(sheet).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => document.body.style.pointerEvents)).not.toBe("none")
   })
 
@@ -363,6 +373,49 @@ test.describe("portrait phone", () => {
 test.describe("desktop", () => {
   test.use({ viewport: { width: 1360, height: 900 } })
 
+  test("the row menu keeps IP actions visible and groups other filters", async ({ page }) => {
+    await login(page)
+    await routeAccessLogs(page)
+    await page.route(
+      (url) =>
+        url.pathname.replace(/\/$/, "") === "/api/v1/access-logs" &&
+        url.searchParams.has("statusNotIn"),
+      (route) => route.fulfill({ json: { items: [], total: 0, limit: 20, offset: 0 } }),
+    )
+    await page.goto("/access-logs?statusClass=2")
+    await ipActions(page).click()
+    await expect(page.getByRole("menuitem", { name: "Exclude IP" })).toBeVisible()
+    const exclude = page.getByRole("menuitemcheckbox", { name: "Status is not 200" })
+    await expect(exclude).toHaveCount(0)
+    await page.getByRole("menuitem", { name: "More filters" }).press("ArrowRight")
+    await expect(page.getByRole("menuitemcheckbox", { name: "City is Oslo" })).toBeVisible()
+    await expect(page.getByRole("menuitemcheckbox", { name: /Source format/ })).toHaveCount(0)
+    await page.keyboard.type("status")
+    await expect(page.getByRole("menuitemcheckbox", { name: "Status is 200" })).toBeFocused()
+    await page.keyboard.press("ArrowDown")
+    await expect(exclude).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect.poll(() => new URL(page.url()).searchParams.get("statusx")).toBe("[200]")
+    expect(new URL(page.url()).searchParams.get("statusClass")).toBe("2")
+    await expect(page.locator("table tr[data-index='0']")).toHaveCount(0)
+    await expect(page.getByRole("menuitem", { name: "Inspect IP" })).toBeVisible()
+    await expect(page.getByText("Filtered out", { exact: true })).toBeVisible()
+    await expect(exclude).toBeFocused()
+    await expect(exclude).toBeChecked()
+    await page.getByRole("menuitemcheckbox", { name: "City is Oslo" }).click()
+    await expect(page).toHaveURL(/[?&]city=/)
+    await expect(exclude).toBeChecked()
+    await exclude.click()
+    await expect(page).not.toHaveURL(/statusx=/)
+    await page.getByRole("menuitem", { name: "Clear", exact: true }).click()
+    await expect(page).not.toHaveURL(/[?&]city=/)
+    expect(new URL(page.url()).searchParams.get("statusClass")).toBe("2")
+    await expect(exclude).not.toBeChecked()
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("menu")).toHaveCount(0)
+    await expect(ipActions(page)).toBeVisible()
+  })
+
   test("keeps the ban dialog, the IP actions dropdown and inline filters", async ({ page }) => {
     await login(page)
     await routeAccessLogs(page)
@@ -372,8 +425,16 @@ test.describe("desktop", () => {
     await expect(page.getByRole("button", { name: /^Filters/ })).toHaveCount(0)
 
     await ipActions(page).click()
-    await expect(page.getByRole("menu")).toBeVisible()
+    await expect(page.getByRole("menu", { name: `Actions for ${IP}` })).toBeVisible()
     await expect(openDrawer(page)).toHaveCount(0)
+    await page.getByRole("menuitem", { name: "More filters" }).hover()
+    await expect(page.getByRole("menuitemcheckbox", { name: "City is Oslo" })).toBeVisible()
+    // A single pointer jump can land inside Radix's grace area for the open submenu.
+    const ban = (await page.getByRole("menuitem", { name: "Ban IP", exact: true }).boundingBox())!
+    await page.mouse.move(ban.x + ban.width / 2, ban.y + ban.height / 2, { steps: 12 })
+    await expect(page.getByRole("menuitem", { name: "More options…" })).toBeVisible()
+    await expect(page.getByRole("menuitemcheckbox")).toHaveCount(0)
+    await page.keyboard.press("Escape")
     await page.keyboard.press("Escape")
 
     await page.getByRole("link", { name: /^Security\b/ }).click()

@@ -264,6 +264,7 @@ export function BanIpDialog({
   initialIp = "",
   initialReason = "",
   returnFocusTo,
+  onClosed,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -273,6 +274,7 @@ export function BanIpDialog({
   /** Gets focus back on close. Without a trigger of its own the dialog
    *  would otherwise drop focus on the body. */
   returnFocusTo?: RefObject<HTMLElement | null>
+  onClosed?: () => void
 }) {
   // Once edited or sent, the form holds its layout through a turn rather than close and lose it.
   const [edited, setEdited] = useState(false)
@@ -282,6 +284,7 @@ export function BanIpDialog({
     keepWhileOpen: edited,
   })
   const restoreFocus = (event: Event) => {
+    onClosed?.()
     if (!returnFocusTo?.current) return
     event.preventDefault()
     returnFocusTo.current.focus({ preventScroll: true })

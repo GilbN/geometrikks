@@ -861,6 +861,7 @@ export function AbuseIpdbReportDialog({
   open,
   onOpenChange,
   returnFocusTo,
+  onClosed,
 }: {
   ip: string
   open: boolean
@@ -868,6 +869,7 @@ export function AbuseIpdbReportDialog({
   /** Gets focus back on close. Without a trigger of its own the dialog
    *  would otherwise drop focus on the body. */
   returnFocusTo?: RefObject<HTMLElement | null>
+  onClosed?: () => void
 }) {
   // Once edited or sent, the report holds its layout through a turn rather than close and lose it.
   const [edited, setEdited] = useState(false)
@@ -883,6 +885,7 @@ export function AbuseIpdbReportDialog({
     keepWhileOpen: edited,
   })
   const restoreFocus = (event: Event) => {
+    onClosed?.()
     if (!returnFocusTo?.current?.isConnected) return
     event.preventDefault()
     returnFocusTo.current.focus({ preventScroll: true })

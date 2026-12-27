@@ -319,6 +319,22 @@ test("filtering two hosts hides the Top URLs Host column", async ({ page }) => {
   await expect(card.getByRole("columnheader", { name: "Host", exact: true })).toHaveCount(0)
 })
 
+test("a Top IPs row can exclude its city across Analytics", async ({ page }) => {
+  await mockTopIps(page, 1)
+  const requests = await openAnalytics(page)
+  await page.getByRole("button", { name: "Actions for 203.0.113.7" }).click()
+  await expect(page.getByRole("menuitem", { name: "Filter by IP", exact: true })).toBeVisible()
+  await page.getByRole("menuitem", { name: "More filters" }).hover()
+  await page.getByRole("menuitemcheckbox", { name: "City is not Oslo" }).click()
+  await expect
+    .poll(() => endpointsCarrying(requests, { cityNotIn: "Oslo" }))
+    .toEqual(FILTERED_ENDPOINTS)
+  await page.getByRole("menuitemcheckbox", { name: "ASN is AS15169" }).click()
+  await expect
+    .poll(() => endpointsCarrying(requests, { cityNotIn: "Oslo", asnIn: "15169" }))
+    .toEqual(FILTERED_ENDPOINTS)
+})
+
 test("the Top ASNs row menu names the ASN and its organization", async ({ page }) => {
   await mockTopAsns(page)
   await openAnalytics(page)
@@ -332,6 +348,9 @@ test("the Top ASNs row menu names the ASN and its organization", async ({ page }
 test("the Geo Logs ASN row menu filters by ASN", async ({ page }) => {
   await login(page)
   await mockTopAsns(page)
+  await page.addInitScript(() => {
+    localStorage.mutedIpsVersion = "empty"
+  })
   await page.goto("/geo-logs")
   await page.getByRole("tab", { name: "ASNs", exact: true }).click()
   await page.getByRole("button", { name: "Actions for AS15169", exact: true }).click()
