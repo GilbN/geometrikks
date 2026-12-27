@@ -23,6 +23,7 @@ import { GeoLogsChart } from "@/components/geo-logs/geo-logs-chart"
 import { GeoTopIpsTable } from "@/components/geo-logs/geo-top-ips-table"
 import { GeoTopCountriesCities } from "@/components/geo-logs/geo-top-countries-cities"
 import { GeoLogsTable } from "@/components/geo-logs/geo-logs-table"
+import { RowFilterProvider } from "@/components/ip-actions/row-filter-provider"
 import { GeoLogFiltersProvider } from "@/lib/geo-log-filters-context"
 import { useUrlFilters } from "@/hooks/use-url-filters"
 import { dropDefault } from "@/lib/url-filters"
@@ -90,7 +91,7 @@ function GeoLogsPage() {
   const sortBy: GeoLogSortField = search.sortBy ?? "eventCount"
   const sort: GeoLogSortOrder = search.sort ?? "desc"
 
-  return (
+  const content = (
     <GeoLogFiltersProvider
       filters={filters}
       setFilters={setFilters}
@@ -163,4 +164,5 @@ function GeoLogsPage() {
       </div>
     </GeoLogFiltersProvider>
   )
+  return <RowFilterProvider filters={filters}>{content}</RowFilterProvider>
 }

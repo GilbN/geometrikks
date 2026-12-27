@@ -162,6 +162,7 @@ export function FiltersDrawer({
     >
       <DrawerTrigger asChild>
         <Button
+          data-page-filters=""
           variant="outline"
           size="sm"
           className={cn("h-8 pointer-coarse:h-11", compact && "min-w-20 px-1.5 tabular-nums")}

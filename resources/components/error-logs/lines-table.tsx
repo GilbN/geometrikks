@@ -45,7 +45,8 @@ import { LevelBadge } from "@/components/error-logs/level-badge"
 import { LineDock } from "@/components/error-logs/line-dock"
 import { dockedProblemKey, problemLinkStale } from "@/components/error-logs/line-record"
 import { errorTimelines } from "@/components/error-logs/timeline-config"
-import { IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
+import { stopRowActivation } from "@/components/data/row-activation"
+import { LineMenu } from "./line-menu"
 import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
 import { PaginationFooter } from "@/components/ui/pagination-footer"
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -55,7 +56,6 @@ import type { ErrorLogLine, SortOrder } from "@/lib/api"
 import { useColumnVisibility } from "@/lib/column-visibility"
 import { useErrorLogFilters } from "@/lib/error-log-filters-context"
 import { LINE_PAGE_SIZES, type LineSort } from "@/lib/error-logs-search"
-import { errorLogFilterTargets } from "@/lib/ip-filter-targets"
 import {
   errorLogFilterFields,
   useErrorLogLines,
@@ -120,6 +120,19 @@ function RequestText({ line, fields }: { line: ErrorLogLine; fields: readonly Li
   )
 }
 
+function LineMessage({ line }: { line: ErrorLogLine }) {
+  return (
+    <span className="flex min-w-0 flex-1 items-center gap-1">
+      <span className="min-w-0 flex-1 truncate" title={line.message}>
+        {line.message}
+      </span>
+      <span {...stopRowActivation} className="flex shrink-0 -my-1">
+        <LineMenu line={line} />
+      </span>
+    </span>
+  )
+}
+
 function renderFieldCell(
   column: LineColumn,
   line: ErrorLogLine,
@@ -131,11 +144,7 @@ function renderFieldCell(
     case "level":
       return <LevelBadge level={line.level} />
     case "message":
-      return (
-        <span className="block truncate" title={line.message}>
-          {line.message}
-        </span>
-      )
+      return <LineMessage line={line} />
     case "method":
       return line.method ? (
         <span
@@ -341,9 +350,7 @@ function LineNarrowCell({ line, timeFormat }: { line: ErrorLogLine; timeFormat: 
     <TableCell className="py-2.5">
       <div className="flex min-w-0 items-center gap-2">
         <LevelBadge level={line.level} className="shrink-0" />
-        <span className="min-w-0 flex-1 truncate" title={line.message}>
-          {line.message}
-        </span>
+        <LineMessage line={line} />
       </div>
       <div className="mt-1 flex min-w-0 items-center gap-2 text-xs">
         <span className="shrink-0 whitespace-nowrap text-muted-foreground">
@@ -452,11 +459,7 @@ export function LinesTable({
   onSortChange,
   onOpenProblem,
 }: LinesTableProps) {
-  const { filters, setFilters, muted } = useErrorLogFilters()
-  const filterTargetsFor = useMemo(
-    () => errorLogFilterTargets(filters, setFilters),
-    [filters, setFilters],
-  )
+  const { filters, muted } = useErrorLogFilters()
   const filterFields = useMemo(() => errorLogFilterFields(filters), [filters])
   const { range, customRange, refetchInterval } = useTimeRange()
   const recordLink = useRecordLink()
@@ -595,7 +598,7 @@ export function LinesTable({
   })
 
   return (
-    <IpFilterTargetsProvider targetsFor={filterTargetsFor}>
+    <>
       <div
         ref={layoutRef}
         data-table-fill={fill || undefined}
@@ -713,6 +716,6 @@ export function LinesTable({
         onOpenProblem={onOpenProblem}
         onOpenChange={(open) => !open && recordLink.close()}
       />
-    </IpFilterTargetsProvider>
+    </>
   )
 }

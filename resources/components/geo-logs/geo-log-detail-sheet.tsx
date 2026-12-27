@@ -16,18 +16,7 @@ import {
 import type { GeoLogEntry } from "@/generated/api/types.gen"
 import { formatNumber, type CustomTimeRange } from "@/lib/api"
 import { canPreview } from "@/lib/ip-locations"
-import type { IpRowValues } from "@/lib/ip-filter-targets"
-
-function ipValues(entry: GeoLogEntry): IpRowValues {
-  return {
-    ip: entry.ipAddress,
-    countryCode: entry.countryCode,
-    countryName: entry.countryName,
-    city: entry.city,
-    asn: entry.asn,
-    asOrganization: entry.asOrganization,
-  }
-}
+import { geoLogIpValues } from "@/lib/ip-filter-targets"
 
 export function GeoLogDetailSheet({
   open,
@@ -61,7 +50,7 @@ export function GeoLogDetailSheet({
         entry && (
           <DetailIpActions
             leading={recordCopies(recordFields, entry)}
-            values={ipValues(entry)}
+            values={geoLogIpValues(entry)}
             muteToggle
             locationId={entry.locationId}
             recordWindow={recordWindow}
@@ -72,7 +61,7 @@ export function GeoLogDetailSheet({
       {!entry && <RecordPending status={status} noun="location" />}
       {entry && (
         <DetailIpBlock
-          values={ipValues(entry)}
+          values={geoLogIpValues(entry)}
           place={canPreview(entry) ? entry : undefined}
           recordWindow={recordWindow}
         />

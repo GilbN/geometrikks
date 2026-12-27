@@ -17,6 +17,7 @@ import { LinesTable } from "@/components/error-logs/lines-table"
 import { ProblemsTable } from "@/components/error-logs/problems-table"
 import { usePhoneLayout } from "@/hooks/use-phone-map"
 import { useUrlFilters } from "@/hooks/use-url-filters"
+import { RowFilterProvider } from "@/components/ip-actions/row-filter-provider"
 import { ErrorLogFiltersProvider } from "@/lib/error-log-filters-context"
 import {
   decodeErrorLogsSearch,
@@ -195,7 +196,7 @@ function ErrorLogsPage() {
     patchSearch(switchTab(value as ErrorLogsTab))
   }
 
-  return (
+  const content = (
     <ErrorLogFiltersProvider
       filters={filters}
       setFilters={setFilters}
@@ -229,5 +230,10 @@ function ErrorLogsPage() {
         </FilterBarToolsProvider>
       )}
     </ErrorLogFiltersProvider>
+  )
+  return (
+    <RowFilterProvider filters={filters} view={tab}>
+      {content}
+    </RowFilterProvider>
   )
 }

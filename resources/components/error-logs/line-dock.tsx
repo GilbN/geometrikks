@@ -3,9 +3,7 @@
  * problem's lines in the range, the request and context fields the proxy wrote,
  * the client, the matched Access Logs request behind it, and the raw line as read.
  */
-import { recordFields } from "./copy-fields"
-import { recordCopies, RecordCopyMenu } from "@/components/data/record-copy-menu"
-import { ArrowUpRight, Copy, FileText, ScanSearch } from "lucide-react"
+import { ArrowUpRight, FileText, ScanSearch } from "lucide-react"
 import { CountryFlag } from "@/components/country-flag"
 import {
   DetailField,
@@ -14,69 +12,24 @@ import {
   type RecordStatus,
   useRecordWhileClosing,
 } from "@/components/data/detail-sheet"
+import { LineMenu } from "./line-menu"
 import { LevelBadge } from "@/components/error-logs/level-badge"
-import { lineMenuItems, type LineMenuItem } from "@/components/error-logs/line-actions"
 import { clientPlace, rangeLinesText, requestText } from "@/components/error-logs/line-record"
 import { FOCUS_RING, MATCH_CARD, SECTION_TITLE } from "@/components/error-logs/record-styles"
 import { SignatureText } from "@/components/error-logs/signature-text"
-import { CopyIpButton, IpActionsMenu, type IpAction } from "@/components/ip-actions/ip-actions-menu"
+import { CopyIpButton } from "@/components/ip-actions/ip-actions-menu"
 import { LocationPlaceholder, LocationPreview } from "@/components/ip-actions/location-preview"
 import { useRecordLocation } from "@/components/ip-actions/use-record-location"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useRecordLink } from "@/hooks/use-record-link"
 import type { AccessMatchRow, ErrorLogLine, ErrorLogRecord, TimeRangeValue } from "@/lib/api"
-import { copyWithToast } from "@/lib/copy-with-toast"
 import { accessRecordSearch } from "@/lib/error-log-links"
 import { useIpInspectorActions } from "@/lib/ip-inspector"
 import { formatRowTime } from "@/lib/row-time"
 import { statusBadgeClass } from "@/lib/status-badge"
 import { useTimeFormat } from "@/lib/table-view"
 import { cn } from "@/lib/utils"
-
-const MENU_LABEL = "More actions"
-
-type CopyItem = Extract<LineMenuItem, { text: string }>
-
-function LineMenu({ line, locationId }: { line: ErrorLogLine; locationId?: number }) {
-  const items = lineMenuItems(line)
-  const copies = items.filter((action): action is CopyItem => "text" in action)
-  const leading: IpAction[] = [
-    ...recordCopies(recordFields, line),
-    ...copies.map((action) => ({
-      key: action.kind,
-      icon: <Copy />,
-      label: action.label,
-      run: (source: HTMLElement) =>
-        void copyWithToast(
-          action.text,
-          action.kind === "copyRawLine" ? "Copied the raw line" : "Copied the message",
-          source,
-        ),
-    })),
-  ]
-  if (line.clientIp && items.some((action) => action.kind === "ipActions")) {
-    return (
-      <IpActionsMenu
-        footer
-        muteToggle
-        showOnMap={items.some((item) => item.kind === "showOnMap")}
-        leading={leading}
-        label={MENU_LABEL}
-        ip={line.clientIp}
-        locationId={locationId}
-        host={line.host}
-        server={line.server}
-        countryCode={line.countryCode}
-        countryName={line.countryName}
-        city={line.city}
-        asn={line.autonomousSystemNumber}
-        asOrganization={line.autonomousSystemOrganization}
-      />
-    )
-  }
-  return <RecordCopyMenu actions={leading} />
-}
 
 function Note({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
@@ -202,7 +155,12 @@ export function LineDock({
             </span>
           </Button>
         )}
-        <LineMenu line={line} locationId={place?.locationId} />
+        <LineMenu
+          line={line}
+          footer
+          signature={record?.problem.signature}
+          locationId={place?.locationId}
+        />
       </div>
       <ClientIpHint clientIp={line.clientIp} />
     </div>

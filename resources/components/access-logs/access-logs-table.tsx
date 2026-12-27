@@ -58,7 +58,7 @@ import { useTheme } from "@/components/theme-provider"
 import { accessTimelines, LogTimeline, useTimelineShown } from "@/components/log-timeline"
 import { IpActionsMenu, IpFilterTargetsProvider } from "@/components/ip-actions/ip-actions-menu"
 import { IpLabel, IpMarksProvider } from "@/components/ip-actions/ip-label"
-import { accessLogFilterTargets, type IpRowValues } from "@/lib/ip-filter-targets"
+import { accessLogFilterTargets, accessLogIpValues } from "@/lib/ip-filter-targets"
 import {
   formatBytes,
   formatDuration,
@@ -258,17 +258,6 @@ const sortRank = (field: AccessLogSortField) => SORT_RANK[field] ?? 0
 
 const getRowKey = (row: AccessLog) => row.id
 
-const shortcutValues = (row: AccessLog): IpRowValues => ({
-  ip: row.ipAddress,
-  host: row.host,
-  server: row.server,
-  countryCode: row.countryCode,
-  countryName: row.countryName,
-  city: row.city,
-  asn: row.autonomousSystemNumber,
-  asOrganization: row.autonomousSystemOrganization,
-})
-
 /** The filter F applies on a column: its sort field's, when the page filters on that. */
 const FILTER_NOUNS: Partial<Record<AccessLogColumn["key"], string>> = {
   ipAddress: "IP",
@@ -292,19 +281,7 @@ function combinedFilterNoun(column: AccessLogCombinedColumn): string | undefined
 const SORT_OPTIONS = sortOptions(ACCESS_LOG_COLUMNS)
 
 function AccessLogIpActions({ row }: { row: AccessLog }) {
-  return (
-    <IpActionsMenu
-      muteToggle
-      ip={row.ipAddress}
-      host={row.host}
-      server={row.server}
-      countryCode={row.countryCode}
-      countryName={row.countryName}
-      city={row.city}
-      asn={row.autonomousSystemNumber}
-      asOrganization={row.autonomousSystemOrganization}
-    />
-  )
+  return <IpActionsMenu muteToggle {...accessLogIpValues(row)} />
 }
 
 /** A narrow row: what was asked and the answer on top, when and who below. */
@@ -386,7 +363,7 @@ const AccessLogTableBody = memo(function AccessLogTableBody({
           (controls ? 1 : 0)
         }
         getRowKey={getRowKey}
-        shortcutValues={shortcutValues}
+        shortcutValues={accessLogIpValues}
         openedKey={openedKey}
         onOpen={onSelect}
       >

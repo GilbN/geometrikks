@@ -204,7 +204,7 @@ Use the arrow beside a header to choose another visible sort field in that colum
 
 <Screenshot scene="filter-drawer" />
 
-You can also use the IP actions menu to filter by or exclude the row's IP, host, server, country or ASN.
+To filter from a row, open the menu beside the client IP. Choose **Filter by IP** or **Exclude IP** for the address. Open **More filters** for the host, server, method, status, source format, country, city or ASN. Choose **Is** to include a value or **Is not** to exclude it. Choose the same option again to remove the filter. Each choice updates the results immediately. The menu keeps the original row’s values and actions even if the row disappears. On desktop, **Clear** removes only the selections in **More filters**. On a phone, tap **Actions** to return to the row menu or **Done** to close it.
 
 ### Copy rows
 
@@ -268,6 +268,8 @@ Use **Error Logs** to examine nginx, Caddy and Traefik errors. The page appears 
 - **Problems** groups repeated messages by shape and level. It shows a timeline, sparklines, hosts and upstreams. A `new` badge marks problems first seen in the last 24 hours.
 - **Lines** shows each line's original text, request or context fields and client location. For nginx and Caddy HTTP errors, it also shows the matching request in Access Logs.
 
+On **Lines**, open the menu beside a message. You can include or exclude the client IP directly. Open **More filters** for the level, problem, host, server block, server, upstream, source format, context, method, HTTP version, connection, country, city or ASN. The menu shows only recorded values and works even when the line has no client IP.
+
 On a desktop, the page uses the [Access Logs](#access-logs) filter bar. Each field in **Filter** has an `is / is not` switch. The URL preserves the tab, filters and open record. See [Proxy error logs](../sources/error-logs.mdx) for setup, grouping rules and request matching.
 
 <Screenshot scene="error-logs" />
@@ -279,6 +281,8 @@ Geo Logs groups requests by location and IP. Use the map preview and event chart
 Check **Top IPs** for frequent clients. In **Top locations**, select **Countries**, **Cities** or **ASNs**. Each ASN row has an [abuse report](./abuse-reports.mdx) button.
 
 The table below the map and charts lists one row per location and IP. It has its own header and **View** menu. You can [copy rows](#copy-rows) from this table.
+
+Open the menu beside an IP in the table or **Top IPs**. Choose **More filters** to include or exclude the country, city or ASN. In the table and its detail panel, you can also choose each server that recorded events for that row.
 
 On a desktop, Geo Logs uses the [Access Logs](#access-logs) filter bar without the search field. Press `/` to open **Filter**.
 
@@ -381,7 +385,7 @@ Select **Zoom out** beside Traffic to return to the previous range. The button n
 
 **Top Lists**
 
-- **Top IPs** shows the total number of unique IPs after filtering, including addresses outside the list.
+- **Top IPs** shows the total number of unique IPs after filtering, including addresses outside the list. Open the menu beside an IP to include or exclude it. Under **More filters**, choose the country, city or ASN.
 - **Top Countries / Cities** includes error counts by country. Errors include every request with a status of 400 or higher.
 - **Top URLs** lists one row per host and path. Use the menu on a row with a host to include or exclude that host. If you include two or more hosts, the table combines counts for each path across those hosts and hides the Host column. Excluding hosts never combines paths.
 - **Top user agents** lists the busiest user agents.

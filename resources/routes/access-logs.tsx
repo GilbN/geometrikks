@@ -19,6 +19,7 @@ import { LiveTail } from "@/components/access-logs/live-tail"
 import { CardChartsSwitch } from "@/components/dashboard/card-charts-switch"
 import { useAccessLogsTabRequest } from "@/lib/live-tail-request"
 import { NO_RECORD } from "@/lib/record-search"
+import { RowFilterProvider } from "@/components/ip-actions/row-filter-provider"
 import { AccessLogFiltersProvider } from "@/lib/access-log-filters-context"
 import {
   ACCESS_LOGS_RESET_ON_CHANGE,
@@ -174,7 +175,7 @@ function AccessLogsPage() {
     />
   )
 
-  return (
+  const content = (
     <AccessLogFiltersProvider
       filters={filters}
       setFilters={setFilters}
@@ -209,5 +210,10 @@ function AccessLogsPage() {
         </FilterBarToolsProvider>
       )}
     </AccessLogFiltersProvider>
+  )
+  return (
+    <RowFilterProvider filters={filters} view={mode}>
+      {content}
+    </RowFilterProvider>
   )
 }
