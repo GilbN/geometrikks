@@ -5232,6 +5232,28 @@
           "longitude": {
             "type": "number"
           },
+          "maxAccuracyRadiusKm": {
+            "description": "Largest known GeoIP radius in km for this IP at this location.",
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "minAccuracyRadiusKm": {
+            "description": "Smallest known GeoIP radius in km for this IP at this location.",
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "postalCode": {
             "oneOf": [
               {
@@ -5282,6 +5304,8 @@
           "latitude",
           "locationId",
           "longitude",
+          "maxAccuracyRadiusKm",
+          "minAccuracyRadiusKm",
           "postalCode",
           "servers",
           "state",
@@ -7426,6 +7450,16 @@
       },
       "ListGeoEventsGeoEventResponseBody": {
         "properties": {
+          "accuracyRadiusKm": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "autonomousSystemNumber": {
             "oneOf": [
               {
@@ -11580,6 +11614,28 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/EmbeddedLocationDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxAccuracyRadiusKm": {
+            "description": "Largest known GeoIP radius in km for this IP at this location.",
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "minAccuracyRadiusKm": {
+            "description": "Smallest known GeoIP radius in km for this IP at this location.",
+            "oneOf": [
+              {
+                "type": "integer"
               },
               {
                 "type": "null"
@@ -28014,13 +28070,13 @@
             "allowEmptyValue": false,
             "allowReserved": false,
             "deprecated": false,
-            "description": "The field to sort by, one of `timestamp`, `id`, `ip_address`, `server`, `location_id`, `autonomous_system_number`, `autonomous_system_organization`. Defaults to `timestamp`, and any other value gets a 400.",
+            "description": "The field to sort by, one of `timestamp`, `id`, `ip_address`, `server`, `location_id`, `autonomous_system_number`, `autonomous_system_organization`, `accuracy_radius_km`. Defaults to `timestamp`, and any other value gets a 400.",
             "in": "query",
             "name": "orderBy",
             "required": false,
             "schema": {
               "default": "timestamp",
-              "description": "The field to sort by, one of `timestamp`, `id`, `ip_address`, `server`, `location_id`, `autonomous_system_number`, `autonomous_system_organization`. Defaults to `timestamp`, and any other value gets a 400.",
+              "description": "The field to sort by, one of `timestamp`, `id`, `ip_address`, `server`, `location_id`, `autonomous_system_number`, `autonomous_system_organization`, `accuracy_radius_km`. Defaults to `timestamp`, and any other value gets a 400.",
               "type": "string"
             }
           },

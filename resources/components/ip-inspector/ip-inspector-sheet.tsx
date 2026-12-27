@@ -403,7 +403,7 @@ function IpInspectorBody({
           {locations.isLoading ? (
             <LocationPlaceholder />
           ) : (
-            preview && <LocationPreview place={preview} />
+            preview && <LocationPreview place={preview} showAccuracy />
           )}
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
             {primary && (!preview || side) && (

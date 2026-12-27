@@ -16,6 +16,8 @@ const accessRows: AccessLog[] = Array.from({ length: 1_000 }, (_, index) =>
 )
 const geoRows: GeoLogEntry[] = accessRows.slice(0, 500).map((row) => ({
   locationId: row.id,
+  minAccuracyRadiusKm: null,
+  maxAccuracyRadiusKm: null,
   ipAddress: row.ipAddress,
   city: row.city,
   countryCode: "NO",

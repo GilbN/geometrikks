@@ -10,8 +10,6 @@ from advanced_alchemy.config import AlembicAsyncConfig, SQLAlchemyAsyncConfig
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from geometrikks.config.settings import get_settings
-from geometrikks.server.timescale import setup_timescaledb
 from tests.integration.conftest import (
     IT_DBNAME,
     PG_HOST,
@@ -20,6 +18,7 @@ from tests.integration.conftest import (
     PG_USER,
     create_scratch_database,
     drop_scratch_database,
+    setup_compressed_hypertables,
 )
 
 pytestmark = pytest.mark.anyio
@@ -55,7 +54,7 @@ async def test_error_logs_nullable_columns_migration_on_compressed_chunk() -> No
         commands = AlembicCommands(sqlalchemy_config=config)
 
         await asyncio.to_thread(commands.upgrade, PREVIOUS_REVISION)
-        await setup_timescaledb(engine, get_settings().analytics)
+        await setup_compressed_hypertables(engine)
 
         old_ts = datetime.now(UTC) - timedelta(days=10)
         async with engine.begin() as conn:

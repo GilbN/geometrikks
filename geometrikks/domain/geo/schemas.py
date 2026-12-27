@@ -66,6 +66,12 @@ class GeoLogEntry(msgspec.Struct, rename="camel"):
             )
         ),
     ]
+    min_accuracy_radius_km: Annotated[
+        int | None, msgspec.Meta(description="Smallest known GeoIP radius in km for this IP at this location.")
+    ]
+    max_accuracy_radius_km: Annotated[
+        int | None, msgspec.Meta(description="Largest known GeoIP radius in km for this IP at this location.")
+    ]
 
 
 class GeoLogPeriod(msgspec.Struct, rename="camel"):

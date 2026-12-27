@@ -424,6 +424,8 @@ export interface EmbeddedLocationDTO {
 }
 
 export interface TopIPDTO {
+  minAccuracyRadiusKm?: number | null
+  maxAccuracyRadiusKm?: number | null
   ipAddress: string
   eventCount: number
   location: EmbeddedLocationDTO | null

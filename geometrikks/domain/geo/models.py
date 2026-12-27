@@ -10,6 +10,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    Integer,
     String,
     UniqueConstraint,
 )
@@ -103,6 +104,8 @@ class GeoEvent(base.BigIntBase):
         nullable=False,
         index=True,
     )
+
+    accuracy_radius_km: Mapped[int | None] = mapped_column(Integer, info=dto_field("read-only"))
 
     # Optional enrichment from GeoLite2-ASN; NULL when the database is
     # missing or the IP is not in it. Same types as access_logs.

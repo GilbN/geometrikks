@@ -1,4 +1,5 @@
-import { blankMapStyle, mapLaunchOptions } from "./map-fixtures"
+import { blankMapStyle, mapLaunchOptions, mockMapLocations } from "./map-fixtures"
+import { findMap } from "./find-map"
 import { expect, test, type Page, type Route } from "@playwright/test"
 import { login } from "./login"
 import type { GeoLogEntry, TopGeoIp } from "../../resources/generated/api/types.gen"
@@ -19,6 +20,8 @@ const entry: GeoLogEntry = {
   lastSeen: new Date().toISOString(),
   latitude: 59.9,
   locationId: 130,
+  minAccuracyRadiusKm: null,
+  maxAccuracyRadiusKm: null,
   longitude: 10.7,
   postalCode: null,
   servers: ["a.test"],
@@ -115,6 +118,128 @@ async function leaveForAnalytics(page: Page, releaseData: () => Promise<void>) {
   await expect(page).toHaveURL(/\/analytics$/)
   await expect(page.getByRole("heading", { name: "Analytics" })).toBeVisible()
   await expect(page.locator(".fullscreen-map")).toHaveCount(0)
+}
+
+async function clickLocation(page: Page, path: string, zoom: number) {
+  await page.goto(path)
+  const canvas = page.locator(".maplibregl-canvas")
+  await expect(canvas).toBeVisible()
+  await findMap(page)
+  await page.waitForFunction(() => {
+    const map = window.__shotsMap
+    return map.getSource("geo-data") && map.loaded() && !map.isMoving()
+  })
+  await page.evaluate((level) => {
+    window.__shotsMap.jumpTo({ center: [10, 50], zoom: level })
+  }, zoom)
+  await page.waitForFunction(() => window.__shotsMap.loaded())
+  await canvas.click()
+}
+
+for (const path of ["/map", "/geo-logs"]) {
+  test(`${path} keeps the selected marker separate when the radius groups nearby locations`, async ({
+    page,
+  }) => {
+    await login(page)
+    await mockMapLocations(page)
+    await blankMapStyle(page)
+    const features = [10, 10.04, 10.05].map((longitude, index) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [longitude, 50] },
+      properties: {
+        ...locations.features[0].properties,
+        id: 131 + index,
+        eventCount: [40, 12, 8][index],
+      },
+    }))
+    await page.route("**/api/v1/geo-locations/geojson?*", (route) =>
+      route.fulfill({
+        json: {
+          type: "FeatureCollection",
+          features,
+          stats: { events: 60, countries: 1, cities: 1, locations: 3 },
+        },
+      }),
+    )
+    await page.route("**/api/v1/geo-locations/131/top-ips*", (route) =>
+      route.fulfill({
+        json: {
+          locationId: 131,
+          uniqueIps: 2,
+          topIps: [LOGGED_IP, TOP_IP].map((ipAddress) => ({
+            ipAddress,
+            eventCount: 20,
+            minAccuracyRadiusKm: 50,
+            maxAccuracyRadiusKm: 50,
+          })),
+        },
+      }),
+    )
+    await clickLocation(page, path, 12)
+    await page.getByRole("button", { name: `50 km accuracy radius for ${LOGGED_IP}` }).click()
+    const markers = () =>
+      page.evaluate(() => {
+        const map = window.__shotsMap
+        const center = map.project([10, 50])
+        const points = map
+          .queryRenderedFeatures()
+          .filter((feature) => feature.layer.type === "circle")
+        const selected = points.find((feature) => feature.properties.id === 131)
+        const cluster = points.find((feature) => feature.properties.cluster)
+        const position =
+          selected?.geometry.type === "Point"
+            ? map.project(selected.geometry.coordinates as [number, number])
+            : null
+        return {
+          centered: !!position && position.dist(center) < 1,
+          events: selected?.properties.eventCount,
+          grouped: cluster?.properties.sum_event_count,
+        }
+      })
+    await expect.poll(markers).toEqual({ centered: true, events: 40, grouped: 20 })
+    await page.getByRole("button", { name: /^Clear accuracy radius/ }).click()
+    await expect.poll(markers).toEqual({ centered: false, events: undefined, grouped: 60 })
+  })
+
+  test(`${path} keeps the accuracy circle on the marker after a low-zoom click`, async ({
+    page,
+  }) => {
+    await login(page)
+    await mockMapLocations(page)
+    await blankMapStyle(page)
+    await page.route("**/api/v1/geo-locations/131/top-ips*", (route) =>
+      route.fulfill({
+        json: {
+          locationId: 131,
+          uniqueIps: 1,
+          topIps: [
+            {
+              ipAddress: LOGGED_IP,
+              eventCount: 40,
+              minAccuracyRadiusKm: 20,
+              maxAccuracyRadiusKm: 20,
+            },
+          ],
+        },
+      }),
+    )
+    await clickLocation(page, path, 2.65)
+    const clear = page.getByRole("button", { name: /^Clear accuracy radius/ })
+    await expect(clear).toBeVisible()
+    await expect(clear).toContainText(LOGGED_IP)
+    await expect(clear).toContainText("20 km")
+    await expect(
+      page.getByRole("button", { name: /20 km accuracy radius for/ }).locator(".."),
+    ).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+    const spoke = await page.evaluate(() => window.__shotsMap.getStyle().sources["accuracy-spoke"])
+    expect(spoke).toMatchObject({
+      data: { geometry: { coordinates: [[10, 50], expect.any(Array)] } },
+    })
+    await expect(page.getByRole("link", { name: "Open in OpenStreetMap" })).toHaveAttribute(
+      "href",
+      /mlat=50\.0000&mlon=10\.0000#/,
+    )
+  })
 }
 
 test("leaving the map before the IP lookup returns keeps the next page", async ({ page }) => {

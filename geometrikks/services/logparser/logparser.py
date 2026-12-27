@@ -444,7 +444,9 @@ class LogParser:
             ip_data.city.name,
         )
 
+        radius = ip_data.location.accuracy_radius
         return ParsedGeoData(
+            accuracy_radius_km=radius if radius and radius > 0 else None,
             latitude=ip_data.location.latitude,
             longitude=ip_data.location.longitude,
             geohash=encode(ip_data.location.latitude, ip_data.location.longitude),

@@ -1939,8 +1939,11 @@ async def test_flush_records_stamps_the_service_server_on_a_bare_parser_record()
         reader.close()
     assert record is not None and record.server == ""
 
+    assert record.geo_data is not None
+    record.geo_data.accuracy_radius_km = 50
     await service.flush_records([record])
 
+    assert [event.accuracy_radius_km for event in added_geo_events(repos)] == [50]
     assert {geo_event.server for geo_event in added_geo_events(repos)} == {"import-host"}
     assert {access_log.server for access_log in added_access_logs(repos)} == {"import-host"}
 

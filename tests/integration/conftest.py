@@ -71,6 +71,17 @@ async def create_scratch_database(
     await admin_exec(f"CREATE DATABASE {name}{owner_clause}{template_clause} IS_TEMPLATE true")
 
 
+async def setup_compressed_hypertables(engine: AsyncEngine) -> None:
+    """Older migrations lack columns that today's continuous aggregates need."""
+    from geometrikks.config.settings import get_settings
+    from geometrikks.server import timescale
+
+    async with engine.begin() as conn:
+        await timescale._enable_extensions(conn)
+        await timescale._create_hypertables(conn)
+        await timescale._add_compression_policies(conn, get_settings().analytics.compression_after_days)
+
+
 async def drop_scratch_database(name: str) -> None:
     engine = create_async_engine(ADMIN_URL, isolation_level="AUTOCOMMIT")
     try:

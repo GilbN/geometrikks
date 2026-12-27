@@ -143,6 +143,8 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
                         ge.location_id,
                         ge.ip_address,
                         CAST(COUNT(*) AS BIGINT) AS event_count,
+                        MIN(ge.accuracy_radius_km) AS min_accuracy_radius_km,
+                        MAX(ge.accuracy_radius_km) AS max_accuracy_radius_km,
                         MAX(ge.timestamp) AS last_seen,
                         MAX(ge.autonomous_system_number) AS asn,
                         MAX(ge.autonomous_system_organization) AS as_organization,
@@ -159,6 +161,8 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
                     p.ip_address AS ip_sort,
                     p.event_count,
                     p.last_seen,
+                    p.min_accuracy_radius_km,
+                    p.max_accuracy_radius_km,
                     p.asn,
                     p.as_organization,
                     p.servers
@@ -173,12 +177,14 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
             # joining geo_locations so the join runs on thousands of groups
             # rather than hundreds of thousands of per-bucket rows.
             source = f"""
-                {stitched_ip_location_cte(granularity)},
+                {stitched_ip_location_cte(granularity, include_accuracy=True)},
                 per_loc_ip AS (
                     SELECT
                         c.location_id,
                         c.ip_address,
                         CAST(SUM(c.event_count) AS BIGINT) AS event_count,
+                        MIN(c.min_accuracy_radius_km) AS min_accuracy_radius_km,
+                        MAX(c.max_accuracy_radius_km) AS max_accuracy_radius_km,
                         MAX(c.last_seen) AS last_seen,
                         MAX(c.asn) AS asn,
                         MAX(c.as_org) AS as_organization
@@ -194,6 +200,8 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
                     p.ip_address AS ip_sort,
                     p.event_count,
                     p.last_seen,
+                    p.min_accuracy_radius_km,
+                    p.max_accuracy_radius_km,
                     p.asn,
                     p.as_organization
                 FROM per_loc_ip p
@@ -275,6 +283,8 @@ class GeoEventService(SQLAlchemyAsyncRepositoryService[GeoEvent]):
                 last_seen=row.last_seen,
                 asn=row.asn,
                 as_organization=row.as_organization,
+                min_accuracy_radius_km=row.min_accuracy_radius_km,
+                max_accuracy_radius_km=row.max_accuracy_radius_km,
                 servers=servers_by_group.get((row.location_id, row.ip_address), []),
             )
             for row in rows

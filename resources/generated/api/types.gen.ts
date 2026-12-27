@@ -2749,6 +2749,14 @@ export type GeoLogEntry = {
    */
   locationId: number;
   longitude: number;
+  /**
+   * Largest known GeoIP radius in km for this IP at this location.
+   */
+  maxAccuracyRadiusKm: number | null;
+  /**
+   * Smallest known GeoIP radius in km for this IP at this location.
+   */
+  minAccuracyRadiusKm: number | null;
   postalCode: string | null;
   /**
    * The servers that recorded these events, sorted by name. Older aggregated history can lack server data, so on ranges over 24 hours this can be incomplete or empty.
@@ -3666,6 +3674,7 @@ export type ListGeoEventsGeoEventGeoLocationResponseBody = {
  * ListGeoEventsGeoEventResponseBody
  */
 export type ListGeoEventsGeoEventResponseBody = {
+  accuracyRadiusKm?: number | null;
   autonomousSystemNumber?: number | null;
   autonomousSystemOrganization?: string | null;
   id: number;
@@ -5757,6 +5766,14 @@ export type TopIpdto = {
    * The location where the IP had the most events, the one `eventCount` counts. Null in the top IPs of a single location.
    */
   location?: EmbeddedLocationDto | null;
+  /**
+   * Largest known GeoIP radius in km for this IP at this location.
+   */
+  maxAccuracyRadiusKm?: number | null;
+  /**
+   * Smallest known GeoIP radius in km for this IP at this location.
+   */
+  minAccuracyRadiusKm?: number | null;
 };
 
 /**
@@ -10661,7 +10678,7 @@ export type ApiV1GeoEventsListGeoEventsData = {
      */
     pageSize?: number;
     /**
-     * The field to sort by, one of `timestamp`, `id`, `ip_address`, `server`, `location_id`, `autonomous_system_number`, `autonomous_system_organization`. Defaults to `timestamp`, and any other value gets a 400.
+     * The field to sort by, one of `timestamp`, `id`, `ip_address`, `server`, `location_id`, `autonomous_system_number`, `autonomous_system_organization`, `accuracy_radius_km`. Defaults to `timestamp`, and any other value gets a 400.
      */
     orderBy?: string;
     /**

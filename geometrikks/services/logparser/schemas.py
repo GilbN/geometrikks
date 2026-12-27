@@ -45,6 +45,7 @@ class ParsedGeoData:
     timezone: str | None = None
     autonomous_system_number: int | None = None
     autonomous_system_organization: str | None = None
+    accuracy_radius_km: int | None = None
 
 
 @dataclass

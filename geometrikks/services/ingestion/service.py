@@ -798,6 +798,7 @@ class LogIngestionService:
                     ip_address=record.ip_address,
                     server=record.server or self.server,
                     location_id=location_id,
+                    accuracy_radius_km=record.geo_data.accuracy_radius_km,
                     autonomous_system_number=record.geo_data.autonomous_system_number,
                     autonomous_system_organization=record.geo_data.autonomous_system_organization,
                 )

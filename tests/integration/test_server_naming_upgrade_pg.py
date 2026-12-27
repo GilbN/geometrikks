@@ -577,6 +577,7 @@ async def test_downgrade_restores_legacy_table_names(legacy_database, rename_eng
 
     await _start_up(rename_engine)
     await _assert_server_names(rename_engine)
+    assert await _snapshot(rename_engine, LEGACY_TO_NEW_VIEWS, legacy=False) == legacy_database
 
 
 DECOY_INDEX_NAMES = {

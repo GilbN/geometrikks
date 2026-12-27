@@ -31,12 +31,14 @@ export function DetailIpBlock({
   values,
   place,
   recordWindow,
+  showAccuracy,
   locating,
   children,
 }: {
   values: IpRowValues
   place?: GeoLogEntry
   recordWindow?: CustomTimeRange
+  showAccuracy?: boolean
   locating?: boolean
   children?: React.ReactNode
 }) {
@@ -50,7 +52,14 @@ export function DetailIpBlock({
       {locating ? (
         <LocationPlaceholder />
       ) : (
-        place && <LocationPreview place={place} fullCountry recordWindow={recordWindow} />
+        place && (
+          <LocationPreview
+            showAccuracy={showAccuracy}
+            place={place}
+            fullCountry
+            recordWindow={recordWindow}
+          />
+        )
       )}
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">

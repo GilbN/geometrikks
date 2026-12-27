@@ -94,7 +94,7 @@ def fake_city() -> SimpleNamespace:
     return SimpleNamespace(
         country=SimpleNamespace(iso_code="AU", name="Australia"),
         city=SimpleNamespace(name=None),
-        location=SimpleNamespace(latitude=-33.5, longitude=143.2, time_zone="Australia/Sydney"),
+        location=SimpleNamespace(latitude=-33.5, longitude=143.2, accuracy_radius=50, time_zone="Australia/Sydney"),
         subdivisions=SimpleNamespace(most_specific=SimpleNamespace(name=None, iso_code=None)),
         postal=SimpleNamespace(code=None),
     )

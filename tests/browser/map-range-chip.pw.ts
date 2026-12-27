@@ -54,6 +54,48 @@ test.describe("portrait phone", () => {
     await expect(drawer.getByRole("radiogroup", { name: "Auto refresh" })).toBeVisible()
   })
 
+  test("a shared marker lets you switch and clear an IP radius with Live on", async ({ page }) => {
+    const ipv6 = "2001:db8:abcd:1234:5678:9abc:def0:1234"
+    await page.setViewportSize({ width: 320, height: 812 })
+    await emulateSafeAreas(page, IPHONE_PORTRAIT_INSETS)
+    await page.route("**/api/v1/geo-locations/131/top-ips*", (route) =>
+      route.fulfill({
+        json: {
+          locationId: 131,
+          uniqueIps: 3,
+          topIps: [5, 50, null].map((km, index) => ({
+            ipAddress: index === 1 ? ipv6 : "192.0.2." + (index + 1),
+            eventCount: [20, 15, 5][index],
+            location: null,
+            minAccuracyRadiusKm: km,
+            maxAccuracyRadiusKm: km,
+          })),
+        },
+      }),
+    )
+    await openMap(page, { live: true, path: "/map?focus=131" })
+    const clear = page.getByRole("button", { name: /^Clear accuracy radius/ })
+    const distances = page.getByRole("button", { name: /km accuracy radius for/ })
+    await expect(distances).toHaveCount(2)
+    await expect(clear).toHaveCount(0)
+    await distances.first().tap()
+    await expect(clear).toHaveAccessibleName("Clear accuracy radius for 192.0.2.1, 5 km")
+    await expect(clear).toContainText("192.0.2.1", { useInnerText: true })
+    await expect(clear).toContainText("5 km", { useInnerText: true })
+    await expect(distances.first()).toHaveAttribute("aria-pressed", "true")
+    await expect(
+      page.getByRole("listitem").filter({
+        has: page.getByRole("button", { pressed: true, name: /km accuracy radius for/ }),
+      }),
+    ).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+    await distances.last().tap()
+    await expect(clear).toHaveAccessibleName(`Clear accuracy radius for ${ipv6}, 50 km`)
+    await expect(clear).toHaveText("50 km", { useInnerText: true })
+    await expect(distances.first()).toHaveAttribute("aria-pressed", "false")
+    await clear.tap()
+    await expect(clear).toHaveCount(0)
+  })
+
   test("the chip stays while a location panel is open", async ({ page }) => {
     await openMap(page, { path: "/map?focus=131" })
     await expect(page.getByRole("dialog")).toBeVisible()

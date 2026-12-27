@@ -147,7 +147,7 @@ def stitch_params(
 
 
 def stitched_ip_location_cte(
-    granularity: StatsGranularity, *, include_servers: bool = False
+    granularity: StatsGranularity, *, include_servers: bool = False, include_accuracy: bool = False
 ) -> str:
     """WITH clause exposing ``combined`` for a per-IP CAGG read.
 
@@ -165,22 +165,32 @@ def stitched_ip_location_cte(
 
     Server arrays are optional so count-only readers do not fetch them.
     """
+    from geometrikks.server.timescale import accuracy_cagg_available
+
     table, _ = IP_LOCATION_CAGGS[granularity]
+    aggregate_accuracy = raw_accuracy = ""
+    if include_accuracy:
+        aggregate_accuracy = (
+            ", s.min_accuracy_radius_km, s.max_accuracy_radius_km"
+            if accuracy_cagg_available(table)
+            else ", NULL::integer AS min_accuracy_radius_km, NULL::integer AS max_accuracy_radius_km"
+        )
+        raw_accuracy = ", ge.accuracy_radius_km, ge.accuracy_radius_km"
     return f"""
         WITH combined AS (
             SELECT s.location_id, s.ip_address, s.event_count, s.bucket AS last_seen,
-                   s.asn, s.as_org{", s.servers" if include_servers else ""}
+                   s.asn, s.as_org{aggregate_accuracy}{", s.servers" if include_servers else ""}
             FROM {table} s
             WHERE s.bucket >= :a_start AND s.bucket < :a_end
             UNION ALL
             SELECT ge.location_id, ge.ip_address, CAST(1 AS BIGINT), ge.timestamp,
-                   ge.autonomous_system_number, ge.autonomous_system_organization
+                   ge.autonomous_system_number, ge.autonomous_system_organization{raw_accuracy}
                    {", ARRAY[ge.server] AS servers" if include_servers else ""}
             FROM geo_events ge
             WHERE ge.timestamp >= :start AND ge.timestamp < :a_start
             UNION ALL
             SELECT ge.location_id, ge.ip_address, CAST(1 AS BIGINT), ge.timestamp,
-                   ge.autonomous_system_number, ge.autonomous_system_organization
+                   ge.autonomous_system_number, ge.autonomous_system_organization{raw_accuracy}
                    {", ARRAY[ge.server] AS servers" if include_servers else ""}
             FROM geo_events ge
             WHERE ge.timestamp >= :a_end AND ge.timestamp < :end
@@ -196,6 +206,8 @@ class TopIP:
     event_count: int
     asn: int | None = None
     as_organization: str | None = None
+    min_accuracy_radius_km: int | None = None
+    max_accuracy_radius_km: int | None = None
 
 
 @dataclass
@@ -599,6 +611,8 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
                 SELECT
                     ip_address,
                     CAST(COUNT(*) AS INTEGER) AS event_count,
+                    MIN(accuracy_radius_km) AS min_accuracy_radius_km,
+                    MAX(accuracy_radius_km) AS max_accuracy_radius_km,
                     (ARRAY_AGG(autonomous_system_number ORDER BY timestamp DESC)
                         FILTER (WHERE autonomous_system_number IS NOT NULL))[1] AS asn,
                     (ARRAY_AGG(autonomous_system_organization ORDER BY timestamp DESC)
@@ -615,10 +629,12 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
             # Stitched read: whole buckets from the hourly/daily per-IP CAGG,
             # partial head/tail from raw geo_events, so the window is exact.
             stmt = text(f"""
-                {stitched_ip_location_cte(granularity)}
+                {stitched_ip_location_cte(granularity, include_accuracy=True)}
                 SELECT
                     ip_address,
                     CAST(SUM(event_count) AS INTEGER) AS event_count,
+                    MIN(min_accuracy_radius_km) AS min_accuracy_radius_km,
+                    MAX(max_accuracy_radius_km) AS max_accuracy_radius_km,
                     (ARRAY_AGG(asn ORDER BY last_seen DESC) FILTER (WHERE asn IS NOT NULL))[1] AS asn,
                     (ARRAY_AGG(as_org ORDER BY last_seen DESC) FILTER (WHERE asn IS NOT NULL))[1] AS as_org,
                     CAST(COUNT(*) OVER () AS INTEGER) AS unique_ips
@@ -647,6 +663,8 @@ class GeoLocationRepository(SQLAlchemyAsyncRepository[GeoLocation]):
                     event_count=row.event_count,
                     asn=row.asn,
                     as_organization=row.as_org,
+                    min_accuracy_radius_km=row.min_accuracy_radius_km,
+                    max_accuracy_radius_km=row.max_accuracy_radius_km,
                 )
                 for row in rows
             ],
