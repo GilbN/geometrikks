@@ -201,17 +201,19 @@ describe("section summaries", () => {
   it("takes the worse light of City and ASN", () => {
     const about = makeAbout()
     expect(geoipSummary({ ...about, geoip: { ...about.geoip, ageDays: 41 } }).tone).toBe("red")
-    expect(geoipSummary({ ...about, geoipAsn: { ...about.geoipAsn!, ageDays: 20 } }).tone).toBe(
+    expect(geoipSummary({ ...about, geoipAsn: { ...about.geoipAsn, ageDays: 20 } }).tone).toBe(
       "amber",
     )
   })
 
-  it("says when ASN is off or City is missing", () => {
-    const about = makeAbout({ geoipAsnEnabled: false, geoipAsn: null })
-    expect(geoipSummary({ ...about, geoip: { ...about.geoip, available: false } })).toEqual({
-      tone: "red",
-      text: "City not available, ASN disabled",
-    })
+  it("says when City and ASN are missing", () => {
+    const about = makeAbout()
+    expect(
+      geoipSummary({
+        geoip: { ...about.geoip, available: false },
+        geoipAsn: { ...about.geoipAsn, available: false },
+      }),
+    ).toEqual({ tone: "red", text: "City not available, ASN not available" })
   })
 
   it("uses the singular for one day", () => {
@@ -393,8 +395,8 @@ describe("aboutDetailsText", () => {
     expect(text.split("\n")[0]).toBe("GeoMetrikks v0.23.0-dev.5+g05b43030f, host")
   })
 
-  it("covers an unreachable database, a missing City file and ASN turned off", () => {
-    const about = makeAbout({ geoipAsnEnabled: false, geoipAsn: null })
+  it("covers an unreachable database and missing City and ASN files", () => {
+    const about = makeAbout()
     const lines = aboutDetailsText({
       ...about,
       database: {
@@ -406,12 +408,13 @@ describe("aboutDetailsText", () => {
         migrationHead: "a41d7e6c2b95",
       },
       geoip: { ...about.geoip, available: false, buildDate: null },
+      geoipAsn: { ...about.geoipAsn, available: false, buildDate: null },
     }).split("\n")
     expect(lines.slice(2)).toEqual([
       "PostgreSQL unreachable",
       "TimescaleDB unavailable, PostGIS unavailable",
       "Migration unavailable",
-      "GeoLite2 City missing, ASN disabled",
+      "GeoLite2 City missing, ASN missing",
     ])
   })
 

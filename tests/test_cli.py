@@ -589,7 +589,6 @@ def test_import_logs_reports_an_earlier_cutoff_as_a_failed_file(tmp_path, monkey
     log.write_text("", encoding="utf-8")
 
     settings = MagicMock()
-    settings.geoip.asn_enabled = False
     settings.access_server_names.return_value = ["vps-1"]
     monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
     engine = MagicMock()
@@ -615,7 +614,6 @@ def test_import_logs_exits_nonzero_when_cagg_refresh_fails(tmp_path, monkeypatch
     log.write_text("", encoding="utf-8")
 
     settings = MagicMock()
-    settings.geoip.asn_enabled = False
     settings.access_server_names.return_value = ["vps-1"]
     monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
     engine = MagicMock()
@@ -1017,7 +1015,6 @@ def test_import_logs_rejects_wrong_city_database_type(tmp_path, monkeypatch) -> 
     settings = MagicMock()
     settings.geoip.db_path = "tests/GeoLite2-ASN-Test.mmdb"
     settings.geoip.locales = ["en"]
-    settings.geoip.asn_enabled = False
     monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
     get_config = MagicMock(side_effect=AssertionError("DB config must not run on wrong City DB"))
     monkeypatch.setattr(plugins_module, "get_sqlalchemy_config", get_config)
@@ -1040,7 +1037,6 @@ def test_import_logs_warns_and_drops_asn_on_wrong_asn_database_type(tmp_path, mo
     settings = MagicMock()
     settings.geoip.db_path = "tests/GeoLite2-City-Test.mmdb"
     settings.geoip.locales = ["en"]
-    settings.geoip.asn_enabled = True
     settings.geoip.asn_db_path = "tests/GeoLite2-City-Test.mmdb"
     settings.access_server_names.return_value = ["vps-1"]
     monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
@@ -1090,8 +1086,7 @@ def test_import_logs_closes_readers_when_db_config_raises(tmp_path, monkeypatch)
     settings = MagicMock()
     settings.geoip.db_path = "GeoLite2-City.mmdb"
     settings.geoip.locales = ["en"]
-    settings.geoip.asn_enabled = True
-    settings.geoip.asn_db_path = "GeoLite2-ASN.mmdb"
+    settings.geoip.asn_db_path = "tests/GeoLite2-ASN-Test.mmdb"
     monkeypatch.setattr(settings_module, "get_settings", lambda: settings)
 
     opened: list[MagicMock] = []
@@ -1116,7 +1111,7 @@ def test_import_logs_closes_readers_when_db_config_raises(tmp_path, monkeypatch)
         reader.close.assert_called_once_with()
 
 
-def test_open_import_readers_closes_city_reader_when_asn_open_raises(monkeypatch) -> None:
+def test_open_import_readers_continue_without_asn_when_its_open_raises(monkeypatch) -> None:
     city_reader = _fake_create_reader("GeoLite2-City.mmdb")
 
     def fake_create(path, locales=None):
@@ -1128,14 +1123,11 @@ def test_open_import_readers_closes_city_reader_when_asn_open_raises(monkeypatch
     geoip = GeoIPSettings(
         _env_file=None,
         db_path=Path("GeoLite2-City.mmdb"),
-        asn_db_path=Path("GeoLite2-ASN.mmdb"),
-        asn_enabled=True,
+        asn_db_path=Path("tests/GeoLite2-ASN-Test.mmdb"),
     )
 
-    with pytest.raises(RuntimeError, match="asn open failed"):
-        _open_import_readers(geoip)
-
-    city_reader.close.assert_called_once_with()
+    assert _open_import_readers(geoip) == (city_reader, None)
+    city_reader.close.assert_not_called()
 
 
 def test_import_loki_rejects_wrong_city_database_type(monkeypatch) -> None:
@@ -1144,7 +1136,6 @@ def test_import_loki_rejects_wrong_city_database_type(monkeypatch) -> None:
         geoip=GeoIPSettings(
             _env_file=None,
             db_path=Path("tests/GeoLite2-ASN-Test.mmdb"),
-            asn_enabled=False,
         ),
         logparser=LogParserSettings(_env_file=None, server_name=["head"]),
         loki=LokiSettings(_env_file=None, url="http://loki:3100", queries=['{job="nginx"}']),
@@ -1173,7 +1164,6 @@ def test_import_loki_warns_and_drops_asn_on_wrong_asn_database_type(monkeypatch)
             _env_file=None,
             db_path=Path("tests/GeoLite2-City-Test.mmdb"),
             asn_db_path=Path("tests/GeoLite2-City-Test.mmdb"),
-            asn_enabled=True,
         ),
         logparser=LogParserSettings(_env_file=None, server_name=["head"]),
         loki=LokiSettings(_env_file=None, url="http://loki:3100", queries=['{job="nginx"}']),

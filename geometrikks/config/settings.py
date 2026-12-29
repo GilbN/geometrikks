@@ -316,14 +316,9 @@ class GeoIPSettings(BaseSettings):
     )
     asn_db_path: Path = Field(
         default=Path("data/geoip/GeoLite2-ASN.mmdb"),
-        description="Path to the GeoLite2 ASN database file",
-    )
-    asn_enabled: bool = Field(
-        default=True,
         description=(
-            "Use the GeoLite2 ASN database to add the ASN and organization to each request. Downloads "
-            "use the same MaxMind credentials as the City database. You can supply a local ASN file "
-            "without credentials. If no usable ASN database is available, GeoMetrikks records requests without ASN data."
+            "Path to the GeoLite2 ASN database file. Downloads use the same MaxMind credentials as the City "
+            "database. If no usable ASN database is loaded, GeoMetrikks records requests without ASN data."
         ),
     )
 

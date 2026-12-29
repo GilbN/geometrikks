@@ -9,9 +9,9 @@ describe("tokenizeInline", () => {
   })
 
   it("turns backticks into code", () => {
-    expect(tokenizeInline("Set `GEOIP_ASN_ENABLED=false` to opt out.")).toEqual([
+    expect(tokenizeInline("Set `APP_UPDATE_CHECK=false` to opt out.")).toEqual([
       { type: "text", value: "Set " },
-      { type: "code", value: "GEOIP_ASN_ENABLED=false" },
+      { type: "code", value: "APP_UPDATE_CHECK=false" },
       { type: "text", value: " to opt out." },
     ])
   })

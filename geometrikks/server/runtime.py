@@ -140,11 +140,16 @@ def is_geoip_available(app: Litestar, *, default: bool = False) -> bool:
 
 
 def is_asn_available(app: Litestar, *, default: bool = False) -> bool:
-    """Whether a usable GeoLite2 ASN database is loaded.
+    """Whether new records get ASN data.
 
+    A running ingestion service answers from the reader it has open. Without
+    one, this is whether the file was usable at startup or the last refresh.
     ASN is optional enrichment; False never means degraded, only that rows
     ingest without ASN columns. ``default`` mirrors is_geoip_available.
     """
+    for service in (get_ingestion_service(app), get_error_ingestion_service(app)):
+        if service is not None and service.is_running:
+            return service.asn_loaded
     return bool(getattr(app.state, "asn_available", default))
 
 

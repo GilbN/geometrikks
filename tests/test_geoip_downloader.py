@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 
 import httpx2
 import pytest
+from pydantic import SecretStr
 from structlog.testing import capture_logs
 
 from geometrikks.config.settings import GeoIPSettings
@@ -23,6 +24,9 @@ from geometrikks.services.geoip.downloader import (
 )
 
 pytestmark = pytest.mark.anyio
+
+CITY_TEST_DB = Path("tests/GeoLite2-City-Test.mmdb")
+ASN_TEST_DB = Path("tests/GeoLite2-ASN-Test.mmdb")
 
 
 @pytest.fixture(autouse=True)
@@ -59,10 +63,10 @@ def make_tarball(mmdb_bytes: bytes) -> bytes:
 
 
 class FakeMMDBReader:
-    """Stands in for maxminddb.open_database; only metadata().build_epoch is read."""
+    """Stands in for maxminddb.open_database; only two metadata fields are read."""
 
     def __init__(self, build_epoch: float):
-        self._metadata = SimpleNamespace(build_epoch=build_epoch)
+        self._metadata = SimpleNamespace(build_epoch=build_epoch, database_type="GeoLite2-ASN")
 
     def metadata(self):
         return self._metadata
@@ -210,19 +214,6 @@ class TestEnsure:
 
 
 class TestAsnEnsure:
-    async def test_disabled_returns_false_without_touching_network(self, tmp_path, monkeypatch):
-        called = False
-
-        async def fake_fetch(settings, edition):
-            nonlocal called
-            called = True
-            return b""
-
-        monkeypatch.setattr(downloader, "_fetch_tarball", fake_fetch)
-        settings = make_settings(tmp_path, asn_enabled=False)
-        assert await downloader.ensure_asn_database(settings) is False
-        assert called is False
-
     async def test_missing_db_no_creds_returns_false(self, tmp_path):
         settings = make_settings(tmp_path)
         assert await ensure_asn_database(settings) is False
@@ -232,14 +223,56 @@ class TestAsnEnsure:
 
         async def fake_fetch(settings, edition):
             seen_editions.append(edition)
-            return make_tarball(b"asn-bytes")
+            return make_tarball(ASN_TEST_DB.read_bytes())
 
         monkeypatch.setattr(downloader, "_fetch_tarball", fake_fetch)
         settings = make_settings(tmp_path, account_id="123", license_key="key")
         assert await downloader.ensure_asn_database(settings) is True
         assert seen_editions == [downloader.ASN_EDITION]
-        assert settings.asn_db_path.read_bytes() == b"asn-bytes"
+        assert settings.asn_db_path.read_bytes() == ASN_TEST_DB.read_bytes()
         assert not settings.db_path.exists()
+
+    @pytest.mark.parametrize("downloaded", [b"truncated", CITY_TEST_DB.read_bytes()], ids=["broken", "wrong-type"])
+    async def test_unusable_download_keeps_the_working_file(self, tmp_path, monkeypatch, downloaded):
+        monkeypatch.setattr(downloader, "_fetch_tarball", AsyncMock(return_value=make_tarball(downloaded)))
+        settings = make_settings(tmp_path, account_id="123", license_key="key")
+        settings.asn_db_path.write_bytes(ASN_TEST_DB.read_bytes())
+        errors: list[str] = []
+
+        assert await ensure_asn_database(settings, force=True, errors=errors) is True
+
+        assert settings.asn_db_path.read_bytes() == ASN_TEST_DB.read_bytes()
+        assert [path.name for path in tmp_path.iterdir()] == ["GeoLite2-ASN.mmdb"]
+        assert "not a usable GeoLite2-ASN database" in errors[0]
+
+    async def test_other_database_type_at_the_asn_path_is_unavailable(self, tmp_path):
+        settings = make_settings(tmp_path)
+        settings.asn_db_path.write_bytes(CITY_TEST_DB.read_bytes())
+        assert await ensure_asn_database(settings) is False
+
+    @pytest.mark.parametrize("alias", ["symlink", "hardlink"])
+    async def test_asn_download_never_replaces_the_city_file(self, tmp_path, monkeypatch, alias):
+        """A hard link stands in for a second mount: another resolved path, the same file."""
+        fetch = AsyncMock()
+        monkeypatch.setattr(downloader, "_fetch_tarball", fetch)
+        city_path = tmp_path / "GeoLite2-City.mmdb"
+        city_path.write_bytes(CITY_TEST_DB.read_bytes())
+        if alias == "symlink":
+            (tmp_path / "linked").symlink_to(tmp_path)
+        else:
+            (tmp_path / "linked").mkdir()
+            (tmp_path / "linked" / city_path.name).hardlink_to(city_path)
+        settings = GeoIPSettings(
+            _env_file=None, db_path=city_path, asn_db_path=tmp_path / "linked" / city_path.name,
+            account_id="123", license_key=SecretStr("key"),
+        )
+        errors: list[str] = []
+
+        assert await ensure_asn_database(settings, force=True, errors=errors) is False
+
+        fetch.assert_not_awaited()
+        assert city_path.read_bytes() == CITY_TEST_DB.read_bytes()
+        assert "are the same file" in errors[0]
 
     async def test_stale_without_creds_keeps_existing_copy(self, tmp_path, monkeypatch):
         settings = make_settings(tmp_path)
@@ -270,13 +303,13 @@ class TestAsnEnsure:
 
 
 class TestRefreshBothEditions:
-    @pytest.mark.parametrize(("asn_enabled", "force"), [(True, False), (False, False), (True, True)])
-    async def test_refresh_calls_city_and_asn(self, tmp_path, monkeypatch, asn_enabled, force):
+    @pytest.mark.parametrize("force", [False, True])
+    async def test_refresh_calls_city_and_asn(self, tmp_path, monkeypatch, force):
         city = AsyncMock(return_value=True)
         asn = AsyncMock(return_value=True)
         monkeypatch.setattr(downloader, "ensure_geoip_database", city)
         monkeypatch.setattr(downloader, "ensure_asn_database", asn)
-        settings = make_settings(tmp_path, asn_enabled=asn_enabled)
+        settings = make_settings(tmp_path)
 
         result = await downloader.refresh_geoip_databases(settings, force=force)
 
@@ -284,10 +317,7 @@ class TestRefreshBothEditions:
         assert result.asn_error is None
         assert result.errors == []
         city.assert_awaited_once_with(settings, force=force, errors=[], attempts=downloader.SCHEDULED_ATTEMPTS)
-        if asn_enabled:
-            asn.assert_awaited_once_with(settings, force=force, errors=[], attempts=downloader.SCHEDULED_ATTEMPTS)
-        else:
-            asn.assert_not_awaited()
+        asn.assert_awaited_once_with(settings, force=force, errors=[], attempts=downloader.SCHEDULED_ATTEMPTS)
 
     async def test_refresh_collects_download_errors(self, tmp_path, monkeypatch):
         async def failing_download(settings, *, edition, db_path, attempts=1):
@@ -298,7 +328,6 @@ class TestRefreshBothEditions:
             tmp_path,
             account_id="1",
             license_key="k",
-            asn_enabled=True,
         )
 
         result = await downloader.refresh_geoip_databases(settings, force=True)

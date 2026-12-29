@@ -25,6 +25,7 @@ from sqlalchemy.sql.dml import ReturningInsert
 from geometrikks.domain.error_logs.models import ErrorLog, ErrorProblem
 from geometrikks.domain.error_logs.repositories import ErrorProblemRepository
 from geometrikks.lib.error_problems import NEW_PROBLEM_WINDOW
+from geometrikks.lib.geoip import CITY_DATABASE_TYPE
 from geometrikks.lib.validation import unwrap_mapped_ip
 from geometrikks.server.logging import get_logger
 from geometrikks.services.logparser.error_formats import (
@@ -39,14 +40,15 @@ from geometrikks.services.logparser.error_lines import (
 )
 from geometrikks.services.logparser.error_signature import RULES_VERSION
 from geometrikks.services.logparser.logparser import make_cached_ignore_check
+from geometrikks.services.logparser.schemas import ASN_ORGANIZATION_WIDTH
 from geometrikks.services.logsources import FileSource
 from geometrikks.services.logsources.base import SourceStatus
 
 from .lookups import GeoLookups
 from .service import (
-    ASN_DATABASE_TYPE,
-    CITY_DATABASE_TYPE,
+    FileFingerprint,
     open_reader_of_type,
+    refresh_asn_reader,
     stat_fingerprint,
 )
 
@@ -193,8 +195,8 @@ class ErrorLogIngestionService:
         self._is_ignored: Callable[[str], bool] = make_cached_ignore_check(ignore_ips or [])
 
         self._lookups: GeoLookups | None = None
-        self._city_fingerprint: tuple[int, int, int] | None = None
-        self._asn_fingerprint: tuple[int, int, int] | None = None
+        self._city_fingerprint: FileFingerprint | None = None
+        self._asn_fingerprint: FileFingerprint | None = None
         self._reloads_enabled: bool = True
         self.reload_failed: bool = False
 
@@ -222,12 +224,12 @@ class ErrorLogIngestionService:
         self.reload_failed = False
         self._reloads_enabled = True
         try:
-            lookups = self._open_lookups()
+            lookups, asn_fingerprint = self._open_lookups()
         except Exception:
             # Lines are stored without geo fields; the refresh job retries the open.
             logger.exception("error_log_geoip_open_failed", path=str(self.geoip_path))
-            lookups = None
-        self._install_lookups(lookups)
+            lookups, asn_fingerprint = None, None
+        self._install_lookups(lookups, asn_fingerprint)
 
         self.is_running = True
         self._stop_event = asyncio.Event()
@@ -241,13 +243,13 @@ class ErrorLogIngestionService:
         ]
         self._consumer_task = asyncio.create_task(self._run_consumer(), name="error-log-ingestion")
 
-    def _open_lookups(self) -> GeoLookups | None:
+    def _open_lookups(self) -> tuple[GeoLookups | None, FileFingerprint | None]:
         """Open the City reader and the optional ASN reader, or None without a City database that opens."""
         if stat_fingerprint(self.geoip_path) is None:
-            return None
+            return None, None
         reader = self._open_city_reader()
         if reader is None:
-            return None
+            return None, None
         return self._build_lookups(reader)
 
     def _open_city_reader(self) -> Reader | None:
@@ -258,32 +260,51 @@ class ErrorLogIngestionService:
             wrong_type_event="error_log_city_database_wrong_type",
         )
 
-    def _build_lookups(self, reader: Reader) -> GeoLookups:
-        """Open the optional ASN reader and build lookups on both; closes them on failure."""
-        asn_reader: Reader | None = None
+    def _build_lookups(self, reader: Reader) -> tuple[GeoLookups, FileFingerprint | None]:
+        """Refresh the optional ASN reader and build lookups on both, with the ASN fingerprint.
+
+        Closes the readers opened for this call on failure.
+        """
+        current_city = self._lookups.reader if self._lookups is not None else None
+        current_asn = self._lookups.asn_reader if self._lookups is not None else None
+        asn_reader, asn_fingerprint = current_asn, self._asn_fingerprint
         try:
-            if self.asn_db_path and stat_fingerprint(self.asn_db_path) is not None:
-                asn_reader = open_reader_of_type(
-                    self.asn_db_path, ASN_DATABASE_TYPE, wrong_type_event="error_log_asn_database_wrong_type"
+            if self.asn_db_path:
+                asn_reader, asn_fingerprint = refresh_asn_reader(
+                    self.asn_db_path,
+                    current_asn,
+                    self._asn_fingerprint,
+                    wrong_type_event="error_log_asn_database_wrong_type",
                 )
-            return GeoLookups.build(reader, asn_reader)
+            return GeoLookups.build(reader, asn_reader), asn_fingerprint
         except BaseException:
-            reader.close()
-            if asn_reader is not None:
-                asn_reader.close()
+            try:
+                if reader is not current_city:
+                    reader.close()
+            finally:
+                if asn_reader is not None and asn_reader is not current_asn:
+                    asn_reader.close()
             raise
 
-    def _install_lookups(self, lookups: GeoLookups | None) -> GeoLookups | None:
+    def _install_lookups(
+        self,
+        lookups: GeoLookups | None,
+        asn_fingerprint: FileFingerprint | None = None,
+        *,
+        city_reopened: bool = True,
+    ) -> GeoLookups | None:
         """Make the lookups current and record what they have open. Returns the old ones."""
         old = self._lookups
         self._lookups = lookups
-        self._city_fingerprint = stat_fingerprint(self.geoip_path) if lookups is not None else None
-        self._asn_fingerprint = (
-            stat_fingerprint(self.asn_db_path)
-            if lookups is not None and lookups.asn_reader is not None and self.asn_db_path
-            else None
-        )
+        if city_reopened:
+            self._city_fingerprint = stat_fingerprint(self.geoip_path) if lookups is not None else None
+        self._asn_fingerprint = asn_fingerprint
         return old
+
+    @property
+    def asn_loaded(self) -> bool:
+        """Whether new lines get ASN data."""
+        return self.is_running and self._lookups is not None and self._lookups.asn_reader is not None
 
     async def _run_input(self, error_input: ErrorLogInput) -> None:
         """Read one source, putting each head line's record on the queue."""
@@ -553,7 +574,7 @@ class ErrorLogIngestionService:
             record.city = _clip(city.city.name, 100)
         if lookups.asn is not None and (asn := lookups.asn(client_ip)) is not None:
             record.autonomous_system_number = asn.autonomous_system_number
-            record.autonomous_system_organization = _clip(asn.autonomous_system_organization, 255)
+            record.autonomous_system_organization = _clip(asn.autonomous_system_organization, ASN_ORGANIZATION_WIDTH)
 
     async def flush_lines(self, lines: list[ErrorLine]) -> None:
         """Upsert the lines' problems and insert the lines in one transaction.
@@ -687,40 +708,39 @@ class ErrorLogIngestionService:
         self._reloads_enabled = False
 
     async def reload_readers(self) -> None:
-        """Open fresh readers and swap them in. The tails keep running."""
+        """Open fresh readers and swap them in. The tails keep running.
+
+        City and ASN are independent: a file that does not open leaves the reader
+        it would have replaced. Only a City failure sets ``reload_failed``.
+        """
         if not self._reloads_enabled or not self.is_running:
             return
+        old = self._lookups
         try:
-            reader = self._open_city_reader()
-            if reader is None:
+            new_city_reader = self._open_city_reader()
+            city_failed = new_city_reader is None
+            if city_failed:
                 self.reload_failed = True
                 logger.error("error_log_geoip_reload_failed", path=str(self.geoip_path))
+            city_reader = new_city_reader or (old.reader if old is not None else None)
+            if city_reader is None:
                 return
-            lookups = self._build_lookups(reader)
+            lookups, asn_fingerprint = self._build_lookups(city_reader)
         except Exception:
             # Not logged here: the refresh job logs the exception it catches.
             self.reload_failed = True
             raise
-        if self._asn_replacement_failed(lookups):
-            _close_lookups(lookups)
-            self.reload_failed = True
-            logger.error("error_log_geoip_reload_failed", path=str(self.asn_db_path))
+        if old is not None and city_failed and lookups.asn_reader is old.asn_reader:
             return
         # No await between the swap and the close: the seal step is synchronous,
         # so no lookup can be running on the old readers here.
-        old = self._install_lookups(lookups)
+        self._install_lookups(lookups, asn_fingerprint, city_reopened=not city_failed)
         if old is not None:
-            _close_lookups(old)
-        self.reload_failed = False
-        logger.info("error_log_geoip_readers_reloaded", path=str(self.geoip_path))
-
-    def _asn_replacement_failed(self, lookups: GeoLookups) -> bool:
-        """True when an ASN reader is active and the ASN file on disk did not open or is not an ASN database."""
-        if lookups.asn_reader is not None or self.asn_db_path is None:
-            return False
-        if self._lookups is None or self._lookups.asn_reader is None:
-            return False
-        return stat_fingerprint(self.asn_db_path) is not None
+            _close_lookups(old, in_use=lookups)
+        self.reload_failed = city_failed
+        asn_reloaded = lookups.asn_reader is not None and (old is None or lookups.asn_reader is not old.asn_reader)
+        if asn_reloaded or not city_failed:
+            logger.info("error_log_geoip_readers_reloaded", city_reloaded=not city_failed, asn_reloaded=asn_reloaded)
 
     def source_stats(self) -> list[ErrorSourceStats]:
         """Availability, lines read and skipped lines for each source, in input order.
@@ -759,9 +779,10 @@ def _clip(value: str | None, width: int) -> str | None:
     return value[:width] if value is not None else None
 
 
-def _close_lookups(lookups: GeoLookups) -> None:
+def _close_lookups(lookups: GeoLookups, *, in_use: GeoLookups | None = None) -> None:
+    """Close the readers, except the ones ``in_use`` carried over."""
     for reader in (lookups.reader, lookups.asn_reader):
-        if reader is None:
+        if reader is None or (in_use is not None and (reader is in_use.reader or reader is in_use.asn_reader)):
             continue
         try:
             reader.close()

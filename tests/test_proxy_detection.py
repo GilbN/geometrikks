@@ -132,13 +132,13 @@ def test_two_kinds_two_cards_multiple_sources() -> None:
 
 def collect(monkeypatch, *, service=None, scan=None, proxy_advisory=True):
     monkeypatch.setattr(runtime, "get_ingestion_service", lambda app: service)
+    monkeypatch.setattr(runtime, "is_asn_available", lambda app, default: True)
     monkeypatch.setattr(timescale, "get_server_name_pollution", lambda: None)
     monkeypatch.setattr(health_report, "_stale_geoip_advisories", lambda settings: [])
     if scan is not None:
         monkeypatch.setattr(proxy_scan, "get_scan_findings", lambda: scan)
     settings = SimpleNamespace(
         app=SimpleNamespace(proxy_advisory=proxy_advisory),
-        geoip=SimpleNamespace(asn_enabled=False),
         legacy_env_names_in_use=list,
     )
     app = SimpleNamespace(state=SimpleNamespace())

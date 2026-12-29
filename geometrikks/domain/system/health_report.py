@@ -34,6 +34,7 @@ from geometrikks.lib.advisories import (
     outdated_extensions_advisory,
     scheduled_jobs_failing_advisory,
 )
+from geometrikks.lib.geoip import ASN_DATABASE_TYPE
 from geometrikks.lib.utils import geoip_info
 from geometrikks.server import runtime
 from geometrikks.server.scheduler_tracking import failing_job_names
@@ -46,25 +47,46 @@ MAXMIND_REFRESH_WINDOW_DAYS = 30
 WRITE_FAILURE_WINDOW = timedelta(minutes=5)
 
 
+def _asn_missing_advisory(settings: Settings) -> Advisory:
+    """Warn that requests are stored without ASN data, with the next step for this install."""
+    path = settings.geoip.asn_db_path
+    remedy: str | None = None
+    if not settings.scheduler.enabled:
+        load_step = "Automatic refresh is disabled, so restart to {}."
+    elif settings.is_agent:
+        load_step = "Restart this agent to {}, or wait for its next refresh."
+    else:
+        load_step = "To {} now, open Settings > Scheduler and run the GeoLite2 refresh."
+    if geoip_info(path, ASN_DATABASE_TYPE).available:
+        next_step = f"The file at {path} is usable but not loaded. {load_step.format('load it')}"
+        next_step += " If this warning stays, check the app log for a City database error."
+    elif has_credentials(settings.geoip):
+        next_step = "Check the app log for a download or file error. " + load_step.format("try the download again")
+    else:
+        next_step = f"Set the MaxMind credentials below and restart, or put a GeoLite2 ASN file at {path}. "
+        next_step += load_step.format("load the file")
+        remedy = "MAXMINDDB_USER_ID=<account-id>\nMAXMINDDB_LICENSE_KEY=<license-key>"
+    return Advisory(
+        id="asn-database-missing",
+        severity="warning",
+        summary="No usable GeoLite2 ASN database is loaded, so requests are recorded without ASN data.",
+        detail=next_step,
+        remedy=remedy,
+    )
+
+
 def _stale_geoip_advisories(settings: Settings) -> list[Advisory]:
     editions = [
-        ("City", settings.geoip.db_path, True, "geoip-database-stale"),
-        (
-            "ASN",
-            settings.geoip.asn_db_path,
-            settings.geoip.asn_enabled,
-            "asn-database-stale",
-        ),
+        ("City", settings.geoip.db_path, None, "geoip-database-stale"),
+        ("ASN", settings.geoip.asn_db_path, ASN_DATABASE_TYPE, "asn-database-stale"),
     ]
     advisories: list[Advisory] = []
     credentials_available = has_credentials(settings.geoip)
     refresh_days = settings.geoip.refresh_days
     refresh_interval = f"{refresh_days} {'day' if refresh_days == 1 else 'days'}"
     long_cadence = refresh_days > MAXMIND_REFRESH_WINDOW_DAYS
-    for edition, path, enabled, advisory_id in editions:
-        if not enabled:
-            continue
-        info = geoip_info(path)
+    for edition, path, expected_type, advisory_id in editions:
+        info = geoip_info(path, expected_type)
         if (
             not info.available
             or info.age_days is None
@@ -294,28 +316,11 @@ def collect_advisories(app: Litestar, settings: Settings) -> list[Advisory]:
             remedy="litestar backfill-server NAME --consolidate",
         ))
     if (
-        settings.geoip.asn_enabled
-        and runtime.is_geoip_available(app, default=True)
+        runtime.is_geoip_available(app, default=True)
         and not runtime.is_asn_available(app, default=True)
+        and (settings.logparser.enabled or settings.error_logs_enabled)
     ):
-        advisories.append(Advisory(
-            id="asn-database-missing",
-            severity="warning",
-            summary=(
-                "ASN enrichment is enabled but no GeoLite2 ASN database was "
-                "loaded at startup; requests are ingested without ASN data."
-            ),
-            detail=(
-                "The database uses the same MaxMind credentials as the City "
-                "database (MAXMINDDB_USER_ID / MAXMINDDB_LICENSE_KEY) and "
-                "downloads automatically at startup and on the weekly refresh. "
-                "Readers open once at startup, so a database that arrived "
-                "later, from the weekly refresh or another instance sharing "
-                "the volume, is picked up only on restart. Check the app log "
-                "for a download error, then restart the container."
-            ),
-            remedy="Set GEOIP_ASN_ENABLED=false to turn ASN enrichment off instead.",
-        ))
+        advisories.append(_asn_missing_advisory(settings))
     if settings.app.proxy_advisory:
         from geometrikks.domain.system import proxy_scan
 
@@ -499,11 +504,8 @@ def build_health_response(
             # default=True: don't report degraded while startup is still running.
             available=runtime.is_geoip_available(app, default=True),
             db_build_date=_iso(geoip_info(settings.geoip.db_path).build_date),
-            asn_available=(
-                settings.geoip.asn_enabled
-                and runtime.is_asn_available(app, default=True)
-            ),
-            asn_db_build_date=_iso(geoip_info(settings.geoip.asn_db_path).build_date),
+            asn_available=runtime.is_asn_available(app, default=True),
+            asn_db_build_date=_iso(geoip_info(settings.geoip.asn_db_path, ASN_DATABASE_TYPE).build_date),
         ),
         # CrowdSec is an optional integration: a down LAPI never flips
         # `status`. lapi_reachable is the stream poller's cached verdict;

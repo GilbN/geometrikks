@@ -45,7 +45,12 @@ from geometrikks.domain.realtime.events import (
     record_to_event,
 )
 from geometrikks.lib.advisories import ONGOING_FAILED_BATCHES
-from geometrikks.lib.geoip import ALLOWED_GEOIP_LOCALES, GEOIP_LOCALES_DEFAULT
+from geometrikks.lib.geoip import (
+    ALLOWED_GEOIP_LOCALES,
+    ASN_DATABASE_TYPE,
+    CITY_DATABASE_TYPE,
+    GEOIP_LOCALES_DEFAULT,
+)
 from geometrikks.lib.utils import retries_disabled, sleep_unless_stopped
 from geometrikks.server.logging import get_logger
 from geometrikks.services.ingestion.minute_counter import MinuteCounter
@@ -151,8 +156,11 @@ class IngestionRepos:
         )
 
 
-def stat_fingerprint(path: Path | str | None) -> tuple[int, int, int] | None:
-    """(st_ino, st_mtime_ns, st_size) of path; None when absent or unreadable.
+type FileFingerprint = tuple[int, int, int, int]
+
+
+def stat_fingerprint(path: Path | str | None) -> FileFingerprint | None:
+    """(st_dev, st_ino, st_mtime_ns, st_size) of path; None when absent or unreadable.
 
     The downloader replaces the mmdb atomically (tmp.replace), so a refreshed
     file always carries a new inode; an out-of-band replacement does too.
@@ -163,7 +171,7 @@ def stat_fingerprint(path: Path | str | None) -> tuple[int, int, int] | None:
         st = os.stat(path)
     except OSError:
         return None
-    return (st.st_ino, st.st_mtime_ns, st.st_size)
+    return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
 
 
 def create_reader(path: Path|str, locales: list[str] | None = None) -> Reader|None:
@@ -179,11 +187,6 @@ def create_reader(path: Path|str, locales: list[str] | None = None) -> Reader|No
     except Exception:
         logger.exception("Failed to create GeoIP2 Reader for path: %s", path)
         return None
-
-
-# The names geoip2's Reader.city() and Reader.asn() look for in the database type.
-CITY_DATABASE_TYPE = "City"
-ASN_DATABASE_TYPE = "GeoLite2-ASN"
 
 
 def open_reader_of_type(
@@ -212,6 +215,47 @@ def open_reader_of_type(
     reader.close()
     logger.warning(wrong_type_event, path=str(path), database_type=database_type, expected=expected)
     return None
+
+
+def open_asn_reader(path: Path | str, *, wrong_type_event: str) -> Reader | None:
+    """Open the optional ASN database, or None when it is missing or unusable. Never raises an Exception."""
+    if stat_fingerprint(path) is None:
+        return None
+    try:
+        return open_reader_of_type(path, ASN_DATABASE_TYPE, wrong_type_event=wrong_type_event)
+    except Exception:
+        logger.exception("geoip_asn_database_unreadable", path=str(path))
+        return None
+
+
+def refresh_asn_reader(
+    path: Path | str,
+    current: Reader | None,
+    fingerprint: FileFingerprint | None,
+    *,
+    wrong_type_event: str,
+) -> tuple[Reader | None, FileFingerprint | None]:
+    """The ASN reader to use from now on, and the fingerprint of the file it has open.
+
+    ``current`` comes back when its file is unchanged or the new file is unusable. The fingerprint
+    then still differs from the file on disk, so the next refresh tries again.
+    """
+    # Before the open: a file swapped in while it opens must still read as stale.
+    on_disk = stat_fingerprint(path)
+    if current is not None and on_disk == fingerprint:
+        return current, fingerprint
+    reader = open_asn_reader(path, wrong_type_event=wrong_type_event)
+    if reader is not None:
+        return reader, on_disk
+    if current is None:
+        return None, None
+    if on_disk is not None and fingerprint is not None and on_disk[:2] == fingerprint[:2]:
+        # Overwritten in place: the open reader maps these same broken bytes.
+        logger.warning("geoip_asn_reader_dropped", path=str(path))
+        return None, None
+    logger.warning("geoip_asn_reader_kept", path=str(path))
+    return current, fingerprint
+
 
 class LogIngestionService:
     """Orchestrates log parsing and persistence.
@@ -301,8 +345,8 @@ class LogIngestionService:
         self._lookups: GeoLookups | None = None
         # What the open readers actually have mmapped; readers_stale() compares
         # these against the files on disk. None means "no reader open".
-        self._city_fingerprint: tuple[int, int, int] | None = None
-        self._asn_fingerprint: tuple[int, int, int] | None = None
+        self._city_fingerprint: FileFingerprint | None = None
+        self._asn_fingerprint: FileFingerprint | None = None
         self._skip_validation: bool = False
         self._reloads_enabled: bool = True
         self._stop_event: asyncio.Event | None = None
@@ -530,17 +574,19 @@ class LogIngestionService:
                 return checked(FormatValidation.STOPPED)
 
     def _close_readers(self, lookups: GeoLookups) -> BaseException | None:
-        """Close both readers and log each failure.
+        """Close the readers that the current lookups do not use and log each failure.
 
         Returns the failure to raise: a cancellation or interpreter exit wins
         over an ordinary error, otherwise the first one.
         """
         failure: BaseException | None = None
+        current = self._lookups if self._lookups is not lookups else None
+        in_use = (current.reader, current.asn_reader) if current is not None else ()
         for reader, reader_name in (
             (lookups.reader, "city"),
             (lookups.asn_reader, "asn"),
         ):
-            if reader is None:
+            if reader is None or any(reader is used for used in in_use):
                 continue
             try:
                 reader.close()
@@ -632,7 +678,10 @@ class LogIngestionService:
 
     async def reload_readers(self) -> None:
         """Open fresh readers (and lookup caches) for a replaced database
-        file and swap them in. The sources keep running."""
+        file and swap them in. The sources keep running.
+
+        City and ASN are independent: a file that does not open leaves the
+        reader it would have replaced."""
         if not self._reloads_enabled:
             return
         if not self.is_running or self._lookups is None:
@@ -641,18 +690,18 @@ class LogIngestionService:
 
         reader = self._open_city_reader()
         if reader is None:
-            # Fingerprints stay as they are, so the next refresh run retries.
+            # The City fingerprint stays as it is, so the next refresh run retries.
             logger.error("geoip_reader_reload_failed", path=str(self.geoip_path))
-            return
         old = self._install_lookups(reader)
-        assert old is not None
+        if old is None:
+            return
         # No await may sit between _install_lookups() and this close.
         # parse_line is synchronous, so with none, no input task can be
         # inside a lookup on the old readers.
         close_failure = self._close_readers(old)
         if close_failure is not None and not isinstance(close_failure, Exception):
             raise close_failure  # cancellation or interpreter exit: not ours to swallow
-        self._log_readers_reloaded()
+        self._log_readers_reloaded(old)
 
     def _open_city_reader(self) -> Reader | None:
         return open_reader_of_type(
@@ -662,46 +711,61 @@ class LogIngestionService:
             wrong_type_event="geoip_city_database_wrong_type",
         )
 
-    def _install_lookups(self, reader: Reader) -> GeoLookups | None:
-        """Open the optional ASN reader, make the bundle current and record
-        what is now open. Returns the bundle it replaced."""
-        # ASN enrichment is optional: a missing, unreadable or wrong-type database
-        # means NULL ASN columns, never a failed start.
-        asn_reader: Reader | None = None
+    def _install_lookups(self, new_city_reader: Reader | None) -> GeoLookups | None:
+        """Refresh the optional ASN reader, make the bundle current and record
+        what is now open. Returns the bundle it replaced, or None.
+
+        ``new_city_reader`` is None when the City file did not open on a
+        reload; the current City reader stays then.
+        """
+        old = self._lookups
+        old_asn_reader = old.asn_reader if old is not None else None
+        city_reader = new_city_reader or (old.reader if old is not None else None)
+        assert city_reader is not None
+        asn_reader, asn_fingerprint = old_asn_reader, self._asn_fingerprint
         try:
             if self.asn_db_path:
-                asn_reader = open_reader_of_type(
+                asn_reader, asn_fingerprint = refresh_asn_reader(
                     self.asn_db_path,
-                    ASN_DATABASE_TYPE,
+                    old_asn_reader,
+                    self._asn_fingerprint,
                     wrong_type_event="geoip_asn_database_wrong_type",
                 )
                 if asn_reader is None:
                     logger.warning(
-                        "ASN enrichment disabled: no usable GeoLite2-ASN database at %s",
+                        "ASN enrichment unavailable: no usable GeoLite2-ASN database at %s",
                         self.asn_db_path,
                     )
-            lookups = GeoLookups.build(reader, asn_reader)
+            if new_city_reader is None and asn_reader is old_asn_reader:
+                return None
+            lookups = GeoLookups.build(city_reader, asn_reader)
         except BaseException:
             try:
-                reader.close()
+                if new_city_reader is not None:
+                    new_city_reader.close()
             finally:
-                if asn_reader is not None:
+                if asn_reader is not None and asn_reader is not old_asn_reader:
                     asn_reader.close()
             raise
-        old = self._lookups
         self._lookups = lookups
-        self._city_fingerprint = stat_fingerprint(self.geoip_path)
-        self._asn_fingerprint = (
-            stat_fingerprint(self.asn_db_path) if asn_reader is not None else None
-        )
+        if new_city_reader is not None:
+            self._city_fingerprint = stat_fingerprint(self.geoip_path)
+        self._asn_fingerprint = asn_fingerprint
         return old
 
-    def _log_readers_reloaded(self) -> None:
-        logger.info(
-            "geoip_readers_reloaded",
-            path=str(self.geoip_path),
-            asn_path=str(self.asn_db_path) if self.asn_db_path else None,
-        )
+    @property
+    def asn_loaded(self) -> bool:
+        """Whether new records get ASN data."""
+        return self.is_running and self._lookups is not None and self._lookups.asn_reader is not None
+
+    def _log_readers_reloaded(self, old: GeoLookups | None = None) -> None:
+        current = self._lookups
+        if current is None:
+            return
+        city_reloaded = old is None or current.reader is not old.reader
+        asn_reloaded = current.asn_reader is not None and (old is None or current.asn_reader is not old.asn_reader)
+        if city_reloaded or asn_reloaded:
+            logger.info("geoip_readers_reloaded", city_reloaded=city_reloaded, asn_reloaded=asn_reloaded)
 
     async def _restart_for_reload(self) -> None:
         """Ingestion is not running (no reader ever opened, or the consumer

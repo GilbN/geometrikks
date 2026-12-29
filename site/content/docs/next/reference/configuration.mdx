@@ -72,8 +72,7 @@ Most installs set these. The compose file sets `DB_HOST` for you.
 | `GEOIP_LOCALES` | `["en"]` | List of GeoIP locales to use |
 | `MAXMINDDB_USER_ID` | - | MaxMind account ID for GeoLite2 auto-download |
 | `MAXMINDDB_LICENSE_KEY` | - | MaxMind license key for GeoLite2 auto-download |
-| `GEOIP_ASN_DB_PATH` | `data/geoip/GeoLite2-ASN.mmdb` | Path to the GeoLite2 ASN database file |
-| `GEOIP_ASN_ENABLED` | `true` | Use the GeoLite2 ASN database to add the ASN and organization to each request. Downloads use the same MaxMind credentials as the City database. You can supply a local ASN file without credentials. If no usable ASN database is available, GeoMetrikks records requests without ASN data. |
+| `GEOIP_ASN_DB_PATH` | `data/geoip/GeoLite2-ASN.mmdb` | Path to the GeoLite2 ASN database file. Downloads use the same MaxMind credentials as the City database. If no usable ASN database is loaded, GeoMetrikks records requests without ASN data. |
 
 ## Container and compose variables
 

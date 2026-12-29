@@ -69,9 +69,11 @@ export type AboutResponse = {
   dropEnabled?: boolean;
   dropLists?: DropListsAboutView | null;
   geoip: GeoIpInfoView;
-  geoipAsn?: GeoIpInfoView | null;
+  geoipAsn: GeoIpInfoView;
   /**
-   * Whether ASN lookups are on. With it false, `geoipAsn` may still describe a file.
+   * Always true, because ASN lookups cannot be turned off. Use `geoipAsn.available` instead.
+   *
+   * @deprecated
    */
   geoipAsnEnabled?: boolean;
   links: AboutLinksView;
@@ -2585,7 +2587,7 @@ export type GeoEventsTimeSeriesResponse = {
  */
 export type GeoIpHealth = {
   /**
-   * Whether ASN lookups are on and a GeoLite2 ASN database is loaded.
+   * Whether a usable GeoLite2 ASN database is loaded.
    */
   asnAvailable?: boolean;
   /**

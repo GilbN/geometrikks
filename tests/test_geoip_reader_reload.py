@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -229,11 +229,12 @@ async def test_running_input_is_enriched_by_the_new_readers(city: Path, tmp_path
     ids=["city-error", "city-cancelled", "city-error-then-asn-cancelled"],
 )
 async def test_swap_closes_both_old_readers_when_one_close_fails(
-    city: Path, city_error: type[BaseException], asn_error: type[BaseException] | None
+    city: Path, tmp_path: Path, city_error: type[BaseException], asn_error: type[BaseException] | None
 ) -> None:
-    async with running_service(city) as service:
+    asn = shutil.copyfile(ASN_SRC, tmp_path / "asn.mmdb")
+    async with running_service(city, asn) as service:
         real = service._lookups
-        assert real is not None
+        assert real is not None and real.asn_reader is not None
         old_city, old_asn = MagicMock(), MagicMock()
         old_city.close.side_effect = city_error
         old_asn.close.side_effect = asn_error
@@ -241,6 +242,8 @@ async def test_swap_closes_both_old_readers_when_one_close_fails(
             reader=old_city, asn_reader=old_asn, city=real.city, asn=None
         )
         real.reader.close()
+        real.asn_reader.close()
+        replace_file(ASN_SRC, asn)
 
         if asyncio.CancelledError in (city_error, asn_error):
             with pytest.raises(asyncio.CancelledError):
@@ -298,15 +301,74 @@ async def test_reload_picks_up_an_asn_database_that_appeared(city: Path, tmp_pat
         assert service.readers_stale() is False
 
 
-async def test_reload_drops_an_asn_database_that_disappeared(city: Path, tmp_path: Path) -> None:
-    asn = tmp_path / "asn.mmdb"
-    shutil.copyfile(ASN_SRC, asn)
+def _missing(asn: Path) -> None:
+    asn.unlink()
+
+
+def _wrong_type(asn: Path) -> None:
+    replace_file(CITY_SRC, asn)
+
+
+def _broken(asn: Path) -> None:
+    broken = asn.with_name("broken.mmdb")
+    broken.write_bytes(b"not an mmdb")
+    broken.replace(asn)
+
+
+@pytest.mark.parametrize("break_asn", [_missing, _wrong_type, _broken])
+async def test_unusable_asn_replacement_keeps_the_asn_reader_and_updates_city(
+    city: Path, tmp_path: Path, break_asn: Callable[[Path], None]
+) -> None:
+    asn = shutil.copyfile(ASN_SRC, tmp_path / "asn.mmdb")
     async with running_service(city, asn) as service:
-        asn.unlink()
+        old = service._lookups
+        assert old is not None
+        replace_file(CITY_SRC, city)
+        break_asn(asn)
+
         await service.reload_readers()
 
-        assert service._lookups is not None and service._lookups.asn is None
+        kept = service._lookups
+        assert kept is not None and kept.reader is not old.reader
+        assert kept.asn is not None and kept.asn(ASN_TEST_IP) is not None
+        assert service.asn_loaded is True
+        assert service.readers_stale() is True
+
+        replace_file(ASN_SRC, asn)
+        await service.reload_readers()
+
+        assert service._lookups is not None and service._lookups.asn_reader is not old.asn_reader
+        assert service.readers_stale() is False
+
+
+async def test_asn_file_broken_in_place_is_no_longer_reported_as_loaded(city: Path, tmp_path: Path) -> None:
+    """The open reader maps the overwritten file, so its lookups fail too."""
+    asn = shutil.copyfile(ASN_SRC, tmp_path / "asn.mmdb")
+    async with running_service(city, asn) as service:
+        # A new size, because a write this soon can keep the same mtime.
+        asn.write_bytes(b"x" * (asn.stat().st_size + 1))
+
+        await service.reload_readers()
+
         assert service.is_running is True
+        assert service.asn_loaded is False
+        assert service.readers_stale() is True
+
+
+async def test_new_asn_file_loads_while_the_city_file_is_unusable(city: Path, tmp_path: Path) -> None:
+    asn = tmp_path / "asn.mmdb"
+    async with running_service(city, asn) as service:
+        old = service._lookups
+        assert old is not None
+        shutil.copyfile(ASN_SRC, asn)
+        replace_file(ASN_SRC, city)
+
+        await service.reload_readers()
+
+        assert service._lookups is not None and service._lookups.reader is old.reader
+        assert old.reader.city(TEST_DB_IPS[0]) is not None
+        assert service.asn_loaded is True
+        assert service.readers_stale() is True
 
 
 async def test_reload_recovers_after_wrong_type_city_database_at_start(tmp_path: Path) -> None:
@@ -352,37 +414,6 @@ async def test_reload_keeps_the_old_readers_when_city_path_has_wrong_database_ty
             "GeoLite2-ASN"
         ]
         assert [log["path"] for log in logs if log["event"] == "geoip_reader_reload_failed"] == [str(city)]
-
-
-async def test_reload_drops_asn_enrichment_when_asn_path_has_wrong_database_type(
-    city: Path, tmp_path: Path,
-) -> None:
-    asn = tmp_path / "asn.mmdb"
-    shutil.copyfile(ASN_SRC, asn)
-    async with running_service(city, asn) as service:
-        old = service._lookups
-        assert old is not None and old.asn_reader is not None
-
-        replace_file(CITY_SRC, asn)
-        with capture_logs() as logs:
-            await service.reload_readers()
-
-        assert service.is_running is True
-        assert service._lookups is not None and service._lookups is not old
-        assert service._lookups.asn is None
-        assert service._lookups.asn_reader is None
-        assert service.readers_stale() is True
-        assert [log["database_type"] for log in logs if log["event"] == "geoip_asn_database_wrong_type"] == [
-            "GeoLite2-City"
-        ]
-        with pytest.raises(ValueError):
-            old.asn_reader.asn(ASN_TEST_IP)
-
-        replace_file(ASN_SRC, asn)
-        await service.reload_readers()
-
-        assert service._lookups is not None and service._lookups.asn is not None
-        assert service.readers_stale() is False
 
 
 async def test_reload_picks_up_asn_after_wrong_type_asn_at_start(tmp_path: Path) -> None:
@@ -503,7 +534,6 @@ async def test_job_updates_availability_flags(
     """/health reads these; a successful download after a degraded start must
     flip them without a restart."""
     monkeypatch.setenv("GEOIP_DB_PATH", str(CITY_SRC))
-    monkeypatch.setenv("GEOIP_ASN_ENABLED", "true")
     monkeypatch.setenv("GEOIP_ASN_DB_PATH", str(ASN_SRC))
     app = _fake_app()
     await refresh_geoip_job(Settings(), cast("Any", app))
@@ -517,10 +547,12 @@ async def test_job_reports_unavailable_databases(
     refresh: AsyncMock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv("GEOIP_DB_PATH", str(tmp_path / "missing.mmdb"))
+    monkeypatch.setenv("GEOIP_ASN_DB_PATH", str(CITY_SRC))
     app = _fake_app()
     await refresh_geoip_job(Settings(), cast("Any", app))
 
     assert app.state.geoip_available is False
+    assert app.state.asn_available is False
 
 
 async def test_job_raises_after_reloading_when_a_download_failed(

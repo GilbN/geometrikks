@@ -174,13 +174,16 @@ class AboutResponse(msgspec.Struct, rename="camel"):
     runtime: RuntimeVersionsView
     database: DatabaseVersionsView
     geoip: GeoIPInfoView
+    geoip_asn: GeoIPInfoView
     links: AboutLinksView
-    # asn_enabled distinguishes a disabled feature from a missing database.
-    geoip_asn: GeoIPInfoView | None = None
+    # A tab or PWA still on an older bundle reads a missing value as "ASN enrichment is turned off".
     geoip_asn_enabled: Annotated[
         bool,
-        msgspec.Meta(description="Whether ASN lookups are on. With it false, `geoipAsn` may still describe a file."),
-    ] = False
+        msgspec.Meta(
+            description="Always true, because ASN lookups cannot be turned off. Use `geoipAsn.available` instead.",
+            extra_json_schema={"extra": {"deprecated": True}},
+        ),
+    ] = True
     asn_classification: AsnClassificationView | None = None
     drop_enabled: Annotated[
         bool, msgspec.Meta(description="Whether DROP is enabled, even when the database cannot return list metadata.")
@@ -696,7 +699,7 @@ class GeoIPHealth(msgspec.Struct, rename="camel"):
     ]
     # Additive: optional ASN edition state; never flips overall status.
     asn_available: Annotated[
-        bool, msgspec.Meta(description="Whether ASN lookups are on and a GeoLite2 ASN database is loaded.")
+        bool, msgspec.Meta(description="Whether a usable GeoLite2 ASN database is loaded.")
     ] = False
     asn_db_build_date: Annotated[
         str | None,
