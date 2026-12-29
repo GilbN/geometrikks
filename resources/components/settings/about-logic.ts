@@ -110,14 +110,15 @@ export function dropListsStatus(dropLists: DropListsAboutView): { tone: LedTone;
   }
 }
 
-export function geoipSummary(
-  about: Pick<AboutResponse, "geoip" | "geoipAsn" | "geoipAsnEnabled">,
-): SectionSummary {
-  const asn = about.geoipAsnEnabled && about.geoipAsn ? about.geoipAsn : null
-  const tones = [geoipFreshness(about.geoip.available, about.geoip.ageDays).tone]
-  if (asn) tones.push(geoipFreshness(asn.available, asn.ageDays).tone)
-  const parts = [geoipPart("City", about.geoip), asn ? geoipPart("ASN", asn) : "ASN disabled"]
-  return { tone: worstTone(tones), text: parts.join(", ") }
+export function geoipSummary(about: Pick<AboutResponse, "geoip" | "geoipAsn">): SectionSummary {
+  const { geoip, geoipAsn } = about
+  return {
+    tone: worstTone([
+      geoipFreshness(geoip.available, geoip.ageDays).tone,
+      geoipFreshness(geoipAsn.available, geoipAsn.ageDays).tone,
+    ]),
+    text: `${geoipPart("City", geoip)}, ${geoipPart("ASN", geoipAsn)}`,
+  }
 }
 
 /** The phone row's line: the status, with a failed download named ahead of the last good one. */
@@ -197,14 +198,12 @@ export function aboutDetailsText(about: AboutResponse): string {
       : status === "at-head"
         ? `Migration ${database.migrationRevision} (at head)`
         : `Migration ${database.migrationRevision} (differs from this build, build ships ${database.migrationHead})`
-  const asn =
-    about.geoipAsnEnabled && about.geoipAsn ? `ASN ${buildDay(about.geoipAsn)}` : "ASN disabled"
   return [
     `GeoMetrikks ${displayVersion(app.version)}${commit}, ${runtimeLabel(app, displayVersion(publicVersion(app.version)))}`,
     `Python ${runtime.pythonVersion}, Litestar ${runtime.litestarVersion ?? "unknown"}, APScheduler ${runtime.apschedulerVersion ?? "unknown"}`,
     `PostgreSQL ${database.postgresVersion ?? "unreachable"}`,
     `TimescaleDB ${database.timescaledbVersion ?? "unavailable"}, PostGIS ${database.postgisVersion ?? "unavailable"}`,
     migration,
-    `GeoLite2 City ${buildDay(about.geoip)}, ${asn}`,
+    `GeoLite2 City ${buildDay(about.geoip)}, ASN ${buildDay(about.geoipAsn)}`,
   ].join("\n")
 }

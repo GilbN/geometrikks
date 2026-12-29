@@ -1,6 +1,7 @@
 """Connection tests use the real authentication middleware and in-memory stores."""
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from litestar.testing import AsyncTestClient
@@ -85,11 +86,13 @@ async def test_capabilities_describe_settings_without_contacting_upstreams(write
         lapi_url="http://unused.invalid", bouncer_api_key="bouncer",
         machine_id="machine" if write else None, machine_password="password" if write else None,
     )
-    app = key_app(crowdsec=crowdsec, geoip=GeoIPSettings(asn_enabled=False), drop=DropSettings(enabled=False))
+    app = key_app(crowdsec=crowdsec, geoip=GeoIPSettings(asn_db_path=Path("missing.mmdb")), drop=DropSettings(enabled=False))
     async with AsyncTestClient(app=app) as client:
         key = await create_key(app)
         response = await client.get(PATH, headers=bearer(key))
     assert response.status_code == 200
     assert response.json()["capabilities"] == (
-        ["crowdsec", "crowdsecWrite", "analyticsHostFilter"] if write else ["crowdsec", "analyticsHostFilter"]
+        ["crowdsec", "crowdsecWrite", "asn", "analyticsHostFilter"]
+        if write
+        else ["crowdsec", "asn", "analyticsHostFilter"]
     )

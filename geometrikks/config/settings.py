@@ -58,6 +58,11 @@ OIDC_CALLBACK_PATH = "/api/v1/auth/oidc/callback"
 
 LEGACY_FIELD_MARKER = "replaced_by"
 
+# json_schema_extra for a removed setting. Its field has no effect and only lets
+# startup warn that the variable is still set.
+REMOVED_FIELD_MARKER = "removed"
+REMOVED_FIELD: JsonDict = {REMOVED_FIELD_MARKER: True}
+
 # json_schema_extra for settings that only matter when working on GeoMetrikks
 # itself; the configuration reference lists them in a section of their own.
 DEVELOPER_FIELD_MARKER = "developer"
@@ -91,7 +96,9 @@ def _legacy_replacement(json_schema_extra: object) -> str | None:
 
 
 def is_legacy_field(json_schema_extra: object) -> bool:
-    """True for a field kept only so an old env var name keeps working."""
+    """True for a field kept only to recognize an old env var name, renamed or removed."""
+    if isinstance(json_schema_extra, dict) and json_schema_extra.get(REMOVED_FIELD_MARKER) is True:
+        return True
     return _legacy_replacement(json_schema_extra) is not None
 
 
@@ -316,15 +323,16 @@ class GeoIPSettings(BaseSettings):
     )
     asn_db_path: Path = Field(
         default=Path("data/geoip/GeoLite2-ASN.mmdb"),
-        description="Path to the GeoLite2 ASN database file",
-    )
-    asn_enabled: bool = Field(
-        default=True,
         description=(
-            "Use the GeoLite2 ASN database to add the ASN and organization to each request. Downloads "
-            "use the same MaxMind credentials as the City database. You can supply a local ASN file "
-            "without credentials. If no usable ASN database is available, GeoMetrikks records requests without ASN data."
+            "Path to the GeoLite2 ASN database file. Downloads use the same MaxMind credentials as the City "
+            "database. If no usable ASN database is loaded, GeoMetrikks records requests without ASN data."
         ),
+    )
+    # A string, so that no leftover value can fail validation.
+    asn_enabled: str | None = Field(
+        default=None,
+        description="Removed. GeoMetrikks always tries both databases.",
+        json_schema_extra=REMOVED_FIELD,
     )
 
     @model_validator(mode="after")

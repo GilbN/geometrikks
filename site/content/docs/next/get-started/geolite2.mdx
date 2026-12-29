@@ -29,17 +29,19 @@ The same key gives you access to two databases.
 - GeoLite2 City provides locations for the map, country and city filters, and geographic analytics.
 - GeoLite2 ASN provides the network number and organization for Top ASNs and the ASN filters.
 
-By default, `GEOIP_ASN_ENABLED` is `true`. To skip the ASN download, set `GEOIP_ASN_ENABLED=false`. Without this database, GeoMetrikks still records traffic but omits the network details.
+If only City is loaded, GeoMetrikks records requests without network details. On instances that read logs, **Settings > Status** and `/health` warn that no ASN database is loaded.
+
+If you remove the ASN file or move a damaged copy over it, GeoMetrikks keeps using the loaded database until restart. **Settings > Status** can show ASN as loaded while **Settings > About** reports the file as unavailable.
 
 Compose stores the `.mmdb` files on the `geoip_data` volume at `/app/data/geoip` in the container. The files survive container replacement.
 
 ### Refresh
 
-At startup, GeoMetrikks makes one download attempt for each missing or outdated database. `GEOIP_REFRESH_DAYS` sets the maximum age in days and the interval between scheduled downloads. The default is 7 days.
+The head and each agent check both databases at startup and on each refresh. With MaxMind credentials, GeoMetrikks makes one download attempt at startup for each missing, unreadable or outdated database. Scheduled refreshes download both databases. `GEOIP_REFRESH_DAYS` sets the maximum age in days and the interval between scheduled downloads. The default is 7 days.
 
-If a scheduled download fails, GeoMetrikks retries after 30 seconds and again after 2 minutes. It uses the new files without a restart.
+If a scheduled download cannot connect to MaxMind, GeoMetrikks retries after 30 seconds and again after 2 minutes. If only the ASN download fails, the job reports a failure and GeoMetrikks uses the updated City database.
 
-To refresh the databases now, open **Settings > Scheduler**. Select **Run now** for **Refresh GeoLite2 databases from MaxMind**.
+To refresh the head's databases now, open **Settings > Scheduler**. Select **Run now** for **Refresh GeoLite2 databases from MaxMind**.
 
 Without MaxMind credentials, GeoMetrikks keeps the existing files. It logs a warning when a file exceeds `GEOIP_REFRESH_DAYS`. The EULA requires a refresh within 30 days.
 
@@ -48,7 +50,7 @@ Without MaxMind credentials, GeoMetrikks keeps the existing files. It logs a war
 If another tool such as `geoipupdate` maintains your files, use its directory in the app container.
 
 1. Leave `MAXMINDDB_USER_ID` and `MAXMINDDB_LICENSE_KEY` unset.
-2. Check that the directory contains `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb`. For `geoipupdate`, include `GeoLite2-ASN` in `EditionIDs`. If you omit the ASN file, set `GEOIP_ASN_ENABLED=false`.
+2. Check that the directory contains `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb`. For `geoipupdate`, include `GeoLite2-ASN` in `EditionIDs`.
 3. Give the user and group specified by `PUID` and `PGID` read access to the files.
 4. In the `app` service, replace the `geoip_data` mount with your directory.
 
@@ -61,7 +63,13 @@ If another tool such as `geoipupdate` maintains your files, use its directory in
 
 Without credentials, GeoMetrikks does not download files to this directory. At startup, the container tries to change file ownership to `PUID`:`PGID` if necessary. On a read-only mount, this can produce a warning. The container still starts.
 
-GeoMetrikks loads replacement files on the next [refresh](#refresh). To load them sooner, select **Run now**. `geoipupdate` replaces each file in one rename, so GeoMetrikks never reads an incomplete file.
+If you set `GEOIP_ASN_DB_PATH`, put `GeoLite2-ASN.mmdb` at that path.
+
+**Never overwrite the City or ASN file in place while GeoMetrikks runs.** GeoMetrikks maps both files into memory. An overwrite can stop lookups or crash the app.
+
+`geoipupdate` replaces each file by renaming it. For a manual update, copy the new file into the same directory under a temporary name. Then use `mv` to rename it over the old file.
+
+The head and each agent load new or restored files at their next [refresh](#refresh) or restart. **Run now** loads the files on the head only. If you disabled the scheduler, restart each instance to load the files.
 
 ### Place-name language
 

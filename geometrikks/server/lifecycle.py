@@ -201,6 +201,12 @@ async def core_state_lifespan(app: Litestar) -> AsyncGenerator[None]:
                 for legacy_env_name in legacy_env_names
             ],
         )
+    if settings.geoip.asn_enabled is not None:
+        logger.warning(
+            "removed_env_var_ignored",
+            variable="GEOIP_ASN_ENABLED",
+            detail="ASN lookups can no longer be turned off. Remove this variable.",
+        )
     for tls_file in unusable_tls_files(os.environ):
         logger.warning(
             "database_tls_file_unusable",
@@ -630,7 +636,7 @@ async def start_ingestion(app: Litestar) -> None:
         session_maker=session_maker,
         geoip_path=settings.geoip.db_path,
         locales=settings.geoip.locales,
-        asn_db_path=settings.geoip.asn_db_path if settings.geoip.asn_enabled else None,
+        asn_db_path=settings.geoip.asn_db_path,
         server=settings.logparser.server_name[0],
         batch_size=settings.logparser.batch_size,
         commit_interval=settings.logparser.commit_interval,
@@ -760,7 +766,7 @@ async def start_error_ingestion(app: Litestar) -> None:
         get_app_db_config(app).create_session_maker(),
         settings.geoip.db_path,
         settings.geoip.locales,
-        settings.geoip.asn_db_path if settings.geoip.asn_enabled else None,
+        settings.geoip.asn_db_path,
         ignore_ips=settings.logparser.ignore_ips,
         batch_size=settings.logparser.batch_size,
         commit_interval=settings.logparser.commit_interval,

@@ -826,36 +826,32 @@ async def test_asn_fields_filled_from_the_asn_database(tmp_path: Path) -> None:
     assert record.autonomous_system_organization == "Telstra Pty Ltd"
 
 
-async def test_failed_asn_replacement_keeps_the_working_readers(tmp_path: Path, monkeypatch) -> None:
+async def test_unusable_asn_replacement_keeps_the_asn_reader_and_updates_city(tmp_path: Path) -> None:
     path = tmp_path / "error.log"
     path.touch()
+    city_path = tmp_path / "GeoLite2-City.mmdb"
     asn_path = tmp_path / "GeoLite2-ASN.mmdb"
+    shutil.copy(CITY_DB, city_path)
     shutil.copy(ASN_DB, asn_path)
     error_input = file_input(path)
     service, flushed = make_service(
-        [error_input], geoip_path=CITY_DB, asn_db_path=asn_path, batch_size=10_000, commit_interval=3600
+        [error_input], geoip_path=city_path, asn_db_path=asn_path, batch_size=10_000, commit_interval=3600
     )
     await service.start()
     old_lookups = service._lookups
-    assert old_lookups is not None and old_lookups.asn_reader is not None
-    asn_fingerprint = service._asn_fingerprint
+    assert old_lookups is not None
 
-    stat = asn_path.stat()
-    os.utime(asn_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
-    real_create_reader = ingestion_service.create_reader
+    for replaced in (city_path, asn_path):
+        replacement = tmp_path / "replacement.mmdb"
+        shutil.copy(CITY_DB, replacement)
+        replacement.replace(replaced)
+    await service.reload_readers()
 
-    def broken_asn(path: Path | str, locales: list[str] | None = None) -> Any:
-        return None if Path(path) == asn_path else real_create_reader(path, locales)
-
-    monkeypatch.setattr(ingestion_service, "create_reader", broken_asn)
-    with capture_logs() as logs:
-        await service.reload_readers()
-
-    assert service.reload_failed
+    assert not service.reload_failed
+    assert service.source_stats()[0].available
     assert service.readers_stale()
-    assert service._lookups is old_lookups
-    assert service._asn_fingerprint == asn_fingerprint
-    assert any(log["event"] == "error_log_geoip_reload_failed" for log in logs)
+    assert service._lookups is not None and service._lookups.reader is not old_lookups.reader
+    assert service._lookups.asn_reader is old_lookups.asn_reader
     write_lines(path, head_line(client="1.128.0.0"))
     await wait_until(lambda: error_input.lines_read == 1)
     await service.stop(timeout=5.0)
@@ -864,36 +860,27 @@ async def test_failed_asn_replacement_keeps_the_working_readers(tmp_path: Path, 
     assert record.autonomous_system_number == 1221
 
 
-async def test_city_database_at_the_asn_path_keeps_the_working_readers(tmp_path: Path) -> None:
+@pytest.mark.parametrize("city_at_start", [True, False])
+async def test_new_asn_file_with_an_unusable_city_file(tmp_path: Path, city_at_start: bool) -> None:
     path = tmp_path / "error.log"
     path.touch()
+    city_path = tmp_path / "GeoLite2-City.mmdb"
     asn_path = tmp_path / "GeoLite2-ASN.mmdb"
-    shutil.copy(ASN_DB, asn_path)
-    error_input = file_input(path)
-    service, flushed = make_service(
-        [error_input], geoip_path=CITY_DB, asn_db_path=asn_path, batch_size=10_000, commit_interval=3600
-    )
+    if city_at_start:
+        shutil.copy(CITY_DB, city_path)
+    service, _flushed = make_service([file_input(path)], geoip_path=city_path, asn_db_path=asn_path)
     await service.start()
-    old_lookups = service._lookups
-    assert old_lookups is not None and old_lookups.asn_reader is not None
-    asn_fingerprint = service._asn_fingerprint
 
-    asn_path.unlink()
-    shutil.copy(CITY_DB, asn_path)
-    with capture_logs() as logs:
-        await service.reload_readers()
+    shutil.copy(ASN_DB, asn_path)
+    city_path.unlink(missing_ok=True)
+    shutil.copy(ASN_DB, city_path)
+    await service.reload_readers()
 
+    # Without a City reader there are no lookups to add the ASN reader to.
+    assert service.asn_loaded is city_at_start
     assert service.reload_failed
     assert service.readers_stale()
-    assert service._lookups is old_lookups
-    assert service._asn_fingerprint == asn_fingerprint
-    assert [log["path"] for log in logs if log["event"] == "error_log_geoip_reload_failed"] == [str(asn_path)]
-    write_lines(path, head_line(client="1.128.0.0"))
-    await wait_until(lambda: error_input.lines_read == 1)
     await service.stop(timeout=5.0)
-
-    [record] = all_lines(flushed)
-    assert record.autonomous_system_number == 1221
 
 
 async def test_city_database_at_the_asn_path_starts_without_asn(tmp_path: Path) -> None:

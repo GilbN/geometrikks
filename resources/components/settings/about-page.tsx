@@ -722,9 +722,8 @@ function PhoneDatabaseValues({ database }: { database: AboutResponse["database"]
 function PhoneGeoipValues({ about }: { about: AboutResponse }) {
   const city = geoipFreshness(about.geoip.available, about.geoip.ageDays)
   const cityPath = splitPath(about.geoip.dbPath)
-  const asnInfo = about.geoipAsnEnabled && about.geoipAsn ? about.geoipAsn : null
-  const asn = asnInfo ? geoipFreshness(asnInfo.available, asnInfo.ageDays) : null
-  const asnPath = asnInfo ? splitPath(asnInfo.dbPath) : null
+  const asn = geoipFreshness(about.geoipAsn.available, about.geoipAsn.ageDays)
+  const asnPath = splitPath(about.geoipAsn.dbPath)
   return (
     <>
       <GeoipHeader
@@ -743,54 +742,42 @@ function PhoneGeoipValues({ about }: { about: AboutResponse }) {
         <GeoipHeader
           name="ASN"
           state={
-            asn ? (
-              <>
-                <StatusLed tone={asn.tone} />
-                {asn.label}
-              </>
-            ) : (
-              "disabled"
-            )
+            <>
+              <StatusLed tone={asn.tone} />
+              {asn.label}
+            </>
           }
         />
-        {asnPath ? (
+        <PhoneRow label="File" value={<MonoChip>{asnPath.fileName}</MonoChip>} />
+        {asnPath.folder && asnPath.folder !== cityPath.folder && (
+          <PhoneRowDetail>in {asnPath.folder}</PhoneRowDetail>
+        )}
+        {about.asnClassification && (
           <>
-            <PhoneRow label="File" value={<MonoChip>{asnPath.fileName}</MonoChip>} />
-            {asnPath.folder && asnPath.folder !== cityPath.folder && (
-              <PhoneRowDetail>in {asnPath.folder}</PhoneRowDetail>
-            )}
-            {about.asnClassification && (
-              <>
-                <PhoneRow
-                  label="Hosting list"
-                  value={
-                    <a
-                      href={about.asnClassification.sourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="tap-area"
-                    >
-                      <span>
-                        {about.asnClassification.dataset},{" "}
-                        <span className="whitespace-nowrap">
-                          {about.asnClassification.entries} ASNs
-                          <ExternalLink className="ml-1.5 inline size-3 align-[-1px]" />
-                        </span>
-                      </span>
-                    </a>
-                  }
-                />
-                <PhoneRowDetail>{about.asnClassification.license} license</PhoneRowDetail>
-                <div className="pt-2 text-right">
-                  <AsnListDialog />
-                </div>
-              </>
-            )}
+            <PhoneRow
+              label="Hosting list"
+              value={
+                <a
+                  href={about.asnClassification.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="tap-area"
+                >
+                  <span>
+                    {about.asnClassification.dataset},{" "}
+                    <span className="whitespace-nowrap">
+                      {about.asnClassification.entries} ASNs
+                      <ExternalLink className="ml-1.5 inline size-3 align-[-1px]" />
+                    </span>
+                  </span>
+                </a>
+              }
+            />
+            <PhoneRowDetail>{about.asnClassification.license} license</PhoneRowDetail>
+            <div className="pt-2 text-right">
+              <AsnListDialog />
+            </div>
           </>
-        ) : (
-          <p className="pt-1.5 text-sm text-muted-foreground">
-            ASN enrichment is turned off (GEOIP_ASN_ENABLED=false).
-          </p>
         )}
       </div>
       <MaxMindAttribution />
@@ -864,10 +851,7 @@ export function AboutPage() {
   if (isMobile) return <PhoneAbout about={data} />
 
   const geoip = geoipFreshness(data.geoip.available, data.geoip.ageDays)
-  const asn =
-    data.geoipAsnEnabled && data.geoipAsn
-      ? geoipFreshness(data.geoipAsn.available, data.geoipAsn.ageDays)
-      : null
+  const asn = geoipFreshness(data.geoipAsn.available, data.geoipAsn.ageDays)
   const dbReachable = data.database.postgresVersion !== null
 
   return (
@@ -986,61 +970,47 @@ export function AboutPage() {
               <div className="flex items-center justify-between gap-3 border-b border-border/40 pb-1.5">
                 <span className="text-sm font-medium">ASN</span>
                 <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                  {asn ? (
-                    <>
-                      <StatusLed tone={asn.tone} />
-                      {asn.label}
-                    </>
-                  ) : (
-                    "disabled"
-                  )}
+                  <StatusLed tone={asn.tone} />
+                  {asn.label}
                 </span>
               </div>
-              {asn && data.geoipAsn ? (
+              <Row label="Build date" value={buildDateLabel(data.geoipAsn.buildDate)} />
+              <Row
+                label="Age"
+                value={
+                  data.geoipAsn.ageDays !== null && data.geoipAsn.ageDays !== undefined
+                    ? `${data.geoipAsn.ageDays} days`
+                    : "unknown"
+                }
+              />
+              <Row label="Path" value={<MonoChip>{data.geoipAsn.dbPath}</MonoChip>} />
+              {data.asnClassification && (
                 <>
-                  <Row label="Build date" value={buildDateLabel(data.geoipAsn.buildDate)} />
                   <Row
-                    label="Age"
+                    label="Classification list"
                     value={
-                      data.geoipAsn.ageDays !== null && data.geoipAsn.ageDays !== undefined
-                        ? `${data.geoipAsn.ageDays} days`
-                        : "unknown"
+                      <a
+                        href={data.asnClassification.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 hover:underline underline-offset-2"
+                      >
+                        <MonoChip>
+                          {data.asnClassification.dataset} · {data.asnClassification.entries} ASNs ·{" "}
+                          {data.asnClassification.license}
+                        </MonoChip>
+                        <ExternalLink className="h-3 w-3 text-muted-foreground" />
+                      </a>
                     }
                   />
-                  <Row label="Path" value={<MonoChip>{data.geoipAsn.dbPath}</MonoChip>} />
-                  {data.asnClassification && (
-                    <>
-                      <Row
-                        label="Classification list"
-                        value={
-                          <a
-                            href={data.asnClassification.sourceUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 hover:underline underline-offset-2"
-                          >
-                            <MonoChip>
-                              {data.asnClassification.dataset} · {data.asnClassification.entries}{" "}
-                              ASNs · {data.asnClassification.license}
-                            </MonoChip>
-                            <ExternalLink className="h-3 w-3 text-muted-foreground" />
-                          </a>
-                        }
-                      />
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                        <p className="max-w-[32ch] text-xs text-muted-foreground">
-                          Community list of hosting, VPN, and datacenter operators; matching
-                          networks are badged Hosting, the rest show as Other.
-                        </p>
-                        <AsnListDialog />
-                      </div>
-                    </>
-                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                    <p className="max-w-[32ch] text-xs text-muted-foreground">
+                      Community list of hosting, VPN, and datacenter operators; matching networks
+                      are badged Hosting, the rest show as Other.
+                    </p>
+                    <AsnListDialog />
+                  </div>
                 </>
-              ) : (
-                <p className="pt-1.5 text-sm text-muted-foreground">
-                  ASN enrichment is turned off (GEOIP_ASN_ENABLED=false).
-                </p>
               )}
             </div>
           </div>

@@ -106,11 +106,17 @@ async def wait_for_path(
     )
     return False
 
-def geoip_info(db_path: Path) -> GeoIPInfoView:
-    """Build date and age from mmdb metadata; degrades when missing."""
+def geoip_info(db_path: Path, expected_type: str | None = None) -> GeoIPInfoView:
+    """Build date and age from mmdb metadata; degrades when missing.
+
+    With ``expected_type``, a database whose type does not contain it is unavailable too.
+    """
     try:
         with maxminddb.open_database(str(db_path)) as reader:
-            build: datetime = datetime.fromtimestamp(reader.metadata().build_epoch, tz=UTC)
+            metadata = reader.metadata()
+        if expected_type is not None and expected_type not in metadata.database_type:
+            raise ValueError(f"expected a {expected_type} database, got {metadata.database_type}")
+        build: datetime = datetime.fromtimestamp(metadata.build_epoch, tz=UTC)
         age_days: int = (datetime.now(UTC) - build).days
         return GeoIPInfoView(
             available=True, db_path=str(db_path), build_date=build, age_days=age_days

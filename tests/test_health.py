@@ -4,7 +4,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, Literal, cast
+from unittest.mock import MagicMock
 
 import httpx2
 import msgspec
@@ -20,7 +21,7 @@ from geometrikks.domain.system.controllers import health as health_module
 from geometrikks.domain.system.controllers.health import health, health_ready
 from geometrikks.domain.system.health_report import collect_advisories
 from geometrikks.lib.advisories import Advisory
-from geometrikks.lib.utils import GeoIPInfoView
+from geometrikks.lib.utils import GeoIPInfoView, geoip_info
 from geometrikks.server import runtime, timescale
 from geometrikks.server.scheduler_tracking import JobRunTracker
 from geometrikks.server.timescale import (
@@ -32,6 +33,7 @@ from geometrikks.services.ingestion.error_service import (
     ErrorLogIngestionService,
     ErrorLogInput,
 )
+from geometrikks.services.ingestion.lookups import GeoLookups
 from geometrikks.services.ingestion.service import BatchError
 from geometrikks.services.logparser.logparser import LogParser
 from geometrikks.services.logsources import FileSource, LokiSource
@@ -50,7 +52,7 @@ def isolate_computed_advisories(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         health_report,
         "geoip_info",
-        lambda path: GeoIPInfoView(
+        lambda path, _expected_type=None: GeoIPInfoView(
             available=False,
             db_path=str(path),
             build_date=None,
@@ -621,28 +623,84 @@ def test_public_health_never_quotes_the_write_error():
     assert "the last error under this instance on Settings > Agents" in advisory["detail"]
 
 
-def _asn_advisories(app_state_asn: bool, asn_enabled: bool) -> list:
+def _asn_advisories(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    loaded: bool = False,
+    credentials: bool = False,
+    scheduler_enabled: bool = True,
+    mode: Literal["full", "agent"] = "full",
+    logparser_enabled: bool = True,
+) -> list:
+    monkeypatch.setattr(health_report, "has_credentials", lambda _geoip_settings: credentials)
     settings = Settings()
-    settings.geoip.asn_enabled = asn_enabled
-    app = SimpleNamespace(
-        state=SimpleNamespace(geoip_available=True, asn_available=app_state_asn)
-    )
+    settings.scheduler.enabled = scheduler_enabled
+    settings.app.mode = mode
+    settings.logparser.enabled = logparser_enabled
+    app = SimpleNamespace(state=SimpleNamespace(geoip_available=True, asn_available=loaded))
     return [a for a in collect_advisories(cast("Any", app), settings) if a.id == "asn-database-missing"]
 
 
-def test_asn_advisory_emitted_when_enabled_but_unavailable():
-    advisories = _asn_advisories(app_state_asn=False, asn_enabled=True)
-    assert len(advisories) == 1
-    assert advisories[0].severity == "warning"
-    assert "GEOIP_ASN_ENABLED=false" in (advisories[0].remedy or "")
+def test_asn_advisory_absent_when_available(monkeypatch):
+    assert _asn_advisories(monkeypatch, loaded=True) == []
 
 
-def test_asn_advisory_absent_when_available():
-    assert _asn_advisories(app_state_asn=True, asn_enabled=True) == []
+@pytest.mark.parametrize(
+    ("install", "expected", "unexpected"),
+    [
+        ({"credentials": True}, "Settings > Scheduler", "restart"),
+        ({"credentials": True, "mode": "agent"}, "Restart this agent to try the download", "Settings > Scheduler"),
+        ({"credentials": True, "scheduler_enabled": False}, "restart to try the download", "next refresh"),
+        ({}, "Settings > Scheduler", "disabled"),
+        ({"mode": "agent"}, "Restart this agent to load the file", "Settings > Scheduler"),
+        ({"scheduler_enabled": False}, "restart to load the file", "Settings > Scheduler"),
+    ],
+    ids=["credentials", "credentials-agent", "credentials-no-scheduler", "head", "agent", "no-scheduler"],
+)
+def test_asn_advisory_names_a_step_that_works_on_this_install(monkeypatch, install, expected, unexpected):
+    [advisory] = _asn_advisories(monkeypatch, **install)
+
+    assert advisory.severity == "warning"
+    assert expected in advisory.detail
+    assert unexpected not in advisory.detail
+    assert (advisory.remedy is None) is install.get("credentials", False)
 
 
-def test_asn_advisory_absent_when_disabled():
-    assert _asn_advisories(app_state_asn=False, asn_enabled=False) == []
+def test_asn_advisory_absent_on_a_head_that_reads_no_logs(monkeypatch):
+    assert _asn_advisories(monkeypatch, logparser_enabled=False) == []
+
+
+def test_asn_advisory_covers_an_instance_that_reads_only_loki_error_logs(monkeypatch):
+    monkeypatch.setenv("LOKI_URL", "http://loki:3100")
+    monkeypatch.setenv("LOKI_ERROR_LOG_QUERIES", '{job="nginx", stream="stderr"}')
+    assert len(_asn_advisories(monkeypatch, logparser_enabled=False)) == 1
+
+
+def test_asn_advisory_does_not_ask_for_a_file_that_is_already_there(monkeypatch):
+    monkeypatch.setenv("GEOIP_ASN_DB_PATH", "tests/GeoLite2-ASN-Test.mmdb")
+    monkeypatch.setattr(health_report, "geoip_info", geoip_info)
+
+    [advisory] = _asn_advisories(monkeypatch)
+
+    assert "usable but not loaded" in advisory.detail
+    assert "City database error" in advisory.detail
+    assert advisory.remedy is None
+
+
+@pytest.mark.parametrize("loaded", [True, False])
+def test_running_ingestion_decides_asn_availability(loaded):
+    """The flag only knows that a file opened, not that a reader has it."""
+    app = make_app()
+    service = _running_service(file_missing=False)
+    asn_reader = MagicMock() if loaded else None
+    service._lookups = GeoLookups.build(MagicMock(), asn_reader)
+    app.state.ingestion_service = service
+    app.state.asn_available = not loaded
+
+    assert _get_health(app)["geoip"]["asnAvailable"] is loaded
+
+    service.is_running = False
+    assert _get_health(app)["geoip"]["asnAvailable"] is not loaded
 
 
 def test_health_reports_asn_state():
@@ -686,7 +744,6 @@ def _geoip_advisories(
     *,
     city_age_days: int | None,
     credentials: bool,
-    asn_enabled: bool = False,
     asn_age_days: int | None = None,
     scheduler_enabled: bool = True,
     refresh_days: int = 7,
@@ -695,7 +752,7 @@ def _geoip_advisories(
     monkeypatch.setattr(
         health_report,
         "geoip_info",
-        lambda path: _stale_view(
+        lambda path, _expected_type=None: _stale_view(
             asn_age_days if path == settings.geoip.asn_db_path else city_age_days,
             available=(
                 None if path == settings.geoip.asn_db_path else city_available
@@ -708,12 +765,11 @@ def _geoip_advisories(
         lambda geoip_settings: credentials,
     )
     settings = Settings()
-    settings.geoip.asn_enabled = asn_enabled
     settings.geoip.refresh_days = refresh_days
     settings.scheduler.enabled = scheduler_enabled
     settings.app.proxy_advisory = False
     app = SimpleNamespace(
-        state=SimpleNamespace(geoip_available=True, asn_available=asn_enabled)
+        state=SimpleNamespace(geoip_available=True, asn_available=True)
     )
     return [
         advisory
@@ -796,12 +852,11 @@ def test_geoip_database_without_age_metadata_emits_no_stale_advisory(monkeypatch
     ) == []
 
 
-def test_stale_asn_database_gets_its_own_advisory_when_enabled(monkeypatch):
+def test_stale_asn_database_gets_its_own_advisory(monkeypatch):
     advisories = _geoip_advisories(
         monkeypatch,
         city_age_days=31,
         credentials=True,
-        asn_enabled=True,
         asn_age_days=31,
     )
 
@@ -809,16 +864,6 @@ def test_stale_asn_database_gets_its_own_advisory_when_enabled(monkeypatch):
         "asn-database-stale",
         "geoip-database-stale",
     ]
-
-
-def test_stale_asn_database_is_ignored_when_disabled(monkeypatch):
-    assert _geoip_advisories(
-        monkeypatch,
-        city_age_days=20,
-        credentials=True,
-        asn_enabled=False,
-        asn_age_days=31,
-    ) == []
 
 
 def _listener_advisories(state: str | None, *, db_available: bool = True):

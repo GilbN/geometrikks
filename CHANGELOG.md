@@ -12,12 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Use [More filters](https://geometrikks.dev/docs/features/app-tour#access-logs) in Access Logs, Error Logs, Geo Logs and Analytics to include or exclude values from a row.
 - The map, Geo Logs, IP inspector and API show each IP’s [GeoIP accuracy radius](https://geometrikks.dev/docs/features/map#accuracy-radius) when available.
 
+### Changed
+
+- **Breaking:** `GEOIP_ASN_ENABLED=false` no longer disables [GeoLite2 ASN downloads and lookups](https://geometrikks.dev/docs/get-started/upgrading#if-you-disabled-asn-lookups), and `GET /api/v1/system/about` no longer returns `geoipAsnEnabled`.
+
 ### Fixed
 
 - The selected **is** or **is not** option in [filter menus](https://geometrikks.dev/docs/features/app-tour#access-logs) now matches the other switches in dark themes.
 - Leaving [CrowdSec alerts](https://geometrikks.dev/docs/features/crowdsec#alert-history) while older alerts load no longer adds an alert ID to the next page's URL.
 - [Analytics](https://geometrikks.dev/docs/features/app-tour#analytics) and Geo Logs charts show large axis labels on one line without cutting off digits.
 - GeoMetrikks keeps responding to requests and sending live updates while it refreshes large [CrowdSec blocklists](https://geometrikks.dev/docs/features/crowdsec#read-access).
+- If a replacement ASN file is missing or damaged, GeoMetrikks keeps the loaded ASN database and applies [GeoLite2 City updates](https://geometrikks.dev/docs/get-started/geolite2#refresh) to error logs.
 
 ## [0.29.1] - 2026-12-26
 

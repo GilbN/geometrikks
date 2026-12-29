@@ -256,14 +256,14 @@ async def refresh_geoip_job(settings: Settings, app: Litestar | None) -> None:
     result = await downloader.refresh_geoip_databases(settings.geoip, force=True)
 
     if app is not None:
+        from geometrikks.lib.geoip import ASN_DATABASE_TYPE
         from geometrikks.lib.utils import geoip_info
         from geometrikks.server import runtime
 
         # /health and the settings overlay read these; a successful download after
         # a degraded start must flip them without a restart.
         app.state.geoip_available = geoip_info(settings.geoip.db_path).available
-        if settings.geoip.asn_enabled:
-            app.state.asn_available = geoip_info(settings.geoip.asn_db_path).available
+        app.state.asn_available = geoip_info(settings.geoip.asn_db_path, ASN_DATABASE_TYPE).available
 
         # Each service reloads on its own, so one failed reload never blocks the
         # other. An access failure still fails the job; an error log failure is

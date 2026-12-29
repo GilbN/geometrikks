@@ -17,12 +17,11 @@ from structlog.testing import capture_logs
 from geometrikks.domain.geo.models import GeoEvent, GeoLocation
 from geometrikks.domain.logs.models import AccessLog, AccessLogDebug
 from geometrikks.domain.realtime.events import LIVE_EVENTS_CHANNEL
+from geometrikks.lib.geoip import ASN_DATABASE_TYPE, CITY_DATABASE_TYPE
 from geometrikks.services.ingestion import service as service_module
 from geometrikks.services.ingestion.lookups import GeoLookups
 from geometrikks.services.ingestion.minute_counter import MinuteCounter
 from geometrikks.services.ingestion.service import (
-    ASN_DATABASE_TYPE,
-    CITY_DATABASE_TYPE,
     FlushResult,
     FormatValidation,
     LogIngestionService,

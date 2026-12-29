@@ -55,8 +55,7 @@ def connection_info(settings: Settings, user: AdminUser | ApiKeyPrincipal | None
         capabilities.append("crowdsec")
     if settings.crowdsec.write_enabled:
         capabilities.append("crowdsecWrite")
-    if settings.geoip.asn_enabled:
-        capabilities.append("asn")
+    capabilities.append("asn")
     if settings.drop.enabled:
         capabilities.append("drop")
     capabilities.append("analyticsHostFilter")

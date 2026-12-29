@@ -142,19 +142,7 @@
             "$ref": "#/components/schemas/GeoIPInfoView"
           },
           "geoipAsn": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/GeoIPInfoView"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "geoipAsnEnabled": {
-            "default": false,
-            "description": "Whether ASN lookups are on. With it false, `geoipAsn` may still describe a file.",
-            "type": "boolean"
+            "$ref": "#/components/schemas/GeoIPInfoView"
           },
           "links": {
             "$ref": "#/components/schemas/AboutLinksView"
@@ -167,6 +155,7 @@
           "app",
           "database",
           "geoip",
+          "geoipAsn",
           "links",
           "runtime"
         ],
@@ -4874,7 +4863,7 @@
         "properties": {
           "asnAvailable": {
             "default": false,
-            "description": "Whether ASN lookups are on and a GeoLite2 ASN database is loaded.",
+            "description": "Whether a usable GeoLite2 ASN database is loaded.",
             "type": "boolean"
           },
           "asnDbBuildDate": {

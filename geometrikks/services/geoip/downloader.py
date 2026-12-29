@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 import httpx2
 
+from geometrikks.lib.geoip import ASN_DATABASE_TYPE
 from geometrikks.lib.utils import GeoIPInfoView, geoip_info
 from geometrikks.server.logging import get_logger
 
@@ -80,9 +81,9 @@ def has_credentials(settings: GeoIPSettings) -> bool:
     )
 
 
-def database_is_stale(db_path: Path, max_age_days: int) -> bool:
-    """Missing or older than max_age_days."""
-    geoip_info_view: GeoIPInfoView = geoip_info(db_path)
+def database_is_stale(db_path: Path, max_age_days: int, expected_type: str | None = None) -> bool:
+    """Missing, older than max_age_days, or not of the expected type."""
+    geoip_info_view: GeoIPInfoView = geoip_info(db_path, expected_type)
     if not geoip_info_view.available:
         return True
     if geoip_info_view.age_days is None:
@@ -140,8 +141,11 @@ async def _fetch_with_retries(settings: GeoIPSettings, edition: str, attempts: i
             attempt += 1
 
 
-def _extract_mmdb(tarball: bytes, dest: Path) -> None:
-    """Pull the single .mmdb member out and atomically replace dest."""
+def _extract_mmdb(tarball: bytes, dest: Path, expected_type: str | None = None) -> None:
+    """Pull the single .mmdb member out and atomically replace dest.
+
+    With ``expected_type``, a file that does not open as that type is rejected and dest stays.
+    """
     try:
         with tarfile.open(fileobj=BytesIO(tarball), mode="r:gz") as tar:
             member = next(
@@ -160,6 +164,8 @@ def _extract_mmdb(tarball: bytes, dest: Path) -> None:
                 ) as tmp:
                     tmp.write(extracted.read())
                     tmp_path = Path(tmp.name)
+                if expected_type is not None and not geoip_info(tmp_path, expected_type).available:
+                    raise GeoIPDownloadError(f"downloaded file is not a usable {expected_type} database")
                 tmp_path.replace(dest)  # atomic on same filesystem
             except BaseException:
                 # don't litter the geoip volume with .tmp files on failed runs
@@ -176,7 +182,7 @@ async def download_database(
     """Download + extract one edition; raises GeoIPDownloadError."""
     logger.info("Downloading %s from MaxMind...", edition)
     tarball = await _fetch_with_retries(settings, edition, attempts)
-    _extract_mmdb(tarball, db_path)
+    _extract_mmdb(tarball, db_path, ASN_DATABASE_TYPE if edition == ASN_EDITION else None)
     logger.success(  # ty: ignore[missing-attribute]
         "geoip_database_refreshed", edition=edition, path=str(db_path)
     )
@@ -245,6 +251,19 @@ async def ensure_geoip_database(
         return geoip_info(settings.db_path).available
 
 
+def _is_same_file(first: Path, second: Path) -> bool:
+    """Whether both paths lead to one file, also through a symlink, ".." or a second mount."""
+    if first.resolve() == second.resolve():
+        return True
+    try:
+        # The parents too, because neither file has to exist before the first download.
+        if first.name == second.name and first.parent.samefile(second.parent):
+            return True
+        return first.samefile(second)
+    except FileNotFoundError:
+        return False
+
+
 async def ensure_asn_database(
     settings: GeoIPSettings,
     *,
@@ -255,18 +274,17 @@ async def ensure_asn_database(
     """Download or refresh the GeoLite2-ASN mmdb when possible; never raises.
 
     Unlike ensure_geoip_database, False is not degraded mode, only
-    ingestion without ASN data. Disabled returns False without touching the
-    network. force=True skips the staleness gate, matching
+    ingestion without ASN data. force=True skips the staleness gate, matching
     ensure_geoip_database.
     """
-    if not settings.asn_enabled:
-        return False
-    if not force and not database_is_stale(settings.asn_db_path, settings.refresh_days):
+    if not force and not database_is_stale(
+        settings.asn_db_path, settings.refresh_days, ASN_DATABASE_TYPE
+    ):
         return True
 
     if not has_credentials(settings):
-        if geoip_info(settings.asn_db_path).available:
-            if database_is_stale(settings.asn_db_path, settings.refresh_days):
+        if geoip_info(settings.asn_db_path, ASN_DATABASE_TYPE).available:
+            if database_is_stale(settings.asn_db_path, settings.refresh_days, ASN_DATABASE_TYPE):
                 logger.warning(
                     "GeoLite2-ASN database is older than %d days and no MaxMind "
                     "credentials are configured; keeping the stale copy.",
@@ -280,13 +298,17 @@ async def ensure_asn_database(
             return True
         logger.warning(
             "No usable GeoLite2-ASN database at %s and no MaxMind credentials "
-            "configured; ASN enrichment is unavailable. Set "
-            "GEOIP_ASN_ENABLED=false to silence this.",
+            "configured to download one.",
             settings.asn_db_path,
         )
         return False
 
     try:
+        if _is_same_file(settings.asn_db_path, settings.db_path):
+            raise GeoIPDownloadError(
+                "GEOIP_ASN_DB_PATH and GEOIP_DB_PATH are the same file, so the download would replace "
+                "the City database"
+            )
         await download_database(
             settings, edition=ASN_EDITION, db_path=settings.asn_db_path, attempts=attempts
         )
@@ -295,18 +317,18 @@ async def ensure_asn_database(
         logger.error("geoip_asn_download_failed", error=str(exc))
         if errors is not None:
             errors.append(f"ASN: {exc}")
-        return geoip_info(settings.asn_db_path).available
+        return geoip_info(settings.asn_db_path, ASN_DATABASE_TYPE).available
     except Exception as exc:
         logger.exception("geoip_asn_refresh_failed", error=str(exc))
         if errors is not None:
             errors.append(f"ASN: {exc}")
-        return geoip_info(settings.asn_db_path).available
+        return geoip_info(settings.asn_db_path, ASN_DATABASE_TYPE).available
 
 
 async def refresh_geoip_databases(
     settings: GeoIPSettings, *, force: bool = False
 ) -> RefreshResult:
-    """Scheduler entry point: refresh City always, ASN when enabled.
+    """Scheduler entry point: refresh City, then ASN.
 
     Looked up through the module (not captured references) so tests can
     monkeypatch the ensure functions.
@@ -318,10 +340,9 @@ async def refresh_geoip_databases(
     await _self.ensure_geoip_database(
         settings, force=force, errors=city_errors, attempts=SCHEDULED_ATTEMPTS
     )
-    if settings.asn_enabled:
-        await _self.ensure_asn_database(
-            settings, force=force, errors=asn_errors, attempts=SCHEDULED_ATTEMPTS
-        )
+    await _self.ensure_asn_database(
+        settings, force=force, errors=asn_errors, attempts=SCHEDULED_ATTEMPTS
+    )
     return RefreshResult(
         city_error=city_errors[0] if city_errors else None,
         asn_error=asn_errors[0] if asn_errors else None,

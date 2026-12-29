@@ -17,6 +17,8 @@ ACCESS_LOG_COLUMN_WIDTHS: dict[str, int] = {
 }
 # access_log_debug.parse_error width. A reason can quote the offending value.
 PARSE_ERROR_WIDTH = 255
+ASN_ORGANIZATION_WIDTH = 255
+MAX_ASN = 2**32 - 1
 
 # Fields already reported at warning level. Scanners send these by the
 # thousand, so every later clip of a field logs at debug.

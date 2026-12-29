@@ -12,6 +12,7 @@ const CONFIGURATION_PAGE = "reference/configuration.mdx";
 
 const EXTRA_ENV_NAMES = new Set([
   "GEOMETRIKKS_ENV_FILE",
+  "GEOIP_ASN_ENABLED",
   "IT_DB_HOST",
   "IT_DB_PORT",
   "IT_DB_USER",

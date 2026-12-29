@@ -16,7 +16,7 @@
 #   ./dev/inject-logs.sh private-burst [N]   # private peer IPs, default 600
 #   ./dev/inject-logs.sh cdn-burst [N]       # CDN edge IPs, default 600
 #   ./dev/inject-logs.sh public-burst [N]    # default 2000, clears the card
-# cdn-burst needs the GeoLite2 ASN database (GEOIP_ASN_ENABLED) and
+# cdn-burst needs the GeoLite2 ASN database and
 # LOGPARSER_SEND_LOGS=true: the parser reads the ASN off the access-log row.
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

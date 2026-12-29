@@ -1,11 +1,13 @@
 import re
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 import structlog
 from geoip2.database import Reader
+from geoip2.models import ASN
 from sqlalchemy import String
 
 from geometrikks.domain.logs.models import AccessLog, AccessLogDebug
@@ -433,6 +435,20 @@ class TestAsnEnrichment:
             assert result.autonomous_system_organization == "Telstra Pty Ltd"
             assert lookup("203.0.113.7") is None  # not in the test db, never raises
 
+    @pytest.mark.parametrize(
+        "damaged_fields",
+        [
+            {"autonomous_system_number": 64496, "autonomous_system_organization": 64496},
+            {"autonomous_system_number": 64496, "autonomous_system_organization": "Exam\x00ple"},
+            {"autonomous_system_organization": "Example"},
+            {"autonomous_system_number": "AS64496"},
+            {"autonomous_system_number": 2**64 - 1},
+        ],
+    )
+    def test_asn_lookup_skips_a_record_with_damaged_fields(self, damaged_fields):
+        reader = SimpleNamespace(asn=lambda ip: ASN(ip, **damaged_fields))
+        assert make_cached_asn_lookup(cast(Any, reader))("1.128.0.0") is None
+
     def test_parse_line_attaches_asn_to_access_log(self):
         """1.128.0.0 is only in the ASN test db, so the City side is faked:
         access-log rows require a City hit, and the assertion must not turn
@@ -465,6 +481,16 @@ class TestAsnEnrichment:
         assert record.geo_data.accuracy_radius_km == 50
         assert record.geo_data.autonomous_system_number == 1221
         assert record.geo_data.autonomous_system_organization == "Telstra Pty Ltd"
+
+    def test_parse_line_clips_an_organization_wider_than_its_column(self):
+        parser = LogParser(source_label="/dev/null", send_logs=True, log_format="nginx")
+        asn = ASN("1.128.0.0", autonomous_system_number=64496, autonomous_system_organization="x" * 300)
+
+        record = parser.parse_line(ASN_TEST_LINE, cast(Any, lambda ip: fake_city()), lambda ip: asn)
+
+        assert record is not None and record.access_log is not None and record.geo_data is not None
+        assert record.access_log.autonomous_system_organization == "x" * 255
+        assert record.geo_data.autonomous_system_organization == "x" * 255
 
     def test_parse_line_resolves_the_asn_once_for_both_records(self):
         calls: list[str] = []

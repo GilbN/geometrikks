@@ -108,6 +108,23 @@ async def test_startup_without_old_env_names_logs_nothing(monkeypatch):
             pass
 
     assert _legacy_env_events(captured) == []
+    assert "removed_env_var_ignored" not in {log_entry["event"] for log_entry in captured}
+
+
+@pytest.mark.parametrize("mode", ["full", "agent"])
+@pytest.mark.parametrize("value", ["false", "true", ""])
+async def test_startup_warns_that_the_removed_asn_switch_is_ignored(monkeypatch, mode, value):
+    monkeypatch.setenv("APP_MODE", mode)
+    monkeypatch.setenv("GEOIP_ASN_ENABLED", value)
+    app = SimpleNamespace(state=SimpleNamespace())
+
+    with structlog.testing.capture_logs() as captured:
+        async with lc.core_state_lifespan(cast("Any", app)):
+            pass
+
+    [warning] = [log_entry for log_entry in captured if log_entry["event"] == "removed_env_var_ignored"]
+    assert warning["log_level"] == "warning"
+    assert warning["variable"] == "GEOIP_ASN_ENABLED"
 
 
 def _tls_file_events(

@@ -75,6 +75,18 @@ If the full instance and agents share a database, upgrade all instances to the s
 
 During a rolling upgrade, an older agent can encounter an unknown schema revision. The agent logs a warning and continues. If you leave the old agent running, every insert can fail. The [server rename](#hostname-became-server) is one example. See [Multiple sources](../sources/multiple-sources.mdx) for agent setup.
 
+## If you disabled ASN lookups
+
+ASN lookups have been on by default since 0.10.0. Remove `GEOIP_ASN_ENABLED` from `.env` or your Compose file. While it is set, the head and each agent ignore its value and log `removed_env_var_ignored` with the variable name at each start. **Settings > Status** does not show this warning. Older agents still honor `GEOIP_ASN_ENABLED=false` until you upgrade them.
+
+With MaxMind credentials, the head and each agent download GeoLite2 ASN at the next start unless they have a current copy. The file takes about 9 MB on disk and [refreshes with City](./geolite2.mdx#refresh). Startup waits for the download. A stalled connection can delay startup until the 120-second client timeout. GeoMetrikks skips lines your proxy logs during the wait.
+
+Without credentials, GeoMetrikks still reads the local file at `GEOIP_ASN_DB_PATH`. If only City is loaded, GeoMetrikks records requests without network details. On instances that read logs, **Settings > Status** and `/health` warn that no ASN database is loaded. To clear the warning, [supply the ASN file](./geolite2.mdx#databases-you-download-yourself).
+
+To fill missing ASN data in older access logs and geo events, run [`litestar backfill-asn --table all`](../operate/cli/backfills.mdx#backfill-asn). The command leaves error logs unchanged.
+
+`GET /api/v1/system/about` no longer returns `geoipAsnEnabled`. In API clients, use `geoipAsn.available` to check whether GeoMetrikks can read the ASN file. `geoipAsn` is always an object, even when the file is missing. `GET /api/v1/auth/connection` always lists the `asn` capability.
+
 ## Renamed settings
 
 When GeoMetrikks changed "hostname" to "server", it renamed six settings. The old names work until 1.0.

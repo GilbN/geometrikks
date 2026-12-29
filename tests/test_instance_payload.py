@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
+from unittest.mock import MagicMock
 from zoneinfo import ZoneInfo
 
 import httpx2
@@ -32,6 +33,7 @@ from geometrikks.services.ingestion.error_service import (
     ErrorLogIngestionService,
     ErrorLogInput,
 )
+from geometrikks.services.ingestion.lookups import GeoLookups
 from geometrikks.services.ingestion.minute_counter import MinuteCounter
 from geometrikks.services.logparser.logparser import LogParser
 from geometrikks.services.logsources import FileSource, LokiSource
@@ -435,12 +437,14 @@ def test_rejected_agent_payload_evaluates_to_warning(tmp_path: Path) -> None:
     judges the agent only from the payload the agent wrote.
     """
     app = Litestar(route_handlers=[])
-    app.state.ingestion_service = _service_with_rejected_source()
+    service = _service_with_rejected_source()
+    service._lookups = GeoLookups.build(MagicMock(), MagicMock())
+    app.state.ingestion_service = service
     agent_settings = Settings(
         _env_file=None,
         app=AppSettings(_env_file=None, mode="agent", instance_name="edge-01"),
         # A missing GeoLite2 file raises no stale-database warning, so the rejection stays the only problem.
-        geoip=GeoIPSettings(_env_file=None, db_path=tmp_path / "missing.mmdb", asn_enabled=False),
+        geoip=GeoIPSettings(_env_file=None, db_path=tmp_path / "missing.mmdb"),
         logparser=LogParserSettings(
             _env_file=None, log_paths=[Path(AGENT_LOG_PATH)], log_formats=["traefik-json"]
         ),
@@ -610,10 +614,11 @@ def test_error_only_agent_with_missing_error_log_evaluates_healthy(tmp_path: Pat
     )
     service.is_running = True
     app.state.error_ingestion_service = service
+    app.state.geoip_available = False
     agent_settings = Settings(
         _env_file=None,
         app=AppSettings(_env_file=None, mode="agent", instance_name="edge-err-agent"),
-        geoip=GeoIPSettings(_env_file=None, db_path=tmp_path / "missing.mmdb", asn_enabled=False),
+        geoip=GeoIPSettings(_env_file=None, db_path=tmp_path / "missing.mmdb"),
         logparser=LogParserSettings(
             _env_file=None,
             enabled=False,

@@ -16,7 +16,13 @@ from .formats import FORMATS, IMPORT_ONLY_FORMATS, sniff_format
 from .formats.base import LogLineFormat, NormalizedLine
 from .peer_window import PeerSummary, PeerWindow
 from .rejection import FormatRejection, detect_full_match, relaxed_match
-from .schemas import ParsedAccessLog, ParsedGeoData, ParsedLogRecord
+from .schemas import (
+    ASN_ORGANIZATION_WIDTH,
+    MAX_ASN,
+    ParsedAccessLog,
+    ParsedGeoData,
+    ParsedLogRecord,
+)
 
 logger = get_logger(__name__)
 
@@ -83,6 +89,22 @@ def make_cached_city_lookup(reader: Reader, maxsize: int = 1024) -> Callable[[st
     return lookup
 
 
+def read_asn(reader: Reader, ip: str) -> ASN:
+    """Look up one IP, and raise ValueError for a damaged record.
+
+    geoip2 passes field values through unchecked, and one value Postgres refuses
+    fails the whole batch.
+    """
+    asn_data = reader.asn(ip)
+    number = asn_data.autonomous_system_number
+    organization = asn_data.autonomous_system_organization
+    if type(number) is not int or not 0 <= number <= MAX_ASN:
+        raise ValueError(f"ASN record has an invalid number: {number!r}")
+    if organization is not None and (not isinstance(organization, str) or "\x00" in organization):
+        raise ValueError(f"ASN record has an invalid organization: {organization!r}")
+    return asn_data
+
+
 def make_cached_asn_lookup(reader: Reader, maxsize: int = 1024) -> Callable[[str], ASN | None]:
     """Build a cached GeoIP ASN lookup bound to one reader, keyed on IP only.
 
@@ -93,12 +115,18 @@ def make_cached_asn_lookup(reader: Reader, maxsize: int = 1024) -> Callable[[str
     @lru_cache(maxsize=maxsize)
     def lookup(ip: str) -> ASN | None:
         try:
-            return reader.asn(ip)
+            return read_asn(reader, ip)
         except Exception as e:
             logger.debug("ASN lookup failed for %s: %s", ip, e)
             return None
 
     return lookup
+
+
+def _asn_organization(asn_data: ASN | None) -> str | None:
+    """The organization, clipped to its column: one wide value fails the whole ingestion batch."""
+    organization = asn_data.autonomous_system_organization if asn_data else None
+    return organization[:ASN_ORGANIZATION_WIDTH] if organization else None
 
 
 def make_cached_ignore_check(ignore_ips: list[str]) -> Callable[[str], bool]:
@@ -461,9 +489,7 @@ class LogParser:
             autonomous_system_number=(
                 asn_data.autonomous_system_number if asn_data else None
             ),
-            autonomous_system_organization=(
-                asn_data.autonomous_system_organization if asn_data else None
-            ),
+            autonomous_system_organization=_asn_organization(asn_data),
         )
 
     def _parse_access_log(
@@ -509,9 +535,7 @@ class LogParser:
             autonomous_system_number=(
                 asn_data.autonomous_system_number if asn_data else None
             ),
-            autonomous_system_organization=(
-                asn_data.autonomous_system_organization if asn_data else None
-            ),
+            autonomous_system_organization=_asn_organization(asn_data),
             connection=norm.connection,
         )
 

@@ -25,6 +25,7 @@ def _advisories(monkeypatch, *, unexpected_stop: bool, registry=None):
                 failed_batches=0,
                 failed_records=0,
                 is_running=not unexpected_stop,
+                asn_loaded=True,
             ),
         )
     )

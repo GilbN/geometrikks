@@ -106,9 +106,9 @@ def import_logs_command(
 
 
 def _open_import_readers(geoip: GeoIPSettings) -> tuple[Reader, Reader | None]:
+    from geometrikks.lib.geoip import CITY_DATABASE_TYPE
     from geometrikks.services.ingestion.service import (
-        ASN_DATABASE_TYPE,
-        CITY_DATABASE_TYPE,
+        open_asn_reader,
         open_reader_of_type,
         stat_fingerprint,
     )
@@ -133,16 +133,8 @@ def _open_import_readers(geoip: GeoIPSettings) -> tuple[Reader, Reader | None]:
         )
 
     try:
-        asn_reader = (
-            open_reader_of_type(
-                geoip.asn_db_path,
-                ASN_DATABASE_TYPE,
-                wrong_type_event="geoip_asn_database_wrong_type",
-            )
-            if geoip.asn_enabled
-            else None
-        )
-        if geoip.asn_enabled and asn_reader is None:
+        asn_reader = open_asn_reader(geoip.asn_db_path, wrong_type_event="geoip_asn_database_wrong_type")
+        if asn_reader is None:
             click.echo(
                 f"No usable GeoLite2 ASN database at {geoip.asn_db_path}; "
                 "importing without ASN enrichment."
@@ -996,8 +988,7 @@ async def _run_backfill_asn(*, yes: bool, tables: tuple[str, ...]) -> None:
         refresh_caggs_range,
     )
     from geometrikks.services.ingestion.service import (
-        ASN_DATABASE_TYPE,
-        open_reader_of_type,
+        open_asn_reader,
         stat_fingerprint,
     )
 
@@ -1006,11 +997,7 @@ async def _run_backfill_asn(*, yes: bool, tables: tuple[str, ...]) -> None:
 
     logger = get_logger(__name__)
     settings = get_settings()
-    reader = open_reader_of_type(
-        settings.geoip.asn_db_path,
-        ASN_DATABASE_TYPE,
-        wrong_type_event="geoip_asn_database_wrong_type",
-    )
+    reader = open_asn_reader(settings.geoip.asn_db_path, wrong_type_event="geoip_asn_database_wrong_type")
     if reader is None:
         if stat_fingerprint(settings.geoip.asn_db_path) is not None:
             raise click.ClickException(
@@ -1065,6 +1052,9 @@ async def _run_backfill_asn(*, yes: bool, tables: tuple[str, ...]) -> None:
 
         from geoip2.errors import AddressNotFoundError
 
+        from geometrikks.services.logparser.logparser import read_asn
+        from geometrikks.services.logparser.schemas import ASN_ORGANIZATION_WIDTH
+
         updated: dict[str, int] = {}
         refresh_failed: list[str] = []
         stats = {"resolved": 0, "not_found": 0, "failed": 0}
@@ -1097,7 +1087,7 @@ async def _run_backfill_asn(*, yes: bool, tables: tuple[str, ...]) -> None:
                     mapping: list[dict] = []
                     for ip in ips:
                         try:
-                            asn = reader.asn(ip)
+                            asn = read_asn(reader, ip)
                         except AddressNotFoundError:
                             stats["not_found"] += 1
                             continue
@@ -1113,7 +1103,7 @@ async def _run_backfill_asn(*, yes: bool, tables: tuple[str, ...]) -> None:
                         mapping.append({
                             "ip": ip,
                             "asn": asn.autonomous_system_number,
-                            "org": org[:255] if org else None,
+                            "org": org[:ASN_ORGANIZATION_WIDTH] if org else None,
                         })
                     stats["resolved"] += len(mapping)
                     click.echo(f"  resolved {stats['resolved']:,} IPs ...")

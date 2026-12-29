@@ -56,6 +56,7 @@ from geometrikks.domain.system.schemas import (
     SchedulerJobView,
 )
 from geometrikks.lib.client_ip import resolve_client_ip
+from geometrikks.lib.geoip import ASN_DATABASE_TYPE
 from geometrikks.lib.utils import geoip_info
 from geometrikks.lib.validation import canonical_ip
 from geometrikks.lib.versioning import display_version
@@ -222,8 +223,7 @@ class SystemController(Controller):
             database=database,
             geoip=geoip_info(s.geoip.db_path),
             links=AboutLinksView(repository=REPO_URL, issues=f"{REPO_URL}/issues"),
-            geoip_asn=geoip_info(s.geoip.asn_db_path),
-            geoip_asn_enabled=s.geoip.asn_enabled,
+            geoip_asn=geoip_info(s.geoip.asn_db_path, ASN_DATABASE_TYPE),
             asn_classification=AsnClassificationView(
                 dataset=DATASET_NAME,
                 entries=hosting_asn_count(),

@@ -144,20 +144,7 @@ export const AboutResponseSchema = {
       $ref: "#/components/schemas/GeoIPInfoView",
     },
     geoipAsn: {
-      oneOf: [
-        {
-          $ref: "#/components/schemas/GeoIPInfoView",
-        },
-        {
-          type: "null",
-        },
-      ],
-    },
-    geoipAsnEnabled: {
-      default: false,
-      description:
-        "Whether ASN lookups are on. With it false, `geoipAsn` may still describe a file.",
-      type: "boolean",
+      $ref: "#/components/schemas/GeoIPInfoView",
     },
     links: {
       $ref: "#/components/schemas/AboutLinksView",
@@ -166,7 +153,7 @@ export const AboutResponseSchema = {
       $ref: "#/components/schemas/RuntimeVersionsView",
     },
   },
-  required: ["app", "database", "geoip", "links", "runtime"],
+  required: ["app", "database", "geoip", "geoipAsn", "links", "runtime"],
   title: "AboutResponse",
   type: "object",
 } as const;
@@ -4833,8 +4820,7 @@ export const GeoIPHealthSchema = {
   properties: {
     asnAvailable: {
       default: false,
-      description:
-        "Whether ASN lookups are on and a GeoLite2 ASN database is loaded.",
+      description: "Whether a usable GeoLite2 ASN database is loaded.",
       type: "boolean",
     },
     asnDbBuildDate: {
