@@ -1,6 +1,7 @@
 import os
 from copy import deepcopy
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import pytest
@@ -15,8 +16,7 @@ os.environ["GEOMETRIKKS_ENV_FILE"] = ""
 # The app's entire configuration namespace is scrubbed from the inherited
 # environment for the same reason: a developer shell exporting perfectly
 # valid values (SCHEDULER_ENABLED=false, CROWDSEC_MACHINE_ID=..., MAP_HOME_*)
-# must not change test results. Values tests do rely on are re-set in
-# baseline_settings_env below; tests needing others use monkeypatch.setenv.
+# must not change test results. Tests can override the defaults with monkeypatch.setenv.
 _SETTINGS_ENV_PREFIXES = (
     "APP_", "API_", "DB_", "GEOIP_", "LOG_", "LOGPARSER_", "LOKI_", "ANALYTICS_",
     "SCHEDULER_", "MAP_", "CROWDSEC_", "OIDC_", "VITE_", "MAXMINDDB_", "DROP_",
@@ -24,6 +24,15 @@ _SETTINGS_ENV_PREFIXES = (
 )
 for _key in [k for k in os.environ if k.startswith(_SETTINGS_ENV_PREFIXES)]:
     del os.environ[_key]
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    # Integration tests cache settings during collection, before session fixtures run.
+    log_dir = TemporaryDirectory(prefix="geometrikks-test-logs-")
+    config.add_cleanup(log_dir.cleanup)
+    env = pytest.MonkeyPatch()
+    config.add_cleanup(env.undo)
+    env.setenv("LOG_DIR", log_dir.name)
 
 
 @pytest.fixture
