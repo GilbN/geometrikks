@@ -51,7 +51,6 @@ function makeAbout(overrides: Partial<AboutResponse> = {}): AboutResponse {
       buildDate: "2026-10-24T00:00:00Z",
       dbPath: "/app/data/geoip/GeoLite2-ASN.mmdb",
     },
-    geoipAsnEnabled: true,
     asnClassification: {
       dataset: "bad-asn-list",
       entries: 722,

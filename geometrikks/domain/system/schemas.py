@@ -176,14 +176,6 @@ class AboutResponse(msgspec.Struct, rename="camel"):
     geoip: GeoIPInfoView
     geoip_asn: GeoIPInfoView
     links: AboutLinksView
-    # A tab or PWA still on an older bundle reads a missing value as "ASN enrichment is turned off".
-    geoip_asn_enabled: Annotated[
-        bool,
-        msgspec.Meta(
-            description="Always true, because ASN lookups cannot be turned off. Use `geoipAsn.available` instead.",
-            extra_json_schema={"extra": {"deprecated": True}},
-        ),
-    ] = True
     asn_classification: AsnClassificationView | None = None
     drop_enabled: Annotated[
         bool, msgspec.Meta(description="Whether DROP is enabled, even when the database cannot return list metadata.")

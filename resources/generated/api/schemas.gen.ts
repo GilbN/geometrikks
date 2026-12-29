@@ -146,13 +146,6 @@ export const AboutResponseSchema = {
     geoipAsn: {
       $ref: "#/components/schemas/GeoIPInfoView",
     },
-    geoipAsnEnabled: {
-      default: true,
-      deprecated: true,
-      description:
-        "Always true, because ASN lookups cannot be turned off. Use `geoipAsn.available` instead.",
-      type: "boolean",
-    },
     links: {
       $ref: "#/components/schemas/AboutLinksView",
     },

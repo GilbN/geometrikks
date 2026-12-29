@@ -85,7 +85,7 @@ Without credentials, GeoMetrikks still reads the local file at `GEOIP_ASN_DB_PAT
 
 To fill missing ASN data in older access logs and geo events, run [`litestar backfill-asn --table all`](../operate/cli/backfills.mdx#backfill-asn). The command leaves error logs unchanged.
 
-In `GET /api/v1/system/about`, the deprecated `geoipAsnEnabled` field is always `true`. `geoipAsn` is always an object, even when the file is missing. Check `geoipAsn.available` to see if GeoMetrikks can read the file. `GET /api/v1/auth/connection` always lists the `asn` capability.
+`GET /api/v1/system/about` no longer returns `geoipAsnEnabled`. In API clients, use `geoipAsn.available` to check whether GeoMetrikks can read the ASN file. `geoipAsn` is always an object, even when the file is missing. `GET /api/v1/auth/connection` always lists the `asn` capability.
 
 ## Renamed settings
 

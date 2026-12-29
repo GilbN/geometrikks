@@ -70,12 +70,6 @@ export type AboutResponse = {
   dropLists?: DropListsAboutView | null;
   geoip: GeoIpInfoView;
   geoipAsn: GeoIpInfoView;
-  /**
-   * Always true, because ASN lookups cannot be turned off. Use `geoipAsn.available` instead.
-   *
-   * @deprecated
-   */
-  geoipAsnEnabled?: boolean;
   links: AboutLinksView;
   runtime: RuntimeVersionsView;
 };
