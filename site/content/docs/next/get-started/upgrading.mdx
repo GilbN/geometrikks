@@ -77,7 +77,7 @@ During a rolling upgrade, an older agent can encounter an unknown schema revisio
 
 ## If you disabled ASN lookups
 
-ASN lookups have been on by default since 0.10.0. If you set `GEOIP_ASN_ENABLED=false`, remove it from `.env` or your Compose file. GeoMetrikks now ignores the setting without an error or warning. Older agents still honor it until you upgrade them.
+ASN lookups have been on by default since 0.10.0. Remove `GEOIP_ASN_ENABLED` from `.env` or your Compose file. While it is set, the head and each agent ignore its value and log `removed_env_var_ignored` with the variable name at each start. **Settings > Status** does not show this warning. Older agents still honor `GEOIP_ASN_ENABLED=false` until you upgrade them.
 
 With MaxMind credentials, the head and each agent download GeoLite2 ASN at the next start unless they have a current copy. The file takes about 9 MB on disk and [refreshes with City](./geolite2.mdx#refresh). Startup waits for the download. A stalled connection can delay startup until the 120-second client timeout. GeoMetrikks skips lines your proxy logs during the wait.
 

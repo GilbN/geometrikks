@@ -201,6 +201,12 @@ async def core_state_lifespan(app: Litestar) -> AsyncGenerator[None]:
                 for legacy_env_name in legacy_env_names
             ],
         )
+    if settings.geoip.asn_enabled is not None:
+        logger.warning(
+            "removed_env_var_ignored",
+            variable="GEOIP_ASN_ENABLED",
+            detail="ASN lookups can no longer be turned off. Remove this variable.",
+        )
     for tls_file in unusable_tls_files(os.environ):
         logger.warning(
             "database_tls_file_unusable",
